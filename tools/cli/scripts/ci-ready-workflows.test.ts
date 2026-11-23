@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
+import { existsSync, lstatSync } from 'node:fs';
 import {
   mkdir,
   mkdtemp,
@@ -16,10 +17,12 @@ import { constants, runInNewContext } from 'node:vm';
 import picomatch from 'picomatch';
 import { parse } from 'yaml';
 
+import * as edge from '../src/lib/deployment/runtime-edge';
 import {
   BUILD_FILTERS,
   CI_CONTEXTS,
   CI_JOBS,
+  CLI_INCUS_PARKED,
   E2E_SERVICES,
   COMPOSE_SERVICES,
 } from './ci-ready';
@@ -36,6 +39,11 @@ const readyFiles = [
   '.github/actions/ci-ready/action.yml',
   'tools/cli/scripts/ci-ready.ts',
 ];
+/** The CLI's module that names the Traefik edge's marker and the managed
+ * runtime's refusal of it, which the CLI Incus E2E's PR scope imports. */
+const edgeModule = 'tools/cli/src/lib/deployment/runtime-edge.ts';
+/** What that PR scope checks out: its policy, the module and the marker. */
+const parkingFiles = [...scopeFiles, edgeModule, edge.TRAEFIK_EDGE_MARKER];
 const sparseInputs = (files: string[]) => ({
   'persist-credentials': false,
   'sparse-checkout': files.map((file) => `/${file}`).join('\n') + '\n',
@@ -409,8 +417,9 @@ async function execute(
         runId: 1,
       },
       require: (specifier: string) => {
-        if (specifier !== 'node:url') throw new Error('Unexpected require');
-        return { pathToFileURL };
+        if (specifier === 'node:url') return { pathToFileURL };
+        if (specifier === 'node:fs') return { existsSync, lstatSync };
+        throw new Error('Unexpected require');
       },
       process: { env: { GITHUB_WORKSPACE: workspace, ...env } },
     },
@@ -433,16 +442,16 @@ function executeNative(
   const script = `
 const input = JSON.parse(require('node:fs').readFileSync(0, 'utf8'));
 Object.assign(process.env, input.env, { GITHUB_WORKSPACE: process.cwd() });
-const outputs = {}, failures = [];
+const outputs = {}, failures = [], notices = [];
 let calls = 0;
 const summary = {};
 for (const name of ['addHeading', 'addRaw', 'addTable', 'addList']) summary[name] = () => summary;
 summary.write = async () => {};
-const core = { summary, info: () => {}, setOutput: (name, value) => { outputs[name] = value; }, setFailed: message => failures.push(message) };
+const core = { summary, info: () => {}, notice: message => notices.push(message), setOutput: (name, value) => { outputs[name] = value; }, setFailed: message => failures.push(message) };
 const github = { rest: { pulls: { get: async () => { calls++; return { data: input.answer }; } } } };
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
 new AsyncFunction('core', 'github', 'context', 'require', input.script)(core, github, input.context, require)
-  .then(() => process.stdout.write(JSON.stringify({ outputs, failures, calls })))
+  .then(() => process.stdout.write(JSON.stringify({ outputs, failures, calls, notices })))
   .catch(error => { console.error(error); process.exitCode = 1; });
 `;
   const result = spawnSync('node', ['--input-type=commonjs', '-e', script], {
@@ -474,6 +483,7 @@ new AsyncFunction('core', 'github', 'context', 'require', input.script)(core, gi
     outputs: Record<string, string>;
     failures: string[];
     calls: number;
+    notices: string[];
   };
 }
 
@@ -481,10 +491,15 @@ async function sparseFixture(
   checkoutStep: Step,
   files: string[],
   verify: (workspace: string) => Promise<void>,
+  // Files of the fixture's revision beside the scope and readiness sources,
+  // with their contents.
+  revision: Record<string, string> = {},
 ) {
   const workspace = await mkdtemp(join(tmpdir(), 'tale-ci-sparse-'));
   try {
-    const sources = [...new Set([...scopeFiles, ...readyFiles])];
+    const sources = [
+      ...new Set([...scopeFiles, ...readyFiles, ...Object.keys(revision)]),
+    ];
     const excluded = [
       'README.md',
       'package.json',
@@ -492,15 +507,19 @@ async function sparseFixture(
       '.github/actions/ci-scope/sibling.yml',
       '.github/actions/ci-ready/sibling.yml',
       'tools/cli/scripts/sibling.ts',
+      'tools/cli/src/lib/deployment/runtime-model.ts',
+      'services/proxy/render/sibling.js',
       ...sources.map((file) => `nested/${file}`),
     ];
     for (const file of [...sources, ...excluded]) {
       await mkdir(join(workspace, dirname(file)), { recursive: true });
       await writeFile(
         join(workspace, file),
-        sources.includes(file)
-          ? await readFile(join(root, file))
-          : 'not needed by scope or readiness\n',
+        Object.hasOwn(revision, file)
+          ? revision[file]!
+          : sources.includes(file)
+            ? await readFile(join(root, file))
+            : 'not needed by scope or readiness\n',
       );
     }
     const git = (args: string[], input?: string) => {
@@ -644,9 +663,17 @@ describe('real non-cone scope and readiness checkouts', () => {
         expect(executeNative(steps[2]!, workspace, env)).toMatchObject(result);
         expect(result.calls).toBe(1);
         expect(result.outputs).toMatchObject({ run: 'true', full: 'false' });
+        // This checkout holds neither the CLI's edge module nor the marker:
+        // the CLI Incus lab is not parked.
         if (filter === 'cli-incus')
-          expect(result.outputs.required).toBe('false');
-        else expect(result.outputs.required).toBeUndefined();
+          expect(result.outputs).toMatchObject({
+            required: 'false',
+            parked: 'false',
+          });
+        else {
+          expect(result.outputs.required).toBeUndefined();
+          expect(result.outputs.parked).toBeUndefined();
+        }
         if (filter === 'build')
           expect(result.outputs).toMatchObject({
             changes: '[]',
@@ -727,7 +754,12 @@ describe('real non-cone scope and readiness checkouts', () => {
           CI_NEEDS: JSON.stringify(nativeNeeds),
           GITHUB_RUN_ATTEMPT: '2',
         });
-      expect(native(needs)).toEqual({ outputs: {}, failures: [], calls: 0 });
+      expect(native(needs)).toEqual({
+        outputs: {},
+        failures: [],
+        calls: 0,
+        notices: [],
+      });
       expect(
         native({ ...needs, sast: { result: 'failure' } }).failures,
       ).toEqual(['sast: expected success, got failure']);
@@ -1037,17 +1069,161 @@ describe('the CLI Incus E2E scope', () => {
       run: '${{ steps.scope.outputs.run }}',
       full: '${{ steps.scope.outputs.full }}',
       required: '${{ steps.scope.outputs.required }}',
+      parked: '${{ steps.scope.outputs.parked }}',
     });
     const lab = file.jobs.incus!;
     expect([lab.needs].flat()).toEqual(['pr-scope']);
     for (const condition of [
       "needs.pr-scope.outputs.run == 'true'",
+      // Parking is an explicit answer: a lab no scope answered does not run.
+      "needs.pr-scope.outputs.parked == 'false'",
       'github.event.pull_request.draft != true',
       'github.event.pull_request.head.repo.fork != true',
     ])
       expect(lab.if).toContain(condition);
     // The lab's own verdict never decides whether it runs: only the scope does.
     expect(lab.if).not.toContain('required');
+    // A dispatch is never parked: every condition on the scope is a pull
+    // request's alone.
+    expect(lab.if).toContain("github.event_name != 'pull_request' ||");
+  });
+
+  const scopeCheckout = async () =>
+    (await workflow('cli-incus-e2e')).jobs['pr-scope']!.steps![0]!;
+  /** What the scope action decides for the CLI Incus E2E in a checkout, from
+   * the action that checkout holds, in Bun's VM and in native Node, which
+   * must agree. */
+  const park = async (workspace: string) => {
+    const decide: Step = parse(
+      await readFile(
+        join(workspace, '.github/actions/ci-scope/action.yml'),
+        'utf8',
+      ),
+    ).runs.steps[2];
+    const env = {
+      SCOPE_FILTER: 'cli-incus',
+      SCOPE_FULL: 'false',
+      SCOPE_BEFORE: JSON.stringify(pr()),
+      SCOPE_TOUCHED: 'true',
+      SCOPE_REQUIRED: 'false',
+      SCOPE_GUARD: 'false',
+      SCOPE_COUNT: '2',
+      SCOPE_FILES: '["tools/cli/src/lib/deployment/a.ts","README.md"]',
+      SCOPE_ADDED: 'false',
+      SCOPE_DELETED: 'false',
+    };
+    const notices: string[] = [];
+    const vm = await execute(
+      decide,
+      { pull_request: pr() },
+      'pull_request',
+      env,
+      pr(),
+      workspace,
+      { notice: (message: string) => notices.push(message) },
+    );
+    expect(vm.calls).toBe(1);
+    expect(executeNative(decide, workspace, env)).toEqual({
+      outputs: vm.outputs,
+      failures: [],
+      calls: 1,
+      notices,
+    });
+    // Parking leaves the paths' answers as they are.
+    expect(vm.outputs).toMatchObject({
+      run: 'true',
+      full: 'false',
+      required: 'false',
+    });
+    return { parked: vm.outputs.parked, notices };
+  };
+  /** What PR scope says of a revision the CLI refuses. */
+  const parkedNotice = (refusal: string) =>
+    `CLI Incus E2E parked: the CLI under test refuses this revision. ${refusal}`;
+
+  test('PR scope decides parking from its sparse checkout, with no install', async () => {
+    const scope = (await workflow('cli-incus-e2e')).jobs['pr-scope']!;
+    // The scope action alone decides, so the job stays a scope job.
+    expect(scope.steps?.map((step) => step.id ?? step.uses)).toEqual([
+      checkout,
+      'scope',
+    ]);
+    expect(scope.steps?.[0]?.with).toEqual(sparseInputs(parkingFiles));
+    // The module imports nothing, so Node imports it from that checkout.
+    expect(
+      new Bun.Transpiler({ loader: 'ts' }).scanImports(
+        await readFile(join(root, edgeModule), 'utf8'),
+      ),
+    ).toEqual([]);
+    // The verdict names the issue the refusal waits on.
+    expect(CLI_INCUS_PARKED).toContain('tale-project/tale#5282');
+  });
+
+  // Each revision as PR scope checks it out: a module that names the marker,
+  // with the refusal or without it (the switch-role port landed), or none, and
+  // the marker, or not.
+  const refusal = 'A synthetic refusal of the Traefik edge.';
+  const moduleText = (refuses: boolean) =>
+    [
+      `export const TRAEFIK_EDGE_MARKER = ${JSON.stringify(edge.TRAEFIK_EDGE_MARKER)};`,
+      ...(refuses
+        ? [`export const TRAEFIK_EDGE_REFUSAL = ${JSON.stringify(refusal)};`]
+        : []),
+      '',
+    ].join('\n');
+  for (const [name, module, marker, parked] of [
+    ['the marker, and a CLI that refuses it', moduleText(true), true, true],
+    ['the marker, and no refusal', moduleText(false), true, false],
+    ['a refusal, and no marker', moduleText(true), false, false],
+    ['the marker, and no module', null, true, false],
+    ['neither module nor marker', null, false, false],
+  ] as const)
+    test(`a revision with ${name} is ${parked ? 'parked' : 'not parked'}`, async () => {
+      const revision: Record<string, string> = {};
+      if (module !== null) revision[edgeModule] = module;
+      if (marker) revision[edge.TRAEFIK_EDGE_MARKER] = 'export default {};\n';
+      await sparseFixture(
+        await scopeCheckout(),
+        [...scopeFiles, ...Object.keys(revision)],
+        async (workspace) => {
+          expect(await park(workspace)).toEqual({
+            parked: String(parked),
+            notices: parked ? [parkedNotice(refusal)] : [],
+          });
+        },
+        revision,
+      );
+    });
+
+  // Read by name, as PR scope reads it, so these outlive the refusal.
+  const repositoryRefusal: unknown = Reflect.get(edge, 'TRAEFIK_EDGE_REFUSAL');
+
+  test("the repository's own module is parked from a sparse checkout while it exports the refusal", async () => {
+    const revision = {
+      [edgeModule]: await readFile(join(root, edgeModule), 'utf8'),
+      [edge.TRAEFIK_EDGE_MARKER]: 'export default {};\n',
+    };
+    await sparseFixture(
+      await scopeCheckout(),
+      [...scopeFiles, ...Object.keys(revision)],
+      async (workspace) => {
+        expect((await park(workspace)).parked).toBe(
+          String(typeof repositoryRefusal === 'string'),
+        );
+      },
+      revision,
+    );
+  });
+
+  test('the revision under test is parked exactly while it carries the marker and its CLI refuses it', async () => {
+    const parked =
+      lstatSync(join(root, edge.TRAEFIK_EDGE_MARKER), {
+        throwIfNoEntry: false,
+      })?.isFile() === true && typeof repositoryRefusal === 'string';
+    expect(await park(root)).toEqual({
+      parked: String(parked),
+      notices: parked ? [parkedNotice(String(repositoryRefusal))] : [],
+    });
   });
 
   test("covers the CLI's import closure of lib/runtime/incus", async () => {

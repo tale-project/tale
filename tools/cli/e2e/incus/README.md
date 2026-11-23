@@ -12,7 +12,10 @@ node is the one `services/sandbox/e2e/incus/lab.sh` builds (`install`, `storage`
 `registry`: Zabbly's pinned Incus, a ZFS pool on a file, a pinnable server certificate, a
 local registry on `127.0.0.1:5000`). `CI ready (CLI Incus E2E)` reports the run; while the
 runtime is experimental it blocks a pull request only on the paths the runtime owns
-(`.github/CI.md`, "CLI Incus E2E").
+(`.github/CI.md`, "CLI Incus E2E"). Where the CLI under test refuses the revision, as the
+feature line's Traefik edge is refused until tale-project/tale#5282, the lab is parked: a
+pull request skips it and the check says so. A dispatch runs it anyway, and its suites stop
+at their bootstrap with the refusal.
 
 ## The lab
 

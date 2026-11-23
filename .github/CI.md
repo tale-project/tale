@@ -152,6 +152,21 @@ arm64 legs stay on GitHub-hosted runners.
   `cli-incus-required` filter then lists the paths of `cli-incus`, in one change with this
   paragraph. Drafts and forks are held as in the sandbox lab, and a dispatch on a branch
   runs it with a runner and a choice of suites.
+  Where the CLI under test refuses the revision under test, PR scope parks the lab. The
+  feature line runs its edge on Traefik, which the managed runtime cannot prepare until the
+  switch-role port lands (tale-project/tale#5282): `deploy prepare` exits 3 with its refusal,
+  so every suite would stop at its bootstrap. PR scope reads that from its sparse checkout,
+  with no install: the revision carries the edge's marker and the CLI's
+  `tools/cli/src/lib/deployment/runtime-edge.ts` (a module that imports nothing) still
+  exports the refusal, `TRAEFIK_EDGE_REFUSAL` beside `TRAEFIK_EDGE_MARKER`, the sentence
+  `deploy prepare` refuses with. Its `parked` output skips the lab, and
+  `CI ready (CLI Incus E2E)` accepts that skip as its verdict, required paths or not, naming
+  it in its summary (`parked until the switch-role port lands, tale-project/tale#5282`); a
+  lab that ran anyway, or a scope with no explicit answer, holds it. The refusal and its
+  constant go together (`runtime-prepare.test.ts` holds them), so the day the port lands
+  the lab runs again with no CI change, and a revision without the marker, as the stable
+  line's are, is never parked. A dispatch is never parked: it runs the lab, and on a
+  revision the CLI refuses its suites stop at their bootstrap with that sentence.
 - **Build** distinguishes the platform stack from standalone services: the web, docs and
   ui-docs sites and the session manager, which is no site but ships the same way (its own
   image, compose stack, container test and Playwright job, outside the platform stack).
@@ -974,7 +989,9 @@ artifact review as described in the repo contract.
 Scope and verdict actions use the repository-pinned `actions/github-script` Node 24 runtime
 and a dependency-free evaluator; they do not install the monorepo or start another CI graph.
 Their pinned checkouts use non-cone sparse paths: scope materializes only its action,
-the central policy and evaluator, while readiness needs only its action and evaluator.
+the central policy and evaluator (the CLI Incus E2E's also the two files its parking reads,
+the CLI's import-free `runtime-edge.ts` and the Traefik edge's marker), while readiness
+needs only its action and evaluator.
 Checks' integration scope retains its exact candidate-source ref and PR condition.
 Native Git fixtures execute both actions from those minimal trees and retain scope
 pre/postflight API checks and failed or incomplete readiness verdicts.

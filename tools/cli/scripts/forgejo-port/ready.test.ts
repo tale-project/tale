@@ -43,7 +43,9 @@ function removedFor(workflow: Workflow): Record<string, JobResult> {
       outputs: {
         run: 'true',
         full: 'true',
-        ...(workflow === 'cli-incus-e2e' ? { required: 'true' } : {}),
+        ...(workflow === 'cli-incus-e2e'
+          ? { required: 'true', parked: 'false' }
+          : {}),
       },
     };
   return gone;

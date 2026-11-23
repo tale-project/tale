@@ -27,6 +27,7 @@ import {
   AUTOMATION_PROTOCOL_MIGRATION,
   AUTOMATION_PROTOCOL_SOURCE,
 } from './automation-model';
+import { TRAEFIK_EDGE_MARKER } from './runtime-edge';
 import { RUNTIME_SECRET_KEYS } from './runtime-env';
 import {
   hash,
@@ -35,7 +36,6 @@ import {
   type ApplyRuntimeOptions,
   type ComposeDocument,
   type RuntimeDependencies,
-  TRAEFIK_EDGE_MARKER,
 } from './runtime-model';
 import { INCUS_BACKEND_MARKER } from './runtime-sandbox';
 import { sourceAutomationProtocol } from './source-automation-protocol';

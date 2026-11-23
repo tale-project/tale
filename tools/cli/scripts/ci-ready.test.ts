@@ -4,6 +4,8 @@ import {
   BUILD_SERVICES,
   BUILD_FILTERS,
   buildScope,
+  CLI_INCUS_PARKED,
+  cliIncusParked,
   cliIncusRequired,
   e2eScope,
   CI_JOBS,
@@ -33,8 +35,10 @@ function fixture(workflow: keyof typeof CI_JOBS, event = 'pull_request') {
   if (needs.release) needs.release.result = 'skipped';
   if (needs['pr-scope'])
     needs['pr-scope'].outputs = { run: 'true', full: 'false' };
-  if (workflow === 'cli-incus-e2e')
+  if (workflow === 'cli-incus-e2e') {
     needs['pr-scope']!.outputs.required = 'true';
+    needs['pr-scope']!.outputs.parked = 'false';
+  }
   if (needs['integration-scope'])
     needs['integration-scope'].outputs = { run: 'true' };
   if (workflow === 'build') {
@@ -375,9 +379,12 @@ describe('native CI readiness', () => {
       run: 'true',
       full: 'true',
       required: 'false',
+      parked: 'false',
     };
     full.needs.incus!.result = 'failure';
-    expect(evaluateReadiness(full).passed).toBe(false);
+    expect(evaluateReadiness(full).reasons).toEqual([
+      'incus: expected success, got failure',
+    ]);
 
     // Outside the filter the lab is skipped, and the job passes.
     const outside = fixture('cli-incus-e2e');
@@ -385,6 +392,7 @@ describe('native CI readiness', () => {
       run: 'false',
       full: 'false',
       required: 'false',
+      parked: 'false',
     };
     outside.needs.incus!.result = 'skipped';
     expect(evaluateReadiness(outside).passed).toBe(true);
@@ -392,16 +400,25 @@ describe('native CI readiness', () => {
     expect(evaluateReadiness(outside).passed).toBe(false);
 
     // A required scope that excludes the lab, or no answer at all, is refused.
-    for (const value of [
-      { run: 'false', full: 'false', required: 'true' },
-      { run: 'true', full: 'false' },
-      { run: 'true', full: 'false', required: 'yes' },
-    ] as Record<string, string>[]) {
+    for (const [value, reason] of [
+      [
+        { run: 'false', full: 'false', required: 'true', parked: 'false' },
+        'Required CLI Incus scope cannot exclude the lab',
+      ],
+      [
+        { run: 'true', full: 'false', parked: 'false' },
+        'Scope must explicitly be true or false',
+      ],
+      [
+        { run: 'true', full: 'false', required: 'yes', parked: 'false' },
+        'Scope must explicitly be true or false',
+      ],
+    ] as [Record<string, string>, string][]) {
       const broken = fixture('cli-incus-e2e');
       broken.needs['pr-scope']!.outputs = value;
-      expect(evaluateReadiness(broken).passed, JSON.stringify(value)).toBe(
-        false,
-      );
+      expect(evaluateReadiness(broken).reasons, JSON.stringify(value)).toEqual([
+        reason,
+      ]);
     }
 
     const fork = fixture('cli-incus-e2e');
@@ -427,6 +444,97 @@ describe('native CI readiness', () => {
     expect(() =>
       cliIncusRequired({ run: false, full: false, required: true }),
     ).toThrow('cannot exclude the lab');
+  });
+
+  test('CLI Incus E2E accepts a parked lab as its verdict, required paths or not, and says so', () => {
+    expect(CLI_INCUS_PARKED).toBe(
+      'parked until the switch-role port lands, tale-project/tale#5282',
+    );
+    // The CLI under test refuses the revision: PR scope parked the lab, which
+    // is skipped, on the paths it blocks for, the paths it reports for and a
+    // full scope alike.
+    for (const scope of [
+      { run: 'true', full: 'false', required: 'true' },
+      { run: 'true', full: 'false', required: 'false' },
+      { run: 'true', full: 'true', required: 'false' },
+    ]) {
+      const parked = fixture('cli-incus-e2e');
+      parked.needs['pr-scope']!.outputs = { ...scope, parked: 'true' };
+      parked.needs.incus!.result = 'skipped';
+      const verdict = evaluateReadiness(parked);
+      expect(verdict.reasons, JSON.stringify(scope)).toEqual([]);
+      expect(verdict.passed).toBe(true);
+      expect(verdict.jobs.find((job) => job.job === 'incus')).toEqual({
+        job: 'incus',
+        result: 'skipped',
+        policy: CLI_INCUS_PARKED,
+      });
+      // A lab that ran anyway is a graph that did not park it.
+      for (const result of ['success', 'failure', 'cancelled']) {
+        parked.needs.incus!.result = result;
+        expect(evaluateReadiness(parked).reasons, result).toEqual([
+          `incus: expected skipped, got ${result}`,
+        ]);
+      }
+      // A draft is still held.
+      parked.needs.incus!.result = 'skipped';
+      parked.payload.pull_request.draft = true;
+      expect(evaluateReadiness(parked).passed).toBe(false);
+    }
+
+    // Parking is an explicit answer: none, or another word, is refused.
+    for (const value of [undefined, '', 'yes', 'True']) {
+      const unknown = fixture('cli-incus-e2e');
+      unknown.needs['pr-scope']!.outputs = {
+        run: 'true',
+        full: 'false',
+        required: 'true',
+        ...(value === undefined ? {} : { parked: value }),
+      };
+      unknown.needs.incus!.result = 'skipped';
+      expect(evaluateReadiness(unknown).reasons, String(value)).toEqual([
+        'Scope must explicitly be true or false',
+      ]);
+    }
+
+    // Outside the filter and for a fork the lab is skipped for that reason.
+    const outside = fixture('cli-incus-e2e');
+    outside.needs['pr-scope']!.outputs = {
+      run: 'false',
+      full: 'false',
+      required: 'false',
+      parked: 'true',
+    };
+    outside.needs.incus!.result = 'skipped';
+    expect(evaluateReadiness(outside).jobs).toContainEqual({
+      job: 'incus',
+      result: 'skipped',
+      policy: 'not applicable',
+    });
+    expect(evaluateReadiness(outside).passed).toBe(true);
+    const fork = fixture('cli-incus-e2e');
+    fork.payload.pull_request.head.repo.fork = true;
+    fork.needs['pr-scope']!.outputs.parked = 'true';
+    fork.needs.incus!.result = 'skipped';
+    expect(evaluateReadiness(fork).jobs).toContainEqual({
+      job: 'incus',
+      result: 'skipped',
+      policy: 'not run for a fork',
+    });
+    expect(evaluateReadiness(fork).passed).toBe(true);
+  });
+
+  test('cliIncusParked parks only a revision with the marker whose CLI says it refuses it', () => {
+    const refusal = 'A synthetic refusal of the Traefik edge.';
+    expect(cliIncusParked({ marker: true, refusal })).toBe(true);
+    // The marker without a refusal is the day the switch-role port lands; a
+    // refusal without the marker is a revision whose edge it is not.
+    expect(cliIncusParked({ marker: false, refusal })).toBe(false);
+    for (const missing of [undefined, null, '', 0, true, {}, [refusal]])
+      expect(
+        cliIncusParked({ marker: true, refusal: missing }),
+        JSON.stringify(missing),
+      ).toBe(false);
   });
 
   test('malformed and incomplete Build scope never means no work', () => {

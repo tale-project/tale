@@ -5,6 +5,7 @@ import { CliError, ExitCode } from '../../../../utils/fail';
 import { buildColorCompose } from '../../../compose/generators/generate-color-compose';
 import { buildStatefulCompose } from '../../../compose/generators/generate-stateful-compose';
 import type { ComposeConfig, ServiceConfig } from '../../../compose/types';
+import { TRAEFIK_EDGE_REFUSAL } from '../../../deployment/runtime-edge';
 import type { ImageFacts } from '../../../oci/image-facts';
 import { setProjectId } from '../../../project/project-context';
 import {
@@ -376,14 +377,10 @@ export function expectEdgeRefusal(
   );
 }
 
-/** The sentence a managed prepare raises for the repository's own source,
- * whose edge is Traefik. */
-const MANAGED_EDGE_REFUSAL =
-  'This revision runs its edge on Traefik, which the managed runtime cannot prepare yet (tale-project/tale#5282); select a v0.5 Tale revision.';
-
-/** Hold a managed prepare's error to the Traefik edge's refusal. */
+/** Hold a managed prepare's error to the Traefik edge's refusal: the sentence
+ * it raises for the repository's own source, whose edge is Traefik. */
 export function expectManagedEdgeRefusal(error: unknown): void {
   expect(error).toBeInstanceOf(CliError);
   expect((error as CliError).info.code).toBe(ExitCode.Precondition);
-  expect((error as CliError).info.summary).toBe(MANAGED_EDGE_REFUSAL);
+  expect((error as CliError).info.summary).toBe(TRAEFIK_EDGE_REFUSAL);
 }
