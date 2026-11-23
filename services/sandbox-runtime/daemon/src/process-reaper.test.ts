@@ -760,6 +760,10 @@ describe('signalExecProcesses', () => {
   test('a normally completed shim needs no post-exec process or environment reads', async () => {
     let listings = 0;
     const { sent, kill } = recorder();
+    // The count is the module's, so a read an earlier test left out (one
+    // still waiting on its FIFO under a loaded host) shows here too: this
+    // test holds itself to starting none of its own.
+    const readsBefore = pendingProcReads();
     const targets = [
       {
         execId: 'completed',
@@ -779,7 +783,7 @@ describe('signalExecProcesses', () => {
     await signalExecProcesses(targets, 'SIGKILL', deps);
     expect(await processesLeft(targets, deps)).toEqual([false]);
     expect(listings).toBe(0);
-    expect(pendingProcReads()).toBe(0);
+    expect(pendingProcReads()).toBeLessThanOrEqual(readsBefore);
     expect(sent).toEqual([]);
   });
 
