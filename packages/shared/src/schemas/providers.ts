@@ -925,6 +925,7 @@ export type BrokerCredentialData = z.infer<typeof brokerCredentialDataSchema>;
 //                       context window), or '' when the catalog names none
 //                       (never an error, like the window)
 //   ${workdir}          the session working directory
+//   ${workdir.toml}     the session working directory as a TOML string
 //   ${execId}           the platform exec id of the turn
 //   ${prompt}           the turn prompt
 //   ${vision.model}     the vision lane's gateway model (the in-image
@@ -1272,7 +1273,9 @@ const argvSlotSchema = z.union([
         .object({
           flag: flagSchema,
           configKey: z.string().min(1).max(128).optional(),
-          transform: z.enum(['claude-house-rules']).optional(),
+          transform: z
+            .enum(['claude-house-rules', 'workspace-agents-md'])
+            .optional(),
         })
         .strict(),
     })

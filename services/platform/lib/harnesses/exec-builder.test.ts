@@ -1490,4 +1490,30 @@ describe("a CLI starts without the workspace's own configuration", () => {
     ]);
     expect(exec.env.CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD).toBe('1');
   });
+
+  it('codex marks the working directory untrusted, the path a TOML string', () => {
+    const exec = buildHarnessExec(
+      fact('codex'),
+      managedSpec({ workdir: '/agent/workspace/a "quoted" dir' }),
+    );
+    expect(exec.argv).toContain(
+      'projects={"/agent/workspace/a \\"quoted\\" dir"={trust_level="untrusted"}}',
+    );
+  });
+
+  it("codex names the repository's AGENTS.md ahead of the addendum, or alone", () => {
+    const note =
+      'If the repository you are working in contains an AGENTS.md file, read it and follow its instructions.';
+    const withAddendum = buildHarnessExec(
+      fact('codex'),
+      managedSpec({ instructions: 'Follow the runbook.' }),
+    );
+    expect(withAddendum.argv).toContain(
+      `developer_instructions=${JSON.stringify(`${note}\n\nFollow the runbook.`)}`,
+    );
+    const alone = buildHarnessExec(fact('codex'), managedSpec());
+    expect(alone.argv).toContain(
+      `developer_instructions=${JSON.stringify(note)}`,
+    );
+  });
 });
