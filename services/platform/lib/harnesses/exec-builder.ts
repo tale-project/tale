@@ -754,11 +754,14 @@ export function buildHarnessExec(
         );
         if (servers) setPath(doc, f.path, servers);
       } else if ('instructionsRef' in fragment) {
-        if (stagedInstructionsPath !== undefined) {
-          setPath(doc, fragment.instructionsRef.path, [
-            `${fragment.instructionsRef.prefix}${stagedInstructionsPath}`,
-          ]);
-        }
+        const ref = fragment.instructionsRef;
+        const files = [
+          ...(stagedInstructionsPath === undefined
+            ? []
+            : [`${ref.prefix}${stagedInstructionsPath}`]),
+          ...(ref.also ?? []).map((file) => substitute(file, subs)),
+        ];
+        if (files.length > 0) setPath(doc, ref.path, files);
       }
     }
     return doc;

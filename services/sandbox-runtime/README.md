@@ -491,6 +491,7 @@ text) still loads:
 | ------- | --------------------------------- | ------------ |
 | Claude Code | `--setting-sources user`: no `.claude/settings.json` or `.claude/settings.local.json` (environment, hooks, helper commands, permission rules, output style, plugins), and no project skills, agents or commands; `.mcp.json` stays out through `--strict-mcp-config` | `CLAUDE.md` and `.claude/rules`, through `--add-dir` on the working directory with `CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1`; `.claude/skills`, through runnerd's links (see [Built-in skills](#built-in-skills)) |
 | Codex | `-c projects={"<workdir>"={trust_level="untrusted"}}`: no `.codex/config.toml` (MCP servers, instructions files, model settings, hooks) and no project exec policies; left without a trust level, `codex exec` would mark a directory it can write trusted on its own | `.agents/skills`; the repository's `AGENTS.md` is named in the instructions for the agent to read, since an untrusted project's docs are not loaded |
+| OpenCode | `OPENCODE_DISABLE_PROJECT_CONFIG=1`: no `opencode.json`/`opencode.jsonc` found up from the working directory (plugins, MCP servers, agents and their prompts, instructions) and none of its `.opencode` directories (plugins, tools, agents, commands) | the configuration in `OPENCODE_CONFIG_CONTENT`; skills; the repository's `AGENTS.md`, which the config's `instructions` names |
 
 The golden execs (`services/platform/lib/harnesses/fixtures/exec/`) hold the
 flags, and `daemon/src/baked-skills.test.ts` the skill links; each was observed

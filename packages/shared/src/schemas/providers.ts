@@ -1122,7 +1122,8 @@ const docValueSchema: z.ZodType<DocValue> = z.lazy(() =>
  *    them inside its code-mode scripts).
  *  - `instructionsRef`: when instructions are staged as a file
  *    (`stagedInstructions`), set `path` to `[prefix + stagedPath]` so the
- *    CLI discovers the staged file.
+ *    CLI discovers the staged file, followed by the `also` files (placeholder
+ *    templates), which are listed even when nothing is staged.
  */
 const docFragmentSchema = z.union([
   z
@@ -1161,7 +1162,11 @@ const docFragmentSchema = z.union([
   z
     .object({
       instructionsRef: z
-        .object({ path: docPathSchema, prefix: z.string().min(1).max(200) })
+        .object({
+          path: docPathSchema,
+          prefix: z.string().min(1).max(200),
+          also: z.array(z.string().min(1).max(200)).max(8).optional(),
+        })
         .strict(),
     })
     .strict(),

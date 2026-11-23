@@ -1516,4 +1516,23 @@ describe("a CLI starts without the workspace's own configuration", () => {
       `developer_instructions=${JSON.stringify(note)}`,
     );
   });
+
+  it("opencode loads no project configuration, and names the repository's AGENTS.md", () => {
+    const opencode = fact('opencode');
+    const config = (exec: HarnessExec) =>
+      JSON.parse(exec.env.OPENCODE_CONFIG_CONTENT ?? '{}') as {
+        instructions?: string[];
+      };
+    const staged = buildHarnessExec(
+      opencode,
+      managedSpec({ instructions: 'Follow the runbook.', execId: 'exec-7' }),
+    );
+    expect(staged.env.OPENCODE_DISABLE_PROJECT_CONFIG).toBe('1');
+    expect(config(staged).instructions).toEqual([
+      '/agent/.runtime/tale/instructions/exec-7.md',
+      '/agent/workspace/AGENTS.md',
+    ]);
+    const bare = buildHarnessExec(opencode, managedSpec());
+    expect(config(bare).instructions).toEqual(['/agent/workspace/AGENTS.md']);
+  });
 });
