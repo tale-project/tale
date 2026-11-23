@@ -62,6 +62,21 @@ gateway.**
 - [ ] `APP-F35` · **Send a chat message that makes the assistant run code, as in `APP-F6`** → the reply shows the code ran and gives `42`: the session reached its model through the relay, with no gateway running.
 - [ ] `APP-F36` · **Run `tale backup`, then `tale restore` and `docker run --rm -v <project>_backups:/backups:ro alpine:3.22 ls /backups/<the new snapshot>`** → the listing marks no snapshot for leaving the gateway out, and the snapshot holds no `llm-gateway-data.tar.gz`.
 
+## Run an agent on a connected device · the workspace of the group above · 25 min
+
+A second machine with Docker Engine 24 or later joins the workspace as a device:
+in the app, **Settings > Sandboxes**, **Add device**, then the command the
+dialog copies, run on that machine, until the device reads **Online**. New agent
+workspaces then start on it, and their model calls reach the relay through the
+device hub in `<project>-sandbox`. The spawner is on `<project>_internal` and on
+`tale-sandbox-net`, and the relay listens on `tale-sandbox-net` alone. At the end
+of the group, remove the device (its row menu, **Remove**, then
+`tale sandbox disconnect` on the machine), so the groups below start their
+sessions on the server.
+
+- [ ] `APP-F43` · **On the server, run `docker exec <project>-sandbox sh -c 'for name in backend-api backend-api.tale-sandbox-net; do getent ahostsv4 $name | cut -d" " -f1 | sort -u; curl -s -o /dev/null -w "$name %{http_code}\n" http://$name:8080/; done'`, then `docker inspect <project>-<colour>-platform-1 --format '{{range $name, $net := .NetworkSettings.Networks}}{{$name}} {{$net.IPAddress}}{{println}}{{end}}'`** → for `backend-api` the first lists the platform container's `<project>_internal` address alone and prints `backend-api 000`: the bare name gives the spawner the address where nothing listens on 8080. For `backend-api.tale-sandbox-net` it lists the container's `tale-sandbox-net` address alone and prints `backend-api.tale-sandbox-net 404`, the relay's answer to a path it does not serve.
+- [ ] `APP-F44` · **In a new project, make an agent of its own named `Device check` (its Agents tab, New agent, the default agent runtime, Create agent), give it a task `Reply with the word ready.` and start it with Start agent; once the run ends, read the agent's row under Workspaces in Settings > Sandboxes, then on the server run `docker logs <project>-sandbox 2>&1 | grep -c 'relay gateway .* failed'`** → the run's report is `ready`; the agent's workspace reads as running on the device, by its name; the command prints `0`: the hub passed every model call of the worker on the device to the relay, and none failed.
+
 ## Replace the one process in place · the workspace of the group above · 10 min
 
 - [ ] `APP-F9` · **Note the ID `docker ps -q --filter name=<project>-<colour>-platform-1` prints, run `tale deploy --services platform`, then print the ID again** → the deploy exits `0`, warns that it replaces the live colour's replicas in place, and prints `Draining in-flight chat turns and automation steps on the <colour> api...` before it recreates the container; the ID changed, the colour did not, and the app answers again.

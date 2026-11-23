@@ -55,6 +55,13 @@ const KEYS = [
   'SANDBOX_HEAVY_LEASES_MAX',
   'SANDBOX_HEAVY_MIN_FREE_DISK',
   'SANDBOX_EXEC_STALL_MINUTES',
+  'SANDBOX_EGRESS_NETWORK',
+  'SANDBOX_HUB_PORT',
+  'SANDBOX_HUB_API_UPSTREAM',
+  'SANDBOX_HUB_GATEWAY_UPSTREAM',
+  'SANDBOX_HTTP_API_BASE_URL',
+  'EXTERNAL_AGENT_GATEWAY_URL',
+  'SANDBOX_DEVICE_CONFIG',
   'TALE_PLATFORM_SHARED_CONFIG_DIR',
 ] as const;
 
@@ -836,6 +843,56 @@ describe('session root', () => {
   test('defaults to /var/lib/tale-sandbox/sessions when unset', () => {
     const cfg = loadConfig();
     expect(cfg.hostSessionRoot).toBe('/var/lib/tale-sandbox/sessions');
+  });
+});
+
+/**
+ * The hub sends a connected device's calls on to the backend. Its model
+ * calls go to the model relay, which listens on the backend's address in the
+ * sandbox network alone where the deployment names that network's subnet, as
+ * `tale deploy` does (tale-project/tale#4942), and the spawner is on that
+ * network and on `internal`, where `backend-api` answers too. Docker's
+ * resolver answers a container on two networks with the addresses of one,
+ * `internal` before the `--internal` sandbox network, so the hub asks for the
+ * name in the sandbox network: `<name>.<network>`.
+ */
+describe('the device hub', () => {
+  test("sends a device's model calls to the relay's name in the sandbox network, and its API calls to the bare name", () => {
+    process.env.SANDBOX_HUB_PORT = '8004';
+    expect(loadConfig().hub?.relays).toEqual({
+      api: 'http://backend-api:3005',
+      gateway: 'http://backend-api.tale-sandbox-net:8080',
+    });
+  });
+
+  test('asks for the relay in the network it starts sessions on', () => {
+    process.env.SANDBOX_HUB_PORT = '8004';
+    process.env.SANDBOX_EGRESS_NETWORK = 'acme-sandbox';
+    const cfg = loadConfig();
+    expect(cfg.egressNetwork).toBe('acme-sandbox');
+    expect(cfg.hub?.relays.gateway).toBe(
+      'http://backend-api.acme-sandbox:8080',
+    );
+  });
+
+  test('takes an address it is given as it is', () => {
+    process.env.SANDBOX_HUB_PORT = '8004';
+    process.env.EXTERNAL_AGENT_GATEWAY_URL = 'http://10.30.1.4:8080';
+    process.env.SANDBOX_HTTP_API_BASE_URL = 'http://10.30.1.4:3005';
+    expect(loadConfig().hub?.relays).toEqual({
+      api: 'http://10.30.1.4:3005',
+      gateway: 'http://10.30.1.4:8080',
+    });
+    process.env.SANDBOX_HUB_GATEWAY_UPSTREAM = 'http://relay.example:9000';
+    process.env.SANDBOX_HUB_API_UPSTREAM = 'http://api.example:9005';
+    expect(loadConfig().hub?.relays).toEqual({
+      api: 'http://api.example:9005',
+      gateway: 'http://relay.example:9000',
+    });
+  });
+
+  test('is off unless its port is set', () => {
+    expect(loadConfig().hub).toBeNull();
   });
 });
 

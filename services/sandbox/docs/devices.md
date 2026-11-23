@@ -31,7 +31,17 @@ one process, which holds across neither Kubernetes replicas nor a device.
 | `SANDBOX_HUB_PORT`             | `0` (off)                                                                      | Port of the tunnel door. Only `GET /health` and the WebSocket upgrade at `/sandbox/tunnel` answer there; the signed API stays on `SANDBOX_PORT`. |
 | `SANDBOX_HUB_STATE_DIR`        | `<dirname(SANDBOX_HOST_SESSION_ROOT)>/hub`                                     | Where `placements.json` lives (`/var/lib/tale-sandbox/hub`, inside the host bind mount, so it survives redeploys).                               |
 | `SANDBOX_HUB_API_UPSTREAM`     | `SANDBOX_HTTP_API_BASE_URL`, else `http://backend-api:3005`                    | Where the `api` relay goes.                                                                                                                      |
-| `SANDBOX_HUB_GATEWAY_UPSTREAM` | `EXTERNAL_AGENT_GATEWAY_URL`, else `http://backend-api:8080` (the model relay) | Where the `gateway` relay goes.                                                                                                                  |
+| `SANDBOX_HUB_GATEWAY_UPSTREAM` | `EXTERNAL_AGENT_GATEWAY_URL`, else `http://backend-api.<SANDBOX_EGRESS_NETWORK>:8080` (the model relay, asked for in the sandbox network) | Where the `gateway` relay goes.                                                                                                                  |
+
+The model relay listens on the backend's address in the sandbox network alone
+where the deployment says which subnet that is (`SANDBOX_NETWORK_SUBNET`, which
+`tale deploy` sets). The spawner is on that network and on `internal`, where
+`backend-api` answers too, and Docker's resolver answers a container on two
+networks with the addresses of one, a network that is not `--internal` first:
+the bare name would hand the hub the `internal` addresses, where that relay does
+not listen. `backend-api.<network>` asks for the name in that one network, as a
+session on it sees it (moby's `Sandbox.ResolveName`, Docker Engine 24 to 29).
+The `api` relay keeps the bare name: the API listens on every network.
 
 The proxy publishes the door at `<site>/sandbox/tunnel`, routed by the `sandbox` service's Traefik
 labels (`compose.yml`, `tools/cli/src/lib/compose/services/traefik-labels.ts`) to its

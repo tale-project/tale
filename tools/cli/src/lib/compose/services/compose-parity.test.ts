@@ -18,7 +18,12 @@ import { parse } from 'yaml';
 
 import { setProjectId } from '../../project/project-context';
 import { RULES } from '../../runtime/incus/compile/rules';
-import { generateStatefulCompose } from '../generators/generate-stateful-compose';
+import { SPLIT, THREE_WAY, UNIFIED } from '../app-tier';
+import { buildColorCompose } from '../generators/generate-color-compose';
+import {
+  buildStatefulCompose,
+  generateStatefulCompose,
+} from '../generators/generate-stateful-compose';
 import type { ComposeService, ServiceConfig } from '../types';
 import {
   ALL_SERVICES,
@@ -227,6 +232,64 @@ describe('sandbox device hub parity', () => {
         expect(value).not.toContain(':8003');
       }
     }
+  });
+
+  // The hub sends a device's model calls to `backend-api.<network>:8080`,
+  // the network being the spawner's SANDBOX_EGRESS_NETWORK
+  // (services/sandbox/src/config.ts). The spawner is on `internal` too, where
+  // `backend-api` answers as well, and Docker's resolver answers a container
+  // on two networks with the addresses of one, `internal` first, while the
+  // relay listens on the sandbox network alone (SANDBOX_NETWORK_SUBNET). So
+  // that network must be the one the spawner names, and there every process
+  // with a relay answers `backend-api`.
+  test("the hub's relay name lands on the relay in both pipelines", () => {
+    const spawner = createSandboxService(config);
+    const network = spawner.environment?.SANDBOX_EGRESS_NETWORK;
+    expect(network).toBe('tale-sandbox-net');
+    expect(networkNames(spawner.networks)).toContain('sandbox');
+    expect(buildStatefulCompose(config, 'tale.test').networks?.sandbox).toEqual(
+      { external: true, name: network },
+    );
+    for (const tier of [UNIFIED, SPLIT, THREE_WAY]) {
+      for (const colour of ['blue', 'green'] as const) {
+        const colourCompose = buildColorCompose(
+          { ...config, appTier: tier, sandboxNetworkSubnet: '172.30.0.0/16' },
+          colour,
+        );
+        expect(colourCompose.networks?.sandbox?.name).toBe(network);
+        const relays = Object.entries(colourCompose.services).filter(
+          ([, service]) =>
+            service.environment?.SANDBOX_NETWORK_SUBNET === '172.30.0.0/16',
+        );
+        expect(relays).not.toEqual([]);
+        for (const [, service] of relays) {
+          const networks = Array.isArray(service.networks)
+            ? {}
+            : (service.networks ?? {});
+          expect(networks.sandbox?.aliases).toContain('backend-api');
+        }
+      }
+    }
+
+    // compose.yml: the spawner names the network compose.yml calls
+    // `sandbox`, and `backend-api`, whose relay listens there, joins it under
+    // its service name.
+    expect(compose.services.sandbox?.environment?.SANDBOX_EGRESS_NETWORK).toBe(
+      network,
+    );
+    expect((compose.networks?.sandbox as { name?: string } | null)?.name).toBe(
+      network,
+    );
+    expect(networkNames(compose.services.sandbox?.networks)).toContain(
+      'sandbox',
+    );
+    expect(networkNames(compose.services['backend-api']?.networks)).toContain(
+      'sandbox',
+    );
+    expect(compose.services['backend-api']?.environment).toMatchObject({
+      TALE_ROLE: 'api',
+      SANDBOX_NETWORK_SUBNET: '${SANDBOX_NETWORK_SUBNET:-}',
+    });
   });
 });
 
