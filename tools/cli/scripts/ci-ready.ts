@@ -64,7 +64,8 @@ export const CI_JOBS = {
   ],
   // No release workflow: a release candidate never runs it.
   'sandbox-incus-e2e': ['pr-scope', 'incus'],
-  // No release workflow either; required on its own paths alone (below).
+  // No release workflow either; required on its own paths alone, and parked
+  // where the CLI under test refuses the revision (below).
   'cli-incus-e2e': ['pr-scope', 'incus'],
 } as const;
 
@@ -101,6 +102,30 @@ export function cliIncusRequired({
   return full || required;
 }
 
+/** What `CI ready (CLI Incus E2E)` says of a lab it found parked. */
+export const CLI_INCUS_PARKED =
+  'parked until the switch-role port lands, tale-project/tale#5282';
+
+/**
+ * Whether the CLI Incus E2E's lab is parked: the CLI under test refuses the
+ * revision under test, so every suite would stop at its bootstrap. The
+ * feature line runs its edge on Traefik (the revision carries the edge's
+ * `marker`), which the managed runtime refuses to prepare until the
+ * switch-role port lands, and says so (`refusal`, a sentence). PR scope reads
+ * both from the revision's own checkout
+ * (tools/cli/src/lib/deployment/runtime-edge.ts), so parking ends the day the
+ * refusal does. Anything but a sentence is no refusal: the lab runs.
+ */
+export function cliIncusParked({
+  marker,
+  refusal,
+}: {
+  marker: boolean;
+  refusal: unknown;
+}): boolean {
+  return marker && typeof refusal === 'string' && refusal !== '';
+}
+
 /** Release receipts keep their existing required graph. New ordinary-only
  * checks may be present in a candidate job listing solely as deliberate skips. */
 export function ordinaryOnlyJob(workflow: string, name: string): boolean {
@@ -116,7 +141,6 @@ export const COMPOSE_SERVICES = [
   'db',
   'platform',
   'proxy',
-  'sandbox-llm-gateway',
   'sandbox',
   'sandbox-egress',
   'sandbox-buildkitd',
@@ -446,17 +470,22 @@ export function evaluateReadiness(input: {
         fork ? 'not run for a fork' : undefined,
       );
     if (workflow === 'cli-incus-e2e') {
+      const scope = outputs.get('pr-scope')!;
       const required = cliIncusRequired({
         run: applicable,
         full,
-        required: scopeBoolean(outputs.get('pr-scope')!.required),
+        required: scopeBoolean(scope.required),
       });
+      const parked = scopeBoolean(scope.parked);
       if (!applicable || fork)
         requireResult(
           'incus',
           'skipped',
           fork ? 'not run for a fork' : undefined,
         );
+      // The CLI under test refuses the revision: the lab could only fail, so
+      // its skip is the verdict, required paths or not.
+      else if (parked) requireResult('incus', 'skipped', CLI_INCUS_PARKED);
       else if (required) requireResult('incus', 'success');
       else {
         // Reported, not blocking: the lab must have run, and its verdict

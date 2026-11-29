@@ -935,6 +935,10 @@ export function loadConfig(): SpawnerConfig {
       `SANDBOX_INSTANCE must be lowercase letters, digits and dashes (at most 32); got: ${JSON.stringify(instance)}`,
     );
   }
+  // The Docker network sessions join, and the one the backend's model relay
+  // listens on.
+  const egressNetwork =
+    process.env.SANDBOX_EGRESS_NETWORK ?? 'tale-sandbox-net';
   const hubPort = numEnv('SANDBOX_HUB_PORT', 0, { min: 0, max: 65535 });
   let hub: HubConfig | null = null;
   if (hubPort > 0 && backend !== 'docker') {
@@ -961,7 +965,18 @@ export function loadConfig(): SpawnerConfig {
         gateway:
           process.env.SANDBOX_HUB_GATEWAY_UPSTREAM?.trim() ||
           process.env.EXTERNAL_AGENT_GATEWAY_URL?.trim() ||
-          'http://sandbox-llm-gateway:8080',
+          // The model relay on the backend, which replaced the sandbox LLM
+          // gateway (tale-project/tale#4942), asked for in the sandbox
+          // network alone. Where the deployment names that network's subnet
+          // (`tale deploy` does), the relay listens on the backend's address
+          // in it and nowhere else, and this spawner is on `internal` as
+          // well, where `backend-api` answers too. Docker's resolver answers
+          // a container on two networks with the addresses of one, a network
+          // that is not `--internal` first, so the bare name would hand the
+          // hub the `internal` addresses, where that relay does not listen.
+          // `<name>.<network>` asks for the name in that one network, as a
+          // session on it sees it.
+          `http://backend-api.${egressNetwork}:8080`,
       },
     };
   }
@@ -1066,7 +1081,7 @@ export function loadConfig(): SpawnerConfig {
       bun:
         process.env.SANDBOX_BUN_CACHE_VOLUME_PREFIX ?? 'tale-sandbox-bun-cache',
     },
-    egressNetwork: process.env.SANDBOX_EGRESS_NETWORK ?? 'tale-sandbox-net',
+    egressNetwork,
     egressProxy,
     stdoutMaxBytes: numEnv('SANDBOX_STDOUT_MAX_BYTES', 5 * 1024 * 1024, {
       min: 1024,

@@ -16,6 +16,7 @@ import {
 import { AUTOMATION_PROTOCOL_MIGRATION } from './automation-model';
 import { imageWriterProtocol } from './automation-protocol';
 import { runtimeCommand } from './runtime-command';
+import { TRAEFIK_EDGE_MARKER, TRAEFIK_EDGE_REFUSAL } from './runtime-edge';
 import {
   compileIncusStack,
   incusSandboxDeclaration,
@@ -35,7 +36,6 @@ import {
   RUNTIME_SERVICES,
   runtimeBundleSchema,
   TALE_REGISTRY,
-  TRAEFIK_EDGE_MARKER,
   type PrepareRuntimeOptions,
   type RuntimeBundle,
   type RuntimeDependencies,
@@ -332,10 +332,7 @@ function sourceFiles(
   } catch {
     throw preconditionError(SOURCE_UNAVAILABLE);
   }
-  requireRuntime(
-    !traefikEdge,
-    'This revision runs its edge on Traefik, which the managed runtime cannot prepare yet (tale-project/tale#5282); select a v0.5 Tale revision.',
-  );
+  requireRuntime(!traefikEdge, TRAEFIK_EDGE_REFUSAL);
   try {
     for (const file of ['compose.yml', 'services/proxy/Caddyfile']) {
       requireRuntime(
@@ -593,8 +590,8 @@ export async function prepareRuntime(
     sandboxDeclaration.data === undefined
       ? undefined
       : sandboxBundle(sandboxDeclaration.data, runtimeImage);
-  // On Incus the sessions reach the backend API and the gateway at their
-  // addresses in the plan: nothing is published.
+  // On Incus the sessions reach the backend API and its model relay at their
+  // address in the plan: nothing is published.
   if (sandbox !== undefined)
     applyIncusShape(compose, sandbox, { publish: incus === undefined });
   const productionCompose = stringify(compose, { lineWidth: 0 });

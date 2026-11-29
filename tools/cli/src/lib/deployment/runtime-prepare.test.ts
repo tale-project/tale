@@ -1,10 +1,18 @@
 import { afterEach, describe, expect, setDefaultTimeout, test } from 'bun:test';
-import { readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 
 import { parse, stringify } from 'yaml';
 
+import { ExitCode } from '../../utils/fail';
 import { BUILDKITD_MIRROR_IMAGE } from '../compose/types';
+import { TRAEFIK_EDGE_MARKER, TRAEFIK_EDGE_REFUSAL } from './runtime-edge';
 import {
   hash,
   parseCompose,
@@ -234,7 +242,7 @@ describe('committed source runtime preparation', () => {
     expect(Object.keys(verified.compose.volumes).sort()).toEqual(
       Object.keys(fixture.source.volumes).sort(),
     );
-    expect(bundle.images).toHaveLength(11);
+    expect(bundle.images).toHaveLength(10);
     for (const image of bundle.images) {
       expect(image.reference).toBe(`${image.repository}@${image.digest}`);
       expect(image.architecture).toBe('amd64');
@@ -475,12 +483,35 @@ describe('committed source runtime preparation', () => {
   // on the repository's own source come back (a plain deployment, a container
   // prefix, additional origins with organization creators, an apply on a
   // fresh host).
+  //
+  // The refusal is TRAEFIK_EDGE_REFUSAL, word for word. CI reads that constant
+  // beside the marker to park the CLI Incus E2E on a revision this CLI refuses
+  // (.github/workflows/cli-incus-e2e.yml), so the two go together: the day the
+  // refusal goes, its constant goes with it, and the lab runs again.
   test("refuses the repository's own runtime source, whose edge is Traefik, naming the issue", async () => {
     const { fixture, prepare } = create();
     commitRepositorySource(fixture);
-    await expect(prepare()).rejects.toThrow(
-      'This revision runs its edge on Traefik, which the managed runtime cannot prepare yet (tale-project/tale#5282)',
-    );
+    await expect(prepare()).rejects.toMatchObject({
+      info: { summary: TRAEFIK_EDGE_REFUSAL, code: ExitCode.Precondition },
+    });
+    expect(TRAEFIK_EDGE_REFUSAL).toContain('(tale-project/tale#5282)');
+  });
+
+  // What CI parks on is what the refusal reads: the marker, a committed regular
+  // file, whatever else the revision holds.
+  test('refuses a revision for the Traefik edge marker alone', async () => {
+    const { fixture, prepare } = create();
+    await prepare();
+    mkdirSync(join(fixture.repoRoot, TRAEFIK_EDGE_MARKER, '..'), {
+      recursive: true,
+    });
+    writeFileSync(join(fixture.repoRoot, TRAEFIK_EDGE_MARKER), 'export {};\n');
+    fixture.git('add', '.');
+    fixture.git('commit', '-qm', 'the Traefik edge');
+    fixture.revision = fixture.git('rev-parse', 'HEAD');
+    await expect(prepare()).rejects.toMatchObject({
+      info: { summary: TRAEFIK_EDGE_REFUSAL, code: ExitCode.Precondition },
+    });
   });
 
   // A managed host's runtime pin may lag the CLI pin (ops keeps the CLI at
@@ -714,17 +745,14 @@ describe('the Incus shape of the sandbox service', () => {
     expect(omit(sandbox, 'volumes', 'environment')).toEqual(
       omit(plain.compose.services.sandbox, 'volumes', 'environment'),
     );
+    // The API and the model relay beside it, where the gateway's 8080 was.
     expect(incus.compose.services['backend-api'].ports).toEqual([
       '10.200.50.2:3005:3005',
-    ]);
-    expect(incus.compose.services['sandbox-llm-gateway'].ports).toEqual([
       '10.200.50.2:8080:8080',
     ]);
     for (const service of RUNTIME_SERVICES) {
       if (service === 'sandbox') continue;
-      const published = ['backend-api', 'sandbox-llm-gateway'].includes(
-        service,
-      );
+      const published = service === 'backend-api';
       expect(
         omit(incus.compose.services[service], ...(published ? ['ports'] : [])),
       ).toEqual(

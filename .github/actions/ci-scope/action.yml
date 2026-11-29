@@ -14,6 +14,9 @@ outputs:
   required:
     description: The CLI Incus E2E alone; whether its lab blocks the pull request (cli-incus-required)
     value: ${{ steps.decide.outputs.required }}
+  parked:
+    description: The CLI Incus E2E alone; whether its lab is parked because the CLI under test refuses the revision (tools/cli/src/lib/deployment/runtime-edge.ts, which its job checks out with the edge's marker)
+    value: ${{ steps.decide.outputs.parked }}
   changes:
     description: Validated Build changes from the same frozen PR discovery
     value: ${{ steps.decide.outputs.changes }}
@@ -83,7 +86,6 @@ runs:
         BUILD_platform: ${{ steps.filter.outputs.build_platform }}
         BUILD_db: ${{ steps.filter.outputs.build_db }}
         BUILD_proxy: ${{ steps.filter.outputs.build_proxy }}
-        BUILD_sandbox_llm_gateway: ${{ steps.filter.outputs.build_sandbox-llm-gateway }}
         BUILD_web: ${{ steps.filter.outputs.build_web }}
         BUILD_docs: ${{ steps.filter.outputs.build_docs }}
         BUILD_ui_docs: ${{ steps.filter.outputs.build_ui-docs }}
@@ -96,7 +98,7 @@ runs:
         BUILD_ci_tests: ${{ steps.filter.outputs.build_ci_tests }}
       with:
         script: |
-          const { BUILD_FILTERS, E2E_SERVICES, buildScope, cliIncusRequired, e2eScope, requiresFullScope, scopeBoolean, validateScope } = await import(require('node:url').pathToFileURL(`${process.env.GITHUB_WORKSPACE}/tools/cli/scripts/ci-ready.ts`).href);
+          const { BUILD_FILTERS, E2E_SERVICES, buildScope, cliIncusParked, cliIncusRequired, e2eScope, requiresFullScope, scopeBoolean, validateScope } = await import(require('node:url').pathToFileURL(`${process.env.GITHUB_WORKSPACE}/tools/cli/scripts/ci-ready.ts`).href);
           if (!['integration', 'build', 'e2e', 'cli', 'security', 'sandbox-incus', 'cli-incus'].includes(process.env.SCOPE_FILTER)) throw new Error('Unknown scope filter');
           let decision = { run: true, full: true };
           let required = { run: true, full: true };
@@ -108,7 +110,17 @@ runs:
             if (!full) decision = validateScope({ ...discovery, touched: process.env.SCOPE_TOUCHED });
             if (!full && process.env.SCOPE_FILTER === 'cli-incus') required = validateScope({ ...discovery, touched: process.env.SCOPE_REQUIRED });
           } else if (!full) throw new Error('Non-PR validation cannot be path-filtered');
-          if (process.env.SCOPE_FILTER === 'cli-incus') core.setOutput('required', String(cliIncusRequired({ run: decision.run, full: decision.full, required: required.run })));
+          if (process.env.SCOPE_FILTER === 'cli-incus') {
+            core.setOutput('required', String(cliIncusRequired({ run: decision.run, full: decision.full, required: required.run })));
+            // Parked where the CLI under test refuses the revision: it carries the Traefik edge's marker, and the CLI's module still exports the refusal.
+            const { existsSync, lstatSync } = require('node:fs');
+            const source = `${process.env.GITHUB_WORKSPACE}/tools/cli/src/lib/deployment/runtime-edge.ts`;
+            const edge = existsSync(source) ? await import(require('node:url').pathToFileURL(source).href) : {};
+            const marker = typeof edge.TRAEFIK_EDGE_MARKER === 'string' && lstatSync(`${process.env.GITHUB_WORKSPACE}/${edge.TRAEFIK_EDGE_MARKER}`, { throwIfNoEntry: false })?.isFile() === true;
+            const parked = cliIncusParked({ marker, refusal: edge.TRAEFIK_EDGE_REFUSAL });
+            core.setOutput('parked', String(parked));
+            if (parked) core.notice(`CLI Incus E2E parked: the CLI under test refuses this revision. ${edge.TRAEFIK_EDGE_REFUSAL}`);
+          }
           if (process.env.SCOPE_FILTER === 'build') {
             const filters = Object.fromEntries(BUILD_FILTERS.map(name => [name, full ? 'true' : process.env['BUILD_' + name.replaceAll('-', '_')]]));
             for (const [name, value] of Object.entries(buildScope(filters, decision.full))) core.setOutput(name, value);

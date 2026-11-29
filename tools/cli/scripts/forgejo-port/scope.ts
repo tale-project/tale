@@ -43,6 +43,8 @@ const CI_SCOPE_ACTION = '/actions/ci-scope';
 const OUTPUTS = [
   'run',
   'full',
+  'required',
+  'parked',
   'changes',
   'ci_tests',
   'storybook',
@@ -103,8 +105,10 @@ function fullOutputs(filter: string): Record<string, string> {
         true,
       ),
     );
-  // A run that owes everything is a run the CLI Incus lab blocks.
-  if (filter === 'cli-incus') outputs.required = 'true';
+  // A run that owes everything is a run the CLI Incus lab blocks, and the
+  // port cannot read the revision to park the lab: it runs.
+  if (filter === 'cli-incus')
+    Object.assign(outputs, { required: 'true', parked: 'false' });
   return outputs;
 }
 

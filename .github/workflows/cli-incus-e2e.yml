@@ -17,7 +17,10 @@ name: CLI Incus E2E
 # .github/ci-scope.yml. While the runtime is experimental the verdict blocks
 # only for the paths of `cli-incus-required` (the Incus runtime, its client
 # and this workflow); on the rest of the filter it is reported, not required
-# (.github/CI.md).
+# (.github/CI.md). Where the CLI under test refuses the revision under test
+# (the feature line's Traefik edge, until the switch-role port lands,
+# tale-project/tale#5282), PR scope parks the lab instead: it is skipped, and
+# the verdict accepts that skip and says so. A dispatch is never parked.
 
 on:
   pull_request:
@@ -63,7 +66,11 @@ jobs:
       run: ${{ steps.scope.outputs.run }}
       full: ${{ steps.scope.outputs.full }}
       required: ${{ steps.scope.outputs.required }}
+      parked: ${{ steps.scope.outputs.parked }}
     steps:
+      # The scope's policy, and what its parking reads from the revision: the
+      # Traefik edge's marker and the CLI's module that names it and the
+      # managed runtime's refusal of it, a module that imports nothing.
       - name: Checkout
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
         with:
@@ -72,7 +79,14 @@ jobs:
             /.github/actions/ci-scope/action.yml
             /.github/ci-scope.yml
             /tools/cli/scripts/ci-ready.ts
+            /tools/cli/src/lib/deployment/runtime-edge.ts
+            /services/proxy/render/config.js
           sparse-checkout-cone-mode: false
+      # Besides the paths, whether the lab is parked: the revision carries the
+      # Traefik edge's marker and the CLI built from it still refuses such a
+      # revision, which the managed runtime cannot prepare until the
+      # switch-role port lands (tale-project/tale#5282), so every suite would
+      # stop at that refusal.
       - name: Decide applicability
         id: scope
         uses: ./.github/actions/ci-scope
@@ -82,13 +96,15 @@ jobs:
   incus:
     name: CLI on Incus
     needs: pr-scope
-    # A pull request runs the lab only when PR scope finds a path it covers. A
-    # draft is held, and so is a fork's pull request (it is not trusted with a
-    # root-owned lab).
+    # A pull request runs the lab only when PR scope finds a path it covers and
+    # has not parked it (the CLI under test refuses the revision). A draft is
+    # held, and so is a fork's pull request (it is not trusted with a
+    # root-owned lab). A dispatch runs it whatever the revision.
     if: >-
       !cancelled() &&
       (github.event_name != 'pull_request' ||
       (needs.pr-scope.outputs.run == 'true' &&
+      needs.pr-scope.outputs.parked == 'false' &&
       github.event.pull_request.draft != true &&
       github.event.pull_request.head.repo.fork != true))
     runs-on: ${{ inputs.runner || 'ubuntu-latest' }}
@@ -129,7 +145,7 @@ jobs:
           SUITES: ${{ inputs.suites }}
         run: bash tools/cli/e2e/incus/suites.sh "$SUITES" | tee -a "$GITHUB_OUTPUT"
 
-      # Eight image builds and the node's pool need the room the Build
+      # Seven image builds and the node's pool need the room the Build
       # workflow's runtime build does.
       - name: Reclaim disk space
         env:

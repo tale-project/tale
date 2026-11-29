@@ -1,6 +1,6 @@
 # Sandbox harness — OpenCode (`opencode run`). Managed only: its provider
-# config points at the platform gateway and authenticates with the session
-# virtual key; there is no bring-your-own path. The prompt rides argv for
+# config points at the platform's model relay and authenticates with the
+# turn's model key; there is no bring-your-own path. The prompt rides argv for
 # compatibility with existing runtime images. `opencode run` has no turn-cap flag; the
 # runaway backstop is the platform runner.
 #
@@ -52,6 +52,17 @@ exec:
   stdin:
     mode: none
   env:
+    # The workspace's own OpenCode configuration stays out of the turn: no
+    # opencode.json or opencode.jsonc found up from the working directory
+    # (plugins, MCP servers, agents and their prompts, instructions), and
+    # none of its .opencode directories (plugins, tools, agents, commands).
+    # The configuration this exec passes in OPENCODE_CONFIG_CONTENT still
+    # applies, and skills still load. OpenCode then looks for AGENTS.md in
+    # its own config directory rather than the project, so the instructions
+    # fragment below names the repository's. Observed on 1.18.34 against a
+    # local stand-in for the chat API.
+    base:
+      OPENCODE_DISABLE_PROJECT_CONFIG: '1'
     managed:
       TALE_GATEWAY_TOKEN: '${gateway.token}'
   # The instructions addendum: OpenCode has no --append-system-prompt flag;
@@ -112,9 +123,13 @@ exec:
               websearch: deny
             share: disabled
             autoupdate: false
+        # The staged addendum, then the repository's AGENTS.md: with the
+        # project configuration off (see env above) OpenCode no longer finds
+        # it on its own. A file that does not exist is skipped.
         - instructionsRef:
             path: instructions
             prefix: /agent/
+            also: ['${workdir}/AGENTS.md']
         # The bridge is the platform's MCP server, a `remote` one reached
         # over HTTP, so no relay process starts. The session key rides
         # {env:…} in its bearer header like the provider apiKey above (config

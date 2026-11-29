@@ -27,8 +27,8 @@ credentialPolicy:
 credentialEnvKeys:
   - OPENAI_API_KEY
   - TALE_GATEWAY_TOKEN
-# The pinned CLI speaks ONLY the OpenAI Responses API to the gateway (see the
-# `wire_api` note in the exec section).
+# The pinned CLI speaks ONLY the OpenAI Responses API to the model relay (see
+# the `wire_api` note in the exec section).
 gatewayWire: openai-responses
 modelIdDialect: vendor-native
 promptTransport: stdin-text
@@ -52,13 +52,24 @@ exec:
         - 'approval_policy="never"'
         - '-c'
         - 'sandbox_mode="danger-full-access"'
+    # The working directory is an untrusted project: none of the workspace's
+    # own Codex configuration loads (no .codex/config.toml with its MCP
+    # servers, instructions files, model settings and hooks, and no project
+    # exec policies). Left without a trust level, `codex exec` marks a
+    # directory it can write trusted on its own (and records that in
+    # CODEX_HOME). The value is an inline table: `-c` splits a dotted key on
+    # every dot, so a quoted path cannot be a key segment. Untrusted, Codex
+    # also skips the repository's AGENTS.md, which the instructions slot
+    # below names for the agent to read. Skills still load. Observed on
+    # 0.160.0 against a local stand-in for the Responses API.
+    - args: ['-c', 'projects={${workdir.toml}={trust_level="untrusted"}}']
     # MANAGED: native web search is ungoverned (no audit / untrusted-source
     # wrapping / metering) AND defaults to "live" under a full-access
     # sandbox — force-disable it; web access routes through the capability
-    # bridge instead. Model calls route through the platform gateway via a
-    # custom provider (`model_providers.tale`): the pinned Codex speaks ONLY
+    # bridge instead. Model calls route through the platform's model relay via
+    # a custom provider (`model_providers.tale`): the pinned Codex speaks ONLY
     # the OpenAI Responses API (`wire_api = "chat"` is a startup error), so
-    # the provider pins `wire_api = "responses"` — the gateway serves
+    # the provider pins `wire_api = "responses"` — the relay serves
     # /openai/v1/responses and translates Responses→Chat for chat-only
     # upstreams. The bearer key is read from the exec env via `env_key`,
     # never placed on argv (process lists leak argv).
@@ -76,9 +87,9 @@ exec:
         - '-c'
         - 'model_providers.tale.wire_api="responses"'
         # Codex runs its own idle watchdog per stream and RESENDS the request
-        # when it fires. Its default is shorter than the gateway's own idle
+        # when it fires. Its default is shorter than the relay's own idle
         # budget, so a slow prefill (a local model, a cold cache) had the
-        # gateway still serving turn one while Codex asked for it again.
+        # relay still serving turn one while Codex asked for it again.
         # Both ends now wait the same number of milliseconds; a TOML integer,
         # so the value carries no quotes.
         - '-c'
@@ -128,9 +139,13 @@ exec:
     # a Tale instructions update on stdin, ahead of the brief. The resume
     # slot states that need (`instructions: recorded`), which
     # `resumeKeepsRecordedInstructions` reads.
+    # The workspace-agents-md transform puts the note to read the
+    # repository's AGENTS.md ahead of the addendum (see the trust slot
+    # above), so the flag rides every turn.
     - instructions:
         flag: '-c'
         configKey: developer_instructions
+        transform: workspace-agents-md
     # MCP servers as `mcp_servers.<id>` config pairs. The bridge is the
     # platform's MCP server, reached over HTTP: Codex reads its bearer token
     # from the one variable `bearer_token_env_var` names, so the session key

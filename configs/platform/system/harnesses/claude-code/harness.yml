@@ -54,6 +54,20 @@ exec:
         - stream-json
         - '--verbose'
         - '--include-partial-messages'
+    # The working directory's own Claude Code configuration stays out of the
+    # turn. With the user source alone the CLI reads no .claude/settings.json
+    # or .claude/settings.local.json there: none of their environment, hooks,
+    # helper commands, permission rules or output style applies, and no
+    # project skills, agents or commands load. The managed settings the image
+    # installs and this exec's own flags still apply, and the user source is
+    # the session's own config dir (CLAUDE_CONFIG_DIR), where the built-in
+    # skills are linked. The repository's CLAUDE.md and .claude/rules are
+    # guidance the agent keeps: the working directory named with --add-dir,
+    # with CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD below, loads them as
+    # before. Observed on 2.1.285 against a local stand-in for the Messages
+    # API: a workspace's settings files changed nothing in the turn, and its
+    # CLAUDE.md and rules reached the model.
+    - args: ['--setting-sources', 'user', '--add-dir', '${workdir}']
     # plan: read-only exploration; the CLI denies writes and the turn ends
     # with the proposed plan (ExitPlanMode carries it in input.plan). The
     # platform gates execution — approval starts a fresh act turn that
@@ -89,7 +103,7 @@ exec:
     # whole turn). The managed default-slot pins carry the BARE id
     # (${model.raw}) so the CLI doesn't 404 resolving opus/sonnet/haiku/
     # fable aliases — or a subagent's frontmatter model — against the
-    # virtual key's single-model allowlist. Since CLI 2.1.251 the subagent
+    # turn key's single-model allowlist. Since CLI 2.1.251 the subagent
     # pin is only a DEFAULT: a full model id in an agent definition (a
     # cloned repo's .claude/agents/*.md) wins over it — observed on 2.1.283:
     # `model: claude-sonnet-4-6` requested that model — so the FORCE flag
@@ -153,6 +167,9 @@ exec:
     base:
       CLAUDE_CONFIG_DIR: /agent/.runtime/home/.claude
       CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1'
+      # The CLAUDE.md files of the --add-dir directories load (see the
+      # setting sources above).
+      CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD: '1'
     # MANAGED: Anthropic Messages route on the platform gateway; the session
     # key is a bearer token (ANTHROPIC_AUTH_TOKEN takes precedence over
     # X-Api-Key). Blank the API key so it never conflicts with the bearer
@@ -161,11 +178,11 @@ exec:
       ANTHROPIC_BASE_URL: '${gateway.baseUrl}/anthropic'
       ANTHROPIC_AUTH_TOKEN: '${gateway.token}'
       ANTHROPIC_API_KEY: ''
-      # Wait for a silent stream as long as the gateway does. On its own the
-      # CLI (2.1.173) abandons a stream after 300 s without a chunk ("Stream
-      # idle timeout - no chunks received") and sends the request again while
-      # the gateway is still serving the first one, so a local model whose
-      # prefill outlasts 300 s gets the same turn twice. The gateway's idle
+      # Wait for a silent stream as long as the model relay does. On its own
+      # the CLI (2.1.173) abandons a stream after 300 s without a chunk
+      # ("Stream idle timeout - no chunks received") and sends the request
+      # again while the relay is still serving the first one, so a local model
+      # whose prefill outlasts 300 s gets the same turn twice. The relay's idle
       # budget (SANDBOX_LLM_GATEWAY_STREAM_IDLE_TIMEOUT_SECONDS, default 600 s)
       # is the real bound, so the CLI follows it; the CLI keeps 300 s as a
       # floor, so a smaller budget changes nothing. Leave

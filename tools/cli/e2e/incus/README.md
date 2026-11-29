@@ -12,7 +12,10 @@ node is the one `services/sandbox/e2e/incus/lab.sh` builds (`install`, `storage`
 `registry`: Zabbly's pinned Incus, a ZFS pool on a file, a pinnable server certificate, a
 local registry on `127.0.0.1:5000`). `CI ready (CLI Incus E2E)` reports the run; while the
 runtime is experimental it blocks a pull request only on the paths the runtime owns
-(`.github/CI.md`, "CLI Incus E2E").
+(`.github/CI.md`, "CLI Incus E2E"). Where the CLI under test refuses the revision, as the
+feature line's Traefik edge is refused until tale-project/tale#5282, the lab is parked: a
+pull request skips it and the check says so. A dispatch runs it anyway, and its suites stop
+at their bootstrap with the refusal.
 
 ## The lab
 
@@ -44,7 +47,7 @@ others. The workflow runs them in this order (`suites.sh`).
 | `logs` | a running console is not read without `--consume`; `--since` is refused; `--follow --consume` warns once, polls, and shows every line once until the service ends; the compiled `tale logs` refuses a workspace on Incus without its credentials |
 | `crash-loop` | a service that exits at once is read by `tale logs` while it crashes, then ends stopped once `boot.autorestart` gives up, and is reported "stopped after repeated crashes" with the console Incus kept |
 | `stop` | Postgres shuts down cleanly under Incus's stop and starts with no recovery; the worker hears SIGTERM and drains; both inside the timeout, never killed |
-| `sandbox` | a session the stack's spawner makes resolves and reaches the backend API and the LLM gateway, and nothing else: no other name, and the database, the platform, the proxy and the Incus API stay closed |
+| `sandbox` | a session the stack's spawner makes resolves and reaches the backend API and the model relay beside it, and nothing else: no other name, and the database, the platform, the proxy and the Incus API stay closed |
 | `export-client` | the credential export of a managed native client: private files, an exact replay. Off unless `TALE_E2E_NATIVE_CLIENT=1` (Known findings) |
 | `flip` | twenty flips of the workspace under HTTP, server-sent event streams, a 1 Hz `/api/health` poller and a sandbox session calling the backend, all but the session through the edge: no 5xx, edge 502/503/504, maintenance page or `UPSTREAM_UNAVAILABLE`; the retired colour serves nothing new after its withdrawal window (by serving identity); a stream ends only at the retirement of its colour and reconnects at once |
 | `streams` | a stream opened on the new colour during a flip survives the rest of it and an in-place roll of the other role; a roll of its own role ends one replica's streams at a time, and each reconnects |
