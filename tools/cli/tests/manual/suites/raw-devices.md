@@ -1,6 +1,6 @@
 # Raw sandbox devices
 
-> **Prefix** `RAW-` · **Reset** `tale sandbox disconnect` between groups · **Cost** 60 min
+> **Prefix** `RAW-` · **Reset** `tale sandbox disconnect` between groups · **Cost** 90 min
 
 A machine connected as a sandbox device that runs its sandboxes directly on itself, with no
 container ([the contract](../../../../../services/sandbox/docs/raw.md)): connecting it isolated
@@ -31,6 +31,11 @@ an ordinary account) and a real Mac, against a Tale site the person administers.
 - [ ] `RAW-B1` · **Start a task on an agent that runs Codex while Codex is not installed on the host** → the run does not start on this device: it runs on the server, or waits for room, and never fails with `codex: command not found`.
 - [ ] `RAW-B2` · **Run `tale sandbox connect https://<SITE> --token tsdj_… --runtime raw --isolation isolated` as an ordinary account** → it exits `3` with `takes root` before it uses the token (the token still connects a second time).
 - [ ] `RAW-F7` · **Run `sudo tale sandbox disconnect --force`** → `systemctl status tale-sandbox-device.service` reads `could not be found`, `getent passwd tale-slot-01` prints nothing, and `/var/lib/tale-sandbox` is gone.
+- [ ] `RAW-F15` · **On a Linux host without Claude Code (`command -v claude` prints nothing), run `sudo tale sandbox connect https://<SITE> --token tsdj_… --runtime raw --install claude-code`** → before `is connected` it prints `Installed Claude Code <version>` and `Its sandboxes run Claude Code <version>`; `/var/lib/tale-sandbox/agents/bin/claude --version` prints that version, and a task on a Claude Code agent runs that `claude` (`ps -o user,args -u tale-slot-01`).
+- [ ] `RAW-F16` · **From a running task's turn, start `nohup sleep 1000 >/dev/null 2>&1 &` and write a file under `/tmp`, then run `sudo tale sandbox disconnect --force`** → it prints `Stopped 1 running sandbox`; afterwards `pgrep -f 'sleep 1000'`, `getent passwd tale-slot-01` and `getent group tale-slot-01` print nothing, and `find /tmp /var/tmp -nouser` lists nothing of the slot's.
+- [ ] `RAW-F17` · **Connect with `sudo tale sandbox connect … --runtime raw --root /srv/tale-device`, then run `sudo tale sandbox status` from any directory** → it shows the device with `Directory` `/srv/tale-device`; `sudo tale sandbox disconnect --force` then removes `/srv/tale-device`.
+- [ ] `RAW-B6` · **On the connected isolated device, run `tale sandbox disconnect --force` as an ordinary account** → it exits `3` with `only root can end them … Nothing changed`; Settings still lists the device as Online and `systemctl is-active tale-sandbox-device.service` prints `active`.
+- [ ] `RAW-B7` · **On a Linux host, run `sudo -u <an ordinary account> tale sandbox connect https://<SITE> --token tsdj_… --runtime raw`** → it exits `3` with `a shell from sudo or su has none` before it uses the token (the token still connects from that account's own login).
 
 ## A shared device on macOS · an ordinary account
 
@@ -38,15 +43,19 @@ an ordinary account) and a real Mac, against a Tale site the person administers.
 - [ ] `RAW-F9` · **Start a task on an agent that runs Claude Code** → its turn runs as your account in `~/.tale/sandbox/sessions/ses-<id>/workspace`, and the transcript names `/agent/workspace`.
 - [ ] `RAW-B3` · **Run `sudo tale sandbox connect … --runtime raw --isolation shared`** → it exits `3` with `never as root`.
 - [ ] `RAW-F10` · **Run `tale sandbox disconnect --keep-data --force`** → the launch agent is gone (`launchctl print gui/$(id -u)/dev.tale.sandbox-device` fails) and `~/.tale/sandbox/sessions` still holds the workspaces.
+- [ ] `RAW-F18` · **On a Mac whose Claude Code came from npm under nvm (`command -v claude` names `~/.nvm/…`), run the shared connect** → it prints `Its sandboxes run Claude Code <version>` before `is connected`, and a task on a Claude Code agent runs that `claude` (`ps -o args -u $(id -u) | grep claude`).
+- [ ] `RAW-B8` · **Over SSH to the Mac while no one is logged in on its screen, run the shared connect** → it exits `3` with `No desktop session of yours runs on this Mac … Nothing changed`, and the token still connects once you log in on the Mac.
 
 ## Updates
 
 - [ ] `RAW-F11` · **Connect a device with automatic updates on, then update the Tale site to the next release** → within the next ticket renewal the device reads the site's release in Settings, and `update-status.json` in the device's directory reads `"state":"idle"` with the new release.
 - [ ] `RAW-F14` · **Connect a device with `--no-service`, then update the Tale site to the next release** → the connect says the device follows no release by itself, its `device.json` holds `"autoUpdate": false`, and the device keeps its release (the site lists it as behind) until `tale sandbox update` runs, which says to start the device again.
+- [ ] `RAW-F20` · **On a device where Tale installed Claude Code, update the Tale site to a release whose runtime image pins another Claude Code version** → once the device runs the new release, `<device directory>/agents/installed.json` names the new version, and Settings → Sandboxes shows it within ten minutes.
 - [ ] `RAW-B4` · **On a device that updates itself, replace the next release's `tale_checksums.txt` line of the platform's binary with another SHA-256 (a test site's release only), then update the site** → the device stays on its release, Settings shows **Update failed**, and `update-status.json` names `is not the one … lists`.
 
 ## Sign-ins
 
 - [ ] `RAW-F12` · **On a connected device, run `claude setup-token`, then `tale sandbox login claude-code` and paste the token at the hidden prompt** → it ends `This device keeps a Claude Code sign-in`; `ls -l <device home>/logins/claude-code.json` reads `-rw-------` (root's on an isolated device); `tale sandbox logins` lists **Claude Code** with today's date and never the token; Settings → Sandboxes shows the device's **Claude Code sign-in** within one status (about 15 seconds).
 - [ ] `RAW-F13` · **Run `tale sandbox logout claude-code`** → it ends `Removed this device's claude-code sign-in`, and Settings stops listing the sign-in within one status.
+- [ ] `RAW-F19` · **On a device that holds a sign-in, run `tale sandbox disconnect --keep-data --force`** → `ls <device home>` lists `sessions` alone: no `logins/` (and so no token) is left.
 - [ ] `RAW-B5` · **Run `tale sandbox login codex`, and `echo short | tale sandbox login claude-code`** → the first exits `2` naming `claude-code` as the one harness a device holds a sign-in for; the second exits `2` with `no sign-in token`; nothing is written under `logins/`.

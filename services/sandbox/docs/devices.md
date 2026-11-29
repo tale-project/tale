@@ -290,7 +290,8 @@ A device can hold a harness's own sign-in, so the organization's runs on it work
 machine's subscription (`src/devices/logins.ts`). `tale sandbox login claude-code` stores the
 long-lived token `claude setup-token` prints in `<stateDir>/logins/claude-code.json`, readable by
 the device's account alone (root's on an isolated raw device, so no sandbox's account can read
-it); `tale sandbox logout` removes it, `tale sandbox logins` lists them. The token never leaves
+it); `tale sandbox logout` removes it, `tale sandbox logins` lists them, and `tale sandbox
+disconnect` removes every one, whatever else it keeps. The token never leaves
 the machine:
 
 - The device reports which harnesses it holds a sign-in for, and since when, never the secret:

@@ -907,14 +907,30 @@ Les commandes de configuration n’ont pas de `--dry-run` : utilise `stage`, `v
 
 ### Appareil de sandbox {#sandbox-device}
 
-Ces commandes exécutent les sandboxes de ton organisation Tale sur la machine où tu les lances. [Exécuter les sandboxes sur tes propres appareils](/fr/platform/admin/sandbox-devices) explique comment ajouter un appareil dans **Paramètres > Sandboxes**, qui fournit la commande `connect`. L’appareil conserve sa configuration et ses espaces de travail dans `~/.tale/sandbox` ; `TALE_SANDBOX_HOME` les déplace.
+Ces commandes exécutent les sandboxes de ton organisation Tale sur la machine où tu les lances. [Exécuter les sandboxes sur tes propres appareils](/fr/platform/admin/sandbox-devices) explique comment ajouter un appareil dans **Paramètres > Sandboxes**, qui fournit la commande `connect`. L’appareil conserve sa configuration et ses espaces de travail dans `~/.tale/sandbox` ; `TALE_SANDBOX_HOME` les déplace. Un appareil raw isolé les conserve dans `/var/lib/tale-sandbox` (macOS : `/usr/local/var/tale-sandbox`) ou dans le répertoire indiqué à sa connexion.
 
-`tale sandbox connect <site> --token <token>` — connecter cette machine à l’organisation qui a émis le jeton : la commande vérifie Docker (et propose de l’installer), enregistre la machine et démarre les conteneurs de l’appareil dans la version du serveur. `site` est ton site Tale, par exemple `https://your-org.tale.dev`. Le jeton (`tsdj_…`) ne fonctionne qu’une fois, dans l’heure. Linux et macOS uniquement. Un appareil ne fonctionne qu’avec Docker : `connect` et `update` refusent dans un espace de travail qui déclare le runtime Incus, avant que le jeton soit utilisé.
+`tale sandbox connect <site> --token <token>` — connecter cette machine à l’organisation qui a émis le jeton : la commande vérifie Docker (et propose de l’installer), enregistre la machine et démarre les conteneurs de l’appareil dans la version du serveur. `site` est ton site Tale, par exemple `https://your-org.tale.dev`. Le jeton (`tsdj_…`) ne fonctionne qu’une fois, dans l’heure. Linux et macOS uniquement. Pour un appareil Docker, `connect` et `update` refusent dans un espace de travail qui déclare le runtime Incus, avant que le jeton soit utilisé.
 
 - `--name <name>` — le nom que Tale affiche pour l’appareil (par défaut : le nom d’hôte de la machine). Les caractères autres que `A`–`Z`, `a`–`z`, les chiffres, `.`, `-` et `_` deviennent des tirets.
 - `--max-sessions <n>` — combien de sandboxes tournent ici en même temps, de 1 à 256 (par défaut : une pour deux CPU et pour 4 Gio de mémoire utilisables par Docker, 16 au plus).
 - `--no-auto-update` — ne pas suivre automatiquement la version du serveur ; lance plutôt `tale sandbox update` après chaque mise à jour de Tale.
 - `--docker-socket <path>` — le socket Docker qu’utilisent les conteneurs de l’appareil, pour Docker rootless (par défaut : `/var/run/docker.sock`).
+- `--token-file <path>` — lire le jeton dans un fichier, ou dans `TALE_SANDBOX_JOIN_TOKEN`, plutôt que sur la ligne de commande.
+
+Avec `--runtime raw`, l’appareil exécute ses sandboxes [directement sur cette machine](/fr/platform/admin/sandbox-devices#raw-devices), sans Docker. Avant d’utiliser le jeton, il vérifie que le gestionnaire de services de la machine peut faire tourner l’appareil et indique les environnements d’agent que ses sandboxes trouvent. Ces options s’y appliquent :
+
+- `--runtime <runtime>` — `docker` (par défaut) ou `raw`.
+- `--isolation <isolation>` — `isolated` exécute chaque sandbox sous son propre compte et demande les droits root (par défaut avec `sudo`) ; `shared` exécute toutes les sandboxes sous ton compte (par défaut sinon).
+- `--install <harness>` — installer d’abord un environnement d’agent pour les sandboxes, dans la version qu’utilise cette version de Tale (`claude-code`). Répète l’option pour en installer d’autres.
+- `--path <dir>` — un répertoire où des environnements d’agent sont installés, parcouru avant ceux du système (répète l’option pour en ajouter). Par défaut : `/opt/tale-agents/bin` pour un appareil isolé ; pour un appareil partagé, les répertoires du `PATH` de ton shell de connexion.
+- `--root <dir>` — le répertoire de l’appareil (par défaut : `/var/lib/tale-sandbox`, sous macOS `/usr/local/var/tale-sandbox`, en mode isolé ; `~/.tale/sandbox` en mode partagé).
+- `--slot <account>` — mode isolé : un compte existant sous lequel exécuter les sandboxes (répète l’option pour en ajouter). Sans elle, `connect` crée un compte par sandbox.
+- `--binary <path>` — le binaire `tale` depuis lequel l’appareil tourne (par défaut : une copie de celui-ci dans le répertoire de l’appareil).
+- `--no-service` — n’installer aucun service : lance `tale sandbox device run --config <dir>/device.json` avec ton propre gestionnaire de services.
+
+`tale sandbox install <harness>` — installer un environnement d’agent pour les sandboxes d’un appareil raw, dans la version qu’utilise cette version de Tale, et faire en sorte que l’appareil le signale tout de suite. Uniquement `claude-code`. Sur un appareil isolé, lance-la avec `sudo`.
+
+`tale sandbox login <harness>`, `tale sandbox logout <harness>`, `tale sandbox logins` — enregistrer, retirer ou lister la connexion d’un environnement d’agent sur cet appareil, pour que les exécutions de l’organisation utilisent ici [l’abonnement de cette machine](/fr/platform/admin/sandbox-devices#sign-ins). Uniquement `claude-code`. `login` lit le jeton dans `--token-file`, sur l’entrée standard ou dans une invite masquée.
 
 `tale sandbox status` — afficher la connexion, l’organisation, la version et les conteneurs de l’appareil, ainsi que les sandboxes en cours d’exécution. Aucun argument.
 
@@ -925,9 +941,9 @@ Ces commandes exécutent les sandboxes de ton organisation Tale sur la machine o
 - `-f, --follow` — continuer à afficher les nouvelles lignes.
 - `--tail <lines>` — combien de lignes afficher d’abord (par défaut : `200`).
 
-`tale sandbox disconnect` — retirer l’appareil de son organisation, arrêter ses sandboxes et supprimer leurs espaces de travail de cette machine. La commande demande d’abord confirmation et ne change rien tant que Docker ne tourne pas. Si le serveur est injoignable, la machine est tout de même nettoyée, et un administrateur retire l’appareil dans **Paramètres > Sandboxes**.
+`tale sandbox disconnect` — retirer l’appareil de son organisation, arrêter ses sandboxes et supprimer leurs espaces de travail de cette machine. La commande demande d’abord confirmation et ne change rien tant que Docker ne tourne pas ou, pour un appareil raw isolé, tant qu’elle ne s’exécute pas en root. Un appareil raw perd aussi le service, les comptes et les environnements d’agent que `connect` a mis en place. Si le serveur est injoignable, la machine est tout de même nettoyée, et un administrateur retire l’appareil dans **Paramètres > Sandboxes**.
 
-- `--keep-data` — conserver les espaces de travail sur cette machine.
+- `--keep-data` — conserver les espaces de travail sur cette machine. Les connexions de l’appareil et tout ce qu’il conservait d’autre sont supprimés dans tous les cas.
 - `-f, --force` — ignorer l’invite de confirmation.
 
 ### Avancé

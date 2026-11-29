@@ -30,10 +30,16 @@ tale sandbox connect https://your-tale-site --token tsdj_… --runtime raw
 | `--isolation`              | `isolated` (default as root) or `shared` (default otherwise). Isolated needs root; shared refuses root.                                                     |
 | `--slot <account>`         | Isolated: an existing account to run sessions as (repeat). Without it, `connect` makes `tale-slot-01…NN` (macOS: hidden `_tale-slot-01…`), one per session. |
 | `--root <dir>`             | The device's directory. Default: `/var/lib/tale-sandbox` (Linux) or `/usr/local/var/tale-sandbox` (macOS) when isolated, `~/.tale/sandbox` when shared.      |
-| `--path <dir>`             | Where harnesses are installed, searched before the system's directories (repeat). Default: `/opt/tale-agents/bin` when isolated; the user's own bin directories when shared. |
+| `--path <dir>`             | Where harnesses are installed, searched before the system's directories (repeat). Default: `/opt/tale-agents/bin` when isolated; when shared, the directories of the `PATH` the user's login shell builds (`$SHELL -l -i`, asked once), then the usual install directories. |
+| `--install <harness>`      | Tale installs the harness for the sessions first ([below](#harnesses-tale-installs)). `claude-code` only.                                                    |
 | `--binary <path>`          | The `tale` binary the device runs from. Default: a copy of the one running `connect`, in `<root>/bin`.                                                        |
 | `--token-file <path>`      | The join token from a file (or `TALE_SANDBOX_JOIN_TOKEN`), so it never sits on a command line.                                                               |
 | `--no-service`             | Write the device's config only; whoever manages the machine runs `tale sandbox device run --config <root>/device.json` under its own service manager.         |
+
+Before it spends the token, `connect` checks that the machine's service manager can take the
+device (systemd as init for a system unit; the user's own systemd, which a shell from `sudo` or
+`su` lacks, for a user unit; a desktop session for a launch agent), installs what `--install`
+names, and says which harnesses the sessions find, tried as their account (`findRawHarnesses`).
 
 Without `--no-service`, `connect` installs the service that keeps the device running: a systemd
 unit `tale-sandbox-device.service` (system when isolated, the user's when shared) or a launchd job
@@ -42,16 +48,29 @@ unit `tale-sandbox-device.service` (system when isolated, the user's when shared
 (`KillMode=process`) and launchd leaves the process groups it started (`AbandonProcessGroup`): the
 sessions outlive a restart of the device, which takes them back from their records when it starts.
 
-`tale sandbox status`, `logs`, `update` and `disconnect` know a raw device. `disconnect` ends every
-session (each slot's processes, or each runnerd's tree), removes the service, the slot accounts it
-made and the device's directory (`--keep-data` keeps the workspaces).
+`tale sandbox status`, `logs`, `update`, `install` and `disconnect` know a raw device, and find one
+connected with `--root` through the service definition `connect` wrote (its `--config`).
+`disconnect` stops the service first, so no session starts while the rest happens; then ends
+every session through the backend's own stop (`teardownRawDevice` below) and takes every slot
+back, and only then removes the slot accounts it made, with their groups, turns off the
+lingering a user unit's `connect` turned on, and removes the device's directory. `--keep-data`
+keeps `sessions/` alone (handed to root when the accounts it belonged to go): the sign-ins,
+records, runtime, harnesses and logs go either way. An isolated device's disconnect refuses
+anyone but root before it changes anything.
 
 ## The runtime is the `tale` binary
 
 The CLI carries everything a raw device runs (`tools/cli/scripts/generate-raw-runtime.ts`): this
-spawner, bundled for Bun with its lazy backends in chunks of their own; runnerd; the runtime image's
-helper programs (the harness wrappers, Claude Code's hooks, the git credential helper, the MCP
-bridges) and its Claude Code managed settings. `tale sandbox device run` lays them out under
+spawner, bundled for Bun with its lazy backends in chunks of their own; the raw backend's own tools
+for the CLI (`src/backend/raw/raw-device-tools.ts`: `teardownRawDevice`, the device's end at a
+disconnect, and `findRawHarnesses`); runnerd; the runtime image's helper programs (the harness
+wrappers, Claude Code's hooks, the git credential helper, the MCP bridges, `tale-vision`) and its
+Claude Code managed settings. The CLI imports the tools' bundle as it imports the spawner's, so it
+keeps no second copy of how a session ends. A helper the image runs with its Node
+(`#!/usr/bin/env node`: the connectors bridge, `tale-vision-transcribe`) moves to `libexec/`, and
+`bin/` holds a launcher that runs it with the device's own `tale` binary as Bun: the machine needs
+no Node of its own (one with Claude Code's native build alone has none), and every device runs it
+on the runtime it was built with. `tale sandbox device run` lays them out under
 `<root>/lib/<release>-<digest>/` (readable by every slot, the newest three kept, since a running
 runnerd loads its lazy chunks from the directory it started in) and imports the spawner bundle in
 its own process. Each runnerd is the same binary started with `BUN_BE_BUN=1`, which makes a
@@ -79,8 +98,10 @@ Under the device's root:
 | `logs/<id>.log`       | runnerd's own output.                                                                                                         |
 
 A create lays the directory out (Claude Code's settings in `.runtime/home/.claude/settings.json`,
-rewritten on every start so a turn that edited them gets the device's back), clears what an
-earlier incarnation left in `.runtime/tmp`, and starts runnerd detached in a process group of its
+rewritten on every start so a turn that edited them gets the device's back; a `.profile` and a
+`.zprofile` in its home, written when absent, that put `TALE_SESSION_PATH` back in front of the
+`PATH` a login shell's `/etc/profile` reset or reordered, as the image's `/etc/profile.d/tale-path.sh`
+does), clears what an earlier incarnation left in `.runtime/tmp`, and starts runnerd detached in a process group of its
 own, as the session's slot account on an isolated device. runnerd takes a loopback port the kernel
 picks (`TALE_RUNNERD_LISTEN=127.0.0.1:0`) and names it in `.runtime/runnerd-ready.json`; the create
 waits for that and for runnerd's health check, failing at once when runnerd exits. Each start gets
@@ -135,8 +156,11 @@ A slot that runs a process while no session holds it (a crash between a start an
 ended by the periodic sweep.
 
 **Shared**: every session runs as the device's account, with its own `HOME` and `TMPDIR`. A stop
-ends runnerd, everything below it and the process groups its execs led; runnerd ends what an exec
-left behind when the exec ends. Sessions can read one another's files, and anything the account
+ends runnerd, everything below it and the process groups its execs led, while that runnerd is the
+record's (its pid and start time: a pid a reboot handed to another program is never signalled),
+and every process of the account that carries the session's tag (`TALE_RAW_SESSION`, which each
+exec inherits; read from `/proc` on Linux), which is what finds an exec's processes once their
+runnerd is gone. runnerd ends what an exec left behind when the exec ends. Sessions can read one another's files, and anything the account
 can: connect a machine shared only when it is yours alone.
 
 On both, a session has the machine's network (Docker devices route their sessions through an
@@ -147,9 +171,27 @@ accounts' traffic itself; hostkit's `raw` runtime does (the ops repository).
 
 A raw device runs the harnesses its machine has: it looks for each harness's program and what its
 Tale wrapper needs on the sessions' PATH (`src/backend/raw/raw-harnesses.ts`: Claude Code needs
-`claude`, `bash` and `jq`; the Python wrappers need `python3`), asks each for `--version`, and
+`claude`, `bash` and `jq`; the Python wrappers need `python3`), asks each for `--version` as the
+account the sessions run as (an isolated device's first slot: root reaches a program in a home
+no slot may enter) with the sessions' PATH and nothing else of the spawner's environment, and
 reports the list in its HELLO, again in a STATUS when it changed (it looks again every ten
 minutes). A create with `placement: 'device'` names the harness its turns run
 (`requires: { harness }`, the platform's `installedHarness` of the agent's); the hub passes over a
 raw device that did not report it, and a Docker device runs every harness its image carries. The
 platform counts only such devices as room for a run a host refused.
+
+### Harnesses Tale installs
+
+For a machine with no harness of its own, Tale installs one for the device
+(`tale sandbox connect … --install claude-code`, `tale sandbox install claude-code`;
+`tools/cli/src/lib/sandbox-device/raw/harness-install.ts`): the version this release's runtime
+image pins (`ARG CLAUDE_CODE_VERSION` in `services/sandbox-runtime/Dockerfile`, which the harness's
+definition is checked against), from the package its vendor publishes for the platform
+(`@anthropic-ai/claude-code-<os>-<arch>[-musl]` on the npm registry), refused unless its bytes hash
+to the integrity the registry lists, unpacked, run once (`--version`), and put in
+`<root>/agents/<harness>/<version>/` with `agents/bin/<program>` linked to it in one step. Every
+session's PATH searches `agents/bin` first, and every slot may run what is there (0755, root's on
+an isolated device). `agents/installed.json` records what Tale installed: as a device starts on a
+new release, it installs that release's version of each, beside its start, and keeps the version
+in place when that fails. The two newest versions stay; a turn keeps the program it started from
+either way.

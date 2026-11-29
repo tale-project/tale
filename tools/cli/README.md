@@ -905,8 +905,12 @@ tale sandbox disconnect
 the sandbox image's `device-apply` helper start the device's containers at the
 server's release. The device dials out to the site, so nothing listens on the
 machine, and follows server updates by itself unless connected with
-`--no-auto-update`. The [device guide](../../docs/en/platform/admin/sandbox-devices.md)
-and the [command reference](../../docs/en/self-hosted/install/cli-install.md#sandbox-device)
+`--no-auto-update`. With `--runtime raw` the sandboxes run directly on the machine,
+without Docker, with the harnesses installed there (`--install claude-code`, or
+`tale sandbox install claude-code` later, has Tale install Claude Code for them); the
+[raw device contract](../../services/sandbox/docs/raw.md) has the details. The
+[device guide](../../docs/en/platform/admin/sandbox-devices.md) and the
+[command reference](../../docs/en/self-hosted/install/cli-install.md#sandbox-device)
 cover placement, updates and removal.
 
 ## Build and test this workspace
