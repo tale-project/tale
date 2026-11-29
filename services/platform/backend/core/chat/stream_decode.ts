@@ -445,6 +445,13 @@ export function readEvent(
       'cached_tokens',
     );
     if (cached !== undefined) runningUsage.cached = cached;
+    // A gateway that passes cache breakpoints to Claude (OpenRouter) counts
+    // the prompt written to the cache, which the vendor bills apart.
+    const written = optionalTokenCount(
+      asRecord(usage.prompt_tokens_details),
+      'cache_write_tokens',
+    );
+    if (written !== undefined) runningUsage.cacheWrite = written;
     const reasoning = optionalTokenCount(
       asRecord(usage.completion_tokens_details),
       'reasoning_tokens',

@@ -249,6 +249,33 @@ describe('readEvent — the finish reason, both dialects', () => {
     });
   });
 
+  it('keeps a gateway’s count of the prompt written to the cache apart', () => {
+    // OpenRouter passes cache breakpoints to Claude and reports the write,
+    // which the vendor bills above the input rate.
+    const read = readEvent(
+      'openai',
+      {
+        choices: [],
+        usage: {
+          prompt_tokens: 9000,
+          completion_tokens: 20,
+          prompt_tokens_details: {
+            cached_tokens: 7000,
+            cache_write_tokens: 1500,
+          },
+        },
+      },
+      decodeState(),
+    );
+    expect(read.usage).toEqual({
+      inputTokens: 9000,
+      outputTokens: 20,
+      totalTokens: 9020,
+      cachedInputTokens: 7000,
+      cacheWriteInputTokens: 1500,
+    });
+  });
+
   it('takes the prompt from the closing Anthropic delta when a server reports it there', () => {
     // A gateway converting another dialect's stream puts its whole usage on
     // the closing delta; the counts there are cumulative.

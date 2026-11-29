@@ -134,10 +134,16 @@ export interface ChatWireArgs {
    * which joined with a blank line are the system message — and the
    * conversation up to the newest message as cache breakpoints. The other
    * wires cache a repeated prefix on their own and send the same body as
-   * without it. Absent, nothing is marked: a one-off call would pay the
-   * cache write and never read it.
+   * without it — unless `contentBreakpoints` says the gateway passes the
+   * breakpoints through to a vendor that needs them (Claude on OpenRouter):
+   * then the Chat Completions body marks them on its content parts, the
+   * spelling such a gateway reads. Absent, nothing is marked: a one-off call
+   * would pay the cache write and never read it.
    */
-  promptCache?: { systemParts: readonly string[] };
+  promptCache?: {
+    systemParts: readonly string[];
+    contentBreakpoints?: boolean;
+  };
 }
 
 /** The Anthropic messages API is versioned by header, not by path. */
@@ -340,6 +346,56 @@ function markConversationBreakpoint(turns: AnthropicTurn[]): void {
   const final = blocks.at(-1);
   if (final === undefined) return;
   blocks[blocks.length - 1] = { ...final, cache_control: CACHE_BREAKPOINT };
+  target.content = blocks;
+}
+
+/**
+ * Cache breakpoints on a Chat Completions body, for a gateway that hands
+ * them to a vendor that caches only what it is told (Claude on OpenRouter):
+ * the system message as its parts, each marked, and the last user message
+ * the next request sends unchanged. Such a gateway reads a breakpoint on a
+ * system or user text part only. A round answering tool calls marks the
+ * turn's newest message, which every later round of the turn sends again; a
+ * round ending on the newest message (or a notice to the model) marks the
+ * user message before it, since the newest one carries the turn's clock and
+ * notices, which the next turn does not send again.
+ */
+function markContentBreakpoints(
+  messages: Array<Record<string, unknown>>,
+  systemParts: readonly string[],
+): void {
+  const parts = systemParts.filter((part) => part.length > 0);
+  const system = messages[0];
+  if (
+    system?.role === 'system' &&
+    parts.length > 0 &&
+    system.content === parts.join('\n\n')
+  ) {
+    system.content = parts.map((text) => ({
+      type: 'text',
+      text,
+      cache_control: CACHE_BREAKPOINT,
+    }));
+  }
+  const users = messages.filter((message) => message.role === 'user');
+  const target = messages.at(-1)?.role === 'tool' ? users.at(-1) : users.at(-2);
+  if (target === undefined) return;
+  const content = target.content;
+  const blocks: Array<Record<string, unknown>> =
+    typeof content === 'string'
+      ? content.length > 0
+        ? [{ type: 'text', text: content }]
+        : []
+      : Array.isArray(content)
+        ? content.filter(
+            (block): block is Record<string, unknown> =>
+              typeof block === 'object' && block !== null,
+          )
+        : [];
+  const lastText = blocks.findLastIndex((block) => block.type === 'text');
+  const marked = blocks[lastText];
+  if (marked === undefined) return;
+  blocks[lastText] = { ...marked, cache_control: CACHE_BREAKPOINT };
   target.content = blocks;
 }
 
@@ -660,6 +716,10 @@ export function buildChatRequest(args: ChatWireArgs): ChatWireRequest {
           }
         : {}),
     });
+  }
+
+  if (args.promptCache?.contentBreakpoints === true) {
+    markContentBreakpoints(openAiMessages, args.promptCache.systemParts);
   }
 
   // The modern surface (api.openai.com, Azure v1) renamed the cap and made

@@ -1224,3 +1224,87 @@ describe('the prompt cache on the wire', () => {
     );
   });
 });
+
+describe('cache breakpoints for a gateway that passes them to the vendor', () => {
+  const SHARED = 'THE AGENT’S INSTRUCTIONS';
+  const PERSONAL = 'THE PERSON’S BLOCK';
+  const openRouter = (
+    ...turns: ChatWireMessage[]
+  ): Parameters<typeof buildChatRequest>[0] => ({
+    apiFormat: 'openai',
+    baseUrl: 'https://openrouter.ai/api/v1',
+    modelId: 'anthropic/claude-sonnet-5',
+    apiKey: 'sk-or',
+    messages: [
+      { role: 'system', content: `${SHARED}\n\n${PERSONAL}` },
+      ...turns,
+    ],
+    maxTokens: 4000,
+    promptCache: { systemParts: [SHARED, PERSONAL], contentBreakpoints: true },
+  });
+  const messagesOf = (args: Parameters<typeof buildChatRequest>[0]) =>
+    (
+      JSON.parse(buildChatRequest(args).body) as {
+        messages: { role: string; content: unknown }[];
+      }
+    ).messages;
+  const MARK = { type: 'ephemeral' };
+
+  it('marks a tool round’s newest user message, which its next round sends again', () => {
+    const sent = messagesOf(
+      openRouter(
+        { role: 'user', content: 'earlier question' },
+        { role: 'assistant', content: 'earlier answer' },
+        { role: 'user', content: 'question\n\n[Current time: …]' },
+        {
+          role: 'assistant',
+          content: '',
+          toolCalls: [{ id: 'call_1', name: 'rag_search', input: {} }],
+        },
+        {
+          role: 'tool',
+          content: '',
+          toolResults: [{ callId: 'call_1', content: 'a page' }],
+        },
+      ),
+    );
+    expect(sent[1]?.content).toBe('earlier question');
+    expect(sent[3]?.content).toEqual([
+      {
+        type: 'text',
+        text: 'question\n\n[Current time: …]',
+        cache_control: MARK,
+      },
+    ]);
+  });
+
+  it('marks an image turn on its text part, never on the picture', () => {
+    const sent = messagesOf(
+      openRouter(
+        {
+          role: 'user',
+          content: 'what is this?',
+          images: [{ mediaType: 'image/png', dataBase64: 'AAAA' }],
+        },
+        { role: 'assistant', content: 'a cat' },
+        { role: 'user', content: 'and now?' },
+      ),
+    );
+    expect(sent[1]?.content).toEqual([
+      { type: 'text', text: 'what is this?', cache_control: MARK },
+      {
+        type: 'image_url',
+        image_url: { url: 'data:image/png;base64,AAAA' },
+      },
+    ]);
+  });
+
+  it('marks only the system prompt in a conversation’s first message', () => {
+    const sent = messagesOf(openRouter({ role: 'user', content: 'hello' }));
+    expect(sent[0]?.content).toEqual([
+      { type: 'text', text: SHARED, cache_control: MARK },
+      { type: 'text', text: PERSONAL, cache_control: MARK },
+    ]);
+    expect(sent[1]?.content).toBe('hello');
+  });
+});

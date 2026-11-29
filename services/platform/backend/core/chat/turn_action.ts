@@ -594,6 +594,23 @@ export async function settleWireAttachments(
   }
 }
 
+/**
+ * Whether the connector is a gateway that hands a request's cache
+ * breakpoints to a vendor that caches only what it is told: OpenRouter, for
+ * Anthropic's models (its other vendors cache a repeated prefix on their
+ * own, and Gemini's single system instruction caches only whole).
+ */
+function passesCacheBreakpoints(
+  connector: Pick<ProviderDefinition, 'apiFormat' | 'catalog'>,
+  modelId: string,
+): boolean {
+  return (
+    connector.apiFormat === 'openai' &&
+    connector.catalog.source === 'openrouter-api' &&
+    modelId.startsWith('anthropic/')
+  );
+}
+
 /** Build the real streaming model call for direct execution over a wire
  * the host resolved UP FRONT (`resolveDirectWire`) — so a credential fault
  * is a pre-turn refusal, never a failed bubble inside the stream. Exported
@@ -699,7 +716,14 @@ export function createDirectModelCall(
         // A chat turn's prompt is sent again, grown, by its next round and
         // its next turn: the wire marks what the provider may keep.
         ...(request.systemParts !== undefined
-          ? { promptCache: { systemParts: request.systemParts } }
+          ? {
+              promptCache: {
+                systemParts: request.systemParts,
+                ...(passesCacheBreakpoints(connector, request.model)
+                  ? { contentBreakpoints: true }
+                  : {}),
+              },
+            }
           : {}),
       });
       // Reuse the dialect shaping, then flip streaming on. Chat Completions
