@@ -1,6 +1,8 @@
+import { readFileSync } from 'node:fs';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { posix } from 'node:path';
 
+import { preconditionError } from '../../../utils/fail';
 import { must, type RawHost } from './host';
 
 // A raw device runs on Linux or macOS: its service definitions name POSIX
@@ -148,8 +150,97 @@ export function servicePath(kind: RawServiceKind, home: string): string | null {
   }
 }
 
+/** The device config the service definition this CLI wrote runs with (its
+ * `--config`), or null where there is none: how the other `tale sandbox`
+ * verbs find a device connected with `--root`. */
+export function servicedConfigPath(
+  kind: RawServiceKind,
+  home: string,
+): string | null {
+  const path = servicePath(kind, home);
+  if (path === null) return null;
+  let text: string;
+  try {
+    text = readFileSync(path, 'utf8');
+  } catch {
+    // No such service here.
+    return null;
+  }
+  // A device's root is a plain path (no space, quote or markup), so its
+  // config path stands in the definition as written.
+  const match =
+    kind === 'systemd-system' || kind === 'systemd-user'
+      ? /^ExecStart=.*\s--config\s+([^\s"]+)/m.exec(text)
+      : /<string>--config<\/string>\s*<string>([^<]+)<\/string>/.exec(text);
+  const config = match?.[1];
+  return config !== undefined && config.startsWith('/') ? config : null;
+}
+
 function launchdDomain(kind: RawServiceKind, host: RawHost): string {
   return kind === 'launchd-daemon' ? 'system' : `gui/${host.uid()}`;
+}
+
+/**
+ * Refuse a service manager that cannot take the device, before `connect`
+ * spends its one-time token: a machine whose init is not systemd, an account
+ * whose own systemd is out of reach (a shell from `sudo` or `su` has none),
+ * a Mac account with no desktop session for a launch agent to run in.
+ */
+export async function assertServiceReady(
+  kind: RawServiceKind,
+  host: RawHost,
+  during: 'connect' | 'disconnect' = 'connect',
+): Promise<void> {
+  const refuse = (summary: string): never => {
+    throw preconditionError(
+      `${summary} Nothing changed.`,
+      during === 'connect'
+        ? [
+            'or connect with --no-service and run `tale sandbox device run --config <dir>/device.json` under your own service manager',
+          ]
+        : [
+            'Run `tale sandbox disconnect` where the service manager answers: as the account that connected the device, logged in on the machine or over ssh.',
+          ],
+    );
+  };
+  switch (kind) {
+    case 'none':
+    case 'launchd-daemon':
+      return;
+    case 'systemd-system':
+      if (!host.exists('/run/systemd/system')) {
+        refuse(
+          'This machine does not run systemd, which keeps the device running.',
+        );
+      }
+      return;
+    case 'systemd-user': {
+      const manager = await host.run([
+        'systemctl',
+        '--user',
+        'show-environment',
+      ]);
+      if (manager.code !== 0) {
+        refuse(
+          `Your account's own systemd does not answer here (${manager.stderr.trim() || `systemctl exited ${manager.code}`}): a shell from sudo or su has none. Log in as yourself (on the machine or over ssh) and run the command again.`,
+        );
+      }
+      return;
+    }
+    case 'launchd-agent': {
+      const session = await host.run([
+        'launchctl',
+        'print',
+        `gui/${host.uid()}`,
+      ]);
+      if (session.code !== 0) {
+        refuse(
+          'No desktop session of yours runs on this Mac, and a launch agent runs in one. Log in on the Mac itself, then run the command again.',
+        );
+      }
+      return;
+    }
+  }
 }
 
 function systemctl(kind: RawServiceKind, ...args: string[]): string[] {
@@ -158,13 +249,16 @@ function systemctl(kind: RawServiceKind, ...args: string[]): string[] {
     : ['systemctl', ...args];
 }
 
-/** Write the service's definition and start it (again, when it ran). */
+/** Write the service's definition and start it (again, when it ran).
+ * Resolves with whether it turned lingering on for the account (a user
+ * service, whose user did not linger), which `removeService`'s caller turns
+ * off again. */
 export async function installService(
   spec: RawServiceSpec,
   host: RawHost,
-): Promise<void> {
+): Promise<{ lingerEnabled: boolean }> {
   const path = servicePath(spec.kind, host.home());
-  if (path === null) return;
+  if (path === null) return { lingerEnabled: false };
   await mkdir(dirname(path), { recursive: true });
   await mkdir(join(spec.stateDir, 'logs'), { recursive: true, mode: 0o700 });
   if (spec.kind === 'systemd-system' || spec.kind === 'systemd-user') {
@@ -183,14 +277,26 @@ export async function installService(
     if (spec.kind === 'systemd-user') {
       // A user service stops when its user's last session ends, unless the
       // user lingers.
+      const before = await host.run([
+        'loginctl',
+        'show-user',
+        host.user(),
+        '--property=Linger',
+        '--value',
+      ]);
+      if (before.code === 0 && before.stdout.trim() === 'yes') {
+        return { lingerEnabled: false };
+      }
       const linger = await host.run(['loginctl', 'enable-linger', host.user()]);
       if (linger.code !== 0) {
         console.warn(
           `[tale] could not keep the device running after you log out (loginctl enable-linger ${host.user()}: ${linger.stderr.trim()}); ask an administrator to run it`,
         );
+        return { lingerEnabled: false };
       }
+      return { lingerEnabled: true };
     }
-    return;
+    return { lingerEnabled: false };
   }
   await writeFile(path, renderLaunchdPlist(spec), { mode: 0o644 });
   const domain = launchdDomain(spec.kind, host);
@@ -201,6 +307,7 @@ export async function installService(
     ['launchctl', 'bootstrap', domain, path],
     'starting the device service',
   );
+  return { lingerEnabled: false };
 }
 
 /** Start the service again, from the binary that is now in place. */
@@ -236,17 +343,39 @@ export async function removeService(
 ): Promise<void> {
   const path = servicePath(kind, host.home());
   if (path === null) return;
+  // A device whose service manager does not answer here (a user unit from a
+  // shell of `sudo` or `su`) would run on while its sessions and files go:
+  // nothing more is done until the service is stopped.
+  const stillRuns = (detail: string): never => {
+    throw preconditionError(
+      `The device's service is still running (${detail}), so nothing else was removed.`,
+      [
+        'Log in as the account that connected the device and run `tale sandbox disconnect` again.',
+      ],
+    );
+  };
   if (kind === 'systemd-system' || kind === 'systemd-user') {
     await host.run(systemctl(kind, 'disable', '--now', SYSTEMD_UNIT));
+    // Only a unit systemd calls stopped is: a manager that does not answer
+    // (no user bus) says nothing, and the device may run on.
+    const active = await host.run(systemctl(kind, 'is-active', SYSTEMD_UNIT));
+    const state = active.stdout.trim();
+    if (state !== 'inactive' && state !== 'failed') {
+      stillRuns(
+        state === ''
+          ? `systemctl does not answer: ${active.stderr.trim() || `exit ${active.code}`}`
+          : `systemctl says ${state}`,
+      );
+    }
     await rm(path, { force: true });
     await host.run(systemctl(kind, 'daemon-reload'));
     return;
   }
-  await host.run([
-    'launchctl',
-    'bootout',
-    `${launchdDomain(kind, host)}/${LAUNCHD_LABEL}`,
-  ]);
+  const target = `${launchdDomain(kind, host)}/${LAUNCHD_LABEL}`;
+  await host.run(['launchctl', 'bootout', target]);
+  if ((await host.run(['launchctl', 'print', target])).code === 0) {
+    stillRuns(`launchctl still lists ${target}`);
+  }
   await rm(path, { force: true });
 }
 

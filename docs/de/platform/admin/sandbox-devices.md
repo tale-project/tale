@@ -78,9 +78,13 @@ Der isolierte Modus braucht Root-Rechte, um die Konten anzulegen, deshalb läuft
 
 Ein geteiltes Gerät gibt jeder Sandbox die Dateien und das Netzwerk dieses einen Kontos: Eine Sandbox kann alles lesen und ändern, was dieses Konto darf, also auch deine Dokumente und dort gespeicherte Zugangsdaten. Verwende den geteilten Modus nur auf einem Rechner, den nur du nutzt. Ein isoliertes Gerät hält die Sandboxes über ihre Konten getrennt. Wenn eine Sandbox stoppt, räumt das Gerät auf, was sie in ihrem Konto hinterlassen hat: temporäre Dateien und das Home-Verzeichnis.
 
-Ein Raw-Gerät führt eine Sandbox nur mit einer Agenten-Laufzeit aus, die auf seinem Rechner installiert ist, und nimmt nur Läufe für die Laufzeiten an, die es gefunden hat. Beim Verbinden meldet es jede Laufzeit mit ihrer Version, zum Beispiel Claude Code 2.1.285 und Codex 0.160.0. Es meldet auch eine Laufzeit, die während des Betriebs installiert oder entfernt wird. Ein Rechner ohne Agenten-Laufzeit nimmt keine Läufe an, bis du eine installierst.
+Ein Raw-Gerät führt eine Sandbox nur mit einer Agenten-Laufzeit aus, die seine Sandboxes ausführen können, und nimmt nur Läufe für die Laufzeiten an, die es gefunden hat. Ein geteiltes Gerät sucht dort, wo auch dein eigenes Terminal sucht: `connect` liest den `PATH` deiner Login-Shell. So findet es eine Laufzeit, die du mit npm, nvm, Homebrew oder ihrem eigenen Installer eingerichtet hast, zusammen mit allem, was sie zum Laufen braucht. Die Sandboxes eines isolierten Geräts laufen mit eigenen Benutzerkonten, die dein Home-Verzeichnis nicht betreten können: Installiere die Laufzeiten dort, wo jedes Konto sie ausführen kann, etwa in `/usr/local/bin` oder `/opt/tale-agents/bin`, oder [lass Tale Claude Code installieren](#install-harness). Bevor `connect` das Token einlöst, nennt es die Laufzeiten, die die Sandboxes finden, zum Beispiel Claude Code 2.1.285 und Codex 0.160.0, und warnt, wenn es keine findet. Das Gerät meldet sie beim Verbinden und erneut, wenn während des Betriebs eine installiert oder entfernt wird. Ein Rechner ohne Agenten-Laufzeit nimmt keine Läufe an, bis du eine installierst.
 
 In **Einstellungen > Sandboxes** zeigt die Liste **Geräte** ein Raw-Gerät in der Spalte **Rechner** als **Auf dem Rechner** an, mit seiner Isolation (**Jede Sandbox mit eigenem Benutzerkonto** oder **Gemeinsames Benutzerkonto**) und seinen **Agenten-Laufzeiten** mit ihren Versionen. Ein Docker-Gerät zeigt **Docker**. Ein Raw-Gerät hat keine Docker Engine, deshalb betrifft es die Warnung zu einer zu alten Docker Engine nie.
+
+### Claude Code von Tale installieren lassen {#install-harness}
+
+Fehlt Claude Code auf einem Rechner, kann Tale es für die Sandboxes des Geräts installieren. Ergänze den Verbindungsbefehl um `--install claude-code`, oder führe auf einem bereits verbundenen Gerät `tale sandbox install claude-code` aus, auf einem isolierten mit `sudo`. Tale installiert die Version von Claude Code, die seine eigenen Sandboxes verwenden, aus dem Paket, das Anthropic veröffentlicht, und lehnt eines ab, dessen Inhalt vom veröffentlichten Paket abweicht. Es legt Claude Code im Verzeichnis des Geräts ab, wo nur die Sandboxes des Geräts es nutzen. Wechselt das Gerät auf ein neues Tale-Release, wechselt Claude Code auf die Version dieses Releases. `tale sandbox disconnect` entfernt es zusammen mit dem Gerät.
 
 ## Das eigene Abonnement des Geräts nutzen {#sign-ins}
 
@@ -128,7 +132,8 @@ Führe diese Befehle auf dem Gerät selbst aus:
 | `tale sandbox status` | Zeigt die Verbindung, die Organisation, das Release und die gerade laufenden Sandboxes. |
 | `tale sandbox logs --follow` | Verfolgt das Log des Geräts. |
 | `tale sandbox update` | Bringt das Gerät sofort auf das Release des Servers, mit den aktuellen Adressen des Servers für seine Sandboxes. |
-| `tale sandbox disconnect` | Entfernt das Gerät aus seiner Organisation, stoppt seine Sandboxes und löscht ihre Arbeitsbereiche vom Rechner. Mit `--keep-data` bleiben die Arbeitsbereiche erhalten. |
+| `tale sandbox install claude-code` | Installiert Claude Code für die Sandboxes eines [Raw-Geräts](#install-harness). |
+| `tale sandbox disconnect` | Entfernt das Gerät aus seiner Organisation, stoppt seine Sandboxes und löscht ihre Arbeitsbereiche vom Rechner. Mit `--keep-data` bleiben die Arbeitsbereiche erhalten. Die Anmeldungen des Geräts werden in jedem Fall entfernt. |
 
 ## Ein Gerät entfernen
 
@@ -139,6 +144,7 @@ Um auch den Rechner aufzuräumen, führe dort `tale sandbox disconnect` aus.
 ## Ein Gerät reparieren, das sich nicht verbindet
 
 - **Der Befehl ist abgelaufen oder wurde schon verwendet.** Wähle erneut **Gerät hinzufügen**, um einen neuen Befehl zu erhalten.
+- **Ein Raw-`connect` bricht ab, bevor es den Befehl einlöst.** Der Rechner kann das Gerät nicht am Laufen halten: Eine mit `sudo` oder `su` geöffnete Shell hat kein eigenes systemd von dir, und ein geteiltes Gerät auf einem Mac läuft in deiner Desktop-Sitzung. Melde dich selbst an, am Rechner oder per SSH, beziehungsweise direkt am Mac, und führe den Befehl erneut aus. Auf einem Rechner, dessen Dienstmanager weder systemd noch launchd ist, verbinde mit `--no-service` und führe `tale sandbox device run --config <Verzeichnis>/device.json` mit diesem Dienstmanager aus.
 - **Das Gerät ist gestartet, hat den Server aber noch nicht erreicht.** Führe auf dem Rechner `tale sandbox logs --follow` aus und prüfe, ob er HTTPS-Verbindungen zu deiner Tale-Seite aufbauen kann, auch über einen Proxy dazwischen.
 - **Die Verbindung scheitert mit einem Zertifikatsfehler.** Der Rechner muss dem TLS-Zertifikat deiner Tale-Seite vertrauen. Eine Bereitstellung mit selbstsigniertem Zertifikat kann keine Geräte aufnehmen.
 - **Gerät hinzufügen ist nicht verfügbar, und der Bereich sagt, dass der Sandbox-Dienst keine Geräte annimmt.** Die Bereitstellung läuft ohne ihren Geräte-Hub. Bei einer selbst gehosteten Bereitstellung schaltet ihn der Betreiber ein, wie unter [Sandbox-Geräte](/de/self-hosted/configuration/environment-reference#sandbox-devices) beschrieben.

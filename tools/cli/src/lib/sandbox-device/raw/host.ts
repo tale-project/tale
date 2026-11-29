@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { homedir, userInfo } from 'node:os';
 
 /**
@@ -18,6 +19,10 @@ export interface RawHost {
   user(): string;
   /** The `tale` binary this process runs from. */
   execPath(): string;
+  /** Whether a path exists (a link is followed). */
+  exists(path: string): boolean;
+  /** The account's login shell: `$SHELL`, as its terminal starts it. */
+  shell(): string | null;
 }
 
 async function runProgram(
@@ -60,6 +65,11 @@ export const realHost: RawHost = {
   home: homedir,
   user: () => userInfo().username,
   execPath: () => process.execPath,
+  exists: existsSync,
+  shell: () => {
+    const shell = process.env.SHELL?.trim() || userInfo().shell?.trim() || '';
+    return shell.startsWith('/') ? shell : null;
+  },
 };
 
 /** Run a program that must succeed; its error output explains a failure. */

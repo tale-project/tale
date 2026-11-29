@@ -42,12 +42,40 @@ export interface RawProcesses {
   /** Start runnerd detached in a process group of its own; resolves with its
    * pid once it was started, rejects when it could not be. */
   launch(launch: RunnerdLaunch): Promise<number>;
-  /** Run a host program; resolves with its exit code and output. */
-  run(
-    argv: string[],
-    options?: { timeoutMs?: number },
-  ): Promise<{ code: number; stdout: string; stderr: string }>;
+  /** Run a host program; resolves with its exit code and output. With `uid`
+   * and `gid` it runs as that account, with `env` as its whole environment;
+   * it REJECTS when the program cannot be started (not found, not
+   * executable for that account). */
+  run(argv: string[], options?: RunOptions): Promise<RunResult>;
+  /** The pids among `pids` whose environment holds `name=value`: what tells
+   * a session's processes once the runnerd they descend from is gone (init
+   * adopted them). Read on Linux (`/proc/<pid>/environ`, of processes this
+   * one may read); elsewhere the system does not tell, and none is. */
+  tagged(
+    pids: readonly number[],
+    name: string,
+    value: string,
+  ): Promise<Set<number>>;
 }
+
+export interface RunOptions {
+  timeoutMs?: number;
+  uid?: number;
+  gid?: number;
+  env?: Record<string, string>;
+  /** The working directory (default: this process's own). */
+  cwd?: string;
+}
+
+export interface RunResult {
+  code: number;
+  stdout: string;
+  stderr: string;
+}
+
+/** The variable every process of a raw session carries (runnerd's
+ * environment, which its execs inherit): the session id. */
+export const RAW_SESSION_TAG_ENV = 'TALE_RAW_SESSION';
 
 function isMissing(err: unknown): boolean {
   return (
@@ -98,8 +126,8 @@ export function procStartTime(stat: string): string | null {
 
 async function run(
   argv: string[],
-  { timeoutMs = 30_000 }: { timeoutMs?: number } = {},
-): Promise<{ code: number; stdout: string; stderr: string }> {
+  { timeoutMs = 30_000, uid, gid, env, cwd }: RunOptions = {},
+): Promise<RunResult> {
   const [program, ...args] = argv;
   if (program === undefined) throw new Error('nothing to run');
   return await new Promise((resolve, reject) => {
@@ -107,6 +135,9 @@ async function run(
       stdio: ['ignore', 'pipe', 'pipe'],
       timeout: timeoutMs,
       killSignal: 'SIGKILL',
+      ...(env === undefined ? {} : { env }),
+      ...(cwd === undefined ? {} : { cwd }),
+      ...(uid === undefined ? {} : { uid, gid: gid ?? uid }),
     });
     const out: Buffer[] = [];
     const err: Buffer[] = [];
@@ -212,7 +243,49 @@ export const hostProcesses: RawProcesses = {
   },
 
   run,
+
+  async tagged(pids, name, value) {
+    const found = new Set<number>();
+    if (process.platform !== 'linux') return found;
+    const entry = `${name}=${value}`;
+    // Reading another process's environment waits on that process's memory
+    // lock, which one stuck under memory pressure can hold for minutes: a
+    // read that has not come back by the deadline counts as untagged.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const deadline = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, TAG_SCAN_DEADLINE_MS);
+    });
+    const reads = Promise.all(
+      pids.map(async (pid) => {
+        try {
+          const environ = await readFile(`/proc/${pid}/environ`, 'latin1');
+          if (environ.split('\0').includes(entry)) found.add(pid);
+        } catch (err) {
+          // Gone, or not ours to read (another account's process): neither
+          // is a process of this session that this account could end.
+          if (!isMissing(err) && !isDenied(err)) throw err;
+        }
+      }),
+    );
+    try {
+      await Promise.race([reads, deadline]);
+    } finally {
+      clearTimeout(timer);
+    }
+    return new Set(found);
+  },
 };
+
+/** How long a scan of the session tags waits for environment reads. */
+const TAG_SCAN_DEADLINE_MS = 3_000;
+
+function isDenied(err: unknown): boolean {
+  return (
+    err instanceof Error &&
+    'code' in err &&
+    (err.code === 'EACCES' || err.code === 'EPERM')
+  );
+}
 
 /** Every process below `root` in the table (not `root` itself). */
 export function descendantsOf(

@@ -29,12 +29,26 @@ export interface RawRuntime {
   dir: string;
   /** The spawner bundle `tale sandbox device run` imports. */
   spawner: string;
+  /** The raw backend's own tools the CLI imports (raw-device-tools.ts): the
+   * device's end at a disconnect, and the harnesses its sessions find. */
+  tools: string;
   /** runnerd's bundle, one process per session. */
   runnerd: string;
   /** The helper programs, first on every session's PATH. */
   bin: string;
   /** Claude Code's settings a session starts with. */
   claudeSettings: string;
+  /** The empty Bun settings runnerd and the Node helpers run with, in
+   * place of the working directory's (`bunRuntimeArgs`). */
+  bunfig: string;
+}
+
+/** What the device's binary is told as it runs a runtime script as Bun:
+ * neither the working directory's `.env` files nor its `bunfig.toml` (a
+ * preload), since that directory is a session's workspace, whose repository
+ * decides them. The image runs these scripts on Node, which reads neither. */
+export function bunRuntimeArgs(bunfig: string): string[] {
+  return ['--no-env-file', `--config=${bunfig}`];
 }
 
 /** How many laid-out runtimes a device keeps. */
@@ -52,6 +66,55 @@ export function claudeSettingsFor(managed: string, bin: string): string {
   return managed.replaceAll('/usr/local/bin/tale-', `${bin}/tale-`);
 }
 
+/** A word for `/bin/sh`, whatever it holds. */
+function shellWord(word: string): string {
+  return `'${word.replaceAll("'", "'\\''")}'`;
+}
+
+/** Where a laid-out runtime names the `tale` binary its Node helpers run
+ * with: the one the device last started from (`device run` writes it). */
+const DEVICE_BINARY = 'device-binary';
+
+/** A helper the image runs with its Node (`#!/usr/bin/env node`): on a raw
+ * device it runs with the device's own `tale` binary as Bun instead, so the
+ * machine needs no Node of its own (a machine with Claude Code's native build
+ * alone has none), and every device runs it on the runtime it was built
+ * with. Its program moves to `libexec/`; `bin/` holds this launcher, which
+ * reads the binary from `binaryFile` as it starts. */
+export function nodeHelperLauncher(
+  name: string,
+  binaryFile: string,
+  script: string,
+  bunfig: string,
+): string {
+  return [
+    '#!/bin/sh',
+    `# ${name}: a Tale runtime program, run by this device's own tale binary as Bun.`,
+    `IFS= read -r binary < ${shellWord(binaryFile)} || exit 127`,
+    `BUN_BE_BUN=1 exec "$binary" ${bunRuntimeArgs(bunfig).map(shellWord).join(' ')} ${shellWord(script)} "$@"`,
+    '',
+  ].join('\n');
+}
+
+/** Name `binary` as the one the runtime's Node helpers run with. */
+async function nameBinary(dir: string, binary: string): Promise<void> {
+  const path = join(dir, DEVICE_BINARY);
+  const content = `${binary}\n`;
+  try {
+    if ((await readFile(path, 'utf8')) === content) return;
+  } catch (err) {
+    if (!(err instanceof Error && 'code' in err && err.code === 'ENOENT'))
+      throw err;
+  }
+  const temporary = `${path}.${process.pid}.tmp`;
+  await writeFile(temporary, content, { mode: 0o644 });
+  await rename(temporary, path);
+}
+
+function isNodeProgram(content: string): boolean {
+  return /^#!\/usr\/bin\/env node\s*\n/.test(content);
+}
+
 async function exists(path: string): Promise<boolean> {
   try {
     await stat(path);
@@ -61,25 +124,30 @@ async function exists(path: string): Promise<boolean> {
   }
 }
 
-/** Lay out this CLI's runtime under `root/lib` (once per build), keep the
- * newest few, and say where its parts are. */
+/** Lay out this CLI's runtime under `root/lib` (once per build), name
+ * `binary` as the one its Node helpers run with, keep the newest few, and
+ * say where its parts are. */
 export async function layOutRawRuntime(
   root: string,
   version: string,
+  binary: string,
 ): Promise<RawRuntime> {
   const lib = join(root, 'lib');
   const dir = join(lib, runtimeDirName(version));
   const runtime: RawRuntime = {
     dir,
     spawner: join(dir, 'lib', 'sandbox-device.mjs'),
+    tools: join(dir, 'lib', 'raw-device-tools.mjs'),
     runnerd: join(dir, 'lib', 'runnerd.mjs'),
     bin: join(dir, 'bin'),
     claudeSettings: join(dir, 'claude-settings.json'),
+    bunfig: join(dir, 'bunfig.toml'),
   };
   if (
     (await exists(join(dir, COMPLETE))) &&
     (await readFile(join(dir, COMPLETE), 'utf8')).trim() === RAW_RUNTIME_DIGEST
   ) {
+    await nameBinary(dir, binary);
     return runtime;
   }
   await mkdir(lib, { recursive: true, mode: 0o755 });
@@ -89,11 +157,28 @@ export async function layOutRawRuntime(
   const staging = `${dir}.staging-${process.pid}`;
   await rm(staging, { recursive: true, force: true });
   for (const [name, content] of Object.entries(RAW_RUNTIME_FILES)) {
-    const path = join(staging, name);
+    const helper = name.startsWith('bin/') ? name.slice('bin/'.length) : null;
+    const path =
+      helper !== null && isNodeProgram(content)
+        ? join(staging, 'libexec', helper)
+        : join(staging, name);
     await mkdir(dirname(path), { recursive: true, mode: 0o755 });
     await writeFile(path, content, {
       mode: name.startsWith('bin/') ? 0o755 : 0o644,
     });
+    if (path !== join(staging, name) && helper !== null) {
+      await mkdir(join(staging, 'bin'), { recursive: true, mode: 0o755 });
+      await writeFile(
+        join(staging, name),
+        nodeHelperLauncher(
+          helper,
+          join(dir, DEVICE_BINARY),
+          join(dir, 'libexec', helper),
+          runtime.bunfig,
+        ),
+        { mode: 0o755 },
+      );
+    }
   }
   const managed = RAW_RUNTIME_FILES['claude-managed-settings.json'];
   if (managed === undefined) {
@@ -104,6 +189,9 @@ export async function layOutRawRuntime(
     claudeSettingsFor(managed, runtime.bin),
     { mode: 0o644 },
   );
+  await writeFile(join(staging, DEVICE_BINARY), `${binary}\n`, {
+    mode: 0o644,
+  });
   await writeFile(join(staging, COMPLETE), `${RAW_RUNTIME_DIGEST}\n`, {
     mode: 0o644,
   });

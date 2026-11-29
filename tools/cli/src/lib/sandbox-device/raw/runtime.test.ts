@@ -1,10 +1,22 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  stat,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
-import { claudeSettingsFor, layOutRawRuntime, runtimeDirName } from './runtime';
+import {
+  claudeSettingsFor,
+  layOutRawRuntime,
+  nodeHelperLauncher,
+  runtimeDirName,
+} from './runtime';
 
 // A raw device runs on Linux or macOS; what it lays out carries POSIX modes.
 const testPosix = test.skipIf(process.platform === 'win32');
@@ -30,10 +42,37 @@ describe('the raw device runtime', () => {
     async () => {
       const root = await mkdtemp(join(tmpdir(), 'tale-raw-runtime-'));
       dirs.push(root);
-      const runtime = await layOutRawRuntime(root, '0.5.200');
+      const binary = '/var/lib/tale-sandbox/bin/tale';
+      const runtime = await layOutRawRuntime(root, '0.5.200', binary);
       expect(runtime.dir).toBe(join(root, 'lib', runtimeDirName('0.5.200')));
       expect(existsSync(runtime.spawner)).toBe(true);
+      expect(existsSync(runtime.tools)).toBe(true);
       expect(existsSync(runtime.runnerd)).toBe(true);
+      // The image's Node programs run with the device's own binary as Bun.
+      for (const helper of ['tale-connectors-mcp', 'tale-vision-transcribe']) {
+        expect(await readFile(join(runtime.bin, helper), 'utf8')).toBe(
+          nodeHelperLauncher(
+            helper,
+            join(runtime.dir, 'device-binary'),
+            join(runtime.dir, 'libexec', helper),
+            runtime.bunfig,
+          ),
+        );
+        expect(
+          (
+            await readFile(join(runtime.dir, 'libexec', helper), 'utf8')
+          ).startsWith('#!/usr/bin/env node'),
+        ).toBe(true);
+      }
+      expect(await readFile(join(runtime.dir, 'device-binary'), 'utf8')).toBe(
+        `${binary}\n`,
+      );
+      expect(
+        (
+          await readFile(join(runtime.bin, 'tale-steer-hook'), 'utf8')
+        ).startsWith('#!/bin/bash'),
+      ).toBe(true);
+      expect(existsSync(join(runtime.bin, 'tale-vision'))).toBe(true);
       expect(
         (await stat(join(runtime.bin, 'tale-git-credential'))).mode & 0o777,
       ).toBe(0o755);
@@ -42,8 +81,45 @@ describe('the raw device runtime', () => {
       expect(settings).toContain(`${runtime.bin}/tale-plan-gate`);
       expect(settings).not.toContain('/usr/local/bin/tale-');
       const before = (await stat(runtime.spawner)).mtimeMs;
-      await layOutRawRuntime(root, '0.5.200');
+      await layOutRawRuntime(root, '0.5.200', binary);
       expect((await stat(runtime.spawner)).mtimeMs).toBe(before);
+      // Another binary is the one the helpers run, with nothing laid out
+      // again under a running session.
+      await layOutRawRuntime(root, '0.5.200', '/opt/tale/tale');
+      expect((await stat(runtime.spawner)).mtimeMs).toBe(before);
+      expect(await readFile(join(runtime.dir, 'device-binary'), 'utf8')).toBe(
+        '/opt/tale/tale\n',
+      );
+    },
+  );
+
+  testPosix(
+    'a launcher runs its program with the binary it names, whatever its path',
+    async () => {
+      const dir = await mkdtemp(join(tmpdir(), 'tale-raw-launcher-'));
+      dirs.push(dir);
+      // A stand-in binary that says what it was asked to run, and how.
+      const binary = join(dir, "it's here", 'tale');
+      await mkdir(dirname(binary), { recursive: true });
+      await writeFile(binary, '#!/bin/sh\nprintf "%s|" "$BUN_BE_BUN" "$@"\n', {
+        mode: 0o755,
+      });
+      await writeFile(join(dir, 'device-binary'), `${binary}\n`);
+      const launcher = join(dir, 'tale-x');
+      await writeFile(
+        launcher,
+        nodeHelperLauncher(
+          'tale-x',
+          join(dir, 'device-binary'),
+          '/r/libexec/tale-x',
+          '/r/bunfig.toml',
+        ),
+        { mode: 0o755 },
+      );
+      const run = Bun.spawnSync([launcher, 'a b']);
+      expect(run.stdout.toString()).toBe(
+        '1|--no-env-file|--config=/r/bunfig.toml|/r/libexec/tale-x|a b|',
+      );
     },
   );
 

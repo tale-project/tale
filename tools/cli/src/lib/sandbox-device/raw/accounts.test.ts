@@ -18,6 +18,8 @@ function host(os: NodeJS.Platform, answers: Record<string, string>): RawHost {
     home: () => '/root',
     user: () => 'root',
     execPath: () => '/usr/local/bin/tale',
+    exists: () => false,
+    shell: () => null,
   };
 }
 

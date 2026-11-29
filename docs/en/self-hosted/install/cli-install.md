@@ -906,14 +906,30 @@ Configuration commands have no `--dry-run`: use `stage`, `verify --rebuild` and 
 
 ### Sandbox device
 
-These commands run your Tale organization's sandboxes on the machine where you run them. [Run sandboxes on your own devices](/platform/admin/sandbox-devices) covers adding a device under **Settings > Sandboxes**, which hands out the `connect` command. The device keeps its configuration and workspaces in `~/.tale/sandbox`; `TALE_SANDBOX_HOME` moves them.
+These commands run your Tale organization's sandboxes on the machine where you run them. [Run sandboxes on your own devices](/platform/admin/sandbox-devices) covers adding a device under **Settings > Sandboxes**, which hands out the `connect` command. The device keeps its configuration and workspaces in `~/.tale/sandbox`; `TALE_SANDBOX_HOME` moves them. An isolated raw device keeps them in `/var/lib/tale-sandbox` (macOS: `/usr/local/var/tale-sandbox`), or in the directory it was connected with.
 
-`tale sandbox connect <site> --token <token>` — connect this machine to the organization that issued the token: it checks Docker (and offers to install it), registers the machine, and starts the device's containers at the server's release. `site` is your Tale site, such as `https://your-org.tale.dev`. The token (`tsdj_…`) works once, within an hour. Linux and macOS only. A device runs on Docker only: `connect` and `update` refuse in a workspace that declares the Incus runtime, before the token is used.
+`tale sandbox connect <site> --token <token>` — connect this machine to the organization that issued the token: it checks Docker (and offers to install it), registers the machine, and starts the device's containers at the server's release. `site` is your Tale site, such as `https://your-org.tale.dev`. The token (`tsdj_…`) works once, within an hour. Linux and macOS only. A Docker device's `connect` and `update` refuse in a workspace that declares the Incus runtime, before the token is used.
 
 - `--name <name>` — the name Tale shows for the device (default: the machine's hostname). Characters other than `A`–`Z`, `a`–`z`, digits, `.`, `-` and `_` become dashes.
 - `--max-sessions <n>` — how many sandboxes run here at once, from 1 to 256 (default: one per two CPUs and per 4 GiB of memory Docker can use, at most 16).
 - `--no-auto-update` — do not follow the server's release automatically; run `tale sandbox update` after each Tale update instead.
 - `--docker-socket <path>` — the Docker socket the device's containers use, for rootless Docker (default: `/var/run/docker.sock`).
+- `--token-file <path>` — read the token from a file, or from `TALE_SANDBOX_JOIN_TOKEN`, instead of the command line.
+
+With `--runtime raw`, the device runs its sandboxes [directly on this machine](/platform/admin/sandbox-devices#raw-devices), without Docker. Before it uses the token, it checks that the machine's service manager can keep the device running and lists the harnesses its sandboxes find. These options apply to it:
+
+- `--runtime <runtime>` — `docker` (the default) or `raw`.
+- `--isolation <isolation>` — `isolated` runs each sandbox as an account of its own and needs root (the default under `sudo`); `shared` runs every sandbox as you (the default otherwise).
+- `--install <harness>` — install a harness for the sandboxes first, at the version this Tale release uses (`claude-code`). Repeat it for more.
+- `--path <dir>` — a directory where harnesses are installed, searched before the system's own (repeat it for more). Default: `/opt/tale-agents/bin` for an isolated device; the directories of your login shell's `PATH` for a shared one.
+- `--root <dir>` — the device's directory (default: `/var/lib/tale-sandbox`, macOS `/usr/local/var/tale-sandbox`, when isolated; `~/.tale/sandbox` when shared).
+- `--slot <account>` — isolated: an existing account to run sandboxes as (repeat it for more). Without it, `connect` makes one account per sandbox.
+- `--binary <path>` — the `tale` binary the device runs from (default: a copy of this one in the device's directory).
+- `--no-service` — install no service: run `tale sandbox device run --config <dir>/device.json` under your own service manager.
+
+`tale sandbox install <harness>` — install a harness for a raw device's sandboxes, at the version this Tale release uses, and have the device report it right away. Only `claude-code`. On an isolated device, run it with `sudo`.
+
+`tale sandbox login <harness>`, `tale sandbox logout <harness>`, `tale sandbox logins` — keep, remove or list a harness's sign-in on this device, so the organization's runs here use [this machine's subscription](/platform/admin/sandbox-devices#sign-ins). Only `claude-code`. `login` reads the token from `--token-file`, from standard input or at a hidden prompt.
 
 `tale sandbox status` — show the device's connection, organization, release and containers, and the sandboxes running now. No arguments.
 
@@ -924,9 +940,9 @@ These commands run your Tale organization's sandboxes on the machine where you r
 - `-f, --follow` — keep printing new lines.
 - `--tail <lines>` — how many lines to show first (default: `200`).
 
-`tale sandbox disconnect` — remove the device from its organization, stop its sandboxes and delete their workspaces from this machine. It prompts first, and changes nothing while Docker is not running. If the server cannot be reached, the machine is cleaned up anyway, and an admin removes the device under **Settings > Sandboxes**.
+`tale sandbox disconnect` — remove the device from its organization, stop its sandboxes and delete their workspaces from this machine. It prompts first, and changes nothing while Docker is not running. For a raw device it also changes nothing unless it runs as root (isolated) or as the account that connected the device (shared, without `sudo`), and that account's service manager answers. A raw device also loses the service, the accounts and the harnesses `connect` set up; other files in a directory given with `--root` stay. If the server cannot be reached, the machine is cleaned up anyway, and an admin removes the device under **Settings > Sandboxes**.
 
-- `--keep-data` — keep the workspaces on this machine.
+- `--keep-data` — keep the workspaces on this machine. The device's sign-ins and everything else it kept are removed either way.
 - `-f, --force` — skip the confirmation prompt.
 
 ### Advanced

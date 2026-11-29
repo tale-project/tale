@@ -29,6 +29,7 @@ import { join } from 'node:path';
 import { loadBackends } from './backend/index.ts';
 import {
   HarnessInventory,
+  probeAccount,
   rawDevicePlatform,
   sessionPath,
 } from './backend/raw/raw-harnesses.ts';
@@ -956,15 +957,25 @@ async function main(): Promise<void> {
     // to a new release through the `tale` binary it runs from.
     const raw = cfg.raw;
     const harnesses =
-      raw === undefined ? null : new HarnessInventory(sessionPath(raw));
+      raw === undefined
+        ? null
+        : new HarnessInventory(
+            sessionPath(raw),
+            undefined,
+            undefined,
+            probeAccount(raw),
+          );
     const rawDevice =
       raw === undefined || harnesses === null
         ? {}
         : {
-            platform: async () => ({
-              ...(await rawDevicePlatform(raw, deviceConfig.host)),
-              harnesses: await harnesses.refresh(),
-            }),
+            platform: async () =>
+              rawDevicePlatform(
+                raw,
+                deviceConfig.host,
+                undefined,
+                await harnesses.refresh(),
+              ),
             relayOrigins: (origins: ReadonlyArray<readonly [string, string]>) =>
               rawRelays.publish(origins),
           };

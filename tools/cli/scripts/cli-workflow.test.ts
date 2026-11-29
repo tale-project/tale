@@ -117,12 +117,20 @@ async function buildFixture(sourceLayout: WindowsSource = 'current') {
   // helpers stand in for the sandbox service's sources.
   await write('services/sandbox/src/server.ts', "console.log('device');\n");
   await write(
+    'services/sandbox/src/backend/raw/raw-device-tools.ts',
+    "console.log('device tools');\n",
+  );
+  await write(
     'services/sandbox-runtime/daemon/src/main.ts',
     "console.log('runnerd');\n",
   );
   for (const helper of RAW_HELPERS)
     await write(`services/sandbox-runtime/${helper}`, '#!/bin/sh\n');
   await write('services/sandbox-runtime/managed-settings.json', '{}\n');
+  await write(
+    'services/sandbox-runtime/Dockerfile',
+    'ARG CLAUDE_CODE_VERSION=2.1.285\n',
+  );
   await write(
     'tools/cli/src/index.ts',
     `import { EMBEDDED_CLI_BUILD, EMBEDDED_CONNECTORS } from './generated/embedded-files';

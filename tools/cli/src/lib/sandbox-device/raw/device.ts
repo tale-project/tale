@@ -6,6 +6,7 @@ import {
   readFile,
   rename,
   rm,
+  rmdir,
   writeFile,
 } from 'node:fs/promises';
 import { cpus as osCpus, totalmem } from 'node:os';
@@ -37,8 +38,14 @@ import {
   removeSlotAccounts,
   type SlotAccount,
 } from './accounts';
-import { realHost, type RawHost } from './host';
-import { deviceVersion } from './launch';
+import {
+  harnessName,
+  installableHarnesses,
+  installHarness,
+  isInstallableHarness,
+} from './harness-install';
+import { must, realHost, type RawHost } from './host';
+import { deviceVersion, rawDeviceTools, type RawDeviceTools } from './launch';
 import {
   installService,
   logCommand,
@@ -65,6 +72,9 @@ const DEFAULT_ISOLATED_PATH = ['/opt/tale-agents/bin'];
 const PLAIN_PATH = /^\/[A-Za-z0-9._~/+@%-]*[A-Za-z0-9._~+@%-]$/;
 
 export interface RawConnectOptions {
+  /** Harnesses Tale installs for the device before it joins
+   * (harness-install.ts), for a machine that has none of its own. */
+  install?: string[];
   isolation?: 'isolated' | 'shared';
   /** Existing accounts to run sessions as (isolated; made by the machine's
    * manager). Absent: `connect` makes one per session. */
@@ -122,6 +132,14 @@ export function planRawDevice(
   if (options.slots !== undefined && isolation !== 'isolated') {
     throw usageError('--slot names the accounts of an isolated device.');
   }
+  for (const harness of options.install ?? []) {
+    if (!isInstallableHarness(harness)) {
+      throw usageError(
+        `Tale installs ${installableHarnesses().join(', ')} for a device; not ${harness}.`,
+        'Install it yourself where the sandboxes find it (see --path).',
+      );
+    }
+  }
   for (const dir of options.path ?? []) {
     if (!dir.startsWith('/') || dir.includes(':')) {
       throw usageError(
@@ -162,6 +180,76 @@ function sharedPath(os: NodeJS.Platform): string[] {
     ...own.filter((dir) => PLAIN_PATH.test(dir)),
     ...(os === 'darwin' ? ['/opt/homebrew/bin'] : []),
   ];
+}
+
+/** How many directories a device's PATH may take from its owner's login
+ * shell: the backend takes at most 64 (raw-config.ts), and the system's own
+ * come after them. */
+const MAX_PATH_DIRS = 56;
+const PATH_MARKER = '__TALE_SESSION_PATH__';
+
+/**
+ * The PATH this account's terminal has: its login shell, started as a
+ * terminal starts it (login and interactive, so the profile and rc files that
+ * put nvm, Homebrew, pyenv, … on PATH run), asked once. Where a harness its
+ * owner installed is, and what that harness itself runs on (`node` for one
+ * npm installed). Null when the shell gives no answer in time.
+ */
+export async function loginShellPath(host: RawHost): Promise<string[] | null> {
+  const shell = host.shell();
+  if (shell === null || !host.exists(shell)) return null;
+  const fish = /(^|\/)fish$/.test(shell);
+  const script = fish
+    ? `printf '%s%s%s\\n' ${PATH_MARKER} (string join : $PATH) ${PATH_MARKER}`
+    : `printf '%s%s%s\\n' ${PATH_MARKER} "$PATH" ${PATH_MARKER}`;
+  let answer: { code: number; stdout: string };
+  try {
+    answer = await host.run([shell, '-l', '-i', '-c', script], {
+      timeoutMs: 15_000,
+    });
+  } catch (err) {
+    logger.debug(
+      `${shell} gave no PATH: ${err instanceof Error ? err.message : String(err)}`,
+    );
+    return null;
+  }
+  const match = new RegExp(`${PATH_MARKER}(.*)${PATH_MARKER}`).exec(
+    answer.stdout,
+  );
+  if (match === null) return null;
+  return (match[1] ?? '').split(':').filter((dir) => dir.startsWith('/'));
+}
+
+/** Where a device's sessions look for harnesses: `--path` as given; on a
+ * shared device without it, the directories of its owner's own login PATH
+ * (so the harnesses the owner runs are the ones its sandboxes run, with
+ * what they need), then the usual install directories. */
+export async function settleRawPath(
+  options: RawConnectOptions,
+  plan: RawPlan,
+  host: RawHost,
+): Promise<string[]> {
+  if (options.path !== undefined || plan.isolation === 'isolated') {
+    return plan.path;
+  }
+  const own = await loginShellPath(host);
+  if (own === null) {
+    logger.warn(
+      "Could not read your login shell's PATH; the sandboxes look for harnesses in " +
+        `${plan.path.join(', ') || 'the system directories'}. Name others with --path.`,
+    );
+    return plan.path;
+  }
+  const out: string[] = [];
+  for (const dir of [...own, ...plan.path]) {
+    if (out.length >= MAX_PATH_DIRS) break;
+    if (out.includes(dir) || dir.includes(':')) continue;
+    // Never the device's own directory: its sessions live there.
+    if (dir === plan.root || dir.startsWith(`${plan.root}/`)) continue;
+    if (!host.exists(dir)) continue;
+    out.push(dir);
+  }
+  return out;
 }
 
 /** The device's slot accounts: the ones named, or one per session made now. */
@@ -214,6 +302,86 @@ export async function settleBinary(
   await chmod(staging, 0o755);
   await rename(staging, target);
   return target;
+}
+
+/** Install the harnesses `--install` names for the device's sessions, each
+ * at the version this release carries, before the device joins. */
+export async function installRawHarnesses(
+  root: string,
+  harnesses: readonly string[],
+  options: { connecting: boolean },
+  install: (
+    root: string,
+    harness: string,
+  ) => Promise<{ version: string; installed: boolean }> = installHarness,
+): Promise<void> {
+  for (const harness of harnesses) {
+    logger.step(`Installing ${harnessName(harness)} for the sandboxes…`);
+    let result: { version: string; installed: boolean };
+    try {
+      result = await install(root, harness);
+    } catch (err) {
+      throw new CliError({
+        summary: options.connecting
+          ? `Could not install ${harnessName(harness)}, so the machine did not join (its connect command still works).`
+          : `Could not install ${harnessName(harness)}; the device keeps what it had.`,
+        cause: err instanceof Error ? err : String(err),
+      });
+    }
+    logger.info(
+      result.installed
+        ? `Installed ${harnessName(harness)} ${result.version}.`
+        : `${harnessName(harness)} ${result.version} is installed already.`,
+    );
+  }
+}
+
+/** The harnesses the platform knows by name, as `connect` reports them. */
+const HARNESS_NAMES: Readonly<Record<string, string>> = {
+  'claude-code': 'Claude Code',
+  codex: 'Codex',
+  gemini: 'Gemini CLI',
+  pi: 'Pi',
+  'qwen-code': 'Qwen Code',
+  opencode: 'OpenCode',
+  hermes: 'Hermes',
+  openclaw: 'OpenClaw',
+  cursor: 'Cursor',
+};
+
+/** Say which harnesses the device's sessions will find, as the device finds
+ * them (as their account, on their PATH), before `connect` spends its token:
+ * a device with none takes no runs. */
+export async function reportRawHarnesses(
+  raw: Pick<SandboxDeviceRaw, 'root' | 'isolation' | 'slots' | 'path'>,
+  tools: (
+    raw: Pick<SandboxDeviceRaw, 'root' | 'isolation' | 'slots' | 'path'>,
+  ) => Promise<Pick<RawDeviceTools, 'harnesses'>> = rawDeviceTools,
+): Promise<Array<{ id: string; version: string | null }>> {
+  let found: Array<{ id: string; version: string | null }>;
+  try {
+    found = await (await tools(raw)).harnesses();
+  } catch (err) {
+    logger.warn(
+      `Could not look for harnesses: ${err instanceof Error ? err.message : String(err)}`,
+    );
+    return [];
+  }
+  if (found.length === 0) {
+    logger.warn(
+      `Its sandboxes find no harness${raw.isolation === 'isolated' ? ' their accounts can run' : ''} in ${raw.path.join(', ') || 'the system directories'}. Install one there, name its directory with --path, or let Tale install Claude Code (--install claude-code, or \`tale sandbox install claude-code\` once connected); the device takes runs once it finds one.`,
+    );
+    return found;
+  }
+  logger.info(
+    `Its sandboxes run ${found
+      .map(
+        (harness) =>
+          `${HARNESS_NAMES[harness.id] ?? harness.id}${harness.version === null ? '' : ` ${harness.version}`}`,
+      )
+      .join(', ')}.`,
+  );
+  return found;
 }
 
 export function rawJoinPlatform(
@@ -307,7 +475,7 @@ export async function finishRawConnect(
   await writeSandboxDeviceConfig(config, configPath);
   if (plan.service !== 'none') {
     logger.step('Starting the sandbox device service…');
-    await installService(
+    const { lingerEnabled } = await installService(
       {
         kind: plan.service,
         binary: settled.binary,
@@ -316,6 +484,14 @@ export async function finishRawConnect(
       },
       host,
     );
+    if (lingerEnabled) {
+      const lingering: SandboxDeviceConfig = {
+        ...config,
+        raw: { ...raw, linger: true },
+      };
+      await writeSandboxDeviceConfig(lingering, configPath);
+      return lingering;
+    }
   }
   return config;
 }
@@ -507,72 +683,134 @@ export async function rawLogs(
   return await proc.exited;
 }
 
-/** Stop the device and everything it runs, and take its files away (or keep
- * the workspaces). Every session's processes end with its runnerd's account
- * (isolated) or its process tree (shared). */
+/** What a raw device keeps under its root beside `sessions/`. */
+const RAW_DEVICE_ENTRIES = [
+  'device.json',
+  'update-status.json',
+  'control',
+  'logs',
+  'logins',
+  'lib',
+  'bin',
+  'slots',
+  'agents',
+] as const;
+
+/** What a raw disconnect needs that the machine itself answers. */
+export interface RawRemoveDeps {
+  /** The device backend's own tools (launch.ts), from this CLI's runtime. */
+  tools: (raw: SandboxDeviceRaw) => Promise<RawDeviceTools>;
+}
+
+const defaultRemoveDeps: RawRemoveDeps = {
+  tools: (raw) => rawDeviceTools(raw),
+};
+
+/** Refuse a disconnect this account cannot carry out, before anything
+ * changes: an isolated device's sessions run as its slot accounts, which only
+ * root may end and remove. */
+export function assertRawRemovable(
+  config: SandboxDeviceConfig,
+  host: Pick<RawHost, 'isRoot'>,
+): void {
+  if (config.raw?.isolation === 'isolated' && !host.isRoot()) {
+    throw preconditionError(
+      'This device runs each sandbox as an account of its own; only root can end them and remove the device. Nothing changed.',
+      ['sudo tale sandbox disconnect'],
+    );
+  }
+  // A shared device's sessions and its service are its account's: root
+  // sees neither as the device's, and would end nothing it should.
+  if (config.raw?.isolation === 'shared' && host.isRoot()) {
+    throw preconditionError(
+      'This device runs every sandbox as the account that connected it; remove it as that account, not as root. Nothing changed.',
+      ['tale sandbox disconnect   # without sudo'],
+    );
+  }
+}
+
+/**
+ * Stop the device and everything it runs, and take its files away (or keep
+ * the workspaces). The device's service goes first, so no session starts
+ * while the rest happens; then every session ends through the device's own
+ * backend (its stop, for each: a shared session's processes by its runnerd
+ * and its session tag, an isolated one's by slot account, with what the slot
+ * left in temporary directories, its crontab and its home taken back). Only
+ * then do the slot accounts it made go, with their groups, so no account is
+ * removed while it still runs a process. `keepData` keeps the workspaces
+ * (`sessions/`) alone: the sign-ins, records, runtime and logs go either way.
+ */
 export async function removeRawDevice(
   config: SandboxDeviceConfig,
   options: { keepData: boolean },
   host: RawHost = realHost,
+  deps: RawRemoveDeps = defaultRemoveDeps,
 ): Promise<void> {
   const raw = config.raw;
   if (raw === undefined) throw new Error('not a raw device');
+  assertRawRemovable(config, host);
   await removeService(raw.service, host);
-  if (raw.isolation === 'isolated') {
-    for (const slot of raw.slots) {
-      // Every process of the account goes, the sessions' runnerds included.
-      await host.run(['pkill', '-KILL', '-u', String(slot.uid)]);
-    }
-  } else {
-    await endSharedSessions(raw.root, host);
-  }
-  if (raw.madeSlots) await removeSlotAccounts(host, raw.slots);
-  if (options.keepData) {
-    await rm(sandboxDeviceConfigPath(config.stateDir), { force: true });
-    for (const dir of ['control', 'lib', 'bin', 'slots']) {
-      await rm(join(raw.root, dir), { recursive: true, force: true });
-    }
-    return;
-  }
-  await rm(raw.root, { recursive: true, force: true });
-}
-
-/** A shared device's sessions: each runnerd the records name, and its tree. */
-async function endSharedSessions(root: string, host: RawHost): Promise<void> {
-  let names: string[] = [];
   try {
-    names = await readdir(join(root, 'control'));
-  } catch (err) {
-    logger.debug(
-      `no session records: ${err instanceof Error ? err.message : String(err)}`,
-    );
-    return;
-  }
-  for (const name of names) {
-    if (!name.endsWith('.json')) continue;
-    try {
-      const record: unknown = JSON.parse(
-        await readFile(join(root, 'control', name), 'utf8'),
+    const { sessions } = await (await deps.tools(raw)).teardown();
+    if (sessions > 0) {
+      logger.step(
+        `Stopped ${sessions} running sandbox${sessions === 1 ? '' : 'es'}.`,
       );
-      const runnerd =
-        record !== null && typeof record === 'object'
-          ? Reflect.get(record, 'runnerd')
-          : null;
-      const pid =
-        runnerd !== null && typeof runnerd === 'object'
-          ? Reflect.get(runnerd, 'pid')
-          : null;
-      if (typeof pid === 'number' && Number.isInteger(pid) && pid > 1) {
-        // runnerd ends its execs on SIGTERM; their groups go with it.
-        await host.run(['pkill', '-TERM', '-P', String(pid)]);
-        await host.run(['kill', '-TERM', String(pid)]);
-      }
-    } catch (err) {
-      logger.debug(
-        `unreadable session record ${name}: ${err instanceof Error ? err.message : String(err)}`,
+    }
+  } catch (err) {
+    throw new CliError({
+      summary:
+        'The device is stopped, but not every sandbox process of it ended. Nothing else was removed.',
+      cause: err instanceof Error ? err : String(err),
+      // Its service is gone, and with it what names a device connected
+      // with --root.
+      next: [
+        `TALE_SANDBOX_HOME=${raw.root} tale sandbox disconnect   # try again`,
+      ],
+    });
+  }
+  if (raw.linger === true) {
+    const linger = await host.run(['loginctl', 'disable-linger', host.user()]);
+    if (linger.code !== 0) {
+      logger.warn(
+        `Could not turn off keeping your services running after you log out (loginctl disable-linger ${host.user()}: ${linger.stderr.trim()}).`,
       );
     }
   }
+  if (raw.madeSlots) {
+    if (options.keepData) {
+      // The accounts go, so their uids may be handed out again: the kept
+      // workspaces become the device owner's (root's), never a later
+      // account's.
+      await must(
+        host,
+        ['chown', '-R', '-h', '0:0', join(raw.root, 'sessions')],
+        'handing the kept workspaces to root',
+      ).catch((err: unknown) => {
+        logger.warn(err instanceof Error ? err.message : String(err));
+      });
+    }
+    await removeSlotAccounts(host, raw.slots);
+  }
+  // What the device keeps, and nothing else a directory given with --root
+  // may hold; the directory goes too once nothing else is left in it.
+  for (const entry of RAW_DEVICE_ENTRIES) {
+    await rm(join(raw.root, entry), { recursive: true, force: true });
+  }
+  if (options.keepData) {
+    // Destroyed sessions waiting for deletion are no workspace to keep.
+    await rm(join(raw.root, 'sessions', '.trash'), {
+      recursive: true,
+      force: true,
+    });
+    return;
+  }
+  await rm(join(raw.root, 'sessions'), { recursive: true, force: true });
+  await rmdir(raw.root).catch((err: unknown) => {
+    logger.debug(
+      `kept ${raw.root}: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  });
 }
 
 declare const TALE_COMPILED: boolean | undefined;

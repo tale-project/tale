@@ -78,9 +78,13 @@ Isolated mode needs root to create the accounts, so its command runs under `sudo
 
 A shared device gives every sandbox the account’s own files and network access: a sandbox can read and change whatever that account can, including your documents and any credentials saved in it. Use shared mode only on a machine you use alone. An isolated device keeps sandboxes apart by account. When a sandbox stops, the device clears what the sandbox left in its account, its temporary files and its home directory.
 
-A raw device runs a sandbox only with a harness installed on its machine, and it takes runs only for the harnesses it found. When it connects, it reports each harness with its version, for example Claude Code 2.1.285 and Codex 0.160.0. It also reports a harness that is installed or removed while it runs. A machine with no harness takes no runs until you install one.
+A raw device runs a sandbox only with a harness its sandboxes can run, and it takes runs only for the harnesses it found. A shared device looks where your own terminal does: `connect` reads the `PATH` of your login shell, so a harness you installed with npm, nvm, Homebrew or its own installer is found, together with what it needs to run. The sandboxes of an isolated device run as accounts of their own, which cannot enter your home directory: install the harnesses where every account can run them, such as `/usr/local/bin` or `/opt/tale-agents/bin`, or [let Tale install Claude Code](#install-harness). Before it uses the token, `connect` lists the harnesses the sandboxes find, for example Claude Code 2.1.285 and Codex 0.160.0, and warns when it finds none. The device reports them when it connects, and again when one is installed or removed while it runs. A machine with no harness takes no runs until you install one.
 
 In **Settings > Sandboxes**, the **Devices** list shows a raw device under **Machine** as **On the machine**, with its isolation (**Each sandbox as its own account** or **Shared account**) and its **Agent runtimes** and their versions. A Docker device shows **Docker**. A raw device has no Docker Engine, so the Docker Engine warning never applies to it.
+
+### Let Tale install Claude Code {#install-harness}
+
+On a machine without Claude Code, Tale can install it for the device's sandboxes. Add `--install claude-code` to the connect command, or run `tale sandbox install claude-code` on a device that is already connected, with `sudo` on an isolated one. Tale installs the Claude Code version its own sandboxes run, from the package Anthropic publishes, and refuses one whose contents differ from the published package. It keeps Claude Code in the device's directory, where only the device's sandboxes use it. When the device updates to a new Tale release, Claude Code moves to that release's version. `tale sandbox disconnect` removes it with the device.
 
 ## Use the device's own subscription {#sign-ins}
 
@@ -128,7 +132,8 @@ Run these commands on the device itself:
 | `tale sandbox status` | Shows the connection, the organization, the release and the sandboxes running now. |
 | `tale sandbox logs --follow` | Follows the device's log. |
 | `tale sandbox update` | Moves the device to the server's release now, with the server's current addresses for its sandboxes. |
-| `tale sandbox disconnect` | Removes the device from its organization, stops its sandboxes and deletes their workspaces from the machine. Add `--keep-data` to keep the workspaces. |
+| `tale sandbox install claude-code` | Installs Claude Code for the sandboxes of a [raw device](#install-harness). |
+| `tale sandbox disconnect` | Removes the device from its organization, stops its sandboxes and deletes their workspaces from the machine. Add `--keep-data` to keep the workspaces. The device's sign-ins are removed either way. |
 
 ## Remove a device
 
@@ -139,6 +144,7 @@ To clean up the machine as well, run `tale sandbox disconnect` on it.
 ## Fix a device that does not connect
 
 - **The command has expired or was already used.** Select **Add device** again to get a new command.
+- **A raw `connect` stops before it uses the command.** The machine cannot keep the device running: a shell opened with `sudo` or `su` has no systemd of your own, and a shared device on a Mac runs in your desktop session. Log in as yourself, on the machine or over SSH, or on the Mac itself, and run the command again. On a machine whose service manager is not systemd or launchd, connect with `--no-service` and run `tale sandbox device run --config <directory>/device.json` under that manager.
 - **The device started but has not reached the server yet.** Run `tale sandbox logs --follow` on the machine and check that it can open HTTPS connections to your Tale site, including through any proxy between them.
 - **The connection fails with a certificate error.** The machine must trust your Tale site's TLS certificate. A deployment that uses a self-signed certificate cannot take devices.
 - **Add device is unavailable, and the section says the sandbox service doesn't accept devices.** The deployment runs without its device hub. On a self-hosted deployment, the operator turns it on as described under [Sandbox devices](/self-hosted/configuration/environment-reference#sandbox-devices).

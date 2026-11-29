@@ -78,9 +78,13 @@ Le mode isolé demande les droits root pour créer les comptes, c’est pourquoi
 
 Un appareil partagé donne à chaque sandbox les fichiers et le réseau de ce compte unique : une sandbox peut lire et modifier tout ce que ce compte peut faire, y compris tes documents et les identifiants qu’il enregistre. Utilise le mode partagé uniquement sur une machine que toi seul utilises. Un appareil isolé sépare les sandboxes par compte. Quand une sandbox s’arrête, l’appareil nettoie ce qu’elle a laissé dans son compte : ses fichiers temporaires et son répertoire personnel.
 
-Un appareil raw n’exécute une sandbox qu’avec un environnement d’agent installé sur sa machine, et il ne reçoit des exécutions que pour ceux qu’il a trouvés. À la connexion, il signale chaque environnement avec sa version, par exemple Claude Code 2.1.285 et Codex 0.160.0. Il signale aussi un environnement installé ou retiré pendant son fonctionnement. Une machine sans environnement d’agent ne reçoit aucune exécution tant que tu n’en installes pas un.
+Un appareil raw n’exécute une sandbox qu’avec un environnement d’agent que ses sandboxes peuvent exécuter, et il ne reçoit des exécutions que pour ceux qu’il a trouvés. Un appareil partagé cherche là où cherche ton propre terminal : `connect` lit le `PATH` de ton shell de connexion. Il trouve ainsi un environnement que tu as installé avec npm, nvm, Homebrew ou son propre installateur, avec tout ce dont il a besoin pour tourner. Les sandboxes d’un appareil isolé s’exécutent sous des comptes à elles, qui ne peuvent pas entrer dans ton répertoire personnel : installe les environnements là où chaque compte peut les exécuter, par exemple dans `/usr/local/bin` ou `/opt/tale-agents/bin`, ou [laisse Tale installer Claude Code](#install-harness). Avant d’utiliser le jeton, `connect` indique les environnements que les sandboxes trouvent, par exemple Claude Code 2.1.285 et Codex 0.160.0, et prévient quand il n’en trouve aucun. L’appareil les signale à la connexion, puis de nouveau quand l’un d’eux est installé ou retiré pendant son fonctionnement. Une machine sans environnement d’agent ne reçoit aucune exécution tant que tu n’en installes pas un.
 
 Dans **Paramètres > Sandboxes**, la liste **Appareils** affiche un appareil raw dans la colonne **Machine** avec la mention **Sur la machine**, son isolation (**Chaque sandbox avec son propre compte** ou **Compte partagé**) et ses **Environnements d’agent** avec leurs versions. Un appareil Docker affiche **Docker**. Un appareil raw n’a pas de Docker Engine : l’avertissement sur un Docker Engine trop ancien ne le concerne jamais.
+
+### Laisser Tale installer Claude Code {#install-harness}
+
+Sur une machine sans Claude Code, Tale peut l’installer pour les sandboxes de l’appareil. Ajoute `--install claude-code` à la commande de connexion, ou lance `tale sandbox install claude-code` sur un appareil déjà connecté, avec `sudo` sur un appareil isolé. Tale installe la version de Claude Code qu’utilisent ses propres sandboxes, à partir du paquet publié par Anthropic, et refuse un paquet dont le contenu diffère de celui qui est publié. Il conserve Claude Code dans le répertoire de l’appareil, où seules les sandboxes de l’appareil l’utilisent. Quand l’appareil passe à une nouvelle version de Tale, Claude Code passe à la version de celle-ci. `tale sandbox disconnect` le supprime avec l’appareil.
 
 ## Utiliser l’abonnement de l’appareil {#sign-ins}
 
@@ -128,7 +132,8 @@ Exécute ces commandes sur l’appareil lui-même :
 | `tale sandbox status` | Affiche la connexion, l’organisation, la version et les sandboxes en cours d’exécution. |
 | `tale sandbox logs --follow` | Suit le journal de l’appareil. |
 | `tale sandbox update` | Passe immédiatement l’appareil à la version du serveur, avec les adresses actuelles du serveur pour ses sandboxes. |
-| `tale sandbox disconnect` | Retire l’appareil de son organisation, arrête ses sandboxes et supprime leurs espaces de travail de la machine. Ajoute `--keep-data` pour conserver les espaces de travail. |
+| `tale sandbox install claude-code` | Installe Claude Code pour les sandboxes d’un [appareil raw](#install-harness). |
+| `tale sandbox disconnect` | Retire l’appareil de son organisation, arrête ses sandboxes et supprime leurs espaces de travail de la machine. Ajoute `--keep-data` pour conserver les espaces de travail. Les connexions de l’appareil sont supprimées dans tous les cas. |
 
 ## Retirer un appareil
 
@@ -139,6 +144,7 @@ Pour nettoyer aussi la machine, exécute `tale sandbox disconnect` sur celle-ci.
 ## Dépanner un appareil qui ne se connecte pas
 
 - **La commande a expiré ou a déjà été utilisée.** Choisis de nouveau **Ajouter un appareil** pour obtenir une nouvelle commande.
+- **Un `connect` raw s’arrête avant d’utiliser la commande.** La machine ne peut pas faire tourner l’appareil : un shell ouvert avec `sudo` ou `su` n’a pas de systemd à toi, et un appareil partagé sur un Mac tourne dans ta session de bureau. Connecte-toi toi-même, sur la machine ou en SSH, ou directement sur le Mac, puis relance la commande. Sur une machine dont le gestionnaire de services n’est ni systemd ni launchd, connecte l’appareil avec `--no-service` et lance `tale sandbox device run --config <répertoire>/device.json` avec ce gestionnaire.
 - **L’appareil a démarré mais n’a pas encore joint le serveur.** Exécute `tale sandbox logs --follow` sur la machine et vérifie qu’elle peut ouvrir des connexions HTTPS vers ton site Tale, y compris à travers un éventuel proxy.
 - **La connexion échoue avec une erreur de certificat.** La machine doit faire confiance au certificat TLS de ton site Tale. Un déploiement qui utilise un certificat auto-signé ne peut pas accueillir d’appareils.
 - **Ajouter un appareil est indisponible, et la section indique que le service de sandbox n’accepte pas d’appareils.** Le déploiement fonctionne sans son hub d’appareils. Sur un déploiement auto-hébergé, l’opérateur l’active comme décrit dans [Appareils de sandbox](/fr/self-hosted/configuration/environment-reference#sandbox-devices).
