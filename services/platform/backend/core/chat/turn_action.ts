@@ -696,6 +696,11 @@ export function createDirectModelCall(
         maxTokens: request.sampling.maxTokens,
         ...(reasoning !== undefined ? { reasoning } : {}),
         extraHeaders: wire.attribution,
+        // A chat turn's prompt is sent again, grown, by its next round and
+        // its next turn: the wire marks what the provider may keep.
+        ...(request.systemParts !== undefined
+          ? { promptCache: { systemParts: request.systemParts } }
+          : {}),
       });
       // Reuse the dialect shaping, then flip streaming on. Chat Completions
       // endpoints must be asked for a usage frame explicitly; the Responses

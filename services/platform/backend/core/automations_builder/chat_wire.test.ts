@@ -2,7 +2,12 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { resolveTurnSampling } from '../../../lib/chat/effort';
 import { loadStaticCatalogs } from '../lib/providers/load_system_config';
-import { buildChatRequest, EmptyReplyError, parseChatReply } from './chat_wire';
+import {
+  buildChatRequest,
+  type ChatWireMessage,
+  EmptyReplyError,
+  parseChatReply,
+} from './chat_wire';
 import type { BuilderMessage } from './model_call';
 
 const messages: BuilderMessage[] = [
@@ -1064,5 +1069,158 @@ describe('reported usage validity', () => {
         usage: { input_tokens: 0, output_tokens: 0 },
       }).usage.reported,
     ).toBe(true);
+  });
+});
+
+describe('the prompt cache on the wire', () => {
+  const SHARED = 'THE AGENT’S INSTRUCTIONS';
+  const PERSONAL = 'THE PERSON’S BLOCK';
+  const tool = {
+    name: 'rag_search',
+    description: 'Search the knowledge base.',
+    parameters: { type: 'object', properties: {} },
+  };
+  const conversation = (
+    ...turns: ChatWireMessage[]
+  ): Parameters<typeof buildChatRequest>[0] => ({
+    apiFormat: 'anthropic',
+    baseUrl: 'https://api.example.test',
+    modelId: 'claude-sonnet-5',
+    apiKey: 'secret-key',
+    messages: [
+      { role: 'system', content: `${SHARED}\n\n${PERSONAL}` },
+      ...turns,
+    ],
+    maxTokens: 4000,
+    tools: [tool],
+    promptCache: { systemParts: [SHARED, PERSONAL] },
+  });
+  const body = (args: Parameters<typeof buildChatRequest>[0]) =>
+    JSON.parse(buildChatRequest(args).body) as {
+      system: unknown;
+      messages: { role: string; content: { cache_control?: unknown }[] }[];
+    };
+  const marked = (blocks: { cache_control?: unknown }[]) =>
+    blocks.map((block) => block.cache_control !== undefined);
+
+  it('marks the shared instructions and the person’s block as Anthropic breakpoints', () => {
+    expect(
+      body(conversation({ role: 'user', content: 'hello' })).system,
+    ).toEqual([
+      { type: 'text', text: SHARED, cache_control: { type: 'ephemeral' } },
+      { type: 'text', text: PERSONAL, cache_control: { type: 'ephemeral' } },
+    ]);
+  });
+
+  it('keeps the conversation before the newest message, which carries the clock', () => {
+    const sent = body(
+      conversation(
+        { role: 'user', content: 'first question' },
+        { role: 'assistant', content: 'first answer' },
+        { role: 'user', content: 'next question\n\n[Current time: …]' },
+      ),
+    );
+    expect(sent.messages.map((turn) => marked(turn.content))).toEqual([
+      [false],
+      [true],
+      [false],
+    ]);
+  });
+
+  it('keeps a tool round up to its results, which the next round sends again', () => {
+    const sent = body(
+      conversation(
+        { role: 'user', content: 'question\n\n[Current time: …]' },
+        {
+          role: 'assistant',
+          content: '',
+          toolCalls: [{ id: 'call_1', name: 'rag_search', input: {} }],
+        },
+        {
+          role: 'tool',
+          content: '',
+          toolResults: [{ callId: 'call_1', content: 'a page' }],
+        },
+      ),
+    );
+    expect(sent.messages.map((turn) => marked(turn.content))).toEqual([
+      [false],
+      [false],
+      [true],
+    ]);
+  });
+
+  it('marks nothing in a conversation’s first message, but the system prompt', () => {
+    const sent = body(conversation({ role: 'user', content: 'hello' }));
+    expect(sent.messages.map((turn) => marked(turn.content))).toEqual([
+      [false],
+    ]);
+  });
+
+  it('spells a string turn as its one text block to carry the breakpoint', () => {
+    const args = conversation(
+      { role: 'user', content: 'first question' },
+      { role: 'assistant', content: 'first answer' },
+      { role: 'user', content: 'next question' },
+    );
+    const sent = body({ ...args, tools: undefined });
+    expect(sent.messages[1]).toEqual({
+      role: 'assistant',
+      content: [
+        {
+          type: 'text',
+          text: 'first answer',
+          cache_control: { type: 'ephemeral' },
+        },
+      ],
+    });
+    expect(sent.messages[2]).toEqual({
+      role: 'user',
+      content: 'next question',
+    });
+  });
+
+  it('sends the system prompt as it is when the parts are not that prompt', () => {
+    const sent = body({
+      ...conversation({ role: 'user', content: 'hello' }),
+      promptCache: { systemParts: ['SOMETHING ELSE'] },
+    });
+    expect(sent.system).toBe(`${SHARED}\n\n${PERSONAL}`);
+  });
+
+  it('marks nothing on a call that is not part of a conversation', () => {
+    const { promptCache: _none, ...oneOff } = conversation(
+      { role: 'user', content: 'first question' },
+      { role: 'assistant', content: 'first answer' },
+      { role: 'user', content: 'next question' },
+    );
+    const sent = buildChatRequest(oneOff).body;
+    expect(sent).not.toContain('cache_control');
+    expect(JSON.parse(sent).system).toBe(`${SHARED}\n\n${PERSONAL}`);
+  });
+
+  it('leaves the OpenAI-compatible body as it is: those providers cache a prefix on their own', () => {
+    const args = conversation(
+      { role: 'user', content: 'first question' },
+      { role: 'assistant', content: 'first answer' },
+      { role: 'user', content: 'next question' },
+    );
+    const { promptCache: _none, ...plain } = args;
+    expect(buildChatRequest({ ...args, apiFormat: 'openai' }).body).toBe(
+      buildChatRequest({ ...plain, apiFormat: 'openai' }).body,
+    );
+    expect(
+      buildChatRequest({
+        ...args,
+        apiFormat: 'openai',
+        toolCallingApi: 'responses',
+      }).body,
+    ).toBe(
+      buildChatRequest({
+        ...plain,
+        apiFormat: 'openai',
+        toolCallingApi: 'responses',
+      }).body,
+    );
   });
 });

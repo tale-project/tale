@@ -3,9 +3,13 @@
  *
  * The order is not cosmetic. Blocks 1–4 are the STABLE PREFIX: identical for
  * every turn of every conversation with the same agent, which is what lets a
- * provider serve them from its prompt cache. Everything that changes per turn
- * — the clock, the language directive, the conversation itself — lives after
- * the cache breakpoint. Moving one byte above the breakpoint invalidates the
+ * provider serve them from its prompt cache. What is one person's — the
+ * language directive, how they hand work over, their skills, their own
+ * instructions — lives after the cache breakpoint, and stays the same from
+ * one of their turns to the next. Nothing in the system prompt changes per
+ * turn: the turn's clock rides the newest message instead (`turnClockNotice`
+ * in `turn.ts`), so a provider can serve the whole conversation before it
+ * from its cache too. Moving one byte above the breakpoint invalidates the
  * cache for every user of that agent, so the order is fixed here and asserted
  * by tests rather than left to each caller.
  *
@@ -17,7 +21,7 @@
  *  4. Tool docs — one short line each; the schemas ride the tool definitions
  *     rather than being pasted into the prompt
  *  — cache breakpoint —
- *  5. Timestamp + response-language directive
+ *  5. Response-language directive
  *  6. How this person hands work to an agent (`handover.ts`) — their
  *     projects with an agent, the controls as their interface names them
  *  7. The skills in this person's library a turn may load (name and a
@@ -27,7 +31,7 @@
  *     their toggle has them on — per person, so they can never join the
  *     prefix that is shared by every user of the agent
  *  9. Full message history: tool messages, approval cards, and attachments as
- *     content parts
+ *     content parts — the newest message carrying the turn's clock
  *
  * A history that fits the window is sent as stored, every tool result whole.
  * On overflow the oldest tool results are shortened first, each with a note
@@ -207,8 +211,6 @@ export interface ContextInput {
    * person's and not its own. Skipped on a sub-agent turn.
    */
   readonly chosenSkills?: readonly string[];
-  /** The turn's wall clock, injected so assembly is deterministic in tests. */
-  readonly now: Date;
   readonly history: readonly ChatMessage[];
   /** Turns already omitted BEFORE assembly (the bounded DB read stops at a
    * budget) — folded into the truncation notice so the model hears the true
@@ -231,9 +233,10 @@ export interface AssembledContext {
   readonly cacheBreakpointIndex: number;
   /** Blocks 1–4 rendered — the part a provider may cache. */
   readonly stablePrefix: string;
-  /** The blocks after the breakpoint rendered — the clock and language
-   * directives, then the person's custom instructions when they have any.
-   * Re-sent every turn. */
+  /** The blocks after the breakpoint rendered — the language directive,
+   * then the person's hand-over note, skills and custom instructions when
+   * they have any. The same from one of their turns to the next, unless the
+   * person chose skills for a reply. */
   readonly volatileSuffix: string;
   /** The full system prompt: stable prefix, then volatile suffix. */
   readonly system: string;
@@ -275,17 +278,10 @@ function renderToolDocs(docs: readonly ToolDoc[]): string {
   ].join('\n');
 }
 
-function renderRuntimeDirectives(
-  now: Date,
-  locale: string,
-  localeFixed: boolean,
-): string {
-  return [
-    `Current time: ${now.toISOString()} (UTC).`,
-    localeFixed
-      ? fixedReplyLanguageDirective(locale)
-      : `Respond in the user's language (${locale}). If the user writes in another language, answer in the language they used.`,
-  ].join('\n');
+function renderRuntimeDirectives(locale: string, localeFixed: boolean): string {
+  return localeFixed
+    ? fixedReplyLanguageDirective(locale)
+    : `Respond in the user's language (${locale}). If the user writes in another language, answer in the language they used.`;
 }
 
 /**
@@ -580,7 +576,6 @@ export function assembleContext(input: ContextInput): AssembledContext {
   blocks.push({ id: 'cache-breakpoint' });
 
   const runtimeDirectives = renderRuntimeDirectives(
-    input.now,
     input.locale,
     input.localeFixed === true,
   );
@@ -611,8 +606,8 @@ export function assembleContext(input: ContextInput): AssembledContext {
 
   // AFTER the breakpoint on purpose: the block is per person, and the prefix
   // above must stay byte-identical for every user of the agent to be served
-  // from the provider's cache. The suffix is re-sent every turn regardless
-  // (the clock changes), so the block costs its own tokens and nothing more.
+  // from the provider's cache. The person's turns all carry it alike, so it
+  // is served from the cache with the conversation after it.
   const customInstructions = input.isSubAgentTurn
     ? undefined
     : renderCustomInstructions(input.customInstructions);

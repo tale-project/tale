@@ -13104,7 +13104,7 @@ async function checkChat(
       `http=${credStatus}, outcome=${credOutcome.success ? `${credOutcome.data.status} persisted=${String(credOutcome.data.persisted)} (${credOutcome.data.reason ?? ''})` : 'ERR'} (want refused, persisted=false: a disabled default serves nothing — the none-configured sentence), rows=${credRows[0]?.count} (want 0)`,
     );
     record(
-      'chat guardrails: chat_filter refuses before the model, pii masks the wire, mandatory instructions lead the prompt, custom instructions ride behind the clock, events land',
+      'chat guardrails: chat_filter refuses before the model, pii masks the wire, mandatory instructions lead the prompt, custom instructions ride behind them, the clock rides the newest message, events land',
       blockedTurn.success &&
         blockedTurn.data.status === 'refused' &&
         // The refusal is on the record — the composer must not hand the
@@ -13125,8 +13125,8 @@ async function checkChat(
         wireBodies.every((body) => body.includes(CUSTOM_MARKER)) &&
         wireBodies.every(
           (body) =>
-            body.indexOf(CUSTOM_MARKER) > body.indexOf('Current time:') &&
-            body.indexOf('Current time:') > body.indexOf(MANDATORY_MARKER),
+            body.indexOf(CUSTOM_MARKER) > body.indexOf(MANDATORY_MARKER) &&
+            body.indexOf('Current time:') > body.indexOf(CUSTOM_MARKER),
         ) &&
         maskedUserRow?.text ===
           'please mail [EMAIL] about the quarterly review' &&

@@ -773,6 +773,7 @@ export async function estimateTurnCostCents(
     | 'inputTokens'
     | 'outputTokens'
     | 'cachedInputTokens'
+    | 'cacheWriteInputTokens'
   >,
 ): Promise<number> {
   try {
@@ -790,6 +791,7 @@ export async function estimateTurnCostCents(
       entry.outputTokens,
       pricing,
       entry.cachedInputTokens,
+      entry.cacheWriteInputTokens,
     );
   } catch (error) {
     // A database that is away is not a price that is unknown. The organization

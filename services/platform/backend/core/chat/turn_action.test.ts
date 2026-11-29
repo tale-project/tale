@@ -243,6 +243,8 @@ describe('readEvent — the finish reason, both dialects', () => {
         outputTokens: 0,
         totalTokens: 3323,
         cachedInputTokens: 512,
+        // The cache write is billed above the input rate, so it rides apart.
+        cacheWriteInputTokens: 100,
       },
     });
   });

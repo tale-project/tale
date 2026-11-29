@@ -91,6 +91,8 @@ export interface StreamDecodeState {
     input: number;
     output: number;
     cached?: number;
+    /** Prompt tokens written to the cache (Anthropic bills them apart). */
+    cacheWrite?: number;
     reasoning?: number;
   };
   readonly drafts: Map<number, ToolCallDraft>;
@@ -325,6 +327,11 @@ export function readEvent(
         runningUsage.input = anthropicPromptTokens(usage);
         const cached = optionalTokenCount(usage, 'cache_read_input_tokens');
         if (cached !== undefined) runningUsage.cached = cached;
+        const written = optionalTokenCount(
+          usage,
+          'cache_creation_input_tokens',
+        );
+        if (written !== undefined) runningUsage.cacheWrite = written;
         // Surfaced NOW, not on the closing delta: the prompt is billed in
         // full before the first output token, and a cancel that aborts the
         // fetch before `message_delta` used to lose the count entirely.
@@ -378,10 +385,15 @@ export function readEvent(
         if (typeof usage.input_tokens === 'number') {
           runningUsage.input = anthropicPromptTokens(usage);
         }
-        // Some Anthropic-compatible servers repeat the cache read count on
-        // the closing delta rather than on message_start.
+        // Some Anthropic-compatible servers repeat the cache counts on the
+        // closing delta rather than on message_start.
         const cached = optionalTokenCount(usage, 'cache_read_input_tokens');
         if (cached !== undefined) runningUsage.cached = cached;
+        const written = optionalTokenCount(
+          usage,
+          'cache_creation_input_tokens',
+        );
+        if (written !== undefined) runningUsage.cacheWrite = written;
       }
       const finishReason = anthropicStopReason(
         asRecord(event.delta)?.stop_reason,
@@ -608,6 +620,9 @@ function totals(running: StreamDecodeState['running']): TurnUsage {
     totalTokens: running.input + running.output,
     ...(running.cached !== undefined
       ? { cachedInputTokens: running.cached }
+      : {}),
+    ...(running.cacheWrite !== undefined
+      ? { cacheWriteInputTokens: running.cacheWrite }
       : {}),
     ...(running.reasoning !== undefined
       ? { reasoningTokens: running.reasoning }

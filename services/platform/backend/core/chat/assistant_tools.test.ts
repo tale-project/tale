@@ -4097,7 +4097,7 @@ describe('rag_search reports a listing as a listing', () => {
   it('hands the model a date, not an epoch number, on a task due date', async () => {
     // Asking the model to convert epoch milliseconds produced dates weeks off
     // on a live deployment. Every timestamp the tool emits is now ISO 8601 UTC,
-    // matching the `Current time:` line in the system prompt.
+    // matching the `Current time:` notice on the turn's newest message.
     const { ctx } = createCtx({
       reads: {
         [TASKS_SEARCH_FN]: () => ({

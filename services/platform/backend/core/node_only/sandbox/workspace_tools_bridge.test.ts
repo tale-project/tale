@@ -2004,7 +2004,7 @@ describe('dispatchWorkspaceToolImpl — write tools (task family + document_crea
   it('task_find hands the agent ISO dates, not epoch milliseconds', async () => {
     // The same rendering the chat tools use. An agent asked to reason about
     // "which of these is stale" cannot do epoch arithmetic reliably, so the
-    // date arrives already in the format its `Current time:` directive uses.
+    // date arrives already in the format its `Current time:` notice uses.
     const { dispatch } = await getActions();
     const { ctx } = createCtx({
       readQuery: vi.fn((ref: unknown) => {

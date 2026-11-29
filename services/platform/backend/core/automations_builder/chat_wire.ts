@@ -126,6 +126,18 @@ export interface ChatWireArgs {
   reasoning?: TurnSampling['reasoning'];
   /** Provider attribution headers the platform sends where they apply. */
   extraHeaders?: Record<string, string>;
+  /**
+   * The request is one of a conversation that sends it again, grown: the
+   * next tool round, the next turn. The Anthropic wire caches nothing it is
+   * not told to, so it marks the system prompt's parts — `systemParts`, the
+   * instructions every user of the agent shares and then the person's own,
+   * which joined with a blank line are the system message — and the
+   * conversation up to the newest message as cache breakpoints. The other
+   * wires cache a repeated prefix on their own and send the same body as
+   * without it. Absent, nothing is marked: a one-off call would pay the
+   * cache write and never read it.
+   */
+  promptCache?: { systemParts: readonly string[] };
 }
 
 /** The Anthropic messages API is versioned by header, not by path. */
@@ -272,8 +284,13 @@ function carriesImages(args: ChatWireArgs): boolean {
   );
 }
 
-/** An Anthropic content block — text, an image, a tool call, or a result. */
-type AnthropicBlock =
+/** A prompt-cache breakpoint: the request up to and including the block
+ * that carries it is kept for the next request that starts the same way. */
+const CACHE_BREAKPOINT = { type: 'ephemeral' } as const;
+
+/** An Anthropic content block — text, an image, a tool call, or a result —
+ * any of which may carry a cache breakpoint. */
+type AnthropicBlock = (
   | { type: 'text'; text: string }
   | {
       type: 'image';
@@ -284,7 +301,66 @@ type AnthropicBlock =
       type: 'tool_result';
       tool_use_id: string;
       content: string;
-    };
+    }
+) & { cache_control?: typeof CACHE_BREAKPOINT };
+
+/** One Anthropic message: blocks, or the plain string of a body that carries
+ * neither tool material nor images. */
+interface AnthropicTurn {
+  role: 'user' | 'assistant';
+  content: AnthropicBlock[] | string;
+}
+
+/**
+ * The conversation's cache breakpoint, on the last block of the newest turn
+ * the NEXT request will send unchanged. A round answering tool calls ends on
+ * their results, which the next round sends again: the breakpoint goes
+ * there. A round ending on the person's newest message (or a notice to the
+ * model) goes on the turn before it — that message carries the turn's clock
+ * and notices, which the next turn does not send again, so a breakpoint on
+ * it would be a write nobody reads. A turn whose content is a plain string
+ * becomes one text block, the same message in the dialect's other spelling.
+ */
+function markConversationBreakpoint(turns: AnthropicTurn[]): void {
+  const lastIndex = turns.length - 1;
+  const last = turns[lastIndex];
+  if (last === undefined) return;
+  const answersTools =
+    Array.isArray(last.content) &&
+    last.content.length > 0 &&
+    last.content.every((block) => block.type === 'tool_result');
+  const target = turns[answersTools ? lastIndex : lastIndex - 1];
+  if (target === undefined) return;
+  const blocks: AnthropicBlock[] =
+    typeof target.content === 'string'
+      ? target.content.length > 0
+        ? [{ type: 'text', text: target.content }]
+        : []
+      : target.content;
+  const final = blocks.at(-1);
+  if (final === undefined) return;
+  blocks[blocks.length - 1] = { ...final, cache_control: CACHE_BREAKPOINT };
+  target.content = blocks;
+}
+
+/** The Anthropic `system` parameter: the parts as text blocks, each a cache
+ * breakpoint, when the request is marked for the cache and its parts are
+ * the system prompt; the plain string otherwise. */
+function anthropicSystem(
+  system: string,
+  promptCache: ChatWireArgs['promptCache'],
+): string | AnthropicBlock[] {
+  const parts = promptCache?.systemParts.filter((part) => part.length > 0);
+  if (parts === undefined || parts.length === 0) return system;
+  // Parts that are not the system prompt are a caller's mistake: sending
+  // them would change what the model reads. The string goes out as it is.
+  if (parts.join('\n\n') !== system) return system;
+  return parts.map((text) => ({
+    type: 'text',
+    text,
+    cache_control: CACHE_BREAKPOINT,
+  }));
+}
 
 /** Anthropic turns in BLOCK form, for a transcript that carries tool calls.
  * Tool results ride in USER turns (that is the dialect), and adjacent
@@ -484,7 +560,7 @@ export function buildChatRequest(args: ChatWireArgs): ChatWireRequest {
       .filter((message) => message.role === 'system')
       .map((message) => message.content)
       .join('\n\n');
-    const turns = toolMode
+    const turns: AnthropicTurn[] = toolMode
       ? anthropicBlockTurns(args.messages)
       : mergeAdjacentRoles(
           args.messages
@@ -494,6 +570,8 @@ export function buildChatRequest(args: ChatWireArgs): ChatWireRequest {
               content: message.content,
             })),
         );
+    if (args.promptCache !== undefined) markConversationBreakpoint(turns);
+    const systemParam = anthropicSystem(system, args.promptCache);
     // Models released after Claude Opus 4.6 refuse every temperature but the
     // default (400: "Models released after Claude Opus 4.6 do not support
     // setting temperature"), and the older ones refuse it while thinking is
@@ -516,7 +594,7 @@ export function buildChatRequest(args: ChatWireArgs): ChatWireRequest {
         max_tokens: args.maxTokens,
         ...(sendTemperature ? { temperature: args.temperature } : {}),
         ...reasoningParameter('anthropic', args.reasoning, args.modelId),
-        ...(system ? { system } : {}),
+        ...(system ? { system: systemParam } : {}),
         ...(args.tools !== undefined && args.tools.length > 0
           ? {
               tools: args.tools.map((tool) => ({
