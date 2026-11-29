@@ -13,11 +13,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { settled } from '../../../lib/utils/settled';
 import { createCtxShim } from '../../lib/ctx-shim';
 import type { ActionCtx } from '../lib/ctx';
+import { resolveChatModel } from '../lib/providers/resolve_chat_model';
 import { resolveModel } from '../lib/providers/resolve_model';
 import { resolveProviderCredential } from '../provider_credentials/resolve_credential';
 import { executeTurn, type ExecuteTurnOverrides } from './turn_action';
 
 vi.mock('../lib/providers/resolve_model', () => ({ resolveModel: vi.fn() }));
+vi.mock('../lib/providers/resolve_chat_model', () => ({
+  resolveChatModel: vi.fn(),
+}));
 vi.mock('../provider_credentials/resolve_credential', () => ({
   resolveProviderCredential: vi.fn(),
 }));
@@ -161,5 +165,44 @@ describe('executeTurn — the setup before the model call', () => {
     expect(resolveProviderCredential).toHaveBeenCalledTimes(1);
     // The history was read beside the credential, not after it.
     expect(calls).toContain('history');
+  });
+});
+
+describe('executeTurn on Auto', () => {
+  it('starts the reads every turn makes before the Auto pick answers', async () => {
+    const { ctx, calls } = setupCtx();
+    let pick: (
+      value: Awaited<ReturnType<typeof resolveChatModel>>,
+    ) => void = () => undefined;
+    vi.mocked(resolveChatModel).mockReturnValue(
+      new Promise((resolve) => {
+        pick = resolve;
+      }),
+    );
+    const { modelId: _named, ...rest } = ARGS;
+    const turn = executeTurn(
+      ctx,
+      { ...rest, modelSelection: 'auto' },
+      overrides(),
+    );
+    await vi.waitFor(() => {
+      expect(calls).toEqual(
+        expect.arrayContaining(['lineage', 'cap', 'policy', 'handover']),
+      );
+    });
+    // Nothing that needs the model has been asked yet.
+    expect(calls).not.toContain('access');
+    pick({
+      ok: true,
+      pick: {
+        providerSlug: 'acme',
+        modelId: 'model-a',
+        source: 'preferred',
+        band: 'standard',
+        highStakes: false,
+      },
+    });
+    await expect(turn).rejects.toThrow('reached the credential');
+    expect(calls).toContain('access');
   });
 });

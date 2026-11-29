@@ -1534,6 +1534,87 @@ export async function executeTurn(
     if (overrides.admission !== undefined) unwrap(await overrides.admission);
   };
 
+  // The reads a turn makes whatever model answers, started before the model
+  // is even known — an Auto pick walks every provider's catalog — and judged
+  // after it in the order the sequential code awaited them. Every syscall
+  // from this action is an authenticated round-trip, so their SUM would be
+  // the caller's wait. All are pure reads (lineage, project, blob
+  // ownership, context cap, guardrail policies, the person's instructions
+  // and hand-over note); the one side effect (the retroactive attachment
+  // bind) stays behind the verdicts below.
+  const sentAttachments = args.attachments ?? [];
+  const pendingLineage = settled(
+    ctx.runQuery(internal.chat.branches.getThreadLineageIds, {
+      organizationId: args.organizationId,
+      threadId: args.threadId,
+    }),
+  );
+  // A project-bound thread's project, for the prompt. Rides the same
+  // wall-clock slot as the other reads — every syscall here is an
+  // authenticated round-trip, so a serial read would add to the caller's wait
+  // for a field most threads do not have.
+  const pendingProjectId = settled(
+    args.expectedProjectId !== undefined
+      ? Promise.resolve(args.expectedProjectId)
+      : ctx.runQuery(internal.projects.internal_queries.getProjectIdForThread, {
+          threadId: args.threadId,
+        }),
+  );
+  const pendingAttachmentProblem =
+    sentAttachments.length > 0
+      ? settled(
+          validateTurnAttachments(
+            ctx,
+            args.organizationId,
+            args.userId,
+            sentAttachments,
+          ),
+        )
+      : null;
+  const pendingGovernanceCap = settled(
+    ctx.runQuery(internal.governance.queries.getContextCapInternal, {
+      organizationId: args.organizationId,
+      userId: args.userId,
+    }),
+  );
+  // The org's guardrail and mandatory-instruction policies: the chain the
+  // user's text and the model's reply pass through, and the first block of
+  // the system prompt. Read here so a policy file is one wall-clock slot,
+  // not four serial ones.
+  const pendingPolicies = settled(readTurnPolicies(ctx, args.organizationId));
+  // The person's own standing instructions, already gated by their toggle
+  // over the org default (a failed read degrades to none inside the helper).
+  const personalContext = overrides.personalContext !== false;
+  const pendingCustomInstructions = settled(
+    personalContext
+      ? readCustomInstructions(ctx, {
+          organizationId: args.organizationId,
+          userId: args.userId,
+        })
+      : Promise.resolve(undefined),
+  );
+  // How this person hands work to an agent (the app's chat only).
+  const pendingTaskHandover = settled(
+    personalContext
+      ? readTaskHandover(ctx, {
+          organizationId: args.organizationId,
+          userId: args.userId,
+          locale: args.locale,
+          ...(args.apiKeyId !== undefined ? { apiKeyId: args.apiKeyId } : {}),
+        })
+      : Promise.resolve(undefined),
+  );
+  /** The project's prompt block (access-gated), once the thread names it. */
+  const pendingProjectContext = settled(
+    pendingProjectId.then((result) =>
+      resolveProjectContext(ctx, {
+        organizationId: args.organizationId,
+        userId: args.userId,
+        projectId: unwrap(result),
+      }),
+    ),
+  );
+
   // Auto resolves FIRST, into a concrete (provider, model) pair — so every
   // check below, starting with the access policy, judges the model that
   // will actually run. An unresolvable Auto is an explicit refusal with the
@@ -1571,12 +1652,8 @@ export async function executeTurn(
     modelId = args.modelId;
   }
 
-  // Six independent reads, one wall-clock slot — every syscall from this
-  // action is an authenticated round-trip, so their SUM is the caller's
-  // wait. All are pure reads (policy, lineage, blob ownership, catalog,
-  // context cap, guardrail policies); the one side effect (the retroactive
-  // attachment bind) stays behind the verdicts below.
-  const sentAttachments = args.attachments ?? [];
+  // The reads that need the model: the sender's access to it and its
+  // catalog entry, beside the reads above.
   const pendingAccess = settled(
     ctx.runQuery(internal.governance.queries.checkModelAccessInternal, {
       organizationId: args.organizationId,
@@ -1584,34 +1661,6 @@ export async function executeTurn(
       modelId,
     }),
   );
-  const pendingLineage = settled(
-    ctx.runQuery(internal.chat.branches.getThreadLineageIds, {
-      organizationId: args.organizationId,
-      threadId: args.threadId,
-    }),
-  );
-  // A project-bound thread's project, for the prompt. Rides the same
-  // wall-clock slot as the other reads — every syscall here is an
-  // authenticated round-trip, so a serial read would add to the caller's wait
-  // for a field most threads do not have.
-  const pendingProjectId = settled(
-    args.expectedProjectId !== undefined
-      ? Promise.resolve(args.expectedProjectId)
-      : ctx.runQuery(internal.projects.internal_queries.getProjectIdForThread, {
-          threadId: args.threadId,
-        }),
-  );
-  const pendingAttachmentProblem =
-    sentAttachments.length > 0
-      ? settled(
-          validateTurnAttachments(
-            ctx,
-            args.organizationId,
-            args.userId,
-            sentAttachments,
-          ),
-        )
-      : null;
   const pendingResolved = settled(
     resolveModel(
       ctx,
@@ -1621,53 +1670,10 @@ export async function executeTurn(
       args.providerStrict === true,
     ),
   );
-  const pendingGovernanceCap = settled(
-    ctx.runQuery(internal.governance.queries.getContextCapInternal, {
-      organizationId: args.organizationId,
-      userId: args.userId,
-    }),
-  );
-  // The org's guardrail and mandatory-instruction policies: the chain the
-  // user's text and the model's reply pass through, and the first block of
-  // the system prompt. Read here so a policy file is one wall-clock slot,
-  // not four serial ones.
-  const pendingPolicies = settled(readTurnPolicies(ctx, args.organizationId));
-  // The person's own standing instructions, already gated by their toggle
-  // over the org default (a failed read degrades to none inside the helper).
-  const personalContext = overrides.personalContext !== false;
-  const pendingCustomInstructions = settled(
-    personalContext
-      ? readCustomInstructions(ctx, {
-          organizationId: args.organizationId,
-          userId: args.userId,
-        })
-      : Promise.resolve(undefined),
-  );
-  // How this person hands work to an agent (the app's chat only).
-  const pendingTaskHandover = settled(
-    personalContext
-      ? readTaskHandover(ctx, {
-          organizationId: args.organizationId,
-          userId: args.userId,
-          locale: args.locale,
-          ...(args.apiKeyId !== undefined ? { apiKeyId: args.apiKeyId } : {}),
-        })
-      : Promise.resolve(undefined),
-  );
   // The reads that wait on one of the reads above start the moment it
   // answers, beside the rest, rather than after every verdict: the turn's
   // setup is the longest chain of round trips, not their sum. Each is still
   // unwrapped where the sequential code awaited it.
-  /** The project's prompt block (access-gated), once the thread names it. */
-  const pendingProjectContext = settled(
-    pendingProjectId.then((result) =>
-      resolveProjectContext(ctx, {
-        organizationId: args.organizationId,
-        userId: args.userId,
-        projectId: unwrap(result),
-      }),
-    ),
-  );
   /** The history, bounded by the model's window, once the model and the
    * governance cap are known. */
   const pendingHistory = settled(
