@@ -112,28 +112,29 @@ describe('toModelOptions + offeredToHarness', () => {
     expect(offeredToHarness(subscription, 'codex', CODEX)).toBe(false);
   });
 
-  // A step that names no runtime runs on the default, Pi — but a model only
-  // a subscription serves runs on the runtime that subscription is bound
-  // to, never refused for being on Default (tale-project/tale#4942).
-  const PI = {
-    harness: 'pi',
+  // A step that names no runtime runs on the default, OpenCode — but a
+  // model only a subscription serves runs on the runtime that subscription
+  // is bound to, never refused for being on Default (tale-project/tale#4942).
+  const DEFAULT_RUNTIME = {
+    harness: 'opencode',
     toolCallingWire: 'openai-chat',
     anthropicModels: true,
   } as const;
   const ROSTER = [
     { harness: 'claude-code', toolCallingWire: 'anthropic' },
     { harness: 'codex', toolCallingWire: 'openai-responses' },
-    PI,
+    { harness: 'pi', toolCallingWire: 'openai-chat' },
+    DEFAULT_RUNTIME,
   ] as const;
 
-  it('runs a step on Default on Pi, or on the runtime its subscription is bound to', () => {
+  it('runs a step on Default on OpenCode, or on the runtime its subscription is bound to', () => {
     if (direct === undefined || subscription === undefined) {
       throw new Error('missing option');
     }
-    expect(DEFAULT_HARNESS).toBe('pi');
-    expect(defaultHarnessFor(direct)).toBe('pi');
+    expect(DEFAULT_HARNESS).toBe('opencode');
+    expect(defaultHarnessFor(direct)).toBe('opencode');
     expect(defaultHarnessFor(subscription)).toBe('claude-code');
-    expect(defaultHarnessFor(undefined)).toBe('pi');
+    expect(defaultHarnessFor(undefined)).toBe('opencode');
   });
 
   it('offers a step on Default what its runtime runs', () => {
@@ -147,11 +148,11 @@ describe('toModelOptions + offeredToHarness', () => {
     expect(offeredOnDefault(direct, ROSTER)).toBe(true);
     // A Claude subscription's model, on Claude Code.
     expect(offeredOnDefault(subscription, ROSTER)).toBe(true);
-    // Pi speaks Chat Completions: a Responses-only model is not moved to a
-    // runtime that can run it; a person names Codex for it.
+    // OpenCode speaks Chat Completions: a Responses-only model is not moved
+    // to a runtime that can run it; a person names Codex for it.
     expect(offeredOnDefault(responsesOnly, ROSTER)).toBe(false);
     // A subscription bound to a runtime the roster does not run.
-    expect(offeredOnDefault(subscription, [PI])).toBe(false);
+    expect(offeredOnDefault(subscription, [DEFAULT_RUNTIME])).toBe(false);
   });
 
   it("offers a model served through Anthropic's API to every harness but Qwen Code", () => {

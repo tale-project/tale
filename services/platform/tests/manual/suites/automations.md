@@ -371,10 +371,10 @@ output:
       answer as before it. A step that ran before this release shows no such
       sentence, and neither does the answer's turn of a step that asked
       before it.
-- [ ] `AUTO-F253` · **A step on Default runs on Pi, or where its subscription
+- [ ] `AUTO-F253` · **A step on Default runs on OpenCode, or where its subscription
       works** — (env-gated: a Claude subscription credential and a directly
       served model) In an agent step, leave **Agent runtime**
-      (`automations.editor.fields.harness`) on **Default (Pi)**
+      (`automations.editor.fields.harness`) on **Default (OpenCode)**
       (`automations.editor.agent.harnessDefault`) → **Model** offers the
       directly served models and the Claude subscription's, marked
       `projects.agents.modelProviderSubscription`; with the subscription's
@@ -383,7 +383,7 @@ output:
       served one it says nothing more. Run each → the step on the
       subscription's model runs on Claude Code and its **Agent log** says why
       (`automations.runs.agentLog.harnessReason.subscriptionBound`), the
-      other on Pi (`automations.runs.agentLog.harnessReason.default`); neither
+      other on OpenCode (`automations.runs.agentLog.harnessReason.default`); neither
       is refused for being on Default. With the subscription's model picked,
       switching **Agent runtime** to Codex clears the model, while Claude
       Code and then Default again keep it.

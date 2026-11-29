@@ -23,7 +23,7 @@ Separate reusable instructions from the task. “Identify missing evidence and r
 
 <Step title="Name it and choose the runtime">
 
-Open the project’s **Agents** tab and select **New agent**. Give it a recognizable **Name**, then choose **Agent runtime**, the [program that runs its session](/platform/agents/harnesses). Names are unique within the project; a project supports up to 50 agents.
+Open the project’s **Agents** tab and select **New agent**. Give it a recognizable **Name**, then check **Agent runtime**, the [program that runs its session](/platform/agents/harnesses). It starts on OpenCode, the default agent runtime; choose another when the agent needs it. Names are unique within the project; a project supports up to 50 agents.
 
 Tale makes a mention handle from the name, which people type after `@` to find the agent: “My Opus Agent #3” becomes `@my-opus-agent-3`. If the handle is taken, by another agent of the project or by a member or an automation people already mention with it, the agent gets the next free one: `-02`, then `-03`. If a member or an automation comes to answer to the agent's handle later, the agent moves on to the next free one too. The handle appears on the **Agents** tab and under **Name** when you edit the agent. Renaming the agent changes its handle; mentions written earlier keep naming the agent and show its new name.
 
@@ -160,7 +160,7 @@ When a person starts the standard agent, it works the task the way the [chat ass
 
 The run is booked like a chat reply: to the person who started it, under the agent, and on the project. A limit that binds that person refuses the run before it spends anything, and the task then says a usage limit stopped it. An organization works at most four such runs at once; the next waits its turn and starts when one of them ends. A run stops after about 50 minutes, and a Member's run reads only what that Member can read.
 
-When the work needs more than a light sandbox offers, such as a repository to clone and test, a browser session or hours of processing, the agent hands the task to its full workspace instead. It writes down why and what remains. A worker of the agent then starts on its agent runtime, Pi unless an admin chose another or only a subscription serves the model, and carries on from that brief, and the files already made are among the task's deliverables, so nothing is redone. **Run** reads **Waiting for a worker** or **Working…** again. If that worker can't start and the run is retried, the retry goes straight to the full workspace with the same brief.
+When the work needs more than a light sandbox offers, such as a repository to clone and test, a browser session or hours of processing, the agent hands the task to its full workspace instead. It writes down why and what remains. A worker of the agent then starts on its agent runtime, OpenCode unless an admin chose another or only a subscription serves the model, and carries on from that brief, and the files already made are among the task's deliverables, so nothing is redone. **Run** reads **Waiting for a worker** or **Working…** again. If that worker can't start and the run is retried, the retry goes straight to the full workspace with the same brief.
 
 A run without a worker takes no word while it works. Mention the agent in a comment, or in the description, and the run stops and a new one starts with your comment as its message; if the organization refuses that start, the first run goes on. **Cancel run** ends it at once.
 

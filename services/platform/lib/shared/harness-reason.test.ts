@@ -44,14 +44,14 @@ describe('agentHarnessReason', () => {
     expect(
       agentHarnessReason('automatic', { harness: 'codex', lane: 'gateway' }),
     ).toBe('model_bound');
-    // Claude Code, the default before Pi, is not the default now.
-    expect(
-      agentHarnessReason('automatic', {
-        harness: 'claude-code',
-        lane: 'gateway',
-      }),
-    ).toBe('model_bound');
-    expect(DEFAULT_HARNESS).toBe('pi');
+    // Claude Code and Pi, the defaults before OpenCode, are not the
+    // default now.
+    for (const harness of ['claude-code', 'pi']) {
+      expect(
+        agentHarnessReason('automatic', { harness, lane: 'gateway' }),
+      ).toBe('model_bound');
+    }
+    expect(DEFAULT_HARNESS).toBe('opencode');
   });
 });
 

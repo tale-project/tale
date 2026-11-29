@@ -293,6 +293,12 @@ describe('list_harnesses', () => {
         anthropicModels: true,
       },
       {
+        harness: 'opencode',
+        label: 'OpenCode',
+        toolCallingWire: 'openai-chat',
+        anthropicModels: true,
+      },
+      {
         harness: 'pi',
         label: 'Pi',
         toolCallingWire: 'openai-chat',
@@ -309,11 +315,12 @@ describe('list_harnesses', () => {
       }),
       expect.objectContaining({ slug: 'codex', default: false }),
       expect.objectContaining({
-        slug: 'pi',
-        label: 'Pi',
+        slug: 'opencode',
+        label: 'OpenCode',
         default: true,
         subscription: false,
       }),
+      expect.objectContaining({ slug: 'pi', label: 'Pi', default: false }),
     ]);
     // A step that leaves harness out runs a model only a subscription serves
     // where that subscription works, and the hint says so.

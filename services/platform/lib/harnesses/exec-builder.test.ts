@@ -726,6 +726,108 @@ describe('Pi reads images, thinks and waits as the relay does', () => {
   });
 });
 
+describe('OpenCode sizes, sees and thinks as the catalog says', () => {
+  /** The one model entry of OpenCode's staged config. */
+  const model = (exec: HarnessExec): Record<string, unknown> | undefined => {
+    const config = JSON.parse(exec.env.OPENCODE_CONFIG_CONTENT ?? '{}') as {
+      provider?: {
+        tale?: { models?: Record<string, Record<string, unknown>> };
+      };
+    };
+    return Object.values(config.provider?.tale?.models ?? {})[0];
+  };
+
+  it('hands its model the catalog window and output limit', () => {
+    // OpenCode compacts only near a window it knows and asks every answer
+    // of a model it does not know for 32,000 output tokens.
+    const exec = buildHarnessExec(
+      fact('opencode'),
+      managedSpec({
+        model: 'claude-opus-4-6',
+        contextWindow: 196_608,
+        maxOutputTokens: 65_536,
+      }),
+    );
+    expect(model(exec)?.limit).toEqual({ context: 196_608, output: 65_536 });
+  });
+
+  it("leaves an unknown limit at 0, OpenCode's own unknown", () => {
+    // `limit` needs both numbers: one the catalog does not know reads 0.
+    const windowOnly = buildHarnessExec(
+      fact('opencode'),
+      managedSpec({ model: 'claude-opus-4-6', contextWindow: 196_608 }),
+    );
+    expect(model(windowOnly)?.limit).toEqual({ context: 196_608, output: 0 });
+    const neither = buildHarnessExec(
+      fact('opencode'),
+      managedSpec({ model: 'claude-opus-4-6' }),
+    );
+    expect(model(neither)?.limit).toEqual({ context: 0, output: 0 });
+  });
+
+  it('lists images among the inputs of a model that reads them itself', () => {
+    // OpenCode tells a model it treats as text-only that it "cannot read
+    // image" for every image the agent reads; it has no vision polyfill.
+    const sees = buildHarnessExec(
+      fact('opencode'),
+      managedSpec({
+        model: 'claude-opus-4-6',
+        vision: { model: 'claude-opus-4-6', polyfillReads: false },
+      }),
+    );
+    expect(model(sees)?.modalities).toEqual({
+      input: ['text', 'image'],
+      output: ['text'],
+    });
+  });
+
+  it('keeps a text-only model on text, polyfilled or without a vision lane', () => {
+    const polyfilled = buildHarnessExec(
+      fact('opencode'),
+      managedSpec({
+        model: 'deepseek-chat',
+        vision: { model: 'qwen3-vl', polyfillReads: true },
+      }),
+    );
+    expect(model(polyfilled)).not.toHaveProperty('modalities');
+    const noLane = buildHarnessExec(
+      fact('opencode'),
+      managedSpec({ model: 'deepseek-chat' }),
+    );
+    expect(model(noLane)).not.toHaveProperty('modalities');
+  });
+
+  it('has a model it may tell how hard to think think at high, and only that one', () => {
+    const reasons = buildHarnessExec(
+      fact('opencode'),
+      managedSpec({ model: 'claude-opus-4-6', reasoning: true }),
+    );
+    expect(model(reasons)?.options).toEqual({ reasoningEffort: 'high' });
+    const plain = buildHarnessExec(
+      fact('opencode'),
+      managedSpec({ model: 'claude-opus-4-6' }),
+    );
+    expect(model(plain)).not.toHaveProperty('options');
+  });
+});
+
+describe('OpenCode makes only the requests its turn needs', () => {
+  // Observed on 1.18.34: a new session titled itself with a model call of
+  // its own (the full model, the whole first prompt), and every start
+  // fetched OpenCode's model catalog from models.opencode.ai.
+  it.each(batteryFor(fact('opencode')).map(({ name, spec }) => [name, spec]))(
+    '%s spends no call on a title and fetches no model catalog',
+    (_name, spec) => {
+      const exec = buildHarnessExec(fact('opencode'), spec);
+      const config = JSON.parse(exec.env.OPENCODE_CONFIG_CONTENT ?? '{}') as {
+        agent?: { title?: { disable?: boolean } };
+      };
+      expect(config.agent?.title?.disable).toBe(true);
+      expect(exec.env.OPENCODE_DISABLE_MODELS_FETCH).toBe('1');
+    },
+  );
+});
+
 describe("a CLI reaches the bridge as the platform's MCP server", () => {
   const BRIDGE = { bridgeUrl: 'http://platform.internal/bridge' };
   const SERVER = 'http://platform.internal/bridge/mcp';
@@ -1251,8 +1353,48 @@ describe('a managed CLI waits for a silent stream as long as the gateway', () =>
     });
   });
 
+  // OpenCode gives up on a response's headers (headerTimeout) and on a
+  // silent stream (chunkTimeout) after 300 s each and asks again; both are
+  // provider options of its staged config.
+  it('opencode waits on its relay provider as long as the relay', () => {
+    const options = (exec: HarnessExec) =>
+      (
+        JSON.parse(exec.env.OPENCODE_CONFIG_CONTENT ?? '{}') as {
+          provider: { tale: { options: Record<string, unknown> } };
+        }
+      ).provider.tale.options;
+    expect(
+      options(buildHarnessExec(fact('opencode'), managedSpec())),
+    ).toMatchObject({
+      headerTimeout: GOLDEN_GATEWAY.requestTimeoutMs,
+      chunkTimeout: GOLDEN_GATEWAY.streamIdleTimeoutMs,
+    });
+    const raised = buildHarnessExec(
+      fact('opencode'),
+      managedSpec({
+        credential: {
+          mode: 'managed',
+          gateway: {
+            ...GOLDEN_GATEWAY,
+            streamIdleTimeoutMs: 1_800_000,
+            requestTimeoutMs: 1_900_000,
+          },
+        },
+      }),
+    );
+    // Numbers, not strings: the CLI refuses a string timeout.
+    expect(options(raised)).toMatchObject({
+      headerTimeout: 1_900_000,
+      chunkTimeout: 1_800_000,
+    });
+  });
+
   const others = loadHarnesses().filter(
-    (h) => h.exec.bin !== 'claude' && h.slug !== 'codex' && h.slug !== 'pi',
+    (h) =>
+      h.exec.bin !== 'claude' &&
+      h.slug !== 'codex' &&
+      h.slug !== 'pi' &&
+      h.slug !== 'opencode',
   );
   it.each(others.map((h) => [h.slug, h] as const))(
     '%s builds the same execs whatever the budget',
@@ -1337,10 +1479,11 @@ describe('a managed Claude Code exec compacts inside the model window', () => {
     expect(exec.env).not.toHaveProperty('CLAUDE_CODE_AUTO_COMPACT_WINDOW');
   });
 
-  // Claude Code reads the window from its environment, Pi from its staged
-  // models (each tested on its own); no other harness reads it.
+  // Claude Code reads the window from its environment, Pi and OpenCode
+  // from their staged models (each tested on its own); no other harness
+  // reads it.
   const others = loadHarnesses().filter(
-    (h) => h.exec.bin !== 'claude' && h.slug !== 'pi',
+    (h) => h.exec.bin !== 'claude' && h.slug !== 'pi' && h.slug !== 'opencode',
   );
   it.each(others.map((h) => [h.slug, h] as const))(
     '%s builds the same execs whatever the window',

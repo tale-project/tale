@@ -296,6 +296,81 @@ describe('ProjectAgentDialog create', () => {
   });
 });
 
+describe('ProjectAgentDialog default runtime', () => {
+  const ROSTER = [
+    { harness: 'claude-code', label: 'Claude Code' },
+    { harness: 'opencode', label: 'OpenCode' },
+  ];
+  const dialog = (
+    harnesses: readonly { harness: string; label: string }[],
+    agent?: ProjectAgentRow,
+  ) => (
+    <ProjectAgentDialog
+      open
+      onOpenChange={() => undefined}
+      projectId={'p1' as string}
+      organizationId="org-1"
+      harnesses={harnesses}
+      models={MODELS}
+      skills={[]}
+      catalogRead={CATALOG_READ}
+      connectors={[]}
+      {...(agent !== undefined ? { agent } : {})}
+    />
+  );
+
+  it('starts a new agent on OpenCode, the default runtime, and creates it there', async () => {
+    const { user } = render(dialog(ROSTER));
+    expect(
+      screen.getByRole('combobox', { name: /Agent runtime/ }),
+    ).toHaveTextContent('OpenCode');
+
+    await user.type(screen.getByRole('textbox', { name: /Name/ }), 'Analyst');
+    await user.click(screen.getByRole('button', { name: /^Model/ }));
+    await user.click(
+      await screen.findByRole('option', { name: /anthropic\/claude-fable-5/ }),
+    );
+    await user.click(screen.getByRole('button', { name: 'Create agent' }));
+    await waitFor(() =>
+      expect(createAgent).toHaveBeenCalledWith(
+        expect.objectContaining({ name: 'Analyst', harness: 'opencode' }),
+      ),
+    );
+  });
+
+  it('waits for the roster, then starts on the default once', async () => {
+    const { rerender, user } = render(dialog([]));
+    rerender(dialog(ROSTER));
+    const runtime = screen.getByRole('combobox', { name: /Agent runtime/ });
+    expect(runtime).toHaveTextContent('OpenCode');
+
+    // A runtime the person chose stays chosen when the roster refreshes.
+    await user.click(runtime);
+    await user.click(
+      await screen.findByRole('option', { name: 'Claude Code' }),
+    );
+    rerender(dialog([...ROSTER]));
+    expect(
+      screen.getByRole('combobox', { name: /Agent runtime/ }),
+    ).toHaveTextContent('Claude Code');
+  });
+
+  it('leaves the choice to the person when the roster cannot run the default', () => {
+    render(dialog([{ harness: 'claude-code', label: 'Claude Code' }]));
+    expect(
+      screen.getByRole('combobox', { name: /Agent runtime/ }),
+    ).not.toHaveTextContent('Claude Code');
+    expect(screen.getByRole('button', { name: 'Create agent' })).toBeDisabled();
+  });
+
+  it('keeps the runtime of an agent being edited', () => {
+    render(dialog(ROSTER, LEGACY_AGENT));
+    expect(
+      screen.getByRole('combobox', { name: /Agent runtime/ }),
+    ).toHaveTextContent('Claude Code');
+  });
+});
+
 describe('ProjectAgentDialog model pin', () => {
   it('says why models are missing when the EU/EEA rule left some out, and nothing while it is off [GOV-R22]', () => {
     const note =

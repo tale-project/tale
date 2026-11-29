@@ -88,7 +88,7 @@ describe('the op an automation agent step opens', () => {
       'a step on the default whose model is served directly',
       undefined,
       GATEWAY,
-      'pi',
+      'opencode',
       'default',
     ],
   ] as const)(

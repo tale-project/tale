@@ -59,7 +59,7 @@ import {
  */
 
 /** The runtime an automatic standard agent runs on: the one automation
- * agent steps default to (Pi), able to run any directly served model through
+ * agent steps default to (OpenCode), able to run any directly served model through
  * the model relay. A model only a subscription serves runs on the runtime
  * that subscription is bound to instead (`chooseStandardAgentServing`). */
 const STANDARD_AGENT_DEFAULT_HARNESS = DEFAULT_HARNESS;

@@ -1119,7 +1119,8 @@ describe('resolveWorkflowAgentServing — native Anthropic harness lane', () => 
   });
 });
 
-// A step on Default (tale-project/tale#4942): Pi, or a subscription's runtime.
+// A step on Default (tale-project/tale#4942): OpenCode, or a subscription's
+// runtime.
 describe('resolveDefaultWorkflowServing — a step that names no runtime', () => {
   const turnCtx = {} as ActionCtx;
   const args = { organizationId: ORG, model: 'claude-fable-5' };
@@ -1141,19 +1142,20 @@ describe('resolveDefaultWorkflowServing — a step that names no runtime', () =>
       harness('claude-code', { managed: true, byo: true }, true),
       harness('codex', { managed: true, byo: true }, true, 'openai-responses'),
       harness('cursor', { managed: false, byo: true }, true),
+      harness('opencode', { managed: true, byo: false }, false, 'openai-chat'),
       harness('pi', { managed: true, byo: true }, false, 'openai-chat'),
     ]);
     vi.spyOn(console, 'warn').mockImplementation(() => {});
   });
 
-  it('runs on Pi when a credential Pi can use serves the model', async () => {
+  it('runs on OpenCode when a credential OpenCode can use serves the model', async () => {
     const resolve = vi.fn(async () => DIRECTLY_SERVED);
     await expect(
       resolveDefaultWorkflowServing(turnCtx, args, resolve),
-    ).resolves.toEqual({ harness: 'pi', serving: DIRECTLY_SERVED });
+    ).resolves.toEqual({ harness: 'opencode', serving: DIRECTLY_SERVED });
     expect(resolve).toHaveBeenCalledExactlyOnceWith(turnCtx, {
       ...args,
-      harness: 'pi',
+      harness: 'opencode',
     });
   });
 
@@ -1174,7 +1176,7 @@ describe('resolveDefaultWorkflowServing — a step that names no runtime', () =>
     // The default first, then the managed runtimes a subscription can
     // drive; a byo-only runtime is never asked.
     expect(resolve.mock.calls.map(([, turn]) => turn.harness)).toEqual([
-      'pi',
+      'opencode',
       'claude-code',
     ]);
   });
@@ -1186,7 +1188,7 @@ describe('resolveDefaultWorkflowServing — a step that names no runtime', () =>
     );
     const resolve = vi.fn(
       async (_ctx: ActionCtx, turn: { harness: string }) => {
-        if (turn.harness === 'pi') throw refusal;
+        if (turn.harness === 'opencode') throw refusal;
         return DIRECTLY_SERVED;
       },
     );
@@ -1201,7 +1203,7 @@ describe('resolveDefaultWorkflowServing — a step that names no runtime', () =>
     );
     const resolve = vi.fn(
       async (_ctx: ActionCtx, turn: { harness: string }) => {
-        throw turn.harness === 'pi' ? refusal : new Error('refused');
+        throw turn.harness === 'opencode' ? refusal : new Error('refused');
       },
     );
     await expect(
@@ -1212,7 +1214,7 @@ describe('resolveDefaultWorkflowServing — a step that names no runtime', () =>
 
   it('keeps the default’s failure while a catalog it needed did not answer, trying no subscription', async () => {
     // Served directly and by a Claude subscription, with the direct
-    // provider's catalog briefly unreachable: Pi's walk could not read it,
+    // provider's catalog briefly unreachable: OpenCode's walk could not read it,
     // so its refusal says nothing about the credentials. The step must not
     // run on Claude Code, billed to the subscription, for that outage.
     const outage = new AgentServingRefusal(
@@ -1221,21 +1223,23 @@ describe('resolveDefaultWorkflowServing — a step that names no runtime', () =>
     );
     const resolve = vi.fn(
       async (_ctx: ActionCtx, turn: { harness: string }) => {
-        if (turn.harness === 'pi') throw outage;
+        if (turn.harness === 'opencode') throw outage;
         return SUBSCRIPTION;
       },
     );
     await expect(
       resolveDefaultWorkflowServing(turnCtx, args, resolve),
     ).rejects.toBe(outage);
-    expect(resolve.mock.calls.map(([, turn]) => turn.harness)).toEqual(['pi']);
+    expect(resolve.mock.calls.map(([, turn]) => turn.harness)).toEqual([
+      'opencode',
+    ]);
   });
 
   it('fails as before on any other error the default’s walk meets, trying no subscription', async () => {
     const failure = new Error('connection terminated unexpectedly');
     const resolve = vi.fn(
       async (_ctx: ActionCtx, turn: { harness: string }) => {
-        if (turn.harness === 'pi') throw failure;
+        if (turn.harness === 'opencode') throw failure;
         return SUBSCRIPTION;
       },
     );

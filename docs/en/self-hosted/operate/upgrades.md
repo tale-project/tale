@@ -264,11 +264,13 @@ Fix the reason and run `tale deploy --stop` again. After a successful move:
 
 `tale deploy` moves the files on Docker. For a stack on your own Compose files or on Kubernetes, follow [Move the blobs from MinIO to versitygw](/self-hosted/install/own-compose#blob-store).
 
-## Pi is the default agent runtime {#pi-default}
+## OpenCode is the default agent runtime {#opencode-default}
 
-Agent turns that name no agent runtime now run on Pi: an automation's agent step left on **Default (Pi)**, and the organization's [standard agent](/platform/admin/governance/content-models#standard-agent) while its **Agent runtime** is **Automatic**. Earlier releases ran them on Claude Code. Nothing stored changes, so an existing organization moves at its next run, and agents and steps that name a runtime keep it.
+Agent turns that name no agent runtime now run on OpenCode: an automation's agent step left on **Default (OpenCode)**, and the organization's [standard agent](/platform/admin/governance/content-models#standard-agent) while its **Agent runtime** is **Automatic**. Earlier releases ran them on Claude Code. Nothing stored changes, so an existing organization moves at its next run, and agents and steps that name a runtime keep it. A new project agent starts with **OpenCode** chosen as its **Agent runtime**.
 
-A model that only a subscription serves keeps running on the agent runtime that subscription is bound to, such as Claude Code for a Claude subscription, instead of being refused. A step that was running when you upgraded finishes its turn where it began; if it is retried, the retry starts a new conversation on Pi over the same workspace. While both colours run during the handover, a worker of the earlier release can still take the retry of a step this release began on Pi. It hands Pi's conversation to Claude Code, which cannot continue it, so that retry is lost. Each run's agent log says which runtime ran a turn and why.
+A model that only a subscription serves keeps running on the agent runtime that subscription is bound to, such as Claude Code for a Claude subscription, instead of being refused. A step that was running when you upgraded finishes its turn where it began; if it is retried, the retry starts a new conversation on OpenCode over the same workspace. While both colours run during the handover, a worker of the earlier release can still take the retry of a step this release began on OpenCode. It hands OpenCode's conversation to Claude Code, which cannot continue it, so that retry is lost. Each run's agent log says which runtime ran a turn and why.
+
+An OpenCode session holds more memory while it works than a Claude Code or Pi session: about 0.5 GiB for a small turn, against about 0.15 GiB. Leave the sandbox host room for it, or name a lighter runtime where many agents work at once.
 
 To keep Claude Code, name it where the run takes its runtime:
 

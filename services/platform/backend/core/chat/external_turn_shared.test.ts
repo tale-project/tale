@@ -631,8 +631,11 @@ describe('drainHarnessWindow end-of-turn rules', () => {
 
   it('parses the stream of a runtime this image does not know as the default runtime’s', async () => {
     // A row a newer image wrote names a runtime this one does not ship: its
-    // turn is read with the default's parser, Pi's.
-    transport.stdout = PI_MID_TOOL;
+    // turn is read with the default's parser, OpenCode's. Here OpenCode's
+    // first step, mid-way through its tool call.
+    const lines = readFixture('opencode', 'compacted-turn').split('\n');
+    const toolCall = lines.findIndex((line) => line.includes('"tool_use"'));
+    transport.stdout = `${lines.slice(0, toolCall + 1).join('\n')}\n`;
 
     const result = await drainHarnessWindow({
       sessionId: 'sandbox',
@@ -644,7 +647,7 @@ describe('drainHarnessWindow end-of-turn rules', () => {
     expect(result.kind).toBe('running');
     if (result.kind === 'running') {
       expect(result.timeline.map((part) => part.type)).toEqual(['tool-bash']);
-      expect(result.agentSessionId).toBe('pi-live-session');
+      expect(result.agentSessionId).toBe('ses_compacted');
     }
   });
 
@@ -665,6 +668,52 @@ describe('drainHarnessWindow end-of-turn rules', () => {
       expect(result.timeline.map((part) => part.type)).toEqual(['tool-bash']);
       expect(result.agentSessionId).toBe('pi-live-session');
     }
+  });
+
+  it('keeps an OpenCode turn running past the summary that compacted it', async () => {
+    // Captured on OpenCode 1.18.34: the compaction's summary is a step that
+    // stops, then a synthetic part asks the model to go on. The process is
+    // still working there; ending the turn on that stop cut it 1.5 s later
+    // and handed the summary over as the report.
+    const lines = readFixture('opencode', 'compacted-turn').split('\n');
+    const resumed = lines.findIndex((line) => line.includes('"synthetic"'));
+    transport.stdout = `${lines.slice(0, resumed + 1).join('\n')}\n`;
+
+    const result = await drainHarnessWindow({
+      sessionId: 'sandbox',
+      execId: 'opencode-compacting',
+      harness: 'opencode',
+      windowMs: 2_500,
+    });
+
+    expect(result.kind).toBe('running');
+    expect(transport.cancelled).toEqual([]);
+  });
+
+  it('names the refusal that ended an OpenCode turn, with its status', async () => {
+    // OpenCode prints a refusal it gives up on as its only `error` and
+    // exits 1, with no step after it.
+    transport.stdout = `${readFixture('opencode', 'refused-turn')}\n`;
+    transport.exitAfterStdout = true;
+    transport.exitCode = 1;
+
+    const result = await drainHarnessWindow({
+      sessionId: 'sandbox',
+      execId: 'opencode-refused',
+      harness: 'opencode',
+      windowMs: 10_000,
+    });
+    if (result.kind !== 'terminal') {
+      throw new Error(`expected a terminal window, got ${result.kind}`);
+    }
+
+    expect(result.ended).toMatchObject({ isError: true, apiErrorStatus: 402 });
+    expect(isSpendRefusal(result.ended)).toBe(true);
+    expect(classifyHarnessEnd(result)).toEqual({
+      errored: true,
+      reason: 'Budget exceeded for this key',
+      emptyAnswer: false,
+    });
   });
 
   it('reaps an exec after a fatal replay protocol failure without publishing its prefix', async () => {

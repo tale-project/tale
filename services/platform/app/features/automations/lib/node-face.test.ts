@@ -245,7 +245,7 @@ describe('catalogLabel', () => {
         modelProvider: 'openrouter',
         ...(harness !== undefined ? { harness } : {}),
       });
-    // The default runtime, Pi, is offered OpenRouter's alone.
+    // The default runtime, OpenCode, is offered OpenRouter's alone.
     expect(catalogLabel(agent(), named)).toBe('Agent · GPT 5.6 Luna');
     expect(catalogLabel(agent('codex'), named)).toBe(
       'Agent · OpenRouter · GPT 5.6 Luna',
@@ -268,8 +268,8 @@ describe('catalogLabel', () => {
   it("names a subscription's pick on Default among what its bound runtime is offered, not the default's", () => {
     // Two Claude subscriptions, each bound to Claude Code, serve a model of
     // the same name. A step on Default runs the pick on Claude Code, where
-    // both are offered, so its box names the provider; Pi is offered
-    // neither, and would name it alone.
+    // both are offered, so its box names the provider; OpenCode, the
+    // default, is offered neither, and would name it alone.
     const claudeSubscription = (
       providerSlug: string,
       providerLabel: string,
@@ -291,7 +291,7 @@ describe('catalogLabel', () => {
         ],
         harnesses: [
           { harness: 'claude-code', toolCallingWire: 'anthropic' },
-          { harness: 'pi', toolCallingWire: 'openai-chat' },
+          { harness: 'opencode', toolCallingWire: 'openai-chat' },
         ],
       }),
     });
