@@ -12,6 +12,7 @@ import {
 import { AppError } from '../../../lib/shared/errors/app-error.ts';
 import { localeTagSchema } from '../../../lib/shared/utils/locale-tag.ts';
 import { CHOSEN_SKILLS_MAX, isSkillName } from '../../../lib/skills/slash.ts';
+import { settled, unwrap } from '../../../lib/utils/settled.ts';
 import type { Auth } from '../../auth/auth.ts';
 import { isAdminOrDeveloperRole } from '../../auth/membership.ts';
 import { requireOrgMember, type OrgEnv } from '../../auth/org.ts';
@@ -204,9 +205,15 @@ const sendSchema = z.object({
   locale: localeTagSchema.optional(),
 });
 
-/** The stream lane wakes at the store's write throttle — polling faster
- * cannot observe fresher text. */
+/** The stream lane's backstop poll. A turn this process runs pushes its
+ * steps to the lane (`live-progress.ts`); the poll finds a turn another
+ * process runs — a REST send or a parked send a worker fired, a send another
+ * api replica took — and an idle thread's next turn. */
 const STREAM_POLL_MS = 250;
+/** The poll's gap while it follows a turn another process runs: that turn's
+ * first words land in its row at once (the store's first write skips the
+ * throttle), and a 250 ms tick would make them wait up to that long again. */
+const STREAM_ACTIVE_POLL_MS = 50;
 const STREAM_HEARTBEAT_MS = 15_000;
 
 interface ThreadView {
@@ -349,6 +356,7 @@ export function createChatRoutes(deps: { sql: Sql; auth: Auth }): Hono<OrgEnv> {
   const app = new Hono<OrgEnv>();
   const generationWatch = createGenerationWatch(deps.sql, {
     pollIntervalMs: STREAM_POLL_MS,
+    activePollIntervalMs: STREAM_ACTIVE_POLL_MS,
     heartbeatIntervalMs: STREAM_HEARTBEAT_MS,
   });
   app.use(requireSession(deps.auth), requireOrgMember(deps.sql));
@@ -1437,18 +1445,23 @@ export function createChatRoutes(deps: { sql: Sql; auth: Auth }): Hono<OrgEnv> {
       return invalidBodyResponse(c, body.error);
     }
     const { organizationId, userId } = caller(c);
-    const thread = await ownedThread(
-      deps.sql,
-      organizationId,
-      userId,
-      c.req.param('threadId'),
-    );
+    const threadId = c.req.param('threadId');
+    // Three reads, one round trip of the reply's wait: they start together
+    // and are judged in this order — not found, draining, busy. The two
+    // later ones read only by the id the caller named, and nothing of them
+    // is used for a thread the caller does not own.
+    const [owned, draining, generation] = await Promise.all([
+      settled(ownedThread(deps.sql, organizationId, userId, threadId)),
+      settled(isBackendDraining(deps.sql)),
+      settled(readGeneration(deps.sql, organizationId, threadId)),
+    ]);
+    const thread = unwrap(owned);
     if (thread === null) {
       return c.json({ error: 'thread not found' }, 404);
     }
     // Deploy drain: refuse NEW turns so the client retries onto the
     // restarted backend (nothing is appended — the send is safe to repeat).
-    if (await isBackendDraining(deps.sql)) {
+    if (unwrap(draining)) {
       return c.json(
         {
           status: 'refused',
@@ -1464,7 +1477,7 @@ export function createChatRoutes(deps: { sql: Sql; auth: Auth }): Hono<OrgEnv> {
     // open (`beginTurn` claims the generation row and rejects a loser with
     // ThreadBusyError), so two sends racing through this check cannot both
     // run and delete each other's row.
-    const live = await readGeneration(deps.sql, organizationId, thread.id);
+    const live = unwrap(generation);
     if (live !== null) {
       return c.json(
         { status: 'refused', reason: THREAD_BUSY_REASON, persisted: false },
@@ -1588,9 +1601,9 @@ export function createChatRoutes(deps: { sql: Sql; auth: Auth }): Hono<OrgEnv> {
   // exists (whenever its updated_at_ms moves) and `settled` with the final
   // message when it disappears; stays open for the thread's next turn.
   // Every tab of the process is served by ONE watcher
-  // (`generation-watch.ts`) polling AT the store's 250ms write throttle: a
-  // push (LISTEN/NOTIFY) could not beat the throttle, and the shared poll
-  // costs a light read per process per tick instead of a read per open tab.
+  // (`generation-watch.ts`): a turn this process runs pushes each step to it
+  // as the step happens, and one shared poll (a light read per process per
+  // tick, not per open tab) follows the turns other processes run.
   // Enrolled in the shutdown drain like `/events`: the lane never ends on
   // its own, and an open chat tab used to hold `server.close()` for the
   // whole force deadline on every deploy.

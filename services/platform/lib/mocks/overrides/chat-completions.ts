@@ -622,14 +622,18 @@ function streamedCompletion(body: ChatCompletionRequest): Response {
       if (scenario === 'proposeProject' || scenario === 'proposeAgent') {
         const raw =
           (body.messages ?? []).findLast((m) => m.role === 'user')?.text ?? '';
-        // The project an agent proposal names: the words after the trigger.
+        // The project an agent proposal names: the words after the trigger,
+        // on its line — the newest message's wire notices (the turn's clock)
+        // follow on lines of their own.
         const project =
-          raw
-            .slice(
-              raw.toLowerCase().indexOf(MOCK_TRIGGERS.proposeAgent) +
-                MOCK_TRIGGERS.proposeAgent.length,
-            )
-            .trim() || 'Getting started';
+          (
+            raw
+              .slice(
+                raw.toLowerCase().indexOf(MOCK_TRIGGERS.proposeAgent) +
+                  MOCK_TRIGGERS.proposeAgent.length,
+              )
+              .split('\n')[0] ?? ''
+          ).trim() || 'Getting started';
         sendDelta(
           {
             tool_calls: [

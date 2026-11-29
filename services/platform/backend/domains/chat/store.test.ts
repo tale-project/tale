@@ -41,6 +41,10 @@ vi.mock('./budget-admission.ts', () => ({
 }));
 
 import { ThreadBusyError } from '../../../lib/chat/turn.ts';
+import {
+  type LiveTurnEvent,
+  subscribeLiveTurnEvents,
+} from './live-progress.ts';
 import { liveTurnCount } from './live-turns.ts';
 import {
   createPgTurnStore,
@@ -652,6 +656,94 @@ describe('createPgTurnStore.appendMessage', () => {
     });
 
     expect(appended.id).toBe('msg_1');
+  });
+});
+
+/**
+ * The store hands what it writes to this process's progress lane as it
+ * writes it (`live-progress.ts`): the open once committed, the text before
+ * its write lands, the parts, the end — so a tab the same process serves
+ * never waits for the lane's poll.
+ */
+describe('createPgTurnStore — the push to this process’s progress lane [CHAT-R51]', () => {
+  it('pushes the open, the first words before their write, the parts and the end', async () => {
+    const pushed: { event: LiveTurnEvent; statements: number }[] = [];
+    const f = fakeChatSql();
+    const stop = subscribeLiveTurnEvents((event) =>
+      pushed.push({ event, statements: f.pool.length + f.tx.length }),
+    );
+    try {
+      const store = createPgTurnStore(f.sql);
+      const opened = await store.beginTurn(OPEN);
+      await store.streamProgress({
+        organizationId: 'org_1',
+        threadId: 'thread_1',
+        messageId: opened.assistantMessage.id,
+        text: 'Hel',
+        flush: true,
+      });
+      const writes = f.pool.filter((statement) =>
+        statement.text.includes('UPDATE app.generations SET'),
+      );
+      await store.updateAssistantParts({
+        organizationId: 'org_1',
+        threadId: 'thread_1',
+        messageId: opened.assistantMessage.id,
+        parts: [{ type: 'text', text: 'Hel' }],
+      });
+      await store.endGeneration({
+        organizationId: 'org_1',
+        threadId: 'thread_1',
+      });
+
+      expect(pushed.map(({ event }) => event.kind)).toEqual([
+        'opened',
+        'progress',
+        'parts',
+        'ended',
+      ]);
+      const [open, words, , end] = pushed;
+      expect(open?.event).toMatchObject({
+        organizationId: 'org_1',
+        threadId: 'thread_1',
+        messageId: opened.assistantMessage.id,
+      });
+      expect(words?.event).toMatchObject({
+        text: 'Hel',
+        messageId: opened.assistantMessage.id,
+      });
+      // The first words went before their write: one statement fewer had
+      // run when they were pushed than once the write landed.
+      expect(writes).toHaveLength(1);
+      const writeIndex = f.pool.indexOf(writes[0] as (typeof f.pool)[number]);
+      expect(words?.statements).toBeLessThanOrEqual(f.tx.length + writeIndex);
+      expect(end?.event).toMatchObject({
+        kind: 'ended',
+        messageId: opened.assistantMessage.id,
+      });
+      // Every push is stamped on one rising clock, the open's first.
+      const clocks = pushed.flatMap(({ event }) =>
+        'updatedAt' in event ? [event.updatedAt] : [],
+      );
+      expect([...clocks].sort((a, b) => a - b)).toEqual(clocks);
+      expect(new Set(clocks).size).toBe(clocks.length);
+    } finally {
+      stop();
+    }
+  });
+
+  it('pushes nothing for an open that rolled back', async () => {
+    const pushed: LiveTurnEvent[] = [];
+    const stop = subscribeLiveTurnEvents((event) => pushed.push(event));
+    try {
+      const f = fakeChatSql({ threadHeld: true });
+      await expect(createPgTurnStore(f.sql).beginTurn(OPEN)).rejects.toThrow(
+        ThreadBusyError,
+      );
+      expect(pushed).toEqual([]);
+    } finally {
+      stop();
+    }
   });
 });
 

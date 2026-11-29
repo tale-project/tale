@@ -139,6 +139,18 @@ remembered: the next message picks afresh.
 - **Example**: Mia sends a message on **Auto**; the organization's OpenRouter key has spent its
   limit → the reply comes from the same model on Anthropic, and its details name Anthropic.
 
+### CHAT-R51 · A reply's words reach the open chat as the model writes them
+
+An open chat shows the reply as it is written: that it started, its words, its tool steps and
+that it ended. Where the backend that runs the reply also serves the chat (one API process,
+the default), each step reaches the chat the moment it happens. Where another process runs it
+(a message sent over the API, a waiting message that sent itself, another API replica), the
+chat finds the reply within a quarter of a second, and each step the reply saves (its words
+at most four times a second) within a twentieth of a second of the save.
+
+- **Example**: Mia sends a message in her open chat → its first words appear as soon as the
+  model sends them, not on the next check of the reply's progress.
+
 ## Attachments
 
 A message can carry files: documents, pictures and recordings. A document is read for the

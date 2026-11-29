@@ -240,7 +240,7 @@ function compactTask(
       : {}),
     // ISO 8601 UTC, not epoch milliseconds: the agent reading this result gets
     // the same date format the chat tools answer with, and the same format its
-    // own `Current time:` directive carries.
+    // own `Current time:` notice carries.
     createdAt: modelTimestamp(task.createdAt),
     updatedAt: modelTimestamp(task.updatedAt),
     // The schedule, in the same format: a task date is the midnight that
