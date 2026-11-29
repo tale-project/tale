@@ -1330,6 +1330,31 @@ export const METADATA_RUN_ARGS: readonly string[] = [
   '--ignore-no-formats-error',
 ];
 
+/** A video's description as `-J` prints it, with the formats it lists. */
+type YtDlpDescription = YtDlpMetadata & {
+  formats?: ReadonlyArray<{ vcodec?: string; acodec?: string }>;
+};
+
+/**
+ * Whether a description lists no stream to download and no caption track
+ * (a storyboard is no stream). That is what the metadata run's flag leaves
+ * of the player's refusal: yt-dlp warns of it (YouTube's bot check, a private
+ * or removed video) instead of ending on it, and describes the video with
+ * nothing in it.
+ */
+function isEmptyDescription(meta: YtDlpDescription): boolean {
+  const streams = (meta.formats ?? []).filter(
+    (format) =>
+      (format.vcodec ?? 'none') !== 'none' ||
+      (format.acodec ?? 'none') !== 'none',
+  );
+  return (
+    streams.length === 0 &&
+    Object.keys(meta.subtitles ?? {}).length === 0 &&
+    Object.keys(meta.automatic_captions ?? {}).length === 0
+  );
+}
+
 export async function ytdlpJson(
   url: string,
   jobDir: string,
@@ -1337,15 +1362,23 @@ export async function ytdlpJson(
   session?: YtdlpSession,
   route?: YtdlpRoute,
 ): Promise<YtDlpMetadata> {
-  const { stdout } = await runYtdlp(
-    [...METADATA_RUN_ARGS, '--', url],
-    jobDir,
-    timeoutMs,
-    session,
-    route,
+  const describe = async (args: readonly string[]) =>
+    parseDescription(
+      (await runYtdlp([...args, '--', url], jobDir, timeoutMs, session, route))
+        .stdout,
+    );
+  const described = await describe(METADATA_RUN_ARGS);
+  if (!isEmptyDescription(described)) return described;
+  // The flag turned the player's refusal into a warning. Asked again without
+  // it, yt-dlp ends on the refusal itself, which is classified as any run's
+  // failure is and moves the video on through the proxies (VID-R7).
+  return describe(
+    METADATA_RUN_ARGS.filter((arg) => arg !== '--ignore-no-formats-error'),
   );
-  // `-J` produces a single JSON object on stdout. For non-playlist URLs
-  // we asked for, it's the video info_dict directly.
+}
+
+/** `-J`'s single JSON object: for a link to one video, its info_dict. */
+function parseDescription(stdout: string): YtDlpDescription {
   let parsed: unknown;
   try {
     parsed = JSON.parse(stdout);
