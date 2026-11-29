@@ -145,7 +145,8 @@ An open chat shows the reply as it is written: that it started, its words, its t
 that it ended. Where the backend that runs the reply also serves the chat (one API process,
 the default), each step reaches the chat the moment it happens. Where another process runs it
 (a message sent over the API, a waiting message that sent itself, another API replica), the
-chat finds the reply within a quarter of a second and follows it within a twentieth.
+chat finds the reply within a quarter of a second, and each step the reply saves (its words
+at most four times a second) within a twentieth of a second of the save.
 
 - **Example**: Mia sends a message in her open chat → its first words appear as soon as the
   model sends them, not on the next check of the reply's progress.

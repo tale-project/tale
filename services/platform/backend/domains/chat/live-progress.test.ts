@@ -136,6 +136,22 @@ describe('createLiveTurnPublisher', () => {
     stop();
   });
 
+  it('publishes no step once closed, whether or not its end was published', () => {
+    vi.useFakeTimers({ now: 5_500_000 });
+    const { events, stop } = listen();
+    const live = createLiveTurnPublisher();
+    live.opened({ ...TURN, messageId: 'm1', updatedAt: live.stamp() });
+    live.progress(text('A'));
+    live.progress(text('AB'));
+    // The end's write failed: no `ended`, but the turn is over.
+    live.close();
+    vi.advanceTimersByTime(500);
+    live.progress(text('ABC'));
+    expect(texts(events)).toEqual(['A']);
+    expect(events.map((event) => event.kind)).not.toContain('ended');
+    stop();
+  });
+
   it('spends nothing while no lane listens', () => {
     vi.useFakeTimers({ now: 6_000_000 });
     const live = createLiveTurnPublisher();

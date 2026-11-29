@@ -741,7 +741,9 @@ function pgTurnStore(
           threadId: generation.threadId,
         });
       } finally {
-        // Over, however it ended: a turn the outage outlasted is the sweep's.
+        // Over, however it ended: a turn the outage outlasted is the sweep's,
+        // and none of its steps reaches the lane after it.
+        live.close();
         untrackLiveTurn(generation.threadId);
       }
     },

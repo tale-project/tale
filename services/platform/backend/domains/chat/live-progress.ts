@@ -158,6 +158,9 @@ export interface LiveTurnPublisher {
   parts(event: Omit<LiveTurnParts, 'kind'>): void;
   /** The turn's generation row was deleted (committed). */
   ended(event: LiveTurnRef): void;
+  /** The turn is over however it ended — its end committed or not: no
+   * further step of it is published, a step waiting for its gap included. */
+  close(): void;
 }
 
 export function createLiveTurnPublisher(
@@ -271,6 +274,11 @@ export function createLiveTurnPublisher(
       over = true;
       cancelWaiting();
       publishLiveTurnEvent({ kind: 'ended', ...event, messageId });
+    },
+
+    close() {
+      over = true;
+      cancelWaiting();
     },
   };
 }
