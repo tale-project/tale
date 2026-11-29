@@ -96,7 +96,7 @@ const listeners = new Set<LiveTurnListener>();
 
 /** Hand one event to every listener of this process. A listener that throws
  * is logged and never fails the turn that published. */
-export function publishLiveTurnEvent(event: LiveTurnEvent): void {
+function publishLiveTurnEvent(event: LiveTurnEvent): void {
   for (const listener of listeners) {
     try {
       listener(event);
@@ -120,7 +120,7 @@ export function subscribeLiveTurnEvents(
 }
 
 /** Whether anything listens — so a store without a lane spends nothing. */
-export function hasLiveTurnListeners(): boolean {
+function hasLiveTurnListeners(): boolean {
   return listeners.size > 0;
 }
 
