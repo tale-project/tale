@@ -144,6 +144,16 @@ jobs:
       - run: echo build
 `),
   },
+  plainRunner: {
+    rules: ['runner-variable'],
+    text: ['runs-on: ubuntu-latest'],
+    source: workflow(`
+  lint:
+    runs-on: \${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.LINUX_RUNNER || 'ubuntu-latest' }}
+    steps:
+      - run: echo lint
+`),
+  },
   readyJob: {
     rules: ['ready'],
     source: workflow(
