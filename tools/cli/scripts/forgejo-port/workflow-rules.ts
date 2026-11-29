@@ -192,6 +192,38 @@ export function dropForeignRows(labels: readonly string[]): Rule {
   };
 }
 
+/**
+ * `runs-on: ${{ github.event.pull_request.head.repo.fork && 'L' || vars.NAME || 'F' }}`, or
+ * the same without the fork guard: GitHub picks a job's runner from a repository variable
+ * and falls back to a hosted label. Forgejo must know the label when the file is generated,
+ * and it validates no pull request from a fork (ready.ts), so the job runs on the label the
+ * expression falls back to, once the pool serves it. A label it does not serve is left for
+ * the validation to report.
+ */
+const RUNNER_VARIABLE =
+  /^\$\{\{\s*(?:github\.event\.pull_request\.head\.repo\.fork\s*&&\s*'([^']+)'\s*\|\|\s*)?vars\.[A-Za-z0-9_]+\s*\|\|\s*'([^']+)'\s*\}\}$/;
+
+export function plainRunner(labels: readonly string[]): Rule {
+  return (doc, context) => {
+    for (const id of jobIds(doc)) {
+      const job = jobOf(doc, id);
+      const runsOn = job && stringOf(job.get('runs-on'));
+      const match = runsOn?.match(RUNNER_VARIABLE);
+      const fork = match?.[1];
+      const label = match?.[2];
+      if (!job || label === undefined || !labels.includes(label)) continue;
+      if (fork !== undefined && !labels.includes(fork)) continue;
+      job.set('runs-on', label);
+      context.report.changes.push({
+        file: context.file,
+        at: `jobs.${id}.runs-on`,
+        rule: 'runner-variable',
+        detail: `\`${runsOn}\` is \`${label}\`: the label must be known when the file is generated`,
+      });
+    }
+  };
+}
+
 const LINT_LINKS = 'bun run lint:links';
 
 /**

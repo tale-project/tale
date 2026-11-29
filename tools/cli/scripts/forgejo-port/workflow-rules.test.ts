@@ -17,6 +17,7 @@ import {
   lintLinksBase,
   movePaths,
   ownPath,
+  plainRunner,
   publishOnTag,
   publishRemote,
   readyJob,
@@ -196,6 +197,58 @@ jobs:
     const { report } = run(CLI.replace('${{ matrix.os }}', 'ubuntu-latest'), [
       dropForeignRows(['ubuntu-latest']),
     ]);
+    expect(report.changes).toEqual([]);
+  });
+});
+
+describe('plainRunner', () => {
+  const LABELS = ['ubuntu-latest', 'ubuntu-24.04'];
+  const source = (runsOn: string): string => `name: Checks
+on:
+  pull_request:
+jobs:
+  lint:
+    runs-on: ${runsOn}
+    steps:
+      - run: echo lint
+`;
+  const runsOnOf = (text: string): unknown =>
+    (parse(text) as { jobs: { lint: Record<string, unknown> } }).jobs.lint[
+      'runs-on'
+    ];
+
+  test('writes the label a runner variable falls back to', () => {
+    const { text, report } = run(
+      source(
+        "${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.LINUX_RUNNER || 'ubuntu-latest' }}",
+      ),
+      [plainRunner(LABELS)],
+    );
+    expect(runsOnOf(text)).toBe('ubuntu-latest');
+    expect(report.changes.map((change) => change.rule)).toEqual([
+      'runner-variable',
+    ]);
+  });
+
+  test('takes a variable without the fork guard', () => {
+    const { text } = run(
+      source("${{ vars.LINUX_TEST_RUNNER || 'ubuntu-24.04' }}"),
+      [plainRunner(LABELS)],
+    );
+    expect(runsOnOf(text)).toBe('ubuntu-24.04');
+  });
+
+  test('leaves a fallback the pool does not serve for the validation', () => {
+    const runsOn = "${{ vars.LINUX_RUNNER || 'macos-latest' }}";
+    const { text, report } = run(source(runsOn), [plainRunner(LABELS)]);
+    expect(runsOnOf(text)).toBe(runsOn);
+    expect(report.changes).toEqual([]);
+  });
+
+  test('leaves any other expression alone', () => {
+    const runsOn = "${{ inputs.runner || 'ubuntu-latest' }}";
+    const { text, report } = run(source(runsOn), [plainRunner(LABELS)]);
+    expect(runsOnOf(text)).toBe(runsOn);
     expect(report.changes).toEqual([]);
   });
 });
