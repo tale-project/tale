@@ -505,7 +505,7 @@ describe('a proposal [CHAT-R44]', () => {
 
   it('takes the default runtime for a new agent named without one, where the default runs its model', async () => {
     // The managed roster as the composer lists it, by label: Claude Code
-    // leads it, and Pi is the default.
+    // leads it, and OpenCode is the default.
     mocks.listComposerModels.mockResolvedValue({
       models: [
         MODEL,
@@ -524,6 +524,12 @@ describe('a proposal [CHAT-R44]', () => {
       ],
       harnesses: [
         ...HARNESSES,
+        {
+          harness: 'opencode',
+          label: 'OpenCode',
+          toolCallingWire: 'openai-chat' as const,
+          anthropicModels: true,
+        },
         {
           harness: 'pi',
           label: 'Pi',
@@ -544,7 +550,9 @@ describe('a proposal [CHAT-R44]', () => {
         ?.harness;
     };
     // Served directly: the default runtime, not the roster's first.
-    await expect(runtimeOf('chat-model', 'proposal-1')).resolves.toBe('pi');
+    await expect(runtimeOf('chat-model', 'proposal-1')).resolves.toBe(
+      'opencode',
+    );
     // Only a Claude subscription serves it: the runtime it is bound to.
     await expect(runtimeOf('Claude Plan Model', 'proposal-1')).resolves.toBe(
       'claude-code',

@@ -93,8 +93,9 @@ projects-list row ⋯ menu.
 - [ ] `PROJ-F5` · **Threads / agents** — Threads tab → **New chat** → send
   `hello`, wait for Send to re-enable; Agents tab (rail label **Agents**,
   `projects.navigation.agents`) → **New agent** (`projects.agents.newAgent`) →
-  fill **Name** (`projects.agents.nameLabel`), pick a **Harness**
-  (`projects.agents.harnessLabel`) and a **Model**
+  fill **Name** (`projects.agents.nameLabel`); the **Harness**
+  (`projects.agents.harnessLabel`) already reads OpenCode, the default agent
+  runtime — keep it or pick another — then pick a **Model**
   (`projects.agents.modelLabel`; a searchable list — type to filter, every
   entry shows the serving provider underneath, and subscription-served entries
   appear only for their own harness), optionally equip **Skills & connectors**
@@ -424,7 +425,7 @@ projects-list row ⋯ menu.
   default language, carries the badge **Standard**
   (`projects.agents.standard.badge`) and the note
   `projects.agents.standard.managedNote`, names its agent type, provider and
-  model (the agent type Pi, unless the standard-agent policy pins another or
+  model (the agent type OpenCode, unless the standard-agent policy pins another or
   only a subscription serves the model), counts the document skills
   available to the project, and its row
   menu offers **View** (`common.actions.view`) and **Delete**

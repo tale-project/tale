@@ -631,8 +631,11 @@ describe('drainHarnessWindow end-of-turn rules', () => {
 
   it('parses the stream of a runtime this image does not know as the default runtime’s', async () => {
     // A row a newer image wrote names a runtime this one does not ship: its
-    // turn is read with the default's parser, Pi's.
-    transport.stdout = PI_MID_TOOL;
+    // turn is read with the default's parser, OpenCode's. Here OpenCode's
+    // first step, mid-way through its tool call.
+    const lines = readFixture('opencode', 'compacted-turn').split('\n');
+    const toolCall = lines.findIndex((line) => line.includes('"tool_use"'));
+    transport.stdout = `${lines.slice(0, toolCall + 1).join('\n')}\n`;
 
     const result = await drainHarnessWindow({
       sessionId: 'sandbox',
@@ -644,7 +647,7 @@ describe('drainHarnessWindow end-of-turn rules', () => {
     expect(result.kind).toBe('running');
     if (result.kind === 'running') {
       expect(result.timeline.map((part) => part.type)).toEqual(['tool-bash']);
-      expect(result.agentSessionId).toBe('pi-live-session');
+      expect(result.agentSessionId).toBe('ses_compacted');
     }
   });
 

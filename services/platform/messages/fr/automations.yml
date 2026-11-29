@@ -691,7 +691,7 @@ editor:
     modification ou abandonne-la.
   agent:
     equipmentLabel: Équipement
-    harnessDefault: Par défaut (Pi)
+    harnessDefault: Par défaut (OpenCode)
     # Sous le champ d’environnement d’une étape par défaut dont seul un
     # abonnement sert le modèle : l’étape s’exécute là où l’abonnement fonctionne.
     harnessDefaultBound: 'Cette étape s’exécute sur {runtime} : seul un abonnement sert son modèle, et cet abonnement ne fonctionne que là.'

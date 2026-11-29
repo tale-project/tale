@@ -15,10 +15,11 @@
 import type { HarnessGatewayWire } from '@tale/shared/schemas/providers';
 
 /** The harness an automation's agent step runs on when it names none — the
- * runtime's own default and the "Default (Pi)" the picker labels — unless
- * only a subscription serves the step's model ({@link defaultHarnessFor}).
- * The standard agent's automatic runtime too. */
-export const DEFAULT_HARNESS = 'pi';
+ * runtime's own default and the "Default (OpenCode)" the picker labels —
+ * unless only a subscription serves the step's model
+ * ({@link defaultHarnessFor}). The standard agent's automatic runtime, and
+ * the runtime a new project agent starts on, too. */
+export const DEFAULT_HARNESS = 'opencode';
 
 /** One (provider, model) pair the agent can call — a composer model listing
  * entry. The same model id can appear once per provider that serves it. */

@@ -685,7 +685,7 @@ editor:
   nodeSheetDescription: Edit the node's fields, then save or discard the change.
   agent:
     equipmentLabel: Equipment
-    harnessDefault: Default (Pi)
+    harnessDefault: Default (OpenCode)
     # Under the runtime field of a step on Default whose model only a
     # subscription serves: the step runs where that subscription works.
     harnessDefaultBound: 'This step runs on {runtime}: only a subscription serves its model, and that subscription works only there.'

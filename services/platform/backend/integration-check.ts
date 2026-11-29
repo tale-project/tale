@@ -44616,7 +44616,7 @@ async function checkAutomationAgentNode(
           model: 'itest-agent-model',
           prompt: 'Analyze the input: {{ input.subject }}',
           // The lane's fake CLI speaks Claude Code's stream; a step that
-          // names no runtime runs on Pi.
+          // names no runtime runs on OpenCode.
           harness: 'claude-code',
         },
       ],
@@ -45315,7 +45315,7 @@ async function startTwoStepDestroyRun(
             name,
             nodes: [
               // The lane's fake CLI speaks Claude Code's stream; a step that
-              // names no runtime runs on Pi.
+              // names no runtime runs on OpenCode.
               {
                 id: 'draft',
                 type: 'agent',

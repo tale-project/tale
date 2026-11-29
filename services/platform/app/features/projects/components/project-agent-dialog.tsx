@@ -38,6 +38,7 @@ import { useT } from '@/lib/i18n/client';
 import { DOCUMENT_SKILL_SLUGS } from '@/lib/shared/document-skills';
 import { AppError } from '@/lib/shared/errors/app-error';
 import {
+  DEFAULT_HARNESS,
   findSelectedModel,
   offeredToHarness,
   type HarnessToolWire,
@@ -206,6 +207,8 @@ export function ProjectAgentDialog({
   // Whether this opening of a create dialog already ticked the document
   // skills — once, so unticking one sticks while the catalog refetches.
   const documentSkillsSeeded = useRef(false);
+  // The same for the runtime a new agent starts on: the default, once.
+  const harnessSeeded = useRef(false);
   // What this opening loaded: the version a save names as
   // `expectedUpdatedAt`, and the pins and the commit identity a save sends
   // only when they changed.
@@ -252,7 +255,20 @@ export function ProjectAgentDialog({
     setInstructions(agent?.instructions ?? '');
     setNameError(undefined);
     documentSkillsSeeded.current = false;
+    harnessSeeded.current = false;
   }, [open, agent]);
+
+  // A new agent starts on the default runtime, once the roster lists it —
+  // the runtime a step on Default and the standard agent run on. A roster
+  // that does not list it (the managed lane cannot run it) leaves the
+  // choice to the person, as before; a later refresh never overrides one.
+  useEffect(() => {
+    if (!open || agent || harnessSeeded.current || harnesses.length === 0)
+      return;
+    harnessSeeded.current = true;
+    if (!harnesses.some((option) => option.harness === DEFAULT_HARNESS)) return;
+    setHarness((current) => (current === '' ? DEFAULT_HARNESS : current));
+  }, [open, agent, harnesses]);
 
   // A new agent starts with the document skills the project can see ticked.
   // Wait for the first catalog, including a successful empty result. Later

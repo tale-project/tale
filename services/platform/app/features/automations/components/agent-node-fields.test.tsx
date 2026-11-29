@@ -195,7 +195,7 @@ describe('AgentNodeFields model pin', () => {
 
       await user.click(screen.getByRole('combobox', { name: /Agent runtime/ }));
       await user.click(
-        await screen.findByRole('option', { name: 'Default (Pi)' }),
+        await screen.findByRole('option', { name: 'Default (OpenCode)' }),
       );
       // A step on Default runs the subscription's model where the
       // subscription works: the pick stays. Strict: a cleared pick is a call

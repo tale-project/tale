@@ -112,7 +112,7 @@ function subscription(
 }
 
 describe('chooseStandardAgentServing — what runs the standard agent', () => {
-  it('runs automatically native first, with Pi to hand over to, on the chat Auto choice for document work', () => {
+  it('runs automatically native first, with OpenCode to hand over to, on the chat Auto choice for document work', () => {
     const serving = chooseStandardAgentServing(
       [
         option('cheap-model', 'openrouter', {
@@ -127,7 +127,7 @@ describe('chooseStandardAgentServing — what runs the standard agent', () => {
 
     expect(serving).toEqual({
       ok: true,
-      harness: 'pi',
+      harness: 'opencode',
       model: 'claude-sonnet-5',
       modelProvider: 'anthropic',
       source: 'preferred',
@@ -137,7 +137,7 @@ describe('chooseStandardAgentServing — what runs the standard agent', () => {
   });
 
   it('keeps an organization whose only credentials are a Claude subscription on Claude Code', () => {
-    // Pi cannot drive a Claude subscription: the standard agent runs where
+    // OpenCode cannot drive a Claude subscription: the standard agent runs where
     // the subscription works, from the start.
     expect(
       chooseStandardAgentServing(
@@ -222,7 +222,7 @@ describe('chooseStandardAgentServing — what runs the standard agent', () => {
       ),
     ).toEqual({
       ok: true,
-      harness: 'pi',
+      harness: 'opencode',
       model: 'gpt-5.5',
       modelProvider: 'openai',
       source: 'pinned',
@@ -299,7 +299,7 @@ describe('chooseStandardAgentServing — what runs the standard agent', () => {
         ELIGIBLE,
         FITS,
       ),
-    ).toMatchObject({ ok: true, harness: 'pi', model: 'modest' });
+    ).toMatchObject({ ok: true, harness: 'opencode', model: 'modest' });
     // Without any runtime that speaks it, nothing runs it.
     expect(
       chooseStandardAgentServing(
@@ -510,7 +510,7 @@ describe('readStandardAgentAvailability — agrees with the kick', () => {
       }),
     ).resolves.toMatchObject({
       available: true,
-      harness: 'pi',
+      harness: 'opencode',
       engine: 'native',
     });
   });
@@ -559,7 +559,7 @@ describe('standardAgentServingForKick — the policy, at every start', () => {
     const { tx } = fakeTx(managedRow);
 
     await expect(standardAgentServingForKick(tx, args)).resolves.toEqual({
-      harness: 'pi',
+      harness: 'opencode',
       model: 'claude-sonnet-5',
       modelProvider: 'anthropic',
       engine: 'native',
@@ -573,7 +573,7 @@ describe('standardAgentServingForKick — the policy, at every start', () => {
       expect.anything(),
       { id: 'agent-1', organizationId: 'org-1', projectId: 'project-1' },
       {
-        harness: 'pi',
+        harness: 'opencode',
         model: 'claude-sonnet-5',
         modelProvider: 'anthropic',
         skills: ['docx', 'xlsx'],
@@ -713,7 +713,7 @@ describe('ensureStandardAgent — the door a Member hands a project work through
       expect.objectContaining({ id: 'project-1' }),
       {
         name: 'Standard-Agent',
-        harness: 'pi',
+        harness: 'opencode',
         model: 'claude-sonnet-5',
         modelProvider: 'anthropic',
         skills: ['docx', 'pdf'],
