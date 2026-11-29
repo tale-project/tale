@@ -356,7 +356,8 @@ describe('a video through the outbound proxies [VID-R7]', () => {
       `  echo "ERROR: [youtube] x: Sign in to confirm you’re not a bot. Use --cookies-from-browser or --cookies for the authentication." >&2`,
       '  exit 1',
       'fi',
-      `echo '{"id": "x"}'`,
+      // A description lists the video's streams, as yt-dlp's does.
+      `echo '{"id": "x", "formats": [{"format_id": "18", "vcodec": "avc1.42001E", "acodec": "mp4a.40.2"}]}'`,
       '',
     ].join('\n'),
     { mode: 0o755 },
@@ -442,7 +443,7 @@ describe('a video through the outbound proxies [VID-R7]', () => {
         undefined,
         route,
       ),
-    ).resolves.toEqual({ id: 'x' });
+    ).resolves.toMatchObject({ id: 'x' });
     // The captions and the sound go through the proxy that served the
     // metadata; the stand-in writes neither file, which is not an address's
     // failure and moves nothing.
@@ -773,6 +774,105 @@ describe('a video whose page offers no format (#5507)', () => {
     const argv = readFileSync(join(jobDir, 'args'), 'utf8').split('\n');
     expect(argv).toContain('-J');
     expect(argv).toContain('--ignore-no-formats-error');
+  });
+});
+
+describe("a video whose player refuses the proxy's address (#5507, VID-R7)", () => {
+  // A stand-in yt-dlp that answers as the real one does where the player
+  // refuses an address: through a.example, a metadata run with
+  // --ignore-no-formats-error describes the video with nothing in it, and one
+  // without the flag ends on YouTube's bot check; through any other proxy it
+  // describes the video, its captions listed. Each run's proxy (`direct`
+  // without one) and whether it passed the flag go to `runs` in its HOME
+  // (the job dir).
+  const root = mkdtempSync(join(tmpdir(), 'tale-ytdlp-refused-'));
+  const bin = join(root, 'bin');
+  mkdirSync(bin);
+  writeFileSync(
+    join(bin, 'yt-dlp'),
+    [
+      '#!/bin/sh',
+      'case "$1" in --help) exit 0 ;; --version) echo 2099.01.01; exit 0 ;; esac',
+      'proxy=direct; flag=no; prev=',
+      'for arg in "$@"; do',
+      '  [ "$prev" = --proxy ] && proxy=$arg',
+      '  [ "$arg" = --ignore-no-formats-error ] && flag=yes',
+      '  prev=$arg',
+      'done',
+      'echo "$proxy $flag" >> "$HOME/runs"',
+      'case "$proxy" in',
+      '  *a.example*)',
+      `    if [ "$flag" = yes ]; then echo '{"id": "x"}'; exit 0; fi`,
+      `    echo "ERROR: [youtube] x: Sign in to confirm you’re not a bot. Use --cookies-from-browser or --cookies for the authentication." >&2`,
+      '    exit 1 ;;',
+      'esac',
+      `echo '{"id": "x", "subtitles": {"en": [{"ext": "vtt"}]}}'`,
+      '',
+    ].join('\n'),
+    { mode: 0o755 },
+  );
+  const saved = {
+    bin: process.env.VIDEO_INGEST_BIN_DIR,
+    pool: process.env.OUTBOUND_PROXY_URLS,
+    override: process.env.VIDEO_INGEST_PROXY_URL,
+  };
+
+  afterEach(() => {
+    for (const [name, value] of [
+      ['VIDEO_INGEST_BIN_DIR', saved.bin],
+      ['OUTBOUND_PROXY_URLS', saved.pool],
+      ['VIDEO_INGEST_PROXY_URL', saved.override],
+    ] as const) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+    resetOutboundProxiesForTests();
+    resetServingProxiesForTests();
+  });
+  afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+  /** A job dir, with the deployment's outbound proxies set to `urls`. */
+  function job(urls: string): string {
+    process.env.VIDEO_INGEST_BIN_DIR = bin;
+    process.env.OUTBOUND_PROXY_URLS = urls;
+    delete process.env.VIDEO_INGEST_PROXY_URL;
+    resetOutboundProxiesForTests();
+    resetServingProxiesForTests();
+    return mkdtempSync(join(root, 'job-'));
+  }
+
+  const runs = (dir: string): string[] =>
+    readFileSync(join(dir, 'runs'), 'utf8').trim().split('\n');
+
+  it('asks again without the flag, and the refusal moves the video on to the next proxy', async () => {
+    const jobDir = job('http://a.example:3128, http://b.example:3128');
+
+    await expect(
+      ytdlpJson(
+        'https://www.youtube.com/watch?v=x',
+        jobDir,
+        10_000,
+        undefined,
+        YtdlpRoute.forVideo(),
+      ),
+    ).resolves.toMatchObject({ id: 'x', subtitles: { en: [{ ext: 'vtt' }] } });
+    expect(runs(jobDir)).toEqual([
+      'http://a.example:3128 yes',
+      'http://a.example:3128 no',
+      'http://b.example:3128 no',
+    ]);
+  });
+
+  it('ends on the refusal itself through a single proxy', async () => {
+    const jobDir = job('http://a.example:3128');
+
+    await expect(
+      ytdlpJson('https://www.youtube.com/watch?v=x', jobDir, 10_000),
+    ).rejects.toMatchObject({ reason: 'botDetection' });
+    expect(runs(jobDir)).toEqual([
+      'http://a.example:3128 yes',
+      'http://a.example:3128 no',
+    ]);
   });
 });
 
