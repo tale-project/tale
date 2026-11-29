@@ -4,6 +4,7 @@ import { Command, InvalidArgumentError, Option } from 'commander';
 
 import {
   connectSandboxDevice,
+  installSandboxHarness,
   listSandboxDeviceLogins,
   loginSandboxDevice,
   logoutSandboxDevice,
@@ -80,7 +81,8 @@ Tale is updated. Its state lives in ~/.tale/sandbox (TALE_SANDBOX_HOME).
 
 By default its sandboxes run in Docker containers. With --runtime raw they run
 directly on this machine instead, with the harnesses installed here (Claude
-Code, Codex, …) and no container or virtual machine:
+Code, Codex, …) and no container or virtual machine; --install claude-code
+installs Claude Code for them where the machine has none:
 
   sudo tale sandbox connect https://your-tale-site --token tsdj_… --runtime raw
       each sandbox runs as an account of its own (isolated); its directory is
@@ -124,6 +126,11 @@ Code, Codex, …) and no container or virtual machine:
       collect,
     )
     .option(
+      '--install <harness>',
+      'raw: install a harness for the sandboxes first (claude-code; repeat)',
+      collect,
+    )
+    .option(
       '--binary <path>',
       'raw: the tale binary the device runs from (default: a copy of this one)',
     )
@@ -163,6 +170,7 @@ Code, Codex, …) and no container or virtual machine:
             slot?: string[];
             root?: string;
             path?: string[];
+            install?: string[];
             binary?: string;
             service: boolean;
             name?: string;
@@ -191,11 +199,12 @@ Code, Codex, …) and no container or virtual machine:
               opts.slot !== undefined ||
               opts.root !== undefined ||
               opts.path !== undefined ||
+              opts.install !== undefined ||
               opts.binary !== undefined ||
               !opts.service)
           ) {
             throw usageError(
-              '--isolation, --slot, --root, --path, --binary and --no-service are for --runtime raw.',
+              '--isolation, --slot, --root, --path, --install, --binary and --no-service are for --runtime raw.',
             );
           }
           await connectSandboxDevice({
@@ -212,6 +221,9 @@ Code, Codex, …) and no container or virtual machine:
                     ...(opts.slot !== undefined ? { slots: opts.slot } : {}),
                     ...(opts.root !== undefined ? { root: opts.root } : {}),
                     ...(opts.path !== undefined ? { path: opts.path } : {}),
+                    ...(opts.install !== undefined
+                      ? { install: opts.install }
+                      : {}),
                     ...(opts.binary !== undefined
                       ? { binary: opts.binary }
                       : {}),
@@ -272,6 +284,18 @@ Code, Codex, …) and no container or virtual machine:
           });
         },
       ),
+    );
+
+  sandbox
+    .command('install')
+    .description(
+      "Install a harness for a raw device's sandboxes, at the version this release carries",
+    )
+    .argument('<harness>', 'the harness to install (claude-code)')
+    .action(
+      action(async (harness: string) => {
+        await installSandboxHarness(harness);
+      }),
     );
 
   sandbox

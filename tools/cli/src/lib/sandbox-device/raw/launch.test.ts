@@ -37,6 +37,7 @@ describe('the raw device launcher', () => {
       {
         dir: '/r',
         spawner: '/r/lib/sandbox-device.mjs',
+        tools: '/r/lib/raw-device-tools.mjs',
         runnerd: '/r/lib/runnerd.mjs',
         bin: '/r/bin',
         claudeSettings: '/r/claude-settings.json',
@@ -59,8 +60,10 @@ describe('the raw device launcher', () => {
     ]);
     expect(raw.runnerdEnv).toEqual({ BUN_BE_BUN: '1' });
     expect(raw.slots).toEqual(config.raw.slots);
-    // The configured directories first, then the system's, each once.
+    // What Tale installed, the configured directories, then the system's,
+    // each once.
     expect(raw.path).toEqual([
+      '/var/lib/tale-sandbox/agents/bin',
       '/opt/tale-agents/bin',
       '/usr/bin',
       ...systemPath('linux').filter((dir) => dir !== '/usr/bin'),

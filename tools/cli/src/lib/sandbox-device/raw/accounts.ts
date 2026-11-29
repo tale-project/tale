@@ -169,12 +169,16 @@ export async function makeSlotAccounts(
           await must(host, argv, `making the slot account ${user}`);
         }
       } else {
+        // A group of the name may outlive an earlier account of it (a
+        // `userdel` on a system that keeps user groups): the account joins
+        // it rather than failing to make its own.
+        const group = (await host.run(['getent', 'group', user])).code === 0;
         await must(
           host,
           [
             'useradd',
             '--system',
-            '--user-group',
+            ...(group ? ['--gid', user] : ['--user-group']),
             '--no-create-home',
             '--home-dir',
             home,
@@ -197,7 +201,9 @@ export async function makeSlotAccounts(
   return out;
 }
 
-/** Remove slot accounts this CLI made. */
+/** Remove slot accounts this CLI made, with the group each was made with.
+ * The caller ended their processes first (an account that still runs one is
+ * refused by `userdel`). */
 export async function removeSlotAccounts(
   host: RawHost,
   slots: readonly SlotAccount[],
@@ -206,13 +212,27 @@ export async function removeSlotAccounts(
     if (host.os() === 'darwin') {
       await host.run(['dscl', '.', '-delete', `/Users/${slot.user}`]);
       await host.run(['dscl', '.', '-delete', `/Groups/${slot.user}`]);
-    } else {
-      const removed = await host.run(['userdel', slot.user]);
-      if (removed.code !== 0 && removed.code !== 6) {
-        console.warn(
-          `[tale] could not remove the slot account ${slot.user}: ${removed.stderr.trim()}`,
-        );
-      }
+      continue;
+    }
+    const removed = await host.run(['userdel', slot.user]);
+    // 6: no such account (removed already).
+    if (removed.code !== 0 && removed.code !== 6) {
+      console.warn(
+        `[tale] could not remove the slot account ${slot.user}: ${removed.stderr.trim()}`,
+      );
+      continue;
+    }
+    // `userdel` removes the account's own group only where the system's
+    // login.defs says so (USERGROUPS_ENAB); the group is the slot's alone.
+    const group = await host.run(['getent', 'group', slot.user]);
+    if (group.code !== 0) continue;
+    const gid = Number(group.stdout.split(':')[2]);
+    if (gid !== slot.gid) continue;
+    const dropped = await host.run(['groupdel', slot.user]);
+    if (dropped.code !== 0 && dropped.code !== 6) {
+      console.warn(
+        `[tale] could not remove the slot group ${slot.user}: ${dropped.stderr.trim()}`,
+      );
     }
   }
 }

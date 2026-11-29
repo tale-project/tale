@@ -209,6 +209,7 @@
         "$TURBO_ROOT$/services/sandbox/package.json",
         "$TURBO_ROOT$/services/sandbox-runtime/daemon/src/**",
         "$TURBO_ROOT$/services/sandbox-runtime/managed-settings.json",
+        "$TURBO_ROOT$/services/sandbox-runtime/Dockerfile",
         "$TURBO_ROOT$/services/sandbox-runtime/tale-*",
         "$TURBO_ROOT$/packages/incus/src/**",
         "$TURBO_ROOT$/services/platform/backend/core/**",

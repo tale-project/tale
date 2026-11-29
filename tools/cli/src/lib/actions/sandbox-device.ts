@@ -29,6 +29,7 @@ import {
   sandboxDeviceConfigPath,
   sandboxDeviceHome,
   type SandboxDeviceConfig,
+  type SandboxDeviceRaw,
   writeSandboxDeviceConfig,
 } from '../sandbox-device/config';
 import {
@@ -36,23 +37,38 @@ import {
   isLoginHarness,
   listDeviceLogins,
   removeDeviceLogin,
+  removeDeviceLogins,
   saveDeviceLogin,
 } from '../sandbox-device/logins';
 import {
   assertCompiledCli,
+  assertRawRemovable,
   finishRawConnect,
   planRawDevice,
   rawJoinPlatform,
   rawLogs,
   rawMaxSessions,
+  installRawHarnesses,
   rawStatus,
   removeRawDevice,
+  reportRawHarnesses,
   settleBinary,
+  settleRawPath,
   settleSlots,
   updateRawDevice,
   type RawConnectOptions,
+  type RawPlan,
 } from '../sandbox-device/raw/device';
+import {
+  harnessName,
+  installableHarnesses,
+  isInstallableHarness,
+} from '../sandbox-device/raw/harness-install';
 import { realHost, type RawHost } from '../sandbox-device/raw/host';
+import {
+  assertServiceReady,
+  restartService,
+} from '../sandbox-device/raw/service';
 import {
   describeSandboxDevice,
   deviceWasRemoved,
@@ -104,6 +120,10 @@ export interface SandboxDeviceDeps extends StackDeps {
   assertDockerWorkspace: () => Promise<void>;
   /** The machine a raw device runs on (raw/host.ts). */
   rawHost: RawHost;
+  /** Say which harnesses a raw device's sessions find (raw/device.ts). */
+  rawHarnesses: (
+    raw: Pick<SandboxDeviceRaw, 'root' | 'isolation' | 'slots' | 'path'>,
+  ) => Promise<unknown>;
 }
 
 const defaultSandboxDeviceDeps: SandboxDeviceDeps = {
@@ -126,6 +146,7 @@ const defaultSandboxDeviceDeps: SandboxDeviceDeps = {
   assertDockerWorkspace: () =>
     assertDockerLoop(findProject(), 'a sandbox device'),
   rawHost: realHost,
+  rawHarnesses: (raw) => reportRawHarnesses(raw),
 };
 
 const CONNECT_TIMEOUT_MS = 120_000;
@@ -411,9 +432,9 @@ async function connectRawSandboxDevice(
   }
   assertCompiledCli();
   const rawOptions: RawConnectOptions = options.raw ?? { service: true };
-  const plan = planRawDevice(rawOptions, host, deps.home());
+  const planned = planRawDevice(rawOptions, host, deps.home());
   const existing = await readSandboxDeviceConfig(
-    sandboxDeviceConfigPath(plan.root),
+    sandboxDeviceConfigPath(planned.root),
   );
   if (existing !== null) {
     throw preconditionError(
@@ -421,6 +442,12 @@ async function connectRawSandboxDevice(
       ['tale sandbox status', 'tale sandbox disconnect   # then connect again'],
     );
   }
+  // Before the one-time join token is spent, and before the machine changes.
+  await assertServiceReady(planned.service, host);
+  const plan: RawPlan = {
+    ...planned,
+    path: await settleRawPath(rawOptions, planned, host),
+  };
   const requested = rawMaxSessions(
     options.maxSessions,
     plan,
@@ -436,6 +463,15 @@ async function connectRawSandboxDevice(
       ? Math.min(requested, slots.slots.length)
       : requested;
   const binary = await settleBinary(rawOptions, plan.root, host);
+  await installRawHarnesses(plan.root, rawOptions.install ?? [], {
+    connecting: true,
+  });
+  await deps.rawHarnesses({
+    root: plan.root,
+    isolation: plan.isolation,
+    slots: slots.slots,
+    path: plan.path,
+  });
   const name = deviceNameFrom(options.name ?? deps.hostname());
   const serverUrl = url.toString().replace(/\/+$/, '');
   logger.step(
@@ -818,6 +854,8 @@ export async function disconnectSandboxDevice(
     }
   }
   const raw = deviceRuntime(config) === 'raw';
+  // Nothing changes unless the device's sessions can be ended too.
+  if (raw) assertRawRemovable(config, deps.rawHost);
   // Nothing changes unless the device's containers can go too: they restart
   // with Docker, and without their config they would be stranded.
   if (!raw && !(await dockerReachable(deps))) {
@@ -861,8 +899,10 @@ export async function disconnectSandboxDevice(
     `Stopped the sandbox device (${containers} container${containers === 1 ? '' : 's'} removed).`,
   );
   if (options.keepData) {
-    // The credential is dead either way; keep only the workspaces.
+    // The credential is dead either way, and the device's sign-ins are no
+    // workspace: keep only the workspaces.
     await rm(path, { force: true });
+    await removeDeviceLogins(config.stateDir);
     logger.info(`Workspaces kept in ${config.stateDir}/sessions.`);
   } else {
     logger.info(`Removed ${config.stateDir}.`);
@@ -887,6 +927,54 @@ export async function sandboxDeviceLogs(
     throw preconditionError(
       'The device container is not there.',
       'tale sandbox update   # lays the device out again',
+    );
+  }
+}
+
+/**
+ * `tale sandbox install <harness>`: Tale installs a harness for a connected
+ * raw device's sessions (raw/harness-install.ts), at the version this release
+ * carries, then has the device report it now (its service starts again; the
+ * sessions run on).
+ */
+export async function installSandboxHarness(
+  harness: string,
+  deps: SandboxDeviceDeps = defaultSandboxDeviceDeps,
+): Promise<void> {
+  if (!isInstallableHarness(harness)) {
+    throw usageError(
+      `Tale installs ${installableHarnesses().join(', ')} for a device; not ${harness}.`,
+    );
+  }
+  const config = await readSandboxDeviceConfig(
+    sandboxDeviceConfigPath(deps.home()),
+  );
+  if (config === null) {
+    throw preconditionError('This machine is not connected to Tale.', [
+      'tale sandbox connect <site> --token <token> --runtime raw --install claude-code',
+    ]);
+  }
+  const raw = config.raw;
+  if (deviceRuntime(config) !== 'raw' || raw === undefined) {
+    throw preconditionError(
+      "A Docker device's sandboxes run the harnesses its image carries; Tale installs harnesses only for a device that runs them on the machine.",
+    );
+  }
+  if (raw.isolation === 'isolated' && !deps.rawHost.isRoot()) {
+    throw preconditionError(
+      'This device runs each sandbox as an account of its own; only root installs a harness for them.',
+      [`sudo tale sandbox install ${harness}`],
+    );
+  }
+  await installRawHarnesses(raw.root, [harness], { connecting: false });
+  if (raw.service !== 'none') {
+    await restartService(raw.service, deps.rawHost);
+    logger.success(
+      `The device runs ${harnessName(harness)} for its sandboxes; Settings → Sandboxes shows it once the device reconnects.`,
+    );
+  } else {
+    logger.success(
+      `${harnessName(harness)} is in place; the device reports it within ten minutes, or when it starts again.`,
     );
   }
 }

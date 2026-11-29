@@ -5,6 +5,9 @@
  * - the sandbox spawner (services/sandbox/src/server.ts), bundled for Bun with
  *   its lazy backends split into chunks, so the Kubernetes client a raw device
  *   never loads stays an import nobody makes;
+ * - the raw backend's own tools for the CLI
+ *   (services/sandbox/src/backend/raw/raw-device-tools.ts): the device's end
+ *   at a disconnect, and the harnesses its sessions find;
  * - runnerd (services/sandbox-runtime/daemon/src/main.ts), one per session;
  * - the runtime image's helper programs (the harness wrappers, Claude Code's
  *   hooks, the git credential helper, the MCP bridges) and its Claude Code
@@ -38,9 +41,34 @@ export const RAW_HELPERS = [
   'tale-playwright-mcp',
   'tale-qwen-run',
   'tale-steer-hook',
+  'tale-vision',
   'tale-vision-read-hook',
   'tale-vision-transcribe',
 ] as const;
+
+/** The harnesses Tale installs on a raw device itself
+ * (src/lib/sandbox-device/raw/harness-install.ts), by the runtime image's
+ * build argument that pins the version its definition is checked against. */
+export const RAW_HARNESS_PINS = {
+  'claude-code': 'CLAUDE_CODE_VERSION',
+} as const;
+
+/** The versions the runtime image pins, read from its Dockerfile. */
+export function harnessVersions(dockerfile: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [harness, arg] of Object.entries(RAW_HARNESS_PINS)) {
+    const match = new RegExp(`^ARG ${arg}=(\\d+\\.\\d+\\.\\d+)\\s*$`, 'm').exec(
+      dockerfile,
+    );
+    if (match?.[1] === undefined) {
+      throw new Error(
+        `services/sandbox-runtime/Dockerfile pins no ${arg} (ARG ${arg}=<x.y.z>)`,
+      );
+    }
+    out[harness] = match[1];
+  }
+  return out;
+}
 
 /** Bundled packages a raw device never loads: imported only by the
  * Kubernetes backend and by error reporting with a DSN set. */
@@ -85,6 +113,10 @@ async function main(): Promise<void> {
   }
   const files = new Map<string, string>([
     ...(await bundle('services/sandbox/src/server.ts', 'sandbox-device')),
+    ...(await bundle(
+      'services/sandbox/src/backend/raw/raw-device-tools.ts',
+      'raw-device-tools',
+    )),
     ...(await bundle('services/sandbox-runtime/daemon/src/main.ts', 'runnerd')),
   ]);
   const runtime = join(REPO_ROOT, 'services/sandbox-runtime');
@@ -124,6 +156,16 @@ async function main(): Promise<void> {
   lines.push(' * was laid out from these very files. */');
   lines.push(
     `export const RAW_RUNTIME_DIGEST = ${JSON.stringify(digest.digest('hex'))};`,
+  );
+  lines.push('');
+  lines.push(
+    '/** The versions of the harnesses Tale installs on a raw device: the',
+  );
+  lines.push(" * runtime image's pins. */");
+  lines.push(
+    `export const RAW_HARNESS_VERSIONS: Record<string, string> = ${JSON.stringify(
+      harnessVersions(await readFile(join(runtime, 'Dockerfile'), 'utf8')),
+    )};`,
   );
   lines.push('');
   const outPath = join(CLI_ROOT, 'src', 'generated', 'raw-runtime.ts');

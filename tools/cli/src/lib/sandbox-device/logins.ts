@@ -87,6 +87,12 @@ export async function removeDeviceLogin(
   return true;
 }
 
+/** Remove every sign-in a device holds: what a disconnect does, whatever it
+ * keeps, since a sign-in belongs to the device and not to its workspaces. */
+export async function removeDeviceLogins(home: string): Promise<void> {
+  await rm(loginsDir(home), { recursive: true, force: true });
+}
+
 /** The sign-ins a device holds (never their secrets). */
 export async function listDeviceLogins(home: string): Promise<DeviceLogin[]> {
   let names: string[];

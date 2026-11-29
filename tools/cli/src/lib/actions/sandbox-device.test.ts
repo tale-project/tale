@@ -9,6 +9,7 @@ import { assertDockerLoop } from '../project/declared-engine';
 import {
   buildSandboxDeviceConfig,
   readSandboxDeviceConfig,
+  type SandboxDeviceConfig,
   sandboxDeviceConfigPath,
   writeSandboxDeviceConfig,
 } from '../sandbox-device/config';
@@ -17,6 +18,7 @@ import {
   connectSandboxDevice,
   deviceNameFrom,
   disconnectSandboxDevice,
+  installSandboxHarness,
   type SandboxDeviceDeps,
   sandboxDeviceStatus,
   updateSandboxDevice,
@@ -34,6 +36,8 @@ function fakeRawHost(): RawHost {
     home: () => '/home/tester',
     user: () => 'tester',
     execPath: () => '/usr/local/bin/tale',
+    exists: () => false,
+    shell: () => null,
   };
 }
 
@@ -142,6 +146,8 @@ async function makeDeps(
     json: () => false,
     assertDockerWorkspace: async () => {},
     rawHost: fakeRawHost(),
+    rawHarnesses: () =>
+      Promise.reject(new Error('a Docker device looked for harnesses')),
     ...overrides,
   };
   return { deps, home, rec };
@@ -562,6 +568,64 @@ describe('tale sandbox status / update / disconnect', () => {
     expect(
       await readSandboxDeviceConfig(sandboxDeviceConfigPath(home)),
     ).not.toBeNull();
+  });
+});
+
+describe('tale sandbox install', () => {
+  async function connectedAs(raw?: SandboxDeviceConfig['raw']) {
+    const made = await makeDeps();
+    const config: SandboxDeviceConfig = {
+      ...buildSandboxDeviceConfig(
+        {
+          deviceId: 'dev-1',
+          deviceSecret: 'tsd_secret',
+          organizationId: 'org_acme',
+          name: 'studio',
+          serverUrl: 'https://acme.tale.dev',
+          serverVersion: '0.5.60',
+          tunnelUrl: 'wss://acme.tale.dev/sandbox/tunnel',
+          relays: [],
+          registry: 'ghcr.io/tale-project/tale',
+        },
+        {
+          stateDir: made.home,
+          maxSessions: 1,
+          host: { os: 'linux', arch: 'x64', hostname: 'studio' },
+          autoUpdate: true,
+          cliServerUrl: 'https://acme.tale.dev',
+        },
+      ),
+      ...(raw === undefined ? {} : { runtime: 'raw' as const, raw }),
+    };
+    await writeSandboxDeviceConfig(config, sandboxDeviceConfigPath(made.home));
+    return made;
+  }
+
+  test('installs only what Tale can, and only for a raw device', async () => {
+    const docker = await connectedAs();
+    expect(
+      (await rejection(installSandboxHarness('codex', docker.deps)))?.message,
+    ).toMatch(/Tale installs claude-code for a device; not codex/);
+    expect(
+      (await rejection(installSandboxHarness('claude-code', docker.deps)))
+        ?.message,
+    ).toMatch(/only for a device that runs them on the machine/);
+  });
+
+  test('refuses an ordinary account on an isolated device', async () => {
+    const isolated = await connectedAs({
+      isolation: 'isolated',
+      root: '/var/lib/tale-sandbox',
+      slots: [{ user: 'tale-slot-01', uid: 61001, gid: 61001, home: '/h' }],
+      madeSlots: true,
+      path: ['/opt/tale-agents/bin'],
+      binary: '/var/lib/tale-sandbox/bin/tale',
+      service: 'systemd-system',
+    });
+    expect(
+      (await rejection(installSandboxHarness('claude-code', isolated.deps)))
+        ?.message,
+    ).toMatch(/only root installs a harness/);
   });
 });
 

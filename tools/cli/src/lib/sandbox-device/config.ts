@@ -2,10 +2,10 @@ import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { chmod, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 
 import type { SlotAccount } from './raw/accounts';
-import type { RawServiceKind } from './raw/service';
+import { type RawServiceKind, servicedConfigPath } from './raw/service';
 
 /**
  * A sandbox device's configuration — what `tale sandbox connect` writes and
@@ -46,6 +46,9 @@ export interface SandboxDeviceRaw {
   /** The `tale` binary the device runs from. */
   binary: string;
   service: RawServiceKind;
+  /** `connect` turned on lingering for the account (a user service runs on
+   * after its user logs out), so `disconnect` turns it off again. */
+  linger?: boolean;
 }
 
 export interface SandboxDeviceConfig {
@@ -94,13 +97,23 @@ export function defaultIsolatedRoot(
 }
 
 /** Where the device lives: `$TALE_SANDBOX_HOME`, else `~/.tale/sandbox` —
- * or, for root where that holds no device, an isolated raw device's system
- * directory when one is connected there. */
+ * or, where that holds no device, the directory of the raw device whose
+ * service this account runs (one connected with `--root`), else for root an
+ * isolated raw device's system directory when one is connected there. */
 export function sandboxDeviceHome(): string {
   const override = process.env.TALE_SANDBOX_HOME?.trim();
   if (override) return resolve(override);
   const own = resolve(join(homedir(), '.tale', 'sandbox'));
-  if (process.getuid?.() === 0 && !existsSync(join(own, 'device.json'))) {
+  if (existsSync(join(own, 'device.json'))) return own;
+  const root = process.getuid?.() === 0;
+  const kinds: RawServiceKind[] = root
+    ? ['systemd-system', 'launchd-daemon']
+    : ['systemd-user', 'launchd-agent'];
+  for (const kind of kinds) {
+    const config = servicedConfigPath(kind, homedir());
+    if (config !== null && existsSync(config)) return dirname(config);
+  }
+  if (root) {
     const system = defaultIsolatedRoot();
     if (existsSync(join(system, 'device.json'))) return system;
   }
