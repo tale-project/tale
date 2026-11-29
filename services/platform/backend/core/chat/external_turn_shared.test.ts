@@ -648,6 +648,52 @@ describe('drainHarnessWindow end-of-turn rules', () => {
     }
   });
 
+  it('keeps an OpenCode turn running past the summary that compacted it', async () => {
+    // Captured on OpenCode 1.18.34: the compaction's summary is a step that
+    // stops, then a synthetic part asks the model to go on. The process is
+    // still working there; ending the turn on that stop cut it 1.5 s later
+    // and handed the summary over as the report.
+    const lines = readFixture('opencode', 'compacted-turn').split('\n');
+    const resumed = lines.findIndex((line) => line.includes('"synthetic"'));
+    transport.stdout = `${lines.slice(0, resumed + 1).join('\n')}\n`;
+
+    const result = await drainHarnessWindow({
+      sessionId: 'sandbox',
+      execId: 'opencode-compacting',
+      harness: 'opencode',
+      windowMs: 2_500,
+    });
+
+    expect(result.kind).toBe('running');
+    expect(transport.cancelled).toEqual([]);
+  });
+
+  it('names the refusal that ended an OpenCode turn, with its status', async () => {
+    // OpenCode prints a refusal it gives up on as its only `error` and
+    // exits 1, with no step after it.
+    transport.stdout = `${readFixture('opencode', 'refused-turn')}\n`;
+    transport.exitAfterStdout = true;
+    transport.exitCode = 1;
+
+    const result = await drainHarnessWindow({
+      sessionId: 'sandbox',
+      execId: 'opencode-refused',
+      harness: 'opencode',
+      windowMs: 10_000,
+    });
+    if (result.kind !== 'terminal') {
+      throw new Error(`expected a terminal window, got ${result.kind}`);
+    }
+
+    expect(result.ended).toMatchObject({ isError: true, apiErrorStatus: 402 });
+    expect(isSpendRefusal(result.ended)).toBe(true);
+    expect(classifyHarnessEnd(result)).toEqual({
+      errored: true,
+      reason: 'Budget exceeded for this key',
+      emptyAnswer: false,
+    });
+  });
+
   it('reaps an exec after a fatal replay protocol failure without publishing its prefix', async () => {
     transport.stdout = ndjson([CLAUDE_INIT, CLAUDE_RESULT]);
     transport.replayComplete = false;
