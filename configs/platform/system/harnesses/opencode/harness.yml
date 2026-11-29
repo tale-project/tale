@@ -61,8 +61,13 @@ exec:
     # its own config directory rather than the project, so the instructions
     # fragment below names the repository's. Observed on 1.18.34 against a
     # local stand-in for the chat API.
+    #
+    # OpenCode fetches its model catalog (models.opencode.ai) on every
+    # start; the provider below names its own models, so a turn has no use
+    # for it and does not phone home for it.
     base:
       OPENCODE_DISABLE_PROJECT_CONFIG: '1'
+      OPENCODE_DISABLE_MODELS_FETCH: '1'
     managed:
       TALE_GATEWAY_TOKEN: '${gateway.token}'
   # The instructions addendum: OpenCode has no --append-system-prompt flag;
@@ -87,6 +92,19 @@ exec:
                 options:
                   baseURL: '${gateway.baseUrl}/openai/v1'
                   apiKey: '{env:TALE_GATEWAY_TOKEN}'
+                  # Wait for an answer as long as the gateway does. OpenCode
+                  # gives up on a response whose headers take longer than
+                  # headerTimeout, or whose stream goes quiet for longer
+                  # than chunkTimeout (300 s each by default), and sends the
+                  # request again while the gateway still serves the first:
+                  # a slow prefill was paid for twice. Neither bounds a
+                  # stream that keeps flowing. Observed on 1.18.34 against a
+                  # local stand-in for the chat API: a response withheld for
+                  # 330 s was asked for again at 302 s; one withheld for 6 s
+                  # under an 8 s headerTimeout, then streamed with 3 s gaps
+                  # under a 5 s chunkTimeout, was asked for once.
+                  headerTimeout: { $number: '${gateway.requestTimeoutMs}' }
+                  chunkTimeout: { $number: '${gateway.streamIdleTimeoutMs}' }
         - when: [model]
           set:
             provider:
@@ -123,6 +141,13 @@ exec:
               websearch: deny
             share: disabled
             autoupdate: false
+            # OpenCode titles each new session with a model call of its own:
+            # the full model over the whole first prompt, a title nothing in
+            # Tale shows. The title agent is switched off, so a turn pays
+            # only for its own calls (observed on 1.18.34: no title request).
+            agent:
+              title:
+                disable: true
         # The staged addendum, then the repository's AGENTS.md: with the
         # project configuration off (see env above) OpenCode no longer finds
         # it on its own. A file that does not exist is skipped.
