@@ -1,6 +1,7 @@
 import type { Sql } from 'postgres';
 
 import type { TurnOutcome } from '../../../lib/chat/turn.ts';
+import { settled } from '../../../lib/utils/settled.ts';
 import {
   executeTurn,
   type ExecuteTurnArgs,
@@ -88,15 +89,20 @@ export async function runChatTurn(
   // Every lane's budget admission, before the turn spends anything (an
   // attachment's transcript, the model call): a cap that binds the sender
   // and is already reached refuses with `BUDGET_EXCEEDED`, nothing written.
-  await assertChatTurnBudget(sql, {
-    organizationId: request.organizationId,
-    userId: request.userId,
-    ...(request.apiKeyId !== undefined ? { apiKeyId: request.apiKeyId } : {}),
-    threadId: request.threadId,
-    ...(request.admissionExclude !== undefined
-      ? { exclude: request.admissionExclude }
-      : {}),
-  });
+  // It is measured beside the turn's own reads and judged before any of
+  // their verdicts (`executeTurn`'s `admission`), so its round trips are not
+  // added to the wait for the reply's first words.
+  const admission = settled(
+    assertChatTurnBudget(sql, {
+      organizationId: request.organizationId,
+      userId: request.userId,
+      ...(request.apiKeyId !== undefined ? { apiKeyId: request.apiKeyId } : {}),
+      threadId: request.threadId,
+      ...(request.admissionExclude !== undefined
+        ? { exclude: request.admissionExclude }
+        : {}),
+    }),
+  );
   const shim = createCtxShim(chatShimHandlers(sql));
   const args: ExecuteTurnArgs = {
     organizationId: request.organizationId,
@@ -133,6 +139,7 @@ export async function runChatTurn(
     shim as unknown as Parameters<typeof executeTurn>[0],
     args,
     {
+      admission,
       deps: {
         store: createPgTurnStore(sql, {
           ...(request.onUserMessageAppended !== undefined

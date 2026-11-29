@@ -1,5 +1,6 @@
 import type { Sql } from 'postgres';
 
+import { settled, unwrap } from '../../../lib/utils/settled.ts';
 import { findOrganizationMember } from '../../auth/membership.ts';
 import { getProjectAuthContext, listProjects } from '../projects/service.ts';
 import { readStandardAgentAvailability } from '../projects/standard-agent.ts';
@@ -23,6 +24,24 @@ export async function readTaskHandoverFacts(
   sql: Sql,
   args: { organizationId: string; userId: string },
 ): Promise<TaskHandoverFacts> {
+  // The organization's two facts do not wait for the member's chain: every
+  // chat turn reads this note before its reply can start, so the read is
+  // the longest of those chains, not the sum of its five queries.
+  const automationEnabled = settled(
+    mentionAutomationEnabled(sql, args.organizationId),
+  );
+  // One fact of several: a failed read says no standard agent rather than
+  // costing the person the whole note.
+  const standardAgent = readStandardAgentAvailability(sql, args).then(
+    (availability) => availability.available,
+    (error: unknown) => {
+      console.warn(
+        `[chat] standard agent availability unread for the hand-over note (organization ${args.organizationId}):`,
+        error instanceof Error ? error.message : error,
+      );
+      return false;
+    },
+  );
   const member = await findOrganizationMember(
     sql,
     args.organizationId,
@@ -43,18 +62,7 @@ export async function readTaskHandoverFacts(
       agentCount: project.projectAgentCount,
       canEdit: project.canEdit,
     })),
-    automationEnabled: await mentionAutomationEnabled(sql, args.organizationId),
-    // One fact of several: a failed read says no standard agent rather
-    // than costing the person the whole note.
-    standardAgent: await readStandardAgentAvailability(sql, args).then(
-      (availability) => availability.available,
-      (error: unknown) => {
-        console.warn(
-          `[chat] standard agent availability unread for the hand-over note (organization ${args.organizationId}):`,
-          error instanceof Error ? error.message : error,
-        );
-        return false;
-      },
-    ),
+    automationEnabled: unwrap(await automationEnabled),
+    standardAgent: await standardAgent,
   };
 }

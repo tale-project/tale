@@ -12,6 +12,7 @@ import {
 import { AppError } from '../../../lib/shared/errors/app-error.ts';
 import { localeTagSchema } from '../../../lib/shared/utils/locale-tag.ts';
 import { CHOSEN_SKILLS_MAX, isSkillName } from '../../../lib/skills/slash.ts';
+import { settled, unwrap } from '../../../lib/utils/settled.ts';
 import type { Auth } from '../../auth/auth.ts';
 import { isAdminOrDeveloperRole } from '../../auth/membership.ts';
 import { requireOrgMember, type OrgEnv } from '../../auth/org.ts';
@@ -1444,18 +1445,23 @@ export function createChatRoutes(deps: { sql: Sql; auth: Auth }): Hono<OrgEnv> {
       return invalidBodyResponse(c, body.error);
     }
     const { organizationId, userId } = caller(c);
-    const thread = await ownedThread(
-      deps.sql,
-      organizationId,
-      userId,
-      c.req.param('threadId'),
-    );
+    const threadId = c.req.param('threadId');
+    // Three reads, one round trip of the reply's wait: they start together
+    // and are judged in this order — not found, draining, busy. The two
+    // later ones read only by the id the caller named, and nothing of them
+    // is used for a thread the caller does not own.
+    const [owned, draining, generation] = await Promise.all([
+      settled(ownedThread(deps.sql, organizationId, userId, threadId)),
+      settled(isBackendDraining(deps.sql)),
+      settled(readGeneration(deps.sql, organizationId, threadId)),
+    ]);
+    const thread = unwrap(owned);
     if (thread === null) {
       return c.json({ error: 'thread not found' }, 404);
     }
     // Deploy drain: refuse NEW turns so the client retries onto the
     // restarted backend (nothing is appended — the send is safe to repeat).
-    if (await isBackendDraining(deps.sql)) {
+    if (unwrap(draining)) {
       return c.json(
         {
           status: 'refused',
@@ -1471,7 +1477,7 @@ export function createChatRoutes(deps: { sql: Sql; auth: Auth }): Hono<OrgEnv> {
     // open (`beginTurn` claims the generation row and rejects a loser with
     // ThreadBusyError), so two sends racing through this check cannot both
     // run and delete each other's row.
-    const live = await readGeneration(deps.sql, organizationId, thread.id);
+    const live = unwrap(generation);
     if (live !== null) {
       return c.json(
         { status: 'refused', reason: THREAD_BUSY_REASON, persisted: false },
