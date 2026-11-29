@@ -52,7 +52,7 @@ export function deviceVersion(version: string = pkg.version): string {
 /** The raw backend's settings for a device (`SANDBOX_RAW`, parsed by
  * services/sandbox/src/backend/raw/raw-config.ts): what its spawner runs
  * with, and what the CLI hands the backend's own tools. */
-export function rawBackendConfig(
+function rawBackendConfig(
   raw: Pick<SandboxDeviceRaw, 'root' | 'isolation' | 'slots' | 'path'>,
   runtime: RawRuntime,
   host: Pick<RawHost, 'os' | 'execPath'>,

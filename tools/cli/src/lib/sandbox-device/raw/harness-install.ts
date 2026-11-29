@@ -12,10 +12,14 @@ import {
   symlink,
   writeFile,
 } from 'node:fs/promises';
-import { join } from 'node:path';
+import { posix } from 'node:path';
 
 import { RAW_HARNESS_VERSIONS } from '../../../generated/raw-runtime';
 import { must, realHost, type RawHost } from './host';
+
+// A raw device runs on Linux or macOS: its paths are POSIX wherever this
+// module runs.
+const { join } = posix;
 
 /**
  * The harnesses Tale installs on a raw device itself, for a machine that has

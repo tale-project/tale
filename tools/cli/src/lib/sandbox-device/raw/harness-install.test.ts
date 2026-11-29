@@ -95,7 +95,11 @@ function registry(
   };
 }
 
-const platform = vendorPlatform(process.platform, process.arch, false);
+// Where no harness installs (Windows), the POSIX tests are skipped.
+const platform =
+  process.platform === 'win32'
+    ? 'linux-x64'
+    : vendorPlatform(process.platform, process.arch, false);
 const pkg = `@anthropic-ai/claude-code-${platform}`;
 
 describe('a harness Tale installs', () => {

@@ -167,9 +167,12 @@ export default {
       // auto-detected from `dev`/`start` scripts; tests anchor the dead-code
       // sweep for unit-only helpers. `src/devices/apply-cli.ts` is the
       // image's `device-apply` helper, dispatched by entrypoint.sh.
+      // `src/backend/raw/raw-device-tools.ts` is a raw device's tools for
+      // the CLI, bundled by tools/cli/scripts/generate-raw-runtime.ts.
       entry: [
         'src/**/*.test.ts',
         'src/devices/apply-cli.ts',
+        'src/backend/raw/raw-device-tools.ts',
         // Public wire contract shared with the separately bundled runnerd.
         'src/session/runnerd-protocol.ts',
         // The Incus end-to-end (e2e/incus/README.md): its suites are run by
