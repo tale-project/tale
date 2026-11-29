@@ -229,6 +229,30 @@ function captionLangs(meta: YtDlpMetadata): string[] {
   ];
 }
 
+/** A video's description as yt-dlp prints it: the metadata and its formats. */
+type Description = YtDlpMetadata & {
+  formats?: Array<{ vcodec?: string; acodec?: string }>;
+};
+
+/**
+ * Why a video's description is environmental, or `undefined` when it is not.
+ * The metadata run passes --ignore-no-formats-error (#5507), and yt-dlp then
+ * answers the player's refusal (YouTube's bot check on a datacenter address,
+ * among others) with a warning and a description that lists no stream to
+ * download and no caption track. A description that lists any audio or video
+ * stream, or a caption track, is no wall: a missing track there still fails
+ * the case.
+ */
+function emptyDescriptionNote(meta: Description): string | undefined {
+  const streams = (meta.formats ?? []).filter(
+    (format) =>
+      (format.vcodec ?? 'none') !== 'none' ||
+      (format.acodec ?? 'none') !== 'none',
+  );
+  if (streams.length > 0 || captionLangs(meta).length > 0) return undefined;
+  return `YouTube described ${meta.id || 'the video'} with no stream and no caption track (its player refused this address)`;
+}
+
 /**
  * Fetch + parse a transcript to plain words through the shipped ingest path,
  * skipping the case on a bot wall (see `liveStep`). Shared by the single-video
@@ -240,6 +264,8 @@ async function transcriptWords(ctx: TestContext, url: string): Promise<string> {
   const meta = await liveStep(ctx, deadline, (timeoutMs) =>
     ytdlpJson(url, jobDir, timeoutMs),
   );
+  const wall = emptyDescriptionNote(meta);
+  if (wall !== undefined) skipLive(ctx, wall);
   const langs = captionLangs(meta);
   const lang =
     langs.find((l) => l === 'en') ??
@@ -306,6 +332,42 @@ describe('subtitleWallNote', () => {
 
   it('names nothing without a failed run', () => {
     expect(subtitleWallNote([], ['en'])).toBeUndefined();
+  });
+});
+
+describe('emptyDescriptionNote', () => {
+  it('names the wall for a description with no stream and no caption track', () => {
+    expect(emptyDescriptionNote({ id: 'jNQXAC9IVRw', formats: [] })).toContain(
+      'jNQXAC9IVRw with no stream and no caption track',
+    );
+    expect(emptyDescriptionNote({ id: 'x' })).toBeDefined();
+  });
+
+  it('counts a storyboard as no stream', () => {
+    expect(
+      emptyDescriptionNote({
+        id: 'x',
+        formats: [{ vcodec: 'none', acodec: 'none' }],
+      }),
+    ).toBeDefined();
+  });
+
+  it('fails a video that lists a stream but no caption track', () => {
+    expect(
+      emptyDescriptionNote({
+        id: 'x',
+        formats: [{ vcodec: 'none', acodec: 'mp4a.40.2' }],
+      }),
+    ).toBeUndefined();
+  });
+
+  it('is no wall when a caption track is listed', () => {
+    expect(
+      emptyDescriptionNote({ id: 'x', subtitles: { en: [{ ext: 'vtt' }] } }),
+    ).toBeUndefined();
+    expect(
+      emptyDescriptionNote({ id: 'x', automatic_captions: { en: [] } }),
+    ).toBeUndefined();
   });
 });
 
@@ -496,6 +558,8 @@ describe.skipIf(!LIVE)(
         const meta = await liveStep(ctx, deadline, (timeoutMs) =>
           ytdlpJson(VIDEO_URL, jobDir, timeoutMs),
         );
+        const wall = emptyDescriptionNote(meta);
+        if (wall !== undefined) skipLive(ctx, wall);
 
         expect(meta.id).toBeTruthy();
         expect(meta.title).toBeTruthy();
@@ -514,6 +578,8 @@ describe.skipIf(!LIVE)(
         const meta = await liveStep(ctx, deadline, (timeoutMs) =>
           ytdlpJson(VIDEO_URL, jobDir, timeoutMs),
         );
+        const wall = emptyDescriptionNote(meta);
+        if (wall !== undefined) skipLive(ctx, wall);
 
         // Prefer a plain `en` track; else the first advertised caption language.
         const langs = captionLangs(meta);
