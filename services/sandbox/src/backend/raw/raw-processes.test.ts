@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'bun:test';
+import { spawn } from 'node:child_process';
 
 import {
   descendantsOf,
   endProcesses,
+  hostProcesses,
   parseProcessTable,
   procStartTime,
   type ProcessEntry,
@@ -62,6 +64,7 @@ function fakeTable(entries: ProcessEntry[], ignoresTerm: Set<number>) {
     },
     launch: async () => 0,
     run: async () => ({ code: 0, stdout: '', stderr: '' }),
+    tagged: async () => new Set(),
   };
   return { processes, signals, left: () => table };
 }
@@ -104,6 +107,7 @@ describe('endProcesses', () => {
       signal: () => true,
       launch: async () => 0,
       run: async () => ({ code: 0, stdout: '', stderr: '' }),
+      tagged: async () => new Set(),
     };
     let error: unknown = null;
     try {
@@ -115,4 +119,30 @@ describe('endProcesses', () => {
     }
     expect(String(error)).toMatch(/still run after SIGKILL: 70/);
   });
+});
+
+describe('hostProcesses.tagged', () => {
+  it.skipIf(process.platform !== 'linux')(
+    'finds the processes whose environment carries the tag',
+    async () => {
+      const child = spawn('sleep', ['30'], {
+        env: { ...process.env, TALE_RAW_SESSION: 'tag-probe-1' },
+        stdio: 'ignore',
+      });
+      const other = spawn('sleep', ['30'], { stdio: 'ignore' });
+      try {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        const pids = [child.pid ?? 0, other.pid ?? 0, 999_999_999];
+        expect(
+          await hostProcesses.tagged(pids, 'TALE_RAW_SESSION', 'tag-probe-1'),
+        ).toEqual(new Set([child.pid ?? 0]));
+        expect(
+          await hostProcesses.tagged(pids, 'TALE_RAW_SESSION', 'tag-probe'),
+        ).toEqual(new Set());
+      } finally {
+        child.kill('SIGKILL');
+        other.kill('SIGKILL');
+      }
+    },
+  );
 });

@@ -39,7 +39,47 @@ const versions: RawProcesses = {
       : 'codex-cli 0.160.0\n',
     stderr: '',
   }),
+  tagged: async () => new Set(),
 };
+
+/** A host where the slot account cannot start what lies under `denied`
+ * (a home directory only its owner may enter); records each probe. */
+function slotHost(denied: string): {
+  processes: RawProcesses;
+  runs: Array<{
+    argv: string[];
+    uid?: number;
+    env?: Record<string, string>;
+    cwd?: string;
+  }>;
+} {
+  const runs: Array<{
+    argv: string[];
+    uid?: number;
+    env?: Record<string, string>;
+    cwd?: string;
+  }> = [];
+  return {
+    runs,
+    processes: {
+      ...versions,
+      run: async (argv, options) => {
+        runs.push({
+          argv,
+          ...(options?.uid === undefined ? {} : { uid: options.uid }),
+          ...(options?.env === undefined ? {} : { env: options.env }),
+          ...(options?.cwd === undefined ? {} : { cwd: options.cwd }),
+        });
+        if (options?.uid !== undefined && argv[0]?.startsWith(denied)) {
+          throw Object.assign(new Error(`spawn ${argv[0]} EACCES`), {
+            code: 'EACCES',
+          });
+        }
+        return await versions.run(argv, options);
+      },
+    },
+  };
+}
 
 describe('readVersion', () => {
   it('takes the first dotted number a program prints', () => {
@@ -62,6 +102,35 @@ describe('detectHarnesses', () => {
   it('leaves out a harness whose wrapper needs are missing', async () => {
     const dir = await binDir(['claude', 'pi']);
     expect(await detectHarnesses([dir], versions)).toEqual([]);
+  });
+
+  it('reports only what the slot account itself can start', async () => {
+    const own = await binDir(['claude', 'bash', 'jq']);
+    const shared = await binDir(['codex']);
+    const { processes, runs } = slotHost(own);
+    const account = {
+      uid: 61001,
+      gid: 61001,
+      home: '/h',
+      user: 'tale-slot-01',
+    };
+    expect(await detectHarnesses([own, shared], processes, account)).toEqual([
+      { id: 'codex', version: '0.160.0' },
+    ]);
+    // Every probe ran as the slot, with the sessions' PATH and nothing of
+    // the spawner's own environment.
+    expect(runs.every((run) => run.uid === 61001 && run.cwd === '/')).toBe(
+      true,
+    );
+    expect(runs[0]?.env).toEqual({
+      PATH: `${own}:${shared}`,
+      LANG:
+        process.env.LANG ??
+        (process.platform === 'darwin' ? 'en_US.UTF-8' : 'C.UTF-8'),
+      HOME: '/h',
+      USER: 'tale-slot-01',
+      LOGNAME: 'tale-slot-01',
+    });
   });
 
   it('knows every harness of the registry', () => {

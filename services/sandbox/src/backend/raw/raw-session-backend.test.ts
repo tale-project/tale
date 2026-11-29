@@ -57,12 +57,24 @@ class FakeHost implements RawProcesses {
   async list(): Promise<ProcessEntry[]> {
     return this.table.map((entry) => ({ ...entry }));
   }
+  /** Start times by pid: a pid the table reuses for another process gets
+   * another one. */
+  starts = new Map<number, string>();
+  /** Each process's environment tags. */
+  tags = new Map<number, Record<string, string>>();
   async identity(pid: number): Promise<string | null> {
     return this.table.some(
       (entry) => entry.pid === pid && entry.zombie !== true,
     )
-      ? `start-${pid}`
+      ? (this.starts.get(pid) ?? `start-${pid}`)
       : null;
+  }
+  async tagged(
+    pids: readonly number[],
+    name: string,
+    value: string,
+  ): Promise<Set<number>> {
+    return new Set(pids.filter((pid) => this.tags.get(pid)?.[name] === value));
   }
   signal(pid: number, signal: NodeJS.Signals): boolean {
     this.signals.push([pid, signal]);
@@ -77,6 +89,9 @@ class FakeHost implements RawProcesses {
     this.launched.push(launch);
     const uid = launch.uid ?? process.getuid?.() ?? 1000;
     this.table.push({ pid, ppid: 1, pgid: pid, uid });
+    const session = launch.env.TALE_RAW_SESSION;
+    if (session !== undefined)
+      this.tags.set(pid, { TALE_RAW_SESSION: session });
     const ready = launch.env.TALE_RUNNERD_READY_FILE;
     if (ready !== undefined) {
       await writeFile(
@@ -89,10 +104,13 @@ class FakeHost implements RawProcesses {
   async run(): Promise<{ code: number; stdout: string; stderr: string }> {
     return { code: 0, stdout: '', stderr: '' };
   }
-  /** A process the session's exec left in a group of its own. */
+  /** A process the session's exec left in a group of its own; it inherits
+   * its parent's tags. */
   spawnChild(parent: number, uid: number): number {
     const pid = this.nextPid++;
     this.table.push({ pid, ppid: parent, pgid: pid, uid });
+    const tags = this.tags.get(parent);
+    if (tags !== undefined) this.tags.set(pid, { ...tags });
     return pid;
   }
 }
@@ -246,6 +264,44 @@ describe('RawSessionBackend create', () => {
     );
   });
 
+  it('keeps the session PATH in a login shell, and a session’s own profile', async () => {
+    const { backend, host, root } = await setup('shared');
+    await backend.createSession(spec('s1'));
+    const home = join(root, 'sessions', 'ses-s1', '.runtime/home');
+    const env = host.launched[0]?.env ?? {};
+    expect(env.TALE_SESSION_PATH).toBe(env.PATH);
+    // A login shell whose /etc/profile reset PATH (Debian's does) still finds
+    // the sandbox's directories first.
+    const shell = Bun.spawnSync(
+      ['/bin/sh', '-c', `. "${home}/.profile"; printf %s "$PATH"`],
+      { env: { PATH: '/usr/bin:/bin', TALE_SESSION_PATH: '/s/bin:/h/bin' } },
+    );
+    expect(shell.stdout.toString()).toBe('/s/bin:/h/bin:/usr/bin:/bin');
+    // One that kept it (Ubuntu's does) is left as it is.
+    const kept = Bun.spawnSync(
+      ['/bin/sh', '-c', `. "${home}/.profile"; printf %s "$PATH"`],
+      {
+        env: {
+          PATH: '/s/bin:/h/bin:/snap/bin',
+          TALE_SESSION_PATH: '/s/bin:/h/bin',
+        },
+      },
+    );
+    expect(kept.stdout.toString()).toBe('/s/bin:/h/bin:/snap/bin');
+    // zsh reads the same lines from its own profile.
+    expect(await readFile(join(home, '.zprofile'), 'utf8')).toBe(
+      await readFile(join(home, '.profile'), 'utf8'),
+    );
+    expect(existsSync(join(home, '.zprofile'))).toBe(true);
+    // What the session wrote in its own profile stays across a restart.
+    await writeFile(join(home, '.profile'), 'export MINE=1\n');
+    await backend.stopSession('s1');
+    await backend.createSession(spec('s1'));
+    expect(await readFile(join(home, '.profile'), 'utf8')).toBe(
+      'export MINE=1\n',
+    );
+  });
+
   it('refuses a second create while its runnerd runs', async () => {
     const { backend } = await setup('shared');
     await backend.createSession(spec('s1'));
@@ -396,5 +452,96 @@ describe('RawSessionBackend reading and destroying', () => {
     expect(existsSync(join(root, 'control', 's1.json'))).toBe(false);
     expect(await backend.workspaceDeletion('s1', 2_000)).toBe('done');
     expect(await backend.destroySession('s1')).toBe(false);
+  });
+});
+
+describe('RawSessionBackend ending a shared session', () => {
+  const account = process.getuid?.() ?? 1000;
+
+  it('never signals a process that took over a dead runnerd pid', async () => {
+    const { backend, host } = await setup('shared');
+    await backend.createSession(spec('s1'));
+    const runnerd = host.table[0]?.pid ?? 0;
+    // A reboot: runnerd is gone and its pid now belongs to one of the
+    // owner's own programs, which leads a group with a child of its own.
+    host.table = [{ pid: runnerd, ppid: 1, pgid: runnerd, uid: account }];
+    host.starts.set(runnerd, 'start-after-reboot');
+    host.tags.delete(runnerd);
+    const child = host.spawnChild(runnerd, account);
+    host.table.push({ pid: child + 1, ppid: 1, pgid: runnerd, uid: account });
+    host.signals = [];
+    expect(await backend.stopSession('s1', 1_000)).toBe(true);
+    expect(host.signals).toEqual([]);
+    expect(host.table.map((entry) => entry.pid)).toEqual([
+      runnerd,
+      child,
+      child + 1,
+    ]);
+  });
+
+  it('ends what a dead runnerd left running by the session tag', async () => {
+    const { backend, host } = await setup('shared');
+    await backend.createSession(spec('s1'));
+    await backend.createSession(spec('s2'));
+    const [first = 0, second = 0] = host.table.map((entry) => entry.pid);
+    // s1's exec left a server running in a group of its own; then s1's
+    // runnerd died, and init adopted the server.
+    const server = host.spawnChild(first, account);
+    const below = host.spawnChild(server, account);
+    host.table = host.table.filter((entry) => entry.pid !== first);
+    const adopted = host.table.find((entry) => entry.pid === server);
+    if (adopted !== undefined) adopted.ppid = 1;
+    const unrelated = host.spawnChild(1, account);
+    expect(await backend.stopSession('s1', 1_000)).toBe(true);
+    const left = host.table.map((entry) => entry.pid);
+    expect(left).not.toContain(server);
+    expect(left).not.toContain(below);
+    // The other session and the owner's own processes stay.
+    expect(left).toContain(second);
+    expect(left).toContain(unrelated);
+  });
+
+  it('leaves another account’s processes alone', async () => {
+    const { backend, host } = await setup('shared');
+    await backend.createSession(spec('s1'));
+    const runnerd = host.table[0]?.pid ?? 0;
+    const exec = host.spawnChild(runnerd, account);
+    // A program the exec ran that changed its account (a setuid helper).
+    const foreign = host.spawnChild(exec, account + 1);
+    expect(await backend.destroySession('s1')).toBe(true);
+    const left = host.table.map((entry) => entry.pid);
+    expect(left).toEqual([foreign]);
+    expect(host.signals.some(([pid]) => pid === foreign)).toBe(false);
+  });
+});
+
+describe('RawSessionBackend ending the whole device', () => {
+  it('stops every session and leaves no slot a process or a leftover', async () => {
+    const { backend, host, acts } = await setup('isolated', 3);
+    await backend.createSession(spec('s1'));
+    await backend.createSession(spec('s2'));
+    await backend.stopSession('s2');
+    // A process the third slot kept after a crash, with no session on it.
+    const stray = host.spawnChild(1, 61003);
+    acts.calls = [];
+    expect(await backend.endAll(0)).toBe(1);
+    expect(host.table.map((entry) => entry.pid)).not.toContain(stray);
+    expect(host.table.filter((entry) => entry.uid >= 61001)).toEqual([]);
+    for (const user of ['tale-slot-01', 'tale-slot-02', 'tale-slot-03']) {
+      expect(acts.calls).toContain(`reclaim ${user}`);
+    }
+    expect((await backend.listSessions()).length).toBe(0);
+  });
+
+  it('ends a shared device’s sessions and nothing of the owner’s', async () => {
+    const { backend, host } = await setup('shared');
+    const account = process.getuid?.() ?? 1000;
+    await backend.createSession(spec('s1'));
+    const exec = host.spawnChild(host.table[0]?.pid ?? 0, account);
+    const owner = host.spawnChild(1, account);
+    expect(await backend.endAll(0)).toBe(1);
+    const left = host.table.map((entry) => entry.pid);
+    expect(left).not.toContain(exec);
+    expect(left).toEqual([owner]);
   });
 });

@@ -35,6 +35,7 @@ import {
   stat,
   writeFile,
 } from 'node:fs/promises';
+import { userInfo } from 'node:os';
 import { join } from 'node:path';
 
 import {
@@ -83,6 +84,7 @@ import {
   descendantsOf,
   endProcesses,
   hostProcesses,
+  RAW_SESSION_TAG_ENV,
   type ProcessEntry,
   type RawProcesses,
 } from './raw-processes.ts';
@@ -106,6 +108,24 @@ const SESSION_DIRS = [
   '.runtime/deps/node',
   '.runtime/tale',
 ] as const;
+
+/** The login profiles a session's home starts with (written when absent, so
+ * a session's own edits stay): a login shell — runnerd's `shell` exec form
+ * (`bash -lc`), Codex's shell tool — reads /etc/profile first, which resets
+ * PATH on Debian and reorders it on macOS (path_helper), and so would lose
+ * the sandbox's own directories. The image keeps them the same way from
+ * /etc/profile.d (services/sandbox-runtime/login-shell-path.sh); a raw
+ * device writes nothing outside its own directory. */
+const LOGIN_PROFILES = ['.runtime/home/.profile', '.runtime/home/.zprofile'];
+const LOGIN_PROFILE = [
+  "# Written by the Tale sandbox device: a login shell keeps the sandbox's PATH,",
+  '# which /etc/profile may reset or reorder.',
+  'case "${PATH:-}" in',
+  '  "${TALE_SESSION_PATH:-}" | "${TALE_SESSION_PATH:-}":*) ;;',
+  '  *) [ -n "${TALE_SESSION_PATH:-}" ] && PATH="$TALE_SESSION_PATH:$PATH" && export PATH ;;',
+  'esac',
+  '',
+].join('\n');
 
 /** How long a create waits for the device's relays to listen. */
 const RELAYS_WAIT_MS = 30_000;
@@ -280,7 +300,9 @@ export class RawSessionBackend implements SessionBackend {
   private slotsLoaded = false;
 
   constructor(
-    private readonly cfg: Pick<SpawnerConfig, 'session'>,
+    private readonly cfg: {
+      session: Pick<SpawnerConfig['session'], 'createHealthTimeoutMs'>;
+    },
     private readonly raw: RawConfig,
     deps: RawSessionBackendDeps = {},
   ) {
@@ -478,7 +500,7 @@ export class RawSessionBackend implements SessionBackend {
       : null;
     const token = randomBytes(32).toString('hex');
     const incarnation = `raw-${this.now().toString(36)}-${randomBytes(6).toString('hex')}`;
-    let pid: number | null = null;
+    let launched: Pick<RunnerdRecord, 'pid' | 'start'> | null = null;
     try {
       await this.prepareDirectory(spec.sessionId, root, slot, existing);
       const record: SessionRecord = {
@@ -501,7 +523,7 @@ export class RawSessionBackend implements SessionBackend {
       await this.writeRecord(record);
       await rm(join(root, READY_FILE), { force: true });
       const helpers = await this.helperPaths();
-      pid = await this.processes.launch({
+      const pid = await this.processes.launch({
         argv: this.raw.runnerd,
         env: this.runnerdEnv(
           spec.sessionId,
@@ -522,6 +544,7 @@ export class RawSessionBackend implements SessionBackend {
           `runnerd ${pid} ended as soon as it started (${this.logPath(spec.sessionId)})`,
         );
       }
+      launched = { pid, start };
       const port = await this.waitForReady(
         spec.sessionId,
         root,
@@ -552,7 +575,7 @@ export class RawSessionBackend implements SessionBackend {
       signal?.throwIfAborted();
       return { resumed, incarnation };
     } catch (err) {
-      await this.cleanupFailedCreate(spec.sessionId, pid, slot);
+      await this.cleanupFailedCreate(spec.sessionId, launched, slot);
       throw err;
     }
   }
@@ -587,6 +610,15 @@ export class RawSessionBackend implements SessionBackend {
         join(root, '.runtime/home/.claude/settings.json'),
       );
     }
+    for (const profile of LOGIN_PROFILES) {
+      await writeFile(join(root, profile), LOGIN_PROFILE, {
+        mode: 0o644,
+        flag: 'wx',
+      }).catch((err: unknown) => {
+        if (!(err instanceof Error && 'code' in err && err.code === 'EEXIST'))
+          throw err;
+      });
+    }
     if (slot === null) return;
     const owner = existing?.owner;
     const fresh = owner === null || owner === undefined;
@@ -598,6 +630,7 @@ export class RawSessionBackend implements SessionBackend {
       for (const dir of [
         ...SESSION_DIRS,
         '.runtime/home/.claude/settings.json',
+        ...LOGIN_PROFILES,
       ]) {
         await this.acts
           .chown(join(root, dir), slot.uid, slot.gid)
@@ -625,15 +658,22 @@ export class RawSessionBackend implements SessionBackend {
       this.raw.bin,
       ...this.raw.path,
     ].join(':');
-    const user = slot?.user ?? process.env.USER ?? process.env.LOGNAME ?? '';
+    const user =
+      slot?.user ?? process.env.USER ?? process.env.LOGNAME ?? accountName();
     return {
       ...this.raw.runnerdEnv,
       PATH: path,
+      // What the session's login profiles put back in front (LOGIN_PROFILES).
+      TALE_SESSION_PATH: path,
       HOME: home,
       TMPDIR: join(root, '.runtime/tmp'),
       ...(user === '' ? {} : { USER: user, LOGNAME: user }),
       SHELL: '/bin/bash',
-      LANG: process.env.LANG ?? 'C.UTF-8',
+      // A UTF-8 locale the system has: macOS ships no C.UTF-8, and a launch
+      // agent starts with no LANG at all.
+      LANG:
+        process.env.LANG ??
+        (process.platform === 'darwin' ? 'en_US.UTF-8' : 'C.UTF-8'),
       PIP_TARGET: join(root, '.runtime/deps/python'),
       PYTHONPATH: join(root, '.runtime/deps/python'),
       PIP_DISABLE_PIP_VERSION_CHECK: '1',
@@ -642,7 +682,7 @@ export class RawSessionBackend implements SessionBackend {
       TALE_RUNNER_NODE_COMPILE_CACHE: join(home, '.cache/node-compile-cache'),
       CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
       DISABLE_AUTOUPDATER: '1',
-      TALE_RAW_SESSION: sessionId,
+      [RAW_SESSION_TAG_ENV]: sessionId,
       TALE_WORKSPACE_ROOT: root,
       TALE_SESSION_VIEW: JSON.stringify({
         root: CONTRACT_ROOT,
@@ -760,11 +800,11 @@ export class RawSessionBackend implements SessionBackend {
    * or an explicit destroy. */
   private async cleanupFailedCreate(
     sessionId: string,
-    pid: number | null,
+    launched: Pick<RunnerdRecord, 'pid' | 'start'> | null,
     slot: RawSlot | null,
   ): Promise<void> {
     try {
-      await this.endSessionProcesses(sessionId, pid, slot, 0);
+      await this.endSessionProcesses(sessionId, launched, slot, 0);
       if (slot !== null) await this.parkSlot(sessionId, slot);
       const record = await this.readRecord(sessionId);
       if (record !== null) {
@@ -785,12 +825,16 @@ export class RawSessionBackend implements SessionBackend {
 
   // ── Ending a session's compute ───────────────────────────────────────
 
-  /** End every process of the session: of its slot on an isolated device,
-   * what descends from its runnerd (and that runnerd's group) on a shared
-   * one. */
+  /** End every process of the session: of its slot on an isolated device;
+   * on a shared one, what descends from its runnerd (and the groups that
+   * runnerd and its execs lead) while that runnerd still runs, and every
+   * process tagged with the session (RAW_SESSION_TAG_ENV), which is what
+   * finds them once their runnerd is gone. A recorded pid whose start time is
+   * not the record's is someone else's process now (a reboot, a runnerd that
+   * died): it is never signalled. */
   private async endSessionProcesses(
     sessionId: string,
-    pid: number | null,
+    runnerd: Pick<RunnerdRecord, 'pid' | 'start'> | null,
     slot: RawSlot | null,
     graceMs: number,
   ): Promise<void> {
@@ -802,24 +846,48 @@ export class RawSessionBackend implements SessionBackend {
       );
       return;
     }
-    if (pid === null) return;
+    const pid =
+      runnerd !== null &&
+      (await this.processes.identity(runnerd.pid)) === runnerd.start
+        ? runnerd.pid
+        : null;
+    // Only this account's processes can be the session's on a shared device
+    // (and only they can be signalled).
+    const account = process.getuid?.() ?? -1;
+    const mine = (await this.processes.list()).filter(
+      (entry) => entry.uid === account && entry.pid !== process.pid,
+    );
+    const tagged = await this.processes.tagged(
+      mine.map((entry) => entry.pid),
+      RAW_SESSION_TAG_ENV,
+      sessionId,
+    );
+    if (pid === null && tagged.size === 0) return;
     const select = (table: readonly ProcessEntry[]) => {
-      const runnerd = table.find((entry) => entry.pid === pid);
-      const below = descendantsOf(table, pid);
-      const groups = new Set(below.map((entry) => entry.pgid));
-      if (runnerd !== undefined) groups.add(runnerd.pgid);
+      const own = table.filter((entry) => entry.uid === account);
+      const roots = new Set<number>(tagged);
+      if (pid !== null) roots.add(pid);
+      const members = new Set<number>();
+      const groups = new Set<number>();
+      for (const root of roots) {
+        const entry = own.find((candidate) => candidate.pid === root);
+        if (entry !== undefined) {
+          members.add(entry.pid);
+          groups.add(entry.pgid);
+        }
+        for (const below of descendantsOf(own, root)) {
+          members.add(below.pid);
+          groups.add(below.pgid);
+        }
+      }
       groups.delete(0);
       groups.delete(1);
       // Everything in a group that runnerd or one of its execs led, even
       // once its parent is gone; never the spawner's own group.
-      const own = process.pid;
-      const ownGroup = table.find((entry) => entry.pid === own)?.pgid;
+      const ownGroup = table.find((entry) => entry.pid === process.pid)?.pgid;
       if (ownGroup !== undefined) groups.delete(ownGroup);
-      return table.filter(
-        (entry) =>
-          entry.pid === pid ||
-          below.some((child) => child.pid === entry.pid) ||
-          groups.has(entry.pgid),
+      return own.filter(
+        (entry) => members.has(entry.pid) || groups.has(entry.pgid),
       );
     };
     await endProcesses(this.processes, select, {
@@ -871,7 +939,7 @@ export class RawSessionBackend implements SessionBackend {
         // transcript) before it exits.
         this.processes.signal(pid, 'SIGTERM');
       }
-      await this.endSessionProcesses(sessionId, pid, slot, graceMs);
+      await this.endSessionProcesses(sessionId, record.runnerd, slot, graceMs);
       if (slot !== null) await this.parkSlot(sessionId, slot);
       record.runnerd = null;
       record.slot = null;
@@ -888,9 +956,8 @@ export class RawSessionBackend implements SessionBackend {
     return await this.locked(sessionId, async () => {
       const record = await this.readRecord(sessionId);
       const slot = this.slotNamed(record?.slot ?? null);
-      const pid = record?.runnerd?.pid ?? null;
       if (record?.runnerd !== null && record !== null) {
-        await this.endSessionProcesses(sessionId, pid, slot, 0);
+        await this.endSessionProcesses(sessionId, record.runnerd, slot, 0);
       } else if (slot !== null) {
         await this.endSessionProcesses(sessionId, null, slot, 0);
       }
@@ -1071,6 +1138,32 @@ export class RawSessionBackend implements SessionBackend {
     // No shared build cache on a raw device.
   }
 
+  /**
+   * End this device: stop every session it holds (its execs get `graceMs` to
+   * write what they keep, as on any stop), then end whatever a slot still
+   * runs and take every slot back, so no account of the device keeps a
+   * process, a temporary file or a crontab. The workspaces stay; what the
+   * device's owner removes is theirs to say (`tale sandbox disconnect`).
+   * Resolves with how many sessions were running.
+   */
+  async endAll(graceMs: number): Promise<number> {
+    let stopped = 0;
+    for (const record of await this.allRecords()) {
+      if (await this.stopSession(record.sessionId, undefined, { graceMs })) {
+        stopped += 1;
+      }
+    }
+    for (const slot of this.raw.slots) {
+      await endProcesses(
+        this.processes,
+        (table) => table.filter((entry) => entry.uid === slot.uid),
+        { what: `slot ${slot.user}` },
+      );
+      await this.acts.reclaimSlot(slot);
+    }
+    return stopped;
+  }
+
   /** The slot accounts no running session holds but that still run a
    * process: what a crash between a slot's start and its record left. */
   async strayProcesses(): Promise<number> {
@@ -1086,6 +1179,16 @@ export class RawSessionBackend implements SessionBackend {
       );
     }
     return ended;
+  }
+}
+
+/** This process's account name, or '' where the system names none. */
+function accountName(): string {
+  try {
+    return userInfo().username;
+  } catch (err) {
+    console.warn('[sandbox.raw] this account has no name:', err);
+    return '';
   }
 }
 

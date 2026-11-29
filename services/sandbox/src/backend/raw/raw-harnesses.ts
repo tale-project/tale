@@ -3,7 +3,9 @@
 // device only when the device reported its harness (devices/hub.ts), since
 // unlike a Docker device's runtime image a host carries what its owner
 // installed. A harness counts when its program and what its Tale wrapper
-// needs are found; its version is what the program prints.
+// needs are found AND start as the account the sessions run as (a slot of an
+// isolated device, whose spawner is root: root reaches a program in a home
+// directory no slot may enter); its version is what the program prints.
 
 import { constants } from 'node:fs';
 import { access, stat } from 'node:fs/promises';
@@ -12,7 +14,11 @@ import { join } from 'node:path';
 
 import type { DeviceHarness, DevicePlatform } from '../../devices/messages.ts';
 import type { RawConfig } from './raw-config.ts';
-import { hostProcesses, type RawProcesses } from './raw-processes.ts';
+import {
+  hostProcesses,
+  type RawProcesses,
+  type RunOptions,
+} from './raw-processes.ts';
 
 interface HarnessProbe {
   /** The platform's harness slug (configs/platform/system/harnesses). */
@@ -69,43 +75,114 @@ export function sessionPath(raw: RawConfig): string[] {
   return [raw.bin, ...raw.path];
 }
 
-/** The harnesses this host runs now. A program that is found but does not
+/** Who the harnesses are tried as: an isolated device's first slot (every
+ * slot is alike), or the device's own account. */
+export interface HarnessProbeAccount {
+  uid: number;
+  gid: number;
+  /** The account's home, as HOME for the probe. */
+  home: string;
+  user: string;
+}
+
+export function probeAccount(raw: RawConfig): HarnessProbeAccount | null {
+  const slot = raw.slots[0];
+  return raw.isolation === 'isolated' && slot !== undefined
+    ? { uid: slot.uid, gid: slot.gid, home: slot.home, user: slot.user }
+    : null;
+}
+
+/** How a probe runs: with the sessions' PATH, and as the sessions' account
+ * where that is not this process's own. */
+function probeOptions(
+  dirs: readonly string[],
+  account: HarnessProbeAccount | null,
+): RunOptions {
+  // A whole environment of its own, so nothing of the spawner's reaches the
+  // probe: least of all the device's Bun mode (BUN_BE_BUN), under which a
+  // harness that is itself a compiled Bun program would start Bun instead.
+  const env: Record<string, string> = {
+    PATH: dirs.join(':'),
+    LANG:
+      process.env.LANG ??
+      (process.platform === 'darwin' ? 'en_US.UTF-8' : 'C.UTF-8'),
+    HOME: account?.home ?? process.env.HOME ?? '/',
+  };
+  if (account !== null) {
+    env.USER = account.user;
+    env.LOGNAME = account.user;
+  }
+  return {
+    timeoutMs: 15_000,
+    env,
+    // Somewhere every account may stand: a program that reads its working
+    // directory fails in one its account cannot enter (root's home, where a
+    // `sudo tale sandbox connect` runs).
+    cwd: '/',
+    ...(account === null ? {} : { uid: account.uid, gid: account.gid }),
+  };
+}
+
+/** Whether `program` starts as the probe account: spawning it is the one
+ * test that knows every directory on its way, its mode bits and its mount. */
+async function starts(
+  program: string,
+  options: RunOptions,
+  processes: RawProcesses,
+): Promise<{ ok: boolean; stdout: string; code: number }> {
+  try {
+    const result = await processes.run([program, '--version'], options);
+    return { ok: true, stdout: result.stdout, code: result.code };
+  } catch (err) {
+    console.warn(
+      `[sandbox.raw] ${program} does not start for the sessions:`,
+      err instanceof Error ? err.message : String(err),
+    );
+    return { ok: false, stdout: '', code: -1 };
+  }
+}
+
+/** The harnesses this host runs now. A program that starts but does not
  * answer `--version` still counts, without a version. */
 export async function detectHarnesses(
   dirs: readonly string[],
   processes: RawProcesses = hostProcesses,
+  account: HarnessProbeAccount | null = null,
 ): Promise<DeviceHarness[]> {
+  const options = probeOptions(dirs, account);
   const out: DeviceHarness[] = [];
   for (const probe of HARNESS_PROBES) {
     const program = await findProgram(probe.program, dirs);
     if (program === null) continue;
     let missing = false;
     for (const need of probe.needs) {
-      if ((await findProgram(need, dirs)) === null) {
+      const found = await findProgram(need, dirs);
+      if (
+        found === null ||
+        (account !== null && !(await starts(found, options, processes)).ok)
+      ) {
         missing = true;
         break;
       }
     }
     if (missing) continue;
-    let version: string | null = null;
-    try {
-      const result = await processes.run([program, '--version'], {
-        timeoutMs: 15_000,
-      });
-      if (result.code === 0) version = readVersion(result.stdout);
-    } catch (err) {
-      console.warn(`[sandbox.raw] ${program} --version failed:`, err);
-    }
-    out.push({ id: probe.id, version });
+    const answer = await starts(program, options, processes);
+    if (!answer.ok) continue;
+    out.push({
+      id: probe.id,
+      version: answer.code === 0 ? readVersion(answer.stdout) : null,
+    });
   }
   return out;
 }
 
-/** What a raw device reports of its host in its HELLO. */
+/** What a raw device reports of its host in its HELLO: its harnesses as
+ * given (the inventory just found them), else found now. */
 export async function rawDevicePlatform(
   raw: RawConfig,
   host: { os: string; arch: string },
   processes: RawProcesses = hostProcesses,
+  harnesses?: DeviceHarness[],
 ): Promise<DevicePlatform> {
   const cores = cpus().length;
   const memory = totalmem();
@@ -117,7 +194,9 @@ export async function rawDevicePlatform(
     dockerVersion: null,
     runtime: 'raw',
     isolation: raw.isolation,
-    harnesses: await detectHarnesses(sessionPath(raw), processes),
+    harnesses:
+      harnesses ??
+      (await detectHarnesses(sessionPath(raw), processes, probeAccount(raw))),
   };
 }
 
@@ -134,6 +213,7 @@ export class HarnessInventory {
     private readonly dirs: readonly string[],
     private readonly processes: RawProcesses = hostProcesses,
     private readonly now: () => number = Date.now,
+    private readonly account: HarnessProbeAccount | null = null,
   ) {}
 
   /** The last list, finding it again in the background once stale. */
@@ -148,7 +228,7 @@ export class HarnessInventory {
   }
 
   refresh(): Promise<DeviceHarness[]> {
-    this.inFlight ??= detectHarnesses(this.dirs, this.processes)
+    this.inFlight ??= detectHarnesses(this.dirs, this.processes, this.account)
       .then((harnesses) => {
         this.found = { atMs: this.now(), harnesses };
         return harnesses;
