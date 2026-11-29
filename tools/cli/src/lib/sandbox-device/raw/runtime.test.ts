@@ -55,6 +55,7 @@ describe('the raw device runtime', () => {
             helper,
             join(runtime.dir, 'device-binary'),
             join(runtime.dir, 'libexec', helper),
+            runtime.bunfig,
           ),
         );
         expect(
@@ -111,11 +112,14 @@ describe('the raw device runtime', () => {
           'tale-x',
           join(dir, 'device-binary'),
           '/r/libexec/tale-x',
+          '/r/bunfig.toml',
         ),
         { mode: 0o755 },
       );
       const run = Bun.spawnSync([launcher, 'a b']);
-      expect(run.stdout.toString()).toBe('1|/r/libexec/tale-x|a b|');
+      expect(run.stdout.toString()).toBe(
+        '1|--no-env-file|--config=/r/bunfig.toml|/r/libexec/tale-x|a b|',
+      );
     },
   );
 

@@ -1,11 +1,13 @@
 import { afterEach, describe, expect, it } from 'bun:test';
 import { existsSync } from 'node:fs';
 import {
+  lstat,
   mkdir,
   mkdtemp,
   readFile,
   rm,
   stat,
+  symlink,
   writeFile,
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -543,5 +545,75 @@ describe('RawSessionBackend ending the whole device', () => {
     const left = host.table.map((entry) => entry.pid);
     expect(left).not.toContain(exec);
     expect(left).toEqual([owner]);
+  });
+});
+
+describe('RawSessionBackend stopping a shared session gracefully', () => {
+  it('still kills an exec that outlives the SIGTERM once its runnerd is gone', async () => {
+    const { backend, host } = await setup('shared');
+    const account = process.getuid?.() ?? 1000;
+    await backend.createSession(spec('s1'));
+    const runnerd = host.table[0]?.pid ?? 0;
+    const exec = host.spawnChild(runnerd, account);
+    host.stubborn.add(exec);
+    // A system that tells no tags (macOS), and a runnerd that ends on its
+    // SIGTERM, leaving its exec to init.
+    host.tags.clear();
+    const signal = host.signal.bind(host);
+    host.signal = (pid, name) => {
+      const had = signal(pid, name);
+      if (pid === runnerd) {
+        for (const entry of host.table)
+          if (entry.ppid === runnerd) entry.ppid = 1;
+      }
+      return had;
+    };
+    expect(await backend.stopSession('s1', 1_000, { graceMs: 200 })).toBe(true);
+    expect(host.table.map((entry) => entry.pid)).not.toContain(exec);
+    expect(host.signals).toContainEqual([exec, 'SIGKILL']);
+  });
+});
+
+describe('RawSessionBackend laying out a session it resumes', () => {
+  it('never follows a link the session left where a directory was', async () => {
+    const { backend, root } = await setup('isolated');
+    await backend.createSession(spec('s1'));
+    await backend.stopSession('s1');
+    const outside = join(root, 'someone-elses-home');
+    await mkdir(outside);
+    const home = join(root, 'sessions', 'ses-s1', '.runtime/home');
+    await rm(home, { recursive: true, force: true });
+    await symlink(outside, home);
+    const tmp = join(root, 'sessions', 'ses-s1', '.runtime/tmp');
+    await rm(tmp, { recursive: true, force: true });
+    await symlink(outside, tmp);
+    await writeFile(join(outside, 'keep.txt'), 'mine');
+    await backend.createSession(spec('s1'));
+    expect((await lstat(home)).isDirectory()).toBe(true);
+    expect((await lstat(tmp)).isDirectory()).toBe(true);
+    expect(existsSync(join(home, '.profile'))).toBe(true);
+    // Nothing was written, cleared or handed over outside the session.
+    expect(existsSync(join(outside, '.profile'))).toBe(false);
+    expect(existsSync(join(outside, '.claude'))).toBe(false);
+    expect(await readFile(join(outside, 'keep.txt'), 'utf8')).toBe('mine');
+  });
+
+  it('replaces a settings file the session turned into a link', async () => {
+    const { backend, root } = await setup('shared');
+    await backend.createSession(spec('s1'));
+    await backend.stopSession('s1');
+    const target = join(root, 'target.json');
+    await writeFile(target, 'untouched');
+    const settings = join(
+      root,
+      'sessions',
+      'ses-s1',
+      '.runtime/home/.claude/settings.json',
+    );
+    await rm(settings, { force: true });
+    await symlink(target, settings);
+    await backend.createSession(spec('s1'));
+    expect((await lstat(settings)).isSymbolicLink()).toBe(false);
+    expect(await readFile(target, 'utf8')).toBe('untouched');
   });
 });

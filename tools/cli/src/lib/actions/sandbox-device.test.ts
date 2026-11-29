@@ -148,6 +148,7 @@ async function makeDeps(
     rawHost: fakeRawHost(),
     rawHarnesses: () =>
       Promise.reject(new Error('a Docker device looked for harnesses')),
+    runAttached: () => Promise.reject(new Error('ran another program')),
     ...overrides,
   };
   return { deps, home, rec };
@@ -610,6 +611,37 @@ describe('tale sandbox install', () => {
       (await rejection(installSandboxHarness('claude-code', docker.deps)))
         ?.message,
     ).toMatch(/only for a device that runs them on the machine/);
+  });
+
+  test("runs the device's own binary when another tale was asked", async () => {
+    const shared = await connectedAs({
+      isolation: 'shared',
+      root: '/home/tester/.tale/sandbox',
+      slots: [],
+      madeSlots: false,
+      path: [],
+      binary: '/home/tester/.tale/sandbox/bin/tale',
+      service: 'systemd-user',
+    });
+    const ran: Array<{ argv: string[]; env: Record<string, string> }> = [];
+    await installSandboxHarness('claude-code', {
+      ...shared.deps,
+      runAttached: async (argv, env) => {
+        ran.push({ argv, env });
+        return 0;
+      },
+    });
+    expect(ran).toEqual([
+      {
+        argv: [
+          '/home/tester/.tale/sandbox/bin/tale',
+          'sandbox',
+          'install',
+          'claude-code',
+        ],
+        env: { TALE_SANDBOX_HOME: '/home/tester/.tale/sandbox' },
+      },
+    ]);
   });
 
   test('refuses an ordinary account on an isolated device', async () => {

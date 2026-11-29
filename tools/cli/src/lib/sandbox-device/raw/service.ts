@@ -189,11 +189,19 @@ function launchdDomain(kind: RawServiceKind, host: RawHost): string {
 export async function assertServiceReady(
   kind: RawServiceKind,
   host: RawHost,
+  during: 'connect' | 'disconnect' = 'connect',
 ): Promise<void> {
   const refuse = (summary: string): never => {
-    throw preconditionError(`${summary} Nothing changed.`, [
-      'or connect with --no-service and run `tale sandbox device run --config <dir>/device.json` under your own service manager',
-    ]);
+    throw preconditionError(
+      `${summary} Nothing changed.`,
+      during === 'connect'
+        ? [
+            'or connect with --no-service and run `tale sandbox device run --config <dir>/device.json` under your own service manager',
+          ]
+        : [
+            'Run `tale sandbox disconnect` where the service manager answers: as the account that connected the device, logged in on the machine or over ssh.',
+          ],
+    );
   };
   switch (kind) {
     case 'none':
@@ -348,13 +356,16 @@ export async function removeService(
   };
   if (kind === 'systemd-system' || kind === 'systemd-user') {
     await host.run(systemctl(kind, 'disable', '--now', SYSTEMD_UNIT));
+    // Only a unit systemd calls stopped is: a manager that does not answer
+    // (no user bus) says nothing, and the device may run on.
     const active = await host.run(systemctl(kind, 'is-active', SYSTEMD_UNIT));
-    if (
-      ['active', 'activating', 'deactivating', 'reloading'].includes(
-        active.stdout.trim(),
-      )
-    ) {
-      stillRuns(`systemctl says ${active.stdout.trim()}`);
+    const state = active.stdout.trim();
+    if (state !== 'inactive' && state !== 'failed') {
+      stillRuns(
+        state === ''
+          ? `systemctl does not answer: ${active.stderr.trim() || `exit ${active.code}`}`
+          : `systemctl says ${state}`,
+      );
     }
     await rm(path, { force: true });
     await host.run(systemctl(kind, 'daemon-reload'));

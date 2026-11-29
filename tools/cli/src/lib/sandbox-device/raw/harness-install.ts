@@ -1,6 +1,7 @@
 import { createReadStream } from 'node:fs';
 import {
   chmod,
+  chown,
   lstat,
   mkdir,
   readdir,
@@ -259,6 +260,7 @@ export async function installHarness(
   const pkg = spec.package(
     vendorPlatform(host.os(), process.arch, isMusl(host, process.arch)),
   );
+  await dropStaleStaging(home);
   const staging = join(home, `.staging-${process.pid}`);
   await rm(staging, { recursive: true, force: true });
   await mkdir(staging, { recursive: true, mode: 0o700 });
@@ -272,9 +274,12 @@ export async function installHarness(
         `${pkg}@${version} is not the package the registry lists (integrity ${actual}, expected ${dist.integrity})`,
       );
     }
+    // The archive's owners are not taken over (tar as root would): the
+    // program is this account's, root's on an isolated device, and no
+    // slot's to change.
     await must(
       host,
-      ['tar', '-xzf', tarball, '-C', staging, spec.member],
+      ['tar', '--no-same-owner', '-xzf', tarball, '-C', staging, spec.member],
       `unpacking ${pkg}@${version}`,
     );
     const unpacked = join(staging, spec.member);
@@ -283,6 +288,11 @@ export async function installHarness(
     if (!info.isFile()) {
       throw new Error(`${pkg}@${version} carries no program at ${spec.member}`);
     }
+    await chown(
+      unpacked,
+      process.getuid?.() ?? info.uid,
+      process.getgid?.() ?? info.gid,
+    );
     await chmod(unpacked, 0o755);
     const answer = await host.run([unpacked, '--version'], {
       timeoutMs: 60_000,
@@ -305,6 +315,35 @@ export async function installHarness(
   });
   await pruneVersions(home, version);
   return { version, program, installed: true };
+}
+
+/** Remove what an install cut short left (its staging directory, named for
+ * a process that no longer runs): a program's download is large. */
+async function dropStaleStaging(home: string): Promise<void> {
+  let names: string[];
+  try {
+    names = await readdir(home);
+  } catch (err) {
+    if (err instanceof Error && 'code' in err && err.code === 'ENOENT') return;
+    throw err;
+  }
+  for (const name of names) {
+    const match = /^\.staging-(\d+)$/.exec(name);
+    if (match === null) continue;
+    const pid = Number(match[1]);
+    if (pid !== process.pid && isRunning(pid)) continue;
+    await rm(join(home, name), { recursive: true, force: true });
+  }
+}
+
+function isRunning(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    // EPERM: it runs, as another account.
+    return err instanceof Error && 'code' in err && err.code === 'EPERM';
+  }
 }
 
 async function isFile(path: string): Promise<boolean> {

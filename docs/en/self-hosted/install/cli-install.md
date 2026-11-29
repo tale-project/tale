@@ -940,7 +940,7 @@ With `--runtime raw`, the device runs its sandboxes [directly on this machine](/
 - `-f, --follow` — keep printing new lines.
 - `--tail <lines>` — how many lines to show first (default: `200`).
 
-`tale sandbox disconnect` — remove the device from its organization, stop its sandboxes and delete their workspaces from this machine. It prompts first, and changes nothing while Docker is not running or, for an isolated raw device, when it does not run as root. A raw device also loses the service, the accounts and the harnesses `connect` set up. If the server cannot be reached, the machine is cleaned up anyway, and an admin removes the device under **Settings > Sandboxes**.
+`tale sandbox disconnect` — remove the device from its organization, stop its sandboxes and delete their workspaces from this machine. It prompts first, and changes nothing while Docker is not running. For a raw device it also changes nothing unless it runs as root (isolated) or as the account that connected the device (shared, without `sudo`), and that account's service manager answers. A raw device also loses the service, the accounts and the harnesses `connect` set up; other files in a directory given with `--root` stay. If the server cannot be reached, the machine is cleaned up anyway, and an admin removes the device under **Settings > Sandboxes**.
 
 - `--keep-data` — keep the workspaces on this machine. The device's sign-ins and everything else it kept are removed either way.
 - `-f, --force` — skip the confirmation prompt.

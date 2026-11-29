@@ -45,6 +45,8 @@ an ordinary account) and a real Mac, against a Tale site the person administers.
 - [ ] `RAW-F10` · **Run `tale sandbox disconnect --keep-data --force`** → the launch agent is gone (`launchctl print gui/$(id -u)/dev.tale.sandbox-device` fails) and `~/.tale/sandbox/sessions` still holds the workspaces.
 - [ ] `RAW-F18` · **On a Mac whose Claude Code came from npm under nvm (`command -v claude` names `~/.nvm/…`), run the shared connect** → it prints `Its sandboxes run Claude Code <version>` before `is connected`, and a task on a Claude Code agent runs that `claude` (`ps -o args -u $(id -u) | grep claude`).
 - [ ] `RAW-B8` · **Over SSH to the Mac while no one is logged in on its screen, run the shared connect** → it exits `3` with `No desktop session of yours runs on this Mac … Nothing changed`, and the token still connects once you log in on the Mac.
+- [ ] `RAW-B9` · **Have a task commit a `.env` holding `TALE_PROBE=leaked` and a `bunfig.toml` with `preload = ["./p.js"]` (where `p.js` writes a file `PRELOADED`) to its workspace, let its session stop, then start a turn that runs `echo "probe=${TALE_PROBE:-none}"; ls PRELOADED`** → it prints `probe=none` and `ls` finds no `PRELOADED`.
+- [ ] `RAW-B10` · **On the shared device, run `sudo tale sandbox disconnect --force`** → it exits `3` with `not as root … Nothing changed`; the device stays Online in Settings.
 
 ## Updates
 

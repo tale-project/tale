@@ -124,6 +124,9 @@ export interface SandboxDeviceDeps extends StackDeps {
   rawHarnesses: (
     raw: Pick<SandboxDeviceRaw, 'root' | 'isolation' | 'slots' | 'path'>,
   ) => Promise<unknown>;
+  /** Run another program with this terminal (the device's own binary);
+   * resolves with its exit code. */
+  runAttached: (argv: string[], env: Record<string, string>) => Promise<number>;
 }
 
 const defaultSandboxDeviceDeps: SandboxDeviceDeps = {
@@ -147,6 +150,11 @@ const defaultSandboxDeviceDeps: SandboxDeviceDeps = {
     assertDockerLoop(findProject(), 'a sandbox device'),
   rawHost: realHost,
   rawHarnesses: (raw) => reportRawHarnesses(raw),
+  runAttached: async (argv, env) =>
+    await Bun.spawn(argv, {
+      stdio: ['inherit', 'inherit', 'inherit'],
+      env: { ...process.env, ...env },
+    }).exited,
 };
 
 const CONNECT_TIMEOUT_MS = 120_000;
@@ -854,8 +862,16 @@ export async function disconnectSandboxDevice(
     }
   }
   const raw = deviceRuntime(config) === 'raw';
-  // Nothing changes unless the device's sessions can be ended too.
-  if (raw) assertRawRemovable(config, deps.rawHost);
+  // Nothing changes unless the device's sessions can be ended too, and its
+  // service stopped: refused here, before it leaves its organization.
+  if (raw) {
+    assertRawRemovable(config, deps.rawHost);
+    await assertServiceReady(
+      config.raw?.service ?? 'none',
+      deps.rawHost,
+      'disconnect',
+    );
+  }
   // Nothing changes unless the device's containers can go too: they restart
   // with Docker, and without their config they would be stranded.
   if (!raw && !(await dockerReachable(deps))) {
@@ -965,6 +981,21 @@ export async function installSandboxHarness(
       'This device runs each sandbox as an account of its own; only root installs a harness for them.',
       [`sudo tale sandbox install ${harness}`],
     );
+  }
+  // The device's own binary installs, at the version its release carries
+  // (the one it moves the harness to as it starts), not this CLI's.
+  if (deps.rawHost.execPath() !== raw.binary) {
+    const code = await deps.runAttached(
+      [raw.binary, 'sandbox', 'install', harness],
+      { TALE_SANDBOX_HOME: raw.root },
+    );
+    if (code !== 0) {
+      throw new CliError({
+        summary: `The device's own tale (${raw.binary}) did not install ${harnessName(harness)}.`,
+        code: ExitCode.Generic,
+      });
+    }
+    return;
   }
   await installRawHarnesses(raw.root, [harness], { connecting: false });
   if (raw.service !== 'none') {

@@ -38,6 +38,17 @@ export interface RawRuntime {
   bin: string;
   /** Claude Code's settings a session starts with. */
   claudeSettings: string;
+  /** The empty Bun settings runnerd and the Node helpers run with, in
+   * place of the working directory's (`bunRuntimeArgs`). */
+  bunfig: string;
+}
+
+/** What the device's binary is told as it runs a runtime script as Bun:
+ * neither the working directory's `.env` files nor its `bunfig.toml` (a
+ * preload), since that directory is a session's workspace, whose repository
+ * decides them. The image runs these scripts on Node, which reads neither. */
+export function bunRuntimeArgs(bunfig: string): string[] {
+  return ['--no-env-file', `--config=${bunfig}`];
 }
 
 /** How many laid-out runtimes a device keeps. */
@@ -74,12 +85,13 @@ export function nodeHelperLauncher(
   name: string,
   binaryFile: string,
   script: string,
+  bunfig: string,
 ): string {
   return [
     '#!/bin/sh',
     `# ${name}: a Tale runtime program, run by this device's own tale binary as Bun.`,
     `IFS= read -r binary < ${shellWord(binaryFile)} || exit 127`,
-    `BUN_BE_BUN=1 exec "$binary" ${shellWord(script)} "$@"`,
+    `BUN_BE_BUN=1 exec "$binary" ${bunRuntimeArgs(bunfig).map(shellWord).join(' ')} ${shellWord(script)} "$@"`,
     '',
   ].join('\n');
 }
@@ -129,6 +141,7 @@ export async function layOutRawRuntime(
     runnerd: join(dir, 'lib', 'runnerd.mjs'),
     bin: join(dir, 'bin'),
     claudeSettings: join(dir, 'claude-settings.json'),
+    bunfig: join(dir, 'bunfig.toml'),
   };
   if (
     (await exists(join(dir, COMPLETE))) &&
@@ -161,6 +174,7 @@ export async function layOutRawRuntime(
           helper,
           join(dir, DEVICE_BINARY),
           join(dir, 'libexec', helper),
+          runtime.bunfig,
         ),
         { mode: 0o755 },
       );

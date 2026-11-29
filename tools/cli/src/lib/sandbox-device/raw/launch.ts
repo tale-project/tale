@@ -11,7 +11,7 @@ import {
 } from '../config';
 import { agentsBin, reconcileInstalledHarnesses } from './harness-install';
 import { realHost, type RawHost } from './host';
-import { layOutRawRuntime, type RawRuntime } from './runtime';
+import { bunRuntimeArgs, layOutRawRuntime, type RawRuntime } from './runtime';
 
 /**
  * `tale sandbox device run` — a raw device itself, what its service runs: lay
@@ -68,8 +68,13 @@ export function rawBackendConfig(
     root: raw.root,
     isolation: raw.isolation,
     slots: raw.slots,
-    // runnerd runs as this very binary told to be Bun.
-    runnerd: [host.execPath(), runtime.runnerd],
+    // runnerd runs as this very binary told to be Bun, with no settings of
+    // the workspace it starts in.
+    runnerd: [
+      host.execPath(),
+      ...bunRuntimeArgs(runtime.bunfig),
+      runtime.runnerd,
+    ],
     runnerdEnv: { BUN_BE_BUN: '1' },
     bin: runtime.bin,
     path,

@@ -6,6 +6,7 @@ import {
   readFile,
   rename,
   rm,
+  rmdir,
   writeFile,
 } from 'node:fs/promises';
 import { cpus as osCpus, totalmem } from 'node:os';
@@ -682,6 +683,19 @@ export async function rawLogs(
   return await proc.exited;
 }
 
+/** What a raw device keeps under its root beside `sessions/`. */
+const RAW_DEVICE_ENTRIES = [
+  'device.json',
+  'update-status.json',
+  'control',
+  'logs',
+  'logins',
+  'lib',
+  'bin',
+  'slots',
+  'agents',
+] as const;
+
 /** What a raw disconnect needs that the machine itself answers. */
 export interface RawRemoveDeps {
   /** The device backend's own tools (launch.ts), from this CLI's runtime. */
@@ -703,6 +717,14 @@ export function assertRawRemovable(
     throw preconditionError(
       'This device runs each sandbox as an account of its own; only root can end them and remove the device. Nothing changed.',
       ['sudo tale sandbox disconnect'],
+    );
+  }
+  // A shared device's sessions and its service are its account's: root
+  // sees neither as the device's, and would end nothing it should.
+  if (config.raw?.isolation === 'shared' && host.isRoot()) {
+    throw preconditionError(
+      'This device runs every sandbox as the account that connected it; remove it as that account, not as root. Nothing changed.',
+      ['tale sandbox disconnect   # without sudo'],
     );
   }
 }
@@ -770,24 +792,24 @@ export async function removeRawDevice(
     }
     await removeSlotAccounts(host, raw.slots);
   }
-  if (!options.keepData) {
-    await rm(raw.root, { recursive: true, force: true });
-    return;
-  }
-  const entries = await readdir(raw.root).catch((err: unknown) => {
-    if (err instanceof Error && 'code' in err && err.code === 'ENOENT') {
-      return [] as string[];
-    }
-    throw err;
-  });
-  for (const entry of entries) {
-    if (entry === 'sessions') continue;
+  // What the device keeps, and nothing else a directory given with --root
+  // may hold; the directory goes too once nothing else is left in it.
+  for (const entry of RAW_DEVICE_ENTRIES) {
     await rm(join(raw.root, entry), { recursive: true, force: true });
   }
-  // Destroyed sessions waiting for deletion are no workspace to keep.
-  await rm(join(raw.root, 'sessions', '.trash'), {
-    recursive: true,
-    force: true,
+  if (options.keepData) {
+    // Destroyed sessions waiting for deletion are no workspace to keep.
+    await rm(join(raw.root, 'sessions', '.trash'), {
+      recursive: true,
+      force: true,
+    });
+    return;
+  }
+  await rm(join(raw.root, 'sessions'), { recursive: true, force: true });
+  await rmdir(raw.root).catch((err: unknown) => {
+    logger.debug(
+      `kept ${raw.root}: ${err instanceof Error ? err.message : String(err)}`,
+    );
   });
 }
 

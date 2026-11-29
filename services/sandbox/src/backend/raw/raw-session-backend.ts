@@ -589,9 +589,13 @@ export class RawSessionBackend implements SessionBackend {
     existing: SessionRecord | null,
   ): Promise<void> {
     await mkdir(root, { recursive: true, mode: 0o700 });
-    for (const dir of SESSION_DIRS) {
-      await mkdir(join(root, dir), { recursive: true, mode: 0o700 });
-    }
+    // What the session's account owned while it ran may now be a link (to
+    // `/`, to another account's home): the spawner, root on an isolated
+    // device, lays the directory out only through real directories, and
+    // replaces a link where it writes a file. No session process can race
+    // this: its slot's processes all ended at its stop, and the parked
+    // directory is root's alone (parkSlot).
+    for (const dir of SESSION_DIRS) await realDirectory(root, dir);
     // A container's temporary files died with it: what an earlier
     // incarnation left in the session's temp goes now.
     await rm(join(root, '.runtime/tmp'), { recursive: true, force: true });
@@ -605,12 +609,12 @@ export class RawSessionBackend implements SessionBackend {
       // hooks) as the session's own user settings: CLAUDE_CONFIG_DIR is the
       // session's, so they bind no one else on the device. Laid out again on
       // every start, so a turn that edited them gets the device's back.
-      await copyFile(
-        this.raw.claudeSettings,
-        join(root, '.runtime/home/.claude/settings.json'),
-      );
+      const settings = join(root, '.runtime/home/.claude/settings.json');
+      await dropLink(settings);
+      await copyFile(this.raw.claudeSettings, settings);
     }
     for (const profile of LOGIN_PROFILES) {
+      // A link is never written through ('wx' refuses any existing name).
       await writeFile(join(root, profile), LOGIN_PROFILE, {
         mode: 0o644,
         flag: 'wx',
@@ -838,13 +842,39 @@ export class RawSessionBackend implements SessionBackend {
     slot: RawSlot | null,
     graceMs: number,
   ): Promise<void> {
+    const target = await this.sessionProcesses(sessionId, runnerd, slot);
+    if (target !== null) {
+      await endProcesses(this.processes, target.select, {
+        graceMs,
+        what: target.what,
+      });
+    }
+  }
+
+  /**
+   * What picks a session's processes from the process table, round after
+   * round, or null when it has none: its slot's on an isolated device; on a
+   * shared one, its runnerd (only while that runnerd is the record's: its
+   * pid and start time), every process of the device's account that
+   * carries the session's tag (RAW_SESSION_TAG_ENV), what descends from
+   * either and the groups they lead. Read before a stop's SIGTERM, and
+   * what one round chose stays chosen: once runnerd ends, its tree is no
+   * longer there to show what it led, and a process that outlives the
+   * SIGTERM must still get its SIGKILL.
+   */
+  private async sessionProcesses(
+    sessionId: string,
+    runnerd: Pick<RunnerdRecord, 'pid' | 'start'> | null,
+    slot: RawSlot | null,
+  ): Promise<{
+    select: (table: readonly ProcessEntry[]) => ProcessEntry[];
+    what: string;
+  } | null> {
     if (slot !== null) {
-      await endProcesses(
-        this.processes,
-        (table) => table.filter((entry) => entry.uid === slot.uid),
-        { graceMs, what: `slot ${slot.user}` },
-      );
-      return;
+      return {
+        select: (table) => table.filter((entry) => entry.uid === slot.uid),
+        what: `slot ${slot.user}`,
+      };
     }
     const pid =
       runnerd !== null &&
@@ -854,27 +884,25 @@ export class RawSessionBackend implements SessionBackend {
     // Only this account's processes can be the session's on a shared device
     // (and only they can be signalled).
     const account = process.getuid?.() ?? -1;
-    const mine = (await this.processes.list()).filter(
-      (entry) => entry.uid === account && entry.pid !== process.pid,
-    );
+    const table = await this.processes.list();
     const tagged = await this.processes.tagged(
-      mine.map((entry) => entry.pid),
+      table
+        .filter((entry) => entry.uid === account && entry.pid !== process.pid)
+        .map((entry) => entry.pid),
       RAW_SESSION_TAG_ENV,
       sessionId,
     );
-    if (pid === null && tagged.size === 0) return;
-    const select = (table: readonly ProcessEntry[]) => {
-      const own = table.filter((entry) => entry.uid === account);
-      const roots = new Set<number>(tagged);
-      if (pid !== null) roots.add(pid);
-      const members = new Set<number>();
-      const groups = new Set<number>();
-      for (const root of roots) {
+    if (pid === null && tagged.size === 0) return null;
+    const members = new Set<number>(tagged);
+    if (pid !== null) members.add(pid);
+    const groups = new Set<number>();
+    const select = (now: readonly ProcessEntry[]): ProcessEntry[] => {
+      const own = now.filter((entry) => entry.uid === account);
+      // A member found below another is visited too: a Set's iteration
+      // reaches what it gains on the way.
+      for (const root of members) {
         const entry = own.find((candidate) => candidate.pid === root);
-        if (entry !== undefined) {
-          members.add(entry.pid);
-          groups.add(entry.pgid);
-        }
+        if (entry !== undefined) groups.add(entry.pgid);
         for (const below of descendantsOf(own, root)) {
           members.add(below.pid);
           groups.add(below.pgid);
@@ -884,16 +912,16 @@ export class RawSessionBackend implements SessionBackend {
       groups.delete(1);
       // Everything in a group that runnerd or one of its execs led, even
       // once its parent is gone; never the spawner's own group.
-      const ownGroup = table.find((entry) => entry.pid === process.pid)?.pgid;
+      const ownGroup = now.find((entry) => entry.pid === process.pid)?.pgid;
       if (ownGroup !== undefined) groups.delete(ownGroup);
-      return own.filter(
-        (entry) => members.has(entry.pid) || groups.has(entry.pgid),
-      );
+      for (const entry of own) {
+        if (groups.has(entry.pgid)) members.add(entry.pid);
+      }
+      return own.filter((entry) => members.has(entry.pid));
     };
-    await endProcesses(this.processes, select, {
-      graceMs,
-      what: `session ${sessionId}`,
-    });
+    // The tree as it stands now, while its runnerd may still lead it.
+    select(table);
+    return { select, what: `session ${sessionId}` };
   }
 
   /** Hand the slot back: take back what it left, and close the session's
@@ -930,6 +958,13 @@ export class RawSessionBackend implements SessionBackend {
       if (record.runnerd === null && slot === null) return false;
       const pid = record.runnerd?.pid ?? null;
       const graceMs = Math.max(0, options.graceMs ?? 0);
+      // Who the session's processes are, read while its runnerd still leads
+      // them (it ends on the SIGTERM below).
+      const target = await this.sessionProcesses(
+        sessionId,
+        record.runnerd,
+        slot,
+      );
       if (
         graceMs > 0 &&
         pid !== null &&
@@ -939,7 +974,12 @@ export class RawSessionBackend implements SessionBackend {
         // transcript) before it exits.
         this.processes.signal(pid, 'SIGTERM');
       }
-      await this.endSessionProcesses(sessionId, record.runnerd, slot, graceMs);
+      if (target !== null) {
+        await endProcesses(this.processes, target.select, {
+          graceMs,
+          what: target.what,
+        });
+      }
       if (slot !== null) await this.parkSlot(sessionId, slot);
       record.runnerd = null;
       record.slot = null;
@@ -1179,6 +1219,33 @@ export class RawSessionBackend implements SessionBackend {
       );
     }
     return ended;
+  }
+}
+
+/** Make `rel` under `root` a directory of real directories: a link, or a
+ * file, where the layout keeps a directory is removed (never followed) and
+ * the directory made. */
+async function realDirectory(root: string, rel: string): Promise<void> {
+  let path = root;
+  for (const part of rel.split('/')) {
+    path = join(path, part);
+    let isDirectory = false;
+    try {
+      isDirectory = (await lstat(path)).isDirectory();
+      if (!isDirectory) await rm(path, { force: true });
+    } catch (err) {
+      if (!isMissing(err)) throw err;
+    }
+    if (!isDirectory) await mkdir(path, { mode: 0o700 });
+  }
+}
+
+/** Remove `path` when it is a link, so a write lands in the session. */
+async function dropLink(path: string): Promise<void> {
+  try {
+    if ((await lstat(path)).isSymbolicLink()) await rm(path, { force: true });
+  } catch (err) {
+    if (!isMissing(err)) throw err;
   }
 }
 

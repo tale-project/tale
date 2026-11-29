@@ -139,6 +139,21 @@ describe('a harness Tale installs', () => {
     },
   );
 
+  testPosix('clears what an install cut short left behind', async () => {
+    const root = await scratch();
+    const stale = join(root, 'agents', 'claude-code', '.staging-999999999');
+    await mkdir(stale, { recursive: true });
+    await writeFile(join(stale, 'package.tgz'), 'half a download');
+    const served = await tarball('9.1.2');
+    await installHarness(
+      root,
+      'claude-code',
+      registry(pkg, '9.1.2', served),
+      '9.1.2',
+    );
+    expect(await lstat(stale).catch(() => null)).toBeNull();
+  });
+
   testPosix(
     'is refused unless its bytes are the ones the registry lists',
     async () => {

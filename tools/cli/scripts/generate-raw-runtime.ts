@@ -127,6 +127,13 @@ async function main(): Promise<void> {
     'claude-managed-settings.json',
     await readFile(join(runtime, 'managed-settings.json'), 'utf8'),
   );
+  // The settings runnerd and the Node helpers run with as Bun: none. Without
+  // it Bun would read the working directory's bunfig.toml (a preload) and a
+  // workspace's own repository is that directory.
+  files.set(
+    'bunfig.toml',
+    '# A raw device runs its runtime with no Bun settings of anyone else.\n',
+  );
 
   const names = [...files.keys()].sort();
   const digest = createHash('sha256');

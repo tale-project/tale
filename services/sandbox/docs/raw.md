@@ -50,13 +50,17 @@ sessions outlive a restart of the device, which takes them back from their recor
 
 `tale sandbox status`, `logs`, `update`, `install` and `disconnect` know a raw device, and find one
 connected with `--root` through the service definition `connect` wrote (its `--config`).
-`disconnect` stops the service first, so no session starts while the rest happens; then ends
-every session through the backend's own stop (`teardownRawDevice` below) and takes every slot
-back, and only then removes the slot accounts it made, with their groups, turns off the
-lingering a user unit's `connect` turned on, and removes the device's directory. `--keep-data`
-keeps `sessions/` alone (handed to root when the accounts it belonged to go): the sign-ins,
-records, runtime, harnesses and logs go either way. An isolated device's disconnect refuses
-anyone but root before it changes anything.
+Before it changes anything (the device still belongs to its organization), `disconnect` refuses
+an account that cannot end the device's sessions (anyone but root on an isolated device; root on
+a shared one, whose sessions and user unit are its account's) and a service manager that does not
+answer (a user unit from a shell of `sudo` or `su`). It then stops the service, and goes no
+further while the manager does not call the unit stopped, so no session starts while the rest
+happens; ends every session through the backend's own stop (`teardownRawDevice` below) and takes
+every slot back; and only then removes the slot accounts it made, with their groups, turns off
+the lingering a user unit's `connect` turned on, and removes what the device keeps under its
+root (the directory goes too once nothing else is in it, so a `--root` that held other files
+keeps them). `--keep-data` keeps `sessions/` (handed to root when the accounts it belonged to
+go): the sign-ins, records, runtime, harnesses and logs go either way.
 
 ## The runtime is the `tale` binary
 
@@ -76,6 +80,10 @@ runnerd loads its lazy chunks from the directory it started in) and imports the 
 its own process. Each runnerd is the same binary started with `BUN_BE_BUN=1`, which makes a
 compiled Bun program run a script; runnerd removes the variable before it starts anything, so a
 harness that is itself a compiled Bun program (Claude Code's native build) still runs as itself.
+runnerd and the Node helpers run with `--no-env-file` and the runtime's empty `bunfig.toml`: Bun
+would otherwise load the `.env` files and the `bunfig.toml` (its `preload`) of the directory it
+starts in, a session's workspace, whose repository decides them; the image runs these scripts on
+Node, which reads neither.
 
 A device on a release follows its hub: when the hub runs another release, the device starts
 `<binary> sandbox update --to <release> --from-device`, which fetches that release's binary for the
@@ -97,11 +105,15 @@ Under the device's root:
 | `control/<id>.json`   | Its record: owner, stamps, pin, slot, and the running runnerd (pid, start time, port, token). The spawner's alone (0600).      |
 | `logs/<id>.log`       | runnerd's own output.                                                                                                         |
 
-A create lays the directory out (Claude Code's settings in `.runtime/home/.claude/settings.json`,
-rewritten on every start so a turn that edited them gets the device's back; a `.profile` and a
-`.zprofile` in its home, written when absent, that put `TALE_SESSION_PATH` back in front of the
-`PATH` a login shell's `/etc/profile` reset or reordered, as the image's `/etc/profile.d/tale-path.sh`
-does), clears what an earlier incarnation left in `.runtime/tmp`, and starts runnerd detached in a process group of its
+A create lays the directory out through real directories only: what the slot owned while the
+session last ran may now be a link (to `/`, to another account's home), so a link where the layout
+keeps a directory or writes a file is removed, never followed, and no session process can race this
+(every process of its slot ended at its stop, and the parked directory is root's). The layout holds
+Claude Code's settings in `.runtime/home/.claude/settings.json`, rewritten on every start so a turn
+that edited them gets the device's back, and a `.profile` and a `.zprofile` in its home, written
+when absent, that put `TALE_SESSION_PATH` back in front of the `PATH` a login shell's
+`/etc/profile` reset or reordered, as the image's `/etc/profile.d/tale-path.sh` does. The create
+clears what an earlier incarnation left in `.runtime/tmp`, and starts runnerd detached in a process group of its
 own, as the session's slot account on an isolated device. runnerd takes a loopback port the kernel
 picks (`TALE_RUNNERD_LISTEN=127.0.0.1:0`) and names it in `.runtime/runnerd-ready.json`; the create
 waits for that and for runnerd's health check, failing at once when runnerd exits. Each start gets
@@ -183,7 +195,8 @@ platform counts only such devices as room for a run a host refused.
 ### Harnesses Tale installs
 
 For a machine with no harness of its own, Tale installs one for the device
-(`tale sandbox connect … --install claude-code`, `tale sandbox install claude-code`;
+(`tale sandbox connect … --install claude-code`, `tale sandbox install claude-code`, which runs
+through the device's own `tale` binary, so the version is the one the device keeps;
 `tools/cli/src/lib/sandbox-device/raw/harness-install.ts`): the version this release's runtime
 image pins (`ARG CLAUDE_CODE_VERSION` in `services/sandbox-runtime/Dockerfile`, which the harness's
 definition is checked against), from the package its vendor publishes for the platform

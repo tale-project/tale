@@ -50,7 +50,12 @@ function fakeHost(
     runs,
     run: async (argv) => {
       runs.push(argv.join(' '));
-      const answer = answers(argv) ?? { code: 0 };
+      // A unit the test does not speak of has stopped.
+      const answer =
+        answers(argv) ??
+        (argv.includes('is-active')
+          ? { code: 3, stdout: 'inactive\n' }
+          : { code: 0 });
       return {
         code: answer.code,
         stdout: answer.stdout ?? '',
@@ -121,6 +126,7 @@ async function layOut(root: string): Promise<void> {
   await writeFile(join(root, 'device.json'), '{}');
   await writeFile(join(root, 'logins', 'claude-code.json'), '{"token":"x"}');
   await writeFile(join(root, 'update-status.json'), '{}');
+  await writeFile(join(root, 'notes.txt'), 'not the device’s');
 }
 
 describe('a raw disconnect', () => {
@@ -152,6 +158,18 @@ describe('a raw disconnect', () => {
       expect(order.indexOf('teardown')).toBeLessThan(order.indexOf('userdel'));
       expect(host.runs).toContain('userdel tale-slot-01');
       expect(host.runs).toContain('userdel tale-slot-02');
+      // A file of someone else's in a directory given with --root stays,
+      // and with it the directory.
+      expect(await readdir(root)).toEqual(['notes.txt']);
+      await rm(join(root, 'notes.txt'));
+      await layOut(root);
+      await rm(join(root, 'notes.txt'));
+      await removeRawDevice(rawConfig(root), { keepData: false }, host, {
+        tools: async () => ({
+          teardown: async () => ({ sessions: 0 }),
+          harnesses: async () => [],
+        }),
+      });
       expect(existsSync(root)).toBe(false);
     },
   );
@@ -170,7 +188,8 @@ describe('a raw disconnect', () => {
           harnesses: async () => [],
         }),
       });
-      expect(await readdir(root)).toEqual(['sessions']);
+      // A file of someone else's in a directory given with --root stays.
+      expect((await readdir(root)).sort()).toEqual(['notes.txt', 'sessions']);
       expect(await readdir(join(root, 'sessions'))).toEqual(['ses-a']);
       expect(host.runs).toContain(`chown -R -h 0:0 ${root}/sessions`);
     },
@@ -200,6 +219,24 @@ describe('a raw disconnect', () => {
       expect(existsSync(join(root, 'device.json'))).toBe(true);
     },
   );
+
+  test('of a shared device refuses root before anything changes', async () => {
+    const host = fakeHost(() => undefined, { isRoot: () => true });
+    await expect(
+      removeRawDevice(
+        rawConfig('/home/ana/.tale/sandbox', {
+          isolation: 'shared',
+          slots: [],
+          madeSlots: false,
+          service: 'systemd-user',
+        }),
+        { keepData: false },
+        host,
+        { tools: () => Promise.reject(new Error('reached the teardown')) },
+      ),
+    ).rejects.toThrow(/not as root/);
+    expect(host.runs).toEqual([]);
+  });
 
   test('of an isolated device refuses an ordinary account before anything changes', async () => {
     const host = fakeHost(() => undefined, { isRoot: () => false });
@@ -257,6 +294,17 @@ describe('removing the device service', () => {
       /still running \(systemctl says active\), so nothing else was removed/,
     );
     expect(host.runs).not.toContain('systemctl daemon-reload');
+    // A user manager that does not answer (no user bus) is no stopped unit.
+    const unanswered = fakeHost(
+      (argv) =>
+        argv.includes('is-active')
+          ? { code: 1, stderr: 'Failed to connect to bus: No medium found' }
+          : undefined,
+      { home: () => '/home/ana' },
+    );
+    await expect(removeService('systemd-user', unanswered)).rejects.toThrow(
+      /systemctl does not answer: Failed to connect to bus/,
+    );
     const agent = fakeHost(
       (argv) => (argv[1] === 'print' ? { code: 0 } : undefined),
       { home: () => '/Users/ana', uid: () => 501, os: () => 'darwin' },
