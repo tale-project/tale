@@ -726,6 +726,23 @@ describe('Pi reads images, thinks and waits as the relay does', () => {
   });
 });
 
+describe('OpenCode makes only the requests its turn needs', () => {
+  // Observed on 1.18.34: a new session titled itself with a model call of
+  // its own (the full model, the whole first prompt), and every start
+  // fetched OpenCode's model catalog from models.opencode.ai.
+  it.each(batteryFor(fact('opencode')).map(({ name, spec }) => [name, spec]))(
+    '%s spends no call on a title and fetches no model catalog',
+    (_name, spec) => {
+      const exec = buildHarnessExec(fact('opencode'), spec);
+      const config = JSON.parse(exec.env.OPENCODE_CONFIG_CONTENT ?? '{}') as {
+        agent?: { title?: { disable?: boolean } };
+      };
+      expect(config.agent?.title?.disable).toBe(true);
+      expect(exec.env.OPENCODE_DISABLE_MODELS_FETCH).toBe('1');
+    },
+  );
+});
+
 describe("a CLI reaches the bridge as the platform's MCP server", () => {
   const BRIDGE = { bridgeUrl: 'http://platform.internal/bridge' };
   const SERVER = 'http://platform.internal/bridge/mcp';
@@ -1251,8 +1268,48 @@ describe('a managed CLI waits for a silent stream as long as the gateway', () =>
     });
   });
 
+  // OpenCode gives up on a response's headers (headerTimeout) and on a
+  // silent stream (chunkTimeout) after 300 s each and asks again; both are
+  // provider options of its staged config.
+  it('opencode waits on its relay provider as long as the relay', () => {
+    const options = (exec: HarnessExec) =>
+      (
+        JSON.parse(exec.env.OPENCODE_CONFIG_CONTENT ?? '{}') as {
+          provider: { tale: { options: Record<string, unknown> } };
+        }
+      ).provider.tale.options;
+    expect(
+      options(buildHarnessExec(fact('opencode'), managedSpec())),
+    ).toMatchObject({
+      headerTimeout: GOLDEN_GATEWAY.requestTimeoutMs,
+      chunkTimeout: GOLDEN_GATEWAY.streamIdleTimeoutMs,
+    });
+    const raised = buildHarnessExec(
+      fact('opencode'),
+      managedSpec({
+        credential: {
+          mode: 'managed',
+          gateway: {
+            ...GOLDEN_GATEWAY,
+            streamIdleTimeoutMs: 1_800_000,
+            requestTimeoutMs: 1_900_000,
+          },
+        },
+      }),
+    );
+    // Numbers, not strings: the CLI refuses a string timeout.
+    expect(options(raised)).toMatchObject({
+      headerTimeout: 1_900_000,
+      chunkTimeout: 1_800_000,
+    });
+  });
+
   const others = loadHarnesses().filter(
-    (h) => h.exec.bin !== 'claude' && h.slug !== 'codex' && h.slug !== 'pi',
+    (h) =>
+      h.exec.bin !== 'claude' &&
+      h.slug !== 'codex' &&
+      h.slug !== 'pi' &&
+      h.slug !== 'opencode',
   );
   it.each(others.map((h) => [h.slug, h] as const))(
     '%s builds the same execs whatever the budget',
