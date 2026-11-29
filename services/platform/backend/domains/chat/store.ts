@@ -24,6 +24,7 @@ import {
   admitChatTurnSpend,
   type ChatTurnAdmissionExclude,
 } from './budget-admission.ts';
+import { createLiveTurnPublisher } from './live-progress.ts';
 import { trackLiveTurn, untrackLiveTurn } from './live-turns.ts';
 import { ChatThreadError, projectChatAccess } from './threads.ts';
 
@@ -34,11 +35,12 @@ import { ChatThreadError, projectChatAccess } from './threads.ts';
  * text, so skipped intervals never lose the tail), cancel piggybacked on the
  * progress write, and a generations row whose ABSENCE means idle.
  *
- * Realtime rides the rows themselves: the per-thread progress lane
- * (`routes.ts` `/threads/:id/stream`) polls the generation row at this
- * store's shortest write gap, so no LISTEN/NOTIFY hub exists — a push could not
- * beat the throttle, and a listener would add a connection without adding
- * freshness.
+ * Realtime rides two paths. Inside this process the store hands what it
+ * writes to the progress lane as it writes it (`live-progress.ts`), with
+ * the text's steps between two throttled writes on top, so a tab served by
+ * the process that runs the turn sees each step at once. Every other reader
+ * — a tab another process serves, a REST poll, the watchdog — reads the
+ * rows, which the throttled writes keep current.
  */
 
 /** Shortest gap between two progress writes of one turn. */
@@ -392,6 +394,8 @@ function pgTurnStore(
 ): TurnStore {
   let lastStreamWriteAt = 0;
   let lastCancelRequested = false;
+  /** The turn's push to this process's progress lane, and its clock. */
+  const live = createLiveTurnPublisher();
   /** What the last progress write stored, for a poll to compare against. */
   let lastWritten: {
     text: string;
@@ -418,18 +422,27 @@ function pgTurnStore(
     },
 
     async streamProgress(update) {
-      const nowMs = Date.now();
+      const nowMs = live.stamp();
+      const reasoning = update.reasoning ?? '';
+      const step = {
+        organizationId: update.organizationId,
+        threadId: update.threadId,
+        messageId: update.messageId ?? lastWritten?.messageId ?? null,
+        text: update.text,
+        reasoning,
+      };
       // A stall's cancel poll is held only to the shortest gap: Stop must
       // not wait for the longer gap a long reply's text earns.
-      const length = update.text.length + (update.reasoning?.length ?? 0);
+      const length = update.text.length + reasoning.length;
       const gapMs =
         update.poll === true
           ? STREAM_WRITE_INTERVAL_MS
           : streamWriteIntervalMs(length);
       if (update.flush !== true && nowMs - lastStreamWriteAt < gapMs) {
+        // Not the row's turn yet; this process's lane still gets the step.
+        live.progress({ ...step, cancelRequested: lastCancelRequested });
         return { cancelRequested: lastCancelRequested };
       }
-      const reasoning = update.reasoning ?? '';
       // A poll with nothing new to store keeps the turn alive for the
       // watchdog and reads the Stop, and leaves the text and the progress
       // lane's clock alone: rewriting an unchanged long reply on every
@@ -457,6 +470,17 @@ function pgTurnStore(
         reasoning,
         messageId: update.messageId ?? lastWritten?.messageId,
       };
+      // This process's lane takes the step before the row does — the write
+      // is a round trip the first words need not wait for — stamped with the
+      // clock the row is about to carry.
+      live.progress(
+        {
+          ...step,
+          messageId: writing.messageId ?? null,
+          cancelRequested: lastCancelRequested,
+        },
+        nowMs,
+      );
       const rows = await sql<{ cancelRequested: boolean }[]>`
         UPDATE app.generations SET
           text = ${update.text},
@@ -470,7 +494,15 @@ function pgTurnStore(
       // Only a write that landed is one a poll may skip repeating: a failed
       // one leaves the row short of this text, and the next poll repairs it.
       lastWritten = writing;
-      lastCancelRequested = rows[0]?.cancelRequested ?? false;
+      const cancelRequested = rows[0]?.cancelRequested ?? false;
+      if (cancelRequested !== lastCancelRequested) {
+        lastCancelRequested = cancelRequested;
+        live.progress({
+          ...step,
+          messageId: writing.messageId ?? null,
+          cancelRequested,
+        });
+      }
       return { cancelRequested: lastCancelRequested };
     },
 
@@ -483,12 +515,20 @@ function pgTurnStore(
       // generation row's clock — without this bump the stream sees nothing
       // move and the trace stays invisible until the turn settles. Text
       // ticks already bump it; parts wrote silently.
+      const nowMs = live.stamp();
       await sql`
         UPDATE app.generations
-        SET heartbeat_at_ms = ${Date.now()}, updated_at_ms = ${Date.now()}
+        SET heartbeat_at_ms = ${nowMs}, updated_at_ms = ${nowMs}
         WHERE thread_id = ${update.threadId}
           AND org_id = ${update.organizationId}
       `;
+      live.parts({
+        organizationId: update.organizationId,
+        threadId: update.threadId,
+        messageId: update.messageId,
+        parts: update.parts,
+        updatedAt: nowMs,
+      });
     },
 
     // The settle must land: a restart that catches a reply as it ends is
@@ -526,6 +566,8 @@ function pgTurnStore(
         (await budgetPolicyActive(sql, setup.organizationId))
           ? setup.spend
           : undefined;
+      /** The row's clock at the open that committed. */
+      let openedAt = 0;
       // ONE transaction, per the contract: the user row, the placeholder,
       // and the generation row commit together or not at all — a crash
       // between them used to leave a question with no reply, or a 'pending'
@@ -586,7 +628,8 @@ function pgTurnStore(
           parts: [],
           status: 'pending',
         });
-        const now = Date.now();
+        const now = live.stamp();
+        openedAt = now;
         // The claim. The row's existence is the at-most-one-turn fact every
         // lane reads; a conflict means another turn holds the thread, and
         // rebinding its row (the old DO UPDATE) let two racing sends stream
@@ -635,6 +678,12 @@ function pgTurnStore(
         organizationId: setup.organizationId,
         threadId: setup.threadId,
         messageId: opened.assistantMessage.id,
+      });
+      live.opened({
+        organizationId: setup.organizationId,
+        threadId: setup.threadId,
+        messageId: opened.assistantMessage.id,
+        updatedAt: openedAt,
       });
       return opened;
     },
@@ -687,6 +736,10 @@ function pgTurnStore(
             `;
           }),
         );
+        live.ended({
+          organizationId: generation.organizationId,
+          threadId: generation.threadId,
+        });
       } finally {
         // Over, however it ended: a turn the outage outlasted is the sweep's.
         untrackLiveTurn(generation.threadId);

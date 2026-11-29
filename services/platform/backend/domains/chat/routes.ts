@@ -204,9 +204,15 @@ const sendSchema = z.object({
   locale: localeTagSchema.optional(),
 });
 
-/** The stream lane wakes at the store's write throttle — polling faster
- * cannot observe fresher text. */
+/** The stream lane's backstop poll. A turn this process runs pushes its
+ * steps to the lane (`live-progress.ts`); the poll finds a turn another
+ * process runs — a REST send or a parked send a worker fired, a send another
+ * api replica took — and an idle thread's next turn. */
 const STREAM_POLL_MS = 250;
+/** The poll's gap while it follows a turn another process runs: that turn's
+ * first words land in its row at once (the store's first write skips the
+ * throttle), and a 250 ms tick would make them wait up to that long again. */
+const STREAM_ACTIVE_POLL_MS = 50;
 const STREAM_HEARTBEAT_MS = 15_000;
 
 interface ThreadView {
@@ -349,6 +355,7 @@ export function createChatRoutes(deps: { sql: Sql; auth: Auth }): Hono<OrgEnv> {
   const app = new Hono<OrgEnv>();
   const generationWatch = createGenerationWatch(deps.sql, {
     pollIntervalMs: STREAM_POLL_MS,
+    activePollIntervalMs: STREAM_ACTIVE_POLL_MS,
     heartbeatIntervalMs: STREAM_HEARTBEAT_MS,
   });
   app.use(requireSession(deps.auth), requireOrgMember(deps.sql));
@@ -1588,9 +1595,9 @@ export function createChatRoutes(deps: { sql: Sql; auth: Auth }): Hono<OrgEnv> {
   // exists (whenever its updated_at_ms moves) and `settled` with the final
   // message when it disappears; stays open for the thread's next turn.
   // Every tab of the process is served by ONE watcher
-  // (`generation-watch.ts`) polling AT the store's 250ms write throttle: a
-  // push (LISTEN/NOTIFY) could not beat the throttle, and the shared poll
-  // costs a light read per process per tick instead of a read per open tab.
+  // (`generation-watch.ts`): a turn this process runs pushes each step to it
+  // as the step happens, and one shared poll (a light read per process per
+  // tick, not per open tab) follows the turns other processes run.
   // Enrolled in the shutdown drain like `/events`: the lane never ends on
   // its own, and an open chat tab used to hold `server.close()` for the
   // whole force deadline on every deploy.
