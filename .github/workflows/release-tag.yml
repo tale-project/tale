@@ -27,6 +27,9 @@ defaults:
 jobs:
   tag:
     name: Tag
+    # Release tags are pushed to Forgejo, and its push mirror deletes any ref Forgejo does
+    # not hold: a tag pushed here would not stay.
+    if: vars.TALE_SOURCE != 'forgejo'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     # Only main may deploy to this environment, and only it holds

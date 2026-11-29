@@ -57,6 +57,9 @@ concurrency:
 jobs:
   publish:
     name: Publish ${{ matrix.package }}
+    # Forgejo publishes the snapshots and its push mirror carries them to GitHub, which
+    # deletes any ref Forgejo does not hold: a snapshot made here would not stay.
+    if: vars.TALE_SOURCE != 'forgejo'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
