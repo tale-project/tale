@@ -200,11 +200,15 @@ disk space, name resolution, timeout and output-limit failures; `unknown` retain
 no unrecognized Git text. Hints narrow the investigation without proving a cause.
 Check the preparation runner at the reported stage before retrying. A source is
 fetched as one shallow commit plus only the tags that point at it (the `tags`
-stage lists them), never every tag's tree. The fetch has a 30-minute deadline for
-a runner on a slow uplink, and Git aborts a transfer that stays under 1 KiB/s for
-two minutes; every other Git command has a five-minute deadline. Each has a 1 MiB
-combined output limit; diagnostics omit repository URLs, local paths, credentials
-and raw Git output.
+stage lists them), never every tag's tree. The Tale runtime is read only as Git
+objects, so it is fetched without file contents and never checked out: the
+`files` stage then fetches the few files prepare reads (`compose.yml`, the proxy
+`Caddyfile` and the automation protocol declaration), well under a MiB in all. A
+configuration source is fetched and checked out in full. Each transfer has a
+30-minute deadline for a runner on a slow uplink, and Git aborts one that stays
+under 1 KiB/s for two minutes; every other Git command has a five-minute deadline.
+Each has a 1 MiB combined output limit; diagnostics omit repository URLs, local
+paths, credentials and raw Git output.
 
 ```bash
 tale deploy prepare --spec "$TALE_DEPLOY_SPEC" --output "$TALE_DEPLOY_BUNDLE" --json

@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { externalDepError, preconditionError } from '../../utils/fail';
 import { gitSha } from '../config/releases/model';
 import { exec } from '../docker/exec';
+import { AUTOMATION_PROTOCOL_SOURCE } from './automation-model';
 import { parseSourceRepository } from './source-repository';
 
 export const TALE_REPOSITORY = 'https://github.com/tale-project/tale';
@@ -22,6 +23,7 @@ type SourceStage =
   | 'tags'
   | 'fetch'
   | 'checkout'
+  | 'files'
   | 'rev-parse';
 /** Every Git step but the transfer is local or a short listing. */
 const GIT_STEP_SECONDS = 300;
@@ -35,6 +37,30 @@ const GIT_LOW_SPEED_SECONDS = '120';
 const fetchableTag =
   /^refs\/tags\/(?!-)(?!.*\.\.)(?!.*\/\/)[A-Za-z0-9._+-]+(?:\/[A-Za-z0-9._+-]+)*(?<![./])$/;
 const MAX_SOURCE_TAGS = 64;
+/** The runtime files prepare reads as content (`git show`). The runtime is
+ * fetched without blobs, so these are the only blobs it receives; every other
+ * read is of a commit, a tree or a tag, which the blobless fetch brings. */
+export const RUNTIME_SOURCE_FILES = [
+  'compose.yml',
+  'services/proxy/Caddyfile',
+  AUTOMATION_PROTOCOL_SOURCE,
+] as const;
+const MAX_RUNTIME_FILES = RUNTIME_SOURCE_FILES.length;
+
+/** The blob ids of the runtime files present at the commit, from a
+ * `git ls-tree -z` listing. A file the commit lacks names nothing. */
+export function runtimeFileBlobs(listing: string): string[] {
+  const blobs = new Set<string>();
+  for (const entry of listing.split('\0')) {
+    const match = /^[0-7]{6} blob ([a-f0-9]{40})\t(.+)$/.exec(entry.trim());
+    if (
+      match?.[1] &&
+      (RUNTIME_SOURCE_FILES as readonly string[]).includes(match[2] ?? '')
+    )
+      blobs.add(match[1]);
+  }
+  return [...blobs].sort().slice(0, MAX_RUNTIME_FILES);
+}
 
 /** The tags of the remote whose commit is the pinned revision, from a
  * `git ls-remote --tags` listing: an annotated tag by its peeled line, a
@@ -255,7 +281,8 @@ export async function withDeploymentSources<T>(
       args: string[],
       extraEnvironment?: Record<string, string>,
     ) => {
-      const network = stage === 'tags' || stage === 'fetch';
+      const transfer = stage === 'fetch' || stage === 'files';
+      const network = stage === 'tags' || transfer;
       let result;
       try {
         result = await run(
@@ -284,7 +311,7 @@ export async function withDeploymentSources<T>(
               ...gitEnvironment,
               ...extraEnvironment,
             },
-            timeout: stage === 'fetch' ? GIT_FETCH_SECONDS : GIT_STEP_SECONDS,
+            timeout: transfer ? GIT_FETCH_SECONDS : GIT_STEP_SECONDS,
             maxOutputBytes: 1_048_576,
             silent: true,
           },
@@ -393,6 +420,11 @@ export async function withDeploymentSources<T>(
           ),
           revision,
         );
+        // The runtime is read only as Git objects, never as a working tree:
+        // its commit, trees and tags, and the content of RUNTIME_SOURCE_FILES.
+        // So it is fetched without blobs (under a MiB instead of hundreds),
+        // and never checked out, which would fetch every blob after all. A
+        // configuration source is read from its files and keeps a full one.
         await execute(
           directory,
           kind,
@@ -401,17 +433,58 @@ export async function withDeploymentSources<T>(
             'fetch',
             '--depth=1',
             '--no-tags',
+            ...(kind === 'runtime' ? ['--filter=blob:none'] : []),
             'origin',
             revision,
             ...tags.map((tag) => `+${tag}:${tag}`),
           ],
           fetchEnvironment,
         );
-        await execute(directory, kind, 'checkout', [
-          'checkout',
-          '--detach',
-          revision,
-        ]);
+        if (kind === 'runtime') {
+          // The runtime's checkout is its detached HEAD and the listing of
+          // the files prepare reads: both local.
+          await execute(directory, kind, 'checkout', [
+            'update-ref',
+            '--no-deref',
+            'HEAD',
+            revision,
+          ]);
+          const blobs = runtimeFileBlobs(
+            await execute(directory, kind, 'checkout', [
+              'ls-tree',
+              '-z',
+              revision,
+              '--',
+              ...RUNTIME_SOURCE_FILES,
+            ]),
+          );
+          // Fetch the read files now, under this transfer's deadline and
+          // low-speed abort, so prepare's later reads are all local. Git
+          // sends a blob asked for by id despite the blob filter.
+          if (blobs.length > 0)
+            await execute(
+              directory,
+              kind,
+              'files',
+              [
+                '-c',
+                'fetch.negotiationAlgorithm=noop',
+                'fetch',
+                '--no-tags',
+                '--no-write-fetch-head',
+                '--filter=blob:none',
+                'origin',
+                ...blobs,
+              ],
+              fetchEnvironment,
+            );
+        } else {
+          await execute(directory, kind, 'checkout', [
+            'checkout',
+            '--detach',
+            revision,
+          ]);
+        }
       }
       if (
         (await execute(directory, kind, 'rev-parse', ['rev-parse', 'HEAD'])) !==

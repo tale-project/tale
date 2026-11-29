@@ -13,8 +13,14 @@ import { dirname, join } from 'node:path';
 
 import { operationalFailure } from '../../commands/operational-failure';
 import { CliError, ExitCode } from '../../utils/fail';
+import { git } from '../config/releases/git';
+import { exec } from '../docker/exec';
+import { sourceAutomationProtocol } from './source-automation-protocol';
+import { sourceMigrationInventory } from './source-migrations';
 import {
+  RUNTIME_SOURCE_FILES,
   TALE_REPOSITORY,
+  runtimeFileBlobs,
   tagsAtRevision,
   withDeploymentSources,
 } from './sources';
@@ -34,6 +40,14 @@ const success = (stdout = '') => ({
   exitCode: 0,
   success: true,
 });
+const composeBlob = 'e'.repeat(40);
+const caddyBlob = 'f'.repeat(40);
+/** A `git ls-tree -z` listing of the runtime files a source has. */
+const runtimeListing = [
+  `100644 blob ${composeBlob}\tcompose.yml`,
+  `100644 blob ${caddyBlob}\tservices/proxy/Caddyfile`,
+  '',
+].join('\0');
 
 function syntheticKey() {
   const root = mkdtempSync(join(tmpdir(), 'tale-source-ssh-test-'));
@@ -184,8 +198,23 @@ async function sourceFailure({
       {
         run: async (_command, args) => {
           root = dirname(args[1]!);
-          if (!args.includes(stage === 'tags' ? 'ls-remote' : stage))
-            return success(revision);
+          const subcommand =
+            stage === 'tags'
+              ? 'ls-remote'
+              : stage === 'checkout' && request === runtime
+                ? 'update-ref'
+                : stage === 'files'
+                  ? 'fetch'
+                  : stage;
+          // The runtime's file fetch follows its file listing.
+          const failing =
+            args.includes(subcommand) &&
+            (stage !== 'fetch' || !args.includes('--no-write-fetch-head')) &&
+            (stage !== 'files' || args.includes('--no-write-fetch-head'));
+          if (!failing)
+            return success(
+              args.includes('ls-tree') ? runtimeListing : revision,
+            );
           failures++;
           if (thrown) throw thrown;
           return { success: false, stdout: '', stderr, exitCode };
@@ -236,6 +265,7 @@ for (const request of [runtime, client]) {
     'tags',
     'fetch',
     'checkout',
+    ...(request === runtime ? ['files'] : []),
     'rev-parse',
   ]) {
     test(`source acquisition identifies ${request === runtime ? 'runtime' : 'configuration'} ${stage} failures`, async () => {
@@ -601,6 +631,7 @@ test('only the tags at the pinned revision are fetched, never every tag', async 
     'fetch',
     '--depth=1',
     '--no-tags',
+    '--filter=blob:none',
     'origin',
     revision,
     '+refs/tags/marketing-ui-v0.5.74:refs/tags/marketing-ui-v0.5.74',
@@ -645,3 +676,234 @@ test('a tag listing names no refspec Git would read as an option, pattern or ran
   ).join('\n');
   expect(tagsAtRevision(many, revision)).toHaveLength(64);
 });
+
+test('the runtime is fetched without blobs, never checked out, and only its read files are fetched', async () => {
+  const calls: { args: string[]; timeout?: number }[] = [];
+  await withDeploymentSources(
+    [runtime, client],
+    {
+      sourceKey: 'unused-client-key-marker',
+      fetchImpl: async () =>
+        Response.json({ ssh_keys: ['ssh-ed25519 AAAAC3NzaC1lZDI1NTE5'] }),
+      run: async (_command, args, options) => {
+        calls.push({ args, timeout: options?.timeout });
+        if (args.includes('ls-tree')) return success(runtimeListing);
+        return success(args.includes('rev-parse') ? revision : '');
+      },
+    },
+    async () => {},
+  );
+  const directories = [...new Set(calls.map(({ args }) => args[1]!))];
+  const runtimeDirectory = directories.find((directory) =>
+    calls.some(
+      ({ args }) => args[1] === directory && args.includes(TALE_REPOSITORY),
+    ),
+  )!;
+  const clientDirectory = directories.find(
+    (directory) => directory !== runtimeDirectory,
+  )!;
+  // The Git command after the options every step shares.
+  const command = (args: string[]) => {
+    let index = args.indexOf('core.autocrlf=false') + 1;
+    while (args[index] === '-c' && args[index + 1]?.startsWith('http.lowSpeed'))
+      index += 2;
+    return args.slice(index);
+  };
+  const runtimeCalls = calls.filter(({ args }) => args[1] === runtimeDirectory);
+  const steps = runtimeCalls.map(({ args }) => command(args));
+  expect(steps.map((step) => (step[0] === '-c' ? step[2] : step[0]))).toEqual([
+    'init',
+    'remote',
+    'ls-remote',
+    'fetch',
+    'update-ref',
+    'ls-tree',
+    'fetch',
+    'rev-parse',
+  ]);
+  expect(steps[3]).toEqual([
+    'fetch',
+    '--depth=1',
+    '--no-tags',
+    '--filter=blob:none',
+    'origin',
+    revision,
+  ]);
+  expect(steps[4]).toEqual(['update-ref', '--no-deref', 'HEAD', revision]);
+  expect(steps[5]).toEqual([
+    'ls-tree',
+    '-z',
+    revision,
+    '--',
+    ...RUNTIME_SOURCE_FILES,
+  ]);
+  // The read files, by id and nothing else, with no negotiation: the commit
+  // already here must not make the server skip its own blobs.
+  expect(steps[6]).toEqual([
+    '-c',
+    'fetch.negotiationAlgorithm=noop',
+    'fetch',
+    '--no-tags',
+    '--no-write-fetch-head',
+    '--filter=blob:none',
+    'origin',
+    composeBlob,
+    caddyBlob,
+  ]);
+  expect(runtimeCalls.map(({ timeout }) => timeout)).toEqual([
+    300, 300, 300, 1800, 300, 300, 1800, 300,
+  ]);
+  for (const index of [2, 3, 6]) {
+    expect(runtimeCalls[index]!.args).toContain('http.lowSpeedLimit=1024');
+    expect(runtimeCalls[index]!.args).toContain('http.lowSpeedTime=120');
+  }
+  // A configuration source is read from its files: a full fetch and checkout.
+  const clientSteps = calls
+    .filter(({ args }) => args[1] === clientDirectory)
+    .map(({ args }) => command(args));
+  expect(clientSteps.some((step) => step.includes('--filter=blob:none'))).toBe(
+    false,
+  );
+  expect(clientSteps.some((step) => step[0] === 'ls-tree')).toBe(false);
+  expect(clientSteps.some((step) => step[0] === 'update-ref')).toBe(false);
+  expect(clientSteps).toContainEqual(['checkout', '--detach', revision]);
+});
+
+test('a runtime file listing names only the read files the commit has', () => {
+  const other = '1'.repeat(40);
+  expect(runtimeFileBlobs(runtimeListing)).toEqual([composeBlob, caddyBlob]);
+  expect(
+    runtimeFileBlobs(
+      [
+        `100644 blob ${other}\tREADME.md`,
+        `040000 tree ${other}\tservices/proxy/Caddyfile`,
+        `100644 blob ${composeBlob}\tcompose.yml`,
+        `100644 blob ${composeBlob}\tcompose.yml`,
+        `100644 blob nothex\tservices/proxy/Caddyfile`,
+        '',
+      ].join('\0'),
+    ),
+  ).toEqual([composeBlob]);
+  expect(runtimeFileBlobs('')).toEqual([]);
+});
+
+testPosix(
+  'a blobless runtime acquired by real Git serves every runtime read without its remote',
+  async () => {
+    const root = mkdtempSync(join(tmpdir(), 'tale-runtime-blobless-'));
+    roots.push(root);
+    const work = join(root, 'work');
+    const remote = join(root, 'remote.git');
+    const run = (directory: string, ...args: string[]) =>
+      execFileSync('git', ['-C', directory, ...args], {
+        encoding: 'utf8',
+        stdio: 'pipe',
+        env: {
+          PATH: process.env.PATH,
+          HOME: root,
+          GIT_CONFIG_NOSYSTEM: '1',
+          GIT_AUTHOR_NAME: 'Tale Test',
+          GIT_AUTHOR_EMAIL: 'test@example.invalid',
+          GIT_COMMITTER_NAME: 'Tale Test',
+          GIT_COMMITTER_EMAIL: 'test@example.invalid',
+        },
+      }).trim();
+    const write = (file: string, content: string) => {
+      execFileSync('mkdir', ['-p', dirname(join(work, file))]);
+      writeFileSync(join(work, file), content);
+    };
+    execFileSync('mkdir', ['-p', work]);
+    run(work, 'init', '-q', '--template=', '-b', 'main');
+    write('compose.yml', 'services: {}\n');
+    write('services/proxy/Caddyfile', ':80 {\n}\n');
+    write(RUNTIME_SOURCE_FILES[2], 'export const ENGINE_PROTOCOL = 2;\n');
+    write(
+      'services/platform/backend/db/migrations/0163_automation_legacy_protocol.sql',
+      'select 1;\n',
+    );
+    for (const schema of ['private_knowledge', 'public_web'])
+      write(
+        `services/db/migrations/knowledge-db/${schema}/20240101000000_init.sql`,
+        'select 1;\n',
+      );
+    write('services/platform/unread.ts', 'x'.repeat(4096));
+    run(work, 'add', '-A');
+    run(work, 'commit', '-q', '-m', 'runtime');
+    const pinned = run(work, 'rev-parse', 'HEAD');
+    run(work, 'tag', '-a', '-m', 'v0.5.74', 'v0.5.74');
+    write('later.txt', 'later\n');
+    run(work, 'add', '-A');
+    run(work, 'commit', '-q', '-m', 'later');
+    run(work, 'tag', 'v0.5.75');
+    execFileSync('git', ['clone', '-q', '--bare', work, remote], {
+      stdio: 'pipe',
+    });
+    run(remote, 'config', 'uploadpack.allowFilter', 'true');
+    run(remote, 'config', 'uploadpack.allowAnySHA1InWant', 'true');
+    // Neither is read as content: the migrations are read by name alone.
+    const unread = [
+      run(work, 'rev-parse', `${pinned}:services/platform/unread.ts`),
+      run(
+        work,
+        'rev-parse',
+        `${pinned}:services/platform/backend/db/migrations/0163_automation_legacy_protocol.sql`,
+      ),
+    ];
+
+    const request = { repository: TALE_REPOSITORY, revision: pinned };
+    await withDeploymentSources(
+      [request],
+      {
+        // The real Git, with the canonical remote swapped for the local one.
+        run: (command, args, options) =>
+          exec(
+            command,
+            args.map((arg) =>
+              arg === TALE_REPOSITORY
+                ? `file://${remote}`
+                : arg === 'protocol.file.allow=never'
+                  ? 'protocol.file.allow=always'
+                  : arg,
+            ),
+            options,
+          ),
+      },
+      async (source) => {
+        const directory = source(request);
+        // With the remote gone, a read that needed a lazy fetch would fail.
+        rmSync(remote, { recursive: true, force: true });
+        expect(git(directory, 'rev-parse', 'HEAD').toString().trim()).toBe(
+          pinned,
+        );
+        expect(git(directory, 'show', `${pinned}:compose.yml`).toString()).toBe(
+          'services: {}\n',
+        );
+        expect(
+          git(
+            directory,
+            'show',
+            `${pinned}:services/proxy/Caddyfile`,
+          ).toString(),
+        ).toBe(':80 {\n}\n');
+        expect(
+          git(directory, 'tag', '--points-at', pinned).toString().trim(),
+        ).toBe('v0.5.74');
+        expect(git(directory, 'tag', '-l').toString().trim()).toBe('v0.5.74');
+        expect(sourceAutomationProtocol(directory, pinned)).toBe(2);
+        expect(sourceMigrationInventory(directory, pinned)[0]!.ids).toEqual([
+          '0163_automation_legacy_protocol.sql',
+        ]);
+        // Only the unread blobs stayed on the server; no working tree.
+        expect(
+          git(directory, 'rev-list', '--objects', '--missing=print', pinned)
+            .toString()
+            .split('\n')
+            .filter((line) => line.startsWith('?'))
+            .sort(),
+        ).toEqual(unread.map((blob) => `?${blob}`).sort());
+        expect(existsSync(join(directory, 'compose.yml'))).toBe(false);
+      },
+    );
+  },
+  30_000,
+);
