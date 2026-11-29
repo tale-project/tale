@@ -1,0 +1,43 @@
+# Captured from the pinned OpenCode CLI (1.18.34) against a local stand-in
+# for the chat API (2026-11-29). Session/part ids and timestamps are
+# normalized. The model's answer reached its output limit (finish reason
+# "length"): OpenCode ended the session there and exited 0.
+events:
+  - type: step_start
+    timestamp: 1795000000000
+    sessionID: ses_length
+    part:
+      id: prt_length_1
+      messageID: msg_length_1
+      sessionID: ses_length
+      type: step-start
+  - type: text
+    timestamp: 1795000000000
+    sessionID: ses_length
+    part:
+      id: prt_length_2
+      messageID: msg_length_1
+      sessionID: ses_length
+      type: text
+      text: LAB_TRUNCATED_ANSWER
+      time:
+        start: 1794999999979
+        end: 1794999999983
+  - type: step_finish
+    timestamp: 1795000000000
+    sessionID: ses_length
+    part:
+      id: prt_length_3
+      reason: length
+      messageID: msg_length_1
+      sessionID: ses_length
+      type: step-finish
+      tokens:
+        total: 110
+        input: 100
+        output: 10
+        reasoning: 0
+        cache:
+          write: 0
+          read: 0
+      cost: 0
