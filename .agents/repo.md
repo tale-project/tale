@@ -208,7 +208,11 @@ Tale is a monorepo on Bun workspaces; every workspace script runs through
     whose rebase onto `main` rewrites it; rebase an open pull request after the line moved).
     Either way its title must itself be commitlint-shaped, and its own CI runs every suite its
     paths owe. Renovate's pull requests stay on `main`, which they keep patched, and reach the
-    feature line with its next rebase.
+    feature line with its next rebase. They open on Monday mornings, one grouped pull request
+    per ecosystem (JavaScript packages, Docker images, Python packages, GitHub Actions), with
+    Bun, better-auth and CodeMirror each moving as one group across them; a major is a pull
+    request of its own and a security update opens at once, alone
+    (`tools/cli/scripts/renovate-grouping.test.ts`).
 
   No branch has to be up to date with its base — never rebase, merge `main` in or
   `gh pr update-branch` just because a PR reads *behind*; rebase only for a real conflict

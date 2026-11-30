@@ -17,6 +17,7 @@ on:
     paths:
       - '.gitattributes'
       - '.github/release-candidate-contract.json'
+      - '.github/renovate.json'
       - 'tools/cli/**'
       - 'services/platform/backend/core/**'
       - 'services/platform/backend/auth/**'

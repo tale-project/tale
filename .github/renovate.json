@@ -18,6 +18,7 @@
     "minimumReleaseAge": null,
     "schedule": [],
     "prCreation": "immediate",
+    "groupName": null,
     "labels": ["dependencies", "security"]
   },
   "osvVulnerabilityAlerts": true,
@@ -47,16 +48,32 @@
   ],
   "packageRules": [
     {
-      "description": "Patch updates: 30 day stabilization, grouped",
+      "description": "Patch updates: 30 day stabilization",
       "matchUpdateTypes": ["patch", "digest", "pin"],
-      "minimumReleaseAge": "30 days",
-      "groupName": "patch updates"
+      "minimumReleaseAge": "30 days"
     },
     {
-      "description": "Minor updates: 60 day stabilization, grouped",
+      "description": "Minor updates: 60 day stabilization",
       "matchUpdateTypes": ["minor"],
-      "minimumReleaseAge": "60 days",
-      "groupName": "minor updates"
+      "minimumReleaseAge": "60 days"
+    },
+    {
+      "description": "Non-major JavaScript updates: one weekly group (tools/cli/scripts/renovate-grouping.test.ts)",
+      "matchDatasources": ["npm"],
+      "matchUpdateTypes": ["minor", "patch", "digest", "pin"],
+      "groupName": "javascript packages"
+    },
+    {
+      "description": "Non-major Docker image updates, Dockerfile, Compose and the regex-pinned images alike: one weekly group, apart from the packages since they change the shipped images",
+      "matchDatasources": ["docker"],
+      "matchUpdateTypes": ["minor", "patch", "digest", "pin", "pinDigest"],
+      "groupName": "docker images"
+    },
+    {
+      "description": "Non-major Python requirement updates: one weekly group",
+      "matchDatasources": ["pypi"],
+      "matchUpdateTypes": ["minor", "patch", "digest", "pin"],
+      "groupName": "python packages"
     },
     {
       "description": "Dockerfile images (FROM, COPY --from and the # syntax= frontend) are pinned by digest, image:tag@sha256:…: a tag can be rebuilt under the same name, a digest cannot. Renovate keeps each digest current and opens a pin update for any such reference added without one (tools/cli/scripts/oci-image-metadata.test.ts refuses them too). Scoped to the dockerfile manager so Compose images are not re-pinned.",
@@ -68,6 +85,11 @@
       "matchManagers": ["github-actions"],
       "groupName": "github actions",
       "minimumReleaseAge": "7 days"
+    },
+    {
+      "description": "Bun moves as one across ecosystems: the root packageManager pin and every oven/bun image share a version (tools/cli/scripts/bun-toolchain.test.ts)",
+      "matchPackageNames": ["bun", "oven/bun"],
+      "groupName": "bun"
     },
     {
       "description": "Disable Convex-related packages (manual upgrades only)",
