@@ -196,6 +196,7 @@ import { checkTaskSubtreeDeletion } from './domains/tasks/delete-subtree.integra
 import { checkTaskDependencyResolution } from './domains/tasks/dependencies.integration.ts';
 import { checkTaskDescriptionMentions } from './domains/tasks/description-mentions.integration.ts';
 import { checkDispatchAcrossProjects } from './domains/tasks/dispatch-across-projects.integration.ts';
+import { checkStandingRoleWaitsForWork } from './domains/tasks/dispatch-role-when.integration.ts';
 import {
   checkDispatchRampAndBudget,
   checkFleetDispatch,
@@ -66787,6 +66788,10 @@ async function main(): Promise<void> {
       [
         'checkDispatchAcrossProjects',
         () => checkDispatchAcrossProjects(sql, baseUrl, authCtx, record),
+      ],
+      [
+        'checkStandingRoleWaitsForWork',
+        () => checkStandingRoleWaitsForWork(sql, authCtx, record),
       ],
       [
         'checkHeavyPhaseLeases',

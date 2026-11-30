@@ -84,6 +84,8 @@ A standing role starts one agent on its own task on a schedule, for work that re
 
 At each occurrence, dispatch moves the task to **In progress** and starts the agent with the brief, labelled with the occurrence in the role's time zone — for example `manager 2026-10-14 16:30 Europe/Zurich`. An occurrence that finds the role still working is folded into that run instead of starting a second one. After an outage, only the latest missed occurrence runs. Each occurrence is decided once, even if two passes meet it, and the role's task is never started as ready work.
 
+A role can wait for work, so a sweep that would find nothing costs no run. Declare `when` on the role in its `project-dispatch` declaration (below) with the columns it looks in (`backlog`, `todo`, `in_progress`, `in_review`) and optionally the labels that select or rule out a task (`include`, `exclude`, by name). At each occurrence, dispatch looks on every board it serves, its own and each source it reaches, for an open task that matches; a standing role's own task never counts. When it finds one, the role starts as usual. When it finds none, nothing starts, and the occurrence reads **Not started: nothing to do**. **Edit** keeps a role's `when` as declared.
+
 ## Hold work behind a gate
 
 A gate holds the ready work it governs while a signal from outside says so — for example while your CI system's runner queue is full. Declare the gate under **Gates** in **Edit**: a **Key**, the **Labels it holds** (none holds all ready work), and either let a person hold and open it or let it judge a value with **Hold at** and **Open again below**. A held gate opens again only below the second value, half of the first unless you set it, so a signal near the threshold does not switch it back and forth.

@@ -670,6 +670,47 @@ describe('a dispatch serves another board only when its writer may edit that boa
     ).resolves.toEqual([]);
   });
 
+  it('lets a standing role’s work pre-check name a label of any board it serves, and names one of none [TASK-R88]', async () => {
+    const role = {
+      key: 'triage',
+      taskId: 'task-manager',
+      agentId: 'scribe',
+      cron: '10 * * * *',
+      timezone: 'UTC',
+    };
+    await expect(
+      check({
+        sources: [{ projectId: 'p-tale' }],
+        standingRoles: [
+          {
+            ...role,
+            when: {
+              statuses: ['backlog'],
+              labels: { include: ['ready'], exclude: ['release'] },
+            },
+          },
+        ],
+      }),
+    ).resolves.toEqual([]);
+    await expect(
+      check({
+        sources: [{ projectId: 'p-tale' }],
+        standingRoles: [
+          {
+            ...role,
+            when: { statuses: ['in_review'], labels: { exclude: ['nowhere'] } },
+          },
+        ],
+      }),
+    ).resolves.toEqual([
+      {
+        path: 'standingRoles.0.when.labels.exclude.0',
+        message:
+          'No label named "nowhere" is in this project or any project it serves.',
+      },
+    ]);
+  });
+
   it('names a board its writer may not edit, an archived one, one of no project, and its own', async () => {
     const issues = await check({
       sources: [

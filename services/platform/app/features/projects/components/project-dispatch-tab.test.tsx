@@ -680,11 +680,34 @@ describe('the Dispatch page of a configured dispatch', () => {
             nextAt: null,
             last: null,
           },
+          {
+            key: 'triage',
+            agentId: 'agent-scribe',
+            taskId: 'task-routing',
+            taskTitle: 'Route reviews',
+            mode: null,
+            cron: '10 * * * *',
+            timezone: 'UTC',
+            nextAt: NOW + 30 * 60_000,
+            last: {
+              label: 'triage 2026-10-14 14:10 UTC',
+              outcome: 'refused',
+              runId: null,
+              reason: 'nothing_to_do',
+              at: NOW - 30 * 60_000,
+            },
+          },
         ],
       }),
     );
     renderTab();
     const roles = await table(t('dispatch.roles.caption'));
+    // A role that waits for work and found none [TASK-R88].
+    expect(
+      within(rowOf(roles, 'triage')).getByText(
+        t('dispatch.roles.refusal.nothing_to_do'),
+      ),
+    ).toBeInTheDocument();
     const manager = rowOf(roles, 'manager');
     expect(within(manager).getByText('Scribe')).toBeInTheDocument();
     expect(

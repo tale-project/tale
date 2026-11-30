@@ -755,6 +755,29 @@ describe('a declaration creates a fleet whole', () => {
     ).toEqual([]);
   });
 
+  test('counts a label a standing role waits for among what the declaration creates [TASK-R88]', async () => {
+    const api = platform();
+    await planPlatformConfiguration(
+      fleet({
+        dispatch: {
+          ...dispatch,
+          // The pool takes any ready work; only the role names the label.
+          labels: { include: [] },
+          standingRoles: [
+            {
+              ...dispatch.standingRoles[0],
+              when: { statuses: ['backlog'], labels: { include: ['Release'] } },
+            },
+          ],
+        },
+      }),
+      api.client,
+      { environment },
+    );
+    const check = api.requests.find(({ path }) => path.endsWith('/check'));
+    expect(check?.body).toMatchObject({ planned: { labels: ['Release'] } });
+  });
+
   test('sends the check only what the dispatch names of all the declaration creates [TASK-R69]', async () => {
     const api = platform();
     // More agents than a dispatch pool holds, each with its serving; the

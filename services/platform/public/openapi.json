@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Tale Platform API",
-    "version": "3.53.0",
+    "version": "3.54.0",
     "contact": {
       "name": "Tale",
       "url": "https://tale.dev"
@@ -14921,6 +14921,49 @@
                                 "type": "string",
                                 "minLength": 1,
                                 "maxLength": 4000
+                              },
+                              "when": {
+                                "type": "object",
+                                "properties": {
+                                  "statuses": {
+                                    "minItems": 1,
+                                    "maxItems": 4,
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string",
+                                      "enum": [
+                                        "backlog",
+                                        "todo",
+                                        "in_progress",
+                                        "in_review"
+                                      ]
+                                    }
+                                  },
+                                  "labels": {
+                                    "type": "object",
+                                    "properties": {
+                                      "include": {
+                                        "maxItems": 20,
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 50
+                                        }
+                                      },
+                                      "exclude": {
+                                        "maxItems": 20,
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 50
+                                        }
+                                      }
+                                    }
+                                  }
+                                },
+                                "required": ["statuses"]
                               }
                             },
                             "required": [
@@ -45960,7 +46003,7 @@
         "description": "The version of this contract (`info.version`) the serving instance implements — semver for the wire",
         "schema": {
           "type": "string",
-          "example": "3.53.0"
+          "example": "3.54.0"
         }
       },
       "Location": {

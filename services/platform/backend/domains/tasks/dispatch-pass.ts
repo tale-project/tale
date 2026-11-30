@@ -8,6 +8,7 @@ import {
   type DispatchStatus,
   type ProjectDispatch,
   type ProjectDispatchRole,
+  type ProjectDispatchRoleWhen,
 } from '@tale/shared/schemas/project-dispatch';
 import type { Sql, TransactionSql } from 'postgres';
 
@@ -550,6 +551,9 @@ async function startPick(
   }
 }
 
+/** Why an occurrence of a role that waits for work started nothing. */
+const ROLE_NOTHING_TO_DO = 'nothing_to_do';
+
 /**
  * Decide the standing roles that are due and start each one's agent on its
  * task. The occurrence's row is claimed in the transaction that starts the
@@ -561,6 +565,9 @@ async function runStandingRoles(
     organizationId: string;
     projectId: string;
     roles: readonly ProjectDispatchRole[];
+    /** The boards the dispatch serves now: its own, then every source it
+     * reaches. A role's work pre-check looks on these. */
+    boardIds: readonly string[];
     since: number;
     now: number;
   },
@@ -579,9 +586,40 @@ async function runStandingRoles(
     since: args.since,
     now: args.now,
   });
+  const roleTasks = args.roles.map((role) => role.taskId);
   for (const occurrence of due) {
     const { role } = occurrence;
     const occurrenceId = roleOccurrenceId(role.key, occurrence.occurrenceAt);
+    // A role that waits for work starts nothing while none is there: the
+    // occurrence is decided as not started, so an idle sweep costs no run.
+    if (
+      role.when !== undefined &&
+      !(await roleFindsWork(sql, {
+        organizationId: args.organizationId,
+        boardIds: args.boardIds,
+        when: role.when,
+        roleTasks,
+      }))
+    ) {
+      await sql`
+        INSERT INTO app.project_standing_role_occurrences (
+          org_id, project_id, role_key, occurrence_at_ms, label, outcome,
+          reason, recorded_at_ms
+        ) VALUES (
+          ${args.organizationId}, ${args.projectId}, ${role.key},
+          ${occurrence.occurrenceAt}, ${occurrence.label}, 'refused',
+          ${ROLE_NOTHING_TO_DO}, ${Date.now()}
+        )
+        ON CONFLICT (project_id, role_key, occurrence_at_ms) DO NOTHING
+      `;
+      held.push({
+        taskId: role.taskId,
+        agentId: role.agentId,
+        reason: ROLE_NOTHING_TO_DO,
+        role: role.key,
+      });
+      continue;
+    }
     let outcome:
       | { kind: 'started'; runId: string }
       | { kind: 'coalesced'; runId: string }
@@ -690,6 +728,49 @@ async function runStandingRoles(
     }
   }
   return { started, held };
+}
+
+/**
+ * Whether a role's work pre-check finds a task (TASK-R88): an open task on
+ * one of the boards, in one of its columns, that its labels select, matched
+ * by name on any of those boards. A standing role's own task never counts.
+ */
+async function roleFindsWork(
+  sql: Sql,
+  args: {
+    organizationId: string;
+    boardIds: readonly string[];
+    when: ProjectDispatchRoleWhen;
+    roleTasks: readonly string[];
+  },
+): Promise<boolean> {
+  const { organizationId, when } = args;
+  const boardIds = [...args.boardIds];
+  const labels = await labelIdsByName(sql, {
+    organizationId,
+    projectIds: boardIds,
+    names: [...(when.labels?.include ?? []), ...(when.labels?.exclude ?? [])],
+  });
+  const idsOf = (names: readonly string[] | undefined) =>
+    names === undefined
+      ? null
+      : names.flatMap((name) => labels.get(name.toLowerCase()) ?? []);
+  const include = idsOf(when.labels?.include);
+  const exclude = idsOf(when.labels?.exclude);
+  const rows = await sql<{ found: boolean }[]>`
+    SELECT EXISTS (
+      SELECT 1 FROM app.tasks t
+      WHERE t.org_id = ${organizationId}
+        AND t.project_id = ANY(${boardIds})
+        AND t.status = ANY(${[...when.statuses]})
+        AND t.archived_at_ms IS NULL
+        AND NOT (t.id = ANY(${[...args.roleTasks]}))
+        AND (${include === null} OR t.label_ids && ${include ?? []}::text[])
+        AND (${exclude === null}
+          OR NOT (coalesce(t.label_ids, '{}') && ${exclude ?? []}::text[]))
+    ) AS found
+  `;
+  return rows[0]?.found === true;
 }
 
 async function recordOccurrenceInTx(
@@ -997,18 +1078,6 @@ export async function runDispatchPass(
       return result;
     }
 
-    const roles = config.standingRoles ?? [];
-    if (roles.length > 0) {
-      const outcome = await runStandingRoles(sql, {
-        ...input,
-        roles,
-        since: stored.updatedAt,
-        now: startedAt,
-      });
-      started.push(...outcome.started);
-      held.push(...outcome.held);
-    }
-
     // The other boards it serves, judged now: one it no longer reaches is
     // skipped, and the pass says why.
     const sources = await judgeDispatchSources(sql, {
@@ -1016,6 +1085,25 @@ export async function runDispatchPass(
       sources: config.sources ?? [],
       authorityUserId: stored.updatedBy,
     });
+
+    const roles = config.standingRoles ?? [];
+    if (roles.length > 0) {
+      const outcome = await runStandingRoles(sql, {
+        ...input,
+        roles,
+        boardIds: [
+          input.projectId,
+          ...sources
+            .filter((source) => source.skipped === null)
+            .map((source) => source.projectId),
+        ],
+        since: stored.updatedAt,
+        now: startedAt,
+      });
+      started.push(...outcome.started);
+      held.push(...outcome.held);
+    }
+
     for (const source of sources) {
       if (source.skipped === null) continue;
       held.push({

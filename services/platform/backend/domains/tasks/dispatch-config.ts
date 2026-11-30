@@ -179,8 +179,9 @@ interface DispatchFacts {
 
 /** A label a dispatch names, the field it sits in, and where it is
  * looked up: the project's own board (`own`), one source's board, or — for
- * a gate, which governs by label across every board the dispatch serves —
- * any of them (`anywhere`). */
+ * a gate, which governs by label across every board the dispatch serves,
+ * and a standing role's work pre-check, which looks on all of them — any of
+ * them (`anywhere`). */
 interface LabelRef {
   name: string;
   path: string;
@@ -215,6 +216,16 @@ function dispatchLabelRefs(dispatch: ProjectDispatch): LabelRef[] {
         path: `gates.${gateIndex}.labels.${index}`,
         scope: 'anywhere' as const,
       })),
+    ),
+    // A role's work pre-check looks on every board the dispatch serves.
+    ...(dispatch.standingRoles ?? []).flatMap((role, roleIndex) =>
+      (['include', 'exclude'] as const).flatMap((list) =>
+        (role.when?.labels?.[list] ?? []).map((name, index) => ({
+          name,
+          path: `standingRoles.${roleIndex}.when.labels.${list}.${index}`,
+          scope: 'anywhere' as const,
+        })),
+      ),
     ),
   ];
 }

@@ -198,6 +198,11 @@ function plannedForDispatch(
       ...(dispatch.labels?.include ?? []),
       ...(dispatch.labels?.exclude ?? []),
       ...(dispatch.gates ?? []).flatMap((gate) => gate.labels ?? []),
+      ...roles.flatMap((role) =>
+        (role.when?.labels?.include ?? []).concat(
+          role.when?.labels?.exclude ?? [],
+        ),
+      ),
     ].map((name) => name.toLowerCase()),
   );
   const created = (context.declared ?? []).filter(

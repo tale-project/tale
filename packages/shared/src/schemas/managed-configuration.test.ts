@@ -299,6 +299,35 @@ describe('managed project dispatch declarations read as the platform stores them
     }
   });
 
+  it('keeps a standing role’s work pre-check as written', () => {
+    const when = {
+      statuses: ['backlog', 'in_review'],
+      labels: { include: ['intake'], exclude: ['hold'] },
+    };
+    expect(
+      managedProjectDispatchSchema.parse({
+        ...config,
+        standingRoles: [{ ...role, when }],
+      }).standingRoles?.[0]?.when,
+    ).toEqual(when);
+  });
+
+  it.each([
+    { statuses: [] },
+    { statuses: ['done'] },
+    { statuses: ['todo', 'todo'] },
+    { statuses: ['todo'], labels: { include: [''] } },
+    { statuses: ['todo'], query: 'anything' },
+    {},
+  ])('refuses a work pre-check it cannot read %j', (when) => {
+    expect(
+      managedProjectDispatchSchema.safeParse({
+        ...config,
+        standingRoles: [{ ...role, when }],
+      }).success,
+    ).toBe(false);
+  });
+
   it.each([
     { projectId: undefined },
     { projectId: '' },

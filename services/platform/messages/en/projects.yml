@@ -558,6 +558,7 @@ dispatch:
       blocked: 'Not started: an open blocker holds the task'
       in_review: 'Not started: the task is in review'
       closed: 'Not started: the task is closed'
+      nothing_to_do: 'Not started: nothing to do'
   sources:
     title: Boards it serves
     caption: Other projects whose ready tasks this dispatch takes too

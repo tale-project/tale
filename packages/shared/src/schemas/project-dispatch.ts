@@ -33,6 +33,17 @@ const identity = z
 export const DISPATCH_STATUSES = ['todo', 'backlog'] as const;
 export type DispatchStatus = (typeof DISPATCH_STATUSES)[number];
 
+/** The columns a standing role's work pre-check may look in: every open
+ * one, so a review sweep can wait for In review. */
+export const DISPATCH_ROLE_WHEN_STATUSES = [
+  'backlog',
+  'todo',
+  'in_progress',
+  'in_review',
+] as const;
+export type DispatchRoleWhenStatus =
+  (typeof DISPATCH_ROLE_WHEN_STATUSES)[number];
+
 /** Which tasks an agent of the pool may take: only those assigned to it, or
  * also unassigned ones, which it is then assigned. */
 export const DISPATCH_ASSIGNMENTS = ['assigned', 'pool'] as const;
@@ -130,6 +141,26 @@ export const projectDispatchSourceSchema = z.strictObject({
 });
 export type ProjectDispatchSource = z.infer<typeof projectDispatchSourceSchema>;
 
+/**
+ * A standing role's work pre-check: an occurrence starts the role only
+ * when a board the dispatch serves (its own, or a source it reaches now)
+ * holds an open task in one of `statuses` that `labels` select, matched by
+ * label name on any of those boards. A standing role's own task never
+ * counts. An occurrence that finds none starts nothing, so an idle sweep
+ * spends no run; it reads as not started, with nothing to do.
+ */
+export const projectDispatchRoleWhenSchema = z.strictObject({
+  statuses: z
+    .array(z.enum(DISPATCH_ROLE_WHEN_STATUSES))
+    .min(1)
+    .max(DISPATCH_ROLE_WHEN_STATUSES.length)
+    .refine(unique, 'A column appears once.'),
+  labels: labelFilterSchema.optional(),
+});
+export type ProjectDispatchRoleWhen = z.infer<
+  typeof projectDispatchRoleWhenSchema
+>;
+
 /** A role key: lower-case letters, digits and inner hyphens, 1 to 64
  * characters. It names the role in occurrence labels and readbacks. */
 export const dispatchRoleKeySchema = z
@@ -186,6 +217,8 @@ export const projectDispatchRoleSchema = z.strictObject({
   mode: z.string().trim().min(1).max(40).optional(),
   /** What the agent addresses first on every occurrence. */
   brief: z.string().trim().min(1).max(DISPATCH_ROLE_BRIEF_MAX).optional(),
+  /** Start an occurrence only when there is work for it (none: always). */
+  when: projectDispatchRoleWhenSchema.optional(),
 });
 export type ProjectDispatchRole = z.infer<typeof projectDispatchRoleSchema>;
 
