@@ -1,3 +1,4 @@
+import { readTaskProvenance } from '@tale/shared/schemas/task-provenance';
 import {
   taskAgentResumeFromSchema,
   taskDelegateReviewInputSchema,
@@ -187,7 +188,7 @@ export function toolResultFromError(error: unknown): ToolResult {
 type ProjectLabel = { name: string; key?: string };
 
 /** The compact task shape the list/read tools answer with — identity, board
- * position, the label names, the external-sync key, and the schedule and
+ * position, the label names, the external-sync key, its provenance, and the schedule and
  * repeat rule when the row carries them; `description` only on `task_get`. */
 function compactTask(
   task: Doc<'tasks'> & { pendingReview?: PendingReviewIdentity | null },
@@ -200,6 +201,7 @@ function compactTask(
   // (`domains/tasks/agent-labels.ts`); a row without them says nothing,
   // rather than "none".
   const labels: unknown = task.labels;
+  const provenance = readTaskProvenance(task.provenance);
   return {
     taskId: String(task._id),
     number: task.number,
@@ -234,6 +236,10 @@ function compactTask(
     ...(task.externalUrl !== undefined
       ? { externalUrl: task.externalUrl }
       : {}),
+    // Where the task came from, as recorded at its creation and never
+    // changed since (TASK-R89): who opened its issue upstream weighs more
+    // than a label anyone with label rights could set.
+    ...(provenance !== null ? { provenance } : {}),
     commentCount: task.commentCount ?? 0,
     ...(task.pendingReview !== undefined
       ? { pendingReview: task.pendingReview }

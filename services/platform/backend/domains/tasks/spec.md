@@ -1128,6 +1128,19 @@ The failed source saves nothing, and reads the same batch on the next run.
 - **Example**: Mia's sync lists the repositories web and mobile. GitHub refuses the token for web
   → mobile's new issues become tasks, and web's receipt says `unauthorized`.
 
+### TASK-R89 · A task made from a tracker's issue keeps where it came from, unchanged
+
+When Tale creates a task from a tracker's issue, the task records the tracker and, when the issue
+sync read one, who opened the issue there and their standing on the repository. It is recorded
+once, at the creation, and nothing changes it after: not a later sync that reads another author,
+not an edit of the task, not a write to the database. A project agent reads it beside the task's
+labels, and a standing this version does not know is left out rather than guessed.
+
+- **Example**: Mia's sync reads issue 7 of web, which octocat opened without any standing on the
+  repository → its task records GitHub and octocat with `NONE`. The next day Mia relabels the task
+  and the sync reads the issue again → the task still records octocat with `NONE`, and an agent
+  that finds the task reads it so.
+
 ### TASK-R54 · By default an issue sync fails only when every one of its sources failed
 
 While some sources succeed, the step succeeds, with the failed sources' errors in their receipts.

@@ -142,6 +142,19 @@ describe('Forgejo issue intake', () => {
     });
   });
 
+  it('names who opened each issue, with no standing Forgejo does not name [TASK-R89]', async () => {
+    fetchPage.mockResolvedValueOnce(
+      response([forgejoIssue(1), forgejoIssue(2, { user: null })]),
+    );
+    const imported = (await list()) as {
+      issues: Array<{ author?: unknown }>;
+    };
+    expect(imported.issues.map((issue) => issue.author)).toEqual([
+      { login: 'mia' },
+      undefined,
+    ]);
+  });
+
   it('reads the open pull requests one user opened [TASK-R64]', async () => {
     const labels = [{ name: 'dependencies' }, { name: 'UI' }];
     fetchPage.mockResolvedValueOnce(

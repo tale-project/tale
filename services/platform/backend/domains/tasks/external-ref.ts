@@ -1,10 +1,15 @@
 import {
+  isIssueTrackerSystem,
   issueSourceScope,
   issueTracker,
   issueTrackersScopedBy,
   taskExternalIssueSchema,
   type TaskExternalIssue,
 } from '@tale/shared/schemas/task-external-issue';
+import type {
+  TaskAuthor,
+  TaskProvenance,
+} from '@tale/shared/schemas/task-provenance';
 import type { Sql, TransactionSql } from 'postgres';
 
 import type { LegacyRunQuarantine } from '../../../lib/engine/api/dispatch.ts';
@@ -221,6 +226,10 @@ export interface UpsertTaskByExternalRefArgs {
   /** Source-only synchronization: stable vendor identity and observed source
    * content never overwrite the existing Tale task's human-owned fields. */
   externalIssue?: TaskExternalIssue;
+  /** Who opened the issue, as Tale's issue sync read it from the tracker:
+   * a task this call creates from `externalIssue` records it in its
+   * provenance, which nothing changes after (TASK-R89). */
+  author?: TaskAuthor;
   /** Cut to `TASK_DESCRIPTION_MAX`, ending in "…", as the title is cut to
    * its cap — an import never refuses the text it carries. */
   description?: string;
@@ -750,13 +759,22 @@ export async function upsertTaskByExternalRef(
           externalSystem,
           description,
         });
+  // A task made from a tracker's issue records where it came from, once.
+  const provenance: TaskProvenance | null =
+    source !== undefined && isIssueTrackerSystem(externalSystem)
+      ? {
+          system: externalSystem,
+          ...(args.author !== undefined ? { author: args.author } : {}),
+        }
+      : null;
   const inserted = await tx<{ id: string }[]>`
     INSERT INTO app.tasks (
       org_id, project_id, title, description, status, priority, label_ids,
       assignee_type, assignee_id, rank, number, external_system, external_id,
       external_url, external_source_id, external_issue, external_issue_source_scopes,
       completed_at_ms, external_closed_at_ms, created_by,
-      created_by_type, created_at_ms, updated_at_ms, status_changed_at_ms
+      created_by_type, created_at_ms, updated_at_ms, status_changed_at_ms,
+      provenance
     ) VALUES (
       ${args.organizationId}, ${projectId}, ${title}, ${storedDescription},
       ${status}, ${args.priority ?? null}, ${labelIds},
@@ -768,7 +786,8 @@ export async function upsertTaskByExternalRef(
       ${status === 'done' ? now : null},
       ${createdByUser ? args.actorId : (ownerAutomation ?? args.actorId)},
       ${createdByUser ? 'user' : ownerAutomation !== null ? 'app' : 'agent'},
-      ${now}, ${now}, ${now}
+      ${now}, ${now}, ${now},
+      ${provenance === null ? null : tx.json(provenance)}
     )
     ON CONFLICT DO NOTHING
     RETURNING id

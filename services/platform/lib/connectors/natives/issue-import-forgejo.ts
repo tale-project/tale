@@ -31,6 +31,7 @@ import {
   get,
   invalid,
   isPullRequestRow,
+  issueAuthor,
   itemTypeSchema,
   limit,
   nameList,
@@ -129,6 +130,7 @@ function forgejoIssue(
   const kind = isPullRequestRow(raw) ? 'pulls' : 'issues';
   const url = `${args.endpoint}/${repoPath(args.fullName)}/${kind}/${row.number}`;
   const updatedAt = sourceTime(row.updated_at);
+  const author = issueAuthor(row);
   return {
     externalSystem: 'forgejo',
     externalId: `${args.endpoint}/${args.fullName.toLowerCase()}#${row.number}`,
@@ -146,6 +148,7 @@ function forgejoIssue(
       syncedAt: 0,
       ...(updatedAt !== undefined && { updatedAt }),
     },
+    ...(author !== undefined ? { author } : {}),
   };
 }
 
