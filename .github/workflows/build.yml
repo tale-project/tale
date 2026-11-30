@@ -253,10 +253,11 @@ jobs:
           if [[ ! "$GITHUB_SHA" =~ ^[a-f0-9]{40}$ ]]; then
             echo '::error::Image source must be a full commit SHA'; exit 1
           fi
-          # A runner that sets no RUNNER_ARCH is read from its kernel.
+          # A runner that sets no RUNNER_ARCH is read from its kernel (`uname -m`
+          # says x86_64 or aarch64 on Linux, arm64 on macOS).
           case "${RUNNER_ARCH:-$(uname -m)}" in
-            X64 | x86_64) ARCH=amd64; SUFFIX='' ;;
-            ARM64 | aarch64) ARCH=arm64; SUFFIX=-arm64 ;;
+            X64 | x86_64 | amd64) ARCH=amd64; SUFFIX='' ;;
+            ARM64 | aarch64 | arm64) ARCH=arm64; SUFFIX=-arm64 ;;
             *) echo '::error::Images build on an X64 or ARM64 runner only'; exit 1 ;;
           esac
           if [ -n "${CANDIDATE_SHA:-}" ]; then
@@ -386,8 +387,8 @@ jobs:
         run: |
           set -euo pipefail
           case "${RUNNER_ARCH:-$(uname -m)}" in
-            X64 | x86_64) ARCH=amd64 ;;
-            ARM64 | aarch64) ARCH=arm64 ;;
+            X64 | x86_64 | amd64) ARCH=amd64 ;;
+            ARM64 | aarch64 | arm64) ARCH=arm64 ;;
             *) ARCH="${RUNNER_ARCH:-$(uname -m)}" ;;
           esac
           if [ "$ARCH" != "$IMAGE_ARCH" ]; then

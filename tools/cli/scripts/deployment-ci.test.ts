@@ -119,7 +119,7 @@ test.skipIf(process.platform === 'win32')(
       );
     }
     // An architecture the images are never built for has no tag.
-    for (const runner of ['X86', 'ARM', 'arm64', 'i686']) {
+    for (const runner of ['X86', 'ARM', 'i686', 'ppc64le']) {
       const result = await execute(script, {
         GITHUB_SHA: revision,
         PR_NUMBER: '913',
