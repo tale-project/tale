@@ -196,6 +196,27 @@ describe('the Dispatch editor form', () => {
     expect(saved[1]).not.toHaveProperty('when');
   });
 
+  it('keeps a work pre-check under the role’s key, so a role renamed in the editor drops it', () => {
+    const role = {
+      key: 'triage',
+      taskId: 'task-triage',
+      agentId: 'agent-scribe',
+      cron: '10 * * * *',
+      timezone: 'UTC',
+      when: { statuses: ['backlog' as const] },
+    };
+    const waiting: ProjectDispatch = { ...SPARSE, standingRoles: [role] };
+    const draft = values(waiting);
+    draft.standingRoles = draft.standingRoles.map((form) => ({
+      ...form,
+      key: 'router',
+    }));
+    const saved = toDispatch(draft, waiting).standingRoles ?? [];
+    // The docs say so: a renamed role declares its `when` again.
+    const { when: _when, ...rest } = role;
+    expect(saved[0]).toStrictEqual({ ...rest, key: 'router' });
+  });
+
   it('writes a field the stored dispatch left out only once it differs from what readers assume', () => {
     const draft = values(SPARSE);
     draft.perAgentConcurrency = '2';

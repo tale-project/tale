@@ -915,6 +915,8 @@
  * `in_review`) and optional `labels` (`include`, `exclude`, by name, on any
  * board the dispatch serves). An occurrence that finds no such task starts
  * nothing, and the readback's `standingRoles[].last` reads `outcome:
- * "refused"` with `reason: "nothing_to_do"`. Additive.
+ * "refused"` with `reason: "nothing_to_do"`, or `"work_label_missing"`
+ * when none of the labels it includes is on those boards. An `include`
+ * names at least one label. Additive.
  */
 export const API_CONTRACT_VERSION = '3.54.0';

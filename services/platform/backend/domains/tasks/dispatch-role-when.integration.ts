@@ -2,8 +2,11 @@
  * A standing role that waits for work, against real PostgreSQL. Triage
  * runs every minute on the Fleet board and looks for an intake task on the
  * boards its dispatch serves. With none there its occurrence starts
- * nothing and reads as not started with nothing to do; with an intake task
- * on the served board, Triage starts on its own task.
+ * nothing and reads as not started with nothing to do — the intake-labelled
+ * task of the served board's own standing role is no work for it; with an
+ * intake task on the served board, Triage starts on its own task; once the
+ * label is gone from every served board it reads as waiting for a label no
+ * board has.
  */
 
 import { randomUUID } from 'node:crypto';
@@ -37,6 +40,7 @@ export async function checkStandingRoleWaitsForWork(
   const router = randomUUID();
   const triageTask = randomUUID();
   const arrival = randomUUID();
+  const boardRoleTask = randomUUID();
   const model = `itest-role-when-${suffix}`;
   const now = Date.now();
   const release = await holdAgentJobs(
@@ -84,6 +88,36 @@ export async function checkStandingRoleWaitsForWork(
         created_at_ms, updated_at_ms)
       VALUES (${triageTask}, ${orgId}, ${fleet}, 'Triage', 'todo', NULL,
         'agent', ${router}, 'a', ${userId}, 'user', ${now}, ${now})
+    `;
+    // The served board's own standing role's task, in the column and with
+    // the label Triage looks for: a role's task, never work for another.
+    await sql`
+      INSERT INTO app.tasks (id, org_id, project_id, title, status, priority,
+        assignee_type, assignee_id, rank, label_ids, created_by,
+        created_by_type, created_at_ms, updated_at_ms)
+      VALUES (${boardRoleTask}, ${orgId}, ${board}, 'Development manager',
+        'backlog', NULL, NULL, NULL, 'b', ARRAY[${intake}]::text[],
+        ${userId}, 'user', ${now}, ${now})
+    `;
+    await sql`
+      INSERT INTO app.project_dispatch (project_id, org_id, config, enabled,
+        updated_by, created_at_ms, updated_at_ms)
+      VALUES (${board}, ${orgId}, ${sql.json({
+        enabled: false,
+        agents: [],
+        maxConcurrentRuns: 1,
+        statuses: ['todo'],
+        assignment: 'assigned',
+        standingRoles: [
+          {
+            key: 'manager',
+            taskId: boardRoleTask,
+            agentId: router,
+            cron: '0 * * * *',
+            timezone: 'UTC',
+          },
+        ],
+      })}, false, ${userId}, ${now}, ${now})
     `;
     // On the served board, in the column the role looks in, but without
     // the label it waits for.
@@ -145,11 +179,12 @@ export async function checkStandingRoleWaitsForWork(
         ORDER BY occurrence_at_ms
       `;
 
-    // 1. No intake task on any board it serves: nothing starts.
+    // 1. No intake task on any board it serves but a standing role's own:
+    // nothing starts.
     const idle = await pass();
     const idleOccurrences = await occurrences();
     record(
-      'role when: an occurrence that finds no work starts nothing and reads as nothing to do [TASK-R88]',
+      'role when: an occurrence that finds no work, another board’s role task aside, starts nothing and reads as nothing to do [TASK-R88]',
       idle !== null &&
         idle.started.length === 0 &&
         idle.held.some(
@@ -183,6 +218,31 @@ export async function checkStandingRoleWaitsForWork(
         (await roleRuns()).length === 1 &&
         busyOccurrences[0]?.outcome === 'started',
       `pass=${JSON.stringify(busy)} occurrences=${JSON.stringify(busyOccurrences)}`,
+    );
+
+    // 3. The label is renamed on the only board that had it: the role can
+    // find no work, and the occurrence says why.
+    await sql`
+      UPDATE app.task_labels SET name = 'arrivals' WHERE id = ${intake}
+    `;
+    await sql`
+      DELETE FROM app.project_standing_role_occurrences
+      WHERE project_id = ${fleet} AND role_key = 'triage'
+    `;
+    const missing = await pass();
+    const missingOccurrences = await occurrences();
+    record(
+      'role when: a role whose included label no served board has any more reads as waiting for that label [TASK-R88]',
+      missing !== null &&
+        missing.started.length === 0 &&
+        missing.held.some(
+          (held) =>
+            held.role === 'triage' && held.reason === 'work_label_missing',
+        ) &&
+        missingOccurrences.length === 1 &&
+        missingOccurrences[0]?.outcome === 'refused' &&
+        missingOccurrences[0].reason === 'work_label_missing',
+      `pass=${JSON.stringify(missing)} occurrences=${JSON.stringify(missingOccurrences)}`,
     );
   } finally {
     await sql`

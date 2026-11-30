@@ -121,6 +121,7 @@ const REFUSAL_KEYS = {
   in_review: 'dispatch.roles.refusal.in_review',
   closed: 'dispatch.roles.refusal.closed',
   nothing_to_do: 'dispatch.roles.refusal.nothing_to_do',
+  work_label_missing: 'dispatch.roles.refusal.work_label_missing',
 } as const;
 
 /** Why a run waits, worded as the task's own run row words it. */

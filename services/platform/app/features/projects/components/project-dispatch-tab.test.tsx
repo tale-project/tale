@@ -697,6 +697,23 @@ describe('the Dispatch page of a configured dispatch', () => {
               at: NOW - 30 * 60_000,
             },
           },
+          {
+            key: 'review',
+            agentId: 'agent-scribe',
+            taskId: 'task-review',
+            taskTitle: 'Review sweep',
+            mode: null,
+            cron: '20 * * * *',
+            timezone: 'UTC',
+            nextAt: NOW + 40 * 60_000,
+            last: {
+              label: 'review 2026-10-14 14:20 UTC',
+              outcome: 'refused',
+              runId: null,
+              reason: 'work_label_missing',
+              at: NOW - 20 * 60_000,
+            },
+          },
         ],
       }),
     );
@@ -706,6 +723,12 @@ describe('the Dispatch page of a configured dispatch', () => {
     expect(
       within(rowOf(roles, 'triage')).getByText(
         t('dispatch.roles.refusal.nothing_to_do'),
+      ),
+    ).toBeInTheDocument();
+    // A role whose included labels are on no board it serves.
+    expect(
+      within(rowOf(roles, 'review')).getByText(
+        t('dispatch.roles.refusal.work_label_missing'),
       ),
     ).toBeInTheDocument();
     const manager = rowOf(roles, 'manager');

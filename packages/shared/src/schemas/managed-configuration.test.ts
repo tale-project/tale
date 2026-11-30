@@ -317,6 +317,8 @@ describe('managed project dispatch declarations read as the platform stores them
     { statuses: ['done'] },
     { statuses: ['todo', 'todo'] },
     { statuses: ['todo'], labels: { include: [''] } },
+    // An empty include selects nothing: the role would never start.
+    { statuses: ['todo'], labels: { include: [] } },
     { statuses: ['todo'], query: 'anything' },
     {},
   ])('refuses a work pre-check it cannot read %j', (when) => {

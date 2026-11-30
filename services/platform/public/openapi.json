@@ -14943,6 +14943,7 @@
                                     "type": "object",
                                     "properties": {
                                       "include": {
+                                        "minItems": 1,
                                         "maxItems": 20,
                                         "type": "array",
                                         "items": {

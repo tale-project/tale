@@ -586,48 +586,45 @@ async function runStandingRoles(
     since: args.since,
     now: args.now,
   });
-  const roleTasks = args.roles.map((role) => role.taskId);
   for (const occurrence of due) {
     const { role } = occurrence;
     const occurrenceId = roleOccurrenceId(role.key, occurrence.occurrenceAt);
-    // A role that waits for work starts nothing while none is there: the
-    // occurrence is decided as not started, so an idle sweep costs no run.
-    if (
-      role.when !== undefined &&
-      !(await roleFindsWork(sql, {
-        organizationId: args.organizationId,
-        boardIds: args.boardIds,
-        when: role.when,
-        roleTasks,
-      }))
-    ) {
-      await sql`
-        INSERT INTO app.project_standing_role_occurrences (
-          org_id, project_id, role_key, occurrence_at_ms, label, outcome,
-          reason, recorded_at_ms
-        ) VALUES (
-          ${args.organizationId}, ${args.projectId}, ${role.key},
-          ${occurrence.occurrenceAt}, ${occurrence.label}, 'refused',
-          ${ROLE_NOTHING_TO_DO}, ${Date.now()}
-        )
-        ON CONFLICT (project_id, role_key, occurrence_at_ms) DO NOTHING
-      `;
-      held.push({
-        taskId: role.taskId,
-        agentId: role.agentId,
-        reason: ROLE_NOTHING_TO_DO,
-        role: role.key,
-      });
-      continue;
-    }
     let outcome:
       | { kind: 'started'; runId: string }
       | { kind: 'coalesced'; runId: string }
       | { kind: 'refused'; reason: string; retryAfter?: number }
       | { kind: 'claimed_elsewhere' };
     try {
-      outcome = await transactSerializable(sql, async (tx) => {
-        const claimed = await tx<{ roleKey: string }[]>`
+      // A role that waits for work starts nothing while none is there: the
+      // occurrence is decided as not started, so an idle sweep costs no run.
+      const idle =
+        role.when === undefined
+          ? null
+          : await roleIdleReason(sql, {
+              organizationId: args.organizationId,
+              boardIds: args.boardIds,
+              when: role.when,
+            });
+      if (idle !== null) {
+        const decided = await sql<{ roleKey: string }[]>`
+          INSERT INTO app.project_standing_role_occurrences (
+            org_id, project_id, role_key, occurrence_at_ms, label, outcome,
+            reason, recorded_at_ms
+          ) VALUES (
+            ${args.organizationId}, ${args.projectId}, ${role.key},
+            ${occurrence.occurrenceAt}, ${occurrence.label}, 'refused',
+            ${idle}, ${Date.now()}
+          )
+          ON CONFLICT (project_id, role_key, occurrence_at_ms) DO NOTHING
+          RETURNING role_key AS "roleKey"
+        `;
+        outcome =
+          decided.length === 0
+            ? { kind: 'claimed_elsewhere' }
+            : { kind: 'refused', reason: idle };
+      } else {
+        outcome = await transactSerializable(sql, async (tx) => {
+          const claimed = await tx<{ roleKey: string }[]>`
           INSERT INTO app.project_standing_role_occurrences (
             org_id, project_id, role_key, occurrence_at_ms, label, outcome,
             recorded_at_ms
@@ -639,41 +636,43 @@ async function runStandingRoles(
           ON CONFLICT (project_id, role_key, occurrence_at_ms) DO NOTHING
           RETURNING role_key AS "roleKey"
         `;
-        if (claimed.length === 0) return { kind: 'claimed_elsewhere' as const };
-        const result = await startDelegatedAgentRun(tx, {
-          organizationId: args.organizationId,
-          scopeProjectIds: [args.projectId],
-          taskId: role.taskId,
-          startedBy: dispatchRunStarter(args.projectId),
-          via: { kind: 'dispatch', runId: occurrenceId },
-          agentId: role.agentId,
-          moveToInProgress: true,
-          feedback: roleOccurrenceFeedback(role, occurrence.label),
+          if (claimed.length === 0)
+            return { kind: 'claimed_elsewhere' as const };
+          const result = await startDelegatedAgentRun(tx, {
+            organizationId: args.organizationId,
+            scopeProjectIds: [args.projectId],
+            taskId: role.taskId,
+            startedBy: dispatchRunStarter(args.projectId),
+            via: { kind: 'dispatch', runId: occurrenceId },
+            agentId: role.agentId,
+            moveToInProgress: true,
+            feedback: roleOccurrenceFeedback(role, occurrence.label),
+          });
+          const decided =
+            result.outcome === 'started'
+              ? { kind: 'started' as const, runId: result.runId }
+              : result.outcome === 'already_running'
+                ? { kind: 'coalesced' as const, runId: result.runId }
+                : {
+                    kind: 'refused' as const,
+                    reason: result.outcome,
+                    ...(result.outcome === 'paused'
+                      ? { retryAfter: result.retryAfter }
+                      : {}),
+                  };
+          await recordOccurrenceInTx(tx, {
+            projectId: args.projectId,
+            roleKey: role.key,
+            occurrenceAt: occurrence.occurrenceAt,
+            outcome: decided.kind,
+            runId: decided.kind === 'refused' ? null : decided.runId,
+            reason: decided.kind === 'refused' ? decided.reason : null,
+            retryAfter:
+              decided.kind === 'refused' ? (decided.retryAfter ?? null) : null,
+          });
+          return decided;
         });
-        const decided =
-          result.outcome === 'started'
-            ? { kind: 'started' as const, runId: result.runId }
-            : result.outcome === 'already_running'
-              ? { kind: 'coalesced' as const, runId: result.runId }
-              : {
-                  kind: 'refused' as const,
-                  reason: result.outcome,
-                  ...(result.outcome === 'paused'
-                    ? { retryAfter: result.retryAfter }
-                    : {}),
-                };
-        await recordOccurrenceInTx(tx, {
-          projectId: args.projectId,
-          roleKey: role.key,
-          occurrenceAt: occurrence.occurrenceAt,
-          outcome: decided.kind,
-          runId: decided.kind === 'refused' ? null : decided.runId,
-          reason: decided.kind === 'refused' ? decided.reason : null,
-          retryAfter:
-            decided.kind === 'refused' ? (decided.retryAfter ?? null) : null,
-        });
-        return decided;
-      });
+      }
     } catch (error) {
       const reason = error instanceof TaskError ? error.code : 'error';
       if (!(error instanceof TaskError)) {
@@ -682,8 +681,10 @@ async function runStandingRoles(
           error,
         );
       }
-      // The start rolled back with its claim: record the refusal on its own,
-      // so the occurrence is decided once and says why.
+      // The start, or the look for its work, failed and rolled back with its
+      // claim: record the refusal on its own, so the occurrence is decided
+      // once and says why, and the pass goes on to its other roles and its
+      // ready work.
       await sql.begin(async (tx) => {
         await tx`
           INSERT INTO app.project_standing_role_occurrences (
@@ -730,20 +731,28 @@ async function runStandingRoles(
   return { started, held };
 }
 
+/** Why an occurrence of a role that waits for work starts nothing when
+ * none of the labels it includes is on any board it looks on: the label
+ * was renamed or deleted since the save, or only a skipped source has it. */
+const ROLE_WORK_LABEL_MISSING = 'work_label_missing';
+
 /**
- * Whether a role's work pre-check finds a task (TASK-R88): an open task on
- * one of the boards, in one of its columns, that its labels select, matched
- * by name on any of those boards. A standing role's own task never counts.
+ * Why a role's work pre-check starts nothing (TASK-R88), or null when it
+ * finds work: an open task on one of the boards, in one of its columns,
+ * that its labels select, matched by name on any of those boards. A task
+ * any dispatch of the organization names as a standing role's own never
+ * counts, so one board's role task is not another role's work. When none of
+ * the labels it includes is on those boards it can never find work, and it
+ * says so (`work_label_missing`) instead of reading as nothing to do.
  */
-async function roleFindsWork(
+async function roleIdleReason(
   sql: Sql,
   args: {
     organizationId: string;
     boardIds: readonly string[];
     when: ProjectDispatchRoleWhen;
-    roleTasks: readonly string[];
   },
-): Promise<boolean> {
+): Promise<string | null> {
   const { organizationId, when } = args;
   const boardIds = [...args.boardIds];
   const labels = await labelIdsByName(sql, {
@@ -757,6 +766,7 @@ async function roleFindsWork(
       : names.flatMap((name) => labels.get(name.toLowerCase()) ?? []);
   const include = idsOf(when.labels?.include);
   const exclude = idsOf(when.labels?.exclude);
+  if (include !== null && include.length === 0) return ROLE_WORK_LABEL_MISSING;
   const rows = await sql<{ found: boolean }[]>`
     SELECT EXISTS (
       SELECT 1 FROM app.tasks t
@@ -764,13 +774,20 @@ async function roleFindsWork(
         AND t.project_id = ANY(${boardIds})
         AND t.status = ANY(${[...when.statuses]})
         AND t.archived_at_ms IS NULL
-        AND NOT (t.id = ANY(${[...args.roleTasks]}))
         AND (${include === null} OR t.label_ids && ${include ?? []}::text[])
         AND (${exclude === null}
-          OR NOT (coalesce(t.label_ids, '{}') && ${exclude ?? []}::text[]))
+          OR NOT (t.label_ids && ${exclude ?? []}::text[]))
+        AND NOT EXISTS (
+          SELECT 1 FROM app.project_dispatch d,
+            jsonb_array_elements(
+              coalesce(d.config -> 'standingRoles', '[]'::jsonb)
+            ) AS role
+          WHERE d.org_id = ${organizationId}
+            AND role ->> 'taskId' = t.id
+        )
     ) AS found
   `;
-  return rows[0]?.found === true;
+  return rows[0]?.found ? null : ROLE_NOTHING_TO_DO;
 }
 
 async function recordOccurrenceInTx(

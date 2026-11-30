@@ -628,10 +628,15 @@ is in the pool counts toward the pool.
 A standing role may name the work it is for: columns, and labels that select or rule out a task.
 At each occurrence the dispatch then looks on every board it serves now, its own and each source
 it reaches, for an open task in one of those columns that the labels select, matched by name on
-any of those boards; a standing role's own task never counts. When it finds one, the occurrence
-starts the role as any other does. When it finds none, nothing starts, no run is spent, and the
-occurrence reads as not started, with nothing to do. A label the role names that none of those
-boards has is refused when the dispatch is saved.
+any of those boards; a task any dispatch of the organization names as a standing role's own never
+counts. When it finds one, the occurrence starts the role as any other does. When it finds none,
+nothing starts, no run is spent, and the occurrence reads as not started, with nothing to do. A
+label the role names that none of those boards has is refused when the dispatch is saved; when
+none of the labels it includes is on those boards at an occurrence (renamed or deleted since, or
+only on a skipped source), the occurrence reads as not started because no board has the label,
+not as nothing to do. A failed look decides the occurrence as refused with `error`, and the pass
+goes on. The check asks whether such a task is there, not whether it changed: a task that stays
+where the role looks starts the role at every occurrence.
 
 - **Example**: Triage runs at ten past every hour on the Fleet board and waits for a task labelled
   intake in Backlog. At 14:10 the Development board it serves has none → nothing starts, and the

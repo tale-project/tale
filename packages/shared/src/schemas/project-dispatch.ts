@@ -155,7 +155,14 @@ export const projectDispatchRoleWhenSchema = z.strictObject({
     .min(1)
     .max(DISPATCH_ROLE_WHEN_STATUSES.length)
     .refine(unique, 'A column appears once.'),
-  labels: labelFilterSchema.optional(),
+  // An empty `include` would select nothing, so the role would never start:
+  // a role that waits for labels names at least one.
+  labels: z
+    .strictObject({
+      include: z.array(labelName).min(1).max(DISPATCH_LABELS_MAX).optional(),
+      exclude: z.array(labelName).max(DISPATCH_LABELS_MAX).optional(),
+    })
+    .optional(),
 });
 export type ProjectDispatchRoleWhen = z.infer<
   typeof projectDispatchRoleWhenSchema
