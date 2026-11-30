@@ -155,6 +155,21 @@ export interface HarnessRunSpec {
    * serves.
    */
   readonly contextWindow?: number;
+  /**
+   * The most tokens one answer of `model` may take (the catalog's output
+   * limit, never more than `contextWindow`), when the caller could resolve
+   * it. Absent lets the CLI cap its answers on its own — OpenCode asks
+   * every model it does not know for 32,000.
+   */
+  readonly maxOutputTokens?: number;
+  /**
+   * `model` can be told how hard to think on a turn that carries tools: its
+   * catalog entry declares a reasoning knob, and its endpoint does not
+   * refuse one beside tools (`toolsRequireOff`). The `model-reasoning`
+   * condition of a harness YAML; absent counts as no — OpenCode then asks
+   * for no reasoning effort at all.
+   */
+  readonly reasoning?: boolean;
   /** The resolved credential case (see {@link HarnessCredential}). */
   readonly credential: HarnessCredential;
   /** Working directory inside the session (e.g. /agent/workspace). */

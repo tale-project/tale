@@ -28,7 +28,7 @@ managed-model-opus:
     - 'Golden battery prompt: fix the flaky login test'
   env:
     OPENCODE_CONFIG_CONTENT: '{"$schema":"https://opencode.ai/config.json","provider":{"tale":{"npm":"@ai-sdk/openai-compatible","name":"Tale
-      Gateway","options":{"baseURL":"http://golden-gw:8080/openai/v1","apiKey":"{env:TALE_GATEWAY_TOKEN}","headerTimeout":960000,"chunkTimeout":900000},"models":{"claude-opus-4-6":{"name":"claude-opus-4-6"}}}},"model":"tale/claude-opus-4-6","permission":{"*":"allow","question":"deny","webfetch":"deny","websearch":"deny"},"share":"disabled","autoupdate":false,"agent":{"title":{"disable":true}},"instructions":["/agent/workspace/AGENTS.md"]}'
+      Gateway","options":{"baseURL":"http://golden-gw:8080/openai/v1","apiKey":"{env:TALE_GATEWAY_TOKEN}","headerTimeout":960000,"chunkTimeout":900000},"models":{"claude-opus-4-6":{"name":"claude-opus-4-6","limit":{"context":0,"output":0}}}}},"model":"tale/claude-opus-4-6","permission":{"*":"allow","question":"deny","webfetch":"deny","websearch":"deny"},"share":"disabled","autoupdate":false,"agent":{"title":{"disable":true}},"instructions":["/agent/workspace/AGENTS.md"]}'
     OPENCODE_DISABLE_MODELS_FETCH: '1'
     OPENCODE_DISABLE_PROJECT_CONFIG: '1'
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
@@ -47,7 +47,7 @@ managed-model-gateway-ref:
     - 'Golden battery prompt: fix the flaky login test'
   env:
     OPENCODE_CONFIG_CONTENT: '{"$schema":"https://opencode.ai/config.json","provider":{"tale":{"npm":"@ai-sdk/openai-compatible","name":"Tale
-      Gateway","options":{"baseURL":"http://golden-gw:8080/openai/v1","apiKey":"{env:TALE_GATEWAY_TOKEN}","headerTimeout":960000,"chunkTimeout":900000},"models":{"openrouter/anthropic/claude-sonnet-4.6":{"name":"openrouter/anthropic/claude-sonnet-4.6"}}}},"model":"tale/openrouter/anthropic/claude-sonnet-4.6","permission":{"*":"allow","question":"deny","webfetch":"deny","websearch":"deny"},"share":"disabled","autoupdate":false,"agent":{"title":{"disable":true}},"instructions":["/agent/workspace/AGENTS.md"]}'
+      Gateway","options":{"baseURL":"http://golden-gw:8080/openai/v1","apiKey":"{env:TALE_GATEWAY_TOKEN}","headerTimeout":960000,"chunkTimeout":900000},"models":{"openrouter/anthropic/claude-sonnet-4.6":{"name":"openrouter/anthropic/claude-sonnet-4.6","limit":{"context":0,"output":0}}}}},"model":"tale/openrouter/anthropic/claude-sonnet-4.6","permission":{"*":"allow","question":"deny","webfetch":"deny","websearch":"deny"},"share":"disabled","autoupdate":false,"agent":{"title":{"disable":true}},"instructions":["/agent/workspace/AGENTS.md"]}'
     OPENCODE_DISABLE_MODELS_FETCH: '1'
     OPENCODE_DISABLE_PROJECT_CONFIG: '1'
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
@@ -66,7 +66,7 @@ managed-model-default:
     - 'Golden battery prompt: fix the flaky login test'
   env:
     OPENCODE_CONFIG_CONTENT: '{"$schema":"https://opencode.ai/config.json","provider":{"tale":{"npm":"@ai-sdk/openai-compatible","name":"Tale
-      Gateway","options":{"baseURL":"http://golden-gw:8080/openai/v1","apiKey":"{env:TALE_GATEWAY_TOKEN}","headerTimeout":960000,"chunkTimeout":900000},"models":{"default":{"name":"default"}}}},"model":"tale/default","permission":{"*":"allow","question":"deny","webfetch":"deny","websearch":"deny"},"share":"disabled","autoupdate":false,"agent":{"title":{"disable":true}},"instructions":["/agent/workspace/AGENTS.md"]}'
+      Gateway","options":{"baseURL":"http://golden-gw:8080/openai/v1","apiKey":"{env:TALE_GATEWAY_TOKEN}","headerTimeout":960000,"chunkTimeout":900000},"models":{"default":{"name":"default","limit":{"context":0,"output":0}}}}},"model":"tale/default","permission":{"*":"allow","question":"deny","webfetch":"deny","websearch":"deny"},"share":"disabled","autoupdate":false,"agent":{"title":{"disable":true}},"instructions":["/agent/workspace/AGENTS.md"]}'
     OPENCODE_DISABLE_MODELS_FETCH: '1'
     OPENCODE_DISABLE_PROJECT_CONFIG: '1'
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
@@ -85,7 +85,7 @@ managed-model-context-window:
     - 'Golden battery prompt: fix the flaky login test'
   env:
     OPENCODE_CONFIG_CONTENT: '{"$schema":"https://opencode.ai/config.json","provider":{"tale":{"npm":"@ai-sdk/openai-compatible","name":"Tale
-      Gateway","options":{"baseURL":"http://golden-gw:8080/openai/v1","apiKey":"{env:TALE_GATEWAY_TOKEN}","headerTimeout":960000,"chunkTimeout":900000},"models":{"golden-local/golden-small-model":{"name":"golden-local/golden-small-model"}}}},"model":"tale/golden-local/golden-small-model","permission":{"*":"allow","question":"deny","webfetch":"deny","websearch":"deny"},"share":"disabled","autoupdate":false,"agent":{"title":{"disable":true}},"instructions":["/agent/workspace/AGENTS.md"]}'
+      Gateway","options":{"baseURL":"http://golden-gw:8080/openai/v1","apiKey":"{env:TALE_GATEWAY_TOKEN}","headerTimeout":960000,"chunkTimeout":900000},"models":{"golden-local/golden-small-model":{"name":"golden-local/golden-small-model","limit":{"context":32768,"output":12288},"options":{"reasoningEffort":"high"}}}}},"model":"tale/golden-local/golden-small-model","permission":{"*":"allow","question":"deny","webfetch":"deny","websearch":"deny"},"share":"disabled","autoupdate":false,"agent":{"title":{"disable":true}},"instructions":["/agent/workspace/AGENTS.md"]}'
     OPENCODE_DISABLE_MODELS_FETCH: '1'
     OPENCODE_DISABLE_PROJECT_CONFIG: '1'
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
@@ -281,7 +281,7 @@ managed-kitchen-sink:
     - 'Golden battery prompt: fix the flaky login test'
   env:
     OPENCODE_CONFIG_CONTENT: '{"$schema":"https://opencode.ai/config.json","provider":{"tale":{"npm":"@ai-sdk/openai-compatible","name":"Tale
-      Gateway","options":{"baseURL":"http://golden-gw:8080/openai/v1","apiKey":"{env:TALE_GATEWAY_TOKEN}","headerTimeout":960000,"chunkTimeout":900000},"models":{"claude-opus-4-6":{"name":"claude-opus-4-6"}}}},"model":"tale/claude-opus-4-6","permission":{"*":"allow","question":"deny","webfetch":"deny","websearch":"deny"},"share":"disabled","autoupdate":false,"agent":{"title":{"disable":true}},"instructions":["/agent/.runtime/tale/instructions/exec-golden-42.md","/agent/workspace/AGENTS.md"],"mcp":{"playwright":{"type":"local","command":["tale-playwright-mcp","--headless","--browser","chromium","--isolated","--no-sandbox","--ignore-https-errors"],"enabled":true},"connectors":{"type":"local","command":["tale-connectors-mcp"],"environment":{"TALE_CONNECTORS_URL":"http://platform.internal/bridge","TALE_CONNECTORS_TOKEN":"{env:TALE_GATEWAY_TOKEN}"},"enabled":true,"timeout":330000}}}'
+      Gateway","options":{"baseURL":"http://golden-gw:8080/openai/v1","apiKey":"{env:TALE_GATEWAY_TOKEN}","headerTimeout":960000,"chunkTimeout":900000},"models":{"claude-opus-4-6":{"name":"claude-opus-4-6","limit":{"context":0,"output":0}}}}},"model":"tale/claude-opus-4-6","permission":{"*":"allow","question":"deny","webfetch":"deny","websearch":"deny"},"share":"disabled","autoupdate":false,"agent":{"title":{"disable":true}},"instructions":["/agent/.runtime/tale/instructions/exec-golden-42.md","/agent/workspace/AGENTS.md"],"mcp":{"playwright":{"type":"local","command":["tale-playwright-mcp","--headless","--browser","chromium","--isolated","--no-sandbox","--ignore-https-errors"],"enabled":true},"connectors":{"type":"local","command":["tale-connectors-mcp"],"environment":{"TALE_CONNECTORS_URL":"http://platform.internal/bridge","TALE_CONNECTORS_TOKEN":"{env:TALE_GATEWAY_TOKEN}"},"enabled":true,"timeout":330000}}}'
     OPENCODE_DISABLE_MODELS_FETCH: '1'
     OPENCODE_DISABLE_PROJECT_CONFIG: '1'
     TALE_GATEWAY_TOKEN: golden-session-virtual-key

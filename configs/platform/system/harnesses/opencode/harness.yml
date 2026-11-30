@@ -105,6 +105,25 @@ exec:
                   # under a 5 s chunkTimeout, was asked for once.
                   headerTimeout: { $number: '${gateway.requestTimeoutMs}' }
                   chunkTimeout: { $number: '${gateway.streamIdleTimeoutMs}' }
+        # The model's limits, images and thinking as the catalog knows them.
+        # OpenCode knows nothing of a model it does not list itself: it
+        # compacts a conversation only near a context window it knows, asks
+        # every answer for 32,000 output tokens, and replaces every image
+        # the agent reads with "Cannot read image (this model does not
+        # support image input)". `limit` needs both of its numbers, and 0 is
+        # OpenCode's own "unknown": an unknown window leaves it compacting
+        # only after a provider refuses a request as too long, an unknown
+        # output limit leaves it at 32,000. OpenCode asks for the smaller of
+        # the output limit and 32,000, and compacts once a step's tokens
+        # pass the window minus that. A model that reads images itself is
+        # listed with them (OpenCode has no vision polyfill; a text-only
+        # model keeps text), and one Tale may tell how hard to think beside
+        # tools thinks at "high", as Claude Code does on every turn.
+        # Observed on 1.18.34 against a local stand-in for the chat API: at
+        # 190,000 of a 200,000-token window it compacted before going on, an
+        # output limit of 8,192 asked for 8,192, a PNG it read reached a
+        # model listed with images as the image itself, and an effort
+        # reached the request as reasoning_effort.
         - when: [model]
           set:
             provider:
@@ -112,6 +131,16 @@ exec:
                 models:
                   '${model}':
                     name: '${model}'
+                    limit:
+                      context: { $number: '${model.contextWindow}', default: 0 }
+                      output:
+                        { $number: '${model.maxOutputTokens}', default: 0 }
+                    modalities:
+                      $when: [model-images]
+                      value: { input: [text, image], output: [text] }
+                    options:
+                      $when: [model-reasoning]
+                      value: { reasoningEffort: high }
             model: 'tale/${model}'
         - when: [no-model]
           set:
