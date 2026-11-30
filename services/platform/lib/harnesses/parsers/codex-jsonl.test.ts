@@ -212,6 +212,61 @@ describe('codex-jsonl parser', () => {
     }
   });
 
+  it.each([
+    ['exceeded retry limit, last status: 503 Service Unavailable', 503],
+    [
+      'exceeded retry limit, last status: 503 Service Unavailable, request id: req-2',
+      503,
+    ],
+    ['exceeded retry limit, last status: 529 <unknown status code>', 529],
+  ] as const)(
+    'types an exhausted retry ending on %j as a model at capacity [TASK-R40]',
+    (message, status) => {
+      // A gateway with no account free answers 503 (sub2api: "No available
+      // accounts"), an overloaded Anthropic 529: Codex retries both itself,
+      // then gives up in this envelope.
+      expect(describeTurnFailure(message)).toEqual({
+        message,
+        apiErrorStatus: status,
+        providerErrorKind: 'model_capacity',
+      });
+      const events = collectEvents(
+        createParser('codex'),
+        `${JSON.stringify({ type: 'turn.failed', error: { message } })}\n`,
+      );
+      expect(events.at(-1)).toMatchObject({
+        type: 'turn-ended',
+        isError: true,
+        apiErrorStatus: status,
+        providerErrorKind: 'model_capacity',
+      });
+    },
+  );
+
+  it('types an exhausted 503 with the gateway body as a model at capacity [TASK-R40]', () => {
+    const message =
+      'exceeded retry limit, last status: 503 Service Unavailable: {"is_bifrost_error":false,"status_code":503,"error":{"message":"No available accounts"}}';
+    expect(describeTurnFailure(message)).toEqual({
+      message: 'No available accounts (API status 503)',
+      apiErrorStatus: 503,
+      providerErrorKind: 'model_capacity',
+    });
+  });
+
+  it.each([
+    'unexpected status 503 Service Unavailable',
+    'Tool said: exceeded retry limit, last status: 503 Service Unavailable',
+    'exceeded retry limit, last status: 500 Internal Server Error',
+    'exceeded retry limit, last status: 504 Gateway Timeout',
+  ])(
+    'calls no model at capacity for another failure [TASK-R40]: %j',
+    (message) => {
+      expect(describeTurnFailure(message)).not.toHaveProperty(
+        'providerErrorKind',
+      );
+    },
+  );
+
   it('classifies only the pinned terminal model-capacity sentence without inventing HTTP429', () => {
     const message =
       'Selected model is at capacity. Please try a different model.';

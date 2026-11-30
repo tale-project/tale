@@ -1262,8 +1262,9 @@ export function isSpendRefusal(
 }
 
 /** A pinned CLI may exit before `turn-ended` when its provider retry loop
- * gives up. Preserve only this exact boundary envelope so a 429 follows the
- * existing delayed-capacity path; unknown exit text remains a crash. */
+ * gives up. Preserve only this exact boundary envelope so a 429, a 503 (a
+ * gateway with no account free) and a 529 (an overloaded provider) follow
+ * the existing delayed-capacity path; unknown exit text remains a crash. */
 function providerStatusFromExecFailure(
   errorMessage: string | undefined,
 ): number | undefined {
@@ -1283,7 +1284,9 @@ export function classifyProviderExecFailure(errorMessage: string | undefined): {
   const apiErrorStatus = providerStatusFromExecFailure(errorMessage);
   return {
     ...(apiErrorStatus !== undefined ? { apiErrorStatus } : {}),
-    ...(apiErrorStatus === 429
+    ...(apiErrorStatus === 429 ||
+    apiErrorStatus === 503 ||
+    apiErrorStatus === 529
       ? { providerErrorKind: 'model_capacity' as const }
       : {}),
   };

@@ -481,6 +481,10 @@ the run, and a run that waited that long fails as having waited too long.
   and its retry waits as above; so does a run Anthropic answers with 529 because it is
   overloaded. A run the gateway answers with 500 fails like any other failed run, and its
   retry uses an attempt.
+- **Example**: Lector works on Pi, Codex or OpenCode through the same gateway. Its harness retries
+  the 503 itself, then gives up → the run fails as at capacity and its retry waits as above, and
+  so does a 429 Lector's harness retried until it gave up. A 429 that Pi does not retry, because
+  the provider names a quota or billing limit, fails like any other failed run.
 - **Example**: As in the first example, but at 10:01 the gateway answers the retry of
   "Changelog" with 503 too, and Claude Code retries the call itself → at 10:03 "Press kit" still
   waits. At 10:04 Claude Code gives up: the run fails as at capacity again, and the wait is now

@@ -27,6 +27,13 @@
 // error result and only emits it when the stream ends (or `auto_retry_end`
 // reports failure); a successful retried cycle emits `completed` instead.
 //
+// A refusal that ends the turn names its HTTP status first: pi-ai renders
+// the SDK's error as `<status> <message>`, or `<status>: <body>` when the
+// body is not in the message. A 503 (a gateway with no account free; sub2api
+// answers "No available accounts") or a 529 (an overloaded Anthropic) is a
+// model at capacity, and so is a 429 once Pi's own retries gave up on it; a
+// 429 Pi does not retry is a quota or billing refusal (TASK-R40).
+//
 // The wrapper (tale-pi-run) reports its own failures as
 // { type: "wrapper_error", message } — not a Pi event; defined by the
 // wrapper.
@@ -60,6 +67,12 @@ function assistantText(content: unknown): string {
     )
     .map((b) => b.text)
     .join('');
+}
+
+/** The HTTP status a failed model call's message opens with, if any. */
+function refusalStatus(message: string | undefined): number | undefined {
+  const status = /^([45]\d{2})(?=[\s:])/.exec(message?.trim() ?? '')?.[1];
+  return status === undefined ? undefined : Number(status);
 }
 
 const checkpointSchema = z.object({
@@ -150,7 +163,9 @@ class PiJsonlParser implements HarnessEventParser {
     return [out];
   }
 
-  private result(): HarnessEvent[] {
+  /** The turn's end. `retriesExhausted`: Pi's own retries gave up on the
+   * held error (`auto_retry_end` without success). */
+  private result(retriesExhausted = false): HarnessEvent[] {
     this.resultEmitted = true;
     const isError =
       this.lastStopReason === 'error' || this.lastStopReason === 'aborted';
@@ -172,6 +187,20 @@ class PiJsonlParser implements HarnessEventParser {
     }
     if (isError) {
       result.isError = true;
+      const refused =
+        this.lastStopReason === 'error'
+          ? refusalStatus(this.lastError)
+          : undefined;
+      if (refused !== undefined) {
+        result.apiErrorStatus = refused;
+        if (
+          refused === 503 ||
+          refused === 529 ||
+          (refused === 429 && retriesExhausted)
+        ) {
+          result.providerErrorKind = 'model_capacity';
+        }
+      }
       if (this.lastError) {
         events.push({ type: 'error', message: this.lastError });
       }
@@ -320,7 +349,9 @@ class PiJsonlParser implements HarnessEventParser {
           this.lastStopReason = 'error';
           this.lastError = finalError;
         }
-        if (this.lastStopReason !== undefined) events.push(...this.result());
+        if (this.lastStopReason !== undefined) {
+          events.push(...this.result(true));
+        }
       }
       return events;
     }
