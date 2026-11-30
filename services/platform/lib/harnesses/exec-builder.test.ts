@@ -283,6 +283,45 @@ describe('placeholder substitution safety', () => {
     }
   });
 
+  /** Hermes with one managed env var probing `${model.maxOutputTokens}`,
+   * under a window gate the output limit must not read. */
+  function outputLimitProbe(): HarnessDefinition {
+    const doctored = structuredClone(fact('hermes'));
+    doctored.exec.env = {
+      ...doctored.exec.env,
+      managed: {
+        ...doctored.exec.env?.managed,
+        LIMIT_PROBE: '${model.maxOutputTokens}',
+      },
+    };
+    doctored.exec.contextWindow = { below: 1_000 };
+    return doctored;
+  }
+
+  it('substitutes the model output limit, or empty when it is unknown', () => {
+    const probe = outputLimitProbe();
+    // The window's gate is the window's alone.
+    expect(
+      buildHarnessExec(
+        probe,
+        managedSpec({ contextWindow: 262_144, maxOutputTokens: 65_536 }),
+      ).env.LIMIT_PROBE,
+    ).toBe('65536');
+    // Unknown is not an error, as for the window: the template gets an empty
+    // value.
+    expect(
+      buildHarnessExec(probe, managedSpec({ contextWindow: 262_144 })).env
+        .LIMIT_PROBE,
+    ).toBe('');
+    // Only a whole, positive token count is a limit.
+    for (const invalid of [0, -1, 8_192.5, Number.NaN, Infinity]) {
+      expect(
+        buildHarnessExec(probe, managedSpec({ maxOutputTokens: invalid })).env
+          .LIMIT_PROBE,
+      ).toBe('');
+    }
+  });
+
   type DocFragment = NonNullable<
     HarnessDefinition['exec']['envDocs']
   >[string]['fragments'][number];
@@ -323,6 +362,69 @@ describe('placeholder substitution safety', () => {
     // An unknown window resolves to nothing: its key and its array slot go,
     // so the CLI keeps its own default.
     expect(probeOf(buildHarnessExec(probe, managedSpec()))).toEqual({
+      slots: [1],
+    });
+  });
+
+  it('resolves an empty number template to its default instead of leaving it out', () => {
+    const probe = numberProbe({
+      probe: {
+        window: { $number: '${model.contextWindow}', default: 200_000 },
+        limit: { $number: '${model.maxOutputTokens}', default: 32_000 },
+        slots: [1, { $number: '${model.maxOutputTokens}', default: 0 }],
+      },
+    });
+    expect(
+      probeOf(
+        buildHarnessExec(
+          probe,
+          managedSpec({ contextWindow: 49_152, maxOutputTokens: 12_288 }),
+        ),
+      ),
+    ).toEqual({ window: 49_152, limit: 12_288, slots: [1, 12_288] });
+    expect(probeOf(buildHarnessExec(probe, managedSpec()))).toEqual({
+      window: 200_000,
+      limit: 32_000,
+      slots: [1, 0],
+    });
+  });
+
+  it('refuses other text even where a default stands by', () => {
+    const probe = numberProbe({
+      probe: { window: { $number: '${gateway.token}', default: 200_000 } },
+    });
+    expect(() => buildHarnessExec(probe, managedSpec())).toThrow(
+      /whole number/,
+    );
+  });
+
+  it('picks the branch of a conditional value its conditions hold for', () => {
+    // `$when` picks `value` when every atom holds and `else` when one does
+    // not; without an `else` its key, or its array slot, is left out.
+    const probe = numberProbe({
+      probe: {
+        input: {
+          $when: ['model-images'],
+          value: ['text', 'image'],
+          else: ['text'],
+        },
+        effort: { $when: ['model-reasoning'], value: 'high' },
+        slots: [1, { $when: ['model-reasoning'], value: 2 }],
+      },
+    });
+    expect(
+      probeOf(
+        buildHarnessExec(
+          probe,
+          managedSpec({
+            vision: { model: 'claude-opus-4-6', polyfillReads: false },
+            reasoning: true,
+          }),
+        ),
+      ),
+    ).toEqual({ input: ['text', 'image'], effort: 'high', slots: [1, 2] });
+    expect(probeOf(buildHarnessExec(probe, managedSpec()))).toEqual({
+      input: ['text'],
       slots: [1],
     });
   });
@@ -512,6 +614,91 @@ describe("Pi sizes the conversation to the model's window", () => {
       managedSpec({ model: 'claude-opus-4-6' }),
     );
     expect(models(exec)).toEqual([{ id: 'claude-opus-4-6' }]);
+  });
+});
+
+describe('OpenCode sizes, sees and thinks as the catalog says', () => {
+  /** The one model entry of OpenCode's staged config. */
+  const model = (exec: HarnessExec): Record<string, unknown> | undefined => {
+    const config = JSON.parse(exec.env.OPENCODE_CONFIG_CONTENT ?? '{}') as {
+      provider?: {
+        tale?: { models?: Record<string, Record<string, unknown>> };
+      };
+    };
+    return Object.values(config.provider?.tale?.models ?? {})[0];
+  };
+
+  it('hands its model the catalog window and output limit', () => {
+    // OpenCode compacts only near a window it knows and asks every answer
+    // of a model it does not know for 32,000 output tokens.
+    const exec = buildHarnessExec(
+      fact('opencode'),
+      managedSpec({
+        model: 'claude-opus-4-6',
+        contextWindow: 196_608,
+        maxOutputTokens: 65_536,
+      }),
+    );
+    expect(model(exec)?.limit).toEqual({ context: 196_608, output: 65_536 });
+  });
+
+  it("leaves an unknown limit at 0, OpenCode's own unknown", () => {
+    // `limit` needs both numbers: one the catalog does not know reads 0.
+    const windowOnly = buildHarnessExec(
+      fact('opencode'),
+      managedSpec({ model: 'claude-opus-4-6', contextWindow: 196_608 }),
+    );
+    expect(model(windowOnly)?.limit).toEqual({ context: 196_608, output: 0 });
+    const neither = buildHarnessExec(
+      fact('opencode'),
+      managedSpec({ model: 'claude-opus-4-6' }),
+    );
+    expect(model(neither)?.limit).toEqual({ context: 0, output: 0 });
+  });
+
+  it('lists images among the inputs of a model that reads them itself', () => {
+    // OpenCode tells a model it treats as text-only that it "cannot read
+    // image" for every image the agent reads; it has no vision polyfill.
+    const sees = buildHarnessExec(
+      fact('opencode'),
+      managedSpec({
+        model: 'claude-opus-4-6',
+        vision: { model: 'claude-opus-4-6', polyfillReads: false },
+      }),
+    );
+    expect(model(sees)?.modalities).toEqual({
+      input: ['text', 'image'],
+      output: ['text'],
+    });
+  });
+
+  it('keeps a text-only model on text, polyfilled or without a vision lane', () => {
+    const polyfilled = buildHarnessExec(
+      fact('opencode'),
+      managedSpec({
+        model: 'deepseek-chat',
+        vision: { model: 'qwen3-vl', polyfillReads: true },
+      }),
+    );
+    expect(model(polyfilled)).not.toHaveProperty('modalities');
+    const noLane = buildHarnessExec(
+      fact('opencode'),
+      managedSpec({ model: 'deepseek-chat' }),
+    );
+    expect(model(noLane)).not.toHaveProperty('modalities');
+  });
+
+  it('has a model it may tell how hard to think think at high, and only that one', () => {
+    const reasons = buildHarnessExec(
+      fact('opencode'),
+      managedSpec({ model: 'claude-opus-4-6', reasoning: true }),
+    );
+    expect(model(reasons)?.options).toEqual({ reasoningEffort: 'high' });
+    const plain = buildHarnessExec(
+      fact('opencode'),
+      managedSpec({ model: 'claude-opus-4-6' }),
+    );
+    expect(model(plain)).not.toHaveProperty('options');
   });
 });
 
@@ -1062,10 +1249,11 @@ describe('a managed Claude Code exec compacts inside the model window', () => {
     expect(exec.env).not.toHaveProperty('CLAUDE_CODE_AUTO_COMPACT_WINDOW');
   });
 
-  // Claude Code reads the window from its environment, Pi from its staged
-  // models (each tested on its own); no other harness reads it.
+  // Claude Code reads the window from its environment, Pi and OpenCode
+  // from their staged models (each tested on its own); no other harness
+  // reads it.
   const others = loadHarnesses().filter(
-    (h) => h.exec.bin !== 'claude' && h.slug !== 'pi',
+    (h) => h.exec.bin !== 'claude' && h.slug !== 'pi' && h.slug !== 'opencode',
   );
   it.each(others.map((h) => [h.slug, h] as const))(
     '%s builds the same execs whatever the window',
