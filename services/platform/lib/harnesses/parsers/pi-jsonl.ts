@@ -32,7 +32,10 @@
 // body is not in the message. A 503 (a gateway with no account free; sub2api
 // answers "No available accounts") or a 529 (an overloaded Anthropic) is a
 // model at capacity, and so is a 429 once Pi's own retries gave up on it; a
-// 429 Pi does not retry is a quota or billing refusal (TASK-R40).
+// 429 Pi does not retry is a quota or billing refusal (TASK-R40). Pi ends a
+// retry cycle without success on ANY error it stops at, a quota refusal
+// that followed a retried 503 included, so a 429 whose text names a quota,
+// budget or plan limit is never capacity, retried before or not.
 //
 // The wrapper (tale-pi-run) reports its own failures as
 // { type: "wrapper_error", message } — not a Pi event; defined by the
@@ -53,6 +56,13 @@ import type {
   HarnessSlug,
   HarnessTurnStatus,
 } from '../types';
+
+/** The quota, budget and plan-limit refusals Pi never retries, as the
+ * pinned pi-ai 1.0.1 words them (`NON_RETRYABLE_PROVIDER_LIMIT_ERROR_PATTERN`
+ * in `utils/retry.js`): a 429 that names one is the account's limit, which
+ * waiting on the model's hold would not lift. */
+const PI_PROVIDER_LIMIT =
+  /GoUsageLimitError|FreeUsageLimitError|Monthly usage limit reached|available balance|insufficient_quota|out of budget|quota exceeded|billing|subscription_sharing_usage_limit_exceeded|subscription_sharing_workplace_individual_usage_limit_exceeded|"code"\s*:\s*"?1308(?![0-9])/i;
 
 /** Text blocks of an assistant message, joined. Pi's terminal `agent_end`
  * carries no final text of its own — the LAST assistant message IS the reply
@@ -196,7 +206,9 @@ class PiJsonlParser implements HarnessEventParser {
         if (
           refused === 503 ||
           refused === 529 ||
-          (refused === 429 && retriesExhausted)
+          (refused === 429 &&
+            retriesExhausted &&
+            !PI_PROVIDER_LIMIT.test(this.lastError ?? ''))
         ) {
           result.providerErrorKind = 'model_capacity';
         }

@@ -389,6 +389,35 @@ describe('pi-jsonl parser', () => {
     });
   });
 
+  it('never types a quota 429 that followed a retried 503 as a model at capacity [TASK-R40]', () => {
+    // Pi ends the retry cycle without success on any error it stops at: a
+    // quota refusal after a retried 503 is still the account's limit.
+    const events = collectEvents(
+      createParser('pi'),
+      ndjson([
+        { type: 'session', version: 3, id: 'pi-503-then-quota' },
+        failedCall('503 No available accounts'),
+        { type: 'agent_end', messages: [] },
+        { type: 'auto_retry_start', attempt: 1, maxAttempts: 3 },
+        failedCall('429 You exceeded your current quota: insufficient_quota'),
+        { type: 'agent_end', messages: [] },
+        {
+          type: 'auto_retry_end',
+          success: false,
+          attempt: 1,
+          finalError: '429 You exceeded your current quota: insufficient_quota',
+        },
+      ]),
+    );
+    expect(events.at(-1)).toEqual({
+      type: 'turn-ended',
+      status: 'error',
+      sessionId: 'pi-503-then-quota',
+      isError: true,
+      apiErrorStatus: 429,
+    });
+  });
+
   it.each([
     '500 Internal server error',
     '502: {"message":"Bad Gateway"}',
