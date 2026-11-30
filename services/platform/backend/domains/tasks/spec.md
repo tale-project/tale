@@ -930,6 +930,49 @@ of a run with the agent's full equipment.
   dispatch starts the Coder on another Billing task → that run reads Development's tasks and
   documents as its own, with both skills.
 
+### TASK-R88 · A board a dispatch serves holds at most the runs it lets the pool hold
+
+A source may name `maxConcurrentRuns`: the most runs the pool's agents hold on that board at once,
+whoever started them, at most the pool's own limit. While they hold that many there, its ready
+work waits and the pass records it held for `board_limit`; the next best work of another board
+goes first, so one board's backlog never takes the whole pool. A pass that starts nothing because
+of it stops for `board_limit`. The dispatch's own board, and a source without one, are held only
+by the pool's limits (`TASK-R41`, `TASK-R62`). Changing the limit needs no right on that board: it
+only shares the pool's runs.
+
+- **Example**: Development's dispatch holds 6 runs and serves VAT plus with a limit of 2. Its
+  Coder works 2 VAT plus tasks; a p0 VAT plus task and a p2 Tale task are ready → the Coder starts
+  on the Tale task, and the VAT plus task waits until one of the two ends.
+
+### TASK-R89 · Work that ranks alike goes to the board furthest below its weight
+
+Once any source names a `weight` (1 to 100; a board without one, the dispatch's own included,
+weighs 1), work ready on several boards in the same column at the same priority goes first to the
+board holding the fewest of the pool's runs for its weight, counting the starts the pass has just
+made; among equals the one order decides (`TASK-R71`). A better column or priority still goes
+first on any board. Without a weight, the one order alone decides, as before.
+
+- **Example**: Development's dispatch serves VAT plus with weight 2 and holds 2 runs on
+  Development and none on VAT plus. Two p2 To do tasks wait on each board, Development's ranked
+  higher → the Coder starts the two VAT plus tasks first, then Development's.
+
+### TASK-R90 · A run on a board a dispatch serves acts as the credentials that board names
+
+A source may name, per connector whose credential opens git remotes, the credential the
+dispatch's agents act as on its tasks (`connectorCredentials`): their git pushes and pulls, and
+their connector calls through Tale, use it in place of the agent's own pin or the connector's
+default, while every other connector keeps the agent's. A pin opens nothing the agent is not
+granted. It holds while the dispatch lists the board, switched on or off, so a run there never
+falls back to a credential that reaches more. Only an owner or admin of the organization adds,
+changes or drops one, naming a credential the organization holds for that connector, or one the
+same declaration creates, exactly as it is stored; a changed one is checked like a new source, so
+its writer must still edit that board (`TASK-R70`).
+
+- **Example**: Development's Coder pins `coder` on Forgejo, and its dispatch serves VAT plus with
+  `forgejo: vatplus-coder`. The Coder starts on a VAT plus task → its pushes act as
+  `vatplus-coder`; on a Development task they act as `coder`. Noah, an editor, changes the VAT
+  plus credential to `coder` → refused at `sources.0.connectorCredentials`.
+
 ## What a run is handed
 
 ### TASK-R49 · Every turn gets its project's current instructions, and its run records them
@@ -1284,7 +1327,10 @@ connection to its own instance.
   the title alone is accepted. The user docs say **Save** stays unavailable on such a task
   until the description is shortened (`docs/en/platform/projects/tasks.md`). One of the two
   is the intended rule.
-- **Dispatch across projects beyond `TASK-R70`–`TASK-R76`**: an agent does not start another
+- **Dispatch across projects beyond `TASK-R70`–`TASK-R76` and `TASK-R88`–`TASK-R90`**: a board's
+  credentials (`TASK-R90`) change what a run acts as, not the workspace it works in: an agent's
+  standing workspace keeps what its runs on other boards left there. The dispatch's own board has
+  no run limit, weight or credentials of its own. An agent does not start another
   agent on a board it serves (`task_start_agent` keeps to its own project), creates no task or
   document there and reads none of that project's documents or knowledge; review batches stay on
   the manager's own project; the app's Dispatch editor shows the sources and reviewers but does

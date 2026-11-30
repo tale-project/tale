@@ -11,6 +11,8 @@ import {
   dispatchReachesSource,
   judgeDispatchSources,
   judgeSource,
+  pinsOnBoard,
+  readAgentPinsOnBoard,
   readAgentReach,
 } from './dispatch-reach.ts';
 import { memberEditableProjects } from './edit-right.ts';
@@ -524,5 +526,81 @@ describe('a board says which other projects’ dispatches serve it [TASK-R76]', 
         projectId: 'development',
       }),
     ).toEqual([]);
+  });
+});
+
+describe('a run on a board its dispatch serves acts as the credentials that board names [TASK-R90]', () => {
+  /** Development serves VAT plus with the Forgejo credential
+   * `vatplus-coder` and Tale with none; its Coder pins `coder` on Forgejo
+   * and `tale-code-bot` on GitHub. */
+  const served: ProjectDispatch = {
+    ...DEVELOPMENT,
+    sources: [
+      {
+        projectId: 'vat',
+        connectorCredentials: { forgejo: 'vatplus-coder' },
+      },
+      { projectId: 'tale' },
+    ],
+  };
+  const agentPins = { forgejo: 'coder', github: 'tale-code-bot' };
+  const on = (
+    boardProjectId: string,
+    fields: { agentId?: string; dispatch?: ProjectDispatch | null } = {},
+  ) =>
+    pinsOnBoard({
+      agentId: fields.agentId ?? 'coder',
+      agentPins,
+      homeProjectId: 'development',
+      boardProjectId,
+      dispatch: fields.dispatch === undefined ? served : fields.dispatch,
+    });
+
+  it('puts the board’s credentials over the agent’s own, connector by connector', () => {
+    expect(on('vat')).toEqual({
+      forgejo: 'vatplus-coder',
+      github: 'tale-code-bot',
+    });
+  });
+
+  it('keeps the agent’s own on its project’s board, a board naming none, and for an agent outside the dispatch', () => {
+    expect(on('development')).toEqual(agentPins);
+    expect(on('tale')).toEqual(agentPins);
+    expect(on('vat', { agentId: 'reporter' })).toEqual(agentPins);
+    expect(on('vat', { dispatch: null })).toEqual(agentPins);
+  });
+
+  it('holds the board’s credentials while the dispatch lists it, switched off too, for its reviewers and roles', () => {
+    const off = { ...served, enabled: false };
+    expect(on('vat', { dispatch: off }).forgejo).toBe('vatplus-coder');
+    expect(on('vat', { agentId: 'reviewer' }).forgejo).toBe('vatplus-coder');
+    expect(on('vat', { agentId: 'manager' }).forgejo).toBe('vatplus-coder');
+  });
+
+  it('reads the agent’s project and its stored dispatch for a run on another board', async () => {
+    const sql = databaseOf({
+      agents: { coder: { projectId: 'development' } },
+      projects: {
+        development: { name: 'Development' },
+        vat: { name: 'VAT plus' },
+      },
+      dispatches: { development: { config: served, updatedBy: 'ada' } },
+    });
+    await expect(
+      readAgentPinsOnBoard(sql, {
+        organizationId: 'org-1',
+        agentId: 'coder',
+        boardProjectId: 'vat',
+        agentPins,
+      }),
+    ).resolves.toEqual({ forgejo: 'vatplus-coder', github: 'tale-code-bot' });
+    await expect(
+      readAgentPinsOnBoard(sql, {
+        organizationId: 'org-1',
+        agentId: 'coder',
+        boardProjectId: 'development',
+        agentPins,
+      }),
+    ).resolves.toEqual(agentPins);
   });
 });

@@ -200,6 +200,22 @@ function plannedForDispatch(
       ...(dispatch.gates ?? []).flatMap((gate) => gate.labels ?? []),
     ].map((name) => name.toLowerCase()),
   );
+  // The credentials the boards it serves name, of those the declaration
+  // creates: organization-wide, so not tied to the dispatch's project.
+  const namedPins = new Set(
+    (dispatch.sources ?? []).flatMap((source) =>
+      Object.entries(source.connectorCredentials ?? {}).map(
+        ([connector, name]) => `${connector}\n${name}`,
+      ),
+    ),
+  );
+  const pinned = (context.declared ?? []).flatMap((entry) =>
+    entry.kind === 'connector-credential' &&
+    entry.createIfMissing === true &&
+    namedPins.has(`${entry.config.connector}\n${entry.config.name}`)
+      ? [{ connector: entry.config.connector, name: entry.config.name }]
+      : [],
+  );
   const created = (context.declared ?? []).filter(
     (entry) =>
       'createIfMissing' in entry &&
@@ -230,12 +246,17 @@ function plannedForDispatch(
         ? [entry.config.name]
         : [],
     ),
+    ...(pinned.length > 0 ? { credentials: pinned } : {}),
     ...(context.absent?.has(`project/${projectId}`) === true
       ? { project: true as const }
       : {}),
   };
   return planned.project === true ||
-    planned.agents.length + planned.tasks.length + planned.labels.length > 0
+    planned.agents.length +
+      planned.tasks.length +
+      planned.labels.length +
+      pinned.length >
+      0
     ? planned
     : undefined;
 }

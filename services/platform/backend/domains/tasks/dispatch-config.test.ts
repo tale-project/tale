@@ -898,3 +898,177 @@ describe('a board served on a right that was lost is served again once someone w
     ).resolves.toMatchObject({ ok: true, changed: false });
   });
 });
+
+describe('a board a dispatch serves names the credentials its tasks are worked with, set only by an organization admin [TASK-R90]', () => {
+  /** Development serves VAT plus, whose tasks its Coder works with the
+   * Forgejo credential `vatplus-coder`; the organization holds that one
+   * and `coder`. */
+  const CREDENTIALS = [
+    { connectorSlug: 'forgejo', name: 'vatplus-coder' },
+    { connectorSlug: 'forgejo', name: 'coder' },
+  ];
+  function database(): Sql {
+    const query = (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const text = strings.join('?');
+      if (text.includes('FROM app.project_agents'))
+        return Promise.resolve([{ id: 'scribe', tools: [] }]);
+      if (text.includes('FROM app.connector_credentials')) {
+        const slugs = values.find(Array.isArray) ?? [];
+        return Promise.resolve(
+          CREDENTIALS.filter((row) =>
+            (slugs as string[]).includes(row.connectorSlug),
+          ),
+        );
+      }
+      if (text.includes('FROM app.projects')) {
+        const ids = values.find(Array.isArray) ?? [];
+        return Promise.resolve(
+          (ids as string[]).map((id) => ({
+            id,
+            archived: false,
+            teamIds: [],
+          })),
+        );
+      }
+      return Promise.resolve([]);
+    };
+    const unsafe = (text: string) => text;
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the check uses only the tagged template and unsafe; the rows model its reads
+    return Object.assign(query, { unsafe }) as unknown as Sql;
+  }
+  const served: ProjectDispatch = {
+    ...dispatch,
+    standingRoles: undefined,
+    agents: ['scribe'],
+    sources: [
+      {
+        projectId: 'p-vat',
+        connectorCredentials: { forgejo: 'vatplus-coder' },
+      },
+    ],
+  };
+  const check = (
+    candidate: ProjectDispatch,
+    fields: {
+      auth?: typeof auth;
+      stored?: ProjectDispatch;
+    } = {},
+  ) =>
+    checkProjectDispatch(database(), {
+      organizationId: 'org-1',
+      projectId: 'p-1',
+      dispatch: candidate,
+      auth: fields.auth ?? auth,
+      ...(fields.stored !== undefined ? { stored: fields.stored } : {}),
+    });
+
+  it('accepts a credential the organization holds for a git connector, from an admin', async () => {
+    await expect(check(served)).resolves.toEqual([]);
+  });
+
+  it('names a credential the organization lacks, one spelled otherwise and a connector that opens no git remote', async () => {
+    const issues = await check({
+      ...served,
+      sources: [
+        {
+          projectId: 'p-vat',
+          connectorCredentials: {
+            forgejo: 'VATPLUS-CODER',
+            github: 'ghost',
+            slack: 'bot',
+          },
+        },
+      ],
+    });
+    expect(issues.map((issue) => issue.path)).toEqual([
+      'sources.0.connectorCredentials.forgejo',
+      'sources.0.connectorCredentials.github',
+      'sources.0.connectorCredentials.slack',
+    ]);
+  });
+
+  it('lets only an owner or admin add, change or drop one, and keeps one as stored for anyone', async () => {
+    const editor = { ...auth, role: 'editor' };
+    const added = await check(served, { auth: editor });
+    expect(added.map((issue) => issue.path)).toEqual([
+      'sources.0.connectorCredentials',
+    ]);
+    const dropped = await check(
+      { ...served, sources: [{ projectId: 'p-vat' }] },
+      { auth: editor, stored: served },
+    );
+    expect(dropped.map((issue) => issue.path)).toEqual([
+      'sources.0.connectorCredentials',
+    ]);
+    await expect(
+      check(
+        { ...served, maxConcurrentRuns: 1 },
+        { auth: editor, stored: served },
+      ),
+    ).resolves.toEqual([]);
+  });
+
+  it('checks a changed credential as a changed board, so the writer must still edit the board', async () => {
+    const stored: ProjectDispatch = {
+      ...served,
+      sources: [{ projectId: 'p-vat' }],
+    };
+    const noRight = async () => {
+      const query = database();
+      const issues = await checkProjectDispatch(
+        Object.assign(
+          (strings: TemplateStringsArray, ...values: unknown[]) =>
+            strings.join('?').includes('FROM app.projects')
+              ? Promise.resolve([
+                  { id: 'p-vat', archived: false, teamIds: ['team-vat'] },
+                ])
+              : (
+                  query as unknown as (
+                    s: TemplateStringsArray,
+                    ...v: unknown[]
+                  ) => Promise<unknown>
+                )(strings, ...values),
+          { unsafe: (text: string) => text },
+        ) as unknown as Sql,
+        {
+          organizationId: 'org-1',
+          projectId: 'p-1',
+          dispatch: served,
+          auth: { ...auth, role: 'member', teamIds: [] },
+          stored,
+        },
+      );
+      return issues.map((issue) => issue.path);
+    };
+    expect(await noRight()).toEqual([
+      'sources.0.projectId',
+      'sources.0.connectorCredentials',
+    ]);
+  });
+
+  it('passes a credential the same declaration creates', async () => {
+    const result = await checkPlannedProjectDispatch(
+      database() as unknown as TransactionSql,
+      auth,
+      {
+        projectId: 'p-1',
+        dispatch: {
+          ...served,
+          sources: [
+            {
+              projectId: 'p-vat',
+              connectorCredentials: { forgejo: 'jordi-coder' },
+            },
+          ],
+        },
+        planned: {
+          agents: ['scribe'],
+          tasks: [],
+          labels: [],
+          credentials: [{ connector: 'forgejo', name: 'jordi-coder' }],
+        },
+      },
+    );
+    expect(result).toMatchObject({ ok: true });
+  });
+});

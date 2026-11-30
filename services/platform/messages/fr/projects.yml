@@ -652,6 +652,7 @@ dispatch:
       org_limit: Tous les workers d’agent sont occupés
       no_ready_work: Aucun travail prêt
       agents_busy: Ses agents sont occupés
+      board_limit: Les tableaux qui ont du travail prêt sont à leur limite d’exécutions
       model_capacity: Les modèles de ses agents sont saturés
       host_pressure: L’hôte des sandbox est occupé
       pacing: Attend entre deux démarrages

@@ -662,6 +662,7 @@ dispatch:
       org_limit: Alle Agenten-Worker sind belegt
       no_ready_work: Keine bereite Arbeit
       agents_busy: Seine Agenten sind beschäftigt
+      board_limit: Die Boards mit bereiter Arbeit sind an ihrer Grenze für Läufe
       model_capacity: Die Modelle seiner Agenten sind ausgelastet
       host_pressure: Der Sandbox-Host ist ausgelastet
       pacing: Wartet zwischen Starts

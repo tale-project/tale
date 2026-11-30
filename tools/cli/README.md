@@ -725,7 +725,12 @@ A `project-dispatch` resource declares one project's
 [dispatch](../../docs/en/platform/projects/dispatch.md) with its exact `projectId`
 and the dispatch's fields: `enabled`, `agents`, `maxConcurrentRuns`, `statuses` and
 `assignment`, and optionally `perAgentConcurrency`, `rebalance`, `labels`,
-`admission`, `standingRoles` and `gates`. A declaration creates the dispatch when the
+`admission`, `standingRoles`, `gates`, `reviewers` and `sources`. A source may cap
+the pool's runs on its board (`maxConcurrentRuns`), weigh its share of the pool
+(`weight`) and name the credential each git connector acts as on its tasks
+(`connectorCredentials`, an organization Owner or Admin only, naming a credential
+the organization holds or the same declaration creates with `connector-credential`).
+A declaration creates the dispatch when the
 project has none, switched on or off as `enabled` says. Each apply replaces the whole
 document: an omitted field reads as its default, and an edit made in the app is
 overwritten. Applying requires a project administrator, or an organization Owner or

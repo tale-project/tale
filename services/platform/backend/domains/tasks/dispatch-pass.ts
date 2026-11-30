@@ -107,6 +107,9 @@ export type DispatchStopReason =
   | 'org_limit'
   | 'no_ready_work'
   | 'agents_busy'
+  /** The ready work waits on boards that hold as many of the pool's runs
+   * as they let it. */
+  | 'board_limit'
   | 'model_capacity'
   | 'host_pressure'
   | 'pacing'
@@ -217,7 +220,8 @@ export function dispatchBoards(
 /** The pool's occupancy, its agents' models on hold or ramping up after
  * one, the organization's agent-worker room and the ready work on every
  * board the dispatch serves, as one pass sees them. An agent's occupancy
- * counts every live run it holds, on whichever board. */
+ * counts every live run it holds, on whichever board; a board's, every
+ * live run the pool holds on it, whichever agent of the pool holds it. */
 async function readDispatchFacts(
   sql: Sql,
   args: {
@@ -231,14 +235,16 @@ async function readDispatchFacts(
   candidates: DispatchCandidate[];
   workerRoom: number;
   modelRamps: Map<string, DispatchModelRamp>;
+  boardLive: Map<string, number>;
 }> {
   const { organizationId, config } = args;
   const pool = config.agents;
   const occupancy =
     pool.length === 0
       ? []
-      : await sql<{ agentId: string; live: number }[]>`
-          SELECT agent_id AS "agentId", count(*)::int AS live
+      : await sql<{ agentId: string; projectId: string; live: number }[]>`
+          SELECT agent_id AS "agentId", project_id AS "projectId",
+                 count(*)::int AS live
           FROM app.project_agent_runs r
           WHERE r.org_id = ${organizationId}
             AND r.agent_id = ANY(${pool})
@@ -252,9 +258,17 @@ async function readDispatchFacts(
                   SELECT 1 FROM app.project_agent_runs later
                   WHERE later.task_id = r.task_id AND later.seq > r.seq
                 )))
-          GROUP BY agent_id
+          GROUP BY agent_id, project_id
         `;
-  const live = new Map(occupancy.map((row) => [row.agentId, row.live]));
+  const live = new Map<string, number>();
+  const boardLive = new Map<string, number>();
+  for (const row of occupancy) {
+    live.set(row.agentId, (live.get(row.agentId) ?? 0) + row.live);
+    boardLive.set(
+      row.projectId,
+      (boardLive.get(row.projectId) ?? 0) + row.live,
+    );
+  }
   const models =
     pool.length === 0
       ? []
@@ -324,7 +338,7 @@ async function readDispatchFacts(
     0,
     CANDIDATES_PER_PASS,
   );
-  return { agents, candidates: ranked, workerRoom, modelRamps };
+  return { agents, candidates: ranked, workerRoom, modelRamps, boardLive };
 }
 
 /** The ready work of one board, best-ranked first: tasks in its columns
@@ -1083,6 +1097,7 @@ export async function runDispatchPass(
       candidates: open,
       workerRoom: facts.workerRoom,
       modelRamps: facts.modelRamps,
+      boardLive: facts.boardLive,
     });
     const boardOf = new Map(
       facts.candidates.map((candidate) => [

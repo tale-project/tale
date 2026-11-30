@@ -634,6 +634,7 @@ dispatch:
       org_limit: All agent workers are in use
       no_ready_work: No ready work
       agents_busy: Its agents are busy
+      board_limit: The boards with ready work are at their run limit
       model_capacity: Its agents' models are at capacity
       host_pressure: The sandbox host is busy
       pacing: Waiting between starts

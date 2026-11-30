@@ -1,6 +1,6 @@
 # Projects & tasks
 
-> **Prefix** `PROJ-` · **Reset** none · **Cost** 107 boxes
+> **Prefix** `PROJ-` · **Reset** none · **Cost** 110 boxes
 
 Exercise projects (identity edit, sharing/visibility), their tabs (files,
 threads, agents, instructions, secrets, metrics, automations), the task
@@ -972,6 +972,33 @@ a few To do tasks.
   named task reads as not found to it. As an administrator of both projects,
   choose **Run a pass now** with another such Billing task in To do → the
   run the dispatch starts lists this project's tasks as well.
+- [ ] `PROJ-F83` · **A board's run limit hands the pool to the other boards**
+  — Declare the dispatch of `PROJ-F71` with **Runs at once** 3, **Runs per
+  agent** 3 and its Billing source at `maxConcurrentRuns: 1` (managed
+  configuration or the settings tools), put two p0 To do tasks on Billing and
+  one p3 To do task on this project, all assigned to the agent, and choose
+  **Run a pass now** → one Billing task and this project's task start, the
+  second Billing task stays in To do; finish the running Billing task → the
+  next pass starts the other one. With only Billing's second task ready and
+  its first still running, a pass reads **The boards with ready work are at
+  their run limit** (`projects.dispatch.passes.stop.board_limit`) under
+  **Recent passes**, in English, German and French.
+- [ ] `PROJ-F84` · **A served board's credential is the one its runs push
+  with** — As an organization Owner or Admin, connect a second Forgejo (or
+  GitHub) credential reaching only Billing's repository, and declare the
+  Billing source of `PROJ-F71` with `connectorCredentials` naming it; with
+  the pool's agent pinned to another credential under **Repository access**,
+  have it push a branch from a Billing task and from a task of this project
+  → the Billing push is made by the board's credential's account, this
+  project's by the agent's own, and the sandbox credential audit of each run
+  names that credential.
+- [ ] `PROJ-B39` · **Only an organization admin names a board's credential**
+  — As a project administrator who is an Editor of the organization, change
+  or remove the `connectorCredentials` of the Billing source through the
+  settings tools → refused at the source's credentials field, nothing
+  written; name a credential the organization lacks, or one spelled in
+  another case, as an Admin → refused at that connector's field; change only
+  the source's `maxConcurrentRuns` as the Editor → saved.
 
 ## Repository access
 

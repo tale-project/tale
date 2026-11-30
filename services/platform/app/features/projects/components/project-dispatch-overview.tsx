@@ -75,6 +75,7 @@ const STOP_KEYS = {
   org_limit: 'dispatch.passes.stop.org_limit',
   no_ready_work: 'dispatch.passes.stop.no_ready_work',
   agents_busy: 'dispatch.passes.stop.agents_busy',
+  board_limit: 'dispatch.passes.stop.board_limit',
   model_capacity: 'dispatch.passes.stop.model_capacity',
   host_pressure: 'dispatch.passes.stop.host_pressure',
   pacing: 'dispatch.passes.stop.pacing',

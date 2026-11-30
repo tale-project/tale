@@ -26,6 +26,14 @@ import {
  * provider called at capacity takes nothing until the model answers again,
  * and then no more than the model's ramp lets through: the agents on one
  * model share it.
+ *
+ * A board the dispatch serves may cap the pool's runs on it
+ * (`maxConcurrentRuns`): its work then waits while the pool holds that many
+ * there, and the next best work of another board goes first. With a
+ * `weight` on any board, work that ranks alike on several boards (the same
+ * column and priority) goes first to the board holding the fewest runs for
+ * its weight (a board without one weighs 1); without one, the one order
+ * alone decides.
  */
 
 export interface DispatchCandidate {
@@ -80,6 +88,9 @@ export interface DispatchPick {
 
 export type DispatchHoldReason =
   | 'agent_busy'
+  /** The pool holds as many runs on the task's board as that board lets
+   * it. */
+  | 'board_limit'
   | 'model_capacity'
   /** The agent's model answered again and has taken as many new runs as
    * its ramp lets through for now. */
@@ -103,6 +114,9 @@ export type DispatchPlanStop =
   | 'no_ready_work'
   /** Ready tasks wait for agents that are all busy. */
   | 'agents_busy'
+  /** Ready tasks wait on boards that hold as many of the pool's runs as
+   * they let it. */
+  | 'board_limit'
   /** Ready tasks wait for agents whose model is at capacity. */
   | 'model_capacity'
   /** Ready tasks wait for the next wave of a model that answered again (or
@@ -128,6 +142,19 @@ function priorityOrder(priority: string | null): number {
   return priority === null ? 4 : (PRIORITY_ORDER[priority] ?? 4);
 }
 
+/** Where a task's column stands among the columns the dispatch prefers:
+ * the first ranking key across boards. */
+function columnOrder(
+  candidate: DispatchCandidate,
+  statuses: readonly DispatchStatus[],
+): number {
+  if (candidate.column !== undefined && candidate.column >= 0) {
+    return candidate.column;
+  }
+  const index = statuses.indexOf(candidate.status);
+  return index === -1 ? statuses.length : index;
+}
+
 /** Ready work in the order a dispatch takes it, across every board it
  * serves: by the column a task waits in (its own board's order of
  * preference), then priority, board order and age. */
@@ -135,21 +162,51 @@ export function rankCandidates(
   candidates: readonly DispatchCandidate[],
   statuses: readonly DispatchStatus[],
 ): DispatchCandidate[] {
-  const column = (candidate: DispatchCandidate) => {
-    if (candidate.column !== undefined && candidate.column >= 0) {
-      return candidate.column;
-    }
-    const index = statuses.indexOf(candidate.status);
-    return index === -1 ? statuses.length : index;
-  };
   return [...candidates].sort(
     (a, b) =>
-      column(a) - column(b) ||
+      columnOrder(a, statuses) - columnOrder(b, statuses) ||
       priorityOrder(a.priority) - priorityOrder(b.priority) ||
       (a.rank < b.rank ? -1 : a.rank > b.rank ? 1 : 0) ||
       a.createdAt - b.createdAt ||
       (a.taskId < b.taskId ? -1 : a.taskId > b.taskId ? 1 : 0),
   );
+}
+
+/**
+ * The ranked work in the order a weighted dispatch takes it: the best
+ * column and priority left first, as in the one order; among the work that
+ * ranks alike there, the board holding the fewest runs for its weight
+ * (`load(board) / weight`), then the one order. `taken(board)` says how
+ * many runs the pool holds on a board as the plan goes, so a board that has
+ * just been given a start makes room for the next.
+ */
+function* weightedOrder(
+  ranked: readonly DispatchCandidate[],
+  statuses: readonly DispatchStatus[],
+  weightOf: (projectId: string) => number,
+  taken: (projectId: string) => number,
+): Generator<DispatchCandidate> {
+  const left = [...ranked];
+  const tier = (candidate: DispatchCandidate) =>
+    columnOrder(candidate, statuses) * 5 + priorityOrder(candidate.priority);
+  while (left.length > 0) {
+    const head = left[0];
+    if (head === undefined) return;
+    const best = tier(head);
+    let pick = 0;
+    let pickShare = taken(head.projectId) / weightOf(head.projectId);
+    for (let index = 1; index < left.length; index += 1) {
+      const candidate = left[index];
+      if (candidate === undefined || tier(candidate) !== best) break;
+      const share = taken(candidate.projectId) / weightOf(candidate.projectId);
+      if (share < pickShare) {
+        pick = index;
+        pickShare = share;
+      }
+    }
+    const [next] = left.splice(pick, 1);
+    if (next !== undefined) yield next;
+  }
 }
 
 export function planDispatch(input: {
@@ -161,6 +218,10 @@ export function planDispatch(input: {
   /** The models of the pool that still ramp up after a hold, by
    * `modelKey`; a model missing here takes any number of runs. */
   modelRamps?: ReadonlyMap<string, DispatchModelRamp>;
+  /** The live runs the pool's agents hold on each board, by project: what
+   * a board's `maxConcurrentRuns` and `weight` count. A board missing here
+   * holds none. */
+  boardLive?: ReadonlyMap<string, number>;
 }): DispatchPlan {
   const { config } = input;
   const perAgent =
@@ -196,6 +257,28 @@ export function planDispatch(input: {
     free = Math.min(free, input.workerRoom);
   }
   const ranked = rankCandidates(input.candidates, config.statuses);
+  const sourceOf = new Map(
+    (config.sources ?? []).map((source) => [source.projectId, source]),
+  );
+  // The runs the pool holds on each board as the plan goes: what it held,
+  // and what this plan has started there.
+  const onBoard = new Map(input.boardLive ?? []);
+  const taken = (projectId: string) => onBoard.get(projectId) ?? 0;
+  const boardFull = (projectId: string): boolean => {
+    const limit = sourceOf.get(projectId)?.maxConcurrentRuns;
+    return limit !== undefined && taken(projectId) >= limit;
+  };
+  const weighted = (config.sources ?? []).some(
+    (source) => source.weight !== undefined,
+  );
+  const order = weighted
+    ? weightedOrder(
+        ranked,
+        config.statuses,
+        (projectId) => sourceOf.get(projectId)?.weight ?? 1,
+        taken,
+      )
+    : ranked;
   if (ranked.length === 0) {
     return {
       capacity,
@@ -249,26 +332,40 @@ export function planDispatch(input: {
     }
     return best;
   };
-  const take = (taskId: string, agentId: string, via: DispatchPick['via']) => {
+  const take = (
+    candidate: DispatchCandidate,
+    agentId: string,
+    via: DispatchPick['via'],
+  ) => {
+    const { taskId } = candidate;
     picks.push({ taskId, agentId, via });
+    onBoard.set(candidate.projectId, taken(candidate.projectId) + 1);
     room.set(agentId, (room.get(agentId) ?? 0) - 1);
     const key = modelOf.get(agentId);
     const left = key === undefined ? undefined : rampRoom.get(key);
     if (key !== undefined && left !== undefined) rampRoom.set(key, left - 1);
     free -= 1;
   };
-  for (const candidate of ranked) {
+  for (const candidate of order) {
     if (free === 0) break;
     const own = candidate.assigneeAgentId;
+    if (boardFull(candidate.projectId)) {
+      holds.push({
+        taskId: candidate.taskId,
+        agentId: own !== null && pool.has(own) ? own : null,
+        reason: 'board_limit',
+      });
+      continue;
+    }
     if (own !== null && pool.has(own)) {
       if (!held.has(own) && !ramped(own) && (room.get(own) ?? 0) > 0) {
-        take(candidate.taskId, own, 'assigned');
+        take(candidate, own, 'assigned');
         continue;
       }
       if (config.rebalance === true && !candidate.hasRuns) {
         const other = roomiest();
         if (other !== null) {
-          take(candidate.taskId, other, 'rebalance');
+          take(candidate, other, 'rebalance');
           continue;
         }
       }
@@ -284,7 +381,7 @@ export function planDispatch(input: {
     if (own === null && config.assignment === 'pool') {
       const other = roomiest();
       if (other !== null) {
-        take(candidate.taskId, other, 'pool');
+        take(candidate, other, 'pool');
         continue;
       }
       // Nobody took it: agents with room left wait only for their model's
@@ -324,9 +421,11 @@ export function planDispatch(input: {
       ? 'no_ready_work'
       : holds.every((hold) => hold.reason === 'model_capacity')
         ? 'model_capacity'
-        : waitsForModels
-          ? 'model_ramp'
-          : 'agents_busy';
+        : holds.every((hold) => hold.reason === 'board_limit')
+          ? 'board_limit'
+          : waitsForModels
+            ? 'model_ramp'
+            : 'agents_busy';
   return { capacity, occupied, picks, holds, stop, rampUntil };
 }
 

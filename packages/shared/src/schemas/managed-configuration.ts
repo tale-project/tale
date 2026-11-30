@@ -546,6 +546,12 @@ export const managedDispatchPlanSchema = z.strictObject({
     ),
   tasks: z.array(identity).max(512),
   labels: z.array(storedText(TASK_LABEL_CHARS_MAX)).max(512),
+  // The connector credentials the declaration creates that a board it
+  // serves names (`sources[].connectorCredentials`).
+  credentials: z
+    .array(z.strictObject({ connector: identity, name: storedText(100) }))
+    .max(512)
+    .optional(),
 });
 export type ManagedDispatchPlan = z.infer<typeof managedDispatchPlanSchema>;
 
