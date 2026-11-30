@@ -112,7 +112,7 @@ describe('GitHub live issue intake', () => {
       ]),
     );
     const listed = (await run('github')) as {
-      issues: Array<{ author?: unknown }>;
+      issues: Array<{ author?: unknown; repository?: unknown }>;
     };
     expect(listed.issues.map((issue) => issue.author)).toEqual([
       { login: 'octocat', association: 'NONE' },
@@ -121,6 +121,14 @@ describe('GitHub live issue intake', () => {
       // A standing this version does not know is left unnamed, never guessed.
       { login: 'mona' },
     ]);
+    // The standing holds on this repository: each issue names it, by its
+    // stable id and its name as GitHub links it.
+    expect(listed.issues.map((issue) => issue.repository)).toEqual(
+      Array.from({ length: 4 }, () => ({
+        repositoryId: 10,
+        fullName: 'Example/Web',
+      })),
+    );
   });
 
   it('looks past a full page of pull requests and reports a real issue limit', async () => {

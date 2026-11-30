@@ -147,11 +147,16 @@ describe('Forgejo issue intake', () => {
       response([forgejoIssue(1), forgejoIssue(2, { user: null })]),
     );
     const imported = (await list()) as {
-      issues: Array<{ author?: unknown }>;
+      issues: Array<{ author?: unknown; repository?: unknown }>;
     };
     expect(imported.issues.map((issue) => issue.author)).toEqual([
       { login: 'mia' },
       undefined,
+    ]);
+    // The repository, on its instance, that the standing would hold on.
+    expect(imported.issues.map((issue) => issue.repository)).toEqual([
+      { endpoint, repositoryId: 30, fullName: 'example/web' },
+      { endpoint, repositoryId: 30, fullName: 'example/web' },
     ]);
   });
 

@@ -1,9 +1,10 @@
 /**
  * A task's provenance against real PostgreSQL (TASK-R89). The issue sync
  * creates a task from a GitHub issue that octocat opened, with no standing
- * on the repository: the task records the tracker and the author. A later
- * sync that names another author, an edit of the task and a direct write of
- * the column all leave it as it was recorded.
+ * on the repository: the task records the tracker, the repository and the
+ * author. A later sync that names another author, an edit of the task and a
+ * direct write of the column all leave it as it was recorded. An author
+ * named with another repository than the issue's is never recorded.
  */
 
 import { randomUUID } from 'node:crypto';
@@ -42,12 +43,17 @@ export async function checkTaskProvenance(
     repositoryId: 4242,
     number: 7,
   };
-  const issue = (author: WorkflowIssueInput['author']): WorkflowIssueInput => ({
+  const repository = { repositoryId: 4242, fullName: 'example/web' };
+  const issue = (
+    author: WorkflowIssueInput['author'],
+    from: WorkflowIssueInput['repository'] = repository,
+  ): WorkflowIssueInput => ({
     externalSystem: 'github',
     externalId: 'example/web#7',
     title: source.title,
     externalIssue: { ...source, syncedAt: Date.now() },
     ...(author !== undefined ? { author } : {}),
+    ...(from !== undefined ? { repository: from } : {}),
   });
   const provenanceOf = async () =>
     (
@@ -58,6 +64,7 @@ export async function checkTaskProvenance(
     )[0]?.provenance;
   const recorded = {
     system: 'github',
+    repository,
     author: { login: 'octocat', association: 'NONE' },
   };
 
@@ -67,8 +74,10 @@ export async function checkTaskProvenance(
   });
   const first = await provenanceOf();
   record(
-    'task provenance: a task the issue sync creates records the tracker and who opened the issue [TASK-R89]',
-    created?.created === true && isDeepStrictEqual(first, recorded),
+    'task provenance: a task the issue sync creates records the tracker, the repository and who opened the issue [TASK-R89]',
+    created !== undefined &&
+      created.created &&
+      isDeepStrictEqual(first, recorded),
     `created=${JSON.stringify(created)} provenance=${JSON.stringify(first)}`,
   );
 
@@ -88,7 +97,7 @@ export async function checkTaskProvenance(
   try {
     await sql`
       UPDATE app.tasks
-      SET provenance = ${sql.json({ system: 'github', author: { login: 'mallory', association: 'OWNER' } })}
+      SET provenance = ${sql.json({ system: 'github', repository, author: { login: 'mallory', association: 'OWNER' } })}
       WHERE project_id = ${projectId} AND external_id = 'example/web#7'
     `;
   } catch (error) {
@@ -117,5 +126,40 @@ export async function checkTaskProvenance(
       cleared === '23514' &&
       isDeepStrictEqual(after, recorded),
     `kept=${JSON.stringify(kept)} refused=${refused} cleared=${cleared} after=${JSON.stringify(after)}`,
+  );
+
+  // An author the sync names with a repository other than the one the
+  // issue was read from holds no standing there: only the tracker is kept.
+  const elsewhere = {
+    ...source,
+    id: `provenance-${randomUUID()}`,
+    url: 'https://github.com/example/web/issues/8',
+    number: 8,
+  };
+  const [foreign] = await store.upsertIssues({
+    ...scope,
+    issues: [
+      {
+        externalSystem: 'github',
+        externalId: 'example/web#8',
+        title: 'Settings page 500',
+        externalIssue: { ...elsewhere, syncedAt: Date.now() },
+        author: { login: 'mallory', association: 'OWNER' },
+        repository: { repositoryId: 9999, fullName: 'mallory/web' },
+      },
+    ],
+  });
+  const foreignProvenance = (
+    await sql<{ provenance: unknown }[]>`
+      SELECT provenance FROM app.tasks
+      WHERE project_id = ${projectId} AND external_id = 'example/web#8'
+    `
+  )[0]?.provenance;
+  record(
+    'task provenance: an author named with another repository than the issue’s is not recorded [TASK-R89]',
+    foreign !== undefined &&
+      foreign.created &&
+      isDeepStrictEqual(foreignProvenance, { system: 'github' }),
+    `created=${JSON.stringify(foreign)} provenance=${JSON.stringify(foreignProvenance)}`,
   );
 }

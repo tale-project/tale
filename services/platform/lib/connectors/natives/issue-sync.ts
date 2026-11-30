@@ -39,7 +39,10 @@ import {
   type IssueTrackerSystem,
   type TaskExternalIssue,
 } from '@tale/shared/schemas/task-external-issue';
-import { taskAuthorSchema } from '@tale/shared/schemas/task-provenance';
+import {
+  taskAuthorSchema,
+  taskProvenanceRepositorySchema,
+} from '@tale/shared/schemas/task-provenance';
 import { z } from 'zod';
 
 import {
@@ -264,6 +267,7 @@ const importedIssueSchema = z
     description: z.string(),
     externalIssue: taskExternalIssueSchema,
     author: taskAuthorSchema.optional(),
+    repository: taskProvenanceRepositorySchema.optional(),
   })
   .passthrough();
 

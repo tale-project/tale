@@ -2068,10 +2068,20 @@ describe('dispatchWorkspaceToolImpl — write tools (task family + document_crea
                   _id: 'task_1',
                   provenance: {
                     system: 'github',
+                    repository: { repositoryId: 4242, fullName: 'example/web' },
                     author: { login: 'octocat', association: 'NONE' },
                   },
                 },
                 { ...row, _id: 'task_2' },
+                // A standing with no repository it holds on reads as none.
+                {
+                  ...row,
+                  _id: 'task_4',
+                  provenance: {
+                    system: 'github',
+                    author: { login: 'mallory', association: 'OWNER' },
+                  },
+                },
                 // A newer image's value reads as none, never as a guess.
                 { ...row, _id: 'task_3', provenance: { system: 'jira' } },
               ]
@@ -2088,7 +2098,12 @@ describe('dispatchWorkspaceToolImpl — write tools (task family + document_crea
     });
     const tasks = (result.output as { tasks: Record<string, unknown>[] }).tasks;
     expect(tasks.map((task) => task.provenance)).toEqual([
-      { system: 'github', author: { login: 'octocat', association: 'NONE' } },
+      {
+        system: 'github',
+        repository: { repositoryId: 4242, fullName: 'example/web' },
+        author: { login: 'octocat', association: 'NONE' },
+      },
+      undefined,
       undefined,
       undefined,
     ]);

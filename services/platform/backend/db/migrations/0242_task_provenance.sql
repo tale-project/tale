@@ -1,13 +1,16 @@
 -- Where a task came from, recorded once, when it is created: the tracker
--- its issue was read from and, when Tale's issue sync read one, who opened
--- the issue there and their standing on the repository
--- (`{"system": "github", "author": {"login": "…", "association": "NONE"}}`,
--- `@tale/shared/schemas/task-provenance`). TASK-R89.
+-- its issue was read from and, when Tale's issue sync read them, the
+-- repository the issue lives in and who opened it there with their
+-- standing on that repository (`{"system": "github", "repository":
+-- {"repositoryId": 1, "fullName": "owner/repo"}, "author": {"login": "…",
+-- "association": "NONE"}}`, `@tale/shared/schemas/task-provenance`).
+-- TASK-R89.
 --
 -- It never changes after: an agent weighs a task by who opened it upstream,
 -- so no door, tool or person may rewrite it, and the trigger below refuses
 -- any update that would, whatever writes it. A task created before this
--- migration, or made in Tale, has none.
+-- migration, or made in Tale, has none, and is never given one after:
+-- readers weigh it as untrusted.
 --
 -- Rolling deploy: the previous image neither reads nor writes the column;
 -- its updates leave it as it is.

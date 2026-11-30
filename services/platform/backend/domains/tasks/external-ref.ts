@@ -6,9 +6,11 @@ import {
   taskExternalIssueSchema,
   type TaskExternalIssue,
 } from '@tale/shared/schemas/task-external-issue';
-import type {
-  TaskAuthor,
-  TaskProvenance,
+import {
+  issueProvenance,
+  type TaskAuthor,
+  type TaskProvenance,
+  type TaskProvenanceRepository,
 } from '@tale/shared/schemas/task-provenance';
 import type { Sql, TransactionSql } from 'postgres';
 
@@ -230,6 +232,10 @@ export interface UpsertTaskByExternalRefArgs {
    * a task this call creates from `externalIssue` records it in its
    * provenance, which nothing changes after (TASK-R89). */
   author?: TaskAuthor;
+  /** The repository the issue lives in, as the issue sync read it: the
+   * provenance records it, and the author only with it, since a standing
+   * holds on one repository. */
+  repository?: TaskProvenanceRepository;
   /** Cut to `TASK_DESCRIPTION_MAX`, ending in "…", as the title is cut to
    * its cap — an import never refuses the text it carries. */
   description?: string;
@@ -762,10 +768,14 @@ export async function upsertTaskByExternalRef(
   // A task made from a tracker's issue records where it came from, once.
   const provenance: TaskProvenance | null =
     source !== undefined && isIssueTrackerSystem(externalSystem)
-      ? {
+      ? issueProvenance({
           system: externalSystem,
+          issue: source,
           ...(args.author !== undefined ? { author: args.author } : {}),
-        }
+          ...(args.repository !== undefined
+            ? { repository: args.repository }
+            : {}),
+        })
       : null;
   const inserted = await tx<{ id: string }[]>`
     INSERT INTO app.tasks (
