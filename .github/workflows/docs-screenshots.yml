@@ -134,11 +134,11 @@ jobs:
         with:
           context: .
           file: services/db/Dockerfile
-          platforms: linux/amd64
+          platforms: ${{ runner.arch == 'ARM64' && 'linux/arm64' || 'linux/amd64' }}
           push: false
           load: true
           tags: tale-db:docs
-          cache-from: type=gha,scope=db
+          cache-from: type=gha,scope=db${{ runner.arch == 'ARM64' && '-arm64' || '' }}
           provenance: false
 
       - name: Resolve the object-store pin

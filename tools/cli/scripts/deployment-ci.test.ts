@@ -87,18 +87,53 @@ test.skipIf(process.platform === 'win32')(
       (step) => step.id === 'tag',
     )?.run;
     const revision = '1234567890abcdef1234567890abcdef12345678';
-    for (const pr of ['', '913']) {
+    // An x64 runner keeps the tags it always had; an arm64 runner's carry
+    // `-arm64`, so the two builds of one commit never share a tag.
+    for (const [runner, arch, suffix] of [
+      ['X64', 'amd64', ''],
+      ['ARM64', 'arm64', '-arm64'],
+    ] as const) {
+      for (const pr of ['', '913']) {
+        const result = await execute(script, {
+          GITHUB_SHA: revision,
+          PR_NUMBER: pr,
+          RUNNER_ARCH: runner,
+        });
+        expect(result.code).toBe(0);
+        expect(result.output).toBe(
+          `value=${pr ? `pr-${pr}-` : ''}sha-${revision}${suffix}\n` +
+            `arch=${arch}\nsuffix=${suffix}\n`,
+        );
+      }
+    }
+    // A runner that sets no RUNNER_ARCH is read from its kernel.
+    const host = process.arch === 'arm64' ? '-arm64' : '';
+    if (process.arch === 'x64' || process.arch === 'arm64') {
       const result = await execute(script, {
         GITHUB_SHA: revision,
-        PR_NUMBER: pr,
+        PR_NUMBER: '913',
       });
-      expect(result.code).toBe(0);
-      expect(result.output).toBe(
-        `value=${pr ? `pr-${pr}-` : ''}sha-${revision}\n`,
+      expect(result.code, result.stdout + result.stderr).toBe(0);
+      expect(result.output).toStartWith(
+        `value=pr-913-sha-${revision}${host}\n`,
       );
     }
+    // An architecture the images are never built for has no tag.
+    for (const runner of ['X86', 'ARM', 'arm64', 'i686']) {
+      const result = await execute(script, {
+        GITHUB_SHA: revision,
+        PR_NUMBER: '913',
+        RUNNER_ARCH: runner,
+      });
+      expect(result.code).not.toBe(0);
+      expect(result.output).toBe('');
+    }
     for (const sha of ['main', revision.slice(0, 7), `${revision}\n`, '']) {
-      const result = await execute(script, { GITHUB_SHA: sha, PR_NUMBER: '' });
+      const result = await execute(script, {
+        GITHUB_SHA: sha,
+        PR_NUMBER: '',
+        RUNNER_ARCH: 'X64',
+      });
       expect(result.code).not.toBe(0);
       expect(result.output).toBe('');
     }
@@ -106,6 +141,7 @@ test.skipIf(process.platform === 'win32')(
       const result = await execute(script, {
         GITHUB_SHA: revision,
         PR_NUMBER: pr,
+        RUNNER_ARCH: 'X64',
       });
       expect(result.code).not.toBe(0);
       expect(result.output).toBe('');
@@ -653,19 +689,29 @@ printf '%s\\n' "$TEST_COMPARE_STATUS"
         .trim()
         .split('\n'),
     ).toEqual([
-      'type=gha,scope=${{ matrix.service }}',
-      'type=registry,ref=${{ env.REGISTRY }}/${{ github.repository }}/tale-${{ matrix.service }}-buildcache:amd64',
+      'type=gha,scope=${{ matrix.service }}${{ needs.changes.outputs.image_suffix }}',
+      'type=registry,ref=${{ env.REGISTRY }}/${{ github.repository }}/tale-${{ matrix.service }}-buildcache:${{ needs.changes.outputs.image_arch }}',
     ]);
     const cache = String(step(job, 'Build and push').with?.['cache-to']);
-    for (const [event, ref, expected] of [
+    // Each architecture's main build writes a scope of its own: amd64 the
+    // service's name, as it always did, and arm64 `<service>-arm64`.
+    for (const [event, ref, suffix, expected] of [
       [
         'push',
         'refs/heads/main',
+        '',
         'type=gha,scope=platform,mode=max,ghtoken=test-github-token,repository=tale-project/tale',
       ],
-      ['pull_request', 'refs/pull/1/merge', ''],
-      ['workflow_dispatch', 'refs/heads/main', ''],
-      ['repository_dispatch', 'refs/heads/main', ''],
+      [
+        'push',
+        'refs/heads/main',
+        '-arm64',
+        'type=gha,scope=platform-arm64,mode=max,ghtoken=test-github-token,repository=tale-project/tale',
+      ],
+      ['pull_request', 'refs/pull/1/merge', '', ''],
+      ['pull_request', 'refs/pull/1/merge', '-arm64', ''],
+      ['workflow_dispatch', 'refs/heads/main', '', ''],
+      ['repository_dispatch', 'refs/heads/main', '', ''],
     ]) {
       expect(
         runInNewContext(
@@ -673,6 +719,7 @@ printf '%s\\n' "$TEST_COMPARE_STATUS"
           {
             github: { event_name: event, ref, repository: 'tale-project/tale' },
             matrix: { service: 'platform' },
+            needs: { changes: { outputs: { image_suffix: suffix } } },
             secrets: { GITHUB_TOKEN: 'test-github-token' },
             format: (template: string, ...values: string[]) =>
               values.reduce(
@@ -755,10 +802,23 @@ printf '%s\\n' "$TEST_COMPARE_STATUS"
           GITHUB_SHA: HEAD,
           PR_NUMBER: pr,
           CANDIDATE_SHA: CANDIDATE,
+          RUNNER_ARCH: 'X64',
         });
         expect(result.code, result.stdout + result.stderr).toBe(0);
-        expect(result.output).toBe(`value=candidate-sha-${CANDIDATE}\n`);
+        expect(result.output).toBe(
+          `value=candidate-sha-${CANDIDATE}\narch=amd64\nsuffix=\n`,
+        );
       }
+      // The candidate gate and the release read amd64 candidate images.
+      const arm = await execute(script.run, {
+        GITHUB_SHA: HEAD,
+        PR_NUMBER: '',
+        CANDIDATE_SHA: CANDIDATE,
+        RUNNER_ARCH: 'ARM64',
+      });
+      expect(arm.code).not.toBe(0);
+      expect(arm.output).toBe('');
+      expect(arm.stdout).toContain('builds its images on an X64 runner');
       for (const candidate of [
         'main',
         CANDIDATE.slice(0, 7),
@@ -768,6 +828,7 @@ printf '%s\\n' "$TEST_COMPARE_STATUS"
           GITHUB_SHA: HEAD,
           PR_NUMBER: '',
           CANDIDATE_SHA: candidate,
+          RUNNER_ARCH: 'X64',
         });
         expect(result.code).not.toBe(0);
         expect(result.output).toBe('');

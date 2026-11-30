@@ -205,14 +205,14 @@ jobs:
         with:
           context: .
           file: services/sandbox-runtime/Dockerfile
-          platforms: linux/amd64
+          platforms: ${{ runner.arch == 'ARM64' && 'linux/arm64' || 'linux/amd64' }}
           push: true
           outputs: type=image,compression=zstd,compression-level=3,force-compression=true,oci-mediatypes=true,registry.insecure=true
           tags: ${{ env.E2E_RUNTIME_IMAGE }}
           build-args: VERSION=e2e
           cache-from: |
-            type=gha,scope=sandbox-runtime
-            type=registry,ref=${{ env.REGISTRY }}/${{ github.repository }}/tale-sandbox-runtime-buildcache:amd64
+            type=gha,scope=sandbox-runtime${{ runner.arch == 'ARM64' && '-arm64' || '' }}
+            type=registry,ref=${{ env.REGISTRY }}/${{ github.repository }}/tale-sandbox-runtime-buildcache:${{ runner.arch == 'ARM64' && 'arm64' || 'amd64' }}
           provenance: false
 
       - name: Build the sandbox egress image from this checkout
@@ -220,14 +220,14 @@ jobs:
         with:
           context: .
           file: services/sandbox-egress/Dockerfile
-          platforms: linux/amd64
+          platforms: ${{ runner.arch == 'ARM64' && 'linux/arm64' || 'linux/amd64' }}
           push: true
           outputs: type=image,compression=zstd,compression-level=3,force-compression=true,oci-mediatypes=true,registry.insecure=true
           tags: ${{ env.E2E_EGRESS_IMAGE }}
           build-args: VERSION=e2e
           cache-from: |
-            type=gha,scope=sandbox-egress
-            type=registry,ref=${{ env.REGISTRY }}/${{ github.repository }}/tale-sandbox-egress-buildcache:amd64
+            type=gha,scope=sandbox-egress${{ runner.arch == 'ARM64' && '-arm64' || '' }}
+            type=registry,ref=${{ env.REGISTRY }}/${{ github.repository }}/tale-sandbox-egress-buildcache:${{ runner.arch == 'ARM64' && 'arm64' || 'amd64' }}
           provenance: false
 
       # The upgrade suite's "next version": the current runtime image and one
@@ -241,7 +241,7 @@ jobs:
         uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
         with:
           context: ${{ env.INCUS_E2E_NEXT_CONTEXT }}
-          platforms: linux/amd64
+          platforms: ${{ runner.arch == 'ARM64' && 'linux/arm64' || 'linux/amd64' }}
           push: true
           outputs: type=image,compression=zstd,compression-level=3,force-compression=true,oci-mediatypes=true,registry.insecure=true
           tags: ${{ env.E2E_RUNTIME_IMAGE_NEXT }}
