@@ -1,0 +1,288 @@
+name: CLI Windows
+
+# The CLI's Windows binaries for both architectures, cross-compiled on Linux
+# (bun --compile, targets bun-windows-x64 and bun-windows-arm64) and run by
+# a Windows host: arm64 natively, x64 on an x64 host or under emulation on an
+# arm64 one. Each test leg runs on the runner its repository variable names
+# (WINDOWS_ARM64_RUNNER, WINDOWS_X64_RUNNER), or on the GitHub-hosted image
+# when the variable is unset; a fork's pull request always gets the hosted
+# image.
+#
+# It builds nothing a release ships: cli.yml's native Windows leg still
+# builds and attaches tale_windows.exe, and a release candidate never starts
+# this workflow. Its verdict is reported, not required (.github/CI.md).
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    # The paths cli.yml builds the binary from, and this workflow.
+    # tools/cli/scripts/cli-windows-workflow.test.ts holds both lists to it.
+    paths:
+      - '.gitattributes'
+      - '.github/release-candidate-contract.json'
+      - 'tools/cli/**'
+      - 'services/platform/backend/core/**'
+      - 'services/platform/backend/auth/**'
+      - 'services/platform/backend/db/**'
+      - 'services/platform/backend/domains/agent_connections/**'
+      - 'services/platform/backend/domains/automations/writer-protocol.ts'
+      - 'services/platform/backend/domains/chat/**'
+      - 'services/platform/backend/domains/collab/service.ts'
+      - 'services/platform/backend/domains/file_metadata/**'
+      - 'services/platform/backend/domains/files/**'
+      - 'services/platform/backend/domains/folders/**'
+      - 'services/platform/backend/domains/governance/**'
+      - 'services/platform/backend/domains/knowledge/**'
+      - 'services/platform/backend/domains/legal_holds/**'
+      - 'services/platform/backend/domains/login_attempts/**'
+      - 'services/platform/backend/domains/members/**'
+      - 'services/platform/backend/domains/notifications/**'
+      - 'services/platform/backend/domains/organizations/**'
+      - 'services/platform/backend/domains/provider_credentials/**'
+      - 'services/platform/backend/domains/sandbox/**'
+      - 'services/platform/backend/domains/tasks/blob-holders.ts'
+      - 'services/platform/backend/domains/teams/**'
+      - 'services/platform/backend/domains/threads/**'
+      - 'services/platform/backend/domains/users/**'
+      - 'services/platform/backend/lib/**'
+      - 'services/platform/backend/auth/membership.ts'
+      - 'services/platform/backend/auth/oidc.ts'
+      - 'services/platform/backend/db/sql.ts'
+      - 'services/platform/backend/db/ssl.ts'
+      - 'services/platform/backend/domains/api_keys/owners.ts'
+      - 'services/platform/backend/domains/api_keys/retire.ts'
+      - 'services/platform/backend/domains/audit_logs/**'
+      - 'services/platform/backend/domains/sandbox/retirement-schedule.ts'
+      - 'services/platform/backend/domains/two_factor/service.ts'
+      - 'services/platform/backend/jobs/enqueue.ts'
+      - 'services/platform/backend/jobs/tasks.ts'
+      - 'services/platform/backend/lib/ctx-shim.ts'
+      - 'services/platform/backend/lib/org-config.ts'
+      - 'services/platform/backend/lib/request-channel.ts'
+      - 'services/platform/backend/realtime/outbox.ts'
+      - 'services/platform/lib/**'
+      - 'configs/platform/**'
+      - 'packages/shared/**'
+      - 'packages/incus/**'
+      - 'bun.lock'
+      - 'package.json'
+      - 'bunfig.toml'
+      - 'patches/**'
+      - 'tsconfig*.json'
+      - 'scripts/install-cli.*'
+      - '.github/actions/setup-cli/**'
+      - '.github/workflows/cli-windows.yml'
+  push:
+    branches:
+      - main
+    paths:
+      - '.gitattributes'
+      - '.github/release-candidate-contract.json'
+      - 'tools/cli/**'
+      - 'services/platform/backend/core/**'
+      - 'services/platform/backend/auth/**'
+      - 'services/platform/backend/db/**'
+      - 'services/platform/backend/domains/agent_connections/**'
+      - 'services/platform/backend/domains/automations/writer-protocol.ts'
+      - 'services/platform/backend/domains/chat/**'
+      - 'services/platform/backend/domains/collab/service.ts'
+      - 'services/platform/backend/domains/file_metadata/**'
+      - 'services/platform/backend/domains/files/**'
+      - 'services/platform/backend/domains/folders/**'
+      - 'services/platform/backend/domains/governance/**'
+      - 'services/platform/backend/domains/knowledge/**'
+      - 'services/platform/backend/domains/legal_holds/**'
+      - 'services/platform/backend/domains/login_attempts/**'
+      - 'services/platform/backend/domains/members/**'
+      - 'services/platform/backend/domains/notifications/**'
+      - 'services/platform/backend/domains/organizations/**'
+      - 'services/platform/backend/domains/provider_credentials/**'
+      - 'services/platform/backend/domains/sandbox/**'
+      - 'services/platform/backend/domains/tasks/blob-holders.ts'
+      - 'services/platform/backend/domains/teams/**'
+      - 'services/platform/backend/domains/threads/**'
+      - 'services/platform/backend/domains/users/**'
+      - 'services/platform/backend/lib/**'
+      - 'services/platform/backend/auth/membership.ts'
+      - 'services/platform/backend/auth/oidc.ts'
+      - 'services/platform/backend/db/sql.ts'
+      - 'services/platform/backend/db/ssl.ts'
+      - 'services/platform/backend/domains/api_keys/owners.ts'
+      - 'services/platform/backend/domains/api_keys/retire.ts'
+      - 'services/platform/backend/domains/audit_logs/**'
+      - 'services/platform/backend/domains/sandbox/retirement-schedule.ts'
+      - 'services/platform/backend/domains/two_factor/service.ts'
+      - 'services/platform/backend/jobs/enqueue.ts'
+      - 'services/platform/backend/jobs/tasks.ts'
+      - 'services/platform/backend/lib/ctx-shim.ts'
+      - 'services/platform/backend/lib/org-config.ts'
+      - 'services/platform/backend/lib/request-channel.ts'
+      - 'services/platform/backend/realtime/outbox.ts'
+      - 'services/platform/lib/**'
+      - 'configs/platform/**'
+      - 'packages/shared/**'
+      - 'packages/incus/**'
+      - 'bun.lock'
+      - 'package.json'
+      - 'bunfig.toml'
+      - 'patches/**'
+      - 'tsconfig*.json'
+      - 'scripts/install-cli.*'
+      - '.github/actions/setup-cli/**'
+      - '.github/workflows/cli-windows.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Cross-build (windows-${{ matrix.arch }})
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.LINUX_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            build_script: build:windows:compile
+          - arch: arm64
+            build_script: build:windows-arm64:compile
+
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          persist-credentials: false
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: '1.4.2'
+
+      # The same compile-only dependency cache as cli.yml's cross legs.
+      - name: Configure Bun install cache
+        run: printf 'BUN_INSTALL_CACHE_DIR=%s/bun-cli-cache\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+
+      - name: Restore Bun install cache
+        id: bun-cache
+        uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: ${{ env.BUN_INSTALL_CACHE_DIR }}
+          key: bun-cli-install-${{ runner.os }}-${{ runner.arch }}-1.4.2-${{ hashFiles('bun.lock', 'package.json', 'packages/*/package.json', 'services/*/package.json', 'services/sandbox-runtime/daemon/package.json', 'configs/platform/custom/skills/*/package.json', 'tools/*/package.json', 'patches/**', 'bunfig.toml') }}
+          restore-keys: |
+            bun-cli-install-${{ runner.os }}-${{ runner.arch }}-1.4.2-
+
+      - name: Install dependencies
+        working-directory: tools/cli
+        # The raw device runtime the CLI embeds (scripts/generate-raw-runtime.ts)
+        # bundles the sandbox spawner and runnerd, so their dependencies too.
+        run: bun install --frozen-lockfile --filter @tale/cli --filter @tale/sandbox --filter @tale/sandbox-runtime-daemon
+
+      - name: Generate embedded files
+        working-directory: tools/cli
+        run: bun run generate
+
+      - name: Build binary
+        working-directory: tools/cli
+        env:
+          BUILD_SCRIPT: ${{ matrix.build_script }}
+        run: bun run "$BUILD_SCRIPT"
+
+      # An arm64 host runs x64 code too, so a passing test leg alone would
+      # not show which architecture was built.
+      - name: Verify architecture
+        working-directory: tools/cli
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          bun run scripts/pe-machine.ts dist/tale.exe "$ARCH"
+          mv dist/tale.exe "dist/tale_windows_$ARCH.exe"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: tale_windows_${{ matrix.arch }}.exe
+          path: tools/cli/dist/tale_windows_${{ matrix.arch }}.exe
+          compression-level: 1
+          # A test input, never a release asset.
+          retention-days: 3
+          if-no-files-found: error
+
+  test:
+    name: Test (windows-${{ matrix.arch }})
+    needs: build
+    runs-on: ${{ github.event.pull_request.head.repo.fork && matrix.hosted || vars[matrix.variable] || matrix.hosted }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            hosted: windows-11-arm
+            variable: WINDOWS_ARM64_RUNNER
+          - arch: x64
+            hosted: windows-latest
+            variable: WINDOWS_X64_RUNNER
+
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          persist-credentials: false
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: '1.4.2'
+
+      # As in cli.yml's native Windows leg: Bun hardlinks packages only within
+      # one volume, so keep the store beside the checkout.
+      - name: Configure Bun install cache
+        run: |
+          cache_path=$(bun -e 'process.stdout.write(require("node:path").win32.resolve(process.env.GITHUB_WORKSPACE, "..", ".tale-bun-install-cache"))')
+          printf 'BUN_INSTALL_CACHE_DIR=%s\n' "$cache_path" >> "$GITHUB_ENV"
+
+      # The compiled cases import source modules beside the binary they run.
+      - name: Install dependencies
+        working-directory: tools/cli
+        run: bun install --frozen-lockfile
+
+      - name: Generate embedded files
+        working-directory: tools/cli
+        run: bun run generate
+
+      - name: Download binary
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        with:
+          name: tale_windows_${{ matrix.arch }}.exe
+          path: tools/cli/dist
+
+      - name: Report host
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: echo "binary windows-$ARCH on a $RUNNER_ARCH host ($PROCESSOR_ARCHITECTURE)"
+
+      - name: Verify binary
+        working-directory: tools/cli/dist
+        run: ./tale_windows_${{ matrix.arch }}.exe --version
+
+      # TALE_BINARY selects the compiled target. Discover every command suite
+      # so new compiled cases cannot skip.
+      - name: Run smoke tests
+        working-directory: tools/cli
+        env:
+          TALE_BINARY: dist/tale_windows_${{ matrix.arch }}.exe
+        run: bun run test tests/
