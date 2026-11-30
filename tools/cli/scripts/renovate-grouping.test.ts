@@ -8,10 +8,12 @@ import { fileURLToPath } from 'node:url';
  * ecosystem: a JavaScript, a Docker, a Python and a GitHub Actions group, so
  * a review reads one kind of change at a time and the workflow and image
  * updates, which touch CI and the shipped images, never ride along with a
- * package bump. Security updates stay ungrouped and immediate, majors stay one
- * pull request each, and the lockstep groups (Bun, better-auth, CodeMirror)
- * cross ecosystems on purpose. The rules are evaluated here the way Renovate
- * applies them: in order, a later matching rule overriding an earlier one.
+ * package bump. Security updates stay ungrouped and immediate, majors open
+ * apart from the weekly groups, and the lockstep groups (Bun, better-auth,
+ * CodeMirror) cross ecosystems on purpose. The rules are evaluated here the
+ * way Renovate applies them: in order, a later matching rule overriding an
+ * earlier one, from the top-level minimumReleaseAge on. The presets the
+ * config extends (config:recommended's monorepo groups) are not modelled.
  */
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 
@@ -25,8 +27,17 @@ type Rule = {
   enabled?: boolean;
   [key: string]: unknown;
 };
+type CustomManager = {
+  customType: string;
+  managerFilePatterns: string[];
+  matchStrings: string[];
+  depNameTemplate?: string;
+  datasourceTemplate?: string;
+};
 type Config = {
+  minimumReleaseAge?: string | null;
   schedule?: string[];
+  customManagers?: CustomManager[];
   packageRules?: Rule[];
   vulnerabilityAlerts?: Record<string, unknown>;
 };
@@ -69,21 +80,25 @@ function matches(rule: Rule, update: Update) {
   );
 }
 
-/** The group and switch an update ends with after every rule applied. */
+/** The group, switch and release age an update ends with after every rule applied. */
 function resolve(update: Update) {
   let groupName: string | null = null;
   let enabled = true;
+  let minimumReleaseAge = config.minimumReleaseAge ?? null;
   for (const rule of rules) {
     if (!matches(rule, update)) continue;
     if (rule.groupName !== undefined) groupName = rule.groupName;
     if (rule.enabled !== undefined) enabled = rule.enabled;
+    if (rule.minimumReleaseAge !== undefined)
+      minimumReleaseAge = rule.minimumReleaseAge as string | null;
   }
-  return { groupName, enabled };
+  return { groupName, enabled, minimumReleaseAge };
 }
 
+/** A package.json dependency: Renovate's bun manager owns them, since the repo locks with bun.lock. */
 const npm = (packageName: string, updateType: string): Update => ({
   packageName,
-  manager: 'npm',
+  manager: 'bun',
   datasource: 'npm',
   updateType,
 });
@@ -177,7 +192,7 @@ describe('Renovate groups non-security updates weekly per ecosystem', () => {
       'github actions',
     ],
   ])('%s joins its ecosystem group', (_, update, group) => {
-    expect(resolve(update)).toEqual({ groupName: group, enabled: true });
+    expect(resolve(update)).toMatchObject({ groupName: group, enabled: true });
   });
 
   test.each<[string, Update]>([
@@ -200,13 +215,14 @@ describe('Renovate groups non-security updates weekly per ecosystem', () => {
         updateType: 'major',
       },
     ],
-  ])('%s stays a pull request of its own', (_, update) => {
-    expect(resolve(update)).toEqual({ groupName: null, enabled: true });
+  ])('%s opens apart from the weekly groups', (_, update) => {
+    expect(resolve(update)).toMatchObject({ groupName: null, enabled: true });
   });
 
-  test('Bun moves as one: the packageManager pin and the oven/bun images', () => {
-    for (const updateType of ['patch', 'minor', 'major'])
-      for (const update of [
+  test.each(['patch', 'digest', 'minor', 'major'])(
+    'Bun moves as one: a %s waits as long in every manager that pins it',
+    (updateType) => {
+      const pins: Update[] = [
         npm('bun', updateType),
         {
           packageName: 'oven/bun',
@@ -214,11 +230,56 @@ describe('Renovate groups non-security updates weekly per ecosystem', () => {
           datasource: 'docker',
           updateType,
         },
-      ])
-        expect(
-          resolve(update).groupName,
-          `${update.packageName} ${updateType}`,
-        ).toBe('bun');
+        {
+          packageName: 'bun',
+          manager: 'github-actions',
+          datasource: 'npm',
+          updateType,
+        },
+        { packageName: 'bun', manager: 'regex', datasource: 'npm', updateType },
+      ];
+      const resolved = pins.map((pin) => ({
+        pin: `${pin.manager} ${pin.packageName}`,
+        ...resolve(pin),
+      }));
+      const expected = resolve(pins[0]!);
+      expect(expected.groupName).toBe('bun');
+      expect(expected.enabled).toBe(true);
+      expect(expected.minimumReleaseAge).not.toBeNull();
+      expect(resolved).toEqual(
+        pins.map((pin) => ({
+          pin: `${pin.manager} ${pin.packageName}`,
+          ...expected,
+        })),
+      );
+    },
+  );
+
+  test('Renovate reads the setup-turbo Bun default, which no built-in manager sees', () => {
+    const file = '.github/actions/setup-turbo/action.yml';
+    const version = JSON.parse(
+      readFileSync(join(root, 'package.json'), 'utf8'),
+    ).packageManager.replace('bun@', '');
+    const found = (config.customManagers ?? []).flatMap((manager) =>
+      manager.managerFilePatterns.some((pattern) =>
+        new RegExp(pattern.slice(1, -1)).test(file),
+      )
+        ? manager.matchStrings.flatMap((matchString) =>
+            [
+              ...readFileSync(join(root, file), 'utf8').matchAll(
+                new RegExp(matchString, 'g'),
+              ),
+            ].map((match) => ({
+              depName: manager.depNameTemplate,
+              datasource: manager.datasourceTemplate,
+              currentValue: match.groups?.currentValue,
+            })),
+          )
+        : [],
+    );
+    expect(found).toEqual([
+      { depName: 'bun', datasource: 'npm', currentValue: version },
+    ]);
   });
 
   test.each<[string, string]>([
