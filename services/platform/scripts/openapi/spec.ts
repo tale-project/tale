@@ -1426,6 +1426,18 @@ const projectAgentInputSpec: Json = (() => {
       '`null` clears it; omitted, an update keeps the stored one and a ' +
       'creation sets none',
   };
+  properties.placement = {
+    type: 'string',
+    enum: ['any', 'device', 'server'],
+    description:
+      'Where the agent’s workspaces run: `any` on one of the ' +
+      'organization’s connected sandbox devices with room, else on the ' +
+      'server; `device` on such a device only, its runs waiting for one ' +
+      'with room rather than starting on the server; `server` on the ' +
+      'server only, never on a device. A workspace keeps the machine it ' +
+      'first started on. Omitted, an update keeps the stored one and a ' +
+      'creation sets `any`',
+  };
   return {
     ...rendered,
     properties,
@@ -1442,7 +1454,8 @@ const projectAgentInputSpec: Json = (() => {
       'modelProvider/instructions reset to null; omitted tools/secrets reset ' +
       'to empty arrays; omitted connectorCredentials and gitIdentity keep ' +
       'what is stored, since dropping a pin would widen the agent to the ' +
-      'connector’s default (`{}` and `null` clear them). secrets contains ' +
+      'connector’s default (`{}` and `null` clear them), and so does an ' +
+      'omitted placement. secrets contains ' +
       'organization secret NAMES, ' +
       'never values; only organization admins may change these grants or ' +
       'the credential pins, and a name the organization has not stored is ' +
@@ -13375,6 +13388,7 @@ curl -H "Authorization: Bearer <api-key>" \\
             'secrets',
             'connectorCredentials',
             'gitIdentity',
+            'placement',
             'instructions',
             'managed',
             'createdBy',
@@ -13429,6 +13443,14 @@ curl -H "Authorization: Bearer <api-key>" \\
                 'The name and email its commits carry where no person owns ' +
                 'its workspace; `null` for none.',
             }),
+            placement: {
+              type: 'string',
+              enum: ['any', 'device', 'server'],
+              description:
+                'Where its workspaces run: `any` (a connected device with ' +
+                'room, else the server), `device` (a device only) or ' +
+                '`server` (the server only).',
+            },
             instructions: nullable(str),
             managed: {
               type: 'boolean',

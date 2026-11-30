@@ -257,6 +257,12 @@ agents:
   nameLabel: Nom
   namePlaceholder: p. ex. Relecteur de PR
   handleHint: Mentionne-le avec @{handle}. Renommer l’agent change ce handle.
+  placement:
+    label: Où il s’exécute
+    description: Où démarrent les espaces de travail de l’agent. Un espace de travail reste sur la machine où il a démarré la première fois.
+    any: Un appareil connecté qui a de la place, sinon le serveur
+    device: Les appareils connectés uniquement
+    server: Le serveur uniquement
   harnessLabel: Environnement d'agent
   harnessPlaceholder: Choisis l'environnement d'agent sur lequel il tourne
   modelLabel: Modèle
@@ -464,6 +470,7 @@ errors:
   PROJECT_AGENT_CREDENTIAL_UNKNOWN: Ces identifiants ne sont plus connectés. Choisis-en d’autres ou ceux par défaut de l’organisation.
   PROJECT_AGENT_CREDENTIALS_FORBIDDEN: Seuls les propriétaires et les admins peuvent changer les identifiants utilisés par un agent.
   PROJECT_AGENT_GIT_IDENTITY_INVALID: Saisis un nom de commit sans < ni > et une adresse e-mail valide.
+  PROJECT_AGENT_PLACEMENT_INVALID: 'Choisis où l’agent s’exécute : sur un appareil connecté qui a de la place ou sur le serveur, uniquement sur les appareils ou uniquement sur le serveur.'
   PROJECT_ORG_MISMATCH: Ce projet appartient à une autre organisation.
   RATE_LIMITED: Tu fais ça trop souvent. Réessaie dans un instant.
   PROJECT_LEGAL_HOLD: Ce projet est sous conservation légale et ne peut pas être supprimé.

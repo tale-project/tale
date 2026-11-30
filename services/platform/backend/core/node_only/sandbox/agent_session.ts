@@ -82,6 +82,10 @@ export async function ensureAgentSession(
      * now goes only to a connected device holding one, never the server, and
      * to none of `avoidDevices`, whose sign-in is at its usage limit. */
     deviceLogin?: { harness: string; avoidDevices: readonly string[] };
+    /** Where a session made now may start (TASK-R91): `any` (absent) on a
+     * connected device with room, else the server; `device` on such a
+     * device only, never the server; `server` on the server only. */
+    placement?: 'any' | 'device' | 'server';
   },
 ): Promise<{ liveCreatedAt: number | undefined }> {
   const { organizationId, sessionId } = args;
@@ -120,6 +124,7 @@ export async function ensureAgentSession(
           args.owner.type,
           args.agentKind,
           args.deviceLogin,
+          args.placement,
         );
       }
     } catch (error) {
@@ -158,6 +163,7 @@ export async function ensureAgentSession(
       args.owner.type,
       args.agentKind,
       args.deviceLogin,
+      args.placement,
     );
   } catch (error) {
     // The spawner may already hold what this create made (one cut short
@@ -218,7 +224,11 @@ async function createOrAcquireSession(
   ownerType: AgentSessionOwner['type'],
   harness: string | undefined,
   deviceLogin?: { harness: string; avoidDevices: readonly string[] },
+  placement: 'any' | 'device' | 'server' = 'any',
 ): Promise<void> {
+  // A project agent kept on the server never starts on a device; one kept
+  // on devices never on the server (TASK-R91).
+  const onDevice = placement === 'device' && deviceLogin === undefined;
   try {
     // Agent and automation workspaces may start on one of the organization's
     // connected devices; once started, a workspace keeps its machine. A raw
@@ -228,8 +238,8 @@ async function createOrAcquireSession(
       organizationId,
       profile,
       workload: ownerType === 'project_agent' ? 'project' : 'workflow',
-      placement: 'device',
-      ...(harness === undefined && deviceLogin === undefined
+      placement: placement === 'server' ? 'server' : 'device',
+      ...(harness === undefined && deviceLogin === undefined && !onDevice
         ? {}
         : {
             requires: {
@@ -242,6 +252,7 @@ async function createOrAcquireSession(
                     login: installedHarness(deviceLogin.harness),
                     avoidDevices: [...deviceLogin.avoidDevices],
                   }),
+              ...(onDevice ? { device: true } : {}),
             },
           }),
     });

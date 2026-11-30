@@ -1130,6 +1130,7 @@ describe('handler statuses and bodies match the documented operation', () => {
         secrets: [],
         connectorCredentials: { forgejo: 'Client A' },
         gitIdentity: { name: 'Reviewer', email: 'reviewer@tale.dev' },
+        placement: 'device',
         managed: false,
         createdBy: 'user-1',
         createdAt: 1,

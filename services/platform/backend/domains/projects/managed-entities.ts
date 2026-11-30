@@ -185,6 +185,7 @@ export function managedProjectAgentView(
       ),
     ),
     gitIdentity: agent.gitIdentity,
+    placement: agent.placement,
   };
 }
 
@@ -280,6 +281,9 @@ export async function writeManagedProjectAgent(
         secrets: config.secrets ?? [],
         connectorCredentials: config.connectorCredentials ?? {},
         gitIdentity: config.gitIdentity ?? null,
+        ...(config.placement !== undefined
+          ? { placement: config.placement }
+          : {}),
         ...(args.seed.instructions !== undefined
           ? { instructions: args.seed.instructions }
           : {}),
@@ -309,6 +313,7 @@ export async function writeManagedProjectAgent(
       config.connectorCredentials ?? agent.connectorCredentials,
     gitIdentity:
       config.gitIdentity !== undefined ? config.gitIdentity : agent.gitIdentity,
+    placement: config.placement ?? agent.placement,
     ...(agent.instructions !== null
       ? { instructions: agent.instructions }
       : {}),

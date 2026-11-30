@@ -102,6 +102,18 @@ Lege unter **Commit-Identität** den Namen und die E-Mail-Adresse fest, die die 
 
 Über die [REST-API](/de/develop/api-reference#agenten-eines-projekts-verwalten) heißen dieselben Einstellungen `connectorCredentials` und `gitIdentity`; eine [CLI-Deklaration](/de/self-hosted/install/cli-install) setzt sie auf `project-agent`.
 
+## Wählen, wo der Agent läuft {#placement}
+
+Hat deine Organisation [Sandbox-Geräte](/de/platform/admin/sandbox-devices), entscheidet **Wo er läuft**, auf welchen Maschinen die Arbeitsbereiche des Agenten starten:
+
+- **Ein verbundenes Gerät mit Platz, sonst der Server**, die Vorgabe: Ein neuer Arbeitsbereich startet auf einem Gerät mit Platz, oder auf dem Tale-Server, wenn keines Platz hat.
+- **Nur verbundene Geräte**: Ein neuer Arbeitsbereich startet nur auf einem Gerät, das die Agenten-Laufzeit des Agenten hat. Hat keines Platz, wartet der Lauf mit **Wartet auf ein Gerät** und startet von selbst, sobald eines Platz hat, bis zu 12 Stunden nach seinem Start.
+- **Nur der Server**: Kein Gerät nimmt die Arbeitsbereiche des Agenten. Einen Arbeitsbereich, den er schon auf einem Gerät hat, übergeht er, und sein nächster Lauf startet auf dem Server.
+
+Ein Arbeitsbereich bleibt auf der Maschine, auf der er zuerst gestartet ist. Die Wahl gewährt nichts: Sie öffnet niemandem Zugangsdaten oder ein Gerät, darum setzt sie, wer die Agenten des Projekts bearbeiten darf. Ein Agent, dessen Modell sich auf einem Gerät anmeldet ([das eigene Abonnement des Geräts](/de/platform/admin/sandbox-devices#sign-ins)), läuft ohnehin nur auf Geräten; hältst du einen solchen Agenten auf dem Server, scheitern seine Läufe mit dem Grund, bis du das eine oder das andere änderst.
+
+Über die [REST-API](/de/develop/api-reference#agenten-eines-projekts-verwalten) heißt die Einstellung `placement` (`any`, `device` oder `server`); eine [CLI-Deklaration](/de/self-hosted/install/cli-install) setzt sie auf `project-agent`.
+
 ## Arbeit zuweisen und starten
 
 Öffne eine Aufgabe desselben Projekts, wähle den Agenten als Zuständigen und klicke auf **Agent starten**. Auch ein Agent eines anderen Projekts kann die Aufgabe übernehmen, solange die [Arbeitsverteilung jenes Projekts dieses Board bedient](/de/platform/projects/dispatch#sources). Zuweisung und Ausführung sind getrennte Aktionen. Ergänze Dateien und Abnahmekriterien vor dem Start. Bearbeitungszugriff auf das Projekt brauchst du dafür nicht: Mitglieder lassen einen Agenten an Aufgaben arbeiten, die sie erstellt haben oder die ihnen zugewiesen sind, Redakteure und höhere Rollen an jeder Aufgabe des Projekts. Ein Lauf, den ein Mitglied startet, bleibt bei dieser Aufgabe, ohne die Secrets des Agenten und in einem eigenen Arbeitsbereich; [Agentenläufe, die ein Mitglied startet](/de/platform/projects/tasks#agentenlaeufe-die-ein-mitglied-startet) zählt auf, was sich ändert.

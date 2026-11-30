@@ -87,6 +87,7 @@ const manager = {
   secrets: ['B', 'A'],
   connectorCredentials: { github: 'Central', forgejo: 'Client A' },
   gitIdentity: { name: 'Manager', email: 'manager@tale.dev' },
+  placement: 'device' as const,
   instructions: 'Stored policy',
   managed: false,
   createdBy: 'ada',
@@ -289,6 +290,7 @@ describe('a declared agent is created with the runtime and model its declaration
       skills: ['pdf'],
       connectorCredentials: { forgejo: 'Client A', github: 'Central' },
       gitIdentity: { name: 'Manager', email: 'manager@tale.dev' },
+      placement: 'device',
     });
     await writeManagedProjectAgent(database([AGENT]), ada, {
       config: { ...declared, name: 'Fleet manager' },
@@ -307,9 +309,10 @@ describe('a declared agent is created with the runtime and model its declaration
         connectors: [],
         tools: ['task_get'],
         secrets: ['GITHUB_TOKEN'],
-        // Kept as stored: the declaration leaves both out.
+        // Kept as stored: the declaration leaves them out.
         connectorCredentials: { github: 'Central', forgejo: 'Client A' },
         gitIdentity: { name: 'Manager', email: 'manager@tale.dev' },
+        placement: 'device',
         instructions: 'Stored policy',
         unknownSecrets: 'refuse',
         exactCredentialNames: true,

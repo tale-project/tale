@@ -81,6 +81,7 @@ function turnSql(run: Record<string, unknown> = {}): Sql {
           secrets: [],
           connectorCredentials: { forgejo: 'Client A' },
           gitIdentity: { name: 'Coder', email: 'coder@tale.dev' },
+          placement: 'server',
         },
       ]);
     throw new Error('Unexpected start query');
@@ -108,7 +109,7 @@ describe('a turn carries the agent’s pinned credentials and commit identity [S
     attempt: 0,
   };
 
-  it('starts a run with the agent’s pins as stored', async () => {
+  it('starts a run with the agent’s pins as stored, and where it runs [TASK-R91]', async () => {
     await createTaskList({ sql: turnSql() })['task.agent_turn']?.({
       organizationId: 'org-1',
       runId: 'run-1',
@@ -119,6 +120,7 @@ describe('a turn carries the agent’s pinned credentials and commit identity [S
       expect.objectContaining({
         connectorCredentials: { forgejo: 'Client A' },
         gitIdentity: { name: 'Coder', email: 'coder@tale.dev' },
+        placement: 'server',
       }),
       undefined,
     );

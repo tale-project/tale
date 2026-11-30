@@ -98,6 +98,7 @@ agentRun:
     model_capacity: En attente du modèle
     usage_limit: En attente de la réinitialisation d’une connexion
     device_login: En attente d’un appareil
+    device: En attente d’un appareil
     unknown: En attente d’un worker
   # Ce que l'état court veut dire, affiché dessous pendant l'attente.
   waitingWhy:
@@ -108,6 +109,7 @@ agentRun:
     model_capacity: Le modèle d’IA de cet agent est saturé. L’exécution démarre d’elle-même dès que le modèle répond de nouveau ; l’attente ne consomme aucune tentative.
     usage_limit: L’abonnement avec lequel travaille cet agent a atteint sa limite d’utilisation. Si la connexion d’un autre appareil peut reprendre l’exécution, elle y démarre ; sinon elle démarre d’elle-même dès que la limite est réinitialisée. L’attente ne consomme aucune tentative.
     device_login: Cet agent travaille avec la connexion d’un appareil de sandbox, et aucun appareil connecté qui en détient une n’a de place pour le moment. L’exécution démarre d’elle-même dès que l’un d’eux en a.
+    device: Cet agent s’exécute uniquement sur les appareils de sandbox de ton organisation, et aucun appareil connecté qui dispose de son environnement d’agent n’a de place pour le moment. L’exécution démarre d’elle-même dès que l’un d’eux en a.
     unknown: L’exécution démarre d’elle-même dès qu’il y a de la place pour elle.
   # Pour les owners et les admins, à côté de « Tous les workers d’agent … ».
   manageWorkers: Gérer les workers d’agent

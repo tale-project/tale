@@ -996,3 +996,58 @@ describe('ProjectAgentDialog repository access', () => {
     expect(saved).not.toHaveProperty('connectorCredentials');
   });
 });
+
+describe('ProjectAgentDialog placement [PROJ-R30]', () => {
+  function renderAgent(agent: ProjectAgentRow) {
+    return render(
+      <ProjectAgentDialog
+        open
+        onOpenChange={vi.fn()}
+        projectId="p1"
+        organizationId="org-1"
+        harnesses={[{ harness: 'claude-code', label: 'Claude Code' }]}
+        models={MODELS}
+        skills={[]}
+        catalogRead={CATALOG_READ}
+        connectors={[]}
+        agent={agent}
+      />,
+    );
+  }
+
+  it('shows where the agent runs and sends a changed placement alone', async () => {
+    const { user } = renderAgent({
+      ...LEGACY_AGENT,
+      modelProvider: 'anthropic',
+      placement: 'device',
+    } as unknown as ProjectAgentRow);
+    const placement = screen.getByRole('combobox', { name: 'Where it runs' });
+    expect(placement).toHaveTextContent('Connected devices only');
+    await user.click(placement);
+    await user.click(
+      await screen.findByRole('option', { name: 'The server only' }),
+    );
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(updateAgent).toHaveBeenCalledTimes(1));
+    expect(updateAgent.mock.calls[0]?.[0]).toMatchObject({
+      placement: 'server',
+    });
+  });
+
+  it('leaves an unchanged placement out of the save, so a backend that predates it is never sent one', async () => {
+    const { user } = renderAgent({
+      ...LEGACY_AGENT,
+      modelProvider: 'anthropic',
+    } as unknown as ProjectAgentRow);
+    expect(
+      screen.getByRole('combobox', { name: 'Where it runs' }),
+    ).toHaveTextContent('A connected device with room, else the server');
+    await user.type(
+      screen.getByRole('textbox', { name: /Instructions/ }),
+      'Review every pull request.',
+    );
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(updateAgent).toHaveBeenCalledTimes(1));
+    expect(updateAgent.mock.calls[0]?.[0]).not.toHaveProperty('placement');
+  });
+});

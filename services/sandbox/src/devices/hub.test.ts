@@ -1730,6 +1730,56 @@ describe('DeviceHub placement', () => {
     ).toEqual([{ harness: 'claude-code', addedAtMs: 1 }]);
   });
 
+  test('a create of a device-only agent goes to a device, and waits rather than start on the server [TASK-R91]', async () => {
+    const { hub } = await makeHub();
+    const create = (sessionId: string, requires: Record<string, unknown>) => {
+      const body = JSON.stringify({
+        sessionId,
+        organizationId: ORG,
+        profile: 'agent',
+        placement: 'device',
+        requires,
+      });
+      const url = new URL('http://sandbox/v1/sessions');
+      return {
+        req: new Request(url.toString(), { method: 'POST', body }),
+        url,
+        body,
+      };
+    };
+    // No device connected: an agent that may run anywhere starts on the
+    // server (`null`), a device-only one waits.
+    const anywhere = create('pa-any', { harness: 'claude-code' });
+    expect(
+      await hub.maybeForward(anywhere.req, anywhere.url, anywhere.body),
+    ).toBeNull();
+    const waiting = create('pa-device', {
+      harness: 'claude-code',
+      device: true,
+    });
+    const refused = await hub.maybeForward(
+      waiting.req,
+      waiting.url,
+      waiting.body,
+    );
+    expect(refused?.status).toBe(429);
+    expect(refused?.headers.get('retry-after')).toBe('30');
+    expect(await refused?.json()).toMatchObject({
+      error: 'device_unavailable',
+    });
+    // Once a device is connected, the same create goes there.
+    const device = connectDevice(hub, 'dev-1');
+    await device.hello();
+    const placed = create('pa-device', {
+      harness: 'claude-code',
+      device: true,
+    });
+    expect(
+      (await hub.maybeForward(placed.req, placed.url, placed.body))?.status,
+    ).toBe(201);
+    expect(device.served).toHaveLength(1);
+  });
+
   test('a sign-in removed while the device runs is reported with its next status', async () => {
     const { hub } = await makeHub();
     const device = connectDevice(hub, 'dev-1');

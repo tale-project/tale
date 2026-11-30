@@ -58,6 +58,10 @@ import {
 } from './agent-repository-access-field';
 import { AgentSecretsField } from './agent-secrets-field';
 
+/** Where an agent's workspaces run, in the order the dialog offers them. */
+const AGENT_PLACEMENTS = ['any', 'device', 'server'] as const;
+type AgentPlacement = (typeof AGENT_PLACEMENTS)[number];
+
 /** One harness the agent can run on (the composer's managed roster entry). */
 export interface HarnessOption {
   harness: string;
@@ -191,6 +195,7 @@ export function ProjectAgentDialog({
   const [gitEmailError, setGitEmailError] = useState<string | undefined>(
     undefined,
   );
+  const [placement, setPlacement] = useState<AgentPlacement>('any');
   const [instructions, setInstructions] = useState('');
   const [nameError, setNameError] = useState<string | undefined>(undefined);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -205,6 +210,7 @@ export function ProjectAgentDialog({
     updatedAt?: number;
     pins: Record<string, string>;
     gitIdentity: { name: string; email: string } | null;
+    placement: AgentPlacement;
   } | null>(null);
 
   // Re-seed from the row each time the dialog opens; create mode seeds blank.
@@ -219,6 +225,7 @@ export function ProjectAgentDialog({
       updatedAt: agent?.updatedAt,
       pins: { ...agent?.connectorCredentials },
       gitIdentity: agent?.gitIdentity ?? null,
+      placement: agent?.placement ?? 'any',
     };
     setName(agent?.name ?? '');
     setHarness(agent?.harness ?? '');
@@ -239,6 +246,7 @@ export function ProjectAgentDialog({
     setGitEmail(agent?.gitIdentity?.email ?? '');
     setGitNameError(undefined);
     setGitEmailError(undefined);
+    setPlacement(agent?.placement ?? 'any');
     setInstructions(agent?.instructions ?? '');
     setNameError(undefined);
     documentSkillsSeeded.current = false;
@@ -385,6 +393,7 @@ export function ProjectAgentDialog({
         connectorCredentials: { ...pins },
         gitIdentity:
           commitName === '' ? null : { name: commitName, email: commitEmail },
+        placement,
         ...(instructions.trim() !== ''
           ? { instructions: instructions.trim() }
           : {}),
@@ -393,8 +402,14 @@ export function ProjectAgentDialog({
         // A save keeps what it does not change [PROJ-R23]: the pins and the
         // commit identity go only when they differ from what this opening
         // loaded, so an edit of anything else can neither clear them nor be
-        // refused for them [PROJ-R24].
-        const { connectorCredentials, gitIdentity, ...fields } = payload;
+        // refused for them [PROJ-R24]. The placement goes likewise, so a
+        // backend that predates it is never sent one it would refuse.
+        const {
+          connectorCredentials,
+          gitIdentity,
+          placement: chosenPlacement,
+          ...fields
+        } = payload;
         const loaded = snapshot.current;
         await updateAgent({
           agentId: agent._id,
@@ -407,9 +422,18 @@ export function ProjectAgentDialog({
           sameGitIdentity(gitIdentity, loaded.gitIdentity)
             ? {}
             : { gitIdentity }),
+          ...(loaded !== null && chosenPlacement === loaded.placement
+            ? {}
+            : { placement: chosenPlacement }),
         });
       } else {
-        const agentId = await createAgent({ projectId, ...payload });
+        const { placement: chosenPlacement, ...fields } = payload;
+        // `any` is what a backend that predates placements does anyway.
+        const agentId = await createAgent({
+          projectId,
+          ...fields,
+          ...(chosenPlacement === 'any' ? {} : { placement: chosenPlacement }),
+        });
         onCreated?.(agentId);
       }
       toast({
@@ -436,6 +460,7 @@ export function ProjectAgentDialog({
         code === 'PROJECT_AGENT_LIMIT' ||
         code === 'PROJECT_AGENT_CREDENTIAL_UNKNOWN' ||
         code === 'PROJECT_AGENT_CREDENTIALS_FORBIDDEN' ||
+        code === 'PROJECT_AGENT_PLACEMENT_INVALID' ||
         code === 'PROJECT_ARCHIVED' ||
         code === 'RBAC_FORBIDDEN'
       ) {
@@ -559,6 +584,21 @@ export function ProjectAgentDialog({
         // Inside a modal dialog the popover must register its own
         // scroll-lock shard, or the option list won't wheel-scroll.
         modal
+      />
+      <Select
+        id="project-agent-placement"
+        label={t('agents.placement.label')}
+        description={t('agents.placement.description')}
+        options={AGENT_PLACEMENTS.map((value) => ({
+          value,
+          label: t(`agents.placement.${value}`),
+        }))}
+        value={placement}
+        disabled={isSubmitting}
+        onValueChange={(value) => {
+          const chosen = AGENT_PLACEMENTS.find((option) => option === value);
+          if (chosen !== undefined) setPlacement(chosen);
+        }}
       />
       <Stack ref={equipmentRef} gap={2}>
         <SkillsMenu

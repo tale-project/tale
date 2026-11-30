@@ -111,6 +111,14 @@ export interface WorkerFacts {
    * only a worker on a connected device that holds the sign-in, runs the
    * run's harness and is not at its usage limit can take it. */
   deviceLogin?: DeviceLoginRoom;
+  /** The agent runs on devices only (`placement: device`, TASK-R91): only a
+   * worker on a connected device that runs the run's harness can take it,
+   * and a new one only while such a device has room. Its `heldUntilMs` is
+   * null and `held` empty: no sign-in of its own is waited for. */
+  deviceOnly?: DeviceLoginRoom;
+  /** The agent runs on the server only (`placement: server`, TASK-R91):
+   * the workers placed on a connected device, which no run of it takes. */
+  serverOnly?: ReadonlySet<string>;
 }
 
 /** Where a run on a device's own sign-in can start now (TASK-R87). */
@@ -132,7 +140,11 @@ export type WorkerChoice =
   | {
       wait: Extract<
         AgentRunWaitingReason,
-        'org_limit' | 'destroy_pending' | 'usage_limit' | 'device_login'
+        | 'org_limit'
+        | 'destroy_pending'
+        | 'usage_limit'
+        | 'device_login'
+        | 'device'
       >;
     };
 
@@ -165,7 +177,17 @@ export type WorkerChoice =
  * and waits for room in its previous worker as it always did. The worker it
  * already claimed comes first either way.
  */
-export function chooseWorker(facts: WorkerFacts): WorkerChoice {
+export function chooseWorker(input: WorkerFacts): WorkerChoice {
+  // A worker placed where the agent may no longer run is taken by none of
+  // its runs: busy for this choice, so a new one opens on the server
+  // instead (TASK-R91).
+  const facts: WorkerFacts =
+    input.serverOnly === undefined || input.serverOnly.size === 0
+      ? input
+      : {
+          ...input,
+          occupied: new Set([...input.occupied, ...input.serverOnly]),
+        };
   const byNumber = [...facts.workers].sort((a, b) => a.worker - b.worker);
   const known = new Map(byNumber.map((w) => [w.sessionId, w]));
   const free = byNumber.filter((w) => !facts.occupied.has(w.sessionId));
@@ -205,14 +227,13 @@ export function chooseWorker(facts: WorkerFacts): WorkerChoice {
     }
   };
 
-  if (facts.deviceLogin !== undefined) {
-    return chooseDeviceLoginWorker(facts, facts.deviceLogin, {
-      free,
-      own,
-      kept,
-      pick,
-      fresh,
-    });
+  if (facts.deviceLogin !== undefined || facts.deviceOnly !== undefined) {
+    return chooseDeviceLoginWorker(
+      facts,
+      facts.deviceLogin ?? facts.deviceOnly ?? NO_DEVICE_ROOM,
+      { free, own, kept, pick, fresh },
+      facts.deviceLogin !== undefined ? 'device_login' : 'device',
+    );
   }
   const claimed = own(facts.claimed, true);
   if (claimed !== null) return claimed;
@@ -279,6 +300,10 @@ function chooseDeviceLoginWorker(
     pick: (w: FamilyWorker) => { sessionId: string; worker: number };
     fresh: () => { sessionId: string; worker: number };
   },
+  /** What a run waits for when no device can take it: a device's sign-in
+   * (`device_login`), or a device at all for a device-only agent
+   * (`device`). */
+  noDevice: 'device_login' | 'device' = 'device_login',
 ): WorkerChoice {
   const allowed = (sessionId: string | undefined): boolean =>
     sessionId !== undefined && login.workers.has(sessionId);
@@ -309,9 +334,17 @@ function chooseDeviceLoginWorker(
     wait:
       login.heldUntilMs !== null && !login.room && login.workers.size === 0
         ? 'usage_limit'
-        : 'device_login',
+        : noDevice,
   };
 }
+
+/** No connected device to start on. */
+const NO_DEVICE_ROOM: DeviceLoginRoom = {
+  workers: new Set(),
+  room: false,
+  heldUntilMs: null,
+  held: [],
+};
 
 /** What a claim did: the run holds a worker now (`moved` when it left the
  * session it named before, which may leave that one idle), or it was parked
@@ -326,6 +359,7 @@ export type WorkerClaim =
         | 'model_capacity'
         | 'usage_limit'
         | 'device_login'
+        | 'device'
       >;
     };
 
@@ -420,6 +454,11 @@ interface DeviceRoom {
   devices?: WorkerFacts['devices'];
   /** For a run on a device's own sign-in (`TASK-R87`). */
   deviceLogin?: DeviceLoginRoom;
+  /** For a run of a device-only agent (`TASK-R91`). */
+  deviceOnly?: DeviceLoginRoom;
+  /** For a run of a server-only agent: its workers placed on a device
+   * (`TASK-R91`). */
+  serverOnly?: ReadonlySet<string>;
 }
 
 /** Whether a device holds its own sign-in for a harness, as the hub reports
@@ -473,12 +512,17 @@ async function readDeviceRoom(
       harness: string;
       refused: boolean;
       loginCredential: string | null;
+      placement: string | null;
     }[]
   >`
     SELECT EXISTS (
       SELECT 1 FROM app.sandbox_devices d
       WHERE d.org_id = r.org_id AND d.revoked_at_ms IS NULL
     ) AS ask, r.harness,
+    (
+      SELECT a.placement FROM app.project_agents a
+      WHERE a.id = r.agent_id AND a.org_id = r.org_id
+    ) AS placement,
     cardinality(r.host_refused_session_ids) > 0 AS refused,
     (
       SELECT c.id FROM app.provider_credentials c
@@ -492,17 +536,23 @@ async function readDeviceRoom(
   `;
   const row = rows[0];
   if (row === undefined) return {};
-  const login = row.loginCredential ?? null;
-  // A run on a device's sign-in can start nowhere but on such a device: with
-  // none to ask, it waits for one.
-  const nowhere: DeviceLoginRoom = {
-    workers: new Set(),
-    room: false,
-    heldUntilMs: null,
-    held: [],
-  };
-  if (!row.ask) return login === null ? {} : { deviceLogin: nowhere };
-  if (!row.refused && login === null) return {};
+  const runsOn = row.placement ?? 'any';
+  // An agent kept on the server takes no device's sign-in: its run meets
+  // the conflict at its start, where the person reading it learns why
+  // (TASK-R91).
+  const login = runsOn === 'server' ? null : (row.loginCredential ?? null);
+  const deviceOnly = runsOn === 'device' && login === null;
+  // A run on a device's sign-in, or of a device-only agent, can start
+  // nowhere but on such a device: with none to ask, it waits for one.
+  const nowhere: DeviceLoginRoom = NO_DEVICE_ROOM;
+  const waitsNowhere = (): DeviceRoom =>
+    login !== null
+      ? { deviceLogin: nowhere }
+      : deviceOnly
+        ? { deviceOnly: nowhere }
+        : {};
+  if (!row.ask) return waitsNowhere();
+  if (!row.refused && login === null && runsOn === 'any') return {};
   const harness = installedHarness(row.harness);
   let hub: Awaited<ReturnType<typeof sandboxDevices>>;
   try {
@@ -512,7 +562,7 @@ async function readDeviceRoom(
       `[task-agent] device room for run ${args.runId} unavailable — claiming without it`,
       error,
     );
-    return login === null ? {} : { deviceLogin: nowhere };
+    return waitsNowhere();
   }
   const placedOn = (deviceIds: ReadonlySet<string>) =>
     new Set(
@@ -521,7 +571,24 @@ async function readDeviceRoom(
         .map((placement) => placement.sessionId),
     );
   const out: DeviceRoom = {};
-  if (row.refused) {
+  if (runsOn === 'server') {
+    const onDevice = new Set(
+      (hub.placements ?? []).map((placement) => placement.sessionId),
+    );
+    if (onDevice.size > 0) out.serverOnly = onDevice;
+  }
+  if (deviceOnly) {
+    const runs = hub.devices.filter((device) =>
+      deviceRunsHarness(device.platform, harness),
+    );
+    out.deviceOnly = {
+      workers: placedOn(new Set(runs.map((device) => device.deviceId))),
+      room: runs.some((device) => (device.freeSlots ?? 0) > 0),
+      heldUntilMs: null,
+      held: [],
+    };
+  }
+  if (row.refused && runsOn !== 'server') {
     // A raw device runs only the harnesses it found installed: one without
     // the run's has no room for it, however many slots it has free.
     const roomy = new Set(
@@ -642,6 +709,8 @@ async function claimInTx(
     ...(room.deviceLogin !== undefined
       ? { deviceLogin: room.deviceLogin }
       : {}),
+    ...(room.deviceOnly !== undefined ? { deviceOnly: room.deviceOnly } : {}),
+    ...(room.serverOnly !== undefined ? { serverOnly: room.serverOnly } : {}),
   };
   const choice = chooseWorker(facts);
   if ('wait' in choice) {
@@ -654,7 +723,7 @@ async function claimInTx(
       // room again; the other waits are woken when a worker frees.
       ...(choice.wait === 'usage_limit' && heldUntilMs !== null
         ? { wakeAfterMs: Math.max(1_000, heldUntilMs - Date.now()) }
-        : choice.wait === 'device_login'
+        : choice.wait === 'device_login' || choice.wait === 'device'
           ? { wakeAfterMs: DEVICE_LOGIN_RECHECK_MS }
           : {}),
     });

@@ -909,5 +909,12 @@
  * model endpoints answer the code in their own error shape, without the
  * list); the key keeps working there, and works here again once the block
  * is lifted.
+ *
+ * 3.54.0 — 2026-11-30: a project agent says where its workspaces run.
+ * `ProjectAgent` answers `placement` — `any` (a connected sandbox device
+ * with room, else the server, as before), `device` (a device only: its runs
+ * wait for one with room) or `server` (the server only) — and
+ * `POST`/`PUT /api/v1/projects/{id}/agents…` take it. A `PUT` that omits it
+ * keeps what is stored; a creation without it sets `any`. Additive.
  */
-export const API_CONTRACT_VERSION = '3.53.0';
+export const API_CONTRACT_VERSION = '3.54.0';

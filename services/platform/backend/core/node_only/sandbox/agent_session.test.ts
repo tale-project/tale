@@ -465,3 +465,47 @@ describe('ensureAgentSession — the harness names the session', () => {
     expect(reserve?.[1]).not.toHaveProperty('agentKind');
   });
 });
+
+describe('ensureAgentSession — where its agent runs [TASK-R91]', () => {
+  const create = async (
+    placement: 'any' | 'device' | 'server' | undefined,
+    deviceLogin?: { harness: string; avoidDevices: readonly string[] },
+  ) => {
+    const f = fixture(scenarios[0]!, null);
+    await ensureAgentSession(f.ctx, {
+      organizationId: 'org_1',
+      sessionId: 'session_1',
+      owner: scenarios[0]!.owner,
+      agentKind: 'claude-code',
+      ...(placement !== undefined ? { placement } : {}),
+      ...(deviceLogin !== undefined ? { deviceLogin } : {}),
+    });
+    return runtime.sessionCreate.mock.calls.at(-1)?.[0];
+  };
+
+  it('asks for a device or the server for an agent that runs anywhere', async () => {
+    expect(await create(undefined)).toMatchObject({
+      placement: 'device',
+      requires: { harness: 'claude-code' },
+    });
+    expect(await create('any')).not.toHaveProperty('requires.device');
+  });
+
+  it('asks for a device only for a device-only agent', async () => {
+    expect(await create('device')).toMatchObject({
+      placement: 'device',
+      requires: { harness: 'claude-code', device: true },
+    });
+    // A device sign-in already keeps it on a device.
+    const onLogin = await create('device', {
+      harness: 'claude-code',
+      avoidDevices: [],
+    });
+    expect(onLogin).toMatchObject({ requires: { login: 'claude-code' } });
+    expect(onLogin).not.toHaveProperty('requires.device');
+  });
+
+  it('keeps an agent kept on the server on the server', async () => {
+    expect(await create('server')).toMatchObject({ placement: 'server' });
+  });
+});

@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest';
 
 import { AppError } from '../../../lib/shared/errors/app-error';
 import { SkillUnavailableError } from '../skills/skill_unavailable_error';
-import { classifyStartFailure } from './start_failure';
+import {
+  AgentPlacementConflictError,
+  classifyStartFailure,
+} from './start_failure';
 import { isAutoRetryableFailure } from './task_auto_retry';
 import { TaskInputMissingError } from './task_input_missing_error';
 
@@ -67,5 +70,14 @@ describe('classifyStartFailure', () => {
         'the agent run could not start: Credential "Primary" is disabled — enable it.',
       failureCode: 'start_failed',
     });
+  });
+});
+
+describe('a run of an agent kept on the server on a device sign-in [TASK-R91]', () => {
+  it('fails as the agent’s configuration, never retried, saying why', () => {
+    const classified = classifyStartFailure(new AgentPlacementConflictError());
+    expect(classified.failureCode).toBe('equipment_missing');
+    expect(isAutoRetryableFailure(classified.failureCode)).toBe(false);
+    expect(classified.reason).toContain('runs on the server only');
   });
 });

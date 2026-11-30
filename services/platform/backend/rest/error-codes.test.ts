@@ -326,11 +326,13 @@ const APP_ONLY_CODES: ReadonlySet<string> = new Set<string>([
   // external key (`externalKeySchema`) at the domain's own caps before the
   // create or the PATCH reaches the cores, and the agent name and
   // instructions the same way (`projectAgentInputSchema`), and its commit
-  // identity (`projectAgentGitIdentitySchema`); instructions and sharing
-  // are the app's settings dialogs — no REST body carries them.
+  // identity (`projectAgentGitIdentitySchema`) and its placement
+  // (`projectAgentPlacementSchema`); instructions and sharing are the
+  // app's settings dialogs — no REST body carries them.
   'PROJECT_AGENT_GIT_IDENTITY_INVALID',
   'PROJECT_AGENT_INSTRUCTIONS_TOO_LONG',
   'PROJECT_AGENT_NAME_INVALID',
+  'PROJECT_AGENT_PLACEMENT_INVALID',
   'PROJECT_DESCRIPTION_INVALID',
   'PROJECT_EXTERNAL_ITEM_ID_INVALID',
   'PROJECT_INSTRUCTIONS_TOO_LONG',

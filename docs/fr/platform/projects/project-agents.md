@@ -102,6 +102,18 @@ Sous **Identité des commits**, définis le nom et l’adresse e-mail que porten
 
 Dans l’[API REST](/fr/develop/api-reference#gerer-les-agents-dun-projet), ces mêmes réglages s’appellent `connectorCredentials` et `gitIdentity` ; une [déclaration de la CLI](/fr/self-hosted/install/cli-install) les définit sur `project-agent`.
 
+## Choisir où l’agent s’exécute {#placement}
+
+Quand ton organisation a des [appareils de sandbox](/fr/platform/admin/sandbox-devices), **Où il s’exécute** décide sur quelles machines démarrent les espaces de travail de l’agent :
+
+- **Un appareil connecté qui a de la place, sinon le serveur**, par défaut : un nouvel espace de travail démarre sur un appareil qui a de la place, ou sur le serveur Tale quand aucun n’en a.
+- **Les appareils connectés uniquement** : un nouvel espace de travail ne démarre que sur un appareil qui dispose de l’environnement d’agent de l’agent. Quand aucun n’a de place, l’exécution attend, avec **En attente d’un appareil**, et démarre d’elle-même dès que l’un d’eux en a, jusqu’à 12 heures après son démarrage.
+- **Le serveur uniquement** : aucun appareil ne prend les espaces de travail de l’agent. Un espace de travail qu’il a déjà sur un appareil est ignoré, et sa prochaine exécution démarre sur le serveur.
+
+Un espace de travail reste sur la machine où il a démarré la première fois. Ce choix n’accorde rien : il n’ouvre d’identifiants ni d’appareil à personne, donc quiconque peut modifier les agents du projet le définit. Un agent dont le modèle se connecte sur un appareil ([l’abonnement propre de l’appareil](/fr/platform/admin/sandbox-devices#sign-ins)) s’exécute déjà uniquement sur des appareils ; garder un tel agent sur le serveur fait échouer ses exécutions, en disant pourquoi, jusqu’à ce que tu changes l’un ou l’autre.
+
+Par l’[API REST](/fr/develop/api-reference#gerer-les-agents-dun-projet), le réglage s’appelle `placement` (`any`, `device` ou `server`) ; une [déclaration CLI](/fr/self-hosted/install/cli-install) le définit sur `project-agent`.
+
 ## Affecter et démarrer le travail
 
 Ouvre une tâche du même projet, affecte-la à l’agent et choisis **Démarrer l'agent**. Un agent d’un autre projet peut aussi prendre la tâche tant que la [répartition du travail de ce projet dessert ce tableau](/fr/platform/projects/dispatch#sources). L’affectation et l’exécution sont deux actions distinctes. Fournis les fichiers et les critères d’acceptation avant le démarrage. Il n’est pas nécessaire de pouvoir modifier le projet : un Membre fait travailler un agent sur les tâches qu’il a créées ou qui lui sont attribuées, un Éditeur ou un rôle supérieur sur n’importe quelle tâche du projet. Une exécution qu’un Membre démarre s’en tient à cette tâche, sans les secrets de l’agent et dans un espace de travail à part ; [Exécutions démarrées par un Membre](/fr/platform/projects/tasks#executions-demarrees-par-un-membre) détaille ce qui change.

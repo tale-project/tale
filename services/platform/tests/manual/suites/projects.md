@@ -1,6 +1,6 @@
 # Projects & tasks
 
-> **Prefix** `PROJ-` · **Reset** none · **Cost** 107 boxes
+> **Prefix** `PROJ-` · **Reset** none · **Cost** 109 boxes
 
 Exercise projects (identity edit, sharing/visibility), their tabs (files,
 threads, agents, instructions, secrets, metrics, automations), the task
@@ -1020,3 +1020,31 @@ reach under Settings › Connectors, one of them the default.
   only the organization skill appears in either. The run the dispatch starts
   on another such Billing task lists both.
 
+## Where an agent runs
+
+The agent dialog's **Where it runs** (`projects.agents.placement.label`),
+judged against the user guide (`docs/en/platform/projects/project-agents.md`,
+*Choose where the agent runs*). The claim's choice, the session's ask and the
+hub's refusal are held by specs
+([`reference/automation/projects.md`](../reference/automation/projects.md));
+these boxes are the live halves: a real connected sandbox device, a real
+server, and the three languages. Connect one sandbox device to the
+organization (`docs/en/platform/admin/sandbox-devices.md`).
+
+- [ ] `PROJ-F85` · **An agent kept on devices or on the server starts there**
+  — Edit an agent, choose **Where it runs** › **Connected devices only** and
+  save; start it on a task → under **Workspaces** its workspace reads the
+  device's name. Disconnect the device and start it on another task → the
+  run reads **Waiting for a device** (`tasks.waiting.device`) with its
+  explanation, and starts on its own once the device is back. Choose **The
+  server only** and start it again → the new workspace reads **On the
+  server**, and the device's workspace stays where it is. The select is
+  reachable by keyboard, opens and closes with Enter and Escape, and no German
+  or French label clips.
+- [ ] `PROJ-B41` · **An agent kept on the server never takes a device's
+  sign-in** — With the provider's credential a device sign-in
+  (`docs/en/platform/admin/sandbox-devices.md`, *Use the device's own
+  subscription*), keep an agent on that model on **The server only** and
+  start it → the run fails without a retry, its reason says it runs on the
+  server only while its model signs in on a device; choose **Connected
+  devices only** and retry → it starts on the device.

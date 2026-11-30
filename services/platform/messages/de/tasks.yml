@@ -98,6 +98,7 @@ agentRun:
     model_capacity: Wartet auf Modellkapazität
     usage_limit: Wartet, bis eine Anmeldung wieder frei ist
     device_login: Wartet auf ein Gerät
+    device: Wartet auf ein Gerät
     unknown: Wartet auf einen Worker
   # Was der kurze Zustand bedeutet, darunter, solange der Lauf wartet.
   waitingWhy:
@@ -108,6 +109,7 @@ agentRun:
     model_capacity: Das KI-Modell dieses Agenten ist ausgelastet. Der Lauf startet von selbst, sobald das Modell wieder antwortet; das Warten verbraucht keinen Versuch.
     usage_limit: Das Abonnement, mit dem dieser Agent arbeitet, hat sein Nutzungslimit erreicht. Kann die Anmeldung eines anderen Geräts den Lauf übernehmen, startet er dort; sonst startet er von selbst, sobald das Limit zurückgesetzt ist. Das Warten verbraucht keinen Versuch.
     device_login: Dieser Agent arbeitet mit der Anmeldung eines Sandbox-Geräts, und kein verbundenes Gerät mit einer Anmeldung hat gerade Platz. Der Lauf startet von selbst, sobald eines frei ist.
+    device: Dieser Agent läuft nur auf den Sandbox-Geräten deiner Organisation, und kein verbundenes Gerät mit seiner Agenten-Laufzeit hat gerade Platz. Der Lauf startet von selbst, sobald eines frei ist.
     unknown: Der Lauf startet von selbst, sobald Platz für ihn frei ist.
   # Für Owner und Admins neben „Alle … Agenten-Worker sind belegt".
   manageWorkers: Agenten-Worker verwalten

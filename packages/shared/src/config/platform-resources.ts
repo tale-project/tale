@@ -473,6 +473,7 @@ const KEPT_WHEN_OMITTED: Readonly<
     'skills',
     'connectorCredentials',
     'gitIdentity',
+    'placement',
   ],
   task: ['labels', 'assigneeAgentId', 'priority'],
   'connector-credential': ['endpoint', 'isDefault'],

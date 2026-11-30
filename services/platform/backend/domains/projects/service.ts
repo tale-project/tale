@@ -3,9 +3,12 @@ import {
   PROJECT_AGENT_INSTRUCTIONS_MAX,
   projectAgentConnectorCredentialsSchema,
   projectAgentGitIdentitySchema,
+  projectAgentPlacementSchema,
   type ProjectAgentConnectorCredentials,
   type ProjectAgentGitIdentity,
+  type ProjectAgentPlacement,
   PROJECT_AGENT_MODEL_MAX,
+  PROJECT_AGENT_PLACEMENTS,
   PROJECT_AGENT_NAME_MAX,
   PROJECT_DESCRIPTION_MAX,
   PROJECT_INSTRUCTIONS_MAX_CHARS,
@@ -1636,6 +1639,9 @@ export interface ProjectAgentRow {
   /** The name and email its commits carry where no person owns its
    * workspace (migration 0219); `null` for none. */
   gitIdentity: ProjectAgentGitIdentity | null;
+  /** Where its workspaces run (migration 0241) [PROJ-R30]: `any`, `device`
+   * or `server`. */
+  placement: ProjectAgentPlacement;
   instructions: string | null;
   /** The organization's standard agent (migration 0146): Tale created it
    * and keeps its runtime, model and instructions in line with the
@@ -1662,7 +1668,7 @@ const PROJECT_AGENT_COLUMNS = `
   id, org_id AS "organizationId", project_id AS "projectId", name, harness,
   model, model_provider AS "modelProvider", skills, connectors, tools,
   secrets, connector_credentials AS "connectorCredentials",
-  git_identity AS "gitIdentity", instructions, managed,
+  git_identity AS "gitIdentity", placement, instructions, managed,
   created_by AS "createdBy",
   created_at_ms::float8 AS "createdAt", updated_at_ms::float8 AS "updatedAt",
   handle
@@ -1830,6 +1836,7 @@ interface ProjectAgentFields {
   secrets: string[];
   connectorCredentials: ProjectAgentConnectorCredentials;
   gitIdentity: ProjectAgentGitIdentity | null;
+  placement: ProjectAgentPlacement;
   instructions: string | undefined;
 }
 
@@ -1915,6 +1922,7 @@ function validateProjectAgentFields(args: {
   secrets?: string[];
   connectorCredentials?: ProjectAgentConnectorCredentials;
   gitIdentity?: ProjectAgentGitIdentity | null;
+  placement?: ProjectAgentPlacement;
   instructions?: string;
 }): ProjectAgentFields {
   const name = args.name.trim();
@@ -1954,6 +1962,15 @@ function validateProjectAgentFields(args: {
       'A commit identity needs a name without <, > or control characters and a valid email address.',
     );
   }
+  const placement = projectAgentPlacementSchema.safeParse(
+    args.placement ?? 'any',
+  );
+  if (!placement.success) {
+    throw new ProjectError(
+      'PROJECT_AGENT_PLACEMENT_INVALID',
+      `An agent's placement is one of ${PROJECT_AGENT_PLACEMENTS.join(', ')}.`,
+    );
+  }
   return {
     name,
     ...serving,
@@ -1963,6 +1980,7 @@ function validateProjectAgentFields(args: {
     secrets: [...new Set((args.secrets ?? []).filter((s) => s.length > 0))],
     connectorCredentials: sortedPins(pins.data),
     gitIdentity: gitIdentity === null ? null : gitIdentity.data,
+    placement: placement.data,
     instructions:
       instructions !== undefined && instructions.length > 0
         ? instructions
@@ -2640,6 +2658,7 @@ export async function createProjectAgent(
     secrets?: string[];
     connectorCredentials?: ProjectAgentConnectorCredentials;
     gitIdentity?: ProjectAgentGitIdentity | null;
+    placement?: ProjectAgentPlacement;
     instructions?: string;
     /** Default `prune` — the app dialog's rule. */
     unknownSecrets?: UnknownSecretsPolicy;
@@ -2712,7 +2731,7 @@ export async function createProjectAgent(
       INSERT INTO app.project_agents (
         org_id, project_id, name, harness, model, model_provider, skills,
         connectors, tools, secrets, connector_credentials, git_identity,
-        instructions, id, created_by,
+        placement, instructions, id, created_by,
         created_at_ms, updated_at_ms, handle, legacy_handles
       ) VALUES (
         ${auth.organizationId}, ${args.projectId}, ${fields.name},
@@ -2720,7 +2739,7 @@ export async function createProjectAgent(
         ${fields.skills}, ${fields.connectors}, ${fields.tools},
         ${fields.secrets}, ${JSON.stringify(fields.connectorCredentials)}::jsonb,
         ${fields.gitIdentity === null ? null : JSON.stringify(fields.gitIdentity)}::jsonb,
-        ${fields.instructions ?? null},
+        ${fields.placement}, ${fields.instructions ?? null},
         ${explicitId === undefined ? tx`DEFAULT` : explicitId}, ${auth.userId},
         ${now}, ${now}, ${handle}, ${[]}::text[]
       )
@@ -2772,6 +2791,7 @@ export async function createProjectAgent(
         secrets: fields.secrets,
         connectorCredentials: fields.connectorCredentials,
         gitIdentity: fields.gitIdentity,
+        placement: fields.placement,
       },
       metadata: { op: 'create', projectAgentId: agentId },
     }),
@@ -2942,6 +2962,7 @@ export async function updateProjectAgent(
     secrets?: string[];
     connectorCredentials?: ProjectAgentConnectorCredentials;
     gitIdentity?: ProjectAgentGitIdentity | null;
+    placement?: ProjectAgentPlacement;
     instructions?: string;
     /** Default `prune` — the app dialog's rule. */
     unknownSecrets?: UnknownSecretsPolicy;
@@ -2990,13 +3011,15 @@ export async function updateProjectAgent(
   // the pins would widen the agent to the connectors' defaults [PROJ-R23],
   // so a writer that does not know these fields (an older client's
   // read-modify-write, a stale app bundle during a roll) must not clear
-  // them. `{}` and `null` clear them.
+  // them. `{}` and `null` clear them. An omitted placement keeps the
+  // stored one likewise [PROJ-R30].
   const fields = validateProjectAgentFields({
     ...args,
     connectorCredentials:
       args.connectorCredentials ?? agent.connectorCredentials,
     gitIdentity:
       args.gitIdentity !== undefined ? args.gitIdentity : agent.gitIdentity,
+    placement: args.placement ?? agent.placement,
   });
   await assertAgentEquipment(tx, auth, agent.projectId, fields, {
     skills: agent.skills,
@@ -3043,6 +3066,7 @@ export async function updateProjectAgent(
     sameList(fields.secrets, agent.secrets) &&
     samePins(fields.connectorCredentials, agent.connectorCredentials) &&
     sameGitIdentity(fields.gitIdentity, agent.gitIdentity) &&
+    fields.placement === agent.placement &&
     (fields.instructions ?? null) === (agent.instructions ?? null)
   ) {
     return;
@@ -3113,6 +3137,7 @@ export async function updateProjectAgent(
                 ? null
                 : JSON.stringify(fields.gitIdentity)
             }::jsonb,
+            placement = ${fields.placement},
             instructions = ${fields.instructions ?? null},
             handle = ${handle},
             legacy_handles = COALESCE(legacy_handles, ${legacyHandles}::text[]),
@@ -3147,6 +3172,7 @@ export async function updateProjectAgent(
         secrets: agent.secrets,
         connectorCredentials: agent.connectorCredentials,
         gitIdentity: agent.gitIdentity,
+        placement: agent.placement,
       },
       newState: {
         name: fields.name,
@@ -3159,6 +3185,7 @@ export async function updateProjectAgent(
         secrets: fields.secrets,
         connectorCredentials: fields.connectorCredentials,
         gitIdentity: fields.gitIdentity,
+        placement: fields.placement,
       },
       metadata: { op: 'update', projectAgentId: args.agentId },
     }),

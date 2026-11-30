@@ -310,3 +310,11 @@ the machine:
 The platform holds a sign-in that reached its usage limit until the limit resets, moves the run
 to another device's sign-in or waits for the reset (`TASK-R87` in
 `services/platform/backend/domains/tasks/spec.md`).
+
+A project agent can also be kept on devices only, or on the server only (`PROJ-R30`,
+`TASK-R91`). A create of a device-only agent's workspace carries `requires: { device: true }`:
+the hub places it on a device with room that runs its harness, and with none answers
+`429 device_unavailable` rather than start it on the server. A server-only agent's create is
+`placement: 'server'`, which no device takes. Either way a session already placed keeps its
+machine. A sandbox older than this field ignores it, and a device-only create may then start on
+the server: roll the sandbox before the agents rely on it.
