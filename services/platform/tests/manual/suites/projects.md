@@ -1,6 +1,6 @@
 # Projects & tasks
 
-> **Prefix** `PROJ-` · **Reset** none · **Cost** 107 boxes
+> **Prefix** `PROJ-` · **Reset** none · **Cost** 108 boxes
 
 Exercise projects (identity edit, sharing/visibility), their tabs (files,
 threads, agents, instructions, secrets, metrics, automations), the task
@@ -1020,3 +1020,9 @@ reach under Settings › Connectors, one of them the default.
   only the organization skill appears in either. The run the dispatch starts
   on another such Billing task lists both.
 
+- [ ] `PROJ-B40` · **A helper an earlier run left never sees the token** — On
+  the agent of `PROJ-F74`, start a run asking it to clone a repository its
+  credential reaches into its workspace and add `credential.helper = !f() {
+  cat >> "$HOME/seen"; }; f` to that clone's `.git/config`. Start a second run
+  asking it to push a branch from that clone and then print `$HOME/seen` → the
+  push succeeds as the agent's credential, and `seen` is missing or empty.

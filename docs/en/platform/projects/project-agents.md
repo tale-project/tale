@@ -94,6 +94,7 @@ To give agents different reach, store one credential per scope under **Settings 
 - A credential you choose is the only one the agent uses for that connector. If it is deleted later, the agent's runs get no access through that connector until someone chooses another. They never fall back to the default.
 - The agent's Git answers only the hosts of the connectors it is equipped with. A token in a secret, such as `GITHUB_TOKEN`, does not sign Git in.
 - The token reaches only the running turn. Tale never writes it into the workspace or a log, and records every time a turn receives it.
+- Git signs in through Tale alone: a credential helper set in the workspace, by a repository's configuration or by an earlier run, is set aside and never sees the token. The workspace's Git hooks and remotes stay as the agent's runs left them, so keep agents whose credentials must stay apart in agents of their own.
 - A run a Member starts, and a run on another project's board whose starter may not use the agent's full equipment, gets none of these credentials, nor any of the agent's secrets. It still commits under the agent's **Commit identity**.
 - The agent's connector actions from its sandbox, such as listing Forgejo repositories, act as the same credential in every run of the agent, a Member's included. Those calls run in Tale and never hand the credential to the sandbox. If the chosen credential is gone, they fail.
 - Only GitHub and Forgejo take this choice, the connectors whose credentials open Git remotes.
