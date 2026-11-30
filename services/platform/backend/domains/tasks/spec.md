@@ -966,12 +966,21 @@ granted. It holds while the dispatch lists the board, switched on or off, so a r
 falls back to a credential that reaches more. Only an owner or admin of the organization adds,
 changes or drops one, naming a credential the organization holds for that connector, or one the
 same declaration creates, exactly as it is stored; a changed one is checked like a new source, so
-its writer must still edit that board (`TASK-R70`).
+its writer must still edit that board (`TASK-R70`). Every agent the dispatch takes — its pool,
+its standing roles' agents and its reviewers — acts as a board's credentials, so while a source
+names one, only an owner or admin adds an agent to any of them; the refusal is at that source's
+`connectorCredentials`. A board's credentials separate what its runs act as, not their
+workspace: one agent's standing workspace serves every board, so what a run on one board leaves
+there (a git hook, git configuration that runs a command, a package script, a shell profile)
+may run in a later turn on another board, holding that board's credential. Credentials that
+must stay apart need agents of their own.
 
 - **Example**: Development's Coder pins `coder` on Forgejo, and its dispatch serves VAT plus with
   `forgejo: vatplus-coder`. The Coder starts on a VAT plus task → its pushes act as
   `vatplus-coder`; on a Development task they act as `coder`. Noah, an editor, changes the VAT
-  plus credential to `coder` → refused at `sources.0.connectorCredentials`.
+  plus credential to `coder` → refused at `sources.0.connectorCredentials`. Noah adds the
+  Scribe to the pool instead → refused at `sources.0.connectorCredentials`, since the Scribe
+  would act as `vatplus-coder`; an admin's same save passes.
 
 ## What a run is handed
 
@@ -1329,7 +1338,8 @@ connection to its own instance.
   is the intended rule.
 - **Dispatch across projects beyond `TASK-R70`–`TASK-R76` and `TASK-R88`–`TASK-R90`**: a board's
   credentials (`TASK-R90`) change what a run acts as, not the workspace it works in: an agent's
-  standing workspace keeps what its runs on other boards left there. The dispatch's own board has
+  standing workspace keeps what its runs on other boards left there, so a board gets no workspace
+  of its own and credentials that must stay apart need agents of their own. The dispatch's own board has
   no run limit, weight or credentials of its own. An agent does not start another
   agent on a board it serves (`task_start_agent` keeps to its own project), creates no task or
   document there and reads none of that project's documents or knowledge; review batches stay on

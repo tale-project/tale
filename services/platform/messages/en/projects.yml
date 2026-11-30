@@ -534,6 +534,7 @@ dispatch:
     org_limit: All agent workers are in use
     pacing: Waiting between starts
     gated: A gate holds the ready work
+    board_limit: Its boards with ready work are at their run limit
     no_ready_work: No ready work
     disabled: Dispatch is off
     unknown: No pass yet
@@ -744,6 +745,7 @@ dispatch:
       label: 'This project has no label named "{name}".'
       sourceProject: Board {place} under Boards it serves must be another active project of this organization that you may edit.
       sourceLabel: Board {place} under Boards it serves names a label that project doesn't have.
+      sourcePins: Board {place} under Boards it serves is worked with credentials of its own. Only owners and admins of the organization change them or add an agent that would act as them.
       reviewer: Reviewer {place} must be an agent of this project granted task review.
       refusedTitle: The dispatch was refused
     saved: Dispatch saved

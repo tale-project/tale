@@ -911,7 +911,10 @@ describe('a board a dispatch serves names the credentials its tasks are worked w
     const query = (strings: TemplateStringsArray, ...values: unknown[]) => {
       const text = strings.join('?');
       if (text.includes('FROM app.project_agents'))
-        return Promise.resolve([{ id: 'scribe', tools: [] }]);
+        return Promise.resolve([
+          { id: 'scribe', tools: [] },
+          { id: 'coder', tools: ['task_review'] },
+        ]);
       if (text.includes('FROM app.connector_credentials')) {
         const slugs = values.find(Array.isArray) ?? [];
         return Promise.resolve(
@@ -1004,6 +1007,46 @@ describe('a board a dispatch serves names the credentials its tasks are worked w
       check(
         { ...served, maxConcurrentRuns: 1 },
         { auth: editor, stored: served },
+      ),
+    ).resolves.toEqual([]);
+  });
+
+  it('lets only an owner or admin name another agent while a board carries credentials, since it would act as them', async () => {
+    const editor = { ...auth, role: 'editor' };
+    const widened = await check(
+      { ...served, agents: ['scribe', 'coder'] },
+      { auth: editor, stored: served },
+    );
+    expect(widened).toEqual([
+      expect.objectContaining({
+        path: 'sources.0.connectorCredentials',
+        message: expect.stringContaining('"coder"'),
+      }),
+    ]);
+    const asReviewer = await check(
+      { ...served, reviewers: ['coder'] },
+      { auth: editor, stored: served },
+    );
+    expect(asReviewer.map((issue) => issue.path)).toEqual([
+      'sources.0.connectorCredentials',
+    ]);
+    await expect(
+      check({ ...served, agents: ['scribe', 'coder'] }, { stored: served }),
+    ).resolves.toEqual([]);
+    const unpinned: ProjectDispatch = {
+      ...served,
+      sources: [{ projectId: 'p-vat' }],
+    };
+    await expect(
+      check(
+        { ...unpinned, agents: ['scribe', 'coder'] },
+        { auth: editor, stored: unpinned },
+      ),
+    ).resolves.toEqual([]);
+    await expect(
+      check(
+        { ...served, agents: ['scribe'], reviewers: ['coder'] },
+        { auth: editor, stored: { ...served, agents: ['scribe', 'coder'] } },
       ),
     ).resolves.toEqual([]);
   });

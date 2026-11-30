@@ -14841,6 +14841,24 @@
                                     }
                                   }
                                 }
+                              },
+                              "maxConcurrentRuns": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 500
+                              },
+                              "weight": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 100
+                              },
+                              "connectorCredentials": {
+                                "type": "object",
+                                "additionalProperties": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 100
+                                }
                               }
                             },
                             "required": ["projectId"]
@@ -15130,6 +15148,7 @@
                               "org_limit",
                               "pacing",
                               "gated",
+                              "board_limit",
                               "no_ready_work",
                               "disabled",
                               "unknown",

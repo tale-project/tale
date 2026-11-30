@@ -420,15 +420,17 @@ export function dispatchAdmission(dispatch: ProjectDispatch): {
 /** Why an agent of the pool works on nothing now: ready work waits only for
  * agents whose model is at capacity, the sandbox host held the last start,
  * the organization's agent workers are all in use, the last pass started a
- * run and waits before the next, the ready work waits for a gate, nothing is
- * ready, dispatch (or the organization's task automation) is off, or no pass
- * has run since the agent joined the pool. */
+ * run and waits before the next, the ready work waits for a gate, the boards
+ * with ready work hold as many runs as their source allows, nothing is ready,
+ * dispatch (or the organization's task automation) is off, or no pass has run
+ * since the agent joined the pool. */
 export const DISPATCH_IDLE_REASONS = [
   'model_capacity',
   'host_pressure',
   'org_limit',
   'pacing',
   'gated',
+  'board_limit',
   'no_ready_work',
   'disabled',
   'unknown',

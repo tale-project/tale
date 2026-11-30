@@ -25,7 +25,7 @@ import {
   type ProjectAuthContext,
   type ProjectRow,
 } from '../projects/service.ts';
-import { judgeDispatchSources } from './dispatch-reach.ts';
+import { dispatchReachAgents, judgeDispatchSources } from './dispatch-reach.ts';
 import { readDispatchAsReader } from './dispatch-readback.ts';
 import { requestDispatchPassInTx } from './dispatch-requests.ts';
 import {
@@ -494,7 +494,11 @@ function sourceIdentity(source: ProjectDispatchSource): string {
  * credential opens git remotes, naming a credential the organization holds
  * for it exactly as it is stored. A source whose pins are as stored is not
  * checked again: a credential deleted since hands its runs nothing for that
- * connector, never the default.
+ * connector, never the default. Since every agent the dispatch takes acts
+ * as a board's pins ({@link dispatchReachAgents}), naming one more agent —
+ * to its pool, a standing role or its reviewers — while a source carries
+ * pins is a pin change too: only an owner or admin hands a board's
+ * credential to an agent.
  */
 async function checkSourcePins(
   sql: Sql | TransactionSql,
@@ -506,6 +510,14 @@ async function checkSourcePins(
     planned?: DispatchPlannedState;
   },
 ): Promise<DispatchIssue[]> {
+  // A dispatch saved for the first time takes its agents with its pins, so
+  // the pins' own check refuses it alone.
+  const widened =
+    ADMIN_ROLES.has(args.auth.role) ||
+    args.stored === undefined ||
+    args.stored === null
+      ? []
+      : agentsGainingPins(args.dispatch, args.stored);
   const storedPins = new Map(
     (args.stored?.sources ?? []).map((source) => [
       source.projectId,
@@ -520,7 +532,7 @@ async function checkSourcePins(
       Object.entries(pins).every(([slug, name]) => before[slug] === name);
     return same ? [] : [{ index, pins, before }];
   });
-  if (changed.length === 0) return [];
+  if (changed.length === 0 && widened.length === 0) return [];
   const issues: DispatchIssue[] = [];
   if (!ADMIN_ROLES.has(args.auth.role)) {
     for (const { index } of changed) {
@@ -529,6 +541,18 @@ async function checkSourcePins(
         message:
           'Only owners and admins of the organization change which credentials a board is worked with.',
       });
+    }
+    if (widened.length > 0) {
+      const named = widened.map((agentId) => `"${agentId}"`).join(', ');
+      for (const [index, source] of (args.dispatch.sources ?? []).entries()) {
+        if (Object.keys(source.connectorCredentials ?? {}).length === 0)
+          continue;
+        if (changed.some((change) => change.index === index)) continue;
+        issues.push({
+          path: `sources.${index}.connectorCredentials`,
+          message: `Only owners and admins of the organization name another agent (${named}) while this board is worked with its own credentials: the agent would act as them.`,
+        });
+      }
     }
     return issues;
   }
@@ -566,6 +590,24 @@ async function checkSourcePins(
     }
   }
   return issues;
+}
+
+/** The agents a dispatch takes ({@link dispatchReachAgents}) that its
+ * stored document does not, while one of its sources carries pins. Empty
+ * when no source carries pins, or when every agent it takes was taken
+ * before. */
+function agentsGainingPins(
+  dispatch: ProjectDispatch,
+  stored: ProjectDispatch,
+): string[] {
+  const pinned = (dispatch.sources ?? []).some(
+    (source) => Object.keys(source.connectorCredentials ?? {}).length > 0,
+  );
+  if (!pinned) return [];
+  const before = dispatchReachAgents(stored);
+  return [...dispatchReachAgents(dispatch)].filter(
+    (agentId) => !before.has(agentId),
+  );
 }
 
 /** Of the labels a dispatch names, those each of the projects has, by

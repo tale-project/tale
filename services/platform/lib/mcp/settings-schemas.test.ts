@@ -73,6 +73,8 @@ describe('the member names a setting declares', () => {
       ],
       // The API key a budget rule caps, by id.
       'governance/budgets': ['apiKeyId'],
+      // The credential a board's runs act as, by name.
+      'project-dispatch': ['connectorCredentials'],
     });
   });
 });

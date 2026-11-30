@@ -562,6 +562,7 @@ dispatch:
     org_limit: Alle Agenten-Worker sind belegt
     pacing: Wartet zwischen Starts
     gated: Eine Schranke hält die bereite Arbeit zurück
+    board_limit: Seine Boards mit bereiter Arbeit sind an ihrer Grenze für Läufe
     no_ready_work: Keine bereite Arbeit
     disabled: Arbeitsverteilung ist aus
     unknown: Noch kein Durchlauf
@@ -772,6 +773,7 @@ dispatch:
       label: 'Dieses Projekt hat kein Label namens „{name}“.'
       sourceProject: Board {place} unter Bediente Boards muss ein anderes aktives Projekt dieser Organisation sein, das du bearbeiten darfst.
       sourceLabel: Board {place} unter Bediente Boards nennt ein Label, das jenes Projekt nicht hat.
+      sourcePins: Board {place} unter Bediente Boards wird mit eigenen Zugangsdaten bearbeitet. Nur Inhaber und Admins der Organisation ändern sie oder fügen einen Agenten hinzu, der mit ihnen arbeiten würde.
       reviewer: Reviewer {place} muss ein Agent dieses Projekts mit der Freigabe für das Review von Aufgaben sein.
       refusedTitle: Die Arbeitsverteilung wurde abgelehnt
     saved: Arbeitsverteilung gespeichert

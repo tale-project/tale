@@ -982,7 +982,9 @@ a few To do tasks.
   next pass starts the other one. With only Billing's second task ready and
   its first still running, a pass reads **The boards with ready work are at
   their run limit** (`projects.dispatch.passes.stop.board_limit`) under
-  **Recent passes**, in English, German and French.
+  **Recent passes**, and an idle agent of the pool reads **Its boards with
+  ready work are at their run limit** (`projects.dispatch.idle.board_limit`),
+  not **No ready work**, in English, German and French.
 - [ ] `PROJ-F84` · **A served board's credential is the one its runs push
   with** — As an organization Owner or Admin, connect a second Forgejo (or
   GitHub) credential reaching only Billing's repository, and declare the
@@ -998,7 +1000,10 @@ a few To do tasks.
   settings tools → refused at the source's credentials field, nothing
   written; name a credential the organization lacks, or one spelled in
   another case, as an Admin → refused at that connector's field; change only
-  the source's `maxConcurrentRuns` as the Editor → saved.
+  the source's `maxConcurrentRuns` as the Editor → saved; add another agent
+  of this project to the pool, or name it a reviewer, as the Editor → refused
+  at the Billing source's credentials field, and the Dispatch editor's
+  refusal names the board by its place; the same save as an Admin → saved.
 
 ## Repository access
 

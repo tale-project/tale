@@ -712,6 +712,28 @@ describe('a board a dispatch serves holds at most the runs it lets the pool hold
     });
   });
 
+  it('stops for busy agents when some of the ready work waits for one and the rest for a board limit', () => {
+    const plan = planDispatch({
+      config: { ...fleet, agents: ['coder', 'scribe'], maxConcurrentRuns: 12 },
+      agents: [
+        agent('coder', { live: 2, modelKey: 'm' }),
+        agent('scribe', { live: 6, modelKey: 'm' }),
+      ],
+      candidates: [
+        task('vat-a', { projectId: 'p-vat', assigneeAgentId: 'coder' }),
+        task('own-b', { assigneeAgentId: 'scribe' }),
+      ],
+      workerRoom: null,
+      boardLive: new Map([['p-vat', 2]]),
+    });
+    expect(plan.picks).toEqual([]);
+    expect(plan.holds.map((hold) => hold.reason).sort()).toEqual([
+      'agent_busy',
+      'board_limit',
+    ]);
+    expect(plan.stop).toBe('agents_busy');
+  });
+
   it('leaves the dispatch’s own board and a board without a limit to the pool’s limits alone', () => {
     const plan = planDispatch({
       config: fleet,

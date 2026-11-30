@@ -63,6 +63,7 @@ const IDLE_KEYS = {
   org_limit: 'dispatch.idle.org_limit',
   pacing: 'dispatch.idle.pacing',
   gated: 'dispatch.idle.gated',
+  board_limit: 'dispatch.idle.board_limit',
   no_ready_work: 'dispatch.idle.no_ready_work',
   disabled: 'dispatch.idle.disabled',
   unknown: 'dispatch.idle.unknown',

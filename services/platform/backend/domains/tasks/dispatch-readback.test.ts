@@ -40,6 +40,18 @@ describe('the readback says why an idle agent of the pool is idle [TASK-R46]', (
   });
 });
 
+describe('the readback says an idle agent waits on the boards at their run limit, not on work [TASK-R88]', () => {
+  it('reads a pass held by board limits as the boards at their limit', () => {
+    expect(
+      idleReason({
+        enabled: true,
+        heldUntil: null,
+        lastStopReason: 'board_limit',
+      }),
+    ).toBe('board_limit');
+  });
+});
+
 describe('the readback counts the runs an agent of the pool holds, by what they do [TASK-R46]', () => {
   it('counts running, queued and waiting runs, the waiting ones by why', () => {
     const counts = countRunsByAgent([
