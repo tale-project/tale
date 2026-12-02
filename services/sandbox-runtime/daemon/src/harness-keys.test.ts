@@ -182,6 +182,8 @@ interface Built {
   /** The guard reading ptrace_scope from `${dir}/ptrace_scope`. */
   guardScopeAt: string;
   tracer: string;
+  /** A library that does nothing, to preload beside the guard. */
+  empty: string;
 }
 
 /** The shim, the guard and their test builds for this run, or null where
@@ -197,8 +199,10 @@ function build(): Built | null {
     guard: `${dir}/tale-harness-guard.so`,
     guardScopeAt: `${dir}/tale-harness-guard-scope.so`,
     tracer: `${dir}/tracer`,
+    empty: `${dir}/empty.so`,
   };
   writeFileSync(`${dir}/tracer.c`, TRACER_SOURCE);
+  writeFileSync(`${dir}/empty.c`, 'int tale_test_empty;\n');
   if (
     !cc(['-o', built.shim, SHIM_SOURCE]) ||
     !cc([
@@ -216,7 +220,8 @@ function build(): Built | null {
       built.guardScopeAt,
       GUARD_SOURCE,
     ]) ||
-    !cc(['-o', built.tracer, `${dir}/tracer.c`])
+    !cc(['-o', built.tracer, `${dir}/tracer.c`]) ||
+    !cc(['-shared', '-fPIC', '-o', built.empty, `${dir}/empty.c`])
   ) {
     rmSync(dir, { recursive: true, force: true });
     return null;
@@ -497,6 +502,23 @@ describe('the harness guard', () => {
       allow: null,
     });
   });
+
+  real(
+    'drops itself from LD_PRELOAD and keeps every other library there',
+    async () => {
+      if (BUILT === null) return;
+      const run = await runGuarded({
+        argv: NODE_REPORT,
+        keys: KEY,
+        guard: `${BUILT.empty}:${BUILT.guard} ${BUILT.empty}`,
+      });
+      expect(run.code).toBe(0);
+      expect(JSON.parse(run.stdout)).toMatchObject({
+        key: 'secret',
+        preload: `${BUILT.empty}:${BUILT.empty}`,
+      });
+    },
+  );
 
   real.each([
     ['names no descriptor', { [HARNESS_KEYS_FD_ENV]: 'four' }],

@@ -169,9 +169,12 @@ static void refuse_open_ptrace(void) {
 static void drop_self_from_preload(void) {
   const char *preload = getenv("LD_PRELOAD");
   if (preload == NULL) return;
-  char *kept = malloc(strlen(preload) + 1);
+  /* What is kept is never longer than LD_PRELOAD itself: each kept entry
+   * and its one separator come from it. */
+  size_t size = strlen(preload) + 1;
+  char *kept = malloc(size);
   if (kept == NULL) refuse("out of memory");
-  kept[0] = '\0';
+  size_t used = 0;
   char *copy = strdup(preload);
   if (copy == NULL) refuse("out of memory");
   char *saved = NULL;
@@ -179,10 +182,14 @@ static void drop_self_from_preload(void) {
        entry = strtok_r(NULL, ": ", &saved)) {
     const char *slash = strrchr(entry, '/');
     if (strcmp(slash == NULL ? entry : slash + 1, GUARD_NAME) == 0) continue;
-    if (kept[0] != '\0') strcat(kept, ":");
-    strcat(kept, entry);
+    size_t length = strlen(entry);
+    if (used + (used > 0) + length >= size) refuse("LD_PRELOAD is malformed");
+    if (used > 0) kept[used++] = ':';
+    memcpy(kept + used, entry, length);
+    used += length;
   }
-  if (kept[0] == '\0')
+  kept[used] = '\0';
+  if (used == 0)
     unsetenv("LD_PRELOAD");
   else
     setenv("LD_PRELOAD", kept, 1);
