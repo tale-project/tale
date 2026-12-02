@@ -18,7 +18,13 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { expectCode, incus, record, until } from '../harness';
+import {
+  expectCode,
+  incus,
+  record,
+  sharedImagesPulled,
+  until,
+} from '../harness';
 import {
   instanceOf,
   loadWorkspace,
@@ -202,6 +208,7 @@ describe('migrate', () => {
         applied.push(rule);
       }
       const check = expectCode(tale(mg, ['incus', 'check']), 0);
+      sharedImagesPulled(mg.lab, mg.name);
 
       // Release N on Docker, and a row in its database.
       expectCode(tale(mg, ['deploy', '--yes', '--skip-backup']), 0);

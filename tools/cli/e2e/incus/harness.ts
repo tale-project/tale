@@ -23,6 +23,7 @@ import { isAbsolute, join, resolve } from 'node:path';
 
 import { IncusClient } from '@tale/incus/client';
 
+import { imageAlias } from '../../src/lib/runtime/incus/compile/translate';
 import { readIncusCredentials } from '../../src/lib/runtime/incus/credentials';
 
 // ---- the lab ----------------------------------------------------------------
@@ -438,6 +439,69 @@ export function consoleOf(lab: LabConfig, name: string): string {
   }).stdout;
 }
 
+/** The alias prefixes (`tale-minio-`) of the images the stack takes from
+ * outside this checkout's builds: compose.yml's ghcr.io images pinned by a
+ * tag of their own, which every project of the lab pulls at one digest. */
+function sharedAliasPrefixes(lab: LabConfig): string[] {
+  const compose = readFileSync(join(lab.repo, 'compose.yml'), 'utf8');
+  return [
+    ...new Set(
+      [...compose.matchAll(/^ *image: (ghcr\.io\/[^\s$]+)$/gm)]
+        .map((match) => match[1] ?? '')
+        .filter(
+          (reference) => !reference.startsWith('ghcr.io/tale-project/tale/'),
+        )
+        // The alias without its digest part: `tale-<name>-`.
+        .map((reference) => imageAlias({ reference, digest: '' })),
+    ),
+  ];
+}
+
+/**
+ * The administrator's pull of the shared images (`sharedAliasPrefixes`) into
+ * `project`, before the stack's restricted certificate pulls them: each such
+ * image another project of the node holds is copied in. From Incus 7.7
+ * (GHSA-4j59-4pqh-f3qm), a restricted certificate's pull of an image another
+ * project holds privately downloads it again and is refused when the
+ * conversion's files differ ("already exists in a different format", #5555);
+ * the administrator sees the stored copy, so Incus reuses it, and the
+ * restricted pull then finds the image in its own project. An operator does
+ * the same on a host whose Tale projects share an image.
+ */
+export function sharedImagesPulled(lab: LabConfig, project: string): void {
+  const prefixes = sharedAliasPrefixes(lab);
+  const images = JSON.parse(
+    incus(lab, ['image', 'list', '--all-projects', '--format', 'json']).stdout,
+  ) as { fingerprint: string; project: string; aliases: { name: string }[] }[];
+  const held = new Set(
+    images
+      .filter((image) => image.project === project)
+      .map((image) => image.fingerprint),
+  );
+  for (const image of images) {
+    if (image.project === project || held.has(image.fingerprint)) continue;
+    const shared = image.aliases.some((alias) =>
+      prefixes.some(
+        (prefix) =>
+          alias.name.startsWith(prefix) &&
+          /^[0-9a-f]{32}$/.test(alias.name.slice(prefix.length)),
+      ),
+    );
+    if (!shared) continue;
+    incus(lab, [
+      'image',
+      'copy',
+      image.fingerprint,
+      'local:',
+      '--project',
+      image.project,
+      '--target-project',
+      project,
+    ]);
+    held.add(image.fingerprint);
+  }
+}
+
 /** The stack's restricted client: the certificate bootstrap made for it. */
 export async function stackClient(lab: LabConfig): Promise<IncusClient> {
   return new IncusClient({
@@ -579,6 +643,7 @@ export function receiptOf(lab: LabConfig): Record<string, unknown> | null {
 /** Release 1 deployed and ready, once. */
 export function deployed(lab: LabConfig): void {
   bootstrapped(lab);
+  sharedImagesPulled(lab, lab.name);
   if (receiptOf(lab)?.phase === 'ready') return;
   expectCode(cli(lab, ['deploy', '--bundle', prepared(lab, 1), '--yes']), 0);
 }

@@ -6,7 +6,13 @@
 
 import { describe, expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import {
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -14,7 +20,12 @@ import { parse } from 'yaml';
 
 import { resolveDeploymentSpec } from '../../src/lib/deployment/model';
 import { defaultSessionsZone } from '../../src/lib/runtime/incus/contract/bootstrap';
-import { deploymentEnvironment, loadLab, specOf } from './harness';
+import {
+  deploymentEnvironment,
+  loadLab,
+  sharedImagesPulled,
+  specOf,
+} from './harness';
 import { judge, lengthOf, startLoad, windowsOf, type Sample } from './load';
 import { loadWorkspace, sessionVerdict } from './workspace';
 
@@ -86,6 +97,63 @@ describe('the lab', () => {
     ['no next source', { TALE_E2E_NEXT_SOURCE: undefined }],
   ])('refuses %s', (_case, overrides) => {
     expect(() => loadLab(labEnvironment(overrides))).toThrow();
+  });
+});
+
+describe("the administrator's pull of the shared images", () => {
+  test('copies into a project each image another holds under a shared alias, once', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'tale-cli-e2e-shared-'));
+    try {
+      const minio = (hex: string) => `tale-minio-${hex.repeat(32)}`;
+      const images = [
+        // Another project's object store: copied.
+        {
+          fingerprint: 'f1',
+          project: 'cli-e2e',
+          aliases: [{ name: minio('1') }],
+        },
+        // The same image in a third project: already copied once.
+        {
+          fingerprint: 'f1',
+          project: 'other',
+          aliases: [{ name: minio('1') }],
+        },
+        // An image the project holds already: left alone.
+        {
+          fingerprint: 'f2',
+          project: 'cli-e2e',
+          aliases: [{ name: minio('2') }],
+        },
+        { fingerprint: 'f2', project: 'cli-e2e-ws', aliases: [] },
+        // A Tale image built from this checkout, and one of another stack.
+        {
+          fingerprint: 'f3',
+          project: 'cli-e2e',
+          aliases: [{ name: `tale-db-${'3'.repeat(32)}` }],
+        },
+        {
+          fingerprint: 'f4',
+          project: 'cli-e2e',
+          aliases: [{ name: 'tale-minio-latest' }],
+        },
+      ];
+      const list = join(dir, 'images.json');
+      const calls = join(dir, 'calls');
+      writeFileSync(list, JSON.stringify(images));
+      const fake = join(dir, 'incus');
+      writeFileSync(
+        fake,
+        `#!/usr/bin/env bash\nif [ "$1 $2" = "image list" ]; then cat ${JSON.stringify(list)}; else echo "$*" >>${JSON.stringify(calls)}; fi\n`,
+        { mode: 0o755 },
+      );
+      const lab = loadLab(labEnvironment({ TALE_E2E_INCUS: fake }));
+      sharedImagesPulled(lab, 'cli-e2e-ws');
+      expect(readFileSync(calls, 'utf8').trim().split('\n')).toEqual([
+        'image copy f1 local: --project cli-e2e --target-project cli-e2e-ws',
+      ]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 
