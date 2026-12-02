@@ -14,15 +14,16 @@
  * held once the gate holds again, starting nothing and spending none of
  * the task's budget, and starts the task once the gate opens. An
  * automation's move of a Backlog task into In progress does not carry it
- * past the source's columns, and an agent cannot take off the label a held
- * gate governs a task by. Every turn and pass the two projects enqueue is held
+ * past the source's columns, nor do automated flips past the column trail's
+ * read; an agent cannot take off the label a held gate governs a task by,
+ * and nobody renames or deletes it while the gate holds. Every turn and pass the two projects enqueue is held
  * (`holdAgentJobs`), so nothing launches.
  */
 import { randomUUID } from 'node:crypto';
 
 import { transactSerializable } from '@tale/shared/db/serializable';
 import type { ProjectDispatch } from '@tale/shared/schemas/project-dispatch';
-import type { Sql } from 'postgres';
+import type { Sql, TransactionSql } from 'postgres';
 
 import { createTaskList } from '../../jobs/task-list.ts';
 import type { ProjectAuthContext } from '../projects/service.ts';
@@ -40,10 +41,15 @@ import {
   type DelegatedAgentStart,
 } from './delegated-start.ts';
 import { saveProjectDispatch } from './dispatch-config.ts';
-import { reportDispatchGate } from './dispatch-gates.ts';
+import { COLUMN_TRAIL_LIMIT, reportDispatchGate } from './dispatch-gates.ts';
 import { TaskError } from './errors.ts';
 import { upsertTaskByExternalRef } from './external-ref.ts';
-import { agentUpdateTaskStatusTrusted, loadTaskOrThrow } from './service.ts';
+import {
+  agentUpdateTaskStatusTrusted,
+  deleteTaskLabel,
+  loadTaskOrThrow,
+  renameTaskLabel,
+} from './service.ts';
 
 export async function checkDelegatedStartFences(
   sql: Sql,
@@ -446,6 +452,50 @@ export async function checkDelegatedStartFences(
       `carried=${JSON.stringify(carried)}`,
     );
 
+    // 7b. A person files a task in Backlog; an automation carries it into
+    // In progress, then flips it between To do and In progress more often
+    // than the column trail is read. The person's Backlog lies past the
+    // read, and no flip stands in for it: the column is nobody's choice,
+    // and a source that takes To do alone does not take the task.
+    const flipped = await fx.insertTask({
+      projectId: operations,
+      title: 'Flipped past the trail',
+      status: 'backlog',
+    });
+    await labelled(flipped, opsLabel);
+    await sql`
+      INSERT INTO app.task_activity (org_id, task_id, project_id, actor_type,
+        actor_id, action, from_value, to_value, created_at_ms)
+      VALUES (${orgId}, ${flipped}, ${operations}, 'user', ${userId},
+        'created', NULL, 'backlog', ${now})
+    `;
+    await transactSerializable(sql, (tx) =>
+      agentUpdateTaskStatusTrusted(tx, {
+        organizationId: orgId,
+        actorId: 'workflow',
+        taskId: flipped,
+        status: 'in_progress',
+      }),
+    );
+    for (let flip = 0; flip < COLUMN_TRAIL_LIMIT + 2; flip++) {
+      const [from, to] =
+        flip % 2 === 0 ? ['in_progress', 'todo'] : ['todo', 'in_progress'];
+      await sql`
+        INSERT INTO app.task_activity (org_id, task_id, project_id,
+          actor_type, actor_id, action, from_value, to_value, created_at_ms)
+        VALUES (${orgId}, ${flipped}, ${operations}, 'agent', 'workflow',
+          'status.changed', ${from}, ${to}, ${now})
+      `;
+    }
+    const flippedStart = await attempt(() => stepStarts(flipped));
+    record(
+      "dispatch fences: automated flips past the column trail's read do not choose a served-board task's column [TASK-R88]",
+      'refused' in flippedStart &&
+        flippedStart.refused === 'AGENT_START_FORBIDDEN' &&
+        (await runsOf(sql, flipped)).length === 0,
+      `flipped=${JSON.stringify(flippedStart)}`,
+    );
+
     // 8. While the gate holds, an agent cannot take off the label it
     // governs a task by.
     const imported = await transactSerializable(sql, (tx) =>
@@ -485,6 +535,51 @@ export async function checkDelegatedStartFences(
       'dispatch fences: an agent cannot take off a label a held gate governs the task by [TASK-R88]',
       dodge === 'TASK_LABEL_GATE_HELD' && kept.labelIds.includes(opsLabel),
       `dodge=${JSON.stringify(dodge)} labels=${JSON.stringify(kept.labelIds)}`,
+    );
+
+    // 9. Nor can anyone rename the label, or delete it off the tasks that
+    // wear it, while the gate holds: either would release every one of
+    // them at once. A respelling the gate still names goes through.
+    const labelChange = (change: (tx: TransactionSql) => Promise<void>) =>
+      transactSerializable(sql, change).then(
+        () => 'written',
+        (error: unknown) => {
+          if (error instanceof TaskError) return error.code;
+          throw error;
+        },
+      );
+    const renamed = await labelChange((tx) =>
+      renameTaskLabel(tx, owner, { labelId: opsLabel, name: 'repo:ops-old' }),
+    );
+    const deleted = await labelChange((tx) =>
+      deleteTaskLabel(tx, owner, { labelId: opsLabel, detach: true }),
+    );
+    const respelled = await labelChange((tx) =>
+      renameTaskLabel(tx, owner, { labelId: opsLabel, name: 'Repo:Ops' }),
+    );
+    const labelRow = await sql<{ name: string }[]>`
+      SELECT name FROM app.task_labels WHERE id = ${opsLabel}
+    `;
+    const stillWorn = await loadTaskOrThrow(sql, opsWork, orgId);
+    record(
+      'dispatch fences: a label a held gate names keeps its name and stays on its tasks [TASK-R88]',
+      renamed === 'TASK_LABEL_GATE_HELD' &&
+        deleted === 'TASK_LABEL_GATE_HELD' &&
+        respelled === 'written' &&
+        labelRow[0]?.name === 'Repo:Ops' &&
+        stillWorn.labelIds.includes(opsLabel),
+      `renamed=${renamed} deleted=${deleted} respelled=${respelled} name=${labelRow[0]?.name ?? 'gone'}`,
+    );
+
+    // 10. Once the gate opens, the rename goes ahead.
+    await report('open');
+    const renamedOpen = await labelChange((tx) =>
+      renameTaskLabel(tx, owner, { labelId: opsLabel, name: 'repo:ops-old' }),
+    );
+    record(
+      'dispatch fences: once the gate opens, the label can be renamed [TASK-R88]',
+      renamedOpen === 'written',
+      `renamed=${renamedOpen}`,
     );
   } finally {
     await release();

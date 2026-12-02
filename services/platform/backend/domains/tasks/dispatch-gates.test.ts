@@ -13,6 +13,7 @@ import {
   judgeDispatchStartFence,
   judgeGate,
   labelFilterSelects,
+  COLUMN_TRAIL_LIMIT,
   readyOrigin,
   type ColumnTrailEntry,
   type GateState,
@@ -452,13 +453,34 @@ describe("a start by an agent or an automation honours the gates and the source 
     expect(
       readyOrigin([agent('created', null, 'in_progress')], 'in_progress'),
     ).toBeNull();
-    // A trail longer than the read: the earliest move it holds.
+    // Automated moves alone, no person's move or creation behind them: a
+    // column nobody chose, whatever the earliest move read left.
     expect(
       readyOrigin(
         [agent('status.changed', 'backlog', 'in_progress')],
         'in_progress',
       ),
-    ).toBe('backlog');
+    ).toBeNull();
+    // An automation's Backlog → In progress, then more flips than the read
+    // holds: the person's Backlog lies past it, and the earliest flip read
+    // (out of To do) does not stand in for it.
+    const flips = Array.from({ length: COLUMN_TRAIL_LIMIT }, (_, index) =>
+      index % 2 === 0
+        ? agent('status.changed', 'todo', 'in_progress')
+        : agent('status.changed', 'in_progress', 'todo'),
+    );
+    expect(readyOrigin(flips, 'in_progress')).toBeNull();
+    expect(
+      fence({
+        task: {
+          id: 't9',
+          projectId: 'operations',
+          labelIds: ['label-ops'],
+          status: 'in_progress',
+          readyOrigin: readyOrigin(flips, 'in_progress'),
+        },
+      }),
+    ).toEqual({ kind: 'filtered', by: 'status' });
   });
 
   it("never holds or filters a standing role's task", () => {

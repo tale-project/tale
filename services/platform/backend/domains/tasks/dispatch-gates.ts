@@ -281,14 +281,21 @@ export interface ColumnTrailEntry {
  * or Start into In progress is a person's decision and is judged as where
  * it put the task. `trail` comes newest first. The answer is the task's
  * current column when no automated move came after a person's (or nothing
- * is recorded), the column the earliest automated move left otherwise, and
- * `null` for a task an automation or an agent created straight into a
- * column of work: it waited in no ready-work column anyone chose.
+ * at all is recorded), the column the earliest automated move left when a
+ * person's move or the creation is read behind it, and `null` — a column
+ * nobody chose — for a task an automation or an agent created straight into
+ * a column of work, and for a trail of automated moves alone: one longer
+ * than the read ({@link COLUMN_TRAIL_LIMIT}), whose person's move or
+ * creation lies past it, or one whose creation was never recorded. Where it
+ * started is then unknown, and the earliest move read says nothing about
+ * it: an automation that flips the task back and forth past the read would
+ * otherwise choose its column for it.
  */
 export function readyOrigin(
   trail: readonly ColumnTrailEntry[],
   status: string,
 ): string | null {
+  if (trail.length === 0) return status;
   let origin = status;
   for (const entry of trail) {
     if (entry.actorType === 'user') return entry.toValue ?? origin;
@@ -300,11 +307,11 @@ export function readyOrigin(
     }
     origin = entry.fromValue ?? origin;
   }
-  return origin;
+  return null;
 }
 
 /** How far back {@link readTaskColumnTrail} reads. */
-const COLUMN_TRAIL_LIMIT = 100;
+export const COLUMN_TRAIL_LIMIT = 100;
 
 /** A task's moves and creation, newest first, for {@link readyOrigin}. */
 async function readTaskColumnTrail(
@@ -467,19 +474,52 @@ export async function readDispatchStartFence(
   });
 }
 
+/** The gates naming labels of every dispatch whose gates reach a board —
+ * the board's own project's and those that list it among their sources,
+ * switched on or off, as {@link judgeDispatchStartFence} asks the started
+ * agent's — each with its dispatch's gate states. */
+async function labelGatesReachingBoard(
+  sql: Sql | TransactionSql,
+  args: { organizationId: string; projectId: string },
+): Promise<
+  Array<{ gates: ProjectDispatchGate[]; states: Map<string, GateState> }>
+> {
+  const rows = await sql<{ projectId: string; config: unknown }[]>`
+    SELECT d.project_id AS "projectId", d.config
+    FROM app.project_dispatch d
+    WHERE d.org_id = ${args.organizationId}
+      AND jsonb_array_length(coalesce(d.config -> 'gates', '[]'::jsonb)) > 0
+      AND (d.project_id = ${args.projectId}
+        OR d.config -> 'sources' @> ${sql.json([{ projectId: args.projectId }])})
+    ORDER BY d.project_id
+  `;
+  const reaching: Array<{
+    gates: ProjectDispatchGate[];
+    states: Map<string, GateState>;
+  }> = [];
+  for (const row of rows) {
+    const parsed = storedProjectDispatchSchema.safeParse(row.config);
+    if (!parsed.success) continue;
+    const gates = (parsed.data.gates ?? []).filter(
+      (gate) => gate.labels !== undefined,
+    );
+    if (gates.length === 0) continue;
+    reaching.push({ gates, states: await readGateStates(sql, row.projectId) });
+  }
+  return reaching;
+}
+
 /**
  * The gate a label removal would dodge: a gate that holds now and governs a
  * task by one of its labels (`labels` on the gate), which the task wears
  * before the change and would no longer wear after it. Every dispatch whose
- * gates reach the task's board is asked — the board's own project's and
- * those that list the board among their sources, switched on or off, as
- * {@link judgeDispatchStartFence} asks the started agent's — since any of
- * them may start work on it. Agents and automations change a task's labels
- * through the external-ref upsert (`external-ref.ts`); a label a held gate
- * governs stays on the task until the gate opens, so a run cannot slip its
- * own work, or another task, out from under a freeze by taking the label
- * off. A person's edit is never refused here. Answers the gate's key, or
- * null.
+ * gates reach the task's board is asked ({@link labelGatesReachingBoard}),
+ * since any of them may start work on it. Agents and automations change a
+ * task's labels through the external-ref upsert (`external-ref.ts`); a label
+ * a held gate governs stays on the task until the gate opens, so a run
+ * cannot slip its own work, or another task, out from under a freeze by
+ * taking the label off. A person's edit of a task is never refused here.
+ * Answers the gate's key, or null.
  */
 export async function heldGateDodgedByLabelRemoval(
   sql: Sql | TransactionSql,
@@ -495,29 +535,13 @@ export async function heldGateDodgedByLabelRemoval(
     (id) => !args.toLabelIds.includes(id),
   );
   if (removed.length === 0) return null;
-  const rows = await sql<{ projectId: string; config: unknown }[]>`
-    SELECT d.project_id AS "projectId", d.config
-    FROM app.project_dispatch d
-    WHERE d.org_id = ${args.organizationId}
-      AND jsonb_array_length(coalesce(d.config -> 'gates', '[]'::jsonb)) > 0
-      AND (d.project_id = ${args.projectId}
-        OR d.config -> 'sources' @> ${sql.json([{ projectId: args.projectId }])})
-    ORDER BY d.project_id
-  `;
   const now = args.now ?? Date.now();
-  for (const row of rows) {
-    const parsed = storedProjectDispatchSchema.safeParse(row.config);
-    if (!parsed.success) continue;
-    const gates = (parsed.data.gates ?? []).filter(
-      (gate) => gate.labels !== undefined,
-    );
-    if (gates.length === 0) continue;
+  for (const { gates, states } of await labelGatesReachingBoard(sql, args)) {
     const labelIds = await labelIdsByName(sql, {
       organizationId: args.organizationId,
       projectIds: [args.projectId],
       names: gates.flatMap((gate) => gate.labels ?? []),
     });
-    const states = await readGateStates(sql, row.projectId);
     for (const gate of gates) {
       const gateLabelIds = (gate.labels ?? []).flatMap(
         (name) => labelIds.get(name.toLowerCase()) ?? [],
@@ -529,6 +553,46 @@ export async function heldGateDodgedByLabelRemoval(
       ) {
         return gate.key;
       }
+    }
+  }
+  return null;
+}
+
+/**
+ * The gate a label's rename or deletion would release tasks from: a gate
+ * that holds now and names the label (a gate names its labels by name,
+ * whatever their case), of a dispatch whose gates reach the label's board.
+ * A rename to a name the same gate also names (a respelling in another
+ * case, say) releases nothing. Renaming or deleting the label would carry
+ * every task wearing it out from under the gate at once, and the gate
+ * cannot be kept governing them without rewriting the dispatch's declared
+ * document; so while it holds, the label keeps its name and stays (TASK-R88).
+ * Answers the gate's key, or null.
+ */
+export async function heldGateNamingLabel(
+  sql: Sql | TransactionSql,
+  args: {
+    organizationId: string;
+    projectId: string;
+    name: string;
+    /** The label's new name, for a rename. */
+    renamedTo?: string;
+    now?: number;
+  },
+): Promise<string | null> {
+  const now = args.now ?? Date.now();
+  const names = (gate: ProjectDispatchGate) =>
+    (gate.labels ?? []).map((name) => name.toLowerCase());
+  for (const { gates, states } of await labelGatesReachingBoard(sql, args)) {
+    for (const gate of gates) {
+      if (!names(gate).includes(args.name.toLowerCase())) continue;
+      if (
+        args.renamedTo !== undefined &&
+        names(gate).includes(args.renamedTo.toLowerCase())
+      ) {
+        continue;
+      }
+      if (judgeGate(gate, states.get(gate.key), now).held) return gate.key;
     }
   }
   return null;

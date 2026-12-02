@@ -243,6 +243,7 @@ labels:
     TASK_LABEL_UNKNOWN: That label isn't in this project — pick one it already has. Editors and higher roles add new labels in the picker.
     TASK_LABELS_INVALID: Invalid label name.
     TASK_LABEL_IN_USE: That label is still on a task.
+    TASK_LABEL_GATE_HELD: A dispatch gate holds tasks by this label. Rename or delete it once the gate opens.
     createFailed: Couldn't create the label.
     renameFailed: Couldn't rename the label.
     deleteFailed: Couldn't delete the label.

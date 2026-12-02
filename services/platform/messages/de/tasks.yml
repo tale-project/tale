@@ -243,6 +243,7 @@ labels:
     TASK_LABEL_UNKNOWN: Dieses Label gibt es im Projekt nicht — wähle eines, das es schon hat. Neue Labels legen Redakteure und höhere Rollen im Picker an.
     TASK_LABELS_INVALID: Ungültiger Labelname.
     TASK_LABEL_IN_USE: Dieses Label hängt noch an einer Aufgabe.
+    TASK_LABEL_GATE_HELD: Eine Schranke der Arbeitsverteilung hält Aufgaben über dieses Label zurück. Benenne es um oder lösche es, sobald sie offen ist.
     createFailed: Label konnte nicht angelegt werden.
     renameFailed: Label konnte nicht umbenannt werden.
     deleteFailed: Label konnte nicht gelöscht werden.

@@ -117,6 +117,22 @@ describe('the connector docs describe the catalog the picker offers', () => {
     }
   });
 
+  it('offers no platform connector, Tasks among them, for an agent to equip [TASK-R88]', () => {
+    // The listing is what an agent may be equipped with
+    // (`agentEquipmentRefusal`). A task run's connector calls act for the
+    // person the run works for, so a `task` connector on an agent would
+    // write the board as that person, past the label refusal a held
+    // dispatch gate puts on agents.
+    expect(shipped.map((connector) => connector.slug)).not.toEqual(
+      expect.arrayContaining(['task']),
+    );
+    expect(
+      shipped.filter((connector) =>
+        (connector.authMethods as readonly string[]).includes('platform'),
+      ),
+    ).toEqual([]);
+  });
+
   it('lists a picker with GlitchTip and Jev decisions in it', () => {
     // A catalog that lost its files would pass the checks below vacuously.
     expect(shipped.map((connector) => connector.displayName)).toEqual(

@@ -735,14 +735,30 @@ by the column a person last put it in, read past the moves an agent, an automati
 made since: a person's own move or Start into work is work under way, which a restart, a repair
 or a resumption carries on, while a task an automation carried out of a column the source does
 not take from is still refused, and one an agent or automation created straight into a column of
-work is taken only by a source that takes from every ready-work column. A standing role's task
-is neither held nor refused, and a person's Start is never held by a gate.
+work is taken only by a source that takes from every ready-work column. So is one whose column
+nobody can name: the last 100 moves are read, and when no person's move or the task's creation
+is among them, the earliest of them says nothing about where the task waited, so automated
+moves flipped past the read cannot choose its column. A standing role's task is neither held nor
+refused, and a person's Start is never held by a gate.
 
 While a gate holds, an agent or an automation cannot take off a task's label the gate governs
 it by (`TASK_LABEL_GATE_HELD`, 409, with the gate's key): the external-ref upsert is the door
 through which they replace a task's labels, and without the refusal a run could carry its task,
 or another, out from under the gate. Every dispatch whose gates reach the board is asked, the
-board's own project's and those that serve it. A person's edit is never refused.
+board's own project's and those that serve it. A person's edit of a task is never refused, on
+the board or through managed configuration, whose sync writes a task's declared labels as the
+person who applies it. An agent's connector calls during a task run act for the person the run
+works for, but no agent reaches the task board that way: the platform's own connectors, the
+`task` connector among them, are not among those an agent can be equipped with.
+
+A gate names its labels by name, so renaming a label, or deleting it off the tasks that wear
+it, would release every one of them at once, and the gate cannot be kept governing them without
+rewriting the dispatch's declared document. While a gate holds, a label it names that a task
+wears keeps its name and stays (`TASK_LABEL_GATE_HELD`, with the gate's key), whoever asks — a
+person on the board included; a respelling the gate still names (another case) goes through.
+Managed configuration matches a label by its name whatever its case, so its sync only ever
+respells one. The rename or the deletion goes ahead once the gate opens, or once the gate's
+labels no longer name the label.
 
 The automatic retry of a run an automation, an agent or the dispatch started is judged the
 same way when it would start (`task.agent_retry`), since it continues an automated start: while
@@ -774,7 +790,8 @@ judged.
   fails → no retry starts; the timeline says `live-config-lock` held it. The watcher reports it
   open → within five minutes the retry starts the Coder again. An automation moves "Parked in
   the backlog" to **In progress** and starts the Coder → refused. The Coder takes `repo:ops` off
-  an imported task while the gate holds → `TASK_LABEL_GATE_HELD`.
+  an imported task while the gate holds → `TASK_LABEL_GATE_HELD`. Nora renames `repo:ops` while
+  the gate holds → `TASK_LABEL_GATE_HELD`, and once it opens → renamed.
 
 ## Managed tasks and labels
 

@@ -244,6 +244,7 @@ labels:
     TASK_LABEL_UNKNOWN: Cette étiquette n'existe pas dans le projet — choisis-en une qu'il a déjà. Les Éditeurs et les rôles supérieurs ajoutent de nouvelles étiquettes dans le sélecteur.
     TASK_LABELS_INVALID: Nom d'étiquette invalide.
     TASK_LABEL_IN_USE: Cette étiquette est encore sur une tâche.
+    TASK_LABEL_GATE_HELD: Une barrière de la répartition du travail retient des tâches par cette étiquette. Renommez-la ou supprimez-la une fois la barrière ouverte.
     createFailed: Impossible de créer l'étiquette.
     renameFailed: Impossible de renommer l'étiquette.
     deleteFailed: Impossible de supprimer l'étiquette.
