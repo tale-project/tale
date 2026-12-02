@@ -332,6 +332,10 @@ function DispatchEditorDialog({
           return t('dispatch.editor.issues.sourceLabel', {
             place: problem.place,
           });
+        case 'sourcePins':
+          return t('dispatch.editor.issues.sourcePins', {
+            place: problem.place,
+          });
         case 'reviewer':
           return t('dispatch.editor.issues.reviewer', {
             place: problem.place,

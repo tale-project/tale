@@ -643,3 +643,201 @@ describe('a pass starts work for two minutes at most, and the next goes on at on
     expect(starts.at(-1)).toBe(((2 * 60 + 7) * 60 + 30) * 1000);
   });
 });
+
+describe('a board a dispatch serves holds at most the runs it lets the pool hold there [TASK-R88]', () => {
+  const fleet: ProjectDispatch = {
+    ...base,
+    agents: ['coder'],
+    assignment: 'pool',
+    maxConcurrentRuns: 6,
+    perAgentConcurrency: 6,
+    sources: [
+      { projectId: 'p-vat', maxConcurrentRuns: 2 },
+      { projectId: 'p-tale' },
+    ],
+  };
+
+  it('passes over the work of a board at its limit and starts the next best of another', () => {
+    const plan = planDispatch({
+      config: fleet,
+      agents: [agent('coder', { live: 2 })],
+      candidates: [
+        task('vat-p0', { projectId: 'p-vat', priority: 'p0' }),
+        task('tale-p2', { projectId: 'p-tale', priority: 'p2' }),
+      ],
+      workerRoom: null,
+      boardLive: new Map([['p-vat', 2]]),
+    });
+    expect(plan.picks).toEqual([
+      { taskId: 'tale-p2', agentId: 'coder', via: 'pool' },
+    ]);
+    expect(plan.holds).toEqual([
+      { taskId: 'vat-p0', agentId: null, reason: 'board_limit' },
+    ]);
+  });
+
+  it('counts the starts of the plan itself against the limit', () => {
+    const plan = planDispatch({
+      config: fleet,
+      agents: [agent('coder', { live: 1 })],
+      candidates: [
+        task('vat-a', { projectId: 'p-vat', rank: 'a' }),
+        task('vat-b', { projectId: 'p-vat', rank: 'b' }),
+        task('vat-c', { projectId: 'p-vat', rank: 'c' }),
+      ],
+      workerRoom: null,
+      boardLive: new Map([['p-vat', 1]]),
+    });
+    expect(plan.picks.map((pick) => pick.taskId)).toEqual(['vat-a']);
+    expect(plan.holds.map((hold) => hold.reason)).toEqual([
+      'board_limit',
+      'board_limit',
+    ]);
+  });
+
+  it('stops for the board limit when that is all the ready work waits for', () => {
+    const plan = planDispatch({
+      config: fleet,
+      agents: [agent('coder', { live: 2, modelKey: 'm' })],
+      candidates: [
+        task('vat-a', { projectId: 'p-vat', assigneeAgentId: 'coder' }),
+      ],
+      workerRoom: null,
+      boardLive: new Map([['p-vat', 2]]),
+    });
+    expect(plan).toMatchObject({
+      stop: 'board_limit',
+      picks: [],
+      holds: [{ taskId: 'vat-a', agentId: 'coder', reason: 'board_limit' }],
+    });
+  });
+
+  it('stops for busy agents when some of the ready work waits for one and the rest for a board limit', () => {
+    const plan = planDispatch({
+      config: { ...fleet, agents: ['coder', 'scribe'], maxConcurrentRuns: 12 },
+      agents: [
+        agent('coder', { live: 2, modelKey: 'm' }),
+        agent('scribe', { live: 6, modelKey: 'm' }),
+      ],
+      candidates: [
+        task('vat-a', { projectId: 'p-vat', assigneeAgentId: 'coder' }),
+        task('own-b', { assigneeAgentId: 'scribe' }),
+      ],
+      workerRoom: null,
+      boardLive: new Map([['p-vat', 2]]),
+    });
+    expect(plan.picks).toEqual([]);
+    expect(plan.holds.map((hold) => hold.reason).sort()).toEqual([
+      'agent_busy',
+      'board_limit',
+    ]);
+    expect(plan.stop).toBe('agents_busy');
+  });
+
+  it('leaves the dispatch’s own board and a board without a limit to the pool’s limits alone', () => {
+    const plan = planDispatch({
+      config: fleet,
+      agents: [agent('coder')],
+      candidates: [
+        task('own-a', { rank: 'a' }),
+        task('tale-b', { projectId: 'p-tale', rank: 'b' }),
+        task('own-c', { rank: 'c' }),
+      ],
+      workerRoom: null,
+      boardLive: new Map([
+        ['p-own', 40],
+        ['p-tale', 40],
+      ]),
+    });
+    expect(plan.picks.map((pick) => pick.taskId)).toEqual([
+      'own-a',
+      'tale-b',
+      'own-c',
+    ]);
+  });
+});
+
+describe('work that ranks alike goes to the board furthest below its weight [TASK-R89]', () => {
+  const shared: ProjectDispatch = {
+    ...base,
+    agents: ['coder'],
+    assignment: 'pool',
+    maxConcurrentRuns: 6,
+    perAgentConcurrency: 6,
+    sources: [{ projectId: 'p-vat', weight: 2 }, { projectId: 'p-tale' }],
+  };
+
+  it('gives work of the same column and priority to the board with the fewest runs for its weight', () => {
+    // Development (weight 1) and Tale (weight 1) hold one run each, VAT plus
+    // (weight 2) two: every board stands at one run per weight, and the
+    // one order breaks the tie, then each start moves its board back.
+    const plan = planDispatch({
+      config: shared,
+      agents: [agent('coder', { live: 4 })],
+      candidates: [
+        task('own-a', { rank: 'a' }),
+        task('tale-b', { projectId: 'p-tale', rank: 'b' }),
+        task('vat-c', { projectId: 'p-vat', rank: 'c' }),
+        task('vat-d', { projectId: 'p-vat', rank: 'd' }),
+      ],
+      workerRoom: null,
+      boardLive: new Map([
+        ['p-own', 1],
+        ['p-tale', 1],
+        ['p-vat', 2],
+      ]),
+    });
+    // After own-a, Development stands at 2: Tale at 1 and VAT plus at 1 for
+    // its weight; Tale's task ranks first among them.
+    expect(plan.picks.map((pick) => pick.taskId)).toEqual(['own-a', 'tale-b']);
+  });
+
+  it('starts the board furthest below its share first, whatever the board order', () => {
+    const plan = planDispatch({
+      config: shared,
+      agents: [agent('coder', { live: 2 })],
+      candidates: [
+        task('own-a', { rank: 'a' }),
+        task('own-b', { rank: 'b' }),
+        task('vat-c', { projectId: 'p-vat', rank: 'c' }),
+        task('vat-d', { projectId: 'p-vat', rank: 'd' }),
+      ],
+      workerRoom: null,
+      boardLive: new Map([['p-own', 2]]),
+    });
+    expect(plan.picks.map((pick) => pick.taskId)).toEqual([
+      'vat-c',
+      'vat-d',
+      'own-a',
+      'own-b',
+    ]);
+  });
+
+  it('never puts lower-ranked work ahead: a better column or priority goes first on any board', () => {
+    const plan = planDispatch({
+      config: shared,
+      agents: [agent('coder', { live: 4 })],
+      candidates: [
+        task('own-p0', { priority: 'p0' }),
+        task('vat-p2', { projectId: 'p-vat', priority: 'p2' }),
+      ],
+      workerRoom: null,
+      boardLive: new Map([['p-own', 4]]),
+    });
+    expect(plan.picks.map((pick) => pick.taskId)).toEqual(['own-p0', 'vat-p2']);
+  });
+
+  it('keeps the one order when no board names a weight', () => {
+    const plan = planDispatch({
+      config: { ...shared, sources: [{ projectId: 'p-vat' }] },
+      agents: [agent('coder', { live: 2 })],
+      candidates: [
+        task('own-a', { rank: 'a' }),
+        task('vat-b', { projectId: 'p-vat', rank: 'b' }),
+      ],
+      workerRoom: null,
+      boardLive: new Map([['p-own', 2]]),
+    });
+    expect(plan.picks.map((pick) => pick.taskId)).toEqual(['own-a', 'vat-b']);
+  });
+});

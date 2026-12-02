@@ -805,6 +805,27 @@ describe('a declaration creates a fleet whole', () => {
     });
   });
 
+  test('sends the check the credentials a served board names that the declaration creates [TASK-R90]', async () => {
+    const api = platform();
+    const served = '22222222-3333-4444-8555-666666666666';
+    await planPlatformConfiguration(
+      fleet({
+        dispatch: {
+          ...dispatch,
+          sources: [
+            { projectId: served, connectorCredentials: { jira: 'Ops' } },
+          ],
+        },
+      }),
+      api.client,
+      { environment },
+    );
+    const check = api.requests.find(({ path }) => path.endsWith('/check'));
+    expect(check?.body).toMatchObject({
+      planned: { credentials: [{ connector: 'jira', name: 'Ops' }] },
+    });
+  });
+
   test('applies in dependency order, creates the agent and task whole, then plans unchanged', async () => {
     const api = platform();
     const receipt = await receiptPath();

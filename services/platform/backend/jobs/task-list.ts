@@ -86,6 +86,7 @@ import {
   DISPATCH_REVOKED_BEFORE_LAUNCH,
   SCHEDULE_REVOKED_BEFORE_LAUNCH,
 } from '../domains/tasks/delegated-start.ts';
+import { readAgentPinsOnBoard } from '../domains/tasks/dispatch-reach.ts';
 import { TaskError } from '../domains/tasks/errors.ts';
 import {
   loadTaskRetryHistory,
@@ -263,11 +264,12 @@ export interface TaskDeps {
   sql: Sql;
 }
 
-/** An agent's pinned credentials and commit identity as stored now; none
- * for an agent that is gone, whose turn then fails on its own checks. */
+/** An agent's pinned credentials on the board of the steered task, and its
+ * commit identity, as stored now; none for an agent that is gone, whose
+ * turn then fails on its own checks. */
 async function readAgentRepositoryAccess(
   sql: Sql,
-  args: { organizationId: string; agentId: string },
+  args: { organizationId: string; agentId: string; taskId: string },
 ): Promise<{
   connectorCredentials: Record<string, string>;
   gitIdentity: { name: string; email: string } | null;
@@ -284,7 +286,27 @@ async function readAgentRepositoryAccess(
     WHERE id = ${args.agentId} AND org_id = ${args.organizationId}
     LIMIT 1
   `;
-  return rows[0] ?? { connectorCredentials: {}, gitIdentity: null };
+  const agent = rows[0];
+  if (agent === undefined)
+    return { connectorCredentials: {}, gitIdentity: null };
+  const boards = await sql<{ projectId: string }[]>`
+    SELECT project_id AS "projectId" FROM app.tasks
+    WHERE id = ${args.taskId} AND org_id = ${args.organizationId}
+    LIMIT 1
+  `;
+  const board = boards[0];
+  return {
+    connectorCredentials:
+      board === undefined
+        ? agent.connectorCredentials
+        : await readAgentPinsOnBoard(sql, {
+            organizationId: args.organizationId,
+            agentId: args.agentId,
+            boardProjectId: board.projectId,
+            agentPins: agent.connectorCredentials,
+          }),
+    gitIdentity: agent.gitIdentity,
+  };
 }
 
 /**
@@ -1716,7 +1738,14 @@ export function createTaskList(deps: TaskDeps): BackendTaskList {
           connectors: agent.connectors,
           tools: agent.tools,
           secrets: agent.secrets,
-          connectorCredentials: agent.connectorCredentials,
+          // On a board its project's dispatch serves, the credentials that
+          // board names for the dispatch's agents (TASK-R90).
+          connectorCredentials: await readAgentPinsOnBoard(deps.sql, {
+            organizationId: input.organizationId,
+            agentId: run.agentId,
+            boardProjectId: run.projectId,
+            agentPins: agent.connectorCredentials,
+          }),
           gitIdentity: agent.gitIdentity,
           ...(run.feedback !== null ? { feedback: run.feedback } : {}),
           ...(run.mentionSource !== null

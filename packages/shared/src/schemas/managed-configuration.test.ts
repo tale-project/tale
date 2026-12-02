@@ -427,4 +427,39 @@ describe('managed project dispatch sources and reviewers', () => {
       ).toBe(false);
     }
   });
+  it('keeps a board’s run limit, weight and credentials as written, the limit within the pool’s [TASK-R88] [TASK-R89] [TASK-R90]', () => {
+    const shared = {
+      ...config,
+      maxConcurrentRuns: 6,
+      perAgentConcurrency: 6,
+      sources: [
+        {
+          projectId: 'billing',
+          maxConcurrentRuns: 2,
+          weight: 3,
+          connectorCredentials: { forgejo: 'billing-coder' },
+        },
+        { projectId: 'tale' },
+      ],
+    };
+    expect(managedProjectDispatchSchema.parse(shared)).toEqual(shared);
+    expect(
+      managedProjectDispatchSchema.safeParse({
+        ...shared,
+        sources: [{ projectId: 'billing', maxConcurrentRuns: 7 }],
+      }).error?.issues,
+    ).toMatchObject([{ path: ['sources', 0, 'maxConcurrentRuns'] }]);
+    for (const source of [
+      { projectId: 'billing', maxConcurrentRuns: 0 },
+      { projectId: 'billing', weight: 0 },
+      { projectId: 'billing', weight: 101 },
+      { projectId: 'billing', weight: 1.5 },
+      { projectId: 'billing', connectorCredentials: { forgejo: '' } },
+    ]) {
+      expect(
+        managedProjectDispatchSchema.safeParse({ ...shared, sources: [source] })
+          .success,
+      ).toBe(false);
+    }
+  });
 });

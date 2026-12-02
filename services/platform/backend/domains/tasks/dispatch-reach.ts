@@ -261,6 +261,63 @@ export async function agentReachesProject(
   return reach.reachedProjectIds.includes(args.projectId);
 }
 
+/**
+ * The credential each connector acts as while an agent works a task of a
+ * board: the agent's own pins (`connectorCredentials`), with the pins of the
+ * board in its project's dispatch over them, where that dispatch lists the
+ * board and the agent is one of its agents. The board's pins hold while the
+ * dispatch lists the board, switched on or not and reached or not: a run its
+ * dispatch can no longer serve acts for nobody (`TASK-R72`), and it never
+ * falls back to the agent's own pins, which may reach more. A pin opens
+ * nothing by itself: it applies only to a connector the agent is granted.
+ */
+export function pinsOnBoard(args: {
+  agentId: string;
+  agentPins: Readonly<Record<string, string>>;
+  homeProjectId: string;
+  boardProjectId: string;
+  dispatch: ProjectDispatch | null;
+}): Record<string, string> {
+  const own = { ...args.agentPins };
+  if (args.dispatch === null || args.boardProjectId === args.homeProjectId) {
+    return own;
+  }
+  if (!dispatchReachAgents(args.dispatch).has(args.agentId)) return own;
+  const source = args.dispatch.sources?.find(
+    (candidate) => candidate.projectId === args.boardProjectId,
+  );
+  return { ...own, ...source?.connectorCredentials };
+}
+
+/** {@link pinsOnBoard} for an agent and a board as stored now. A project
+ * whose dispatch this version cannot read adds no pin. */
+export async function readAgentPinsOnBoard(
+  sql: Sql | TransactionSql,
+  args: {
+    organizationId: string;
+    agentId: string;
+    boardProjectId: string;
+    agentPins: Readonly<Record<string, string>>;
+  },
+): Promise<Record<string, string>> {
+  const home = await readAgentHome(sql, args);
+  if (home === null || home.projectId === args.boardProjectId) {
+    return { ...args.agentPins };
+  }
+  const stored = await readDispatchRow(
+    sql,
+    args.organizationId,
+    home.projectId,
+  );
+  return pinsOnBoard({
+    agentId: args.agentId,
+    agentPins: args.agentPins,
+    homeProjectId: home.projectId,
+    boardProjectId: args.boardProjectId,
+    dispatch: stored === null || stored === 'unreadable' ? null : stored.config,
+  });
+}
+
 /** Whether an authority resolved for a run reaches a project: its own, or
  * one of the projects its dispatch reaches. */
 export function authorityReaches(

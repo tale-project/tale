@@ -7,7 +7,8 @@ import type { Sql, TransactionSql } from 'postgres';
 
 import { scheduleOfTrigger } from '../../../lib/automations/schedule/occurrences.ts';
 import { PREDEFINED_TASK_LABELS } from '../../../lib/shared/task-label-colors.ts';
-import { PROJECT_TEAM_IDS_SQL } from '../../core/lib/audience.ts';
+import { findConnector } from '../../core/connector_credentials/connector_catalog.ts';
+import { ADMIN_ROLES, PROJECT_TEAM_IDS_SQL } from '../../core/lib/audience.ts';
 import { assertExpectedHash } from '../../core/lib/config_store/precondition.ts';
 import { managedConfigurationHash } from '../../core/lib/config_store/value_hash.ts';
 import { checkProjectAccess } from '../../core/projects/access.ts';
@@ -24,7 +25,7 @@ import {
   type ProjectAuthContext,
   type ProjectRow,
 } from '../projects/service.ts';
-import { judgeDispatchSources } from './dispatch-reach.ts';
+import { dispatchReachAgents, judgeDispatchSources } from './dispatch-reach.ts';
 import { readDispatchAsReader } from './dispatch-readback.ts';
 import { requestDispatchPassInTx } from './dispatch-requests.ts';
 import {
@@ -371,13 +372,14 @@ export async function checkProjectDispatch(
             AND id = ANY(${taskIds})
         `;
   const sources = await checkSourcesWithLabels(sql, args);
+  const pinIssues = await checkSourcePins(sql, args);
   const labels = await readNamedLabels(sql, {
     organizationId: args.organizationId,
     projectIds: [args.projectId],
     dispatch: args.dispatch,
   });
   const planned = args.planned;
-  return judgeDispatch(args.dispatch, {
+  const judged = judgeDispatch(args.dispatch, {
     agents: new Set([
       ...agents.map((agent) => agent.id),
       ...(planned?.agents ?? []),
@@ -393,6 +395,7 @@ export async function checkProjectDispatch(
     ]),
     ...sources,
   });
+  return [...judged, ...pinIssues];
 }
 
 /** The sources a dispatch names, checked for its writer
@@ -468,15 +471,142 @@ function switchesOffOnly(
   );
 }
 
-/** A source as it is named — its project, columns and label filter — for
- * telling one kept as stored from one added or changed. */
+/** A source as it is named — its project, columns, label filter and the
+ * credentials its tasks are worked with — for telling one kept as stored
+ * from one added or changed: a changed credential is checked like a new
+ * source. Its run limit and weight only share the pool's runs, and change
+ * without the right to edit the board. */
 function sourceIdentity(source: ProjectDispatchSource): string {
   return (
     managedConfigurationHash({
       projectId: source.projectId,
       statuses: source.statuses ?? null,
       labels: source.labels ?? null,
+      connectorCredentials: source.connectorCredentials ?? null,
     }) ?? ''
+  );
+}
+
+/**
+ * What is wrong with the credentials the sources name for their boards
+ * (`connectorCredentials`): as for an agent's own pins, only an owner or an
+ * admin of the organization adds, changes or drops one, for a connector whose
+ * credential opens git remotes, naming a credential the organization holds
+ * for it exactly as it is stored. A source whose pins are as stored is not
+ * checked again: a credential deleted since hands its runs nothing for that
+ * connector, never the default. Since every agent the dispatch takes acts
+ * as a board's pins ({@link dispatchReachAgents}), naming one more agent —
+ * to its pool, a standing role or its reviewers — while a source carries
+ * pins is a pin change too: only an owner or admin hands a board's
+ * credential to an agent.
+ */
+async function checkSourcePins(
+  sql: Sql | TransactionSql,
+  args: {
+    organizationId: string;
+    dispatch: ProjectDispatch;
+    auth: ProjectAuthContext;
+    stored?: ProjectDispatch | null;
+    planned?: DispatchPlannedState;
+  },
+): Promise<DispatchIssue[]> {
+  // A dispatch saved for the first time takes its agents with its pins, so
+  // the pins' own check refuses it alone.
+  const widened =
+    ADMIN_ROLES.has(args.auth.role) ||
+    args.stored === undefined ||
+    args.stored === null
+      ? []
+      : agentsGainingPins(args.dispatch, args.stored);
+  const storedPins = new Map(
+    (args.stored?.sources ?? []).map((source) => [
+      source.projectId,
+      source.connectorCredentials ?? {},
+    ]),
+  );
+  const changed = (args.dispatch.sources ?? []).flatMap((source, index) => {
+    const pins = source.connectorCredentials ?? {};
+    const before = storedPins.get(source.projectId) ?? {};
+    const same =
+      Object.keys(pins).length === Object.keys(before).length &&
+      Object.entries(pins).every(([slug, name]) => before[slug] === name);
+    return same ? [] : [{ index, pins, before }];
+  });
+  if (changed.length === 0 && widened.length === 0) return [];
+  const issues: DispatchIssue[] = [];
+  if (!ADMIN_ROLES.has(args.auth.role)) {
+    for (const { index } of changed) {
+      issues.push({
+        path: `sources.${index}.connectorCredentials`,
+        message:
+          'Only owners and admins of the organization change which credentials a board is worked with.',
+      });
+    }
+    if (widened.length > 0) {
+      const named = widened.map((agentId) => `"${agentId}"`).join(', ');
+      for (const [index, source] of (args.dispatch.sources ?? []).entries()) {
+        if (Object.keys(source.connectorCredentials ?? {}).length === 0)
+          continue;
+        if (changed.some((change) => change.index === index)) continue;
+        issues.push({
+          path: `sources.${index}.connectorCredentials`,
+          message: `Only owners and admins of the organization name another agent (${named}) while this board is worked with its own credentials: the agent would act as them.`,
+        });
+      }
+    }
+    return issues;
+  }
+  const slugs = [...new Set(changed.flatMap(({ pins }) => Object.keys(pins)))];
+  const held =
+    slugs.length === 0
+      ? []
+      : await sql<{ connectorSlug: string; name: string }[]>`
+          SELECT connector_slug AS "connectorSlug", name
+          FROM app.connector_credentials
+          WHERE org_id = ${args.organizationId}
+            AND connector_slug = ANY(${slugs})
+        `;
+  for (const { index, pins, before } of changed) {
+    for (const [slug, name] of Object.entries(pins)) {
+      if (before[slug] === name) continue;
+      const path = `sources.${index}.connectorCredentials.${slug}`;
+      if (findConnector(slug)?.git === undefined) {
+        issues.push({
+          path,
+          message: `A board names a credential only for a connector whose credential opens git remotes; "${slug}" does not.`,
+        });
+      } else if (
+        !held.some((row) => row.connectorSlug === slug && row.name === name) &&
+        !(args.planned?.credentials ?? []).some(
+          (credential) =>
+            credential.connector === slug && credential.name === name,
+        )
+      ) {
+        issues.push({
+          path,
+          message: `The organization holds no ${slug} credential named "${name}"; add it under Settings › Connectors first, name it as it is stored, or drop it.`,
+        });
+      }
+    }
+  }
+  return issues;
+}
+
+/** The agents a dispatch takes ({@link dispatchReachAgents}) that its
+ * stored document does not, while one of its sources carries pins. Empty
+ * when no source carries pins, or when every agent it takes was taken
+ * before. */
+function agentsGainingPins(
+  dispatch: ProjectDispatch,
+  stored: ProjectDispatch,
+): string[] {
+  const pinned = (dispatch.sources ?? []).some(
+    (source) => Object.keys(source.connectorCredentials ?? {}).length > 0,
+  );
+  if (!pinned) return [];
+  const before = dispatchReachAgents(stored);
+  return [...dispatchReachAgents(dispatch)].filter(
+    (agentId) => !before.has(agentId),
   );
 }
 
@@ -547,7 +677,13 @@ export async function checkPlannedProjectDispatch(
     dispatch: args.dispatch,
     auth,
   });
-  const issues = judgeDispatch(args.dispatch, {
+  const pinIssues = await checkSourcePins(sql, {
+    organizationId: auth.organizationId,
+    dispatch: args.dispatch,
+    auth,
+    planned: args.planned,
+  });
+  const judged = judgeDispatch(args.dispatch, {
     agents: new Set(args.planned.agents),
     tools: new Map(),
     tasks: new Map(
@@ -559,6 +695,7 @@ export async function checkPlannedProjectDispatch(
     ]),
     ...sources,
   });
+  const issues = [...judged, ...pinIssues];
   if (issues.length > 0) return { ok: false, issues };
   return {
     ok: true,

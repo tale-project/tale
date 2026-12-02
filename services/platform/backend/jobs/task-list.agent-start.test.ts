@@ -1,3 +1,4 @@
+import type { ProjectDispatch } from '@tale/shared/schemas/project-dispatch';
 import type { Sql } from 'postgres';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -40,11 +41,27 @@ beforeEach(() => {
   });
 });
 
-/** The turn job's reads: the queued run (with `run` over its defaults) and
- * its agent. */
-function turnSql(run: Record<string, unknown> = {}): Sql {
+/** The turn job's reads: the queued run (with `run` over its defaults), its
+ * agent, whose project is `home`, the task's board and the dispatch of the
+ * agent's project (`dispatch`, none unless given). */
+function turnSql(
+  run: Record<string, unknown> = {},
+  board: { home?: string; dispatch?: ProjectDispatch } = {},
+): Sql {
   return ((parts: TemplateStringsArray) => {
     const query = parts.join('?');
+    if (query.includes('FROM app.project_dispatch'))
+      return Promise.resolve(
+        board.dispatch === undefined
+          ? []
+          : [{ config: board.dispatch, updatedAt: 1, updatedBy: 'ada' }],
+      );
+    if (query.includes('FROM app.project_agents a'))
+      return Promise.resolve([
+        { projectId: board.home ?? 'project-1', archived: false },
+      ]);
+    if (query.includes('FROM app.tasks'))
+      return Promise.resolve([{ projectId: 'project-1' }]);
     if (query.includes('FROM app.project_agent_runs'))
       return Promise.resolve([
         {
@@ -132,6 +149,46 @@ describe('a turn carries the agent’s pinned credentials and commit identity [S
       expect.objectContaining({
         connectorCredentials: { forgejo: 'Client A' },
         gitIdentity: { name: 'Coder', email: 'coder@tale.dev' },
+      }),
+    );
+  });
+
+  it('starts a run on a board its dispatch serves with the credentials that board names [TASK-R90]', async () => {
+    const fleet: ProjectDispatch = {
+      enabled: true,
+      agents: ['agent-1'],
+      maxConcurrentRuns: 2,
+      statuses: ['todo'],
+      assignment: 'assigned',
+      sources: [
+        {
+          projectId: 'project-1',
+          connectorCredentials: { forgejo: 'Client B' },
+        },
+      ],
+    };
+    await createTaskList({
+      sql: turnSql({}, { home: 'fleet', dispatch: fleet }),
+    })['task.agent_turn']?.({
+      organizationId: 'org-1',
+      runId: 'run-1',
+      execId: 'exec-1',
+    });
+    expect(startTaskAgentTurnImpl).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        connectorCredentials: { forgejo: 'Client B' },
+      }),
+      undefined,
+    );
+    vi.mocked(steerTaskAgentTurnImpl).mockClear();
+    await createTaskList({
+      sql: turnSql({}, { home: 'fleet', dispatch: fleet }),
+    })['task.agent_steer']?.(STEER);
+    expect(steerTaskAgentTurnImpl).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        connectorCredentials: { forgejo: 'Client B' },
       }),
     );
   });

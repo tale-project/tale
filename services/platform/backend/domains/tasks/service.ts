@@ -107,7 +107,7 @@ import {
 } from './agent-runs.ts';
 import { assertAutomationForTask } from './automation-access.ts';
 import { openTaskBlockerIds } from './dependencies.ts';
-import { agentReachesProject } from './dispatch-reach.ts';
+import { agentReachesProject, readAgentPinsOnBoard } from './dispatch-reach.ts';
 import { TaskError } from './errors.ts';
 import {
   assertTaskCanRepeat,
@@ -4855,7 +4855,14 @@ export async function dispatchMentionedProjectAgent(
       connectors: agent.connectors,
       tools: agent.tools,
       secrets: agent.secrets,
-      connectorCredentials: agent.connectorCredentials,
+      // On a board its project's dispatch serves, the credentials that board
+      // names for the dispatch's agents (TASK-R90).
+      connectorCredentials: await readAgentPinsOnBoard(tx, {
+        organizationId: args.auth.organizationId,
+        agentId: run.agentId,
+        boardProjectId: args.task.projectId,
+        agentPins: agent.connectorCredentials,
+      }),
       gitIdentity: agent.gitIdentity,
       feedback: args.text,
       mentionSource: args.source,

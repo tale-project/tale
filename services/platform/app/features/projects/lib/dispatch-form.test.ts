@@ -407,6 +407,17 @@ describe('where the platform’s refusal of a dispatch belongs in the form', () 
       path: 'root.server',
       problem: { kind: 'reviewer', place: 2 },
     });
+    expect(place('sources.1.connectorCredentials')).toEqual({
+      path: 'root.server',
+      problem: { kind: 'sourcePins', place: 2 },
+    });
+    expect(place('sources.1.connectorCredentials.forgejo')).toEqual({
+      path: 'root.server',
+      problem: {
+        kind: 'other',
+        message: 'sources.1.connectorCredentials.forgejo: refused',
+      },
+    });
   });
 
   it('keeps an issue the form has no field for on the form, in the platform’s words', () => {

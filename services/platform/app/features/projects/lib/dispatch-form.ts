@@ -601,6 +601,10 @@ export type DispatchIssueKind =
    * itself, or a label its filter names there. */
   | { kind: 'sourceProject'; place: number }
   | { kind: 'sourceLabel'; place: number }
+  /** A board it serves that is worked with its own credentials, which only
+   * an owner or admin of the organization changes or hands to another
+   * agent. */
+  | { kind: 'sourcePins'; place: number }
   /** A reviewer, by its place in the list (1-based). */
   | { kind: 'reviewer'; place: number }
   | { kind: 'other'; message: string };
@@ -653,6 +657,13 @@ export function placeIssue(
   }
   // The boards it serves and its reviewers have no field: their issues
   // belong to the form, each named by its place in its list.
+  const pins = /^sources\.(\d+)\.connectorCredentials$/.exec(issue.path);
+  if (pins !== null) {
+    return {
+      path: 'root.server',
+      problem: { kind: 'sourcePins', place: Number(pins[1]) + 1 },
+    };
+  }
   const source = /^sources\.(\d+)\.(projectId|labels\.)/.exec(issue.path);
   if (source !== null) {
     return {

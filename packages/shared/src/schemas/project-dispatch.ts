@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { timeZoneSchema } from './automation-trigger';
 import { SANDBOX_SESSION_BUDGET_MAX } from './governance';
+import { projectAgentConnectorCredentialsSchema } from './projects';
 
 /**
  * A project's dispatch — the one zod source of its shape. Dispatch keeps a
@@ -66,6 +67,8 @@ export const DISPATCH_GATE_REASON_MAX = 500;
 export const DISPATCH_SOURCES_MAX = 20;
 /** As many reviewers as one dispatch may name. */
 export const DISPATCH_REVIEWERS_MAX = 10;
+/** The largest share a board a dispatch serves may be weighted with. */
+export const DISPATCH_SOURCE_WEIGHT_MAX = 100;
 
 /** Why a dispatch does not reach one of its sources now: the project is gone
  * from the organization, it is archived, or whoever last saved the dispatch
@@ -122,11 +125,22 @@ const statusesSchema = z
  * dispatch lists it, the dispatch's pool, standing-role agents and
  * reviewers may be assigned to, started on and work the tasks of that
  * board; saving it needs the right to edit that project.
+ *
+ * `maxConcurrentRuns` caps the runs the pool holds on that board at once,
+ * within the pool's own limit; `weight` shares the pool's starts among the
+ * boards whose ready work ranks alike (column and priority), the board with
+ * the fewest runs for its weight first; and `connectorCredentials` names the
+ * credential each connector acts as while an agent of the dispatch works a
+ * task of that board, in place of the agent's own pin or the connector's
+ * default.
  */
 export const projectDispatchSourceSchema = z.strictObject({
   projectId: identity,
   statuses: statusesSchema.optional(),
   labels: labelFilterSchema.optional(),
+  maxConcurrentRuns: z.number().int().min(1).max(DISPATCH_RUNS_MAX).optional(),
+  weight: z.number().int().min(1).max(DISPATCH_SOURCE_WEIGHT_MAX).optional(),
+  connectorCredentials: projectAgentConnectorCredentialsSchema.optional(),
 });
 export type ProjectDispatchSource = z.infer<typeof projectDispatchSourceSchema>;
 
@@ -356,7 +370,8 @@ export const storedProjectDispatchSchema = projectDispatchDocumentSchema;
 /**
  * A project's dispatch as a write declares it: the app's editor, the
  * settings tools and managed configuration. Beyond the stored shape, one
- * agent of the pool holds at most as many runs as the whole pool.
+ * agent of the pool, and the pool on one board it serves, hold at most as
+ * many runs as the whole pool.
  */
 export const projectDispatchSchema = projectDispatchDocumentSchema.superRefine(
   (value, ctx) => {
@@ -368,6 +383,18 @@ export const projectDispatchSchema = projectDispatchDocumentSchema.superRefine(
         path: ['perAgentConcurrency'],
         message: `An agent holds at most as many runs as the pool (${value.maxConcurrentRuns}).`,
       });
+    }
+    for (const [index, source] of (value.sources ?? []).entries()) {
+      if (
+        source.maxConcurrentRuns !== undefined &&
+        source.maxConcurrentRuns > value.maxConcurrentRuns
+      ) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['sources', index, 'maxConcurrentRuns'],
+          message: `A board holds at most as many runs as the pool (${value.maxConcurrentRuns}).`,
+        });
+      }
     }
   },
 );
@@ -393,15 +420,17 @@ export function dispatchAdmission(dispatch: ProjectDispatch): {
 /** Why an agent of the pool works on nothing now: ready work waits only for
  * agents whose model is at capacity, the sandbox host held the last start,
  * the organization's agent workers are all in use, the last pass started a
- * run and waits before the next, the ready work waits for a gate, nothing is
- * ready, dispatch (or the organization's task automation) is off, or no pass
- * has run since the agent joined the pool. */
+ * run and waits before the next, the ready work waits for a gate, the boards
+ * with ready work hold as many runs as their source allows, nothing is ready,
+ * dispatch (or the organization's task automation) is off, or no pass has run
+ * since the agent joined the pool. */
 export const DISPATCH_IDLE_REASONS = [
   'model_capacity',
   'host_pressure',
   'org_limit',
   'pacing',
   'gated',
+  'board_limit',
   'no_ready_work',
   'disabled',
   'unknown',

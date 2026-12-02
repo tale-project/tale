@@ -646,6 +646,9 @@ export function idleReason(args: {
       return 'pacing';
     case 'gated':
       return 'gated';
+    // The boards with ready work hold as many runs as their source allows.
+    case 'board_limit':
+      return 'board_limit';
     case 'automation_disabled':
     case 'disabled':
       return 'disabled';
