@@ -532,6 +532,7 @@ agentRuns:
     automation_disabled: task automation is off
     budget_paused: monthly budget exhausted
     dispatch_gate_held: a dispatch gate holds this task
+    dispatch_gate_held_expired: a dispatch gate held this task for an hour; it went back to ready work
     task_circuit_breaker: agent runs are paused on this task
   detail:
     openAria: Open {status} details for {agent}

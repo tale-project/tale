@@ -770,8 +770,13 @@ work from, so nothing else would. Its first hold records why on the task's timel
 budget and the per-task hourly budget (`TASK-R12`), so a held retry spends neither: no run is
 inserted. Every other guard of the retry is judged again at each look, so a person who moves,
 reassigns or starts the task meanwhile ends it as usual; until then the armed retry holds its
-agent's place in the pass, as any armed retry does. A served board's source that no longer takes
-the task ends the retry as `agent_out_of_reach`. The retry of a run a person started is never
+agent's place in the pass, as any armed retry does. A gate that still holds the retry an hour
+after its first hold ends it: the failed run is announced to the task's watchers, the timeline
+records why (`agent_run.refused`, `dispatch_gate_held_expired`, with the gate's key), and a task
+still In progress goes back to the ready-work column it was taken from (To do when nobody can
+name one), where the dispatch's pass holds it while the gate holds and takes it once the gate
+opens; the agent's place in the pass is free meanwhile. A served board's source that no longer
+takes the task ends the retry as `agent_out_of_reach`. The retry of a run a person started is never
 held, as the person's Start is not.
 
 A gate's state is read when a start, or a retry's look, is judged, in that start's own
@@ -791,7 +796,10 @@ judged.
   open → within five minutes the retry starts the Coder again. An automation moves "Parked in
   the backlog" to **In progress** and starts the Coder → refused. The Coder takes `repo:ops` off
   an imported task while the gate holds → `TASK_LABEL_GATE_HELD`. Nora renames `repo:ops` while
-  the gate holds → `TASK_LABEL_GATE_HELD`, and once it opens → renamed.
+  the gate holds → `TASK_LABEL_GATE_HELD`, and once it opens → renamed. The gate holds for two
+  hours while the Coder's retry waits → after the first hour the retry ends, Nora is told the
+  run failed, and the task goes back to **To do**, where the dispatch takes it once the gate
+  opens.
 
 ## Managed tasks and labels
 

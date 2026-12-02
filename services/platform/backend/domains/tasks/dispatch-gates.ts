@@ -330,6 +330,21 @@ async function readTaskColumnTrail(
 }
 
 /**
+ * The ready-work column (Backlog, To do) a task In progress or In review
+ * goes back to when its held retry gives up (TASK-R88), so the dispatch's
+ * pass, which takes ready work, can take it again: the column it waited in
+ * before it was carried into work ({@link readyOrigin}), or To do when that
+ * column is nobody's choice or no ready-work column.
+ */
+export async function readyColumnToReturnTo(
+  sql: Sql | TransactionSql,
+  args: { organizationId: string; taskId: string; status: string },
+): Promise<(typeof DISPATCH_STATUSES)[number]> {
+  const origin = readyOrigin(await readTaskColumnTrail(sql, args), args.status);
+  return DISPATCH_STATUSES.find((ready) => ready === origin) ?? 'todo';
+}
+
+/**
  * The fences a dispatch puts on work, judged for one start that does not
  * come from its own pass: another agent's `task_start_agent` or an
  * automation's `task.start_agent` step (`delegated-start.ts`). The pass

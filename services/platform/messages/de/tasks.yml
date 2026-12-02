@@ -538,6 +538,7 @@ agentRuns:
     automation_disabled: Aufgaben-Automatisierung ist aus
     budget_paused: Monatsbudget aufgebraucht
     dispatch_gate_held: eine Schranke der Arbeitsverteilung hält diese Aufgabe zurück
+    dispatch_gate_held_expired: eine Schranke der Arbeitsverteilung hielt diese Aufgabe eine Stunde zurück; sie ist zurück bei der bereiten Arbeit
     task_circuit_breaker: Agenten-Läufe sind auf dieser Aufgabe pausiert
   detail:
     openAria: '{status}-Details für {agent} öffnen'

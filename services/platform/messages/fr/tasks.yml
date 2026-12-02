@@ -535,6 +535,7 @@ agentRuns:
     automation_disabled: l'automatisation des tâches est désactivée
     budget_paused: budget mensuel épuisé
     dispatch_gate_held: une barrière de la répartition du travail retient cette tâche
+    dispatch_gate_held_expired: une barrière de la répartition du travail a retenu cette tâche une heure ; elle est revenue au travail prêt
     task_circuit_breaker: les exécutions d'agents sont en pause sur cette tâche
   detail:
     openAria: Ouvrir les détails {status} pour {agent}

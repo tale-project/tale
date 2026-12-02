@@ -502,6 +502,10 @@ export interface AgentRetryPayload {
    * dispatch held the task (TASK-R88): its next check waits longer, and
    * only the first tells the task's timeline. */
   gateHeldChecks?: number;
+  /** When a gate first held this retry (epoch ms): past
+   * `GATE_HELD_RETRY_LIMIT_MS` the retry gives up and the task goes back to
+   * ready work. */
+  gateHeldSince?: number;
 }
 
 export interface TaskQueueOptions {
