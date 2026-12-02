@@ -801,6 +801,51 @@ describe('the harness guard', () => {
     },
   );
 
+  const PYTHON = spawnSync(
+    'python3',
+    ['-c', 'import sys; print(sys.executable)'],
+    { encoding: 'utf8' },
+  );
+  (REAL && PYTHON.status === 0 ? test : test.skip)(
+    'keeps the descriptor in a Python carrier run isolated (`-I` on its shebang), and in no other option',
+    async () => {
+      // As tale-pi-run runs: the kernel hands Python `-I <script>`.
+      const carrier = `${ROOT}/py-carrier`;
+      writeFileSync(`${ROOT}/report.js`, REPORT);
+      writeFileSync(
+        carrier,
+        [
+          `#!${PYTHON.stdout.trim()} -I`,
+          'import os, subprocess, sys',
+          "read = subprocess.run(['cat', f'/proc/{os.getpid()}/environ'], capture_output=True)",
+          "print('dumpable' if read.returncode == 0 else 'non-dumpable', file=sys.stderr)",
+          `os.execv(${JSON.stringify(NODE.stdout)}, ['node', ${JSON.stringify(`${ROOT}/report.js`)}])`,
+          '',
+        ].join('\n'),
+        { mode: 0o755 },
+      );
+      const env = { [HARNESS_KEYS_VIA_ENV]: 'py-carrier' };
+      const run = await runGuarded({ argv: [carrier], keys: KEY, env });
+      expect(run.code).toBe(0);
+      expect(run.stderr).toContain('non-dumpable');
+      expect(run.acked).toBe(true);
+      expect(JSON.parse(run.stdout)).toMatchObject({
+        key: 'secret',
+        fd: null,
+        via: null,
+      });
+      // Any other option before the script: not the carrier.
+      const other = await runGuarded({
+        argv: [PYTHON.stdout.trim(), '-E', carrier],
+        keys: KEY,
+        env,
+      });
+      expect(other.code).toBe(0);
+      expect(other.acked).toBe(false);
+      expect(JSON.parse(other.stdout)).toMatchObject({ key: null, fd: null });
+    },
+  );
+
   real(
     "hands Pi's keys to node running Pi's script alone, through its launcher's link",
     async () => {

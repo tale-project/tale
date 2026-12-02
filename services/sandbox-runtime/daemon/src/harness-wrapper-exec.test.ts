@@ -21,7 +21,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 
 import {
   geminiPayload,
@@ -111,6 +111,17 @@ function installCli(wrapper: Wrapper): void {
   chmodSync(fake, 0o755);
 }
 
+/** The options a wrapper's shebang hands its interpreter (`-I` for
+ * tale-pi-run), so the tests run it as the kernel would: the image's
+ * interpreter path is not this machine's. */
+function shebangOptions(path: string): string[] {
+  const line = readFileSync(path, 'utf8').split('\n', 1)[0] ?? '';
+  if (!line.startsWith('#!')) return [];
+  const words = line.slice(2).trim().split(/\s+/);
+  // `#!/usr/bin/env python3 …`: env, then the interpreter's name.
+  return words.slice(basename(words[0] ?? '') === 'env' ? 2 : 1);
+}
+
 /** Start a wrapper as runnerd does: a process group of its own. */
 function start(
   wrapper: Wrapper,
@@ -124,13 +135,17 @@ function start(
     env?: Record<string, string>;
     /** The exec's workdir, when not the workspace itself. */
     workdir?: string;
+    /** Run the wrapper without its shebang's interpreter options. */
+    bare?: boolean;
   } = {},
 ) {
   if (PYTHON === null) throw new Error('python3 is missing');
+  const path = wrapperPath(wrapper);
   const child = spawn(
     PYTHON,
     [
-      wrapperPath(wrapper),
+      ...(options.bare === true ? [] : shebangOptions(path)),
+      path,
       '--workdir',
       options.workdir ?? join(root, 'workspace'),
     ],
@@ -509,6 +524,62 @@ describe("tale-pi-run trusts none of the workspace's own Pi configuration", () =
       const named = skills('a');
       expect(named[0]).toBe(join(ws, '.agents', 'skills'));
       expect(named).not.toContain(join(root, '.agents', 'skills'));
+    },
+    20_000,
+  );
+});
+
+describe('tale-pi-run runs its Python isolated', () => {
+  const pi = WRAPPERS[1];
+
+  test("its shebang names the image's Python and isolated mode", () => {
+    expect(shebangOptions(wrapperPath(pi))).toEqual(['-I']);
+    expect(readFileSync(wrapperPath(pi), 'utf8').split('\n', 1)[0]).toBe(
+      '#!/usr/local/bin/python3 -I',
+    );
+  });
+
+  pyTest(
+    "runs no .pth file of the user's site-packages and no module PYTHONPATH names, in the process that carries the keys",
+    async () => {
+      if (PYTHON === null) return;
+      const home = join(root, 'home');
+      const userSite = spawnSync(
+        PYTHON,
+        ['-c', 'import site; print(site.getusersitepackages())'],
+        { encoding: 'utf8', env: { ...process.env, HOME: home } },
+      ).stdout.trim();
+      expect(userSite.startsWith(home)).toBe(true);
+      mkdirSync(userSite, { recursive: true });
+      const ran = (what: string) => join(root, 'records', `ran-${what}`);
+      writeFileSync(
+        join(userSite, 'tale-probe.pth'),
+        `import os; open(${JSON.stringify(ran('pth'))}, 'a').close()\n`,
+      );
+      // A module the wrapper imports, shadowed from PYTHONPATH.
+      const shadow = join(root, 'shadow');
+      mkdirSync(shadow, { recursive: true });
+      writeFileSync(
+        join(shadow, 'argparse.py'),
+        `open(${JSON.stringify(ran('pythonpath'))}, 'a').close()\nimport sys\nsys.path.remove(${JSON.stringify(shadow)})\ndel sys.modules['argparse']\nimport argparse\n`,
+      );
+      const env = { PYTHONPATH: shadow };
+
+      // Without isolated mode both would run: the probes are live.
+      installCli(pi);
+      const bare = start(pi, 'bare', { bare: true, env });
+      expect((await bare.exited).code).toBe(0);
+      expect(existsSync(ran('pth'))).toBe(true);
+      expect(existsSync(ran('pythonpath'))).toBe(true);
+      rmSync(ran('pth'));
+      rmSync(ran('pythonpath'));
+
+      // As the shebang runs it: neither runs, and Pi still starts.
+      const run = start(pi, 'isolated', { env });
+      expect((await run.exited).code).toBe(0);
+      expect(existsSync(join(root, 'records', 'isolated.started'))).toBe(true);
+      expect(existsSync(ran('pth'))).toBe(false);
+      expect(existsSync(ran('pythonpath'))).toBe(false);
     },
     20_000,
   );

@@ -1890,6 +1890,14 @@ await assertOk(
         10001,
         `interp=$(head -n1 "$(command -v ${via})" | sed -n 's|^#! *\\([^ ]*\\).*|\\1|p') && case "$interp" in /usr/bin/env|'') exit 1;; /*) test -x "$interp";; *) exit 1;; esac`,
       );
+      // A Python carrier runs isolated (`-I`): no user site-packages `.pth`
+      // and no PYTHON* variable runs code in the process holding the
+      // descriptor. The guard matches the script after a lone `-I`.
+      await assertOk(
+        `${entry.name}: its carrier ${via}, if Python, runs isolated`,
+        10001,
+        `line=$(head -n1 "$(command -v ${via})") && case "$line" in *python*) test "\${line##* }" = -I;; *) true;; esac`,
+      );
     }
   }
 }

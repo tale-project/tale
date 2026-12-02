@@ -1,4 +1,4 @@
-#!/usr/local/bin/python3
+#!/usr/local/bin/python3 -I
 """Tale sandbox wrapper for Pi — stages per-exec config, then runs
 `pi --mode json` (NDJSON on stdout, passed through).
 
@@ -46,7 +46,11 @@ wrapper names the directories a trusted Pi searches for them — .pi/skills, and
 .agents/skills in the working directory and each parent up to the
 repository's root — with `--skill`, so they still load.
 
-The wrapper runs as the image's own Python, named by its shebang, and starts
+The wrapper runs as the image's own Python, named by its shebang, in
+isolated mode (`-I`): no PYTHON* variable of the exec's environment, no
+user site-packages (nor a `.pth` file there, which Python would run at
+startup) and not the script's own directory reach the interpreter that
+carries the keys' descriptor. It imports the standard library alone. It starts
 Pi as the image's own node on Pi's script, both by absolute path: no `env`
 runs between them, and no program found earlier on PATH. The turn's keys
 reach node on a descriptor through the harness guard (keysGuard in Pi's

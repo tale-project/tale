@@ -624,6 +624,10 @@ it the same way, on a descriptor, through the harness guard
   `node` running `@earendil-works/pi-coding-agent/dist/bundle/cli.js` alone,
   never to another node. `TALE_HARNESS_KEYS_VIA` (`keysGuard.via`) names the
   wrappers that run first and carry the descriptor on: Pi's `tale-pi-run`.
+  A carrier an interpreter runs is matched by the real path of the
+  interpreter's first argument, or of its second after a lone `-I` (the
+  isolated mode a Python carrier's shebang passes); no other option is
+  skipped.
 - **What runnerd does.** Under the shim, runnerd takes the named values out of
   the exec's environment and writes them on fd 4 (`NAME=VALUE`, NUL-ended),
   one end of a socket pair. It preloads
@@ -644,8 +648,10 @@ it the same way, on a descriptor, through the harness guard
   its end, refusing an empty or oversized (256 KiB) handover, puts the keys in
   its environment, answers runnerd and closes fd 4. Finally it drops itself
   and its variables, so the program's children start without it.
-- **What the wrapper does.** `tale-pi-run` runs as `/usr/local/bin/python3`
-  (its shebang names no `env`) and starts Pi as `/opt/node/bin/node` on Pi's
+- **What the wrapper does.** `tale-pi-run` runs as `/usr/local/bin/python3 -I`
+  (its shebang names no `env`; isolated mode reads no `PYTHON*` variable, no
+  user site-packages and no `.pth` file there, and leaves the script's own
+  directory off `sys.path`) and starts Pi as `/opt/node/bin/node` on Pi's
   script, not through the script's `env node` shebang.
 - **What the shim keeps.** It keeps no descriptor past its status pipe, and
   is dumpable again once it closed the others.

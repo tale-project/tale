@@ -23,7 +23,8 @@
  *                          the one that takes the keys, comma-separated: an
  *                          executable's name, or the name of the script an
  *                          interpreter runs (the real path of its first
- *                          argument) — runnerd's shim, Pi's tale-pi-run.
+ *                          argument, or of its second after a lone `-I`)
+ *                          — runnerd's shim, Pi's tale-pi-run.
  *   TALE_HARNESS_KEYS_FD   the descriptor runnerd hands the keys over on (a
  *                          socket): NAME=VALUE entries, each ended by a NUL
  *                          byte, then the end of runnerd's writing.
@@ -156,14 +157,23 @@ static int takes_keys(const char *exe, int argc, char **argv) {
 
 /* Whether this program carries the descriptor on to the one that takes the
  * keys: its executable is named among the carriers, or, for an interpreter,
- * the script it runs (the real path of its first argument). */
+ * the script it runs (the real path of its first argument, or of its second
+ * where the first is `-I`: Python's isolated mode, the one option a carrier's
+ * shebang passes — `#!/usr/local/bin/python3 -I` hands the interpreter
+ * `-I <script>`). No other option is skipped: one that takes a value (`-c`,
+ * `-m`, `-X`) would make that value the "script". */
 static int carries_keys(const char *exe, int argc, char **argv) {
   const char *via = getenv(KEYS_VIA_ENV);
   if (via == NULL || *via == '\0') return 0;
   if (listed(via, base_name(exe))) return 1;
   if (argc < 2 || argv == NULL || argv[1] == NULL) return 0;
+  int at = 1;
+  if (strcmp(argv[1], "-I") == 0) {
+    if (argc < 3 || argv[2] == NULL) return 0;
+    at = 2;
+  }
   char real[PATH_MAX];
-  return realpath(argv[1], real) != NULL && listed(via, base_name(real));
+  return realpath(argv[at], real) != NULL && listed(via, base_name(real));
 }
 
 /* The first line of a small file, without its newline; 0 when unreadable. */
