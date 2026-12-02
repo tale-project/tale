@@ -32,11 +32,11 @@ second release is the checkout plus an empty commit, whose images differ by thei
 label alone.
 
 Every project of the lab (the managed stack, the workspace, the migrated workspace) pulls the
-object store's image at one digest, each with its own restricted certificate. From Incus 7.7,
-such a pull of an image another project holds is refused when Incus's conversion of it differs
-("already exists in a different format", #5555). So before a project's first deploy, the
-harness copies in, as the administrator, the shared images another project holds
-(`sharedImagesPulled`), as an operator does on a host whose Tale projects share an image.
+images the stack pins by a tag of their own (the object store, bgutil) at one digest, each with
+its own restricted certificate. From Incus 7.7, such a pull of an image another project holds is
+refused when Incus's conversion of it differs ("already exists in a different format", #5555).
+So before a project's first deploy, the harness makes again, as the administrator, the pull that
+stored each such image in another project (`sharedImagesPulled`), as an operator does on a host whose Tale projects share an image.
 
 ## The suites
 

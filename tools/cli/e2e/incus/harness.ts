@@ -440,13 +440,14 @@ export function consoleOf(lab: LabConfig, name: string): string {
 }
 
 /** The alias prefixes (`tale-minio-`) of the images the stack takes from
- * outside this checkout's builds: compose.yml's ghcr.io images pinned by a
- * tag of their own, which every project of the lab pulls at one digest. */
+ * outside this checkout's builds: compose.yml's images pinned by a tag of
+ * their own (the object store, bgutil), which every project of the lab pulls
+ * at one digest. */
 function sharedAliasPrefixes(lab: LabConfig): string[] {
   const compose = readFileSync(join(lab.repo, 'compose.yml'), 'utf8');
   return [
     ...new Set(
-      [...compose.matchAll(/^ *image: (ghcr\.io\/[^\s$]+)$/gm)]
+      [...compose.matchAll(/^ *image: ([^\s$]+)$/gm)]
         .map((match) => match[1] ?? '')
         .filter(
           (reference) => !reference.startsWith('ghcr.io/tale-project/tale/'),
@@ -457,22 +458,34 @@ function sharedAliasPrefixes(lab: LabConfig): string[] {
   ];
 }
 
+/** An image as the administrator lists it, with the pull that stored it. */
+interface ListedImage {
+  fingerprint: string;
+  project: string;
+  aliases: { name: string }[];
+  update_source?: { server?: string; protocol?: string; alias?: string };
+}
+
 /**
  * The administrator's pull of the shared images (`sharedAliasPrefixes`) into
- * `project`, before the stack's restricted certificate pulls them: each such
- * image another project of the node holds is copied in. From Incus 7.7
+ * `project`, before the stack's restricted certificate pulls them: for each
+ * such image another project of the node holds, the pull that stored it
+ * (its registry, which the project's `restricted.images.servers` admits, and
+ * `repository@digest`) is made again into `project`. From Incus 7.7
  * (GHSA-4j59-4pqh-f3qm), a restricted certificate's pull of an image another
  * project holds privately downloads it again and is refused when the
  * conversion's files differ ("already exists in a different format", #5555);
  * the administrator sees the stored copy, so Incus reuses it, and the
- * restricted pull then finds the image in its own project. An operator does
- * the same on a host whose Tale projects share an image.
+ * restricted pull then finds the image in its own project. (`incus image
+ * copy` between projects is no way in: it pulls from the server's own
+ * address, which `restricted.images.servers` refuses.) An operator does the
+ * same on a host whose Tale projects share an image.
  */
 export function sharedImagesPulled(lab: LabConfig, project: string): void {
   const prefixes = sharedAliasPrefixes(lab);
   const images = JSON.parse(
     incus(lab, ['image', 'list', '--all-projects', '--format', 'json']).stdout,
-  ) as { fingerprint: string; project: string; aliases: { name: string }[] }[];
+  ) as ListedImage[];
   const held = new Set(
     images
       .filter((image) => image.project === project)
@@ -487,17 +500,40 @@ export function sharedImagesPulled(lab: LabConfig, project: string): void {
           /^[0-9a-f]{32}$/.test(alias.name.slice(prefix.length)),
       ),
     );
-    if (!shared) continue;
-    incus(lab, [
-      'image',
-      'copy',
-      image.fingerprint,
-      'local:',
-      '--project',
-      image.project,
-      '--target-project',
-      project,
-    ]);
+    const source = image.update_source;
+    if (
+      !shared ||
+      source?.protocol !== 'oci' ||
+      source.server === undefined ||
+      source.alias === undefined
+    )
+      continue;
+    const operation = JSON.parse(
+      incus(lab, [
+        'query',
+        '--request',
+        'POST',
+        `/1.0/images?project=${project}`,
+        '--data',
+        JSON.stringify({
+          source: {
+            type: 'image',
+            mode: 'pull',
+            protocol: 'oci',
+            server: source.server,
+            alias: source.alias,
+          },
+        }),
+      ]).stdout,
+    ) as { id: string };
+    const ended = JSON.parse(
+      incus(lab, ['query', `/1.0/operations/${operation.id}/wait?timeout=600`])
+        .stdout,
+    ) as { status: string; err: string };
+    if (ended.status !== 'Success')
+      throw new Error(
+        `The administrator's pull of ${source.alias} into ${project} ended ${ended.status}: ${ended.err}`,
+      );
     held.add(image.fingerprint);
   }
 }
