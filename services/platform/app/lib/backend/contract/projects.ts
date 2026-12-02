@@ -83,6 +83,8 @@ export interface ProjectsContract {
       connectorCredentials?: Record<string, string>;
       /** The name and email its commits carry; `null` for none. */
       gitIdentity?: { name: string; email: string } | null;
+      /** Where its workspaces run; `any` when left out. */
+      placement?: 'any' | 'device' | 'server';
       modelProvider?: string;
       tools?: string[];
       instructions?: string;
@@ -143,6 +145,7 @@ export interface ProjectsContract {
       secrets?: string[];
       connectorCredentials?: Record<string, string>;
       gitIdentity?: { name: string; email: string } | null;
+      placement?: 'any' | 'device' | 'server';
       modelProvider?: string;
       tools?: string[];
       instructions?: string;
@@ -244,6 +247,8 @@ export interface ProjectsContract {
       /** The name and email its commits carry; absent from an older
        * backend. */
       gitIdentity?: { name: string; email: string } | null;
+      /** Where its workspaces run; absent from an older backend. */
+      placement?: 'any' | 'device' | 'server';
       model?: string;
       modelProvider?: string;
       tools?: string[];

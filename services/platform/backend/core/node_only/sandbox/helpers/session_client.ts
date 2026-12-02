@@ -699,6 +699,9 @@ export interface SessionCreateBody {
     login?: string;
     /** Devices whose sign-in for `login` is at its usage limit. */
     avoidDevices?: string[];
+    /** Only a connected device takes the session: the hub answers 429
+     * rather than start it on the server (a device-only agent, TASK-R91). */
+    device?: boolean;
   };
 }
 

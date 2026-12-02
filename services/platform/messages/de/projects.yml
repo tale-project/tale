@@ -260,6 +260,12 @@ agents:
   nameLabel: Name
   namePlaceholder: z. B. PR-Reviewer
   handleHint: Erwähne ihn mit @{handle}. Benennst du den Agenten um, ändert sich das.
+  placement:
+    label: Wo er läuft
+    description: Wo die Arbeitsbereiche des Agenten starten. Ein Arbeitsbereich bleibt auf der Maschine, auf der er zuerst gestartet ist.
+    any: Ein verbundenes Gerät mit Platz, sonst der Server
+    device: Nur verbundene Geräte
+    server: Nur der Server
   harnessLabel: Agent-Laufzeit
   harnessPlaceholder: Wähle die Agent-Laufzeit, auf der er läuft
   modelLabel: Modell
@@ -471,6 +477,7 @@ errors:
   PROJECT_AGENT_CREDENTIAL_UNKNOWN: Diese Zugangsdaten sind nicht mehr verbunden. Wähle andere oder den Standard der Organisation.
   PROJECT_AGENT_CREDENTIALS_FORBIDDEN: Nur Inhaber und Admins können ändern, welche Zugangsdaten ein Agent verwendet.
   PROJECT_AGENT_GIT_IDENTITY_INVALID: Gib einen Namen für Commits ohne < oder > und eine gültige E-Mail-Adresse ein.
+  PROJECT_AGENT_PLACEMENT_INVALID: 'Wähle, wo der Agent läuft: auf einem verbundenen Gerät mit Platz oder dem Server, nur auf Geräten oder nur auf dem Server.'
   PROJECT_LEGAL_HOLD: Dieses Projekt unterliegt einem Legal Hold und kann nicht gelöscht werden.
   PROJECT_CONFIRM_PHRASE_MISMATCH: Tippe den Projektnamen exakt, um zu bestätigen.
   PROJECT_SHARING_INVALID: Freigabeeinstellungen sind ungültig.

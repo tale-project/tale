@@ -100,6 +100,7 @@ agentRun:
     model_capacity: Waiting for model capacity
     usage_limit: Waiting for a sign-in to reset
     device_login: Waiting for a device
+    device: Waiting for a device
     unknown: Waiting for a worker
   # What the short state means, said under it while the run waits.
   waitingWhy:
@@ -110,6 +111,7 @@ agentRun:
     model_capacity: The AI model this agent uses is at capacity. The run starts on its own once the model answers again; no retry is used while it waits.
     usage_limit: The subscription this agent works on reached its usage limit. If another device's sign-in can take the run, it starts there; otherwise it starts on its own when the limit resets. No retry is used while it waits.
     device_login: This agent works on the sign-in of a sandbox device, and no connected device that holds one has room now. The run starts on its own when one does.
+    device: This agent runs on your organization's sandbox devices only, and no connected device that runs its agent runtime has room now. The run starts on its own when one does.
     unknown: The run starts on its own as soon as there is room for it.
   # Shown to Owners and Admins beside "All … agent workers are busy".
   manageWorkers: Manage agent workers

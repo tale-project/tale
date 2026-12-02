@@ -145,6 +145,8 @@ interface ProjectAgentWire {
   /** The name and email its commits carry, `null` for none; absent from an
    * older backend. */
   gitIdentity?: { name: string; email: string } | null;
+  /** Where its workspaces run; absent from an older backend. */
+  placement?: 'any' | 'device' | 'server';
   createdBy: string;
   createdAt: number;
   updatedAt: number;
@@ -174,6 +176,7 @@ function projectAgentView(row: ProjectAgentWire): ProjectAgentItem {
       ? { connectorCredentials: row.connectorCredentials }
       : {}),
     ...(row.gitIdentity !== undefined ? { gitIdentity: row.gitIdentity } : {}),
+    ...(row.placement !== undefined ? { placement: row.placement } : {}),
     createdBy: row.createdBy,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,

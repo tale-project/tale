@@ -254,6 +254,12 @@ agents:
   nameLabel: Name
   namePlaceholder: e.g. PR reviewer
   handleHint: Mention it with @{handle}. Renaming the agent changes this.
+  placement:
+    label: Where it runs
+    description: Where the agent's workspaces start. A workspace keeps the machine it first started on.
+    any: A connected device with room, else the server
+    device: Connected devices only
+    server: The server only
   harnessLabel: Agent runtime
   harnessPlaceholder: Choose the agent runtime
   modelLabel: Model
@@ -447,6 +453,7 @@ errors:
   PROJECT_AGENT_CREDENTIAL_UNKNOWN: That credential is no longer connected. Choose another one or the organization default.
   PROJECT_AGENT_CREDENTIALS_FORBIDDEN: Only Owners and Admins can change which credential an agent uses.
   PROJECT_AGENT_GIT_IDENTITY_INVALID: Enter a commit name without < or > and a valid email address.
+  PROJECT_AGENT_PLACEMENT_INVALID: 'Choose where the agent runs: a connected device with room or the server, devices only, or the server only.'
   PROJECT_LEGAL_HOLD: This project is under legal hold and cannot be deleted.
   PROJECT_CONFIRM_PHRASE_MISMATCH: Type the project name exactly to confirm.
   PROJECT_SHARING_INVALID: Sharing settings are invalid.

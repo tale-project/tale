@@ -158,6 +158,21 @@ one, and the project's next agent save stores it.
 - **Example**: Ines's agent "Invoice checker" answers to `@invoice-checker`; Marco then saves
   an automation named `invoice-checker` → the agent answers to `@invoice-checker-02`.
 
+### PROJ-R30 · An agent says where its workspaces run
+
+An agent's placement is `any`, `device` or `server`. `any`, which every agent starts with, lets
+its workspaces start on one of the organization's connected sandbox devices with room, else on
+the Tale server. `device` keeps them on such devices: a run waits for one with room rather than
+starting on the server. `server` keeps them on the server: no device takes one. A placement it
+does not know is refused (`PROJECT_AGENT_PLACEMENT_INVALID`), and a save that leaves it out keeps
+the stored one, as a declaration does. Whoever may edit the project's agents sets it; it opens no
+credential and no device to anyone. How a run keeps to it is `TASK-R91`.
+
+- **Example**: Noah keeps the Reviewer on the server, so its reviews never run on a member's
+  laptop → saved; its next run starts on the server.
+- **Example**: Noah saves the Reviewer's instructions from an app that predates placements →
+  the Reviewer stays on the server.
+
 ## Chats with the project's agents
 
 ### PROJ-R26 · A project's new chats start with its default chat agent

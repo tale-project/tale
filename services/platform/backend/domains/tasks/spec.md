@@ -508,6 +508,28 @@ token at its limit is held the same way, and its runs wait for its reset.
 - **Example**: Nobody's machine holds a sign-in → Scribe's runs wait for a device and start once a
   device that holds one connects with a free slot.
 
+### TASK-R91 · A run keeps to where its agent runs: anywhere, on devices only, or on the server
+
+A run of an agent that runs on devices only (`PROJ-R30`) starts only in a worker on a connected
+sandbox device that runs its harness: its task's worker there, another of its agent's workers
+there, or a new one the sandbox hub places on such a device. With none that has room, it waits
+("Waiting for a device"), for up to 12 hours from its start, and the hub refuses to start its
+workspace on the Tale server (`device_unavailable`). A run of an agent kept on the server passes
+over its workers that a device holds — one started there before the agent was kept on the server —
+and starts in one on the server, a new one if need be; a run its host refused never moves to a
+device. A workspace keeps the machine it first started on. A run on a device's own sign-in
+(`TASK-R87`) already runs on devices only; one of an agent kept on the server fails as the agent's
+configuration, without a retry, since no machine can take it. An agent that runs anywhere is
+placed as before.
+
+- **Example**: The Coder runs on devices only. Ada's laptop and Bo's desktop are both full → its
+  run waits for a device, and starts in a new worker on the laptop once a slot frees there.
+- **Example**: The Reviewer worked in worker 1 on Ada's laptop; Noah keeps it on the server →
+  its next run starts in worker 2 on the server, and worker 1 is left for the collector.
+- **Example**: The Reviewer is kept on the server while its provider's credential is a device
+  sign-in → its run fails, saying it runs on the server only while its model signs in on a
+  device.
+
 ### TASK-R86 · A worker deletes a task's directory once the task is closed or a week old
 
 A run keeps its task's clones, checkouts and scratch in a directory of its own in the worker's

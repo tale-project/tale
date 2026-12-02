@@ -166,6 +166,9 @@ interface CreateRequirements {
   /** Devices whose sign-in for `login` reached its usage limit: passed over
    * until the platform asks again. */
   avoidDevices?: string[];
+  /** Only a device takes it: an agent that runs on devices only never
+   * starts on the server, and waits for a device with room instead. */
+  device?: boolean;
 }
 
 const HARNESS_SLUG = /^[a-z0-9][a-z0-9-]{0,47}$/;
@@ -175,6 +178,7 @@ function readRequirements(value: unknown): CreateRequirements {
   const harness: unknown = Reflect.get(value, 'harness');
   const login: unknown = Reflect.get(value, 'login');
   const avoid: unknown = Reflect.get(value, 'avoidDevices');
+  const device: unknown = Reflect.get(value, 'device');
   const avoidDevices = Array.isArray(avoid)
     ? avoid
         .filter(
@@ -189,6 +193,7 @@ function readRequirements(value: unknown): CreateRequirements {
       : {}),
     ...(typeof login === 'string' && HARNESS_SLUG.test(login) ? { login } : {}),
     ...(avoidDevices.length > 0 ? { avoidDevices } : {}),
+    ...(device === true ? { device: true } : {}),
   };
 }
 
@@ -749,6 +754,18 @@ export class DeviceHub {
         {
           error: 'device_login_unavailable',
           message: `no connected device that holds a ${login} sign-in has room now`,
+        },
+        429,
+        { 'retry-after': '30' },
+      );
+    }
+    if (create.requires.device === true) {
+      // An agent that runs on devices only waits for one with room rather
+      // than starting on the server.
+      return jsonResponse(
+        {
+          error: 'device_unavailable',
+          message: 'no connected device that runs this session has room now',
         },
         429,
         { 'retry-after': '30' },

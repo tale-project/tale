@@ -452,6 +452,10 @@ function claimSql(
     asksHub?: boolean;
     /** The provider's default credential is a device sign-in (TASK-R87). */
     loginCredential?: string;
+    /** The organization has a device, whatever the run met (TASK-R91). */
+    hasDevice?: boolean;
+    /** Where the run's agent runs (TASK-R91). */
+    placement?: 'any' | 'device' | 'server';
   } = {},
 ) {
   return fakeSql([
@@ -459,10 +463,11 @@ function claimSql(
       ASKS_HUB,
       [
         {
-          ask: script.asksHub === true,
+          ask: script.asksHub === true || script.hasDevice === true,
           harness: 'claude-code',
           refused: script.asksHub === true,
           loginCredential: script.loginCredential ?? null,
+          placement: script.placement ?? 'any',
         },
       ],
     ],
@@ -749,6 +754,85 @@ describe('claiming for a run its sandbox host refused [TASK-R85]', () => {
       predictWorkerWait(sql, { organizationId: 'org-1', runId: 'run-1' }),
     ).resolves.toBeNull();
     expect(sandboxDevices).not.toHaveBeenCalled();
+  });
+});
+
+describe('claiming for a run of an agent kept on devices or on the server [TASK-R91]', () => {
+  // The laptop holds worker 2, stopped, and has a slot free; worker 3 is
+  // stopped on the server.
+  const laptop = {
+    deviceId: 'laptop',
+    connectedAtMs: 5,
+    version: '0.5.89',
+    compatible: true,
+    maxSessions: 2,
+    sessions: { running: 1, starting: 0 },
+    resources: null,
+    platform: null,
+    update: {
+      state: 'idle' as const,
+      targetVersion: null,
+      error: null,
+      atMs: null,
+    },
+    freeSlots: 1,
+  };
+  const family = [
+    { sessionId: w(2), status: 'stopped', pinned: false },
+    { sessionId: w(3), status: 'stopped', pinned: false },
+  ];
+
+  beforeEach(() => {
+    vi.mocked(readGovernancePolicyForOrg).mockResolvedValue(null);
+    vi.mocked(sessionIdForAgentRun).mockReset();
+    vi.mocked(sessionIdForAgentRun).mockResolvedValue(w(1));
+    vi.mocked(sandboxDevices).mockReset();
+    vi.mocked(sandboxDevices).mockResolvedValue({
+      hub: true,
+      devices: [laptop],
+      placements: [{ sessionId: w(2), deviceId: 'laptop' }],
+    });
+  });
+
+  it('starts a device-only run in its worker on a device, not its last one on the server', async () => {
+    const { sql, statements } = claimSql({
+      family,
+      previous: w(3),
+      hasDevice: true,
+      placement: 'device',
+    });
+    await expect(claimAgentWorker(sql, ARGS)).resolves.toMatchObject({
+      sessionId: w(2),
+    });
+    expect(sandboxDevices).toHaveBeenCalledWith('org-1');
+    const ask = statements.find((s) => s.text.includes(ASKS_HUB));
+    expect(ask?.text).toContain('a.placement FROM app.project_agents a');
+  });
+
+  it('parks a device-only run for a device when the organization has none', async () => {
+    const { sql, statements } = claimSql({
+      family,
+      previous: w(3),
+      placement: 'device',
+    });
+    await expect(claimAgentWorker(sql, ARGS)).resolves.toEqual({
+      parked: 'device',
+    });
+    expect(sandboxDevices).not.toHaveBeenCalled();
+    const park = statements.find((s) => s.text.includes(PARK));
+    expect(park?.values).toContain('device');
+  });
+
+  it('starts a server-only run on the server, passing over its worker on a device', async () => {
+    const { sql } = claimSql({
+      family,
+      previous: w(2),
+      hasDevice: true,
+      placement: 'server',
+    });
+    await expect(claimAgentWorker(sql, ARGS)).resolves.toMatchObject({
+      sessionId: w(3),
+    });
   });
 });
 
@@ -1129,6 +1213,69 @@ describe('a device has room only for a run whose harness it runs [TASK-R85]', ()
     expect(deviceRunsHarness(laptop, 'claude-code')).toBe(true);
     expect(deviceRunsHarness(laptop, 'codex')).toBe(false);
     expect(deviceRunsHarness({ runtime: 'raw' }, 'claude-code')).toBe(false);
+  });
+});
+
+describe('a run of an agent kept on devices or on the server [TASK-R91]', () => {
+  const room = (overrides: Partial<DeviceLoginRoom> = {}): DeviceLoginRoom => ({
+    workers: new Set<string>(),
+    room: false,
+    heldUntilMs: null,
+    held: [],
+    ...overrides,
+  });
+
+  it('keeps a device-only agent on its worker on a device, and opens a new one there, never on the server', () => {
+    // Worker 3 sits on Ada's laptop; worker 1 is stopped on the server.
+    expect(
+      chooseWorker(
+        facts({
+          previous: w(3),
+          workers: [worker(1), worker(3)],
+          deviceOnly: room({ workers: new Set([w(3)]), room: true }),
+        }),
+      ),
+    ).toEqual({ sessionId: w(3), worker: 3 });
+    expect(
+      chooseWorker(
+        facts({
+          previous: w(1),
+          workers: [worker(1)],
+          deviceOnly: room({ room: true }),
+        }),
+      ),
+    ).toEqual({ sessionId: w(2), worker: 2 });
+  });
+
+  it('parks a device-only run for a device when none has room', () => {
+    expect(
+      chooseWorker(
+        facts({ previous: w(1), workers: [worker(1)], deviceOnly: room() }),
+      ),
+    ).toEqual({ wait: 'device' });
+  });
+
+  it('passes a server-only agent over its workers on a device, and opens one on the server', () => {
+    // Worker 1 started on Ada's laptop before the agent was kept on the
+    // server; worker 2 is warm on the server.
+    expect(
+      chooseWorker(
+        facts({
+          previous: w(1),
+          workers: [worker(1, { warm: true }), worker(2, { warm: true })],
+          serverOnly: new Set([w(1)]),
+        }),
+      ),
+    ).toEqual({ sessionId: w(2), worker: 2 });
+    expect(
+      chooseWorker(
+        facts({
+          previous: w(1),
+          workers: [worker(1, { warm: true })],
+          serverOnly: new Set([w(1)]),
+        }),
+      ),
+    ).toEqual({ sessionId: w(2), worker: 2 });
   });
 });
 

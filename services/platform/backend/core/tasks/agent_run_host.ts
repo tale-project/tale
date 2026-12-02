@@ -17,7 +17,10 @@
 
 import { randomBytes } from 'node:crypto';
 
-import type { ProjectAgentGitIdentity } from '@tale/shared/schemas/projects';
+import type {
+  ProjectAgentGitIdentity,
+  ProjectAgentPlacement,
+} from '@tale/shared/schemas/projects';
 
 import {
   composeTaskBrief,
@@ -144,7 +147,10 @@ import {
 import type { MentionSource } from './mentions';
 import { runParkReason } from './run_park_reason';
 import { buildSettleComments } from './settle_comments';
-import { classifyStartFailure } from './start_failure';
+import {
+  AgentPlacementConflictError,
+  classifyStartFailure,
+} from './start_failure';
 import {
   isCredentialRotation,
   type TaskRunFailureCode,
@@ -362,19 +368,28 @@ async function ensureProjectAgentSession(
   sessionId: string,
   harness: string,
   resolved: TaskServing,
+  placement: ProjectAgentPlacement = 'any',
 ): Promise<{ liveCreatedAt: number | undefined }> {
+  const onDeviceLogin =
+    resolved.lane === 'subscription' && resolved.deviceLogin !== undefined;
+  // A turn on a device's own sign-in runs only on a device, which an agent
+  // kept on the server never starts on: no machine can take it [TASK-R91].
+  if (onDeviceLogin && placement === 'server') {
+    throw new AgentPlacementConflictError();
+  }
   return ensureAgentSession(ctx, {
     organizationId,
     sessionId,
     owner: { type: 'project_agent', agentId },
     agentKind: harness,
-    ...(resolved.lane === 'subscription' && resolved.deviceLogin !== undefined
+    ...(onDeviceLogin && resolved.deviceLogin !== undefined
       ? await deviceLoginRequirement(ctx, {
           organizationId,
           providerSlug: resolved.providerSlug,
           harness: resolved.deviceLogin,
         })
       : {}),
+    ...(placement !== 'any' ? { placement } : {}),
   });
 }
 
@@ -1364,6 +1379,10 @@ export interface StartTaskAgentTurnArgs extends TurnKeys {
   connectorCredentials?: Record<string, string>;
   /** The agent's own commit identity. */
   gitIdentity?: ProjectAgentGitIdentity | null;
+  /** Where the agent's workspaces run (`any` when absent): a new worker of
+   * a `device` agent starts only on a connected device, one of a `server`
+   * agent only on the server [TASK-R91]. */
+  placement?: ProjectAgentPlacement;
   feedback?: string;
   /** Which text named the agent on a `mention` kick; `'description'` is
    * read from the brief at this start instead of from `feedback`. */
@@ -1429,6 +1448,7 @@ export async function startTaskAgentTurnImpl(
         args.sessionId,
         args.harness,
         resolved,
+        args.placement,
       );
       // This turn's keys, carrying the incarnation it actually runs on — the
       // settle stamps it (with the conversation handle) for the NEXT kick's

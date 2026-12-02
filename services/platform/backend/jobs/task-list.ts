@@ -1,3 +1,4 @@
+import type { ProjectAgentPlacement } from '@tale/shared/schemas/projects';
 import type { Sql } from 'postgres';
 import { z } from 'zod';
 
@@ -1628,11 +1629,12 @@ export function createTaskList(deps: TaskDeps): BackendTaskList {
           secrets: string[];
           connectorCredentials: Record<string, string>;
           gitIdentity: { name: string; email: string } | null;
+          placement: ProjectAgentPlacement;
         }[]
       >`
         SELECT instructions, skills, connectors, tools, secrets,
                connector_credentials AS "connectorCredentials",
-               git_identity AS "gitIdentity"
+               git_identity AS "gitIdentity", placement
         FROM app.project_agents
         WHERE id = ${run.agentId} AND org_id = ${input.organizationId}
         LIMIT 1
@@ -1718,6 +1720,7 @@ export function createTaskList(deps: TaskDeps): BackendTaskList {
           secrets: agent.secrets,
           connectorCredentials: agent.connectorCredentials,
           gitIdentity: agent.gitIdentity,
+          ...(agent.placement !== 'any' ? { placement: agent.placement } : {}),
           ...(run.feedback !== null ? { feedback: run.feedback } : {}),
           ...(run.mentionSource !== null
             ? { mentionSource: run.mentionSource }

@@ -165,6 +165,17 @@ export type ProjectAgentGitIdentity = z.infer<
   typeof projectAgentGitIdentitySchema
 >;
 
+/**
+ * Where an agent's workspaces run: `any` — on one of the organization's
+ * connected sandbox devices with room, else on the server (the default);
+ * `device` — on such a device only, waiting for one with room rather than
+ * starting on the server; `server` — on the server only, never on a device.
+ * A workspace keeps the machine it first started on.
+ */
+export const PROJECT_AGENT_PLACEMENTS = ['any', 'device', 'server'] as const;
+export const projectAgentPlacementSchema = z.enum(PROJECT_AGENT_PLACEMENTS);
+export type ProjectAgentPlacement = z.infer<typeof projectAgentPlacementSchema>;
+
 /** Project-agent saves share one input shape across the session and REST
  * doors. The domain owns harness eligibility, normalization and secret grants. */
 export const projectAgentInputSchema = z.object({
@@ -178,6 +189,7 @@ export const projectAgentInputSchema = z.object({
   secrets: z.array(z.string()).max(PROJECT_AGENT_BINDINGS_MAX).optional(),
   connectorCredentials: projectAgentConnectorCredentialsSchema.optional(),
   gitIdentity: projectAgentGitIdentitySchema.nullable().optional(),
+  placement: projectAgentPlacementSchema.optional(),
   instructions: z.string().max(PROJECT_AGENT_INSTRUCTIONS_MAX).optional(),
 });
 

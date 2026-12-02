@@ -19,6 +19,9 @@
  *   resets (`domains/tasks/usage-limit-holds.ts`, migration 0240).
  * - `device_login` — the run works on a sandbox device's own sign-in, and
  *   no connected device that holds one has room now.
+ * - `device` — the agent runs on the organization's sandbox devices only
+ *   (`placement: device`), and no connected device that runs its harness
+ *   has room now (migration 0241).
  *
  * A park written before the column, or one whose cause has no wording of
  * its own, has none: the reader shows the generic waiting state.
@@ -33,6 +36,7 @@ export const AGENT_RUN_WAITING_REASONS = [
   'model_capacity',
   'usage_limit',
   'device_login',
+  'device',
 ] as const;
 
 export type AgentRunWaitingReason = (typeof AGENT_RUN_WAITING_REASONS)[number];

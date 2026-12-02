@@ -370,7 +370,8 @@ export interface WorkflowAgentStart {
     | 'exec_limit'
     | 'model_capacity'
     | 'usage_limit'
-    | 'device_login';
+    | 'device_login'
+    | 'device';
   /** The closed card's status (`closed`): done or cancelled. */
   taskStatus?: string;
   blockedBy?: string[];

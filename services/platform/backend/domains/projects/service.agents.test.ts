@@ -81,6 +81,7 @@ const AGENT = {
   secrets: ['REVIEW_TOKEN'],
   connectorCredentials: {} as Record<string, string>,
   gitIdentity: null as { name: string; email: string } | null,
+  placement: 'any',
   instructions: null,
   createdBy: 'user-1',
   createdAt: 10,
@@ -111,6 +112,8 @@ function fakeTx(
     pins?: Record<string, string>;
     /** The agent's stored commit identity. */
     gitIdentity?: { name: string; email: string };
+    /** Where the agent's workspaces run, as stored. */
+    placement?: string;
     /** The organization's connector credentials. */
     credentials?: Array<{ connectorSlug: string; name: string }>;
   } = {},
@@ -130,6 +133,7 @@ function fakeTx(
           updatedAt: options.updatedAt ?? AGENT.updatedAt,
           connectorCredentials: options.pins ?? AGENT.connectorCredentials,
           gitIdentity: options.gitIdentity ?? AGENT.gitIdentity,
+          placement: options.placement ?? AGENT.placement,
         },
       ]);
     }
@@ -1306,7 +1310,7 @@ describe('only owners and admins can change which credential an agent acts as [P
     });
     const [update] = updates(statements);
     expect(update).toBeDefined();
-    expect(boundBefore(update!, '::jsonb, instructions')).toBe(
+    expect(boundBefore(update!, '::jsonb, placement')).toBe(
       JSON.stringify({ name: 'Client A Coder', email: 'coder@client-a.test' }),
     );
   });
@@ -1329,6 +1333,58 @@ describe('only owners and admins can change which credential an agent acts as [P
   });
 });
 
+describe('an agent says where its workspaces run [PROJ-R30]', () => {
+  const inserted = (statements: Statement[]) =>
+    statements.find((s) => s.text.startsWith('INSERT INTO app.project_agents'));
+
+  it('creates an agent that runs anywhere unless the save names a placement', async () => {
+    const anywhere = fakeTx(['REVIEW_TOKEN'], { insertedId: 'agent-9' });
+    await createProjectAgent(anywhere.tx, auth, {
+      projectId: 'project-1',
+      ...config,
+    });
+    expect(inserted(anywhere.statements)?.text).toContain('placement');
+    expect(inserted(anywhere.statements)?.values).toContain('any');
+    const onServer = fakeTx(['REVIEW_TOKEN'], { insertedId: 'agent-9' });
+    await createProjectAgent(onServer.tx, auth, {
+      projectId: 'project-1',
+      ...config,
+      placement: 'server',
+    });
+    expect(inserted(onServer.statements)?.values).toContain('server');
+  });
+
+  it('keeps the stored placement on a save that leaves it out, and writes a changed one', async () => {
+    const kept = fakeTx(['REVIEW_TOKEN'], { placement: 'device' });
+    await updateProjectAgent(kept.tx, auth, {
+      ...config,
+      secrets: ['REVIEW_TOKEN'],
+    });
+    expect(updates(kept.statements)).toEqual([]);
+    const moved = fakeTx(['REVIEW_TOKEN'], { placement: 'device' });
+    await updateProjectAgent(moved.tx, auth, {
+      ...config,
+      secrets: ['REVIEW_TOKEN'],
+      placement: 'server',
+    });
+    const [update] = updates(moved.statements);
+    expect(boundBefore(update!, ', instructions')).toBe('server');
+  });
+
+  it('refuses a placement it does not know, writing nothing', async () => {
+    const { tx, statements } = fakeTx(['REVIEW_TOKEN']);
+    await expect(
+      updateProjectAgent(tx, auth, {
+        ...config,
+        secrets: ['REVIEW_TOKEN'],
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- what an older or foreign caller may send
+        placement: 'cloud' as unknown as 'any',
+      }),
+    ).rejects.toMatchObject({ code: 'PROJECT_AGENT_PLACEMENT_INVALID' });
+    expect(updates(statements)).toEqual([]);
+  });
+});
+
 describe('a save that leaves the pins or the commit identity out keeps them [PROJ-R23]', () => {
   it('keeps both on an admin’s save that omits them, as an older client’s read-modify-write does', async () => {
     const { tx, statements } = fakeTx(['REVIEW_TOKEN'], {
@@ -1346,7 +1402,7 @@ describe('a save that leaves the pins or the commit identity out keeps them [PRO
     expect(boundBefore(update!, '::jsonb, git_identity')).toBe(
       JSON.stringify({ forgejo: 'Client A' }),
     );
-    expect(boundBefore(update!, '::jsonb, instructions')).toBe(
+    expect(boundBefore(update!, '::jsonb, placement')).toBe(
       JSON.stringify({ name: 'Coder', email: 'coder@tale.dev' }),
     );
   });
@@ -1378,7 +1434,7 @@ describe('a save that leaves the pins or the commit identity out keeps them [PRO
     });
     const [update] = updates(statements);
     expect(boundBefore(update!, '::jsonb, git_identity')).toBe('{}');
-    expect(boundBefore(update!, '::jsonb, instructions')).toBeNull();
+    expect(boundBefore(update!, '::jsonb, placement')).toBeNull();
   });
 });
 

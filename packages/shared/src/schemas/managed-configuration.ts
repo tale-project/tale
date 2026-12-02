@@ -22,6 +22,7 @@ import {
   PROJECT_AGENT_CREDENTIAL_NAME_MAX,
   PROJECT_AGENT_GIT_EMAIL_MAX,
   PROJECT_AGENT_GIT_NAME_MAX,
+  PROJECT_AGENT_PLACEMENTS,
   PROJECT_AGENT_INSTRUCTIONS_MAX,
   PROJECT_AGENT_BINDINGS_MAX,
   PROJECT_AGENT_NAME_MAX,
@@ -331,6 +332,8 @@ export const managedProjectAgentSchema = z.strictObject({
   /** The name and email its commits carry where no person owns its
    * workspace; `null` for none. */
   gitIdentity: managedGitIdentitySchema.nullable().optional(),
+  /** Where its workspaces run: `any`, `device` or `server`. */
+  placement: z.enum(PROJECT_AGENT_PLACEMENTS).optional(),
 });
 export type ManagedProjectAgent = z.infer<typeof managedProjectAgentSchema>;
 
@@ -504,6 +507,7 @@ export const managedObservationSchemas = {
       .strictObject({ name: z.string(), email: z.string() })
       .nullable()
       .optional(),
+    placement: z.string().optional(),
   }),
   task: z.strictObject({
     projectId: z.string(),

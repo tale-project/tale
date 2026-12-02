@@ -25,6 +25,19 @@ import { isTaskInputMissingError } from './task_input_missing_error';
  * (`freeCooldownWaits`); any other refused start counts, so a pool that
  * other work keeps cooling cannot hold the task in an endless wait.
  */
+/** A run of an agent kept on the server whose model signs in on a sandbox
+ * device (TASK-R91): no machine can take it until the agent's placement or
+ * the provider's credential changes, so it is the agent's configuration and
+ * never retried. */
+export class AgentPlacementConflictError extends Error {
+  constructor() {
+    super(
+      "this agent runs on the server only, but its model's credential signs in on a sandbox device, which the server cannot use; let the agent run on devices, or give the provider another credential",
+    );
+    this.name = 'AgentPlacementConflictError';
+  }
+}
+
 export function classifyStartFailure(err: unknown): {
   reason: string;
   failureCode: TaskRunFailureCode;
@@ -42,7 +55,8 @@ export function classifyStartFailure(err: unknown): {
     failureCode:
       retryAtMs !== undefined
         ? 'credential_cooldown'
-        : isSkillUnavailableError(err)
+        : isSkillUnavailableError(err) ||
+            err instanceof AgentPlacementConflictError
           ? 'equipment_missing'
           : isTaskInputMissingError(err)
             ? 'input_missing'

@@ -102,6 +102,18 @@ Under **Commit identity**, set the name and email the agent's commits carry. An 
 
 Through the [REST API](/develop/api-reference#manage-a-projects-agents), the same settings are `connectorCredentials` and `gitIdentity`; a [CLI declaration](/self-hosted/install/cli-install) sets them on `project-agent`.
 
+## Choose where the agent runs {#placement}
+
+When your organization has [sandbox devices](/platform/admin/sandbox-devices), **Where it runs** decides which machines the agent's workspaces start on:
+
+- **A connected device with room, else the server**, the default: a new workspace starts on a device that has room, or on the Tale server when none has.
+- **Connected devices only**: a new workspace starts only on a device that runs the agent's runtime. When none has room, the run waits, reading **Waiting for a device**, and starts on its own once one does, for up to 12 hours from its start.
+- **The server only**: no device takes the agent's workspaces. A workspace it already has on a device is passed over, and its next run starts on the server.
+
+A workspace keeps the machine it first started on. Choosing a placement grants nothing: it opens no credential and no device to anyone, so whoever may edit the project's agents sets it. An agent whose model signs in on a device ([the device's own subscription](/platform/admin/sandbox-devices#sign-ins)) already runs on devices only; keeping such an agent on the server fails its runs, saying why, until you change one or the other.
+
+Through the [REST API](/develop/api-reference#manage-a-projects-agents) the setting is `placement` (`any`, `device` or `server`); a [CLI declaration](/self-hosted/install/cli-install) sets it on `project-agent`.
+
 ## Assign and start work
 
 Open a task in the same project, choose the agent as assignee and select **Start agent**. An agent of another project can also take the task while that project's [dispatch serves this board](/platform/projects/dispatch#sources). Assignment and execution are separate actions. Provide the files and acceptance criteria before starting. You don't need project edit access for this: a Member can put an agent to work on a task they created or that is assigned to them, and an Editor or higher on any task in the project. A run a Member starts keeps to that task, without the agent's secrets and in a workspace of its own; [Agent runs a Member starts](/platform/projects/tasks#agent-runs-a-member-starts) lists what changes.

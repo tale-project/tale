@@ -267,6 +267,7 @@ describe('agent workers on the Sandboxes page', () => {
         model_capacity: 0,
         usage_limit: 0,
         device_login: 0,
+        device: 0,
         unknown: 1,
       },
     });
