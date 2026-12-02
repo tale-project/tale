@@ -27,6 +27,16 @@
 // error result and only emits it when the stream ends (or `auto_retry_end`
 // reports failure); a successful retried cycle emits `completed` instead.
 //
+// A refusal that ends the turn names its HTTP status first: pi-ai renders
+// the SDK's error as `<status> <message>`, or `<status>: <body>` when the
+// body is not in the message. A 503 (a gateway with no account free; sub2api
+// answers "No available accounts") or a 529 (an overloaded Anthropic) is a
+// model at capacity, and so is a 429 once Pi's own retries gave up on it; a
+// 429 Pi does not retry is a quota or billing refusal (TASK-R40). Pi ends a
+// retry cycle without success on ANY error it stops at, a quota refusal
+// that followed a retried 503 included, so a 429 whose text names a quota,
+// budget or plan limit is never capacity, retried before or not.
+//
 // The wrapper (tale-pi-run) reports its own failures as
 // { type: "wrapper_error", message } — not a Pi event; defined by the
 // wrapper.
@@ -47,6 +57,13 @@ import type {
   HarnessTurnStatus,
 } from '../types';
 
+/** The quota, budget and plan-limit refusals Pi never retries, as the
+ * pinned pi-ai 1.0.1 words them (`NON_RETRYABLE_PROVIDER_LIMIT_ERROR_PATTERN`
+ * in `utils/retry.js`): a 429 that names one is the account's limit, which
+ * waiting on the model's hold would not lift. */
+const PI_PROVIDER_LIMIT =
+  /GoUsageLimitError|FreeUsageLimitError|Monthly usage limit reached|available balance|insufficient_quota|out of budget|quota exceeded|billing|subscription_sharing_usage_limit_exceeded|subscription_sharing_workplace_individual_usage_limit_exceeded|"code"\s*:\s*"?1308(?![0-9])/i;
+
 /** Text blocks of an assistant message, joined. Pi's terminal `agent_end`
  * carries no final text of its own — the LAST assistant message IS the reply
  * (matches `pi -p` text mode, which prints the last message's text
@@ -60,6 +77,12 @@ function assistantText(content: unknown): string {
     )
     .map((b) => b.text)
     .join('');
+}
+
+/** The HTTP status a failed model call's message opens with, if any. */
+function refusalStatus(message: string | undefined): number | undefined {
+  const status = /^([45]\d{2})(?=[\s:])/.exec(message?.trim() ?? '')?.[1];
+  return status === undefined ? undefined : Number(status);
 }
 
 const checkpointSchema = z.object({
@@ -150,7 +173,9 @@ class PiJsonlParser implements HarnessEventParser {
     return [out];
   }
 
-  private result(): HarnessEvent[] {
+  /** The turn's end. `retriesExhausted`: Pi's own retries gave up on the
+   * held error (`auto_retry_end` without success). */
+  private result(retriesExhausted = false): HarnessEvent[] {
     this.resultEmitted = true;
     const isError =
       this.lastStopReason === 'error' || this.lastStopReason === 'aborted';
@@ -172,6 +197,22 @@ class PiJsonlParser implements HarnessEventParser {
     }
     if (isError) {
       result.isError = true;
+      const refused =
+        this.lastStopReason === 'error'
+          ? refusalStatus(this.lastError)
+          : undefined;
+      if (refused !== undefined) {
+        result.apiErrorStatus = refused;
+        if (
+          refused === 503 ||
+          refused === 529 ||
+          (refused === 429 &&
+            retriesExhausted &&
+            !PI_PROVIDER_LIMIT.test(this.lastError ?? ''))
+        ) {
+          result.providerErrorKind = 'model_capacity';
+        }
+      }
       if (this.lastError) {
         events.push({ type: 'error', message: this.lastError });
       }
@@ -320,7 +361,9 @@ class PiJsonlParser implements HarnessEventParser {
           this.lastStopReason = 'error';
           this.lastError = finalError;
         }
-        if (this.lastStopReason !== undefined) events.push(...this.result());
+        if (this.lastStopReason !== undefined) {
+          events.push(...this.result(true));
+        }
       }
       return events;
     }

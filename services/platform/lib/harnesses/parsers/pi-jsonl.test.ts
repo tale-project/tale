@@ -274,6 +274,220 @@ describe('pi-jsonl parser', () => {
     },
   );
 
+  /** A model call Pi gave up on: pi-ai renders the SDK's refusal as
+   * `<status>: <body>` when the body is not in the message, else the
+   * message itself (`503 No available accounts`). */
+  const failedCall = (errorMessage: string) => ({
+    type: 'message_end',
+    message: {
+      role: 'assistant',
+      content: [],
+      stopReason: 'error',
+      errorMessage,
+      usage: { input: 0, output: 0 },
+    },
+  });
+
+  it.each([
+    ['503 No available accounts', 503],
+    ['503: {"message":"No available accounts"}', 503],
+    ['529 {"type":"error","error":{"type":"overloaded_error"}}', 529],
+  ] as const)(
+    'types a terminal %j as a model at capacity [TASK-R40]',
+    (errorMessage, status) => {
+      const events = collectEvents(
+        createParser('pi'),
+        ndjson([
+          { type: 'session', version: 3, id: 'pi-held' },
+          failedCall(errorMessage),
+          { type: 'agent_end', messages: [] },
+        ]),
+      );
+      expect(events).toEqual([
+        { type: 'turn-started', harness: 'pi', sessionId: 'pi-held' },
+        { type: 'error', message: errorMessage },
+        {
+          type: 'turn-ended',
+          status: 'error',
+          sessionId: 'pi-held',
+          isError: true,
+          apiErrorStatus: status,
+          providerErrorKind: 'model_capacity',
+        },
+      ]);
+    },
+  );
+
+  it('types a 503 its own retries gave up on as a model at capacity [TASK-R40]', () => {
+    const events = collectEvents(
+      createParser('pi'),
+      ndjson([
+        { type: 'session', version: 3, id: 'pi-retried' },
+        failedCall('503 No available accounts'),
+        { type: 'agent_end', messages: [] },
+        { type: 'auto_retry_start', attempt: 1, maxAttempts: 3 },
+        failedCall('503 No available accounts'),
+        { type: 'agent_end', messages: [] },
+        {
+          type: 'auto_retry_end',
+          success: false,
+          attempt: 3,
+          finalError: '503 No available accounts',
+        },
+      ]),
+    );
+    expect(events.at(-1)).toEqual({
+      type: 'turn-ended',
+      status: 'error',
+      sessionId: 'pi-retried',
+      isError: true,
+      apiErrorStatus: 503,
+      providerErrorKind: 'model_capacity',
+    });
+  });
+
+  it('types a 429 as a model at capacity only once its own retries gave up [TASK-R40]', () => {
+    // Pi retries a rate limit itself; a 429 it does not retry is a quota or
+    // billing refusal (pi-ai's non-retryable limits), which waiting on the
+    // model would not end.
+    const retried = collectEvents(
+      createParser('pi'),
+      ndjson([
+        { type: 'session', version: 3, id: 'pi-429' },
+        failedCall('429 Too Many Requests'),
+        { type: 'agent_end', messages: [] },
+        { type: 'auto_retry_start', attempt: 1, maxAttempts: 3 },
+        failedCall('429 Too Many Requests'),
+        { type: 'agent_end', messages: [] },
+        {
+          type: 'auto_retry_end',
+          success: false,
+          attempt: 3,
+          finalError: '429 Too Many Requests',
+        },
+      ]),
+    );
+    expect(retried.at(-1)).toMatchObject({
+      apiErrorStatus: 429,
+      providerErrorKind: 'model_capacity',
+    });
+
+    const quota = collectEvents(
+      createParser('pi'),
+      ndjson([
+        { type: 'session', version: 3, id: 'pi-quota' },
+        failedCall('429 You exceeded your current quota: insufficient_quota'),
+        { type: 'agent_end', messages: [] },
+      ]),
+    );
+    expect(quota.at(-1)).toEqual({
+      type: 'turn-ended',
+      status: 'error',
+      sessionId: 'pi-quota',
+      isError: true,
+      apiErrorStatus: 429,
+    });
+  });
+
+  it('never types a quota 429 that followed a retried 503 as a model at capacity [TASK-R40]', () => {
+    // Pi ends the retry cycle without success on any error it stops at: a
+    // quota refusal after a retried 503 is still the account's limit.
+    const events = collectEvents(
+      createParser('pi'),
+      ndjson([
+        { type: 'session', version: 3, id: 'pi-503-then-quota' },
+        failedCall('503 No available accounts'),
+        { type: 'agent_end', messages: [] },
+        { type: 'auto_retry_start', attempt: 1, maxAttempts: 3 },
+        failedCall('429 You exceeded your current quota: insufficient_quota'),
+        { type: 'agent_end', messages: [] },
+        {
+          type: 'auto_retry_end',
+          success: false,
+          attempt: 1,
+          finalError: '429 You exceeded your current quota: insufficient_quota',
+        },
+      ]),
+    );
+    expect(events.at(-1)).toEqual({
+      type: 'turn-ended',
+      status: 'error',
+      sessionId: 'pi-503-then-quota',
+      isError: true,
+      apiErrorStatus: 429,
+    });
+  });
+
+  it.each([
+    '500 Internal server error',
+    '502: {"message":"Bad Gateway"}',
+    'gateway dead',
+    'Provider finish_reason: network_error',
+  ])(
+    'calls no model at capacity for another refusal [TASK-R40]: %j',
+    (errorMessage) => {
+      const events = collectEvents(
+        createParser('pi'),
+        ndjson([
+          { type: 'session', version: 3, id: 'pi-other' },
+          failedCall(errorMessage),
+          { type: 'agent_end', messages: [] },
+        ]),
+      );
+      const ended = events.at(-1);
+      expect(ended).toMatchObject({ type: 'turn-ended', status: 'error' });
+      expect(ended).not.toHaveProperty('providerErrorKind');
+    },
+  );
+
+  it('keeps an exhausted retry across a checkpoint', () => {
+    const parser = createParser('pi');
+    parser.feed(
+      ndjson([
+        { type: 'session', version: 3, id: 'pi-cp' },
+        failedCall('429 Too Many Requests'),
+        { type: 'agent_end', messages: [] },
+        { type: 'auto_retry_start', attempt: 1, maxAttempts: 3 },
+        failedCall('429 Too Many Requests'),
+      ]),
+    );
+    const restored = createParser('pi');
+    restored.restore(parser.snapshot());
+    const events = [
+      ...restored.feed(
+        ndjson([
+          { type: 'agent_end', messages: [] },
+          { type: 'auto_retry_end', success: false, attempt: 3 },
+        ]),
+      ),
+      ...restored.end(),
+    ];
+    expect(events.at(-1)).toMatchObject({
+      apiErrorStatus: 429,
+      providerErrorKind: 'model_capacity',
+    });
+  });
+
+  it('restores a checkpoint an earlier image wrote', () => {
+    const parser = createParser('pi');
+    // The fields before retries were tracked: the restore reads them alone.
+    parser.restore({
+      lines: '',
+      started: true,
+      sessionId: 'pi-old',
+      resultEmitted: false,
+      lastText: '',
+      lastStopReason: 'error',
+      lastError: '503 No available accounts',
+      totalInput: 0,
+      totalOutput: 0,
+    });
+    expect(parser.end().at(-1)).toMatchObject({
+      apiErrorStatus: 503,
+      providerErrorKind: 'model_capacity',
+    });
+  });
+
   it('surfaces wrapper failures as an errored turn', () => {
     const events = collectEvents(
       createParser('pi'),

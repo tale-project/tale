@@ -1770,6 +1770,28 @@ describe('classifyHarnessEnd', () => {
       providerErrorKind: 'model_capacity',
     });
   });
+
+  it.each([
+    ['exceeded retry limit, last status: 503 Service Unavailable', 503],
+    ['exceeded retry limit, last status: 529 <unknown status code>', 529],
+  ] as const)(
+    'classifies %j as a model at capacity when the CLI exits before turn-ended [TASK-R40]',
+    (message, status) => {
+      expect(classifyProviderExecFailure(message)).toEqual({
+        apiErrorStatus: status,
+        providerErrorKind: 'model_capacity',
+      });
+    },
+  );
+
+  it('keeps any other exhausted status a plain failure [TASK-R40]', () => {
+    expect(
+      classifyProviderExecFailure(
+        'exceeded retry limit, last status: 500 Internal Server Error',
+      ),
+    ).toEqual({ apiErrorStatus: 500 });
+    expect(classifyProviderExecFailure('OOM killed')).toEqual({});
+  });
 });
 
 describe('spend refusal (402) classification', () => {

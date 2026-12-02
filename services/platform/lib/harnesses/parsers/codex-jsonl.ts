@@ -313,9 +313,15 @@ export function describeTurnFailure(message: string | undefined): {
   // Recover the status from the CLI's error channel, never assistant text.
   // Codex also wraps an exhausted HTTP retry loop in this terminal envelope
   // (observed on 0.160.0). Preserve its 429 as capacity so the application
-  // waits instead of immediately repeating the exhausted request loop.
+  // waits instead of immediately repeating the exhausted request loop, and
+  // so a 503 (a gateway with no account free; sub2api answers "No available
+  // accounts") and a 529 (an overloaded Anthropic) that Codex retried itself.
   const exhaustedStatus =
     /^exceeded retry limit, last status: ([45]\d{2})\b/i.exec(text)?.[1];
+  const exhaustedAtCapacity =
+    exhaustedStatus === '429' ||
+    exhaustedStatus === '503' ||
+    exhaustedStatus === '529';
   const httpStatus = /^unexpected status ([45]\d{2})\b/i.exec(text)?.[1];
   const nativeStatus =
     exhaustedStatus !== undefined
@@ -328,7 +334,7 @@ export function describeTurnFailure(message: string | undefined): {
   const fallback = {
     message: text,
     ...(nativeStatus !== undefined ? { apiErrorStatus: nativeStatus } : {}),
-    ...(exhaustedStatus === '429'
+    ...(exhaustedAtCapacity
       ? { providerErrorKind: 'model_capacity' as const }
       : text.startsWith("You've hit your usage limit.")
         ? // The ChatGPT plan's limit: another sign-in can take the run.
@@ -362,7 +368,7 @@ export function describeTurnFailure(message: string | undefined): {
   return {
     message: line,
     ...(status !== undefined ? { apiErrorStatus: status } : {}),
-    ...(exhaustedStatus === '429' && status === 429
+    ...(exhaustedAtCapacity && status === Number(exhaustedStatus)
       ? { providerErrorKind: 'model_capacity' as const }
       : {}),
   };
