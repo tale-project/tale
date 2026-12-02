@@ -23,7 +23,6 @@ import { isAbsolute, join, resolve } from 'node:path';
 
 import { IncusClient } from '@tale/incus/client';
 
-import { imageAlias } from '../../src/lib/runtime/incus/compile/translate';
 import { readIncusCredentials } from '../../src/lib/runtime/incus/credentials';
 
 // ---- the lab ----------------------------------------------------------------
@@ -439,24 +438,10 @@ export function consoleOf(lab: LabConfig, name: string): string {
   }).stdout;
 }
 
-/** The alias prefixes (`tale-minio-`) of the images the stack takes from
- * outside this checkout's builds: compose.yml's images pinned by a tag of
- * their own (the object store, bgutil), which every project of the lab pulls
- * at one digest. */
-function sharedAliasPrefixes(lab: LabConfig): string[] {
-  const compose = readFileSync(join(lab.repo, 'compose.yml'), 'utf8');
-  return [
-    ...new Set(
-      [...compose.matchAll(/^ *image: ([^\s$]+)$/gm)]
-        .map((match) => match[1] ?? '')
-        .filter(
-          (reference) => !reference.startsWith('ghcr.io/tale-project/tale/'),
-        )
-        // The alias without its digest part: `tale-<name>-`.
-        .map((reference) => imageAlias({ reference, digest: '' })),
-    ),
-  ];
-}
+/** A stack image's alias (`verbs/images.ts`): the repository part, then 32
+ * hex of the digest, so two projects' aliases agree exactly when they pull
+ * one digest. */
+const STACK_ALIAS = /^tale-[a-z0-9._-]+-[0-9a-f]{32}$/;
 
 /** An image as the administrator lists it, with the pull that stored it. */
 interface ListedImage {
@@ -467,9 +452,11 @@ interface ListedImage {
 }
 
 /**
- * The administrator's pull of the shared images (`sharedAliasPrefixes`) into
- * `project`, before the stack's restricted certificate pulls them: for each
- * such image another project of the node holds, the pull that stored it
+ * The administrator's pull of the shared images into `project`, before the
+ * stack's restricted certificate pulls them: for each image another project
+ * of the node holds under a stack alias (the object store and bgutil, which
+ * every project pulls at one digest, and the Tale images of a release two
+ * workspaces both deploy), the pull that stored it
  * (its registry, which the project's `restricted.images.servers` admits, and
  * `repository@digest`) is made again into `project`. From Incus 7.7
  * (GHSA-4j59-4pqh-f3qm), a restricted certificate's pull of an image another
@@ -482,7 +469,6 @@ interface ListedImage {
  * same on a host whose Tale projects share an image.
  */
 export function sharedImagesPulled(lab: LabConfig, project: string): void {
-  const prefixes = sharedAliasPrefixes(lab);
   const images = JSON.parse(
     incus(lab, ['image', 'list', '--all-projects', '--format', 'json']).stdout,
   ) as ListedImage[];
@@ -493,13 +479,7 @@ export function sharedImagesPulled(lab: LabConfig, project: string): void {
   );
   for (const image of images) {
     if (image.project === project || held.has(image.fingerprint)) continue;
-    const shared = image.aliases.some((alias) =>
-      prefixes.some(
-        (prefix) =>
-          alias.name.startsWith(prefix) &&
-          /^[0-9a-f]{32}$/.test(alias.name.slice(prefix.length)),
-      ),
-    );
+    const shared = image.aliases.some((alias) => STACK_ALIAS.test(alias.name));
     const source = image.update_source;
     if (
       !shared ||

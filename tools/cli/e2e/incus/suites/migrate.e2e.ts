@@ -207,8 +207,9 @@ describe('migrate', () => {
         expect(sh([...w.lab.root, 'iptables', '-I', ...rule]).code).toBe(0);
         applied.push(rule);
       }
-      const check = expectCode(tale(mg, ['incus', 'check']), 0);
+      // Before check: its forwarding probes pull a stack image as well.
       sharedImagesPulled(mg.lab, mg.name);
+      const check = expectCode(tale(mg, ['incus', 'check']), 0);
 
       // Release N on Docker, and a row in its database.
       expectCode(tale(mg, ['deploy', '--yes', '--skip-backup']), 0);

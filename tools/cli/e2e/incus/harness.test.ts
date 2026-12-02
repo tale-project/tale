@@ -113,6 +113,7 @@ describe("the administrator's pull of the shared images", () => {
           alias,
         });
         const minio = `tale-project/ops/minio@sha256:${'1'.repeat(64)}`;
+        const db = `tale-project/tale/tale-db@sha256:${'3'.repeat(64)}`;
         const bgutil = `brainicism/bgutil-ytdlp-pot-provider@sha256:${'5'.repeat(64)}`;
         const images = [
           // Another project's object store: pulled again, as it was.
@@ -146,14 +147,14 @@ describe("the administrator's pull of the shared images", () => {
             update_source: pulled(minio),
           },
           { fingerprint: 'f2', project: 'cli-e2e-ws', aliases: [] },
-          // A Tale image built from this checkout, an alias of another shape,
-          // and a shared alias with no pull on record.
+          // A Tale image another workspace deploys at the same release.
           {
             fingerprint: 'f3',
             project: 'cli-e2e',
             aliases: [{ name: `tale-db-${'3'.repeat(32)}` }],
-            update_source: pulled(minio),
+            update_source: pulled(db),
           },
+          // An alias of another shape, and a stack alias with no pull on record.
           {
             fingerprint: 'f4',
             project: 'cli-e2e',
@@ -197,6 +198,8 @@ describe("the administrator's pull of the shared images", () => {
           `query --request POST /1.0/images?project=cli-e2e-ws --data ${body(minio)}`,
           'query /1.0/operations/op/wait?timeout=600',
           `query --request POST /1.0/images?project=cli-e2e-ws --data ${body(bgutil)}`,
+          'query /1.0/operations/op/wait?timeout=600',
+          `query --request POST /1.0/images?project=cli-e2e-ws --data ${body(db)}`,
           'query /1.0/operations/op/wait?timeout=600',
         ]);
       } finally {
