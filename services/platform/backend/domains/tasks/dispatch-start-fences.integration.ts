@@ -12,7 +12,10 @@
  * admitted; an Operations task in a column the source takes no ready work
  * from is refused; and the automatic retry of a run the Lead started is
  * held once the gate holds again, starting nothing and spending none of
- * the task's budget. Every turn and pass the two projects enqueue is held
+ * the task's budget, and starts the task once the gate opens. An
+ * automation's move of a Backlog task into In progress does not carry it
+ * past the source's columns, and an agent cannot take off the label a held
+ * gate governs a task by. Every turn and pass the two projects enqueue is held
  * (`holdAgentJobs`), so nothing launches.
  */
 import { randomUUID } from 'node:crypto';
@@ -21,6 +24,7 @@ import { transactSerializable } from '@tale/shared/db/serializable';
 import type { ProjectDispatch } from '@tale/shared/schemas/project-dispatch';
 import type { Sql } from 'postgres';
 
+import { createTaskList } from '../../jobs/task-list.ts';
 import type { ProjectAuthContext } from '../projects/service.ts';
 import {
   describeRuns,
@@ -38,7 +42,8 @@ import {
 import { saveProjectDispatch } from './dispatch-config.ts';
 import { reportDispatchGate } from './dispatch-gates.ts';
 import { TaskError } from './errors.ts';
-import { loadTaskOrThrow } from './service.ts';
+import { upsertTaskByExternalRef } from './external-ref.ts';
+import { agentUpdateTaskStatusTrusted, loadTaskOrThrow } from './service.ts';
 
 export async function checkDelegatedStartFences(
   sql: Sql,
@@ -377,6 +382,109 @@ export async function checkDelegatedStartFences(
         heldNotes[0]?.toValue === 'dispatch_gate_held' &&
         heldNotes[0].gate === 'live-config-lock',
       `skips=${retrySkips.join(',') || 'none'} runs=${describeRuns(afterRetry)} notes=${JSON.stringify(heldNotes)}`,
+    );
+
+    // 6. The gate opens: the held retry, still armed, starts the task again
+    // on its next check — no person and no dispatch pass needed, though the
+    // task sits In progress, where the pass never takes work from.
+    const armed = await sql<{ armed: number | null; refused: number | null }[]>`
+      SELECT auto_retry_armed_at_ms::float8 AS armed,
+             auto_retry_refused_at_ms::float8 AS refused
+      FROM app.project_agent_runs WHERE id = ${afterRetry[0]?.id ?? ''}
+    `;
+    const rechecks = await sql<{ data: unknown }[]>`
+      SELECT data FROM pgboss.job
+      WHERE name = 'task.agent_retry'
+        AND data ->> 'expectedRunId' = ${afterRetry[0]?.id ?? ''}
+        AND (data ->> 'gateHeldChecks')::int = 1
+    `;
+    await report('open');
+    const reopenSkips: string[] = [];
+    const retryWorker = createTaskList({ sql })['task.agent_retry'];
+    const log = console.log;
+    console.log = (...args: unknown[]) => {
+      const match = /auto-retry skipped: (\S+)/.exec(
+        args.map(String).join(' '),
+      );
+      if (match?.[1] !== undefined) reopenSkips.push(match[1]);
+      else log(...args);
+    };
+    try {
+      for (const job of rechecks) await retryWorker?.(job.data);
+    } finally {
+      console.log = log;
+    }
+    const afterOpen = await runsOf(sql, fleetWork);
+    record(
+      'dispatch fences: a retry a gate held stays armed and starts the task again once the gate opens, without a person [TASK-R88]',
+      armed[0]?.armed !== null &&
+        armed[0]?.refused === null &&
+        rechecks.length === 1 &&
+        reopenSkips.length === 0 &&
+        afterOpen.length === 2 &&
+        afterOpen[1]?.trigger === 'auto_retry',
+      `armed=${JSON.stringify(armed)} rechecks=${rechecks.length} skips=${reopenSkips.join(',') || 'none'} runs=${describeRuns(afterOpen)}`,
+    );
+
+    // 7. An automation carries the Backlog task into In progress, then
+    // starts the Coder on it: the source takes no Backlog work, and the
+    // move does not change that.
+    await transactSerializable(sql, (tx) =>
+      agentUpdateTaskStatusTrusted(tx, {
+        organizationId: orgId,
+        actorId: 'workflow',
+        taskId: opsBacklog,
+        status: 'in_progress',
+      }),
+    );
+    const carried = await attempt(() => stepStarts(opsBacklog));
+    record(
+      "dispatch fences: an automation's move into In progress does not carry a task past the source's columns [TASK-R88]",
+      'refused' in carried &&
+        carried.refused === 'AGENT_START_FORBIDDEN' &&
+        (await runsOf(sql, opsBacklog)).length === 0,
+      `carried=${JSON.stringify(carried)}`,
+    );
+
+    // 8. While the gate holds, an agent cannot take off the label it
+    // governs a task by.
+    const imported = await transactSerializable(sql, (tx) =>
+      upsertTaskByExternalRef(tx, {
+        organizationId: orgId,
+        actorId: userId,
+        projectId: operations,
+        externalSystem: 'itest',
+        externalId: `fences-${suffix}`,
+        title: 'Imported with its label',
+        labels: ['repo:ops'],
+        creatorType: 'user',
+        dedupeScope: 'project',
+      }),
+    );
+    await report('hold');
+    const dodge = await transactSerializable(sql, (tx) =>
+      upsertTaskByExternalRef(tx, {
+        organizationId: orgId,
+        actorId: coder,
+        projectId: operations,
+        externalSystem: 'itest',
+        externalId: `fences-${suffix}`,
+        title: 'Imported with its label',
+        labels: [],
+        dedupeScope: 'project',
+      }),
+    ).then(
+      () => 'written',
+      (error: unknown) => {
+        if (error instanceof TaskError) return error.code;
+        throw error;
+      },
+    );
+    const kept = await loadTaskOrThrow(sql, imported.taskId ?? '', orgId);
+    record(
+      'dispatch fences: an agent cannot take off a label a held gate governs the task by [TASK-R88]',
+      dodge === 'TASK_LABEL_GATE_HELD' && kept.labelIds.includes(opsLabel),
+      `dodge=${JSON.stringify(dodge)} labels=${JSON.stringify(kept.labelIds)}`,
     );
   } finally {
     await release();

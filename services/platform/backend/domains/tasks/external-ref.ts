@@ -27,6 +27,7 @@ import { describeLegacyQuarantine } from '../automations/legacy-quarantine.ts';
 import { beginRunInTx } from '../automations/store.ts';
 import { prepareSurfaceText } from '../collab/mention-directory.ts';
 import { emitEvent } from '../events/emit.ts';
+import { heldGateDodgedByLabelRemoval } from './dispatch-gates.ts';
 import { endRepeatForAutomationOwner } from './repeat.ts';
 import {
   closePendingTaskReviewOnStatusLeave,
@@ -471,6 +472,25 @@ export async function upsertTaskByExternalRef(
           })) ?? [])
         : existing.labelIds;
     const labelsChanged = labelSetChanged(existing.labelIds, labelIds);
+    // An agent or an automation does not take off a label a held dispatch
+    // gate governs the task by (TASK-R88): the label would carry the task
+    // out from under the gate. A person's call is never refused here.
+    if (labelsChanged && args.creatorType !== 'user') {
+      const gate = await heldGateDodgedByLabelRemoval(tx, {
+        organizationId: args.organizationId,
+        projectId: existing.projectId,
+        fromLabelIds: existing.labelIds,
+        toLabelIds: labelIds,
+      });
+      if (gate !== null) {
+        throw new TaskError(
+          'TASK_LABEL_GATE_HELD',
+          'A dispatch gate holds this task by a label the call would take off; the label stays until the gate opens',
+          409,
+          { gate },
+        );
+      }
+    }
 
     // Attribution backfill for a task that predates its owner — an existing
     // assignee (human triage, another app) is never clobbered.

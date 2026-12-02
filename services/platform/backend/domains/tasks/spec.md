@@ -730,21 +730,39 @@ task and holds now (`TASK-R51`) holds the start: it answers `held` with the gate
 nothing is assigned, started, admitted or counted. On a board the dispatch serves, a task the
 source does not take is refused (`AGENT_START_FORBIDDEN`), as the pass would never take it
 (`TASK-R71`): its label filter does not select it, or it waits in a ready-work column (Backlog,
-To do) the source takes no work from. A task already In progress or In review there is not
-judged by its column: it is work under way, which a restart, a repair or a resumption carries
-on. A standing role's task is neither held nor refused, and a person's Start is never held by
-a gate.
+To do) the source takes no work from. A task already In progress or In review there is judged
+by the column a person last put it in, read past the moves an agent, an automation or a mirror
+made since: a person's own move or Start into work is work under way, which a restart, a repair
+or a resumption carries on, while a task an automation carried out of a column the source does
+not take from is still refused, and one an agent or automation created straight into a column of
+work is taken only by a source that takes from every ready-work column. A standing role's task
+is neither held nor refused, and a person's Start is never held by a gate.
+
+While a gate holds, an agent or an automation cannot take off a task's label the gate governs
+it by (`TASK_LABEL_GATE_HELD`, 409, with the gate's key): the external-ref upsert is the door
+through which they replace a task's labels, and without the refusal a run could carry its task,
+or another, out from under the gate. Every dispatch whose gates reach the board is asked, the
+board's own project's and those that serve it. A person's edit is never refused.
 
 The automatic retry of a run an automation, an agent or the dispatch started is judged the
 same way when it would start (`task.agent_retry`), since it continues an automated start: while
-a gate holds the task, the retry starts nothing, records why on the task's timeline
-(`agent_run.refused`, `dispatch_gate_held`, with the gate's key) and ends the failed run's
-retries, telling the people it answers to. It is judged before the retry budget and the per-task
-hourly budget (`TASK-R12`), so a held retry spends neither: no run is inserted. It does not
-wait for the gate to open — a failed run whose retry a gate held is restarted like any failed
-run, by the dispatch, a manager or a person, once the gate opens. A served board's source that
-no longer takes the task ends the retry as `agent_out_of_reach`. The retry of a run a person
-started is never held, as the person's Start is not.
+a gate holds the task, the retry starts nothing and stays armed. It looks again a minute later,
+the wait doubling with each look to five minutes at most, so it starts the task within five
+minutes of the gate opening — the task sits In progress, a column the dispatch pass never takes
+work from, so nothing else would. Its first hold records why on the task's timeline
+(`agent_run.refused`, `dispatch_gate_held`, with the gate's key). It is judged before the retry
+budget and the per-task hourly budget (`TASK-R12`), so a held retry spends neither: no run is
+inserted. Every other guard of the retry is judged again at each look, so a person who moves,
+reassigns or starts the task meanwhile ends it as usual; until then the armed retry holds its
+agent's place in the pass, as any armed retry does. A served board's source that no longer takes
+the task ends the retry as `agent_out_of_reach`. The retry of a run a person started is never
+held, as the person's Start is not.
+
+A gate's state is read when a start, or a retry's look, is judged, in that start's own
+transaction, and a report on the gate is written in another: a start judged in the moment
+before a report that holds the gate commits goes ahead, as one by the dispatch pass does in the
+same window. A gate holds the work that would start after its report, not a start already
+judged.
 
 - **Example**: Fleet's dispatch serves Operations for tasks labelled `repo:ops` in **To do**,
   and its gate `live-config-lock` governs that label. The deploy watcher reports it held. The
@@ -753,7 +771,10 @@ started is never held, as the person's Start is not.
   Coder on "Filed without its label" → refused, and on "Parked in the backlog", labelled
   `repo:ops` but in **Backlog** → refused. The watcher reports the gate open, and the Lead
   starts the Coder again → started. The watcher reports it held again and the Coder's run
-  fails → no retry starts; the timeline says `live-config-lock` held it.
+  fails → no retry starts; the timeline says `live-config-lock` held it. The watcher reports it
+  open → within five minutes the retry starts the Coder again. An automation moves "Parked in
+  the backlog" to **In progress** and starts the Coder → refused. The Coder takes `repo:ops` off
+  an imported task while the gate holds → `TASK_LABEL_GATE_HELD`.
 
 ## Managed tasks and labels
 

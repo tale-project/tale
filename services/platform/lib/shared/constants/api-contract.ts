@@ -918,9 +918,14 @@
  * dispatch serves, a task the source does not take — its label filter does
  * not select it, or it waits in a ready-work column the source takes no
  * work from — is refused with `AGENT_START_FORBIDDEN`. The automatic retry
- * of an automated run is held by the same gates. Not purely additive: a
- * call that started before can now fail with `AGENT_START_FORBIDDEN` or
- * answer the new reason `held`, so a caller must handle both. No request
+ * of an automated run is held by the same gates, and starts once they open.
+ * A task an automation or an agent moved into In progress on such a board is
+ * judged by the column a person last put it in. An agent's or an
+ * automation's external-ref upsert that would take off a label a held gate
+ * governs the task by is refused with `TASK_LABEL_GATE_HELD`. Not purely
+ * additive: a call that started before can now fail with
+ * `AGENT_START_FORBIDDEN` or `TASK_LABEL_GATE_HELD`, or answer the new
+ * reason `held`, so a caller must handle them. No request
  * shape and no REST operation changes.
  */
 export const API_CONTRACT_VERSION = '3.54.0';

@@ -118,6 +118,7 @@ import {
 import { createCtxShim } from '../lib/ctx-shim.ts';
 import { createDrainProbe } from '../lib/drain-probe.ts';
 import { processShutdown } from '../lib/shutdown.ts';
+import { addJobInTx } from './enqueue.ts';
 
 /** What the worker hands a handler beside its payload. */
 export interface TaskContext {
@@ -309,6 +310,13 @@ function driveWindowSignal(context: TaskContext | undefined): AbortSignal {
     : AbortSignal.any([context.signal, processShutdown.signal]);
 }
 
+/** How long a retry a dispatch gate holds waits before it looks again:
+ * one minute, doubling with each check that found the gate holding, five at
+ * most — so a held retry starts within five minutes of the gate opening. */
+export function gateHeldRecheckMs(checks: number): number {
+  return Math.min(60_000 * 2 ** Math.min(checks, 8), 5 * 60_000);
+}
+
 export function createTaskList(deps: TaskDeps): BackendTaskList {
   // Read at most every few seconds, by every walker this process runs: a
   // walker on a replica a deploy is draining hands its run on at its next
@@ -322,6 +330,7 @@ export function createTaskList(deps: TaskDeps): BackendTaskList {
         agentId: z.string().min(1),
         expectedRunId: z.string().min(1),
         startAfterMs: z.number().optional(),
+        gateHeldChecks: z.number().int().nonnegative().optional(),
       })
       .parse(payload);
     // The 0.5 port of `kickAutoRetryRun`: every guard re-derived in ONE
@@ -467,10 +476,16 @@ export function createTaskList(deps: TaskDeps): BackendTaskList {
       // the task now holds its retry, and a served board's source that no
       // longer takes the task refuses it. Judged before the per-task budget,
       // so a held retry inserts no run and spends neither the retry budget
-      // nor the hour's automated starts. The failed run's retry ends here —
-      // when the gate opens, the dispatch, a manager or a person starts the
-      // task again — and the people it answers to are told why. A person's
-      // run is never held, as a person's Start is not.
+      // nor the hour's automated starts. A held retry stays armed: the task
+      // sits In progress, a column the dispatch pass never takes work from,
+      // so nothing else would start it again once the gate opens. This
+      // delivery queues the next check of the same decision instead (one
+      // minute, doubling to five), and the first hold tells the task's
+      // timeline which gate held it. Every guard above is re-derived on that
+      // check, so a person who moves or reassigns the task meanwhile ends
+      // the retry as usual. Until the gate opens, the armed retry holds its
+      // agent's place in the pass, as any armed retry does. A person's run
+      // is never held, as a person's Start is not.
       if (startedVia !== undefined) {
         const fence = await readDispatchStartFence(tx, {
           organizationId: input.organizationId,
@@ -483,19 +498,44 @@ export function createTaskList(deps: TaskDeps): BackendTaskList {
           },
         });
         if (fence?.kind === 'held') {
-          await recordActivity(tx, {
-            task: {
-              id: input.taskId,
+          const checks = input.gateHeldChecks ?? 0;
+          if (checks === 0) {
+            await recordActivity(tx, {
+              task: {
+                id: input.taskId,
+                organizationId: input.organizationId,
+                projectId: task.projectId,
+              },
+              actorType: 'agent',
+              actorId: input.agentId,
+              action: 'agent_run.refused',
+              toValue: 'dispatch_gate_held',
+              context: { gate: fence.gate, runId: newest.id },
+            });
+          }
+          // Re-stamped, so the lost-retry sweep sees a live arm rather than
+          // one an hour old with its check queued behind it.
+          await tx`
+            UPDATE app.project_agent_runs
+            SET auto_retry_armed_at_ms = ${Date.now()}
+            WHERE id = ${newest.id} AND status = 'failed'
+              AND auto_retry_refused_at_ms IS NULL
+          `;
+          await addJobInTx(
+            tx,
+            'task.agent_retry',
+            {
               organizationId: input.organizationId,
-              projectId: task.projectId,
+              taskId: input.taskId,
+              agentId: input.agentId,
+              expectedRunId: input.expectedRunId,
+              ...(input.startAfterMs !== undefined
+                ? { startAfterMs: input.startAfterMs }
+                : {}),
+              gateHeldChecks: checks + 1,
             },
-            actorType: 'agent',
-            actorId: input.agentId,
-            action: 'agent_run.refused',
-            toValue: 'dispatch_gate_held',
-            context: { gate: fence.gate, runId: newest.id },
-          });
-          await retire(true);
+            { startAfter: new Date(Date.now() + gateHeldRecheckMs(checks)) },
+          );
           return 'dispatch_gate_held';
         }
         if (fence?.kind === 'filtered') {

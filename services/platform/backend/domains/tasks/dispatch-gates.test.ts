@@ -13,6 +13,8 @@ import {
   judgeDispatchStartFence,
   judgeGate,
   labelFilterSelects,
+  readyOrigin,
+  type ColumnTrailEntry,
   type GateState,
 } from './dispatch-gates.ts';
 
@@ -230,6 +232,7 @@ describe("a start by an agent or an automation honours the gates and the source 
       labelIds: string[];
       /** The task's column (default: To do). */
       status?: string;
+      readyOrigin?: string | null;
     };
     states?: ReadonlyMap<string, GateState>;
     now?: number;
@@ -357,6 +360,105 @@ describe("a start by an agent or an automation honours the gates and the source 
     expect(
       fence({ task: { ...task, labelIds: [], status: 'backlog' } }),
     ).toEqual({ kind: 'filtered', by: 'labels' });
+  });
+
+  it("judges a task an automation carried into work by the column it waited in, so a move cannot dodge the source's columns", () => {
+    const task = {
+      id: 't9',
+      projectId: 'operations',
+      labelIds: ['label-ops'],
+      status: 'in_progress',
+    };
+    // Backlog, which the source does not take from, then an automation's
+    // move into In progress: refused as Backlog work.
+    expect(fence({ task: { ...task, readyOrigin: 'backlog' } })).toEqual({
+      kind: 'filtered',
+      by: 'status',
+    });
+    expect(fence({ task: { ...task, readyOrigin: 'todo' } })).toBeNull();
+    // A person put it In progress: work under way.
+    expect(fence({ task: { ...task, readyOrigin: 'in_progress' } })).toBeNull();
+    // Created straight into work by an automation: no column anyone chose,
+    // so only a source that takes every ready-work column takes it.
+    expect(fence({ task: { ...task, readyOrigin: null } })).toEqual({
+      kind: 'filtered',
+      by: 'status',
+    });
+    const everyColumn: ProjectDispatch = {
+      ...fleet,
+      sources: [
+        {
+          projectId: 'operations',
+          statuses: ['todo', 'backlog'],
+          labels: { include: ['repo:ops'] },
+        },
+      ],
+    };
+    expect(
+      fence({ config: everyColumn, task: { ...task, readyOrigin: null } }),
+    ).toBeNull();
+    // The dispatch's own board is never judged by column.
+    expect(
+      fence({
+        task: { ...task, projectId: 'fleet', readyOrigin: 'backlog' },
+      }),
+    ).toBeNull();
+  });
+
+  it('reads the column a person last chose past the moves agents and automations made since', () => {
+    const user = (
+      action: ColumnTrailEntry['action'],
+      fromValue: string | null,
+      toValue: string,
+    ): ColumnTrailEntry => ({ actorType: 'user', action, fromValue, toValue });
+    const agent = (
+      action: ColumnTrailEntry['action'],
+      fromValue: string | null,
+      toValue: string,
+    ): ColumnTrailEntry => ({ actorType: 'agent', action, fromValue, toValue });
+    // Nothing recorded, or a person's own move last: the current column.
+    expect(readyOrigin([], 'in_progress')).toBe('in_progress');
+    expect(
+      readyOrigin(
+        [user('status.changed', 'backlog', 'in_progress')],
+        'in_progress',
+      ),
+    ).toBe('in_progress');
+    // A person's Backlog, then an automation's moves through To do into In
+    // progress: Backlog.
+    expect(
+      readyOrigin(
+        [
+          agent('status.changed', 'todo', 'in_progress'),
+          agent('status.changed', 'backlog', 'todo'),
+          user('status.changed', 'todo', 'backlog'),
+          user('created', null, 'todo'),
+        ],
+        'in_progress',
+      ),
+    ).toBe('backlog');
+    // Work the dispatch took from To do and an agent parked In review.
+    expect(
+      readyOrigin(
+        [
+          agent('status.changed', 'in_progress', 'in_review'),
+          agent('status.changed', 'todo', 'in_progress'),
+          agent('created', null, 'todo'),
+        ],
+        'in_review',
+      ),
+    ).toBe('todo');
+    // Created straight into work by an automation: no column anyone chose.
+    expect(
+      readyOrigin([agent('created', null, 'in_progress')], 'in_progress'),
+    ).toBeNull();
+    // A trail longer than the read: the earliest move it holds.
+    expect(
+      readyOrigin(
+        [agent('status.changed', 'backlog', 'in_progress')],
+        'in_progress',
+      ),
+    ).toBe('backlog');
   });
 
   it("never holds or filters a standing role's task", () => {

@@ -498,6 +498,10 @@ export interface AgentRetryPayload {
   /** The checks a retry took while its agent was busy, on a check an
    * earlier image queued; read by nothing. */
   agentBusyWaits?: number;
+  /** The checks this retry already took while a gate of its agent's
+   * dispatch held the task (TASK-R88): its next check waits longer, and
+   * only the first tells the task's timeline. */
+  gateHeldChecks?: number;
 }
 
 export interface TaskQueueOptions {

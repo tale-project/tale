@@ -297,6 +297,10 @@ const APP_ONLY_CODES: ReadonlySet<string> = new Set<string>([
   // native retries. REST start/review bodies carry no reviewBatchId or
   // reviewBatch, so their ordinary task kicks never check that authority.
   'TASK_REVIEW_FORBIDDEN',
+  // A label a held dispatch gate governs a task by stays on it against an
+  // agent's or an automation's intake (TASK-R88); the REST intake is a
+  // person's and is never refused it.
+  'TASK_LABEL_GATE_HELD',
   // Guarded repair admission is native-only; REST exposes no repair start.
   'TASK_REPAIR_STALE',
   'TASK_SCHEDULE_INVALID',

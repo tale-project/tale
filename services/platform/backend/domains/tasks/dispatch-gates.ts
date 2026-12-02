@@ -1,6 +1,7 @@
 import {
   DISPATCH_DEFAULTS,
   DISPATCH_STATUSES,
+  storedProjectDispatchSchema,
   type DispatchGateReport,
   type ProjectDispatch,
   type ProjectDispatchGate,
@@ -246,15 +247,79 @@ export type DispatchStartFence =
  * ready-work columns (Backlog, To do) are judged: a task already In
  * progress or In review on a served board is work the dispatch's agents
  * carry on (a restart, a repair, a resumption), not ready work it takes, and
- * a closed one is answered by the start's own column rules. */
+ * a closed one is answered by the start's own column rules. `null` is a
+ * ready-work column nobody can name (`readyOrigin`): taken only by a source
+ * that takes from every ready-work column. */
 function sourceTakesColumn(
   statuses: readonly string[],
-  status: string,
+  status: string | null,
 ): boolean {
+  if (status === null) {
+    return DISPATCH_STATUSES.every((ready) => statuses.includes(ready));
+  }
   return (
     !(DISPATCH_STATUSES as readonly string[]).includes(status) ||
     statuses.includes(status)
   );
+}
+
+/** One line of a task's column trail: a move or the creation. */
+export interface ColumnTrailEntry {
+  actorType: 'user' | 'agent';
+  action: 'status.changed' | 'created';
+  fromValue: string | null;
+  toValue: string | null;
+}
+
+/**
+ * The column a task sitting In progress or In review is judged by on a
+ * board a dispatch serves: the one a person last put it in, read past the
+ * moves an agent, an automation or a mirror made since. Without this, an
+ * automation that may move the board's tasks could carry a task the source
+ * takes no ready work from (Backlog, say) into In progress and then start
+ * the dispatch's agent on it, past the source's columns. A person's own move
+ * or Start into In progress is a person's decision and is judged as where
+ * it put the task. `trail` comes newest first. The answer is the task's
+ * current column when no automated move came after a person's (or nothing
+ * is recorded), the column the earliest automated move left otherwise, and
+ * `null` for a task an automation or an agent created straight into a
+ * column of work: it waited in no ready-work column anyone chose.
+ */
+export function readyOrigin(
+  trail: readonly ColumnTrailEntry[],
+  status: string,
+): string | null {
+  let origin = status;
+  for (const entry of trail) {
+    if (entry.actorType === 'user') return entry.toValue ?? origin;
+    if (entry.action === 'created') {
+      return entry.toValue !== null &&
+        (DISPATCH_STATUSES as readonly string[]).includes(entry.toValue)
+        ? entry.toValue
+        : null;
+    }
+    origin = entry.fromValue ?? origin;
+  }
+  return origin;
+}
+
+/** How far back {@link readTaskColumnTrail} reads. */
+const COLUMN_TRAIL_LIMIT = 100;
+
+/** A task's moves and creation, newest first, for {@link readyOrigin}. */
+export async function readTaskColumnTrail(
+  sql: Sql | TransactionSql,
+  args: { organizationId: string; taskId: string },
+): Promise<ColumnTrailEntry[]> {
+  return sql<ColumnTrailEntry[]>`
+    SELECT actor_type AS "actorType", action, from_value AS "fromValue",
+           to_value AS "toValue"
+    FROM app.task_activity
+    WHERE task_id = ${args.taskId} AND org_id = ${args.organizationId}
+      AND action IN ('status.changed', 'created')
+    ORDER BY id DESC
+    LIMIT ${COLUMN_TRAIL_LIMIT}
+  `;
 }
 
 /**
@@ -273,6 +338,9 @@ function sourceTakesColumn(
  * columns when the task waits in a ready-work column (Backlog, To do) the
  * source does not take from; the agent reaches that board only through this
  * dispatch (`dispatch-reach.ts`), so only for the work the dispatch takes.
+ * A task In progress or In review there is judged by the column a person
+ * last put it in (`task.readyOrigin`, {@link readyOrigin}), so an
+ * automation's move into work does not carry it past the source's columns.
  * A standing role's task is neither held nor filtered: its schedule starts
  * it, as the pass never holds it. A project with no dispatch, or one this
  * version cannot read, puts no fence on its agents.
@@ -288,6 +356,9 @@ export function judgeDispatchStartFence(args: {
     projectId: string;
     status: string;
     labelIds: readonly string[];
+    /** The column the source judges on a served board, when it is not the
+     * task's own ({@link readyOrigin}); `null` for one nobody chose. */
+    readyOrigin?: string | null;
   };
   states: ReadonlyMap<string, GateState>;
   /** The task's board's labels by lower-cased name, for every name the
@@ -307,7 +378,9 @@ export function judgeDispatchStartFence(args: {
       if (!labelFilterSelects(source.labels, args.labelIds, task.labelIds)) {
         return { kind: 'filtered', by: 'labels' };
       }
-      if (!sourceTakesColumn(sourceStatuses(config, source), task.status)) {
+      const column =
+        task.readyOrigin === undefined ? task.status : task.readyOrigin;
+      if (!sourceTakesColumn(sourceStatuses(config, source), column)) {
         return { kind: 'filtered', by: 'status' };
       }
     }
@@ -370,14 +443,95 @@ export async function readDispatchStartFence(
     projectIds: [args.task.projectId],
     names,
   });
+  const origin =
+    source !== undefined &&
+    (args.task.status === 'in_progress' || args.task.status === 'in_review')
+      ? readyOrigin(
+          await readTaskColumnTrail(sql, {
+            organizationId: args.organizationId,
+            taskId: args.task.id,
+          }),
+          args.task.status,
+        )
+      : undefined;
   return judgeDispatchStartFence({
     config,
     dispatchProjectId: args.dispatchProjectId,
-    task: args.task,
+    task: {
+      ...args.task,
+      ...(origin !== undefined ? { readyOrigin: origin } : {}),
+    },
     states,
     labelIds,
     now: args.now ?? Date.now(),
   });
+}
+
+/**
+ * The gate a label removal would dodge: a gate that holds now and governs a
+ * task by one of its labels (`labels` on the gate), which the task wears
+ * before the change and would no longer wear after it. Every dispatch whose
+ * gates reach the task's board is asked — the board's own project's and
+ * those that list the board among their sources, switched on or off, as
+ * {@link judgeDispatchStartFence} asks the started agent's — since any of
+ * them may start work on it. Agents and automations change a task's labels
+ * through the external-ref upsert (`external-ref.ts`); a label a held gate
+ * governs stays on the task until the gate opens, so a run cannot slip its
+ * own work, or another task, out from under a freeze by taking the label
+ * off. A person's edit is never refused here. Answers the gate's key, or
+ * null.
+ */
+export async function heldGateDodgedByLabelRemoval(
+  sql: Sql | TransactionSql,
+  args: {
+    organizationId: string;
+    projectId: string;
+    fromLabelIds: readonly string[];
+    toLabelIds: readonly string[];
+    now?: number;
+  },
+): Promise<string | null> {
+  const removed = args.fromLabelIds.filter(
+    (id) => !args.toLabelIds.includes(id),
+  );
+  if (removed.length === 0) return null;
+  const rows = await sql<{ projectId: string; config: unknown }[]>`
+    SELECT d.project_id AS "projectId", d.config
+    FROM app.project_dispatch d
+    WHERE d.org_id = ${args.organizationId}
+      AND jsonb_array_length(coalesce(d.config -> 'gates', '[]'::jsonb)) > 0
+      AND (d.project_id = ${args.projectId}
+        OR d.config -> 'sources' @> ${sql.json([{ projectId: args.projectId }])})
+    ORDER BY d.project_id
+  `;
+  const now = args.now ?? Date.now();
+  for (const row of rows) {
+    const parsed = storedProjectDispatchSchema.safeParse(row.config);
+    if (!parsed.success) continue;
+    const gates = (parsed.data.gates ?? []).filter(
+      (gate) => gate.labels !== undefined,
+    );
+    if (gates.length === 0) continue;
+    const labelIds = await labelIdsByName(sql, {
+      organizationId: args.organizationId,
+      projectIds: [args.projectId],
+      names: gates.flatMap((gate) => gate.labels ?? []),
+    });
+    const states = await readGateStates(sql, row.projectId);
+    for (const gate of gates) {
+      const gateLabelIds = (gate.labels ?? []).flatMap(
+        (name) => labelIds.get(name.toLowerCase()) ?? [],
+      );
+      if (
+        gateGoverns(gate, gateLabelIds, args.fromLabelIds) &&
+        !gateGoverns(gate, gateLabelIds, args.toLabelIds) &&
+        judgeGate(gate, states.get(gate.key), now).held
+      ) {
+        return gate.key;
+      }
+    }
+  }
+  return null;
 }
 
 export async function readGateStates(
