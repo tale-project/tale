@@ -142,6 +142,24 @@ describe('Forgejo issue intake', () => {
     });
   });
 
+  it('names who opened each issue, with no standing Forgejo does not name [TASK-R89]', async () => {
+    fetchPage.mockResolvedValueOnce(
+      response([forgejoIssue(1), forgejoIssue(2, { user: null })]),
+    );
+    const imported = (await list()) as {
+      issues: Array<{ author?: unknown; repository?: unknown }>;
+    };
+    expect(imported.issues.map((issue) => issue.author)).toEqual([
+      { login: 'mia' },
+      undefined,
+    ]);
+    // The repository, on its instance, that the standing would hold on.
+    expect(imported.issues.map((issue) => issue.repository)).toEqual([
+      { endpoint, repositoryId: 30, fullName: 'example/web' },
+      { endpoint, repositoryId: 30, fullName: 'example/web' },
+    ]);
+  });
+
   it('reads the open pull requests one user opened [TASK-R64]', async () => {
     const labels = [{ name: 'dependencies' }, { name: 'UI' }];
     fetchPage.mockResolvedValueOnce(

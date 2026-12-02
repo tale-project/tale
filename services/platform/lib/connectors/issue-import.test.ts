@@ -90,6 +90,47 @@ describe('GitHub live issue intake', () => {
     expect(fetchPage.mock.calls[1]?.[0]).toContain('page=2');
   });
 
+  it('names who opened each issue and their standing on the repository [TASK-R89]', async () => {
+    fetchPage.mockResolvedValueOnce(
+      response([
+        {
+          ...githubIssue(1),
+          user: { login: 'octocat' },
+          author_association: 'NONE',
+        },
+        { ...githubIssue(2), user: { login: 'hubot' } },
+        {
+          ...githubIssue(3),
+          user: null,
+          author_association: 'MEMBER',
+        },
+        {
+          ...githubIssue(4),
+          user: { login: 'mona' },
+          author_association: 'SOMETHING_NEW',
+        },
+      ]),
+    );
+    const listed = (await run('github')) as {
+      issues: Array<{ author?: unknown; repository?: unknown }>;
+    };
+    expect(listed.issues.map((issue) => issue.author)).toEqual([
+      { login: 'octocat', association: 'NONE' },
+      { login: 'hubot' },
+      undefined,
+      // A standing this version does not know is left unnamed, never guessed.
+      { login: 'mona' },
+    ]);
+    // The standing holds on this repository: each issue names it, by its
+    // stable id and its name as GitHub links it.
+    expect(listed.issues.map((issue) => issue.repository)).toEqual(
+      Array.from({ length: 4 }, () => ({
+        repositoryId: 10,
+        fullName: 'Example/Web',
+      })),
+    );
+  });
+
   it('looks past a full page of pull requests and reports a real issue limit', async () => {
     fetchPage.mockResolvedValueOnce(
       response(

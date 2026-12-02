@@ -2047,6 +2047,68 @@ describe('dispatchWorkspaceToolImpl — write tools (task family + document_crea
     });
   });
 
+  it('task_find names where a task came from, and nothing it cannot read [TASK-R89]', async () => {
+    const row = {
+      number: 7,
+      title: 'Login page 500',
+      status: 'backlog',
+      projectId: 'proj_1',
+      commentCount: 0,
+      createdAt: 1_787_124_301_288,
+      updatedAt: 1_787_210_701_288,
+    };
+    const { dispatch } = await getActions();
+    const { ctx } = createCtx({
+      readQuery: vi.fn((ref: unknown) =>
+        Promise.resolve(
+          fnName(ref).includes('listTasksForAgent')
+            ? [
+                {
+                  ...row,
+                  _id: 'task_1',
+                  provenance: {
+                    system: 'github',
+                    repository: { repositoryId: 4242, fullName: 'example/web' },
+                    author: { login: 'octocat', association: 'NONE' },
+                  },
+                },
+                { ...row, _id: 'task_2' },
+                // A standing with no repository it holds on reads as none.
+                {
+                  ...row,
+                  _id: 'task_4',
+                  provenance: {
+                    system: 'github',
+                    author: { login: 'mallory', association: 'OWNER' },
+                  },
+                },
+                // A newer image's value reads as none, never as a guess.
+                { ...row, _id: 'task_3', provenance: { system: 'jira' } },
+              ]
+            : fnName(ref).includes('getProjectLabelsForOrg')
+              ? []
+              : null,
+        ),
+      ),
+    });
+    const result = await dispatch(ctx, {
+      ...BASE,
+      tool: 'task_find',
+      callArgs: {},
+    });
+    const tasks = (result.output as { tasks: Record<string, unknown>[] }).tasks;
+    expect(tasks.map((task) => task.provenance)).toEqual([
+      {
+        system: 'github',
+        repository: { repositoryId: 4242, fullName: 'example/web' },
+        author: { login: 'octocat', association: 'NONE' },
+      },
+      undefined,
+      undefined,
+      undefined,
+    ]);
+  });
+
   it('task_get shows the schedule in ISO dates and the repeat rule as stored', async () => {
     // A repeating task's next copy comes from its close, so an agent that
     // closes one should see that it repeats — and when it is due.

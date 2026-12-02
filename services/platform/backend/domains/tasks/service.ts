@@ -203,6 +203,9 @@ export interface TaskRow {
   externalUrl: string | null;
   externalSourceId?: string | null;
   externalIssue?: TaskExternalIssue | null;
+  /** Where the task came from, recorded once at its creation and never
+   * changed (TASK-R89): read it through `readTaskProvenance`. */
+  provenance?: unknown;
   threadId: string | null;
   discussionThreadId: string | null;
   sourceDiscussionThreadId: string | null;
@@ -250,7 +253,7 @@ export const TASK_COLUMNS = `
   parent_task_id AS "parentTaskId", comment_count AS "commentCount", rank,
   external_system AS "externalSystem", external_id AS "externalId",
   external_url AS "externalUrl", external_source_id AS "externalSourceId",
-  external_issue AS "externalIssue", thread_id AS "threadId",
+  external_issue AS "externalIssue", provenance, thread_id AS "threadId",
   discussion_thread_id AS "discussionThreadId",
   source_discussion_thread_id AS "sourceDiscussionThreadId",
   start_date_ms::float8 AS "startDate",

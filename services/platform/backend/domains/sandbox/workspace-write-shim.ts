@@ -114,6 +114,7 @@ function toAgentTaskDoc(task: TaskRow): Record<string, unknown> {
       externalSystem: task.externalSystem,
       externalId: task.externalId,
       externalUrl: task.externalUrl,
+      provenance: task.provenance,
       commentCount: task.commentCount,
       createdAt: task.createdAt,
       updatedAt: task.updatedAt,

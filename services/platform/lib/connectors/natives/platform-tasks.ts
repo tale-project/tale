@@ -18,6 +18,10 @@ import {
   type IssueTrackerSystem,
   type TaskExternalIssue,
 } from '@tale/shared/schemas/task-external-issue';
+import type {
+  TaskAuthor,
+  TaskProvenanceRepository,
+} from '@tale/shared/schemas/task-provenance';
 import { z } from 'zod';
 
 import { importedTaskTitleRefusal } from '../../../backend/core/tasks/helpers';
@@ -120,6 +124,13 @@ export interface WorkflowIssueInput {
   description?: string;
   externalUrl?: string;
   externalIssue?: TaskExternalIssue;
+  /** Who opened the issue, as Tale's own issue sync read it from the
+   * tracker: a task this write creates records it as its provenance. The
+   * workflow door's input has no such field, so only the sync names one. */
+  author?: TaskAuthor;
+  /** The repository the issue lives in, as the issue sync read it: the
+   * provenance records it with the author. */
+  repository?: TaskProvenanceRepository;
   /** Labels a task this write creates is given; a task that exists keeps
    * its own. */
   labels?: string[];

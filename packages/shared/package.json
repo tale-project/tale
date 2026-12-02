@@ -51,6 +51,7 @@
     "./schemas/automation-template": "./src/schemas/automation-template.ts",
     "./schemas/task-contract": "./src/schemas/task-contract.ts",
     "./schemas/task-external-issue": "./src/schemas/task-external-issue.ts",
+    "./schemas/task-provenance": "./src/schemas/task-provenance.ts",
     "./schemas/task-external-status": "./src/schemas/task-external-status.ts",
     "./schemas/task-review": "./src/schemas/task-review.ts",
     "./schemas/task-review-batch": "./src/schemas/task-review-batch.ts",

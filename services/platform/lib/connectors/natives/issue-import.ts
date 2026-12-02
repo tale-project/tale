@@ -5,6 +5,13 @@ import {
   type IssueTrackerSystem,
   type TaskExternalIssue,
 } from '@tale/shared/schemas/task-external-issue';
+import {
+  TASK_AUTHOR_ASSOCIATIONS,
+  taskAuthorSchema,
+  taskProvenanceRepositorySchema,
+  type TaskAuthor,
+  type TaskProvenanceRepository,
+} from '@tale/shared/schemas/task-provenance';
 import PQueue from 'p-queue';
 /** Read-only vendor issue synchronization. Every tracker shares bounded,
  * resumable discovery and returns the same task-intake shape. Source
@@ -31,6 +38,44 @@ export interface ImportedIssue {
   title: string;
   description: string;
   externalIssue: TaskExternalIssue;
+  /** Who opened the issue, as the tracker answered: recorded as the
+   * task's provenance when the sync creates it (TASK-R89). */
+  author?: TaskAuthor;
+  /** The repository the issue lives in, on a code host: the provenance
+   * records it with the author, whose standing holds on it alone. */
+  repository?: TaskProvenanceRepository;
+}
+
+/** The repository an issue was read from, as its provenance names it; none
+ * when what the tracker answered cannot name one. */
+export function issueRepository(args: {
+  endpoint?: string;
+  repositoryId: number;
+  fullName: string;
+}): TaskProvenanceRepository | undefined {
+  const repository = taskProvenanceRepositorySchema.safeParse(args);
+  return repository.success ? repository.data : undefined;
+}
+
+/** Who opened an issue row, read from its `user.login` and, on GitHub, its
+ * `author_association`; none for a row with no user, and no standing for
+ * one this version does not know. */
+export function issueAuthor(row: unknown): TaskAuthor | undefined {
+  if (typeof row !== 'object' || row === null) return undefined;
+  const user = 'user' in row ? row.user : undefined;
+  const login =
+    typeof user === 'object' && user !== null && 'login' in user
+      ? user.login
+      : undefined;
+  const association =
+    'author_association' in row ? row.author_association : undefined;
+  const author = taskAuthorSchema.safeParse({
+    login,
+    ...(TASK_AUTHOR_ASSOCIATIONS.some((known) => known === association)
+      ? { association }
+      : {}),
+  });
+  return author.success ? author.data : undefined;
 }
 
 /** The longest a rate limit may ask the sync to wait. A reset further out
@@ -393,6 +438,11 @@ function githubIssue(raw: unknown, repositoryId: number): ImportedIssue {
   )
     invalid('GitHub returned an invalid issue URL.');
   const description = storable(row.body ?? '').slice(0, 100000);
+  const author = issueAuthor(row);
+  const repository = issueRepository({
+    repositoryId,
+    fullName: `${ref[1]}/${ref[2]}`,
+  });
   return {
     externalSystem: 'github',
     externalId: `${ref[1]}/${ref[2]}#${row.number}`.toLowerCase(),
@@ -410,6 +460,8 @@ function githubIssue(raw: unknown, repositoryId: number): ImportedIssue {
       syncedAt: 0,
       ...(row.updated_at ? { updatedAt: row.updated_at } : {}),
     },
+    ...(author !== undefined ? { author } : {}),
+    ...(repository !== undefined ? { repository } : {}),
   };
 }
 const glitchtipIssueSchema = z
