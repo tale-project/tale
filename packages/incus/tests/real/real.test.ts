@@ -272,10 +272,13 @@ describe.skipIf(!REAL)('a real Incus', () => {
     const refused = await client
       .cancelOperation(operation.id)
       .catch((error: unknown) => error);
+    // Incus 7.6 answers 400 "can't be cancelled"; 7.7 checks the cancel
+    // access first and answers a restricted certificate 403. Either way the
+    // exec runs on to its end.
     expect(refused).toBeInstanceOf(IncusApiError);
-    expect(refused instanceof Error && refused.message).toContain(
-      "can't be cancelled",
-    );
+    expect(refused instanceof IncusApiError && refused.status).toBeOneOf([
+      400, 403,
+    ]);
     const done = await client.waitOperation(operation, 30_000);
     for (const path of Object.values(execResult(done).output)) {
       await client.sync('DELETE', path, { query: { project: PROJECT } });
