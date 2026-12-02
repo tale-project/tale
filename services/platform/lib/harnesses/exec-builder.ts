@@ -983,6 +983,7 @@ const SESSION_KEY_ENV = ['TALE_GATEWAY_TOKEN', 'TALE_CONNECTORS_TOKEN'];
 const HARNESS_KEYS_ENV = 'TALE_HARNESS_KEYS';
 const HARNESS_KEYS_EXE_ENV = 'TALE_HARNESS_KEYS_EXE';
 const HARNESS_KEYS_SCRIPT_ENV = 'TALE_HARNESS_KEYS_SCRIPT';
+const HARNESS_KEYS_VIA_ENV = 'TALE_HARNESS_KEYS_VIA';
 
 /**
  * Name the exec's keys for the harness guard: every credential, subscription
@@ -1015,4 +1016,6 @@ function markHarnessKeys(
   env[HARNESS_KEYS_EXE_ENV] = fact.keysGuard.exe.join(',');
   if (fact.keysGuard.script !== undefined)
     env[HARNESS_KEYS_SCRIPT_ENV] = fact.keysGuard.script;
+  if (fact.keysGuard.via !== undefined)
+    env[HARNESS_KEYS_VIA_ENV] = fact.keysGuard.via.join(',');
 }

@@ -36,7 +36,9 @@ import {
   HARNESS_KEYS_ENV,
   HARNESS_KEYS_EXE_ENV,
   HARNESS_KEYS_FD_ENV,
+  HARNESS_KEYS_ACK,
   HARNESS_KEYS_SCRIPT_ENV,
+  HARNESS_KEYS_VIA_ENV,
   takeHarnessKeys,
 } from './harness-keys.ts';
 import type { RunnerdExecEvent } from './protocol.ts';
@@ -116,6 +118,26 @@ describe('takeHarnessKeys', () => {
     const bare = { ...env };
     takeHarnessKeys(bare, null, { [HARNESS_GUARD_ALLOW_PTRACE_ENV]: '1' });
     expect(bare).toEqual({ TALE_GATEWAY_TOKEN: 'gw-key' });
+  });
+
+  test("names the carriers: the exec's own, then runnerd's shim", () => {
+    const env: NodeJS.ProcessEnv = {
+      TALE_GATEWAY_TOKEN: 'gw-key',
+      [HARNESS_KEYS_ENV]: 'TALE_GATEWAY_TOKEN',
+      [HARNESS_KEYS_EXE_ENV]: 'node',
+      [HARNESS_KEYS_VIA_ENV]: 'tale-pi-run',
+    };
+    const carried = { ...env };
+    takeHarnessKeys(carried, '/guard.so', {}, ['tale-exec-shim']);
+    expect(carried[HARNESS_KEYS_VIA_ENV]).toBe('tale-pi-run,tale-exec-shim');
+    const shimOnly: NodeJS.ProcessEnv = { ...env };
+    delete shimOnly[HARNESS_KEYS_VIA_ENV];
+    takeHarnessKeys(shimOnly, '/guard.so', {}, ['tale-exec-shim']);
+    expect(shimOnly[HARNESS_KEYS_VIA_ENV]).toBe('tale-exec-shim');
+    // Without a guard the carriers go with the rest.
+    const bare = { ...env };
+    takeHarnessKeys(bare, null, {}, ['tale-exec-shim']);
+    expect(bare[HARNESS_KEYS_VIA_ENV]).toBeUndefined();
   });
 });
 
@@ -275,12 +297,9 @@ function readAsSibling(
     : { refused: read.stderr.trim() };
 }
 
-/** The stand-in harness: behind a `sh` wrapper the keys pass through, node
- * prints its pid and a line about what it holds, then waits to be read. */
-const HARNESS = [
-  'sh',
-  '-c',
-  `exec node -e '
+/** The stand-in harness's program: node prints its pid and a line about
+ * what it holds, then waits to be read. */
+const HARNESS_NODE = `
     const key = process.env.TALE_GATEWAY_TOKEN ?? "";
     console.log(process.pid);
     console.log(JSON.stringify({
@@ -288,15 +307,31 @@ const HARNESS = [
       preload: process.env.LD_PRELOAD ?? null,
       fd: process.env.TALE_HARNESS_KEYS_FD ?? null,
       exe: process.env.TALE_HARNESS_KEYS_EXE ?? null,
+      via: process.env.TALE_HARNESS_KEYS_VIA ?? null,
     }));
     setTimeout(() => {}, 4000);
-  '`,
-];
+`;
+
+/** The stand-in harness: a `sh` wrapper the keys pass through (a carrier,
+ * as tale-pi-run is Pi's), which becomes node. With `stall`, the wrapper
+ * holds the descriptor and never runs node. */
+function harnessWrapper(stall = false): string {
+  const path = `${ROOT}/harness-wrapper${stall ? '-stall' : ''}`;
+  writeFileSync(
+    path,
+    stall
+      ? '#!/bin/sh\nsleep 8\n'
+      : `#!/bin/sh\nexec node -e '${HARNESS_NODE}'\n`,
+    { mode: 0o755 },
+  );
+  return path;
+}
 
 async function runHarness(
   guard: string | null,
   key: string,
   shim: string | undefined = BUILT?.shim,
+  exe = 'node',
 ): Promise<{
   pid: number;
   seen: {
@@ -304,6 +339,7 @@ async function runHarness(
     preload: string | null;
     fd: string | null;
     exe: string | null;
+    via: string | null;
   };
   /** Kill the harness and release the manager, once it has been read. */
   end: () => Promise<void>;
@@ -324,7 +360,7 @@ async function runHarness(
   const done = manager.run(
     {
       execId: `keys${randomUUID().slice(0, 8)}`,
-      command: HARNESS,
+      command: [harnessWrapper()],
       cwd: ROOT,
       timeoutMs: 10_000,
       stdoutMaxBytes: 1_000_000,
@@ -332,7 +368,8 @@ async function runHarness(
       env: {
         TALE_GATEWAY_TOKEN: key,
         [HARNESS_KEYS_ENV]: 'TALE_GATEWAY_TOKEN',
-        [HARNESS_KEYS_EXE_ENV]: 'node',
+        [HARNESS_KEYS_EXE_ENV]: exe,
+        [HARNESS_KEYS_VIA_ENV]: 'harness-wrapper',
       },
     },
     (event) => events.push(event),
@@ -371,13 +408,23 @@ describe('the real-process tests', () => {
   );
 });
 
-/** The shim's descriptors, from a harness's /proc entries. */
-function shimFds(pid: number): number[] {
+/** The shim's descriptors, from a harness's /proc entries: once it has
+ * closed what it carried and is dumpable again (the guard made it
+ * non-dumpable while it carried the keys' descriptor). */
+async function shimFds(pid: number): Promise<number[]> {
   const stat = readFileSync(`/proc/${pid}/stat`, 'latin1');
   const shimPid = Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[1]);
-  return readdirSync(`/proc/${shimPid}/fd`)
-    .map(Number)
-    .sort((a, b) => a - b);
+  const since = Date.now();
+  for (;;) {
+    try {
+      return readdirSync(`/proc/${shimPid}/fd`)
+        .map(Number)
+        .sort((a, b) => a - b);
+    } catch (error) {
+      if (Date.now() - since > 5_000) throw error;
+      await new Promise((r) => setTimeout(r, 20));
+    }
+  }
 }
 
 describe('a harness exec under the guard', () => {
@@ -403,7 +450,13 @@ describe('a harness exec under the guard', () => {
       const run = await runHarness(BUILT.guard, key);
       // The key reached the harness, past the wrapper, and the guard left
       // nothing for its children to load or read.
-      expect(run.seen).toEqual({ key, preload: null, fd: null, exe: null });
+      expect(run.seen).toEqual({
+        key,
+        preload: null,
+        fd: null,
+        exe: null,
+        via: null,
+      });
       const environ = readAsSibling(run.pid, 'environ');
       expect(environ.text).toBeUndefined();
       expect(environ.refused).toContain('Permission denied');
@@ -411,7 +464,7 @@ describe('a harness exec under the guard', () => {
       expect(readAsSibling(run.pid, 'cmdline').text ?? '').not.toContain(key);
       // The shim keeps no descriptor past its status pipe: the one the keys
       // came on was the harness's alone.
-      expect(shimFds(run.pid)).toEqual([0, 1, 2, 3]);
+      expect(await shimFds(run.pid)).toEqual([0, 1, 2, 3]);
       await run.end();
     },
     20_000,
@@ -424,12 +477,116 @@ describe('a harness exec under the guard', () => {
       const key = `tale-key-${randomUUID()}`;
       const run = await runHarness(BUILT.guard, key, BUILT.shimNoCloseRange);
       expect(run.seen.key).toBe(key);
-      expect(shimFds(run.pid)).toEqual([0, 1, 2, 3]);
+      expect(await shimFds(run.pid)).toEqual([0, 1, 2, 3]);
       await run.end();
     },
     20_000,
   );
+
+  real(
+    'ends the exec when no program keysGuard names takes the keys, and says why',
+    async () => {
+      if (BUILT === null) return;
+      const ended = await runUntaken({
+        command: [harnessWrapper()],
+        exe: 'claude.exe',
+      });
+      // node, which keysGuard does not name here, ran without the keys and
+      // without the descriptor; runnerd ended the exec.
+      expect(ended.stderr).toContain(
+        'tale-harness-guard: no program keysGuard names took the keys',
+      );
+      expect(ended.stdout).not.toContain('tale-key-');
+      expect(ended.exit?.exitCode).not.toBe(0);
+    },
+    20_000,
+  );
+
+  real(
+    'ends the exec when its handover is not answered in time',
+    async () => {
+      if (BUILT === null) return;
+      const ended = await runUntaken({
+        command: [harnessWrapper(true)],
+        exe: 'node',
+        via: 'harness-wrapper-stall',
+        handoverMs: 500,
+      });
+      expect(ended.stderr).toContain('took the keys within 500 ms');
+      expect(ended.exit?.exitCode).not.toBe(0);
+    },
+    20_000,
+  );
 });
+
+/** Run `command` as a harness exec whose keys nothing takes, and answer
+ * what it printed and how it ended. */
+async function runUntaken(args: {
+  command: string[];
+  exe: string;
+  via?: string;
+  handoverMs?: number;
+}): Promise<{
+  stdout: string;
+  stderr: string;
+  exit: Extract<RunnerdExecEvent, { t: 'exit' }> | undefined;
+}> {
+  if (BUILT === null) throw new Error('unreachable');
+  const manager = new ExecManager(
+    new EnvStore(),
+    () => {},
+    () => {},
+    {},
+    {
+      execShim: BUILT.shim,
+      harnessGuard: BUILT.guard,
+      stall: { windowMs: 0 },
+      ...(args.handoverMs === undefined
+        ? {}
+        : { harnessKeysHandoverMs: args.handoverMs }),
+    },
+  );
+  const events: RunnerdExecEvent[] = [];
+  const quiet = console.error;
+  console.error = () => {};
+  try {
+    await manager.run(
+      {
+        execId: `keys${randomUUID().slice(0, 8)}`,
+        command: args.command,
+        cwd: ROOT,
+        timeoutMs: 15_000,
+        stdoutMaxBytes: 1_000_000,
+        stderrMaxBytes: 1_000_000,
+        env: {
+          TALE_GATEWAY_TOKEN: `tale-key-${randomUUID()}`,
+          [HARNESS_KEYS_ENV]: 'TALE_GATEWAY_TOKEN',
+          [HARNESS_KEYS_EXE_ENV]: args.exe,
+          [HARNESS_KEYS_VIA_ENV]: args.via ?? 'harness-wrapper',
+        },
+      },
+      (event) => events.push(event),
+    );
+  } finally {
+    console.error = quiet;
+    manager[Symbol.dispose]();
+  }
+  const text = (stream: 'stdout' | 'stderr') =>
+    events
+      .filter(
+        (e): e is Extract<RunnerdExecEvent, { t: typeof stream }> =>
+          e.t === stream,
+      )
+      .map((e) => Buffer.from(e.b64, 'base64').toString('utf8'))
+      .join('');
+  return {
+    stdout: text('stdout'),
+    stderr: text('stderr'),
+    exit: events.find(
+      (e): e is Extract<RunnerdExecEvent, { t: 'exit' }> => e.t === 'exit',
+    ),
+  };
+}
 
 /** What a program prints of the environment it holds once the guard ran. */
 const REPORT = `console.log(JSON.stringify({
@@ -439,6 +596,7 @@ const REPORT = `console.log(JSON.stringify({
   fd: process.env.TALE_HARNESS_KEYS_FD ?? null,
   exe: process.env.TALE_HARNESS_KEYS_EXE ?? null,
   script: process.env.TALE_HARNESS_KEYS_SCRIPT ?? null,
+  via: process.env.TALE_HARNESS_KEYS_VIA ?? null,
   allow: process.env.TALE_HARNESS_GUARD_ALLOW_PTRACE_SCOPE_0 ?? null,
 }));`;
 
@@ -449,7 +607,13 @@ async function runGuarded(args: {
   keys: Buffer;
   guard?: string;
   env?: Record<string, string>;
-}): Promise<{ code: number | null; stdout: string; stderr: string }> {
+}): Promise<{
+  code: number | null;
+  stdout: string;
+  stderr: string;
+  /** Whether the taker answered on the descriptor. */
+  acked: boolean;
+}> {
   if (BUILT === null) throw new Error('unreachable');
   const [cmd, ...rest] = args.argv;
   if (cmd === undefined) throw new Error('no command');
@@ -469,7 +633,12 @@ async function runGuarded(args: {
   child.stdout?.on('data', (chunk: Buffer) => (stdout += chunk.toString()));
   child.stderr?.on('data', (chunk: Buffer) => (stderr += chunk.toString()));
   const handover = child.stdio[4];
+  let acked = false;
   if (handover !== null && handover !== undefined && 'end' in handover) {
+    if ('on' in handover)
+      handover.on('data', (chunk: Buffer) => {
+        if (chunk.includes(HARNESS_KEYS_ACK)) acked = true;
+      });
     // The guard refuses before it reads it all: a closed pipe is expected.
     handover.on('error', (error: NodeJS.ErrnoException) => {
       if (error.code !== 'EPIPE' && error.code !== 'ECONNRESET')
@@ -480,7 +649,7 @@ async function runGuarded(args: {
   const code = await new Promise<number | null>((resolve) =>
     child.on('close', (exit) => resolve(exit)),
   );
-  return { code, stdout, stderr };
+  return { code, stdout, stderr, acked };
 }
 
 const NODE_REPORT = ['node', '-e', REPORT];
@@ -489,19 +658,24 @@ const KEY = Buffer.from('TALE_TEST_KEY=secret\0');
 describe('the harness guard', () => {
   const real = REAL ? test : test.skip;
 
-  real('hands the keys over and leaves nothing behind', async () => {
-    const run = await runGuarded({ argv: NODE_REPORT, keys: KEY });
-    expect(run.code).toBe(0);
-    expect(JSON.parse(run.stdout)).toEqual({
-      key: 'secret',
-      keyLength: 6,
-      preload: null,
-      fd: null,
-      exe: null,
-      script: null,
-      allow: null,
-    });
-  });
+  real(
+    'hands the keys over, answers runnerd and leaves nothing behind',
+    async () => {
+      const run = await runGuarded({ argv: NODE_REPORT, keys: KEY });
+      expect(run.code).toBe(0);
+      expect(run.acked).toBe(true);
+      expect(JSON.parse(run.stdout)).toEqual({
+        key: 'secret',
+        keyLength: 6,
+        preload: null,
+        fd: null,
+        exe: null,
+        script: null,
+        via: null,
+        allow: null,
+      });
+    },
+  );
 
   real(
     'drops itself from LD_PRELOAD and keeps every other library there',
@@ -570,20 +744,60 @@ describe('the harness guard', () => {
   );
 
   real(
-    'leaves a program it does not name alone, keys and variables untouched',
+    'closes the descriptor in a program it does not name: neither it nor its children read the keys',
     async () => {
+      // The program, and a child it starts, each try to read fd 4.
+      const probe = `
+        const fs = require("node:fs");
+        const read = () => { try { return String(fs.readFileSync(4)).includes("secret") ? "key" : "none"; } catch { return "none"; } };
+        const child = require("node:child_process").spawnSync(process.execPath, ["-e", "const fs = require('node:fs'); let got = 'none'; try { if (String(fs.readFileSync(4)).includes('secret')) got = 'key'; } catch {} process.stdout.write(got);"], { stdio: ["ignore", "pipe", "ignore", "inherit", "inherit"], encoding: "utf8" });
+        ${REPORT.replace('console.log(JSON.stringify({', 'console.log(JSON.stringify({ own: read(), child: child.stdout,')}
+      `;
       const run = await runGuarded({
-        argv: NODE_REPORT,
+        argv: ['node', '-e', probe],
         keys: KEY,
         env: { [HARNESS_KEYS_EXE_ENV]: 'claude.exe,opencode' },
       });
       expect(run.code).toBe(0);
+      expect(run.acked).toBe(false);
       const seen = JSON.parse(run.stdout);
-      expect(seen.key).toBeNull();
-      // It passes through to the program that takes the keys.
-      expect(seen.fd).toBe('4');
-      expect(seen.exe).toBe('claude.exe,opencode');
-      expect(seen.preload).toBe(BUILT?.guard);
+      expect(seen).toMatchObject({
+        own: 'none',
+        child: 'none',
+        key: null,
+        fd: null,
+        exe: null,
+        via: null,
+        preload: null,
+      });
+    },
+  );
+
+  real(
+    'keeps the descriptor in a carrier it names, made non-dumpable, for the program that takes the keys',
+    async () => {
+      // The carrier asks a separate process to read its environment, then
+      // becomes node, which takes the keys.
+      const carrier = `${ROOT}/carrier`;
+      writeFileSync(`${ROOT}/report.js`, REPORT);
+      writeFileSync(
+        carrier,
+        `#!/bin/sh\nif cat /proc/$$/environ >/dev/null 2>&1; then echo dumpable >&2; else echo non-dumpable >&2; fi\nexec node ${ROOT}/report.js\n`,
+        { mode: 0o755 },
+      );
+      const run = await runGuarded({
+        argv: [carrier],
+        keys: KEY,
+        env: { [HARNESS_KEYS_VIA_ENV]: 'carrier' },
+      });
+      expect(run.code).toBe(0);
+      expect(run.stderr).toContain('non-dumpable');
+      expect(run.acked).toBe(true);
+      expect(JSON.parse(run.stdout)).toMatchObject({
+        key: 'secret',
+        fd: null,
+        via: null,
+      });
     },
   );
 
@@ -593,34 +807,67 @@ describe('the harness guard', () => {
       const pkg = `${ROOT}/lib/@vendor/pi-agent/dist`;
       mkdirSync(pkg, { recursive: true });
       mkdirSync(`${ROOT}/bin`, { recursive: true });
-      // As the package ships it: an `env node` shebang, run through the
-      // launcher's link, so `env` passes the keys on and node takes them.
       writeFileSync(`${pkg}/cli.js`, `#!/usr/bin/env node\n${REPORT}`, {
         mode: 0o755,
       });
       writeFileSync(`${pkg}/other.js`, REPORT);
       symlinkSync(`${pkg}/cli.js`, `${ROOT}/bin/pi`);
       const env = { [HARNESS_KEYS_SCRIPT_ENV]: '@vendor/pi-agent/dist/cli.js' };
-      const pi = await runGuarded({ argv: [`${ROOT}/bin/pi`], keys: KEY, env });
+      // As tale-pi-run runs it: node itself, on the launcher's link.
+      const pi = await runGuarded({
+        argv: ['node', `${ROOT}/bin/pi`],
+        keys: KEY,
+        env,
+      });
       expect(pi.code).toBe(0);
       expect(JSON.parse(pi.stdout)).toMatchObject({
         key: 'secret',
         script: null,
       });
-      // Another node, before or beside Pi: an inline program, another script.
-      for (const argv of [NODE_REPORT, ['node', `${pkg}/other.js`]]) {
+      // Another node, before or beside Pi, and the script's `env node`
+      // shebang (env is no carrier): the descriptor is closed for each.
+      for (const argv of [
+        NODE_REPORT,
+        ['node', `${pkg}/other.js`],
+        [`${ROOT}/bin/pi`],
+      ]) {
         const other = await runGuarded({ argv, keys: KEY, env });
         expect(other.code).toBe(0);
-        expect(JSON.parse(other.stdout)).toMatchObject({ key: null, fd: '4' });
+        expect(other.acked).toBe(false);
+        expect(JSON.parse(other.stdout)).toMatchObject({ key: null, fd: null });
+      }
+    },
+  );
+
+  real(
+    'hands over on a socket, which another process of the uid cannot reopen through /proc',
+    async () => {
+      // As runnerd spawns an exec: fd 4 is one end of a socket pair. Before
+      // a program's guard runs, it is dumpable, and its fd 4 is listed, but
+      // opening it answers ENXIO: the keys are not readable that way.
+      const holder = spawn('sleep', ['5'], {
+        stdio: ['ignore', 'ignore', 'ignore', 'ignore', 'pipe'],
+      });
+      try {
+        const pid = holder.pid ?? 0;
+        const read = spawnSync('cat', [`/proc/${pid}/fd/4`], {
+          encoding: 'utf8',
+        });
+        expect(read.status).not.toBe(0);
+        expect(read.stderr).toContain('No such device or address');
+      } finally {
+        holder.kill('SIGKILL');
       }
     },
   );
 
   real('refuses a harness a tracer is attached to', async () => {
     if (BUILT === null) return;
+    // The tracer carries the descriptor to the node it traces.
     const run = await runGuarded({
       argv: [BUILT.tracer, ...NODE_REPORT],
       keys: KEY,
+      env: { [HARNESS_KEYS_VIA_ENV]: 'tracer' },
     });
     expect(run.stderr).toContain('a tracer is attached to the harness');
     expect(run.code).toBe(126);

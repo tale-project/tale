@@ -1845,7 +1845,7 @@ await assertOk(
     if (!entry.isDirectory()) continue;
     const facts = parseYaml(
       readFileSync(join(harnessesDir, entry.name, 'harness.yml'), 'utf8'),
-    ) as { keysGuard?: { exe: string[]; script?: string } };
+    ) as { keysGuard?: { exe: string[]; script?: string; via?: string[] } };
     const guard = facts.keysGuard;
     if (guard === undefined) continue;
     const cli = GUARDED_CLI[entry.name];
@@ -1881,8 +1881,25 @@ await assertOk(
         `${entry.name}: ${cli} is not the program keysGuard names (${guard.exe.join(', ')}${script === '' ? '' : `; ${script}`}): ${combined.trim().slice(0, 300)}`,
       );
     }
+    // A carrier runs as an interpreter its shebang names by absolute path:
+    // an `env` between would be a program the guard does not name, and it
+    // closes the keys' descriptor there.
+    for (const via of guard.via ?? []) {
+      await assertOk(
+        `${entry.name}: its carrier ${via} names its interpreter by absolute path`,
+        10001,
+        `interp=$(head -n1 "$(command -v ${via})" | sed -n 's|^#! *\\([^ ]*\\).*|\\1|p') && case "$interp" in /usr/bin/env|'') exit 1;; /*) test -x "$interp";; *) exit 1;; esac`,
+      );
+    }
   }
 }
+// tale-pi-run starts Pi on the image's own node, by absolute path
+// (PI_NODE), not on a node found on PATH.
+await assertOk(
+  "tale-pi-run's node is the image's",
+  10001,
+  `grep -q '^PI_NODE = "/opt/node/bin/node"$' /usr/local/bin/tale-pi-run && test -x /opt/node/bin/node`,
+);
 
 console.log('');
 console.log('--- the platform bridge reaches every harness that mounts it ---');

@@ -1467,16 +1467,23 @@ describe('the harness guard keeps a harness key off argv and names every one it 
           expect(exec.env.TALE_HARNESS_KEYS_SCRIPT, name).toBe(
             harness.keysGuard?.script,
           );
+          expect(exec.env.TALE_HARNESS_KEYS_VIA, name).toBe(
+            harness.keysGuard?.via?.join(','),
+          );
         }
       }
     },
   );
 
-  it("names Pi's own entry, so no other node takes its keys", () => {
+  it("names Pi's own entry, so no other node takes its keys, and its wrapper as the one carrier", () => {
     const pi = guarded.find((harness) => harness.slug === 'pi');
     expect(pi?.keysGuard).toEqual({
       exe: ['node'],
       script: '@earendil-works/pi-coding-agent/dist/bundle/cli.js',
+      via: ['tale-pi-run'],
     });
+    // Claude Code and OpenCode run their CLI with nothing in between.
+    for (const harness of guarded.filter((entry) => entry.slug !== 'pi'))
+      expect(harness.keysGuard?.via).toBeUndefined();
   });
 });

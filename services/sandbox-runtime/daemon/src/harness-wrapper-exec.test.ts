@@ -17,10 +17,11 @@ import {
   readdirSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 
 import {
   geminiPayload,
@@ -508,6 +509,62 @@ describe("tale-pi-run trusts none of the workspace's own Pi configuration", () =
       const named = skills('a');
       expect(named[0]).toBe(join(ws, '.agents', 'skills'));
       expect(named).not.toContain(join(root, '.agents', 'skills'));
+    },
+    20_000,
+  );
+});
+
+describe('tale-pi-run runs node itself on a node-script CLI', () => {
+  const pi = WRAPPERS[1];
+  const nodeBin = spawnSync(
+    'node',
+    ['-e', 'process.stdout.write(process.execPath)'],
+    { encoding: 'utf8' },
+  );
+  const nodeTest = PYTHON !== null && nodeBin.status === 0 ? test : test.skip;
+
+  nodeTest(
+    "with no `env` between: the exec's program is node, on the CLI's script as PATH finds it",
+    async () => {
+      // Pi as npm installs it: a link on PATH to a script with an
+      // `env node` shebang. The harness guard closes the keys' descriptor in
+      // any program it does not name, `env` among them.
+      const pkg = join(root, 'cli-pkg');
+      mkdirSync(pkg, { recursive: true });
+      const script = join(pkg, 'cli.js');
+      writeFileSync(
+        script,
+        `#!/usr/bin/env node
+const fs = require('node:fs');
+const out = process.env.FAKE_RECORD;
+fs.writeFileSync(out + '.node', JSON.stringify({
+  exe: fs.readlinkSync('/proc/self/exe'),
+  argv0: process.argv0,
+  script: process.argv[1],
+  args: process.argv.slice(2),
+}));
+fs.writeFileSync(out + '.stdin', fs.readFileSync(0));
+`,
+      );
+      chmodSync(script, 0o755);
+      symlinkSync(script, join(root, 'cli', 'pi'));
+      const nodeDir = dirname(nodeBin.stdout);
+      const run = start(pi, 'n', {
+        prompt: 'hello',
+        env: { PATH: `${join(root, 'cli')}:${nodeDir}:/usr/bin:/bin` },
+      });
+      expect((await run.exited).code).toBe(0);
+      const seen = JSON.parse(
+        readFileSync(join(root, 'records', 'n.node'), 'utf8'),
+      );
+      expect(realpathSync(seen.exe)).toBe(realpathSync(nodeBin.stdout));
+      // node by its absolute path, never a name `env` looked up.
+      expect(seen.argv0.startsWith('/')).toBe(true);
+      expect(realpathSync(seen.script)).toBe(realpathSync(script));
+      expect(seen.args).toContain('--no-approve');
+      expect(readFileSync(join(root, 'records', 'n.stdin'), 'utf8')).toBe(
+        'hello',
+      );
     },
     20_000,
   );

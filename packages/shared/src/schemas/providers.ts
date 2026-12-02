@@ -1510,7 +1510,14 @@ export const harnessDefinitionSchema = z
      * `script`, for a CLI an interpreter runs (`node`), names the script it
      * must run: the end of the real path of the interpreter's first
      * argument, past the launcher's links. Any other program of that
-     * interpreter, run before or beside the CLI, leaves the keys alone.
+     * interpreter, run before or beside the CLI, does not get them.
+     *
+     * `via` names the wrappers the exec runs before the CLI, which carry the
+     * keys' descriptor on to it: an executable's name, or the name of the
+     * script an interpreter runs (Pi's `tale-pi-run`). The guard makes each
+     * non-dumpable as it starts, and closes the descriptor in any program it
+     * finds holding it that is neither a carrier nor the CLI; runnerd then
+     * ends the exec, as it ends one whose CLI never took the keys.
      */
     keysGuard: z
       .object({
@@ -1527,6 +1534,11 @@ export const harnessDefinitionSchema = z
               path.split('/').every((part) => part !== '.' && part !== '..'),
             'A script path names no . or .. segment',
           )
+          .optional(),
+        via: z
+          .array(z.string().regex(/^[A-Za-z0-9._+-]{1,64}$/))
+          .min(1)
+          .max(4)
           .optional(),
       })
       .strict()

@@ -176,6 +176,10 @@ int main(int argc, char **argv) {
   report(line);
 
   close_from(STATUS_FD + 1);
+  /* The harness guard made the shim non-dumpable while it carried a harness
+   * exec's key descriptor (harness-keys.ts); it holds none now, so it is
+   * inspectable again, as every other exec's shim is. */
+  prctl(PR_SET_DUMPABLE, 1, 0, 0, 0);
 
   int devnull = open("/dev/null", O_RDWR);
   if (devnull >= 0) {

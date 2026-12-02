@@ -622,17 +622,33 @@ it the same way, on a descriptor, through the harness guard
   `TALE_HARNESS_KEYS_SCRIPT` (`keysGuard.script`) names the script too, as the
   end of the real path of the interpreter's first argument: Pi's keys go to
   `node` running `@earendil-works/pi-coding-agent/dist/bundle/cli.js` alone,
-  never to another node.
+  never to another node. `TALE_HARNESS_KEYS_VIA` (`keysGuard.via`) names the
+  wrappers that run first and carry the descriptor on: Pi's `tale-pi-run`.
 - **What runnerd does.** Under the shim, runnerd takes the named values out of
-  the exec's environment and writes them on fd 4 (`NAME=VALUE`, NUL-ended). It
-  preloads `/usr/local/lib/tale/tale-harness-guard.so`.
-- **What the guard does.** Loaded into that program alone, the guard makes it
-  non-dumpable. It refuses (exit 126) when a tracer is attached
-  (`TracerPid`), or when Yama's `kernel.yama.ptrace_scope` is `0` or missing.
-  It then reads fd 4 to its end, refusing an empty or oversized (256 KiB)
-  handover, and puts the keys in its environment. Finally it drops itself and
-  its variables, so the program's children start without it.
-- **What the shim keeps.** It keeps no descriptor past its status pipe.
+  the exec's environment and writes them on fd 4 (`NAME=VALUE`, NUL-ended),
+  one end of a socket pair. It preloads
+  `/usr/local/lib/tale/tale-harness-guard.so` and adds the shim to the
+  carriers. It then waits for the taker's answer, one byte back on fd 4. A
+  handover that ends without it, or is not answered within 30 seconds, means
+  no program `keysGuard` names took the keys: runnerd logs it, ends the exec
+  and puts `tale-harness-guard: no program keysGuard names took the keys` on
+  its stderr, so the turn fails instead of running on without its keys.
+- **What the guard does.** It is loaded into every program of the exec and
+  sorts each one. A carrier (the shim, a `via` wrapper) is made non-dumpable
+  as it starts and keeps the descriptor for the program it runs next. Any
+  other program that is not the taker gets the descriptor closed and the
+  guard's variables and the guard itself removed, so neither it nor its
+  children can read the keys. In the taker, the guard makes it non-dumpable,
+  and refuses (exit 126) when a tracer is attached (`TracerPid`), or when
+  Yama's `kernel.yama.ptrace_scope` is `0` or missing. It then reads fd 4 to
+  its end, refusing an empty or oversized (256 KiB) handover, puts the keys in
+  its environment, answers runnerd and closes fd 4. Finally it drops itself
+  and its variables, so the program's children start without it.
+- **What the wrapper does.** `tale-pi-run` runs as `/usr/local/bin/python3`
+  (its shebang names no `env`) and starts Pi as `/opt/node/bin/node` on Pi's
+  script, not through the script's `env node` shebang.
+- **What the shim keeps.** It keeps no descriptor past its status pipe, and
+  is dumpable again once it closed the others.
 
 No other process of the uid reads the keys from the harness's `/proc` entries,
 and its initial environment, all that `/proc/<pid>/environ` shows, never held
@@ -648,18 +664,28 @@ refuses to run at all where Yama's `ptrace_scope` is `0` (any process of the
 uid may attach to any other) or Yama is missing. To accept that host's risk,
 set `TALE_HARNESS_GUARD_ALLOW_PTRACE_SCOPE_0=1` in runnerd's own environment.
 runnerd passes it to the guard and ignores the variable in an exec's
-environment. Without it, every guarded harness's turn on such a host fails
+environment. With the opt-out, the `TracerPid` check proves nothing: a process
+of the uid can attach in the instant between the exec and the flag, read the
+descriptor or change the program, and detach before the check runs. Without it, every guarded harness's turn on such a host fails
 with `kernel.yama.ptrace_scope is 0` (or `is missing`) on its stderr. Docker on
 an Ubuntu or Debian kernel has scope `1`.
 
 What the guard does not close:
 
-- **The descriptor before the flag.** Between the exec and the guard's
-  constructor, a process of the uid could open the harness's fd 4 through
-  `/proc/<pid>/fd` and read the keys off it. Yama does not govern that open.
-  The window is the dynamic loader's start-up. Such a theft starves the
-  harness: an empty handover is refused, a partial one may leave it without a
-  key, and its turn fails auth.
+- **The descriptor before the flag.** Each program that holds fd 4 is
+  dumpable from its exec until the guard's constructor runs: the dynamic
+  loader's start-up, once for the shim, once for each carrier (Pi's
+  `tale-pi-run`) and once for the taker. Nothing reads the keys through
+  `/proc/<pid>/fd/4` then: the descriptor is a socket, and opening it there
+  answers `ENXIO`. Taking it from the process needs `pidfd_getfd` or ptrace,
+  which Yama's `ptrace_scope` 1 grants a process of the uid only over its own
+  descendants, and the exec's ancestors are runnerd and the shim. Under the
+  opt-out (`ptrace_scope` 0), any process of the uid can take it in that
+  window. Such a theft starves the harness: an empty handover is refused, a
+  partial one may leave it without a key, and its turn fails.
+- **A program that loads no guard.** A statically linked program, or one an
+  exec runs with `LD_PRELOAD` cleared, keeps fd 4 open, the keys readable on
+  it, until runnerd ends the exec when the handover's 30 seconds pass.
 - **The other harnesses.** Codex, Gemini, Qwen Code, Hermes, OpenClaw and
   Cursor still carry their keys in their environment, readable through
   `/proc/<pid>/environ` by any process of the uid. Their golden execs carry no

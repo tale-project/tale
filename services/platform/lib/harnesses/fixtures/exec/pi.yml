@@ -8,6 +8,7 @@ managed-baseline:
     TALE_HARNESS_KEYS: TALE_GATEWAY_TOKEN
     TALE_HARNESS_KEYS_EXE: node
     TALE_HARNESS_KEYS_SCRIPT: '@earendil-works/pi-coding-agent/dist/bundle/cli.js'
+    TALE_HARNESS_KEYS_VIA: tale-pi-run
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login
     test","settings":{"enableInstallTelemetry":false},"models":{"providers":{"tale-gateway":{"baseUrl":"http://golden-gw:8080/openai/v1","api":"openai-completions","apiKey":"$TALE_GATEWAY_TOKEN"}}},"mcp":{}}'
@@ -26,6 +27,7 @@ managed-model-opus:
     TALE_HARNESS_KEYS: TALE_GATEWAY_TOKEN
     TALE_HARNESS_KEYS_EXE: node
     TALE_HARNESS_KEYS_SCRIPT: '@earendil-works/pi-coding-agent/dist/bundle/cli.js'
+    TALE_HARNESS_KEYS_VIA: tale-pi-run
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login
     test","settings":{"enableInstallTelemetry":false},"models":{"providers":{"tale-gateway":{"baseUrl":"http://golden-gw:8080/openai/v1","api":"openai-completions","apiKey":"$TALE_GATEWAY_TOKEN","models":[{"id":"claude-opus-4-6"}]}}},"mcp":{}}'
@@ -44,6 +46,7 @@ managed-model-gateway-ref:
     TALE_HARNESS_KEYS: TALE_GATEWAY_TOKEN
     TALE_HARNESS_KEYS_EXE: node
     TALE_HARNESS_KEYS_SCRIPT: '@earendil-works/pi-coding-agent/dist/bundle/cli.js'
+    TALE_HARNESS_KEYS_VIA: tale-pi-run
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login
     test","settings":{"enableInstallTelemetry":false},"models":{"providers":{"tale-gateway":{"baseUrl":"http://golden-gw:8080/openai/v1","api":"openai-completions","apiKey":"$TALE_GATEWAY_TOKEN","models":[{"id":"openrouter/anthropic/claude-sonnet-4.6"}]}}},"mcp":{}}'
@@ -62,6 +65,7 @@ managed-model-default:
     TALE_HARNESS_KEYS: TALE_GATEWAY_TOKEN
     TALE_HARNESS_KEYS_EXE: node
     TALE_HARNESS_KEYS_SCRIPT: '@earendil-works/pi-coding-agent/dist/bundle/cli.js'
+    TALE_HARNESS_KEYS_VIA: tale-pi-run
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login
     test","settings":{"enableInstallTelemetry":false},"models":{"providers":{"tale-gateway":{"baseUrl":"http://golden-gw:8080/openai/v1","api":"openai-completions","apiKey":"$TALE_GATEWAY_TOKEN","models":[{"id":"default"}]}}},"mcp":{}}'
@@ -80,6 +84,7 @@ managed-model-context-window:
     TALE_HARNESS_KEYS: TALE_GATEWAY_TOKEN
     TALE_HARNESS_KEYS_EXE: node
     TALE_HARNESS_KEYS_SCRIPT: '@earendil-works/pi-coding-agent/dist/bundle/cli.js'
+    TALE_HARNESS_KEYS_VIA: tale-pi-run
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login
     test","settings":{"enableInstallTelemetry":false},"models":{"providers":{"tale-gateway":{"baseUrl":"http://golden-gw:8080/openai/v1","api":"openai-completions","apiKey":"$TALE_GATEWAY_TOKEN","models":[{"id":"golden-local/golden-small-model","contextWindow":32768}]}}},"mcp":{}}'
@@ -94,6 +99,7 @@ managed-plan:
     TALE_HARNESS_KEYS: TALE_GATEWAY_TOKEN
     TALE_HARNESS_KEYS_EXE: node
     TALE_HARNESS_KEYS_SCRIPT: '@earendil-works/pi-coding-agent/dist/bundle/cli.js'
+    TALE_HARNESS_KEYS_VIA: tale-pi-run
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login
     test","settings":{"enableInstallTelemetry":false},"models":{"providers":{"tale-gateway":{"baseUrl":"http://golden-gw:8080/openai/v1","api":"openai-completions","apiKey":"$TALE_GATEWAY_TOKEN"}}},"mcp":{}}'
@@ -108,6 +114,7 @@ managed-act:
     TALE_HARNESS_KEYS: TALE_GATEWAY_TOKEN
     TALE_HARNESS_KEYS_EXE: node
     TALE_HARNESS_KEYS_SCRIPT: '@earendil-works/pi-coding-agent/dist/bundle/cli.js'
+    TALE_HARNESS_KEYS_VIA: tale-pi-run
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login
     test","settings":{"enableInstallTelemetry":false},"models":{"providers":{"tale-gateway":{"baseUrl":"http://golden-gw:8080/openai/v1","api":"openai-completions","apiKey":"$TALE_GATEWAY_TOKEN"}}},"mcp":{}}'
@@ -124,6 +131,7 @@ managed-resume:
     TALE_HARNESS_KEYS: TALE_GATEWAY_TOKEN
     TALE_HARNESS_KEYS_EXE: node
     TALE_HARNESS_KEYS_SCRIPT: '@earendil-works/pi-coding-agent/dist/bundle/cli.js'
+    TALE_HARNESS_KEYS_VIA: tale-pi-run
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login
     test","settings":{"enableInstallTelemetry":false},"models":{"providers":{"tale-gateway":{"baseUrl":"http://golden-gw:8080/openai/v1","api":"openai-completions","apiKey":"$TALE_GATEWAY_TOKEN"}}},"mcp":{}}'
@@ -138,6 +146,7 @@ managed-instructions:
     TALE_HARNESS_KEYS: TALE_GATEWAY_TOKEN
     TALE_HARNESS_KEYS_EXE: node
     TALE_HARNESS_KEYS_SCRIPT: '@earendil-works/pi-coding-agent/dist/bundle/cli.js'
+    TALE_HARNESS_KEYS_VIA: tale-pi-run
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login
     test","settings":{"enableInstallTelemetry":false},"system_prompt":"Golden
@@ -154,6 +163,7 @@ managed-dirs:
     TALE_HARNESS_KEYS: TALE_GATEWAY_TOKEN
     TALE_HARNESS_KEYS_EXE: node
     TALE_HARNESS_KEYS_SCRIPT: '@earendil-works/pi-coding-agent/dist/bundle/cli.js'
+    TALE_HARNESS_KEYS_VIA: tale-pi-run
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login
     test","settings":{"enableInstallTelemetry":false},"models":{"providers":{"tale-gateway":{"baseUrl":"http://golden-gw:8080/openai/v1","api":"openai-completions","apiKey":"$TALE_GATEWAY_TOKEN"}}},"mcp":{}}'
@@ -168,6 +178,7 @@ managed-mcp-headless-bridge:
     TALE_HARNESS_KEYS: TALE_GATEWAY_TOKEN
     TALE_HARNESS_KEYS_EXE: node
     TALE_HARNESS_KEYS_SCRIPT: '@earendil-works/pi-coding-agent/dist/bundle/cli.js'
+    TALE_HARNESS_KEYS_VIA: tale-pi-run
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login
     test","settings":{"enableInstallTelemetry":false},"models":{"providers":{"tale-gateway":{"baseUrl":"http://golden-gw:8080/openai/v1","api":"openai-completions","apiKey":"$TALE_GATEWAY_TOKEN"}}},"mcp":{"mcpServers":{"playwright":{"command":"tale-playwright-mcp","args":["--headless","--browser","chromium","--isolated","--no-sandbox","--ignore-https-errors"],"exposure":"direct"},"connectors":{"command":"tale-connectors-mcp","env":{"TALE_CONNECTORS_URL":"http://platform.internal/bridge","TALE_CONNECTORS_TOKEN":"${TALE_GATEWAY_TOKEN}"},"exposure":"direct"}}}}'
@@ -182,6 +193,7 @@ managed-mcp-bridge-only:
     TALE_HARNESS_KEYS: TALE_GATEWAY_TOKEN
     TALE_HARNESS_KEYS_EXE: node
     TALE_HARNESS_KEYS_SCRIPT: '@earendil-works/pi-coding-agent/dist/bundle/cli.js'
+    TALE_HARNESS_KEYS_VIA: tale-pi-run
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login
     test","settings":{"enableInstallTelemetry":false},"models":{"providers":{"tale-gateway":{"baseUrl":"http://golden-gw:8080/openai/v1","api":"openai-completions","apiKey":"$TALE_GATEWAY_TOKEN"}}},"mcp":{"mcpServers":{"connectors":{"command":"tale-connectors-mcp","env":{"TALE_CONNECTORS_URL":"http://platform.internal/bridge","TALE_CONNECTORS_TOKEN":"${TALE_GATEWAY_TOKEN}"},"exposure":"direct"}}}}'
@@ -196,6 +208,7 @@ managed-vision:
     TALE_HARNESS_KEYS: TALE_GATEWAY_TOKEN
     TALE_HARNESS_KEYS_EXE: node
     TALE_HARNESS_KEYS_SCRIPT: '@earendil-works/pi-coding-agent/dist/bundle/cli.js'
+    TALE_HARNESS_KEYS_VIA: tale-pi-run
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login
     test","settings":{"enableInstallTelemetry":false},"models":{"providers":{"tale-gateway":{"baseUrl":"http://golden-gw:8080/openai/v1","api":"openai-completions","apiKey":"$TALE_GATEWAY_TOKEN"}}},"mcp":{"mcpServers":{"playwright":{"command":"tale-playwright-mcp","args":["--headless","--browser","chromium","--isolated","--no-sandbox","--ignore-https-errors"],"exposure":"direct"}}}}'
@@ -210,6 +223,7 @@ managed-vision-lane:
     TALE_HARNESS_KEYS: TALE_GATEWAY_TOKEN
     TALE_HARNESS_KEYS_EXE: node
     TALE_HARNESS_KEYS_SCRIPT: '@earendil-works/pi-coding-agent/dist/bundle/cli.js'
+    TALE_HARNESS_KEYS_VIA: tale-pi-run
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login
     test","settings":{"enableInstallTelemetry":false},"models":{"providers":{"tale-gateway":{"baseUrl":"http://golden-gw:8080/openai/v1","api":"openai-completions","apiKey":"$TALE_GATEWAY_TOKEN"}}},"mcp":{"mcpServers":{"playwright":{"command":"tale-playwright-mcp","args":["--headless","--browser","chromium","--isolated","--no-sandbox","--ignore-https-errors"],"exposure":"direct"}}}}'
@@ -224,6 +238,7 @@ managed-steer:
     TALE_HARNESS_KEYS: TALE_GATEWAY_TOKEN
     TALE_HARNESS_KEYS_EXE: node
     TALE_HARNESS_KEYS_SCRIPT: '@earendil-works/pi-coding-agent/dist/bundle/cli.js'
+    TALE_HARNESS_KEYS_VIA: tale-pi-run
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login
     test","settings":{"enableInstallTelemetry":false},"models":{"providers":{"tale-gateway":{"baseUrl":"http://golden-gw:8080/openai/v1","api":"openai-completions","apiKey":"$TALE_GATEWAY_TOKEN"}}},"mcp":{}}'
@@ -244,6 +259,7 @@ managed-kitchen-sink:
     TALE_HARNESS_KEYS: TALE_GATEWAY_TOKEN
     TALE_HARNESS_KEYS_EXE: node
     TALE_HARNESS_KEYS_SCRIPT: '@earendil-works/pi-coding-agent/dist/bundle/cli.js'
+    TALE_HARNESS_KEYS_VIA: tale-pi-run
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login
     test","settings":{"enableInstallTelemetry":false},"system_prompt":"Golden
@@ -260,6 +276,7 @@ byo-baseline:
     TALE_HARNESS_KEYS: GOLDEN_BYO_KEY
     TALE_HARNESS_KEYS_EXE: node
     TALE_HARNESS_KEYS_SCRIPT: '@earendil-works/pi-coding-agent/dist/bundle/cli.js'
+    TALE_HARNESS_KEYS_VIA: tale-pi-run
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login
     test","settings":{"enableInstallTelemetry":false},"mcp":{}}'
@@ -276,6 +293,7 @@ byo-model:
     TALE_HARNESS_KEYS: GOLDEN_BYO_KEY
     TALE_HARNESS_KEYS_EXE: node
     TALE_HARNESS_KEYS_SCRIPT: '@earendil-works/pi-coding-agent/dist/bundle/cli.js'
+    TALE_HARNESS_KEYS_VIA: tale-pi-run
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login
     test","settings":{"enableInstallTelemetry":false},"mcp":{}}'
@@ -292,6 +310,7 @@ byo-model-default:
     TALE_HARNESS_KEYS: GOLDEN_BYO_KEY
     TALE_HARNESS_KEYS_EXE: node
     TALE_HARNESS_KEYS_SCRIPT: '@earendil-works/pi-coding-agent/dist/bundle/cli.js'
+    TALE_HARNESS_KEYS_VIA: tale-pi-run
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login
     test","settings":{"enableInstallTelemetry":false},"mcp":{}}'
@@ -310,6 +329,7 @@ byo-kitchen-sink:
     TALE_HARNESS_KEYS: GOLDEN_BYO_KEY
     TALE_HARNESS_KEYS_EXE: node
     TALE_HARNESS_KEYS_SCRIPT: '@earendil-works/pi-coding-agent/dist/bundle/cli.js'
+    TALE_HARNESS_KEYS_VIA: tale-pi-run
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login
     test","settings":{"enableInstallTelemetry":false},"system_prompt":"Golden
