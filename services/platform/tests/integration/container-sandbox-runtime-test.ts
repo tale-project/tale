@@ -1819,6 +1819,97 @@ ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Handler).serve_forever()
 }
 
 console.log('');
+console.log(
+  "--- the harness guard: installed, and each guarded harness's program is the one harness.yml names ---",
+);
+// runnerd hands a guarded harness its keys only through the guard
+// (daemon/src/harness-keys.ts), and the guard hands them only to the program
+// harness.yml's keysGuard names (its executable, and its script for one an
+// interpreter runs). A name that drifts from the image's never fails open:
+// that harness gets no keys and its turns fail auth. This pins them here.
+await assertOk(
+  'the harness guard is installed and loads into a program it leaves alone',
+  10001,
+  'test -r /usr/local/lib/tale/tale-harness-guard.so && LD_PRELOAD=/usr/local/lib/tale/tale-harness-guard.so true',
+);
+{
+  /** The CLI each guarded harness runs, on the agent PATH (past its
+   * wrapper). A harness that gains keysGuard must be named here. */
+  const GUARDED_CLI: Record<string, string> = {
+    'claude-code': 'claude',
+    opencode: 'opencode',
+    pi: 'pi',
+  };
+  const harnessesDir = join(PROJECT_ROOT, 'configs/platform/system/harnesses');
+  for (const entry of readdirSync(harnessesDir, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const facts = parseYaml(
+      readFileSync(join(harnessesDir, entry.name, 'harness.yml'), 'utf8'),
+    ) as { keysGuard?: { exe: string[]; script?: string; via?: string[] } };
+    const guard = facts.keysGuard;
+    if (guard === undefined) continue;
+    const cli = GUARDED_CLI[entry.name];
+    if (cli === undefined) {
+      fail(
+        `${entry.name} declares keysGuard, but this test names no CLI to check it against`,
+      );
+      continue;
+    }
+    // The names come from the repository's harness.yml, which the schema
+    // holds to plain names and paths.
+    const exes = `,${guard.exe.join(',')},`;
+    const script = guard.script ?? '';
+    const check = [
+      'set -e',
+      `real=$(readlink -f "$(command -v ${cli})")`,
+      script === ''
+        ? 'taker=$(basename "$real")'
+        : [
+            `case "$real" in */${script}) ;; *) echo "runs $real, not */${script}"; exit 1;; esac`,
+            `interp=$(head -n1 "$real" | sed -n 's|^#! *\\(/usr/bin/env  *\\)\\{0,1\\}\\([^ ]*\\).*|\\2|p')`,
+            'taker=$(basename "$(readlink -f "$(command -v "$interp")")")',
+          ].join('\n'),
+      `case "${exes}" in *,"$taker",*) echo "ok $taker" ;; *) echo "the program is $taker"; exit 1;; esac`,
+    ].join('\n');
+    const { exitCode, combined } = await runAs(10001, check);
+    if (exitCode === 0) {
+      pass(
+        `${entry.name}: ${cli} runs as ${combined.trim().replace(/^ok /, '')}, which keysGuard names${script === '' ? '' : `, on its script ${script}`}`,
+      );
+    } else {
+      fail(
+        `${entry.name}: ${cli} is not the program keysGuard names (${guard.exe.join(', ')}${script === '' ? '' : `; ${script}`}): ${combined.trim().slice(0, 300)}`,
+      );
+    }
+    // A carrier runs as an interpreter its shebang names by absolute path:
+    // an `env` between would be a program the guard does not name, and it
+    // closes the keys' descriptor there.
+    for (const via of guard.via ?? []) {
+      await assertOk(
+        `${entry.name}: its carrier ${via} names its interpreter by absolute path`,
+        10001,
+        `interp=$(head -n1 "$(command -v ${via})" | sed -n 's|^#! *\\([^ ]*\\).*|\\1|p') && case "$interp" in /usr/bin/env|'') exit 1;; /*) test -x "$interp";; *) exit 1;; esac`,
+      );
+      // A Python carrier runs isolated (`-I`): no user site-packages `.pth`
+      // and no PYTHON* variable runs code in the process holding the
+      // descriptor. The guard matches the script after a lone `-I`.
+      await assertOk(
+        `${entry.name}: its carrier ${via}, if Python, runs isolated`,
+        10001,
+        `line=$(head -n1 "$(command -v ${via})") && case "$line" in *python*) test "\${line##* }" = -I;; *) true;; esac`,
+      );
+    }
+  }
+}
+// tale-pi-run starts Pi on the image's own node, by absolute path
+// (PI_NODE), not on a node found on PATH.
+await assertOk(
+  "tale-pi-run's node is the image's",
+  10001,
+  `grep -q '^PI_NODE = "/opt/node/bin/node"$' /usr/local/bin/tale-pi-run && test -x /opt/node/bin/node`,
+);
+
+console.log('');
 console.log('--- the platform bridge reaches every harness that mounts it ---');
 // Every workspace tool (the task tools, the knowledge pair, the heavy-phase
 // leases, image generation) rides the capability bridge, which a harness

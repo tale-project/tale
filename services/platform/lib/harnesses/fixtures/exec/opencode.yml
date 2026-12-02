@@ -13,6 +13,8 @@ managed-baseline:
     OPENCODE_DISABLE_MODELS_FETCH: '1'
     OPENCODE_DISABLE_PROJECT_CONFIG: '1'
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: opencode
   cwd: /agent/workspace
   stdinMode: close
 managed-model-opus:
@@ -32,6 +34,8 @@ managed-model-opus:
     OPENCODE_DISABLE_MODELS_FETCH: '1'
     OPENCODE_DISABLE_PROJECT_CONFIG: '1'
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: opencode
   cwd: /agent/workspace
   stdinMode: close
 managed-model-gateway-ref:
@@ -51,6 +55,8 @@ managed-model-gateway-ref:
     OPENCODE_DISABLE_MODELS_FETCH: '1'
     OPENCODE_DISABLE_PROJECT_CONFIG: '1'
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: opencode
   cwd: /agent/workspace
   stdinMode: close
 managed-model-default:
@@ -70,6 +76,8 @@ managed-model-default:
     OPENCODE_DISABLE_MODELS_FETCH: '1'
     OPENCODE_DISABLE_PROJECT_CONFIG: '1'
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: opencode
   cwd: /agent/workspace
   stdinMode: close
 managed-model-context-window:
@@ -89,6 +97,8 @@ managed-model-context-window:
     OPENCODE_DISABLE_MODELS_FETCH: '1'
     OPENCODE_DISABLE_PROJECT_CONFIG: '1'
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: opencode
   cwd: /agent/workspace
   stdinMode: close
 managed-plan:
@@ -106,6 +116,8 @@ managed-plan:
     OPENCODE_DISABLE_MODELS_FETCH: '1'
     OPENCODE_DISABLE_PROJECT_CONFIG: '1'
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: opencode
   cwd: /agent/workspace
   stdinMode: close
 managed-act:
@@ -123,6 +135,8 @@ managed-act:
     OPENCODE_DISABLE_MODELS_FETCH: '1'
     OPENCODE_DISABLE_PROJECT_CONFIG: '1'
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: opencode
   cwd: /agent/workspace
   stdinMode: close
 managed-resume:
@@ -142,6 +156,8 @@ managed-resume:
     OPENCODE_DISABLE_MODELS_FETCH: '1'
     OPENCODE_DISABLE_PROJECT_CONFIG: '1'
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: opencode
   cwd: /agent/workspace
   stdinMode: close
 managed-instructions:
@@ -159,6 +175,8 @@ managed-instructions:
     OPENCODE_DISABLE_MODELS_FETCH: '1'
     OPENCODE_DISABLE_PROJECT_CONFIG: '1'
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: opencode
   cwd: /agent/workspace
   stdinMode: close
   stagedFiles:
@@ -179,6 +197,8 @@ managed-dirs:
     OPENCODE_DISABLE_MODELS_FETCH: '1'
     OPENCODE_DISABLE_PROJECT_CONFIG: '1'
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: opencode
   cwd: /agent/workspace
   stdinMode: close
 managed-mcp-headless-bridge:
@@ -196,6 +216,8 @@ managed-mcp-headless-bridge:
     OPENCODE_DISABLE_MODELS_FETCH: '1'
     OPENCODE_DISABLE_PROJECT_CONFIG: '1'
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: opencode
   cwd: /agent/workspace
   stdinMode: close
 managed-mcp-bridge-only:
@@ -213,6 +235,8 @@ managed-mcp-bridge-only:
     OPENCODE_DISABLE_MODELS_FETCH: '1'
     OPENCODE_DISABLE_PROJECT_CONFIG: '1'
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: opencode
   cwd: /agent/workspace
   stdinMode: close
 managed-vision:
@@ -230,6 +254,8 @@ managed-vision:
     OPENCODE_DISABLE_MODELS_FETCH: '1'
     OPENCODE_DISABLE_PROJECT_CONFIG: '1'
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: opencode
   cwd: /agent/workspace
   stdinMode: close
 managed-vision-lane:
@@ -247,6 +273,8 @@ managed-vision-lane:
     OPENCODE_DISABLE_MODELS_FETCH: '1'
     OPENCODE_DISABLE_PROJECT_CONFIG: '1'
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: opencode
   cwd: /agent/workspace
   stdinMode: close
 managed-steer:
@@ -264,6 +292,8 @@ managed-steer:
     OPENCODE_DISABLE_MODELS_FETCH: '1'
     OPENCODE_DISABLE_PROJECT_CONFIG: '1'
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: opencode
   cwd: /agent/workspace
   stdinMode: close
 managed-kitchen-sink:
@@ -285,6 +315,8 @@ managed-kitchen-sink:
     OPENCODE_DISABLE_MODELS_FETCH: '1'
     OPENCODE_DISABLE_PROJECT_CONFIG: '1'
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: opencode
   cwd: /agent/workspace
   stdinMode: close
   stagedFiles:

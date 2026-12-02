@@ -1497,6 +1497,53 @@ export const harnessDefinitionSchema = z
         message: 'credentialEnvKeys must be unique',
       }),
     /**
+     * The program of the exec that takes the turn's keys on a descriptor
+     * instead of in its environment, by the name of its executable
+     * (`/proc/self/exe`): the CLI itself, past any wrapper or interpreter
+     * shebang that runs first. Where the runtime image carries the harness
+     * guard (`services/sandbox-runtime/daemon/harness-guard`), runnerd moves
+     * the exec's key variables onto a descriptor, and the guard, loaded into
+     * that program alone, makes it non-dumpable before it puts them in its
+     * environment: no other process of the session's uid reads them from
+     * its `/proc` entries. Its children still inherit them.
+     *
+     * `script`, for a CLI an interpreter runs (`node`), names the script it
+     * must run: the end of the real path of the interpreter's first
+     * argument, past the launcher's links. Any other program of that
+     * interpreter, run before or beside the CLI, does not get them.
+     *
+     * `via` names the wrappers the exec runs before the CLI, which carry the
+     * keys' descriptor on to it: an executable's name, or the name of the
+     * script an interpreter runs (Pi's `tale-pi-run`). The guard makes each
+     * non-dumpable as it starts, and closes the descriptor in any program it
+     * finds holding it that is neither a carrier nor the CLI; runnerd then
+     * ends the exec, as it ends one whose CLI never took the keys.
+     */
+    keysGuard: z
+      .object({
+        exe: z
+          .array(z.string().regex(/^[A-Za-z0-9._+-]{1,64}$/))
+          .min(1)
+          .max(4),
+        script: z
+          .string()
+          .max(256)
+          .regex(/^[A-Za-z0-9._@+-]+(\/[A-Za-z0-9._@+-]+)*$/)
+          .refine(
+            (path) =>
+              path.split('/').every((part) => part !== '.' && part !== '..'),
+            'A script path names no . or .. segment',
+          )
+          .optional(),
+        via: z
+          .array(z.string().regex(/^[A-Za-z0-9._+-]{1,64}$/))
+          .min(1)
+          .max(4)
+          .optional(),
+      })
+      .strict()
+      .optional(),
+    /**
      * The wire the CLI speaks to the platform gateway on the managed lane
      * (see {@link harnessGatewayWireSchema}). Absent = derived: a harness
      * that reads `ANTHROPIC_BASE_URL` speaks `anthropic`, every other one

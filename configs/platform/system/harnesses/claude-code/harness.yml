@@ -29,6 +29,12 @@ credentialEnvKeys:
   - ANTHROPIC_AUTH_TOKEN
   - ANTHROPIC_API_KEY
   - TALE_GATEWAY_TOKEN
+# The program that takes the turn's keys on the harness guard's descriptor,
+# made non-dumpable before they enter its environment (keysGuard in
+# harnessDefinitionSchema): the name of its executable, past any wrapper.
+keysGuard:
+  # The npm package's native binary, bin/claude.exe, which `claude` links to.
+  exe: [claude.exe, claude]
 gatewayWire: anthropic
 modelIdDialect: vendor-native
 promptTransport: stdin-ndjson
@@ -141,7 +147,10 @@ exec:
         omitImagesOnVision: true
         bridgeEnv:
           TALE_CONNECTORS_URL: '${bridgeUrl}'
-          TALE_CONNECTORS_TOKEN: '${gateway.token}'
+          # A reference the CLI expands from its own environment (managed
+          # env below), never the key itself: --mcp-config is argv, which
+          # /proc/<pid>/cmdline and `ps` show to every user of the host.
+          TALE_CONNECTORS_TOKEN: '${TALE_CONNECTORS_TOKEN}'
     # A deny rule with a bare built-in name removes the tool from the
     # model's context entirely (verified against the permissions docs).
     # AskUserQuestion: there is NO answer path in our chat surface — the
@@ -176,6 +185,9 @@ exec:
       ANTHROPIC_BASE_URL: '${gateway.baseUrl}/anthropic'
       ANTHROPIC_AUTH_TOKEN: '${gateway.token}'
       ANTHROPIC_API_KEY: ''
+      # The connectors bridge's key, which its --mcp-config entry names as
+      # ${TALE_CONNECTORS_TOKEN}: the CLI expands it from this environment.
+      TALE_CONNECTORS_TOKEN: '${gateway.token}'
       # Wait for a silent stream as long as the gateway does. On its own the
       # CLI (2.1.173) abandons a stream after 300 s without a chunk ("Stream
       # idle timeout - no chunks received") and sends the request again while

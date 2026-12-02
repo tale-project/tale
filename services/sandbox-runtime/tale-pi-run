@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/local/bin/python3 -I
 """Tale sandbox wrapper for Pi — stages per-exec config, then runs
 `pi --mode json` (NDJSON on stdout, passed through).
 
@@ -46,6 +46,18 @@ wrapper names the directories a trusted Pi searches for them — .pi/skills, and
 .agents/skills in the working directory and each parent up to the
 repository's root — with `--skill`, so they still load.
 
+The wrapper runs as the image's own Python, named by its shebang, in
+isolated mode (`-I`): no PYTHON* variable of the exec's environment, no
+user site-packages (nor a `.pth` file there, which Python would run at
+startup) and not the script's own directory reach the interpreter that
+carries the keys' descriptor. It imports the standard library alone. It starts
+Pi as the image's own node on Pi's script, both by absolute path: no `env`
+runs between them, and no program found earlier on PATH. The turn's keys
+reach node on a descriptor through the harness guard (keysGuard in Pi's
+harness.yml): it carries the descriptor through this wrapper (keysGuard.via),
+made non-dumpable before any Python runs, and closes it in any other program,
+an `env` among them.
+
 The wrapper then becomes the CLI (exec, same pid) instead of waiting for it,
 so no Python process stays resident for the turn: the CLI's exit status and
 signals are the exec's own. Nothing is left to remove the per-exec config dir
@@ -65,6 +77,11 @@ import signal
 import sys
 import tempfile
 from typing import NoReturn
+
+# The node Pi runs on in the runtime image.
+PI_NODE = "/opt/node/bin/node"
+# A script node runs through `env` or by its path.
+NODE_SHEBANG = re.compile(rb"#![ \t]*(?:/usr/bin/env[ \t]+node|/\S*/node)[ \t]*\r?\n?")
 
 # tale-pi-<pid of the exec that staged it>-<mkdtemp suffix>
 STAGE_DIR = re.compile(r"tale-pi-(?P<pid>[1-9][0-9]{0,6})-[A-Za-z0-9_]+")
@@ -170,6 +187,27 @@ def stdin_from(prompt: str) -> None:
         staged.flush()
         staged.seek(0)
         os.dup2(staged.fileno(), 0)
+
+
+def node_command(cmd: list[str], env: dict) -> list[str]:
+    """`cmd` as node itself runs it, when its program is a node script: the
+    image's node (any node on PATH where the image's is missing), on the
+    script as PATH finds it. Otherwise `cmd` as it is."""
+    path = env.get("PATH")
+    found = shutil.which(cmd[0], path=path)
+    if found is None:
+        return cmd
+    try:
+        with open(os.path.realpath(found), "rb") as script:
+            first = script.readline(256)
+    except OSError:
+        return cmd
+    if NODE_SHEBANG.fullmatch(first) is None:
+        return cmd
+    node = PI_NODE if os.access(PI_NODE, os.X_OK) else shutil.which("node", path=path)
+    if node is None:
+        return cmd
+    return [os.path.abspath(node), os.path.abspath(found), *cmd[1:]]
 
 
 def become(cmd: list[str], workdir: str, env: dict) -> NoReturn:
@@ -278,7 +316,7 @@ def main() -> int:
         # stderr. Once `become` succeeds the CLI runs in this process, and
         # nothing below happens.
         stdin_from(prompt)
-        become(cmd, args.workdir, env)
+        become(node_command(cmd, env), args.workdir, env)
     except FileNotFoundError as exc:
         return fail(f"pi not installed or file missing: {exc}")
     except Exception as exc:  # noqa: BLE001 — surface anything as a run error

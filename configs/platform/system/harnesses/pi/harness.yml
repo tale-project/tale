@@ -39,6 +39,18 @@ credentialEnvKeys:
   - OPENAI_API_KEY
   - GEMINI_API_KEY
   - TALE_GATEWAY_TOKEN
+# The program that takes the turn's keys on the harness guard's descriptor,
+# made non-dumpable before they enter its environment (keysGuard in
+# harnessDefinitionSchema): the name of its executable, past any wrapper.
+keysGuard:
+  # tale-pi-run (Python) runs first and carries the keys' descriptor on; it
+  # runs node itself on Pi's script, with no `env` between. node takes the
+  # keys — only node running Pi's own entry: the package's `bin.pi`, which
+  # /opt/agents/bin/pi links to (checked on the pinned 1.0.1). Any other
+  # program the descriptor reaches has it closed.
+  exe: [node]
+  script: '@earendil-works/pi-coding-agent/dist/bundle/cli.js'
+  via: [tale-pi-run]
 gatewayWire: openai-chat
 modelIdDialect: catalog
 promptTransport: stdin-ndjson

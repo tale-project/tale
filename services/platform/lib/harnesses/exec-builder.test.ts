@@ -736,7 +736,17 @@ describe('subscription delivery', () => {
       expect(exec.env.ANTHROPIC_API_KEY).toBe('');
       expect(exec.env.ANTHROPIC_BASE_URL).toBe(subscription.baseUrl);
       expect(exec.argv.join(' ')).not.toContain(subscription.secret);
-      expect(exec.argv.join(' ')).toContain(GOLDEN_GATEWAY.token);
+      // The bridge keeps the session key, from the environment the CLI
+      // expands its --mcp-config reference from: never on argv.
+      expect(exec.argv.join(' ')).not.toContain(GOLDEN_GATEWAY.token);
+      expect(exec.argv.join(' ')).toContain('${TALE_CONNECTORS_TOKEN}');
+      expect(exec.env.TALE_CONNECTORS_TOKEN).toBe(GOLDEN_GATEWAY.token);
+      // Both keys go to the harness guard; the emptied bearer stays.
+      expect(exec.env.TALE_HARNESS_KEYS?.split(',').sort()).toEqual([
+        'CLAUDE_CODE_OAUTH_TOKEN',
+        'TALE_CONNECTORS_TOKEN',
+      ]);
+      expect(exec.env.TALE_HARNESS_KEYS_EXE).toBe('claude.exe,claude');
     },
   );
 
@@ -1416,4 +1426,64 @@ describe('OpenCode makes only the requests its turn needs', () => {
       expect(exec.env.OPENCODE_DISABLE_MODELS_FETCH).toBe('1');
     },
   );
+});
+
+describe('the harness guard keeps a harness key off argv and names every one it sets', () => {
+  const guarded = loadHarnesses().filter(
+    (harness) => harness.keysGuard !== undefined,
+  );
+
+  it('covers Claude Code, OpenCode and Pi', () => {
+    expect(guarded.map((harness) => harness.slug).sort()).toEqual([
+      'claude-code',
+      'claude-code-compact',
+      'opencode',
+      'pi',
+    ]);
+  });
+
+  it.each(guarded.map((harness) => [harness.slug, harness] as const))(
+    '%s',
+    (_slug, harness) => {
+      for (const { name, spec } of batteryFor(harness)) {
+        const exec = buildHarnessExec(harness, spec);
+        const keys: readonly string[] = [
+          GOLDEN_GATEWAY.token,
+          ...Object.values(GOLDEN_BYO_ENV),
+        ];
+        for (const key of keys) {
+          expect(exec.argv.join('\u0000'), name).not.toContain(key);
+        }
+        const named = new Set(exec.env.TALE_HARNESS_KEYS?.split(',') ?? []);
+        for (const [variable, value] of Object.entries(exec.env)) {
+          if (keys.includes(value))
+            expect(named, `${name}: ${variable}`).toContain(variable);
+        }
+        // The taker as harness.yml names it, and its script where it has one.
+        if (exec.env.TALE_HARNESS_KEYS !== undefined) {
+          expect(exec.env.TALE_HARNESS_KEYS_EXE, name).toBe(
+            harness.keysGuard?.exe.join(','),
+          );
+          expect(exec.env.TALE_HARNESS_KEYS_SCRIPT, name).toBe(
+            harness.keysGuard?.script,
+          );
+          expect(exec.env.TALE_HARNESS_KEYS_VIA, name).toBe(
+            harness.keysGuard?.via?.join(','),
+          );
+        }
+      }
+    },
+  );
+
+  it("names Pi's own entry, so no other node takes its keys, and its wrapper as the one carrier", () => {
+    const pi = guarded.find((harness) => harness.slug === 'pi');
+    expect(pi?.keysGuard).toEqual({
+      exe: ['node'],
+      script: '@earendil-works/pi-coding-agent/dist/bundle/cli.js',
+      via: ['tale-pi-run'],
+    });
+    // Claude Code and OpenCode run their CLI with nothing in between.
+    for (const harness of guarded.filter((entry) => entry.slug !== 'pi'))
+      expect(harness.keysGuard?.via).toBeUndefined();
+  });
 });

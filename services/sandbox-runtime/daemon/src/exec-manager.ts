@@ -17,7 +17,7 @@
 
 import { spawn } from 'node:child_process';
 import { accessSync, constants as fsConstants, realpathSync } from 'node:fs';
-import { Readable, type Writable } from 'node:stream';
+import { Duplex, Readable, type Writable } from 'node:stream';
 
 import type { EnvStore } from './env-store.ts';
 import {
@@ -32,6 +32,15 @@ import {
   StallWatch,
   type StallWatchOptions,
 } from './exec-stall.ts';
+import {
+  HARNESS_KEYS_FD,
+  HARNESS_KEYS_HANDOVER_MS,
+  handOverHarnessKeys,
+  resolveHarnessGuard,
+  shimCarrier,
+  takeHarnessKeys,
+  type HandoverUntaken,
+} from './harness-keys.ts';
 import {
   EXEC_TAG_ENV,
   groupMembers,
@@ -260,6 +269,14 @@ export class ExecManager {
       /** The subreaper shim to run execs under; unset, {@link
        * resolveExecShim}'s, and null for none. */
       execShim?: string | null;
+      /** The harness guard a harness exec takes its keys through
+       * (harness-keys.ts); unset, {@link resolveHarnessGuard}'s, and null
+       * for none. Used only under the shim. */
+      harnessGuard?: string | null;
+      /** How long a harness's handover waits for its taker's answer before
+       * the exec is ended (harness-keys.ts); {@link
+       * HARNESS_KEYS_HANDOVER_MS} unless set. */
+      harnessKeysHandoverMs?: number;
       /** The stall watch: its window (`TALE_EXEC_STALL_MS` unless set, 0
        * for none) and how it samples. */
       stall?: StallWatchOptions & { windowMs?: number };
@@ -281,6 +298,10 @@ export class ExecManager {
     this.readMemoryPeak = options.memory?.peak ?? (() => readMemoryPeak());
     this.execShim =
       options.execShim === undefined ? resolveExecShim() : options.execShim;
+    this.harnessGuard =
+      options.harnessGuard === undefined
+        ? resolveHarnessGuard()
+        : options.harnessGuard;
     this.stalls = new StallWatch(
       options.stall?.windowMs ?? execStallMsFromEnv(),
       (execId) => this.endStalled(execId),
@@ -297,6 +318,10 @@ export class ExecManager {
 
   /** The subreaper shim execs run under, or null: they run directly. */
   readonly execShim: string | null;
+
+  /** The harness guard, or null: a harness keeps its keys in its
+   * environment. */
+  readonly harnessGuard: string | null;
 
   liveCount(): number {
     return this.live.size;
@@ -591,13 +616,25 @@ export class ExecManager {
     // exited or could not be executed. Without it, the command is the child,
     // in its own process group, so the whole tree can still be signalled.
     const shim = this.execShim;
+    // A harness's keys leave its environment for a descriptor the guard
+    // reads (harness-keys.ts): only under the shim, which keeps no
+    // descriptor past its status pipe and carries this one to the command.
+    const keys = takeHarnessKeys(
+      env,
+      shim === null ? null : this.harnessGuard,
+      process.env,
+      shim === null ? [] : [shimCarrier(shim)],
+    );
     const child =
       shim !== null
         ? spawn(shim, ['--', cmd, ...args], {
             cwd,
             env,
             detached: true,
-            stdio: ['pipe', 'pipe', 'pipe', 'pipe'],
+            stdio:
+              keys === null
+                ? ['pipe', 'pipe', 'pipe', 'pipe']
+                : ['pipe', 'pipe', 'pipe', 'pipe', 'pipe'],
           })
         : spawn(cmd, args, {
             cwd,
@@ -605,7 +642,6 @@ export class ExecManager {
             detached: true,
             stdio: ['pipe', 'pipe', 'pipe'],
           });
-
     let stdoutBytes = 0;
     let stderrBytes = 0;
     let stdoutTrunc = false;
@@ -761,6 +797,30 @@ export class ExecManager {
     };
 
     publishEvent({ t: 'start', execId, startedAtMs });
+
+    // The keys go out on their descriptor, and the exec runs on only once
+    // the program keysGuard names answers that it took them. Without the
+    // answer, it ran none of them (the guard closed the descriptor in a
+    // program it does not name), refused, or ended first: ended now, with
+    // the reason on its stderr, rather than left running without its keys
+    // and with a descriptor nobody consumed.
+    if (keys !== null) {
+      const handover = child.stdio[HARNESS_KEYS_FD];
+      // A 'pipe' past the standard streams is a socket: both ways.
+      if (handover instanceof Duplex) {
+        handOverHarnessKeys(handover, keys, {
+          timeoutMs:
+            this.options.harnessKeysHandoverMs ?? HARNESS_KEYS_HANDOVER_MS,
+          onUntaken: (why, error) => {
+            const said = this.endUntaken(execId, why, error);
+            if (said !== null && !settled && !replayFailure)
+              emitOutput('stderr', Buffer.from(`${said}\n`), true);
+          },
+        });
+      } else {
+        this.endUntaken(execId, 'failed');
+      }
+    }
 
     if (req.stdinMode === 'hold') {
       // Held-open stdin: the initial payload is written but NOT ended; later
@@ -1210,6 +1270,32 @@ export class ExecManager {
     );
     if (rec.timer) clearTimeout(rec.timer);
     this.endNow(rec);
+  }
+
+  /** No program keysGuard names took the exec's keys: say so in runnerd's
+   * log, end the exec as a stall is ended unless its command has already
+   * exited, and answer the line its stderr carries (null once the exec is
+   * gone). */
+  private endUntaken(
+    execId: string,
+    why: HandoverUntaken,
+    error?: unknown,
+  ): string | null {
+    const rec = this.live.get(execId);
+    const said =
+      why === 'timeout'
+        ? `tale-harness-guard: no program keysGuard names took the keys within ${this.options.harnessKeysHandoverMs ?? HARNESS_KEYS_HANDOVER_MS} ms; the exec is ended`
+        : "tale-harness-guard: no program keysGuard names took the keys (the guard matched none of the exec's programs, refused, or the exec ended first); the exec is ended";
+    console.error(
+      `[runnerd] exec ${execId}: ${said}`,
+      ...(error === undefined ? [] : [error]),
+    );
+    if (rec === undefined) return null;
+    if (!rec.finishing && !rec.processState.leaderExited) {
+      if (rec.timer) clearTimeout(rec.timer);
+      this.endNow(rec);
+    }
+    return said;
   }
 
   /** A rotation's cancel: SIGTERM to the exec's own group, SIGKILL to it
