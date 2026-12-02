@@ -312,7 +312,7 @@ The smoke checks reach the new edge at `SITE_URL`. NAT proxy devices take no tra
 
 ## Verified scope {#verified-scope}
 
-The CLI's Incus end-to-end suites run the compiled CLI, built from the change, against a real Incus 7.6 node with a ZFS pool, the `routed` ingress and `tlsMode: "external"`, with the stack's images built from the same checkout.
+The CLI's Incus end-to-end suites run the compiled CLI, built from the change, against a real Incus 7.7 node with a ZFS pool, the `routed` ingress and `tlsMode: "external"`, with the stack's images built from the same checkout.
 
 For a managed deployment they cover the bootstrap, a second bootstrap that changes nothing, and the check with its probes; `deploy prepare` without Docker, the first deploy's plan and the deploy itself, with the stack answering through its edge; an empty plan and a second deploy that changes nothing; the refusal of an upgrade without a recovery snapshot; logs read once, crash loops reported with their console, a clean stop of Postgres and a draining stop of the worker; a session that reaches the backend API and the model gateway and nothing else; and no secret in any output.
 
