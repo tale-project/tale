@@ -704,6 +704,8 @@ export class FakeIncus {
       case 'images':
         this.requireProject(project);
         if (a === 'aliases') return this.aliasRoute(method, b, request);
+        if (a === undefined && method === 'GET')
+          return syncOk([...this.images].map((f) => `/1.0/images/${f}`));
         if (a === undefined && method === 'POST')
           return this.pullImage(request);
         if (a !== undefined && b === undefined && method === 'DELETE')

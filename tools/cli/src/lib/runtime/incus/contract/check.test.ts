@@ -422,6 +422,48 @@ describe('the probes', () => {
     expect(current.fake.instances.size).toBe(0);
   });
 
+  test('leave an image the project held before the probe, and drop only the probe alias', async () => {
+    current.fake.exec = () => 0;
+    const digest = `sha256:${'c'.repeat(64)}`;
+    const reference = `ghcr.io/tale-project/tale/tale-proxy@${digest}`;
+    // The image the probe's pull lands on is stored already, under no alias
+    // (an administrator's pull, Incus 7.7 refuses the restricted one).
+    const stored = createHash('sha256')
+      .update(
+        JSON.stringify({
+          type: 'image',
+          mode: 'pull',
+          protocol: 'oci',
+          server: 'https://ghcr.io',
+          alias: `tale-project/tale/tale-proxy@${digest}`,
+        }),
+      )
+      .digest('hex');
+    current.fake.images.add(stored);
+    const runner = helperProbes(
+      { client: current.client, stack: 'tale', stateRoot: '/nonexistent' },
+      contract,
+      reference,
+    );
+    await runner([{ kind: 'tcp', host: '10.30.0.1', port: 8443 }]);
+    expect(current.fake.images.has(stored)).toBe(true);
+    expect([...current.fake.aliases.keys()]).not.toContainEqual(
+      expect.stringMatching(/^tale-check-probe-/),
+    );
+  });
+
+  test('delete the image its own pull stored', async () => {
+    current.fake.exec = () => 0;
+    const before = new Set(current.fake.images);
+    const runner = helperProbes(
+      { client: current.client, stack: 'tale', stateRoot: '/nonexistent' },
+      contract,
+      'ghcr.io/tale-project/tale/tale-proxy:1.0.0',
+    );
+    await runner([{ kind: 'tcp', host: '10.30.0.1', port: 8443 }]);
+    expect(new Set(current.fake.images)).toEqual(before);
+  });
+
   test('pull the probe image through the mirror declared for its registry', async () => {
     current.fake.exec = () => 0;
     const digest = `sha256:${'b'.repeat(64)}`;
