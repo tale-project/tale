@@ -7,8 +7,9 @@
  * declare is written back only once someone changes it from the value
  * readers assume for it (`DISPATCH_DEFAULTS`). So a save that changes
  * nothing stores the same document, and a declaration managed configuration
- * applies keeps reading as declared. The other boards it serves and its
- * reviewers have no field here: they are written back exactly as stored.
+ * applies keeps reading as declared. The other boards it serves, its
+ * reviewers and a standing role's work pre-check have no field here: they
+ * are written back exactly as stored.
  *
  * Numbers are edited as the text a field holds and read when the dispatch is
  * built, so an empty or half-typed field is a problem the editor names
@@ -248,7 +249,13 @@ function optionalNumber(text: string): number | undefined {
   return trimmed === '' ? undefined : Number(trimmed);
 }
 
-function roleOf(values: DispatchRoleFormValues): ProjectDispatchRole {
+/** A role as the form saves it. Its work pre-check has no field here: it is
+ * declared through managed configuration or the settings tools, and kept as
+ * stored under the role's key. */
+function roleOf(
+  values: DispatchRoleFormValues,
+  stored: ProjectDispatchRole | undefined,
+): ProjectDispatchRole {
   const mode = values.mode.trim();
   const brief = values.brief.trim();
   return {
@@ -259,6 +266,7 @@ function roleOf(values: DispatchRoleFormValues): ProjectDispatchRole {
     timezone: values.timezone.trim(),
     ...(mode !== '' ? { mode } : {}),
     ...(brief !== '' ? { brief } : {}),
+    ...(stored?.when !== undefined ? { when: stored.when } : {}),
   };
 }
 
@@ -322,6 +330,9 @@ export function toDispatch(
   const storedGates = new Map(
     (stored?.gates ?? []).map((gate) => [gate.key, gate]),
   );
+  const storedRoles = new Map(
+    (stored?.standingRoles ?? []).map((role) => [role.key, role]),
+  );
   return {
     enabled: values.enabled,
     agents: [...values.agents],
@@ -360,7 +371,11 @@ export function toDispatch(
         }
       : {}),
     ...(stored?.standingRoles !== undefined || values.standingRoles.length > 0
-      ? { standingRoles: values.standingRoles.map(roleOf) }
+      ? {
+          standingRoles: values.standingRoles.map((role) =>
+            roleOf(role, storedRoles.get(role.key.trim())),
+          ),
+        }
       : {}),
     ...(stored?.gates !== undefined || values.gates.length > 0
       ? {

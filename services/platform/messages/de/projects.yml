@@ -586,6 +586,8 @@ dispatch:
       blocked: 'Nicht gestartet: Ein offener Blocker hält die Aufgabe auf'
       in_review: 'Nicht gestartet: Die Aufgabe ist im Review'
       closed: 'Nicht gestartet: Die Aufgabe ist abgeschlossen'
+      nothing_to_do: 'Nicht gestartet: Nichts zu tun'
+      work_label_missing: 'Nicht gestartet: Kein bedientes Board hat das Label, auf das die Rolle wartet'
   sources:
     title: Bediente Boards
     caption: Andere Projekte, deren bereite Aufgaben diese Arbeitsverteilung ebenfalls übernimmt

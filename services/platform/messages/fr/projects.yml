@@ -576,6 +576,8 @@ dispatch:
       blocked: 'Non lancée : un bloqueur ouvert retient la tâche'
       in_review: 'Non lancée : la tâche est en relecture'
       closed: 'Non lancée : la tâche est terminée'
+      nothing_to_do: 'Non lancée : rien à faire'
+      work_label_missing: 'Non lancée : aucun tableau desservi n’a l’étiquette que le rôle attend'
   sources:
     title: Tableaux desservis
     caption: Autres projets dont cette répartition du travail prend aussi les tâches prêtes

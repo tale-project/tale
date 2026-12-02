@@ -77,6 +77,8 @@ function fleet(
     agentName?: string;
     dispatch?: object;
     taskLabels?: string[];
+    /** More resources, declared after the fleet's own. */
+    extra?: object[];
   } = {},
 ) {
   return parsePlatformConfiguration({
@@ -170,6 +172,7 @@ function fleet(
         key: 'FLT',
         config: { projectId: PROJECT, name: 'Fleet' },
       },
+      ...(overrides.extra ?? []),
     ],
   });
 }
@@ -753,6 +756,74 @@ describe('a declaration creates a fleet whole', () => {
         ({ method, path }) => method === 'POST' && !isCheck(path),
       ),
     ).toEqual([]);
+  });
+
+  test('counts a label a standing role waits for among what the declaration creates [TASK-R88]', async () => {
+    const api = platform();
+    await planPlatformConfiguration(
+      fleet({
+        dispatch: {
+          ...dispatch,
+          // The pool takes any ready work; only the role names the label.
+          labels: { include: [] },
+          standingRoles: [
+            {
+              ...dispatch.standingRoles[0],
+              when: { statuses: ['backlog'], labels: { include: ['Release'] } },
+            },
+          ],
+        },
+      }),
+      api.client,
+      { environment },
+    );
+    const check = api.requests.find(({ path }) => path.endsWith('/check'));
+    expect(check?.body).toMatchObject({ planned: { labels: ['Release'] } });
+  });
+
+  test('counts a label a standing role waits for that the declaration creates on a source it serves [TASK-R88]', async () => {
+    const api = platform();
+    const SOURCE = '3b2a1c0d-9e8f-4a7b-8c6d-5e4f3a2b1c0d';
+    await planPlatformConfiguration(
+      fleet({
+        dispatch: {
+          ...dispatch,
+          sources: [{ projectId: SOURCE }],
+          standingRoles: [
+            {
+              ...dispatch.standingRoles[0],
+              when: { statuses: ['backlog'], labels: { include: ['Intake'] } },
+            },
+          ],
+        },
+        extra: [
+          {
+            kind: 'project',
+            createIfMissing: true,
+            key: 'DEV',
+            config: { projectId: SOURCE, name: 'Development' },
+          },
+          {
+            kind: 'project-label',
+            createIfMissing: true,
+            config: { projectId: SOURCE, name: 'Intake' },
+          },
+          // The pool's own filter is the project's: a source's label of its
+          // name is not counted for it.
+          {
+            kind: 'project-label',
+            createIfMissing: true,
+            config: { projectId: SOURCE, name: 'Release' },
+          },
+        ],
+      }),
+      api.client,
+      { environment },
+    );
+    const check = api.requests.find(({ path }) => path.endsWith('/check'));
+    expect(check?.body).toMatchObject({
+      planned: { labels: ['Release', 'Intake'] },
+    });
   });
 
   test('sends the check only what the dispatch names of all the declaration creates [TASK-R69]', async () => {

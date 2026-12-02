@@ -909,5 +909,14 @@
  * model endpoints answer the code in their own error shape, without the
  * list); the key keeps working there, and works here again once the block
  * is lifted.
+ *
+ * 3.54.0 — 2026-11-30: a dispatch's standing role may carry `when`, the work
+ * it waits for: `statuses` (any of `backlog`, `todo`, `in_progress`,
+ * `in_review`) and optional `labels` (`include`, `exclude`, by name, on any
+ * board the dispatch serves). An occurrence that finds no such task starts
+ * nothing, and the readback's `standingRoles[].last` reads `outcome:
+ * "refused"` with `reason: "nothing_to_do"`, or `"work_label_missing"`
+ * when none of the labels it includes is on those boards. An `include`
+ * names at least one label. Additive.
  */
-export const API_CONTRACT_VERSION = '3.53.0';
+export const API_CONTRACT_VERSION = '3.54.0';

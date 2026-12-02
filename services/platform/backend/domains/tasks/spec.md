@@ -623,6 +623,26 @@ is in the pool counts toward the pool.
   "Scheduled occurrence: manager 2026-10-14 14:00 Europe/Zurich (2026-10-14T12:00:00.000Z)". At
   14:30 the 14:00 run still works → nothing new starts, and the occurrence reads as coalesced.
 
+### TASK-R88 · A standing role that waits for work starts only when there is some
+
+A standing role may name the work it is for: columns, and labels that select or rule out a task.
+At each occurrence the dispatch then looks on every board it serves now, its own and each source
+it reaches, for an open task in one of those columns that the labels select, matched by name on
+any of those boards; a task any dispatch of the organization names as a standing role's own never
+counts. When it finds one, the occurrence starts the role as any other does. When it finds none,
+nothing starts, no run is spent, and the occurrence reads as not started, with nothing to do. A
+label the role names that none of those boards has is refused when the dispatch is saved; when
+none of the labels it includes is on those boards at an occurrence (renamed or deleted since, or
+only on a skipped source), the occurrence reads as not started because no board has the label,
+not as nothing to do. A failed look decides the occurrence as refused with `error`, and the pass
+goes on. The check asks whether such a task is there, not whether it changed: a task that stays
+where the role looks starts the role at every occurrence.
+
+- **Example**: Triage runs at ten past every hour on the Fleet board and waits for a task labelled
+  intake in Backlog. At 14:10 the Development board it serves has none → nothing starts, and the
+  occurrence reads "Not started: nothing to do". At 14:40 a task labelled intake arrives in
+  Development's Backlog; at 15:10 Triage starts on its own task.
+
 ### TASK-R46 · The dispatch readback says what each agent of the pool does, or why it is idle
 
 For every agent of the pool it names the runs it holds, and for an idle one why: dispatch is off,

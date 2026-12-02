@@ -177,8 +177,10 @@ export interface ChangeContext {
 }
 
 /** What a declaration creates in a dispatch's project and the dispatch
- * names, for the platform's check of the dispatch before any of it exists;
- * undefined when it creates nothing there. Only what the dispatch names is
+ * names, for the platform's check of the dispatch before any of it exists
+ * — with the labels it creates on a source the dispatch serves that a gate
+ * or a standing role's work pre-check looks up there; undefined when it
+ * creates nothing of it. Only what the dispatch names is
  * sent, so the plan stays within the dispatch's own bounds however many
  * agents, tasks and labels the declaration creates. */
 function plannedForDispatch(
@@ -193,19 +195,46 @@ function plannedForDispatch(
     ...(dispatch.reviewers ?? []),
   ]);
   const namedTasks = new Set(roles.map((role) => role.taskId));
-  const namedLabels = new Set(
-    [
+  const lower = (names: string[]) => names.map((name) => name.toLowerCase());
+  // Labels looked up on the project's own board.
+  const ownLabels = new Set(
+    lower([
       ...(dispatch.labels?.include ?? []),
       ...(dispatch.labels?.exclude ?? []),
-      ...(dispatch.gates ?? []).flatMap((gate) => gate.labels ?? []),
-    ].map((name) => name.toLowerCase()),
+    ]),
   );
-  const created = (context.declared ?? []).filter(
+  // Labels looked up on any board the dispatch serves: a gate's and a
+  // standing role's work pre-check. One the declaration creates on a source
+  // counts as well as one it creates in the project.
+  const anywhereLabels = new Set(
+    lower([
+      ...(dispatch.gates ?? []).flatMap((gate) => gate.labels ?? []),
+      ...roles.flatMap((role) =>
+        (role.when?.labels?.include ?? []).concat(
+          role.when?.labels?.exclude ?? [],
+        ),
+      ),
+    ]),
+  );
+  const sourceIds = new Set(
+    (dispatch.sources ?? []).map((source) => source.projectId),
+  );
+  const declaredCreated = (context.declared ?? []).filter(
+    (entry) => 'createIfMissing' in entry && entry.createIfMissing === true,
+  );
+  const created = declaredCreated.filter(
     (entry) =>
-      'createIfMissing' in entry &&
-      entry.createIfMissing === true &&
-      'projectId' in entry.config &&
-      entry.config.projectId === projectId,
+      'projectId' in entry.config && entry.config.projectId === projectId,
+  );
+  // A source's label is counted only for a name no own-board filter needs,
+  // so the check of the project's own filter stays the project's.
+  const createdOnSources = declaredCreated.flatMap((entry) =>
+    entry.kind === 'project-label' &&
+    sourceIds.has(entry.config.projectId) &&
+    anywhereLabels.has(entry.config.name.toLowerCase()) &&
+    !ownLabels.has(entry.config.name.toLowerCase())
+      ? [entry.config.name]
+      : [],
   );
   const unique = (values: string[]) => [...new Set(values)];
   const planned: ManagedDispatchPlan = {
@@ -224,12 +253,16 @@ function plannedForDispatch(
           : [],
       ),
     ),
-    labels: created.flatMap((entry) =>
-      entry.kind === 'project-label' &&
-      namedLabels.has(entry.config.name.toLowerCase())
-        ? [entry.config.name]
-        : [],
-    ),
+    labels: unique([
+      ...created.flatMap((entry) =>
+        entry.kind === 'project-label' &&
+        (ownLabels.has(entry.config.name.toLowerCase()) ||
+          anywhereLabels.has(entry.config.name.toLowerCase()))
+          ? [entry.config.name]
+          : [],
+      ),
+      ...createdOnSources,
+    ]),
     ...(context.absent?.has(`project/${projectId}`) === true
       ? { project: true as const }
       : {}),
