@@ -44,8 +44,11 @@ credentialEnvKeys:
 # harnessDefinitionSchema): the name of its executable, past any wrapper.
 keysGuard:
   # tale-pi-run (Python) and the `pi` script's `env node` shebang run first;
-  # node, running Pi, takes the keys.
+  # node, running Pi, takes the keys — only node running Pi's own entry:
+  # the package's `bin.pi`, which /opt/agents/bin/pi links to (checked on
+  # the pinned 1.0.1). Any other node leaves them alone.
   exe: [node]
+  script: '@earendil-works/pi-coding-agent/dist/bundle/cli.js'
 gatewayWire: openai-chat
 modelIdDialect: catalog
 promptTransport: stdin-ndjson

@@ -618,14 +618,20 @@ it the same way, on a descriptor, through the harness guard
 - **What the platform sends.** The exec builder names the exec's key variables
   in `TALE_HARNESS_KEYS` (names only). It also names the program that takes
   them in `TALE_HARNESS_KEYS_EXE`, by executable, past any wrapper; that is the
-  harness's `keysGuard` in its `harness.yml`.
+  harness's `keysGuard` in its `harness.yml`. For a CLI an interpreter runs,
+  `TALE_HARNESS_KEYS_SCRIPT` (`keysGuard.script`) names the script too, as the
+  end of the real path of the interpreter's first argument: Pi's keys go to
+  `node` running `@earendil-works/pi-coding-agent/dist/bundle/cli.js` alone,
+  never to another node.
 - **What runnerd does.** Under the shim, runnerd takes the named values out of
   the exec's environment and writes them on fd 4 (`NAME=VALUE`, NUL-ended). It
   preloads `/usr/local/lib/tale/tale-harness-guard.so`.
 - **What the guard does.** Loaded into that program alone, the guard makes it
-  non-dumpable, reads fd 4 to its end, and puts the keys in its environment. It
-  then drops itself and the two variables, so the program's children start
-  without it.
+  non-dumpable. It refuses (exit 126) when a tracer is attached
+  (`TracerPid`), or when Yama's `kernel.yama.ptrace_scope` is `0` or missing.
+  It then reads fd 4 to its end, refusing an empty or oversized (256 KiB)
+  handover, and puts the keys in its environment. Finally it drops itself and
+  its variables, so the program's children start without it.
 - **What the shim keeps.** It keeps no descriptor past its status pipe.
 
 No other process of the uid reads the keys from the harness's `/proc` entries,
@@ -634,6 +640,32 @@ them. Claude Code's `--mcp-config` names the connectors bridge's key as
 `${TALE_CONNECTORS_TOKEN}`, which the CLI expands from that environment, so the
 key is not on argv either: `/proc/<pid>/cmdline` and `ps` show argv to every
 user of the host, dumpable or not.
+
+**The ptrace check.** Once the flag is clear, no process of the uid can attach
+to the harness. A tracer attached before that, from the exec on, could still
+read the keys as they arrive. The guard refuses one it finds attached. It also
+refuses to run at all where Yama's `ptrace_scope` is `0` (any process of the
+uid may attach to any other) or Yama is missing. To accept that host's risk,
+set `TALE_HARNESS_GUARD_ALLOW_PTRACE_SCOPE_0=1` in runnerd's own environment.
+runnerd passes it to the guard and ignores the variable in an exec's
+environment. Without it, every guarded harness's turn on such a host fails
+with `kernel.yama.ptrace_scope is 0` (or `is missing`) on its stderr. Docker on
+an Ubuntu or Debian kernel has scope `1`.
+
+What the guard does not close:
+
+- **The descriptor before the flag.** Between the exec and the guard's
+  constructor, a process of the uid could open the harness's fd 4 through
+  `/proc/<pid>/fd` and read the keys off it. Yama does not govern that open.
+  The window is the dynamic loader's start-up. Such a theft starves the
+  harness: an empty handover is refused, a partial one may leave it without a
+  key, and its turn fails auth.
+- **The other harnesses.** Codex, Gemini, Qwen Code, Hermes, OpenClaw and
+  Cursor still carry their keys in their environment, readable through
+  `/proc/<pid>/environ` by any process of the uid. Their golden execs carry no
+  key on argv, but their wrappers' run-time argv and staged files are not yet
+  checked. [#5552](https://github.com/tale-project/tale/issues/5552) guards
+  them.
 
 This is phase 1 of [#5549](https://github.com/tale-project/tale/issues/5549).
 **A harness's children still inherit its keys**: a command it runs for the
@@ -645,7 +677,7 @@ dumpable one. Running workspace commands at a uid of their own closes that
 Some processes keep the keys in their environment as before:
 
 - an exec on a raw host, where the image's guard and shim are not present;
-- a harness without `keysGuard`;
+- a harness without `keysGuard` (see #5552 above);
 - a key variable that is set but emptied, so that it overrides one the
   session carries.
 

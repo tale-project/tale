@@ -53,9 +53,12 @@
 #define STATUS_FD 3
 
 /* Close every descriptor from `first` on: close_range where the kernel has
- * it, else one by one up to the limit. */
+ * it, else one by one up to the limit. The tests build the shim with
+ * TALE_SHIM_NO_CLOSE_RANGE to run the fallback on a kernel that has it. */
 static void close_from(int first) {
+#ifndef TALE_SHIM_NO_CLOSE_RANGE
   if (close_range((unsigned int)first, ~0U, 0) == 0) return;
+#endif
   long limit = sysconf(_SC_OPEN_MAX);
   if (limit < 0 || limit > 1048576) limit = 1048576;
   for (int fd = first; fd < limit; fd++) close(fd);

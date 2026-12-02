@@ -1459,7 +1459,24 @@ describe('the harness guard keeps a harness key off argv and names every one it 
           if (keys.includes(value))
             expect(named, `${name}: ${variable}`).toContain(variable);
         }
+        // The taker as harness.yml names it, and its script where it has one.
+        if (exec.env.TALE_HARNESS_KEYS !== undefined) {
+          expect(exec.env.TALE_HARNESS_KEYS_EXE, name).toBe(
+            harness.keysGuard?.exe.join(','),
+          );
+          expect(exec.env.TALE_HARNESS_KEYS_SCRIPT, name).toBe(
+            harness.keysGuard?.script,
+          );
+        }
       }
     },
   );
+
+  it("names Pi's own entry, so no other node takes its keys", () => {
+    const pi = guarded.find((harness) => harness.slug === 'pi');
+    expect(pi?.keysGuard).toEqual({
+      exe: ['node'],
+      script: '@earendil-works/pi-coding-agent/dist/bundle/cli.js',
+    });
+  });
 });

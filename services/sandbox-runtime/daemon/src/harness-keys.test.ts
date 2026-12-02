@@ -5,18 +5,26 @@
 // a `sh` wrapper the keys pass through) through a real ExecManager, then
 // reads its /proc entries from a separate process of the same uid: with the
 // guard they are closed to it; without the guard, as before, its environment
-// shows the key. Linux only, and only where a C compiler is at hand and the
-// run is not root (root reads every process).
+// shows the key. The guard's own half runs it straight under node with a
+// descriptor of the test's: every refusal (no descriptor, a malformed,
+// unterminated or oversized handover, none at all, a tracer, an open
+// ptrace_scope), a program it does not name, and Pi's script match. Linux
+// only, and only where a C compiler and node are at hand and the run is not
+// root (root reads every process) — except under CI, where a missing
+// compiler, a missing node or a root run fails instead of skipping.
 
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import {
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
+  symlinkSync,
+  writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -24,9 +32,11 @@ import { fileURLToPath } from 'node:url';
 import { EnvStore } from './env-store.ts';
 import { ExecManager } from './exec-manager.ts';
 import {
+  HARNESS_GUARD_ALLOW_PTRACE_ENV,
   HARNESS_KEYS_ENV,
   HARNESS_KEYS_EXE_ENV,
   HARNESS_KEYS_FD_ENV,
+  HARNESS_KEYS_SCRIPT_ENV,
   takeHarnessKeys,
 } from './harness-keys.ts';
 import type { RunnerdExecEvent } from './protocol.ts';
@@ -82,6 +92,31 @@ describe('takeHarnessKeys', () => {
     expect(takeHarnessKeys(plain, '/guard.so')).toBeNull();
     expect(plain).toEqual({ PATH: '/bin' });
   });
+
+  test("passes the script on, and the ptrace opt-out only from runnerd's own environment", () => {
+    const env: NodeJS.ProcessEnv = {
+      TALE_GATEWAY_TOKEN: 'gw-key',
+      [HARNESS_KEYS_ENV]: 'TALE_GATEWAY_TOKEN',
+      [HARNESS_KEYS_EXE_ENV]: 'node',
+      [HARNESS_KEYS_SCRIPT_ENV]: 'pkg/dist/cli.js',
+      // An exec cannot opt itself out.
+      [HARNESS_GUARD_ALLOW_PTRACE_ENV]: '1',
+    };
+    expect(takeHarnessKeys({ ...env }, '/guard.so', {})).not.toBeNull();
+    const closed = { ...env };
+    takeHarnessKeys(closed, '/guard.so', {});
+    expect(closed[HARNESS_KEYS_SCRIPT_ENV]).toBe('pkg/dist/cli.js');
+    expect(closed[HARNESS_GUARD_ALLOW_PTRACE_ENV]).toBeUndefined();
+    const opted = { ...env };
+    takeHarnessKeys(opted, '/guard.so', {
+      [HARNESS_GUARD_ALLOW_PTRACE_ENV]: '1',
+    });
+    expect(opted[HARNESS_GUARD_ALLOW_PTRACE_ENV]).toBe('1');
+    // Without a guard, neither the script nor the opt-out stays.
+    const bare = { ...env };
+    takeHarnessKeys(bare, null, { [HARNESS_GUARD_ALLOW_PTRACE_ENV]: '1' });
+    expect(bare).toEqual({ TALE_GATEWAY_TOKEN: 'gw-key' });
+  });
 });
 
 const SHIM_SOURCE = fileURLToPath(
@@ -92,38 +127,101 @@ const GUARD_SOURCE = fileURLToPath(
 );
 const AS_ROOT = process.getuid?.() === 0;
 
-/** The shim and the guard built for this run, or null where they cannot
- * run: not Linux, or no C compiler. A compiler that fails to build either
- * fails the run. */
-function build(): { dir: string; shim: string; guard: string } | null {
+/** Build with the C compiler: false when there is none; a build that
+ * fails throws. */
+function cc(args: string[]): boolean {
+  const built = spawnSync('cc', [
+    '-O2',
+    '-Wall',
+    '-Wextra',
+    '-Werror',
+    ...args,
+  ]);
+  if (built.error !== undefined) {
+    if ('code' in built.error && built.error.code === 'ENOENT') return false;
+    throw built.error;
+  }
+  if (built.status !== 0)
+    throw new Error(`building failed:\n${String(built.stderr)}`);
+  return true;
+}
+
+/** A tracer: runs its arguments as a child traced from its exec on, and
+ * exits as it did (99 when the kernel refused the trace). */
+const TRACER_SOURCE = `
+#include <signal.h>
+#include <stdio.h>
+#include <sys/ptrace.h>
+#include <sys/wait.h>
+#include <unistd.h>
+int main(int argc, char **argv) {
+  (void)argc;
+  pid_t child = fork();
+  if (child == 0) {
+    if (ptrace(PTRACE_TRACEME, 0, 0, 0) != 0) _exit(99);
+    execvp(argv[1], argv + 1);
+    _exit(127);
+  }
+  int status;
+  for (;;) {
+    if (waitpid(child, &status, 0) < 0) return 98;
+    if (WIFEXITED(status)) return WEXITSTATUS(status);
+    if (WIFSIGNALED(status)) return 128 + WTERMSIG(status);
+    int sig = WSTOPSIG(status);
+    ptrace(PTRACE_CONT, child, 0, sig == SIGTRAP ? 0 : sig);
+  }
+}
+`;
+
+interface Built {
+  dir: string;
+  shim: string;
+  /** The shim built without close_range, to run its fallback. */
+  shimNoCloseRange: string;
+  guard: string;
+  /** The guard reading ptrace_scope from `${dir}/ptrace_scope`. */
+  guardScopeAt: string;
+  tracer: string;
+}
+
+/** The shim, the guard and their test builds for this run, or null where
+ * they cannot run: not Linux, or no C compiler. A compiler that fails to
+ * build any of them fails the run. */
+function build(): Built | null {
   if (process.platform !== 'linux') return null;
   const dir = mkdtempSync(`${tmpdir()}/harness-keys-`);
-  const cc = (args: string[]) => {
-    const built = spawnSync('cc', [
-      '-O2',
-      '-Wall',
-      '-Wextra',
-      '-Werror',
-      ...args,
-    ]);
-    if (built.error !== undefined) {
-      if ('code' in built.error && built.error.code === 'ENOENT') return false;
-      throw built.error;
-    }
-    if (built.status !== 0)
-      throw new Error(`building failed:\n${String(built.stderr)}`);
-    return true;
+  const built: Built = {
+    dir,
+    shim: `${dir}/tale-exec-shim`,
+    shimNoCloseRange: `${dir}/tale-exec-shim-no-close-range`,
+    guard: `${dir}/tale-harness-guard.so`,
+    guardScopeAt: `${dir}/tale-harness-guard-scope.so`,
+    tracer: `${dir}/tracer`,
   };
-  const shim = `${dir}/tale-exec-shim`;
-  const guard = `${dir}/tale-harness-guard.so`;
+  writeFileSync(`${dir}/tracer.c`, TRACER_SOURCE);
   if (
-    !cc(['-o', shim, SHIM_SOURCE]) ||
-    !cc(['-shared', '-fPIC', '-o', guard, GUARD_SOURCE])
+    !cc(['-o', built.shim, SHIM_SOURCE]) ||
+    !cc([
+      '-DTALE_SHIM_NO_CLOSE_RANGE',
+      '-o',
+      built.shimNoCloseRange,
+      SHIM_SOURCE,
+    ]) ||
+    !cc(['-shared', '-fPIC', '-o', built.guard, GUARD_SOURCE]) ||
+    !cc([
+      `-DPTRACE_SCOPE_PATH="${dir}/ptrace_scope"`,
+      '-shared',
+      '-fPIC',
+      '-o',
+      built.guardScopeAt,
+      GUARD_SOURCE,
+    ]) ||
+    !cc(['-o', built.tracer, `${dir}/tracer.c`])
   ) {
     rmSync(dir, { recursive: true, force: true });
     return null;
   }
-  return { dir, shim, guard };
+  return built;
 }
 
 const BUILT = build();
@@ -135,6 +233,9 @@ const NODE = spawnSync(
   },
 );
 const HAVE_NODE = NODE.status === 0;
+const IN_CI = process.env.CI === 'true' || process.env.CI === '1';
+/** Whether the real-process tests run here. */
+const REAL = BUILT !== null && HAVE_NODE && !AS_ROOT;
 const ROOT = realpathSync(mkdtempSync(`${tmpdir()}/runnerd-keys-test-`));
 
 beforeAll(() => {
@@ -190,6 +291,7 @@ const HARNESS = [
 async function runHarness(
   guard: string | null,
   key: string,
+  shim: string | undefined = BUILT?.shim,
 ): Promise<{
   pid: number;
   seen: {
@@ -208,7 +310,7 @@ async function runHarness(
     () => {},
     {},
     {
-      execShim: BUILT.shim,
+      execShim: shim ?? BUILT.shim,
       harnessGuard: guard,
       stall: { windowMs: 0 },
     },
@@ -250,8 +352,31 @@ async function runHarness(
   throw new Error(`the harness never reported: ${JSON.stringify(events)}`);
 }
 
+describe('the real-process tests', () => {
+  // Skipping them is for a workstation without the tools; CI must run them.
+  (IN_CI && process.platform === 'linux' ? test : test.skip)(
+    'run under CI: a C compiler and node are at hand, and the run is not root',
+    () => {
+      expect({
+        compiler: BUILT !== null,
+        node: HAVE_NODE,
+        root: AS_ROOT,
+      }).toEqual({ compiler: true, node: true, root: false });
+    },
+  );
+});
+
+/** The shim's descriptors, from a harness's /proc entries. */
+function shimFds(pid: number): number[] {
+  const stat = readFileSync(`/proc/${pid}/stat`, 'latin1');
+  const shimPid = Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[1]);
+  return readdirSync(`/proc/${shimPid}/fd`)
+    .map(Number)
+    .sort((a, b) => a - b);
+}
+
 describe('a harness exec under the guard', () => {
-  const real = BUILT === null || !HAVE_NODE || AS_ROOT ? test.skip : test;
+  const real = REAL ? test : test.skip;
 
   real(
     'before: without the guard, another process of the uid reads the key from the harness environment',
@@ -281,17 +406,237 @@ describe('a harness exec under the guard', () => {
       expect(readAsSibling(run.pid, 'cmdline').text ?? '').not.toContain(key);
       // The shim keeps no descriptor past its status pipe: the one the keys
       // came on was the harness's alone.
-      const stat = readFileSync(`/proc/${run.pid}/stat`, 'latin1');
-      const shimPid = Number(
-        stat.slice(stat.lastIndexOf(')') + 2).split(' ')[1],
-      );
-      expect(
-        readdirSync(`/proc/${shimPid}/fd`)
-          .map(Number)
-          .sort((a, b) => a - b),
-      ).toEqual([0, 1, 2, 3]);
+      expect(shimFds(run.pid)).toEqual([0, 1, 2, 3]);
       await run.end();
     },
     20_000,
+  );
+
+  real(
+    "the shim's fallback, for a kernel without close_range, keeps no descriptor past its status pipe either",
+    async () => {
+      if (BUILT === null) return;
+      const key = `tale-key-${randomUUID()}`;
+      const run = await runHarness(BUILT.guard, key, BUILT.shimNoCloseRange);
+      expect(run.seen.key).toBe(key);
+      expect(shimFds(run.pid)).toEqual([0, 1, 2, 3]);
+      await run.end();
+    },
+    20_000,
+  );
+});
+
+/** What a program prints of the environment it holds once the guard ran. */
+const REPORT = `console.log(JSON.stringify({
+  key: process.env.TALE_TEST_KEY ?? null,
+  keyLength: (process.env.TALE_TEST_KEY ?? '').length,
+  preload: process.env.LD_PRELOAD ?? null,
+  fd: process.env.TALE_HARNESS_KEYS_FD ?? null,
+  exe: process.env.TALE_HARNESS_KEYS_EXE ?? null,
+  script: process.env.TALE_HARNESS_KEYS_SCRIPT ?? null,
+  allow: process.env.TALE_HARNESS_GUARD_ALLOW_PTRACE_SCOPE_0 ?? null,
+}));`;
+
+/** Run `argv` with the guard preloaded and `keys` written on fd 4, as runnerd
+ * hands them over, and answer how it ended. */
+async function runGuarded(args: {
+  argv: string[];
+  keys: Buffer;
+  guard?: string;
+  env?: Record<string, string>;
+}): Promise<{ code: number | null; stdout: string; stderr: string }> {
+  if (BUILT === null) throw new Error('unreachable');
+  const [cmd, ...rest] = args.argv;
+  if (cmd === undefined) throw new Error('no command');
+  const child = spawn(cmd, rest, {
+    cwd: ROOT,
+    env: {
+      PATH: process.env.PATH ?? '/usr/bin:/bin',
+      LD_PRELOAD: args.guard ?? BUILT.guard,
+      [HARNESS_KEYS_FD_ENV]: '4',
+      [HARNESS_KEYS_EXE_ENV]: 'node',
+      ...args.env,
+    },
+    stdio: ['ignore', 'pipe', 'pipe', 'ignore', 'pipe'],
+  });
+  let stdout = '';
+  let stderr = '';
+  child.stdout?.on('data', (chunk: Buffer) => (stdout += chunk.toString()));
+  child.stderr?.on('data', (chunk: Buffer) => (stderr += chunk.toString()));
+  const handover = child.stdio[4];
+  if (handover !== null && handover !== undefined && 'end' in handover) {
+    // The guard refuses before it reads it all: a closed pipe is expected.
+    handover.on('error', (error: NodeJS.ErrnoException) => {
+      if (error.code !== 'EPIPE' && error.code !== 'ECONNRESET')
+        console.warn('[harness-keys.test] the handover failed:', error);
+    });
+    handover.end(args.keys);
+  }
+  const code = await new Promise<number | null>((resolve) =>
+    child.on('close', (exit) => resolve(exit)),
+  );
+  return { code, stdout, stderr };
+}
+
+const NODE_REPORT = ['node', '-e', REPORT];
+const KEY = Buffer.from('TALE_TEST_KEY=secret\0');
+
+describe('the harness guard', () => {
+  const real = REAL ? test : test.skip;
+
+  real('hands the keys over and leaves nothing behind', async () => {
+    const run = await runGuarded({ argv: NODE_REPORT, keys: KEY });
+    expect(run.code).toBe(0);
+    expect(JSON.parse(run.stdout)).toEqual({
+      key: 'secret',
+      keyLength: 6,
+      preload: null,
+      fd: null,
+      exe: null,
+      script: null,
+      allow: null,
+    });
+  });
+
+  real.each([
+    ['names no descriptor', { [HARNESS_KEYS_FD_ENV]: 'four' }],
+    ['names no descriptor', { [HARNESS_KEYS_FD_ENV]: '2' }],
+  ])('refuses a descriptor variable that %s (%o)', async (why, env) => {
+    const run = await runGuarded({ argv: NODE_REPORT, keys: KEY, env });
+    expect(run.code).toBe(126);
+    expect(run.stderr).toContain(why);
+    expect(run.stdout).toBe('');
+  });
+
+  real.each([
+    ['is not terminated', 'TALE_TEST_KEY=secret'],
+    ['is malformed', 'NO_EQUALS\0'],
+    ['is malformed', '=secret\0'],
+    ['no keys arrived', ''],
+  ])('refuses a handover that %s', async (why, keys) => {
+    const run = await runGuarded({
+      argv: NODE_REPORT,
+      keys: Buffer.from(keys),
+    });
+    expect(run.code).toBe(126);
+    expect(run.stderr).toContain(why);
+    expect(run.stdout).toBe('');
+  });
+
+  real(
+    'takes a handover just under 256 KiB and refuses one of 256 KiB',
+    async () => {
+      const limit = 256 * 1024;
+      const entry = (bytes: number) =>
+        Buffer.concat([
+          Buffer.from('TALE_TEST_KEY='),
+          Buffer.alloc(bytes - 'TALE_TEST_KEY='.length - 1, 'a'),
+          Buffer.from('\0'),
+        ]);
+      const under = await runGuarded({
+        argv: NODE_REPORT,
+        keys: entry(limit - 1),
+      });
+      expect(under.code).toBe(0);
+      expect(JSON.parse(under.stdout).keyLength).toBe(
+        limit - 1 - 'TALE_TEST_KEY='.length - 1,
+      );
+      const over = await runGuarded({ argv: NODE_REPORT, keys: entry(limit) });
+      expect(over.code).toBe(126);
+      expect(over.stderr).toContain('the keys are too large');
+    },
+  );
+
+  real(
+    'leaves a program it does not name alone, keys and variables untouched',
+    async () => {
+      const run = await runGuarded({
+        argv: NODE_REPORT,
+        keys: KEY,
+        env: { [HARNESS_KEYS_EXE_ENV]: 'claude.exe,opencode' },
+      });
+      expect(run.code).toBe(0);
+      const seen = JSON.parse(run.stdout);
+      expect(seen.key).toBeNull();
+      // It passes through to the program that takes the keys.
+      expect(seen.fd).toBe('4');
+      expect(seen.exe).toBe('claude.exe,opencode');
+      expect(seen.preload).toBe(BUILT?.guard);
+    },
+  );
+
+  real(
+    "hands Pi's keys to node running Pi's script alone, through its launcher's link",
+    async () => {
+      const pkg = `${ROOT}/lib/@vendor/pi-agent/dist`;
+      mkdirSync(pkg, { recursive: true });
+      mkdirSync(`${ROOT}/bin`, { recursive: true });
+      // As the package ships it: an `env node` shebang, run through the
+      // launcher's link, so `env` passes the keys on and node takes them.
+      writeFileSync(`${pkg}/cli.js`, `#!/usr/bin/env node\n${REPORT}`, {
+        mode: 0o755,
+      });
+      writeFileSync(`${pkg}/other.js`, REPORT);
+      symlinkSync(`${pkg}/cli.js`, `${ROOT}/bin/pi`);
+      const env = { [HARNESS_KEYS_SCRIPT_ENV]: '@vendor/pi-agent/dist/cli.js' };
+      const pi = await runGuarded({ argv: [`${ROOT}/bin/pi`], keys: KEY, env });
+      expect(pi.code).toBe(0);
+      expect(JSON.parse(pi.stdout)).toMatchObject({
+        key: 'secret',
+        script: null,
+      });
+      // Another node, before or beside Pi: an inline program, another script.
+      for (const argv of [NODE_REPORT, ['node', `${pkg}/other.js`]]) {
+        const other = await runGuarded({ argv, keys: KEY, env });
+        expect(other.code).toBe(0);
+        expect(JSON.parse(other.stdout)).toMatchObject({ key: null, fd: '4' });
+      }
+    },
+  );
+
+  real('refuses a harness a tracer is attached to', async () => {
+    if (BUILT === null) return;
+    const run = await runGuarded({
+      argv: [BUILT.tracer, ...NODE_REPORT],
+      keys: KEY,
+    });
+    expect(run.stderr).toContain('a tracer is attached to the harness');
+    expect(run.code).toBe(126);
+    expect(run.stdout).toBe('');
+  });
+
+  real.each([
+    ['missing', null, undefined, 126],
+    ['0', '0\n', undefined, 126],
+    ['0, opted out', '0\n', '1', 0],
+    ['missing, opted out', null, '1', 0],
+    ['1', '1\n', undefined, 0],
+    ['2', '2\n', undefined, 0],
+  ] as const)(
+    'judges a ptrace_scope that is %s',
+    async (_label, scope, allow, code) => {
+      if (BUILT === null) return;
+      rmSync(`${BUILT.dir}/ptrace_scope`, { force: true });
+      if (scope !== null) writeFileSync(`${BUILT.dir}/ptrace_scope`, scope);
+      const run = await runGuarded({
+        argv: NODE_REPORT,
+        keys: KEY,
+        guard: BUILT.guardScopeAt,
+        env:
+          allow === undefined
+            ? {}
+            : { [HARNESS_GUARD_ALLOW_PTRACE_ENV]: allow },
+      });
+      expect(run.code).toBe(code);
+      if (code === 126) {
+        expect(run.stderr).toContain('kernel.yama.ptrace_scope');
+        expect(run.stdout).toBe('');
+      } else {
+        expect(JSON.parse(run.stdout)).toMatchObject({
+          key: 'secret',
+          allow: null,
+        });
+      }
+    },
   );
 });

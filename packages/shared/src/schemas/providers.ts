@@ -1506,6 +1506,11 @@ export const harnessDefinitionSchema = z
      * that program alone, makes it non-dumpable before it puts them in its
      * environment: no other process of the session's uid reads them from
      * its `/proc` entries. Its children still inherit them.
+     *
+     * `script`, for a CLI an interpreter runs (`node`), names the script it
+     * must run: the end of the real path of the interpreter's first
+     * argument, past the launcher's links. Any other program of that
+     * interpreter, run before or beside the CLI, leaves the keys alone.
      */
     keysGuard: z
       .object({
@@ -1513,6 +1518,16 @@ export const harnessDefinitionSchema = z
           .array(z.string().regex(/^[A-Za-z0-9._+-]{1,64}$/))
           .min(1)
           .max(4),
+        script: z
+          .string()
+          .max(256)
+          .regex(/^[A-Za-z0-9._@+-]+(\/[A-Za-z0-9._@+-]+)*$/)
+          .refine(
+            (path) =>
+              path.split('/').every((part) => part !== '.' && part !== '..'),
+            'A script path names no . or .. segment',
+          )
+          .optional(),
       })
       .strict()
       .optional(),

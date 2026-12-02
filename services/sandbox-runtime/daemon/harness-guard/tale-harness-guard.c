@@ -16,15 +16,37 @@
  *                          that take the keys, comma-separated. Any other
  *                          program the variables pass through (a wrapper, an
  *                          interpreter's `env` shebang) leaves them alone.
+ *   TALE_HARNESS_KEYS_SCRIPT  optional: the script an interpreter named
+ *                          above must run, as the end of the real path of
+ *                          its first argument (Pi runs as `node <pi>`):
+ *                          any other program of that interpreter, run
+ *                          earlier or beside it, leaves the keys alone.
  *   TALE_HARNESS_KEYS_FD   the descriptor runnerd wrote the keys to:
  *                          NAME=VALUE entries, each ended by a NUL byte.
+ *   TALE_HARNESS_GUARD_ALLOW_PTRACE_SCOPE_0
+ *                          "1" lets the keys in where Yama's ptrace_scope
+ *                          is 0 or missing (see below); runnerd sets it only
+ *                          from its own environment, never from an exec's.
  *
  * In a program that takes the keys, it clears the dumpable flag (prctl
- * PR_SET_DUMPABLE 0), reads the descriptor to its end and closes it, sets
- * each key in the environment, and removes the two variables and itself
- * from LD_PRELOAD, so the program's children start without it. Its /proc
- * entries then belong to root; its initial environment, which is all that
- * /proc/<pid>/environ shows, never held a key.
+ * PR_SET_DUMPABLE 0), then makes sure nothing can read them as they arrive:
+ *
+ *   - no tracer is attached (TracerPid in /proc/self/status is 0). Once the
+ *     flag is clear no process of the uid may attach, so one attached
+ *     before (from the exec on) is the only one that could, and it is
+ *     refused here;
+ *   - Yama's /proc/sys/kernel/yama/ptrace_scope is 1 or more: under 0 (or
+ *     without Yama) any process of the uid may attach to any other, and to
+ *     this program in the instant between its exec and the flag. Refused
+ *     unless the operator opted out (above); the TracerPid check still
+ *     holds then.
+ *
+ * Then it reads the descriptor to its end and closes it (nothing on it — the
+ * keys taken by another reader — is refused too), sets each key in the
+ * environment, and removes its variables and itself from LD_PRELOAD, so the
+ * program's children start without it. Its /proc entries then belong to
+ * root; its initial environment, which is all that /proc/<pid>/environ
+ * shows, never held a key.
  *
  * Its children inherit the keys in their own environment, as they did
  * before: a command the harness runs for the agent reads them there. Running
@@ -32,7 +54,8 @@
  *
  * Anything wrong ends the program (exit 126) rather than run it with its
  * keys in reach or without them: a descriptor that is not one, a kernel
- * that refuses the flag, a read that fails, a malformed entry.
+ * that refuses the flag, a tracer, a ptrace_scope of 0, a read that fails,
+ * no keys, keys past MAX_KEYS_BYTES, a malformed entry.
  */
 #define _GNU_SOURCE
 #include <errno.h>
@@ -45,8 +68,15 @@
 
 #define KEYS_FD_ENV "TALE_HARNESS_KEYS_FD"
 #define KEYS_EXE_ENV "TALE_HARNESS_KEYS_EXE"
+#define KEYS_SCRIPT_ENV "TALE_HARNESS_KEYS_SCRIPT"
+#define ALLOW_PTRACE_ENV "TALE_HARNESS_GUARD_ALLOW_PTRACE_SCOPE_0"
 #define GUARD_NAME "tale-harness-guard.so"
 #define MAX_KEYS_BYTES (256 * 1024)
+/* The tests build the guard with another path, to judge a missing and a
+ * zero scope without changing the host's. */
+#ifndef PTRACE_SCOPE_PATH
+#define PTRACE_SCOPE_PATH "/proc/sys/kernel/yama/ptrace_scope"
+#endif
 
 static void refuse(const char *why) {
   dprintf(STDERR_FILENO, "tale-harness-guard: %s\n", why);
@@ -66,8 +96,19 @@ static int listed(const char *list, const char *name) {
   return 0;
 }
 
-/* Whether this program is the one that takes the keys. */
-static int takes_keys(void) {
+/* Whether the real path of `path` ends with `/<suffix>`. */
+static int resolves_to(const char *path, const char *suffix) {
+  char real[PATH_MAX];
+  if (realpath(path, real) == NULL) return 0;
+  size_t length = strlen(real);
+  size_t want = strlen(suffix);
+  return want > 0 && length > want && real[length - want - 1] == '/' &&
+         strcmp(real + length - want, suffix) == 0;
+}
+
+/* Whether this program is the one that takes the keys: its executable is
+ * named, and, where a script is named, its first argument is that script. */
+static int takes_keys(int argc, char **argv) {
   const char *exes = getenv(KEYS_EXE_ENV);
   if (exes == NULL || *exes == '\0') return 0;
   char exe[PATH_MAX];
@@ -75,7 +116,53 @@ static int takes_keys(void) {
   if (length <= 0) return 0;
   exe[length] = '\0';
   const char *slash = strrchr(exe, '/');
-  return listed(exes, slash == NULL ? exe : slash + 1);
+  if (!listed(exes, slash == NULL ? exe : slash + 1)) return 0;
+  const char *script = getenv(KEYS_SCRIPT_ENV);
+  if (script == NULL || *script == '\0') return 1;
+  return argc >= 2 && argv != NULL && argv[1] != NULL &&
+         resolves_to(argv[1], script);
+}
+
+/* The first line of a small file, without its newline; 0 when unreadable. */
+static int read_line(const char *path, char *line, size_t size) {
+  FILE *file = fopen(path, "re");
+  if (file == NULL) return 0;
+  int got = fgets(line, (int)size, file) != NULL;
+  fclose(file);
+  if (got) line[strcspn(line, "\n")] = '\0';
+  return got;
+}
+
+/* Refuse when a tracer is attached to this program. */
+static void refuse_traced(void) {
+  FILE *status = fopen("/proc/self/status", "re");
+  if (status == NULL) refuse("/proc/self/status is unreadable");
+  char line[256];
+  long tracer = -1;
+  while (fgets(line, sizeof line, status) != NULL) {
+    if (strncmp(line, "TracerPid:", 10) == 0) {
+      tracer = strtol(line + 10, NULL, 10);
+      break;
+    }
+  }
+  fclose(status);
+  if (tracer != 0) refuse("a tracer is attached to the harness");
+}
+
+/* Refuse where any process of the uid may attach to any other: Yama's
+ * ptrace_scope missing or 0, unless the operator opted out. */
+static void refuse_open_ptrace(void) {
+  const char *allow = getenv(ALLOW_PTRACE_ENV);
+  if (allow != NULL && strcmp(allow, "1") == 0) return;
+  char scope[16];
+  if (!read_line(PTRACE_SCOPE_PATH, scope, sizeof scope))
+    refuse("kernel.yama.ptrace_scope is missing: any process of the uid may "
+           "attach to the harness (" ALLOW_PTRACE_ENV "=1 on runnerd opts "
+           "out)");
+  if (strcmp(scope, "0") == 0)
+    refuse("kernel.yama.ptrace_scope is 0: any process of the uid may "
+           "attach to the harness (" ALLOW_PTRACE_ENV "=1 on runnerd opts "
+           "out)");
 }
 
 /* LD_PRELOAD without this library, or unset when nothing else is left. */
@@ -103,9 +190,12 @@ static void drop_self_from_preload(void) {
   free(kept);
 }
 
-__attribute__((constructor)) static void take_keys(void) {
+/* glibc hands a constructor the program's argc, argv and envp. */
+__attribute__((constructor)) static void take_keys(int argc, char **argv,
+                                                   char **envp) {
+  (void)envp;
   const char *named = getenv(KEYS_FD_ENV);
-  if (named == NULL || !takes_keys()) return;
+  if (named == NULL || !takes_keys(argc, argv)) return;
 
   char *end = NULL;
   errno = 0;
@@ -117,6 +207,8 @@ __attribute__((constructor)) static void take_keys(void) {
     refuse("the kernel refused to make the harness non-dumpable");
   if (prctl(PR_GET_DUMPABLE, 0, 0, 0, 0) != 0)
     refuse("the harness is still dumpable after it cleared the flag");
+  refuse_traced();
+  refuse_open_ptrace();
 
   char *keys = malloc(MAX_KEYS_BYTES);
   if (keys == NULL) refuse("out of memory");
@@ -132,6 +224,7 @@ __attribute__((constructor)) static void take_keys(void) {
     if (length == MAX_KEYS_BYTES) refuse("the keys are too large");
   }
   close((int)fd);
+  if (length == 0) refuse("no keys arrived on the descriptor");
 
   for (size_t at = 0; at < length;) {
     char *entry = keys + at;
@@ -148,5 +241,7 @@ __attribute__((constructor)) static void take_keys(void) {
 
   unsetenv(KEYS_FD_ENV);
   unsetenv(KEYS_EXE_ENV);
+  unsetenv(KEYS_SCRIPT_ENV);
+  unsetenv(ALLOW_PTRACE_ENV);
   drop_self_from_preload();
 }
