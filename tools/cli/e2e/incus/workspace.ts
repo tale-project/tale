@@ -30,6 +30,7 @@ import {
   jsonOf,
   loadLab,
   logRun,
+  sharedImagesPulled,
   until,
   type LabConfig,
   type Run,
@@ -357,6 +358,7 @@ export function colourOf(w: WorkspaceLab): 'blue' | 'green' | null {
 export async function workspaceDeployed(w: WorkspaceLab): Promise<void> {
   await releaseClis(w);
   workspaceBootstrapped(w);
+  sharedImagesPulled(w.lab, w.name);
   if (colourOf(w) === null)
     expectCode(tale(w, ['deploy', '--yes', '--skip-backup']), 0);
   await serving(w);

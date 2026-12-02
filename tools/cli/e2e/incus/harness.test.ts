@@ -6,7 +6,13 @@
 
 import { describe, expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import {
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -14,7 +20,12 @@ import { parse } from 'yaml';
 
 import { resolveDeploymentSpec } from '../../src/lib/deployment/model';
 import { defaultSessionsZone } from '../../src/lib/runtime/incus/contract/bootstrap';
-import { deploymentEnvironment, loadLab, specOf } from './harness';
+import {
+  deploymentEnvironment,
+  loadLab,
+  sharedImagesPulled,
+  specOf,
+} from './harness';
 import { judge, lengthOf, startLoad, windowsOf, type Sample } from './load';
 import { loadWorkspace, sessionVerdict } from './workspace';
 
@@ -87,6 +98,115 @@ describe('the lab', () => {
   ])('refuses %s', (_case, overrides) => {
     expect(() => loadLab(labEnvironment(overrides))).toThrow();
   });
+});
+
+describe("the administrator's pull of the shared images", () => {
+  // The fake `incus` is a shell script.
+  test.skipIf(process.platform === 'win32')(
+    'pulls into a project, as it was pulled, each image another holds under a shared alias, once',
+    () => {
+      const dir = mkdtempSync(join(tmpdir(), 'tale-cli-e2e-shared-'));
+      try {
+        const pulled = (alias: string) => ({
+          server: 'https://127.0.0.1:5000',
+          protocol: 'oci',
+          alias,
+        });
+        const minio = `tale-project/ops/minio@sha256:${'1'.repeat(64)}`;
+        const db = `tale-project/tale/tale-db@sha256:${'3'.repeat(64)}`;
+        const bgutil = `brainicism/bgutil-ytdlp-pot-provider@sha256:${'5'.repeat(64)}`;
+        const images = [
+          // Another project's object store: pulled again, as it was.
+          {
+            fingerprint: 'f1',
+            project: 'cli-e2e',
+            aliases: [{ name: `tale-minio-${'1'.repeat(32)}` }],
+            update_source: pulled(minio),
+          },
+          // The same image in a third project: pulled once.
+          {
+            fingerprint: 'f1',
+            project: 'other',
+            aliases: [{ name: `tale-minio-${'1'.repeat(32)}` }],
+            update_source: pulled(minio),
+          },
+          // A Docker Hub image the stack pins by its own tag: shared as well.
+          {
+            fingerprint: 'f5',
+            project: 'cli-e2e',
+            aliases: [
+              { name: `tale-bgutil-ytdlp-pot-provider-${'5'.repeat(32)}` },
+            ],
+            update_source: pulled(bgutil),
+          },
+          // An image the project holds already: left alone.
+          {
+            fingerprint: 'f2',
+            project: 'cli-e2e',
+            aliases: [{ name: `tale-minio-${'2'.repeat(32)}` }],
+            update_source: pulled(minio),
+          },
+          { fingerprint: 'f2', project: 'cli-e2e-ws', aliases: [] },
+          // A Tale image another workspace deploys at the same release.
+          {
+            fingerprint: 'f3',
+            project: 'cli-e2e',
+            aliases: [{ name: `tale-db-${'3'.repeat(32)}` }],
+            update_source: pulled(db),
+          },
+          // An alias of another shape, and a stack alias with no pull on record.
+          {
+            fingerprint: 'f4',
+            project: 'cli-e2e',
+            aliases: [{ name: 'tale-minio-latest' }],
+            update_source: pulled(minio),
+          },
+          {
+            fingerprint: 'f6',
+            project: 'cli-e2e',
+            aliases: [{ name: `tale-minio-${'6'.repeat(32)}` }],
+          },
+        ];
+        const list = join(dir, 'images.json');
+        const calls = join(dir, 'calls');
+        writeFileSync(list, JSON.stringify(images));
+        const fake = join(dir, 'incus');
+        writeFileSync(
+          fake,
+          [
+            '#!/usr/bin/env bash',
+            `if [ "$1 $2" = "image list" ]; then cat ${JSON.stringify(list)}; exit; fi`,
+            `printf '%s\\n' "$*" >>${JSON.stringify(calls)}`,
+            'if [ "$2" = --request ]; then echo \'{"id":"op"}\'; else echo \'{"status":"Success","err":""}\'; fi',
+            '',
+          ].join('\n'),
+          { mode: 0o755 },
+        );
+        const lab = loadLab(labEnvironment({ TALE_E2E_INCUS: fake }));
+        sharedImagesPulled(lab, 'cli-e2e-ws');
+        const body = (alias: string) =>
+          JSON.stringify({
+            source: {
+              type: 'image',
+              mode: 'pull',
+              protocol: 'oci',
+              server: 'https://127.0.0.1:5000',
+              alias,
+            },
+          });
+        expect(readFileSync(calls, 'utf8').trim().split('\n')).toEqual([
+          `query --request POST /1.0/images?project=cli-e2e-ws --data ${body(minio)}`,
+          'query /1.0/operations/op/wait?timeout=600',
+          `query --request POST /1.0/images?project=cli-e2e-ws --data ${body(bgutil)}`,
+          'query /1.0/operations/op/wait?timeout=600',
+          `query --request POST /1.0/images?project=cli-e2e-ws --data ${body(db)}`,
+          'query /1.0/operations/op/wait?timeout=600',
+        ]);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
 });
 
 describe('the specification', () => {
