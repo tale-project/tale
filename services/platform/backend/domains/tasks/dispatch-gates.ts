@@ -1,6 +1,7 @@
 import {
   DISPATCH_DEFAULTS,
   type DispatchGateReport,
+  type ProjectDispatch,
   type ProjectDispatchGate,
 } from '@tale/shared/schemas/project-dispatch';
 import type { Sql, TransactionSql } from 'postgres';
@@ -180,6 +181,170 @@ export function gateCandidates<
     });
   }
   return { open, held: holds };
+}
+
+/** The labels of the named projects by lower-cased name: a name a board
+ * shows twice in different case, or two boards each show, matches every
+ * one. */
+export async function labelIdsByName(
+  sql: Sql | TransactionSql,
+  args: { organizationId: string; projectIds: string[]; names: string[] },
+): Promise<Map<string, string[]>> {
+  if (args.names.length === 0 || args.projectIds.length === 0) {
+    return new Map();
+  }
+  const rows = await sql<{ id: string; name: string }[]>`
+    SELECT id, name FROM app.task_labels
+    WHERE org_id = ${args.organizationId}
+      AND project_id = ANY(${args.projectIds})
+      AND lower(name) = ANY(${args.names.map((name) => name.toLowerCase())})
+  `;
+  const byName = new Map<string, string[]>();
+  for (const row of rows) {
+    const key = row.name.toLowerCase();
+    byName.set(key, [...(byName.get(key) ?? []), row.id]);
+  }
+  return byName;
+}
+
+/** Whether a board's label filter selects a task, as the pass's candidate
+ * read does: with `include`, a task carrying one of its labels; with
+ * `exclude`, a task carrying none of its; without a filter, every task. A
+ * name the board does not show matches nothing. */
+export function labelFilterSelects(
+  filter: ProjectDispatch['labels'],
+  labelIds: ReadonlyMap<string, readonly string[]>,
+  taskLabelIds: readonly string[],
+): boolean {
+  const ids = (names: readonly string[]) =>
+    names.flatMap((name) => labelIds.get(name.toLowerCase()) ?? []);
+  if (filter?.include !== undefined) {
+    const include = ids(filter.include);
+    if (!taskLabelIds.some((id) => include.includes(id))) return false;
+  }
+  if (filter?.exclude !== undefined) {
+    const exclude = ids(filter.exclude);
+    if (taskLabelIds.some((id) => exclude.includes(id))) return false;
+  }
+  return true;
+}
+
+/** Why a delegated start may not start its agent on a task, by the
+ * agent's own project's dispatch: a held gate that governs the task
+ * (`held`, its key), or a board the dispatch serves whose label filter
+ * does not select it (`filtered`). */
+export type DispatchStartFence =
+  | { kind: 'held'; gate: string }
+  | { kind: 'filtered' }
+  | null;
+
+/**
+ * The fences a dispatch puts on work, judged for one start that does not
+ * come from its own pass: another agent's `task_start_agent` or an
+ * automation's `task.start_agent` step (`delegated-start.ts`). The pass
+ * judges both fences on the work it takes (`gateCandidates`, the boards'
+ * label filters); without this, a start by any other door went past them.
+ *
+ * The dispatch is the started agent's own project's, as stored, switched on
+ * or off: a gate is declared data and holds whatever the dispatch's switch
+ * says, so a switched-off fleet whose freeze holds starts nothing through
+ * its agents either. On the dispatch's own board, a gate that governs the
+ * task and holds now refuses it. On a board it serves (`sources`), so does
+ * the source's label filter when it does not select the task; the agent
+ * reaches that board only through this dispatch (`dispatch-reach.ts`).
+ * A standing role's task is neither held nor filtered: its schedule starts
+ * it, as the pass never holds it. A project with no dispatch, or one this
+ * version cannot read, puts no fence on its agents.
+ *
+ * This is the pure half, over the dispatch, its gates' states and the
+ * labels already read; {@link readDispatchStartFence} reads them.
+ */
+export function judgeDispatchStartFence(args: {
+  config: ProjectDispatch;
+  dispatchProjectId: string;
+  task: { id: string; projectId: string; labelIds: readonly string[] };
+  states: ReadonlyMap<string, GateState>;
+  /** The task's board's labels by lower-cased name, for every name the
+   * source's filter and the gates name. */
+  labelIds: ReadonlyMap<string, readonly string[]>;
+  now: number;
+}): DispatchStartFence {
+  const { config, task } = args;
+  if ((config.standingRoles ?? []).some((role) => role.taskId === task.id)) {
+    return null;
+  }
+  if (task.projectId !== args.dispatchProjectId) {
+    const source = (config.sources ?? []).find(
+      (candidate) => candidate.projectId === task.projectId,
+    );
+    if (
+      source !== undefined &&
+      !labelFilterSelects(source.labels, args.labelIds, task.labelIds)
+    ) {
+      return { kind: 'filtered' };
+    }
+  }
+  for (const gate of config.gates ?? []) {
+    const gateLabelIds = (gate.labels ?? []).flatMap(
+      (name) => args.labelIds.get(name.toLowerCase()) ?? [],
+    );
+    if (!gateGoverns(gate, gateLabelIds, task.labelIds)) continue;
+    if (judgeGate(gate, args.states.get(gate.key), args.now).held) {
+      return { kind: 'held', gate: gate.key };
+    }
+  }
+  return null;
+}
+
+/** {@link judgeDispatchStartFence} for the dispatch of `dispatchProjectId`,
+ * read now: its stored document, its gates' states and the task's board's
+ * labels the fences name. */
+export async function readDispatchStartFence(
+  sql: Sql | TransactionSql,
+  args: {
+    organizationId: string;
+    dispatchProjectId: string;
+    task: { id: string; projectId: string; labelIds: readonly string[] };
+    now?: number;
+  },
+): Promise<DispatchStartFence> {
+  const stored = await readStoredDispatch(
+    sql,
+    args.organizationId,
+    args.dispatchProjectId,
+  );
+  if (stored === null) return null;
+  const { config } = stored;
+  const source =
+    args.task.projectId === args.dispatchProjectId
+      ? undefined
+      : (config.sources ?? []).find(
+          (candidate) => candidate.projectId === args.task.projectId,
+        );
+  const gates = config.gates ?? [];
+  if (source?.labels === undefined && gates.length === 0) return null;
+  const names = [
+    ...(source?.labels?.include ?? []),
+    ...(source?.labels?.exclude ?? []),
+    ...gates.flatMap((gate) => gate.labels ?? []),
+  ];
+  const states =
+    gates.length === 0
+      ? new Map<string, GateState>()
+      : await readGateStates(sql, args.dispatchProjectId);
+  const labelIds = await labelIdsByName(sql, {
+    organizationId: args.organizationId,
+    projectIds: [args.task.projectId],
+    names,
+  });
+  return judgeDispatchStartFence({
+    config,
+    dispatchProjectId: args.dispatchProjectId,
+    task: args.task,
+    states,
+    labelIds,
+    now: args.now ?? Date.now(),
+  });
 }
 
 export async function readGateStates(

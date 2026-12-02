@@ -1,0 +1,290 @@
+/**
+ * Real PostgreSQL proof that a start no dispatch pass made honours the
+ * fences of the started agent's dispatch (`readDispatchStartFence`,
+ * TASK-R88): Fleet's dispatch serves Operations, whose source takes only
+ * tasks labelled `repo:ops`, and its gate `live-config-lock` governs that
+ * label on every board. A manager agent's `task_start_agent` and an
+ * automation's `task.start_agent` step, both through the real
+ * `startDelegatedAgentRun`, are held while the gate holds and refused on an
+ * Operations task the source does not take, writing nothing; a standing
+ * role's task starts under the held gate, and the gate's opening lets the
+ * held start through. Every turn and pass the two projects enqueue is held
+ * (`holdAgentJobs`), so nothing launches.
+ */
+import { randomUUID } from 'node:crypto';
+
+import { transactSerializable } from '@tale/shared/db/serializable';
+import type { ProjectDispatch } from '@tale/shared/schemas/project-dispatch';
+import type { Sql } from 'postgres';
+
+import type { ProjectAuthContext } from '../projects/service.ts';
+import {
+  fixtures,
+  holdAgentJobs,
+  runsOf,
+  type LaneCtx,
+  type Recorder,
+} from './delegated-start.integration.ts';
+import {
+  startDelegatedAgentRun,
+  type DelegatedAgentStart,
+} from './delegated-start.ts';
+import { saveProjectDispatch } from './dispatch-config.ts';
+import { reportDispatchGate } from './dispatch-gates.ts';
+import { TaskError } from './errors.ts';
+import { loadTaskOrThrow } from './service.ts';
+
+export async function checkDelegatedStartFences(
+  sql: Sql,
+  ctx: LaneCtx,
+  record: Recorder,
+): Promise<void> {
+  const { orgId, userId } = ctx;
+  const fx = fixtures(sql, ctx);
+  const { suffix, now } = fx;
+  const fleet = randomUUID();
+  const operations = randomUUID();
+  const lead = randomUUID();
+  const triage = randomUUID();
+  const coder = randomUUID();
+  const release = await holdAgentJobs(
+    sql,
+    `fences_${suffix}`,
+    [fleet, operations],
+    {
+      extraQueues: ['tasks.dispatch_project', 'task.agent_park_wake'],
+    },
+  );
+  const owner: ProjectAuthContext = {
+    organizationId: orgId,
+    userId,
+    role: 'owner',
+    teamIds: [],
+  };
+  const label = async (projectId: string): Promise<string> => {
+    const id = randomUUID();
+    await sql`
+      INSERT INTO app.task_labels (id, org_id, project_id, name, color,
+        created_by, created_at_ms, updated_at_ms)
+      VALUES (${id}, ${orgId}, ${projectId}, 'repo:ops', '#64748b', ${userId},
+        ${now}, ${now})
+    `;
+    return id;
+  };
+  const labelled = async (taskId: string, labelId: string) => {
+    await sql`
+      UPDATE app.tasks SET label_ids = ${[labelId]}::text[] WHERE id = ${taskId}
+    `;
+  };
+  /** A live run of a manager agent, started by the owner: what the tool
+   * door finds for the manager's session. */
+  const liveRun = async (agentId: string, taskId: string): Promise<string> => {
+    const rows = await sql<{ id: string }[]>`
+      INSERT INTO app.project_agent_runs (
+        org_id, project_id, task_id, agent_id, exec_id, session_id, status,
+        harness, model, trigger, started_by, started_at_ms, launched_at_ms,
+        deadline_at_ms, updated_at_ms
+      ) VALUES (
+        ${orgId}, ${fleet}, ${taskId}, ${agentId},
+        ${`exec-${randomUUID().slice(0, 12)}`}, ${`pa-${agentId}`}, 'running',
+        'claude-code', 'itest-model', 'manual', ${userId},
+        ${Date.now() - 2_000}, ${Date.now() - 1_000},
+        ${Date.now() + 3_600_000}, ${Date.now()}
+      ) RETURNING id
+    `;
+    return rows[0]?.id ?? '';
+  };
+  const report = (state: 'hold' | 'open') =>
+    transactSerializable(sql, (tx) =>
+      reportDispatchGate(tx, owner, {
+        projectId: fleet,
+        key: 'live-config-lock',
+        report: { state, reason: 'itest: a live configuration sequence' },
+        reporter: `user:${userId}`,
+        access: 'administer',
+      }),
+    );
+  /** What a start answered, or the code it was refused with. */
+  const attempt = async (
+    start: () => Promise<DelegatedAgentStart>,
+  ): Promise<DelegatedAgentStart | { refused: string }> => {
+    try {
+      return await start();
+    } catch (error) {
+      if (error instanceof TaskError) return { refused: error.code };
+      throw error;
+    }
+  };
+  /** The task's assignee and runs: what a refused start must leave alone. */
+  const untouched = async (taskId: string) => {
+    const task = await loadTaskOrThrow(sql, taskId, orgId);
+    return task.assigneeId === null && (await runsOf(sql, taskId)).length === 0;
+  };
+  try {
+    await fx.insertProject(fleet, 'Fleet');
+    await fx.insertProject(operations, 'Operations');
+    await fx.insertAgent(lead, fleet, 'Lead');
+    await fx.insertAgent(triage, fleet, 'Triage');
+    await fx.insertAgent(coder, fleet, 'Coder');
+    const fleetLabel = await label(fleet);
+    const opsLabel = await label(operations);
+    const leadTask = await fx.insertTask({
+      projectId: fleet,
+      title: 'Lead role',
+      status: 'in_progress',
+      agentId: lead,
+    });
+    const triageTask = await fx.insertTask({
+      projectId: fleet,
+      title: 'Triage role',
+      status: 'in_progress',
+      agentId: triage,
+    });
+    const decide = await fx.insertTask({
+      projectId: fleet,
+      title: 'Decide',
+      agentId: lead,
+    });
+    await labelled(decide, fleetLabel);
+    const fleetWork = await fx.insertTask({
+      projectId: fleet,
+      title: 'Rotate the runner token',
+    });
+    await labelled(fleetWork, fleetLabel);
+    const opsWork = await fx.insertTask({
+      projectId: operations,
+      title: 'Bump the pinned release',
+    });
+    await labelled(opsWork, opsLabel);
+    const opsUnlabelled = await fx.insertTask({
+      projectId: operations,
+      title: 'Filed without its label',
+    });
+
+    const dispatch: ProjectDispatch = {
+      enabled: true,
+      agents: [coder],
+      maxConcurrentRuns: 2,
+      statuses: ['todo'],
+      assignment: 'assigned',
+      sources: [{ projectId: operations, labels: { include: ['repo:ops'] } }],
+      gates: [{ key: 'live-config-lock', labels: ['repo:ops'] }],
+      standingRoles: [
+        {
+          key: 'lead',
+          taskId: decide,
+          agentId: lead,
+          cron: '0 0 1 1 *',
+          timezone: 'UTC',
+        },
+      ],
+    };
+    await transactSerializable(sql, (tx) =>
+      saveProjectDispatch(tx, owner, {
+        projectId: fleet,
+        dispatch,
+        expectedHash: null,
+      }),
+    );
+    const leadRun = await liveRun(lead, leadTask);
+    const triageRun = await liveRun(triage, triageTask);
+    /** The Lead's `task_start_agent`, as the tool door runs it. */
+    const leadStarts = (taskId: string, agentId: string) =>
+      transactSerializable(sql, (tx) =>
+        startDelegatedAgentRun(tx, {
+          organizationId: orgId,
+          scopeProjectIds: [fleet],
+          taskId,
+          startedBy: userId,
+          via: { kind: 'agent', runId: leadRun, agentId: lead },
+          agentId,
+        }),
+      );
+    /** A step of an automation bound to Operations. */
+    const stepStarts = (taskId: string) =>
+      transactSerializable(sql, (tx) =>
+        startDelegatedAgentRun(tx, {
+          organizationId: orgId,
+          scopeProjectIds: [operations],
+          taskId,
+          startedBy: userId,
+          via: {
+            kind: 'automation',
+            runId: randomUUID(),
+            nodeId: 'start',
+            automation: `itest/fences-${suffix}`,
+          },
+          agentId: coder,
+        }),
+      );
+
+    // 1. The gate holds: an agent's start on the dispatch's own board, and
+    // an automation's on the board it serves, answer `held` and write
+    // nothing.
+    await report('hold');
+    const heldOwn = await attempt(() => leadStarts(fleetWork, coder));
+    const heldServed = await attempt(() => stepStarts(opsWork));
+    record(
+      "dispatch fences: a held gate of the started agent's dispatch holds an agent's and an automation's start, on its own board and on one it serves [TASK-R88]",
+      'outcome' in heldOwn &&
+        heldOwn.outcome === 'held' &&
+        heldOwn.gate === 'live-config-lock' &&
+        'outcome' in heldServed &&
+        heldServed.outcome === 'held' &&
+        heldServed.gate === 'live-config-lock' &&
+        (await untouched(fleetWork)) &&
+        (await untouched(opsWork)),
+      `own=${JSON.stringify(heldOwn)} served=${JSON.stringify(heldServed)}`,
+    );
+
+    // 2. A task on the served board that the source does not take is
+    // refused, whatever the gate says, and nothing is written.
+    const filtered = await attempt(() => stepStarts(opsUnlabelled));
+    record(
+      "dispatch fences: a served board's task the source's label filter does not take is refused [TASK-R88]",
+      'refused' in filtered &&
+        filtered.refused === 'AGENT_START_FORBIDDEN' &&
+        (await untouched(opsUnlabelled)),
+      `filtered=${JSON.stringify(filtered)}`,
+    );
+
+    // 3. A standing role's task is never held by a gate.
+    const role = await transactSerializable(sql, (tx) =>
+      startDelegatedAgentRun(tx, {
+        organizationId: orgId,
+        scopeProjectIds: [fleet],
+        taskId: decide,
+        startedBy: userId,
+        via: { kind: 'agent', runId: triageRun, agentId: triage },
+      }),
+    );
+    record(
+      "dispatch fences: a standing role's task starts while a gate that governs its label holds [TASK-R88]",
+      role.outcome === 'started' && role.agentId === lead,
+      `role=${JSON.stringify(role)}`,
+    );
+
+    // 4. The gate opens: the same start goes ahead.
+    await report('open');
+    const opened = await attempt(() => leadStarts(fleetWork, coder));
+    const openedTask = await loadTaskOrThrow(sql, fleetWork, orgId);
+    record(
+      'dispatch fences: once the gate opens, the start it held goes ahead [TASK-R88]',
+      'outcome' in opened &&
+        opened.outcome === 'started' &&
+        openedTask.assigneeId === coder &&
+        (await runsOf(sql, fleetWork)).length === 1,
+      `opened=${JSON.stringify(opened)}`,
+    );
+  } finally {
+    await release();
+    await sql`
+      DELETE FROM app.project_dispatch_gates WHERE project_id = ${fleet}
+    `;
+    await sql`DELETE FROM app.project_dispatch WHERE project_id = ${fleet}`;
+    await sql`
+      DELETE FROM app.projects WHERE id IN (${fleet}, ${operations})
+    `;
+    await fx.teardownUsers();
+  }
+}

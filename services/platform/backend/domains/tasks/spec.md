@@ -721,6 +721,23 @@ at once. Who may edit the project reports through the API; who may administer it
   labelled `ci`, waits and "Press kit" starts. It reports 14 → `ci` still holds; 9 → it opens, and
   "Changelog" starts within the minute.
 
+### TASK-R88 · A start by an agent or automation honours its dispatch's gates and source filter
+
+A start that the dispatch's own pass did not make — another agent's `task_start_agent`, an
+automation's `task.start_agent` step — is judged by the dispatch of the started agent's own
+project, switched on or off. A gate of that dispatch that governs the task and holds now
+(`TASK-R51`) holds the start: it answers `held` with the gate's key, and nothing is assigned,
+started or counted. On a board the dispatch serves, a task its source's label filter does not
+take is refused (`AGENT_START_FORBIDDEN`), as the pass would never take it (`TASK-R71`). A
+standing role's task is neither held nor refused, and a person's Start is never held by a gate.
+
+- **Example**: Fleet's dispatch serves Operations for tasks labelled `repo:ops`, and its gate
+  `live-config-lock` governs that label. The deploy watcher reports it held. The Lead starts the
+  Coder on "Rotate the runner token", labelled `repo:ops` → `held`, `live-config-lock`, and the
+  task stays unassigned. Nora's automation on Operations starts the Coder on "Filed without its
+  label" → refused. The watcher reports the gate open, and the Lead starts the Coder again →
+  started.
+
 ## Managed tasks and labels
 
 A deployment's declaration may create standing tasks and labels in a project, or adopt ones
@@ -1284,8 +1301,9 @@ connection to its own instance.
   the title alone is accepted. The user docs say **Save** stays unavailable on such a task
   until the description is shortened (`docs/en/platform/projects/tasks.md`). One of the two
   is the intended rule.
-- **Dispatch across projects beyond `TASK-R70`–`TASK-R76`**: an agent does not start another
-  agent on a board it serves (`task_start_agent` keeps to its own project), creates no task or
+- **Dispatch across projects beyond `TASK-R70`–`TASK-R76` and `TASK-R88`**: an agent does not
+  start another agent on a board it serves (`task_start_agent` keeps to its own project; an
+  automation bound to that board may, within `TASK-R88`), creates no task or
   document there and reads none of that project's documents or knowledge; review batches stay on
   the manager's own project; the app's Dispatch editor shows the sources and reviewers but does
   not edit them — managed configuration and the settings tools do (`dispatch-reach.ts`,

@@ -25,6 +25,7 @@ import {
 } from './agent-runs.ts';
 import { predictWorkerWait } from './agent-workers.ts';
 import { openTaskBlockerIds } from './dependencies.ts';
+import { readDispatchStartFence } from './dispatch-gates.ts';
 import { TaskError } from './errors.ts';
 import { admitReviewBatch } from './review-batch-admission.ts';
 import { projectReviewBatch, replayReviewBatch } from './review-batch-store.ts';
@@ -82,8 +83,11 @@ import {
  * like a missing one), an archived task or project, a starter that may no
  * longer act there, task automation switched off, no agent to start, an
  * agent that belongs to another project, an automation holding the task,
- * and a second hop — an agent another agent started may not put further
- * agents to work (a retried one neither).
+ * a second hop — an agent another agent started may not put further
+ * agents to work (a retried one neither) — and a task on a board the
+ * started agent's dispatch serves that the source's label filter does not
+ * select: the agent reaches that board only for the work its dispatch
+ * takes from it.
  *
  * What it answers instead of starting (never throws, so the requester can
  * go on with other work and the answer is recorded as it is):
@@ -111,6 +115,12 @@ import {
  * - `self_start` — an agent asked to start itself on another task: a run
  *   works its own task, and a manager hands other tasks to other agents;
  * - `blocked` — a task this one depends on is still open;
+ * - `held` — a gate of the started agent's own project's dispatch governs
+ *   the task and holds now (`dispatch-gates.ts`, {@link readDispatchStartFence}):
+ *   the start honours the gates the dispatch's own pass honours, so a
+ *   freeze or a live configuration lock holds an agent's or an
+ *   automation's start as it holds the pass. The dispatch's own starts were
+ *   judged by its pass, and a person's Start is never held;
  * - `paused` — the per-task circuit breaker ({@link admitAutomatedStart}):
  *   at most {@link AUTOMATED_STARTS_PER_TASK_PER_HOUR} starts by
  *   automations and agents per task in any rolling hour, every automatic
@@ -440,6 +450,14 @@ export type DelegatedAgentStart =
       agentId: string;
       /** The open tasks this one depends on. */
       blockedBy: string[];
+    }
+  | {
+      /** A gate of the started agent's dispatch holds the task. */
+      outcome: 'held';
+      taskId: string;
+      agentId: string;
+      /** The key of the gate that holds it. */
+      gate: string;
     }
   | {
       outcome: 'paused';
@@ -950,6 +968,31 @@ export async function startDelegatedAgentRun(
   // to another agent, and is not put to work on another task beside its own.
   if (args.via.kind === 'agent' && args.via.agentId === agent.id) {
     return { outcome: 'self_start', taskId: task.id, agentId: agent.id };
+  }
+
+  // The fences of the started agent's dispatch: its gates, and on a board
+  // it serves, that source's label filter. Its own pass judged them already.
+  if (args.via.kind !== 'dispatch') {
+    const fence = await readDispatchStartFence(tx, {
+      organizationId: args.organizationId,
+      dispatchProjectId: agent.projectId,
+      task,
+    });
+    if (fence?.kind === 'filtered') {
+      throw new TaskError(
+        'AGENT_START_FORBIDDEN',
+        "The dispatch that serves this board for the agent does not take this task: the task fails the board's label filter",
+        403,
+      );
+    }
+    if (fence?.kind === 'held') {
+      return {
+        outcome: 'held',
+        taskId: task.id,
+        agentId: agent.id,
+        gate: fence.gate,
+      };
+    }
   }
 
   const blockers = await openTaskBlockerIds(tx, task.id);

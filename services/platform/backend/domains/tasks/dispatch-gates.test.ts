@@ -10,7 +10,9 @@ import {
   gateCandidates,
   gateGoverns,
   gateRecoverBelow,
+  judgeDispatchStartFence,
   judgeGate,
+  labelFilterSelects,
   type GateState,
 } from './dispatch-gates.ts';
 
@@ -194,5 +196,150 @@ describe('a gate holds the ready work it governs while an outside signal says so
       now: 1_800_000,
     });
     expect(spacing.open.map((task) => task.taskId)).toEqual(['faq']);
+  });
+});
+
+describe("a start by an agent or an automation honours the gates and the source filter of the agent's dispatch [TASK-R88]", () => {
+  const fleet: ProjectDispatch = {
+    enabled: true,
+    agents: ['coder'],
+    maxConcurrentRuns: 1,
+    statuses: ['todo'],
+    assignment: 'assigned',
+    sources: [{ projectId: 'operations', labels: { include: ['repo:ops'] } }],
+    gates: [{ key: 'live-config-lock', labels: ['repo:ops'] }],
+    standingRoles: [
+      {
+        key: 'lead',
+        taskId: 'decide',
+        agentId: 'lead',
+        cron: '*/15 * * * *',
+        timezone: 'UTC',
+      },
+    ],
+  };
+  // The task's board's labels by lower-cased name.
+  const labels = new Map([['repo:ops', ['label-ops']]]);
+  const held = new Map([['live-config-lock', state({ held: true })]]);
+  const open = new Map([['live-config-lock', state({ held: false })]]);
+  const fence = (args: {
+    config?: ProjectDispatch;
+    task: { id: string; projectId: string; labelIds: string[] };
+    states?: ReadonlyMap<string, GateState>;
+    now?: number;
+  }) =>
+    judgeDispatchStartFence({
+      config: args.config ?? fleet,
+      dispatchProjectId: 'fleet',
+      task: args.task,
+      states: args.states ?? open,
+      labelIds: labels,
+      now: args.now ?? 2_000,
+    });
+
+  it('holds a start on a served board while a gate that governs the task holds', () => {
+    const task = { id: 't1', projectId: 'operations', labelIds: ['label-ops'] };
+    expect(fence({ task, states: held })).toEqual({
+      kind: 'held',
+      gate: 'live-config-lock',
+    });
+    expect(fence({ task, states: open })).toBeNull();
+  });
+
+  it("holds a start on the dispatch's own board too", () => {
+    const task = { id: 't2', projectId: 'fleet', labelIds: ['label-ops'] };
+    expect(fence({ task, states: held })).toEqual({
+      kind: 'held',
+      gate: 'live-config-lock',
+    });
+  });
+
+  it('leaves a task the gate does not govern alone, and a gate with no labels governs every task', () => {
+    const task = { id: 't3', projectId: 'fleet', labelIds: [] };
+    expect(fence({ task, states: held })).toBeNull();
+    const freeze: ProjectDispatch = {
+      ...fleet,
+      gates: [{ key: 'freeze', whenStale: 'open' }],
+    };
+    expect(
+      fence({
+        config: freeze,
+        task,
+        states: new Map([['freeze', state({ held: true })]]),
+      }),
+    ).toEqual({ kind: 'held', gate: 'freeze' });
+  });
+
+  it('judges a stale gate as it declares, the way the pass does', () => {
+    const task = { id: 't4', projectId: 'fleet', labelIds: ['label-ops'] };
+    const staleHold: ProjectDispatch = {
+      ...fleet,
+      gates: [
+        { key: 'live-config-lock', labels: ['repo:ops'], whenStale: 'hold' },
+      ],
+    };
+    const staleOpen: ProjectDispatch = {
+      ...fleet,
+      gates: [
+        { key: 'live-config-lock', labels: ['repo:ops'], whenStale: 'open' },
+      ],
+    };
+    // Never reported: stale.
+    expect(fence({ config: staleHold, task, states: new Map() })).toEqual({
+      kind: 'held',
+      gate: 'live-config-lock',
+    });
+    expect(fence({ config: staleOpen, task, states: new Map() })).toBeNull();
+  });
+
+  it("refuses a served board's task its source's label filter does not select", () => {
+    expect(
+      fence({ task: { id: 't5', projectId: 'operations', labelIds: [] } }),
+    ).toEqual({ kind: 'filtered' });
+    const excluding: ProjectDispatch = {
+      ...fleet,
+      gates: [],
+      sources: [{ projectId: 'operations', labels: { exclude: ['repo:ops'] } }],
+    };
+    expect(
+      fence({
+        config: excluding,
+        task: { id: 't6', projectId: 'operations', labelIds: ['label-ops'] },
+      }),
+    ).toEqual({ kind: 'filtered' });
+    // The filter is the source's: the dispatch's own board is not filtered.
+    expect(
+      fence({ task: { id: 't7', projectId: 'fleet', labelIds: [] } }),
+    ).toBeNull();
+  });
+
+  it("never holds or filters a standing role's task", () => {
+    expect(
+      fence({
+        task: { id: 'decide', projectId: 'fleet', labelIds: ['label-ops'] },
+        states: held,
+      }),
+    ).toBeNull();
+  });
+
+  it("selects by label as the pass's candidate read does", () => {
+    expect(labelFilterSelects(undefined, labels, [])).toBe(true);
+    expect(
+      labelFilterSelects({ include: ['REPO:OPS'] }, labels, ['label-ops']),
+    ).toBe(true);
+    // A name the board does not show matches nothing.
+    expect(
+      labelFilterSelects({ include: ['missing'] }, labels, ['label-ops']),
+    ).toBe(false);
+    expect(
+      labelFilterSelects({ exclude: ['missing'] }, labels, ['label-ops']),
+    ).toBe(true);
+    expect(
+      labelFilterSelects(
+        { include: ['repo:ops'], exclude: ['repo:ops'] },
+        labels,
+        ['label-ops'],
+      ),
+    ).toBe(false);
   });
 });

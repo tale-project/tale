@@ -252,6 +252,15 @@ function workflowAgentStartOf(
         taskId: outcome.taskId,
         agentId: outcome.agentId,
       };
+    case 'held':
+      return {
+        started: false,
+        reason: 'held',
+        runId: null,
+        gate: outcome.gate,
+        taskId: outcome.taskId,
+        agentId: outcome.agentId,
+      };
     default: {
       // Exhaustiveness: a new outcome must say what the native answers.
       const unknown: never = outcome;
