@@ -23,7 +23,7 @@
 import { accessSync, constants as fsConstants } from 'node:fs';
 
 /** Where the runtime image installs the guard. */
-export const HARNESS_GUARD_PATH = '/usr/local/lib/tale/tale-harness-guard.so';
+const HARNESS_GUARD_PATH = '/usr/local/lib/tale/tale-harness-guard.so';
 
 /** The exec's key variables, by name (comma-separated), set by the
  * platform's exec builder. */

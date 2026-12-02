@@ -980,8 +980,8 @@ const SESSION_KEY_ENV = ['TALE_GATEWAY_TOKEN', 'TALE_CONNECTORS_TOKEN'];
 
 /** The names runnerd moves onto the harness guard's descriptor, and the
  * program that takes them (`harnessDefinitionSchema.keysGuard`). */
-export const HARNESS_KEYS_ENV = 'TALE_HARNESS_KEYS';
-export const HARNESS_KEYS_EXE_ENV = 'TALE_HARNESS_KEYS_EXE';
+const HARNESS_KEYS_ENV = 'TALE_HARNESS_KEYS';
+const HARNESS_KEYS_EXE_ENV = 'TALE_HARNESS_KEYS_EXE';
 
 /**
  * Name the exec's keys for the harness guard: every credential, subscription
