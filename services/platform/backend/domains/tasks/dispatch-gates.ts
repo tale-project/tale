@@ -307,7 +307,7 @@ export function readyOrigin(
 const COLUMN_TRAIL_LIMIT = 100;
 
 /** A task's moves and creation, newest first, for {@link readyOrigin}. */
-export async function readTaskColumnTrail(
+async function readTaskColumnTrail(
   sql: Sql | TransactionSql,
   args: { organizationId: string; taskId: string },
 ): Promise<ColumnTrailEntry[]> {
