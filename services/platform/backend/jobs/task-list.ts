@@ -86,6 +86,7 @@ import {
   DISPATCH_REVOKED_BEFORE_LAUNCH,
   SCHEDULE_REVOKED_BEFORE_LAUNCH,
 } from '../domains/tasks/delegated-start.ts';
+import { readDispatchStartFence } from '../domains/tasks/dispatch-gates.ts';
 import { TaskError } from '../domains/tasks/errors.ts';
 import {
   loadTaskRetryHistory,
@@ -98,7 +99,10 @@ import {
 } from '../domains/tasks/run-authority.ts';
 import { retireAutoRetry } from '../domains/tasks/run-failure-notice.ts';
 import { readInPlaceRetryState } from '../domains/tasks/run-start.ts';
-import { deferredAgentKickRefusal } from '../domains/tasks/service.ts';
+import {
+  deferredAgentKickRefusal,
+  recordActivity,
+} from '../domains/tasks/service.ts';
 import { runTaskAgentWatchdog } from '../domains/tasks/watchdogs.ts';
 import {
   runVideoCloneJob,
@@ -350,10 +354,11 @@ export function createTaskList(deps: TaskDeps): BackendTaskList {
           createdBy: string;
           createdByType: string;
           parentTaskId: string | null;
+          labelIds: string[];
         }[]
       >`
         SELECT status, archived_at_ms::float8 AS "archivedAt",
-               project_id AS "projectId",
+               project_id AS "projectId", label_ids AS "labelIds",
                assignee_type AS "assigneeType", assignee_id AS "assigneeId",
                created_by AS "createdBy", created_by_type AS "createdByType",
                parent_task_id AS "parentTaskId"
@@ -425,12 +430,14 @@ export function createTaskList(deps: TaskDeps): BackendTaskList {
         (
           await tx<
             {
+              projectId: string;
               harness: string;
               model: string;
               modelProvider: string | null;
             }[]
           >`
-            SELECT harness, model, model_provider AS "modelProvider"
+            SELECT project_id AS "projectId", harness, model,
+                   model_provider AS "modelProvider"
             FROM app.project_agents
             WHERE id = ${input.agentId}
               AND org_id = ${input.organizationId}
@@ -452,6 +459,49 @@ export function createTaskList(deps: TaskDeps): BackendTaskList {
         // archive/restore is a new human decision, not a deferred retry.
         await retire(refusal === 'not_permitted');
         return refusal;
+      }
+      // A retry of a run an automation, another agent or the dispatch
+      // started is an automated start like the one it continues, so it
+      // honours the fences of the agent's own project's dispatch as that
+      // start did (TASK-R88, `readDispatchStartFence`): a gate that holds
+      // the task now holds its retry, and a served board's source that no
+      // longer takes the task refuses it. Judged before the per-task budget,
+      // so a held retry inserts no run and spends neither the retry budget
+      // nor the hour's automated starts. The failed run's retry ends here —
+      // when the gate opens, the dispatch, a manager or a person starts the
+      // task again — and the people it answers to are told why. A person's
+      // run is never held, as a person's Start is not.
+      if (startedVia !== undefined) {
+        const fence = await readDispatchStartFence(tx, {
+          organizationId: input.organizationId,
+          dispatchProjectId: agent.projectId,
+          task: {
+            id: input.taskId,
+            projectId: task.projectId,
+            status: task.status,
+            labelIds: task.labelIds,
+          },
+        });
+        if (fence?.kind === 'held') {
+          await recordActivity(tx, {
+            task: {
+              id: input.taskId,
+              organizationId: input.organizationId,
+              projectId: task.projectId,
+            },
+            actorType: 'agent',
+            actorId: input.agentId,
+            action: 'agent_run.refused',
+            toValue: 'dispatch_gate_held',
+            context: { gate: fence.gate, runId: newest.id },
+          });
+          await retire(true);
+          return 'dispatch_gate_held';
+        }
+        if (fence?.kind === 'filtered') {
+          await retire(true);
+          return 'agent_out_of_reach';
+        }
       }
       // A run an automation step or another agent started stays one when
       // retried: it still counts as automated and may not delegate. Every

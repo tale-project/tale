@@ -724,19 +724,36 @@ at once. Who may edit the project reports through the API; who may administer it
 ### TASK-R88 · A start by an agent or automation honours its dispatch's gates and source filter
 
 A start that the dispatch's own pass did not make — another agent's `task_start_agent`, an
-automation's `task.start_agent` step — is judged by the dispatch of the started agent's own
-project, switched on or off. A gate of that dispatch that governs the task and holds now
-(`TASK-R51`) holds the start: it answers `held` with the gate's key, and nothing is assigned,
-started or counted. On a board the dispatch serves, a task its source's label filter does not
-take is refused (`AGENT_START_FORBIDDEN`), as the pass would never take it (`TASK-R71`). A
-standing role's task is neither held nor refused, and a person's Start is never held by a gate.
+automation's `task.start_agent` step, a manager's review batch — is judged by the dispatch of
+the started agent's own project, switched on or off. A gate of that dispatch that governs the
+task and holds now (`TASK-R51`) holds the start: it answers `held` with the gate's key, and
+nothing is assigned, started, admitted or counted. On a board the dispatch serves, a task the
+source does not take is refused (`AGENT_START_FORBIDDEN`), as the pass would never take it
+(`TASK-R71`): its label filter does not select it, or it waits in a ready-work column (Backlog,
+To do) the source takes no work from. A task already In progress or In review there is not
+judged by its column: it is work under way, which a restart, a repair or a resumption carries
+on. A standing role's task is neither held nor refused, and a person's Start is never held by
+a gate.
 
-- **Example**: Fleet's dispatch serves Operations for tasks labelled `repo:ops`, and its gate
-  `live-config-lock` governs that label. The deploy watcher reports it held. The Lead starts the
-  Coder on "Rotate the runner token", labelled `repo:ops` → `held`, `live-config-lock`, and the
-  task stays unassigned. Nora's automation on Operations starts the Coder on "Filed without its
-  label" → refused. The watcher reports the gate open, and the Lead starts the Coder again →
-  started.
+The automatic retry of a run an automation, an agent or the dispatch started is judged the
+same way when it would start (`task.agent_retry`), since it continues an automated start: while
+a gate holds the task, the retry starts nothing, records why on the task's timeline
+(`agent_run.refused`, `dispatch_gate_held`, with the gate's key) and ends the failed run's
+retries, telling the people it answers to. It is judged before the retry budget and the per-task
+hourly budget (`TASK-R12`), so a held retry spends neither: no run is inserted. It does not
+wait for the gate to open — a failed run whose retry a gate held is restarted like any failed
+run, by the dispatch, a manager or a person, once the gate opens. A served board's source that
+no longer takes the task ends the retry as `agent_out_of_reach`. The retry of a run a person
+started is never held, as the person's Start is not.
+
+- **Example**: Fleet's dispatch serves Operations for tasks labelled `repo:ops` in **To do**,
+  and its gate `live-config-lock` governs that label. The deploy watcher reports it held. The
+  Lead starts the Coder on "Rotate the runner token", labelled `repo:ops` → `held`,
+  `live-config-lock`, and the task stays unassigned. Nora's automation on Operations starts the
+  Coder on "Filed without its label" → refused, and on "Parked in the backlog", labelled
+  `repo:ops` but in **Backlog** → refused. The watcher reports the gate open, and the Lead
+  starts the Coder again → started. The watcher reports it held again and the Coder's run
+  fails → no retry starts; the timeline says `live-config-lock` held it.
 
 ## Managed tasks and labels
 

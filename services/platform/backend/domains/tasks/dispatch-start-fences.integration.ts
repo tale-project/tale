@@ -8,7 +8,11 @@
  * `startDelegatedAgentRun`, are held while the gate holds and refused on an
  * Operations task the source does not take, writing nothing; a standing
  * role's task starts under the held gate, and the gate's opening lets the
- * held start through. Every turn and pass the two projects enqueue is held
+ * held start through. A manager's review batch is held before it is
+ * admitted; an Operations task in a column the source takes no ready work
+ * from is refused; and the automatic retry of a run the Lead started is
+ * held once the gate holds again, starting nothing and spending none of
+ * the task's budget. Every turn and pass the two projects enqueue is held
  * (`holdAgentJobs`), so nothing launches.
  */
 import { randomUUID } from 'node:crypto';
@@ -19,6 +23,8 @@ import type { Sql } from 'postgres';
 
 import type { ProjectAuthContext } from '../projects/service.ts';
 import {
+  describeRuns,
+  failNewestRunAndRetry,
   fixtures,
   holdAgentJobs,
   runsOf,
@@ -160,6 +166,12 @@ export async function checkDelegatedStartFences(
       projectId: operations,
       title: 'Filed without its label',
     });
+    const opsBacklog = await fx.insertTask({
+      projectId: operations,
+      title: 'Parked in the backlog',
+      status: 'backlog',
+    });
+    await labelled(opsBacklog, opsLabel);
 
     const dispatch: ProjectDispatch = {
       enabled: true,
@@ -248,6 +260,73 @@ export async function checkDelegatedStartFences(
       `filtered=${JSON.stringify(filtered)}`,
     );
 
+    // 2b. So is one the source's label filter takes, waiting in a column the
+    // source takes no ready work from (it takes To do only).
+    const column = await attempt(() => stepStarts(opsBacklog));
+    record(
+      "dispatch fences: a served board's task in a ready-work column the source does not take from is refused [TASK-R88]",
+      'refused' in column &&
+        column.refused === 'AGENT_START_FORBIDDEN' &&
+        (await untouched(opsBacklog)),
+      `column=${JSON.stringify(column)}`,
+    );
+
+    // 2c. A manager's review batch on a task the gate governs is held
+    // before anything is admitted: no batch row, no run. A review batch
+    // needs the manager's current grant and live workspace.
+    await sql`
+      UPDATE app.project_agents
+      SET tools = array_append(tools, 'task_start_agent')
+      WHERE id = ${lead}
+    `;
+    await sql`
+      INSERT INTO app.sandbox_sessions (org_id, session_id, status,
+        owner_type, owner_id, created_by, created_at_ms, expires_at_ms)
+      VALUES (${orgId}, ${`pa-${lead}`}, 'active', 'project_agent', ${lead},
+        'itest:fences', ${now}, ${Date.now() + 3_600_000})
+    `;
+    const batchRequestId = randomUUID();
+    const batch = await attempt(() =>
+      transactSerializable(sql, (tx) =>
+        startDelegatedAgentRun(tx, {
+          organizationId: orgId,
+          scopeProjectIds: [fleet],
+          taskId: fleetWork,
+          startedBy: userId,
+          via: { kind: 'agent', runId: leadRun, agentId: lead },
+          agentId: coder,
+          moveToInProgress: false,
+          reviewBatch: {
+            operation: 'start_batch',
+            requestId: batchRequestId,
+            contextTaskId: fleetWork,
+            targets: [
+              {
+                taskId: opsWork,
+                expected: {
+                  approvalId: randomUUID(),
+                  runId: randomUUID(),
+                  evidenceRevision: 'a'.repeat(64),
+                },
+              },
+            ],
+          },
+        }),
+      ),
+    );
+    const batches = await sql<{ id: string }[]>`
+      SELECT id FROM app.task_review_batches WHERE request_id = ${batchRequestId}
+    `;
+    record(
+      'dispatch fences: a held gate holds a review batch before it is admitted [TASK-R88]',
+      'outcome' in batch &&
+        batch.outcome === 'held' &&
+        batch.gate === 'live-config-lock' &&
+        batches.length === 0 &&
+        (await untouched(fleetWork)),
+      `batch=${JSON.stringify(batch)} admitted=${batches.length}`,
+    );
+
     // 3. A standing role's task is never held by a gate.
     const role = await transactSerializable(sql, (tx) =>
       startDelegatedAgentRun(tx, {
@@ -276,8 +355,35 @@ export async function checkDelegatedStartFences(
         (await runsOf(sql, fleetWork)).length === 1,
       `opened=${JSON.stringify(opened)}`,
     );
+
+    // 5. The gate holds again and the Coder's run fails: its automatic
+    // retry is held — no run is started, the hour's automated starts are
+    // not spent, and the task's timeline says which gate held it.
+    await report('hold');
+    const retrySkips: string[] = [];
+    await failNewestRunAndRetry(sql, fleetWork, retrySkips);
+    const afterRetry = await runsOf(sql, fleetWork);
+    const heldNotes = await sql<{ toValue: string; gate: string | null }[]>`
+      SELECT to_value AS "toValue", context ->> 'gate' AS gate
+      FROM app.task_activity
+      WHERE task_id = ${fleetWork} AND action = 'agent_run.refused'
+    `;
+    record(
+      'dispatch fences: a held gate holds the automatic retry of a run an agent started, starting nothing and spending no budget [TASK-R88]',
+      retrySkips.join(',') === 'dispatch_gate_held' &&
+        afterRetry.length === 1 &&
+        afterRetry[0]?.status === 'failed' &&
+        heldNotes.length === 1 &&
+        heldNotes[0]?.toValue === 'dispatch_gate_held' &&
+        heldNotes[0].gate === 'live-config-lock',
+      `skips=${retrySkips.join(',') || 'none'} runs=${describeRuns(afterRetry)} notes=${JSON.stringify(heldNotes)}`,
+    );
   } finally {
     await release();
+    await sql`
+      DELETE FROM app.sandbox_sessions
+      WHERE org_id = ${orgId} AND session_id = ${`pa-${lead}`}
+    `;
     await sql`
       DELETE FROM app.project_dispatch_gates WHERE project_id = ${fleet}
     `;

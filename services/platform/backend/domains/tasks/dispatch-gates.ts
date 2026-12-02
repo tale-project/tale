@@ -1,5 +1,6 @@
 import {
   DISPATCH_DEFAULTS,
+  DISPATCH_STATUSES,
   type DispatchGateReport,
   type ProjectDispatch,
   type ProjectDispatchGate,
@@ -12,6 +13,7 @@ import {
   loadProjectOrThrow,
   type ProjectAuthContext,
 } from '../projects/service.ts';
+import { sourceStatuses } from './dispatch-reach.ts';
 import { requestDispatchPassInTx } from './dispatch-requests.ts';
 import { readStoredDispatch } from './dispatch-store.ts';
 import { TaskError } from './errors.ts';
@@ -231,12 +233,29 @@ export function labelFilterSelects(
 
 /** Why a delegated start may not start its agent on a task, by the
  * agent's own project's dispatch: a held gate that governs the task
- * (`held`, its key), or a board the dispatch serves whose label filter
- * does not select it (`filtered`). */
+ * (`held`, its key), or a board the dispatch serves that the source does
+ * not take it from (`filtered`): its label filter does not select it
+ * (`labels`), or it waits in a ready-work column the source does not take
+ * from (`status`). */
 export type DispatchStartFence =
   | { kind: 'held'; gate: string }
-  | { kind: 'filtered' }
+  | { kind: 'filtered'; by: 'labels' | 'status' }
   | null;
+
+/** Whether a source takes ready work from the column a task is in. Only the
+ * ready-work columns (Backlog, To do) are judged: a task already In
+ * progress or In review on a served board is work the dispatch's agents
+ * carry on (a restart, a repair, a resumption), not ready work it takes, and
+ * a closed one is answered by the start's own column rules. */
+function sourceTakesColumn(
+  statuses: readonly string[],
+  status: string,
+): boolean {
+  return (
+    !(DISPATCH_STATUSES as readonly string[]).includes(status) ||
+    statuses.includes(status)
+  );
+}
 
 /**
  * The fences a dispatch puts on work, judged for one start that does not
@@ -250,8 +269,10 @@ export type DispatchStartFence =
  * says, so a switched-off fleet whose freeze holds starts nothing through
  * its agents either. On the dispatch's own board, a gate that governs the
  * task and holds now refuses it. On a board it serves (`sources`), so does
- * the source's label filter when it does not select the task; the agent
- * reaches that board only through this dispatch (`dispatch-reach.ts`).
+ * the source's label filter when it does not select the task, and its
+ * columns when the task waits in a ready-work column (Backlog, To do) the
+ * source does not take from; the agent reaches that board only through this
+ * dispatch (`dispatch-reach.ts`), so only for the work the dispatch takes.
  * A standing role's task is neither held nor filtered: its schedule starts
  * it, as the pass never holds it. A project with no dispatch, or one this
  * version cannot read, puts no fence on its agents.
@@ -262,7 +283,12 @@ export type DispatchStartFence =
 export function judgeDispatchStartFence(args: {
   config: ProjectDispatch;
   dispatchProjectId: string;
-  task: { id: string; projectId: string; labelIds: readonly string[] };
+  task: {
+    id: string;
+    projectId: string;
+    status: string;
+    labelIds: readonly string[];
+  };
   states: ReadonlyMap<string, GateState>;
   /** The task's board's labels by lower-cased name, for every name the
    * source's filter and the gates name. */
@@ -277,11 +303,13 @@ export function judgeDispatchStartFence(args: {
     const source = (config.sources ?? []).find(
       (candidate) => candidate.projectId === task.projectId,
     );
-    if (
-      source !== undefined &&
-      !labelFilterSelects(source.labels, args.labelIds, task.labelIds)
-    ) {
-      return { kind: 'filtered' };
+    if (source !== undefined) {
+      if (!labelFilterSelects(source.labels, args.labelIds, task.labelIds)) {
+        return { kind: 'filtered', by: 'labels' };
+      }
+      if (!sourceTakesColumn(sourceStatuses(config, source), task.status)) {
+        return { kind: 'filtered', by: 'status' };
+      }
     }
   }
   for (const gate of config.gates ?? []) {
@@ -304,7 +332,12 @@ export async function readDispatchStartFence(
   args: {
     organizationId: string;
     dispatchProjectId: string;
-    task: { id: string; projectId: string; labelIds: readonly string[] };
+    task: {
+      id: string;
+      projectId: string;
+      status: string;
+      labelIds: readonly string[];
+    };
     now?: number;
   },
 ): Promise<DispatchStartFence> {
@@ -322,7 +355,7 @@ export async function readDispatchStartFence(
           (candidate) => candidate.projectId === args.task.projectId,
         );
   const gates = config.gates ?? [];
-  if (source?.labels === undefined && gates.length === 0) return null;
+  if (source === undefined && gates.length === 0) return null;
   const names = [
     ...(source?.labels?.include ?? []),
     ...(source?.labels?.exclude ?? []),

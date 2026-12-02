@@ -224,14 +224,20 @@ describe("a start by an agent or an automation honours the gates and the source 
   const open = new Map([['live-config-lock', state({ held: false })]]);
   const fence = (args: {
     config?: ProjectDispatch;
-    task: { id: string; projectId: string; labelIds: string[] };
+    task: {
+      id: string;
+      projectId: string;
+      labelIds: string[];
+      /** The task's column (default: To do). */
+      status?: string;
+    };
     states?: ReadonlyMap<string, GateState>;
     now?: number;
   }) =>
     judgeDispatchStartFence({
       config: args.config ?? fleet,
       dispatchProjectId: 'fleet',
-      task: args.task,
+      task: { status: 'todo', ...args.task },
       states: args.states ?? open,
       labelIds: labels,
       now: args.now ?? 2_000,
@@ -295,7 +301,7 @@ describe("a start by an agent or an automation honours the gates and the source 
   it("refuses a served board's task its source's label filter does not select", () => {
     expect(
       fence({ task: { id: 't5', projectId: 'operations', labelIds: [] } }),
-    ).toEqual({ kind: 'filtered' });
+    ).toEqual({ kind: 'filtered', by: 'labels' });
     const excluding: ProjectDispatch = {
       ...fleet,
       gates: [],
@@ -306,11 +312,51 @@ describe("a start by an agent or an automation honours the gates and the source 
         config: excluding,
         task: { id: 't6', projectId: 'operations', labelIds: ['label-ops'] },
       }),
-    ).toEqual({ kind: 'filtered' });
+    ).toEqual({ kind: 'filtered', by: 'labels' });
     // The filter is the source's: the dispatch's own board is not filtered.
     expect(
       fence({ task: { id: 't7', projectId: 'fleet', labelIds: [] } }),
     ).toBeNull();
+  });
+
+  it("refuses a served board's task in a ready-work column its source does not take from", () => {
+    const task = {
+      id: 't8',
+      projectId: 'operations',
+      labelIds: ['label-ops'],
+    };
+    // The source takes the dispatch's own columns: To do only.
+    expect(fence({ task: { ...task, status: 'backlog' } })).toEqual({
+      kind: 'filtered',
+      by: 'status',
+    });
+    expect(fence({ task: { ...task, status: 'todo' } })).toBeNull();
+    // A source's own columns take precedence over the dispatch's.
+    const backlogToo: ProjectDispatch = {
+      ...fleet,
+      sources: [
+        {
+          projectId: 'operations',
+          statuses: ['todo', 'backlog'],
+          labels: { include: ['repo:ops'] },
+        },
+      ],
+    };
+    expect(
+      fence({ config: backlogToo, task: { ...task, status: 'backlog' } }),
+    ).toBeNull();
+    // Work already under way, or in review, is not ready work: it is not
+    // judged by column, so a restart or a repair still reaches it.
+    expect(fence({ task: { ...task, status: 'in_progress' } })).toBeNull();
+    expect(fence({ task: { ...task, status: 'in_review' } })).toBeNull();
+    // The dispatch's own board is not filtered by column.
+    expect(
+      fence({ task: { ...task, projectId: 'fleet', status: 'backlog' } }),
+    ).toBeNull();
+    // The label filter is judged first.
+    expect(
+      fence({ task: { ...task, labelIds: [], status: 'backlog' } }),
+    ).toEqual({ kind: 'filtered', by: 'labels' });
   });
 
   it("never holds or filters a standing role's task", () => {

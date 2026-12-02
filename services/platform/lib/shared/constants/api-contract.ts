@@ -913,9 +913,14 @@
  * 3.54.0 — 2026-12-02: an agent's native task_start_agent and an
  * automation's task.start_agent step honour the gates of the dispatch of the
  * started agent's own project: a gate that governs the task and holds
- * answers `held` with the gate's key (`gate`), and starts nothing. On a
- * board that dispatch serves, a task the source's label filter does not
- * take is refused with `AGENT_START_FORBIDDEN`. No REST operation changes.
- * Additive.
+ * answers `held` with the gate's key (`gate`), and starts nothing; a
+ * manager's review batch is held before it is admitted. On a board that
+ * dispatch serves, a task the source does not take — its label filter does
+ * not select it, or it waits in a ready-work column the source takes no
+ * work from — is refused with `AGENT_START_FORBIDDEN`. The automatic retry
+ * of an automated run is held by the same gates. Not purely additive: a
+ * call that started before can now fail with `AGENT_START_FORBIDDEN` or
+ * answer the new reason `held`, so a caller must handle both. No request
+ * shape and no REST operation changes.
  */
 export const API_CONTRACT_VERSION = '3.54.0';

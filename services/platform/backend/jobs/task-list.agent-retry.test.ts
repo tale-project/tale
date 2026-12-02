@@ -34,6 +34,21 @@ vi.mock('../domains/tasks/agent-runs.ts', async () => {
 });
 vi.mock('./enqueue.ts', () => ({ addJobInTx: vi.fn() }));
 
+// The fences of the agent's dispatch, as a retry of an automated run reads
+// them (TASK-R88): none unless a test sets one.
+const { readDispatchStartFence } = vi.hoisted(() => ({
+  readDispatchStartFence: vi.fn(
+    async (): Promise<
+      | { kind: 'held'; gate: string }
+      | { kind: 'filtered'; by: 'labels' | 'status' }
+      | null
+    > => null,
+  ),
+}));
+vi.mock('../domains/tasks/dispatch-gates.ts', () => ({
+  readDispatchStartFence,
+}));
+
 // What a final refusal means to people is the notice module's; these tests
 // pin WHEN the job ends a failed run's retry for good, and whether it tells.
 const { announceAgentRunFailed, retireAutoRetry } = vi.hoisted(() => ({
@@ -135,6 +150,7 @@ function sqlWith(runs: Array<Record<string, unknown>>, world: World = {}): Sql {
           createdBy: world.createdBy ?? 'user-creator',
           createdByType: 'user',
           parentTaskId: null,
+          labelIds: [],
         },
       ]);
     }
@@ -205,7 +221,14 @@ function sqlWith(runs: Array<Record<string, unknown>>, world: World = {}): Sql {
       return Promise.resolve(
         world.agentGone === true
           ? []
-          : [{ harness: 'claude-code', model: 'm', modelProvider: null }],
+          : [
+              {
+                projectId: 'project-1',
+                harness: 'claude-code',
+                model: 'm',
+                modelProvider: null,
+              },
+            ],
       );
     }
     if (text.includes('FROM app.projects')) {
@@ -251,7 +274,7 @@ function sqlWith(runs: Array<Record<string, unknown>>, world: World = {}): Sql {
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- postgres.js as far as the retry job uses it
   return {
     begin: async (run: (t: typeof tx) => Promise<unknown>) =>
-      run(Object.assign(tx, { unsafe })),
+      run(Object.assign(tx, { unsafe, json: (value: unknown) => value })),
   } as unknown as Sql;
 }
 
@@ -685,6 +708,83 @@ describe('task.agent_retry admission', () => {
       text.includes('INSERT INTO app.task_activity'),
     );
     expect(refusal).toBeDefined();
+  });
+
+  it("holds an automated run's retry while a gate of its agent's dispatch holds the task: no run, no budget spent, and it records why [TASK-R88]", async () => {
+    // The Lead started the Coder; the gate came to hold; the Coder's run
+    // failed. Its retry must not start.
+    startedViaOfRun.mockResolvedValueOnce({
+      kind: 'agent',
+      runId: 'run-lead',
+      agentId: 'agent-lead',
+    });
+    readDispatchStartFence.mockResolvedValueOnce({
+      kind: 'held',
+      gate: 'live-config-lock',
+    });
+
+    const lines = await deliver({});
+
+    expect(kickAgentRun).not.toHaveBeenCalled();
+    expect(lines).toEqual([
+      '[task-agent] auto-retry skipped: dispatch_gate_held',
+    ]);
+    expect(readDispatchStartFence).toHaveBeenCalledWith(expect.anything(), {
+      organizationId: 'org-1',
+      dispatchProjectId: 'project-1',
+      task: {
+        id: 'task-1',
+        projectId: 'project-1',
+        status: 'in_progress',
+        labelIds: [],
+      },
+    });
+    // Judged before the per-task budget: the hour's automated starts are
+    // neither read nor added to.
+    expect(
+      statements.some((text) => text.includes('started_via IS NOT NULL')),
+    ).toBe(false);
+    expect(retireAutoRetry).toHaveBeenCalledWith(...retiredWith(true));
+    const refusal = statements.findIndex((text) =>
+      text.includes('INSERT INTO app.task_activity'),
+    );
+    expect(refusal).toBeGreaterThanOrEqual(0);
+  });
+
+  it("refuses an automated run's retry once its served board's source no longer takes the task [TASK-R88]", async () => {
+    startedViaOfRun.mockResolvedValueOnce({
+      kind: 'automation',
+      runId: 'run-occurrence',
+      nodeId: 'start',
+      automation: 'ops/bump',
+    });
+    readDispatchStartFence.mockResolvedValueOnce({
+      kind: 'filtered',
+      by: 'labels',
+    });
+
+    const lines = await deliver({});
+
+    expect(kickAgentRun).not.toHaveBeenCalled();
+    expect(lines).toEqual([
+      '[task-agent] auto-retry skipped: agent_out_of_reach',
+    ]);
+    expect(retireAutoRetry).toHaveBeenCalledWith(...retiredWith(true));
+  });
+
+  it('never holds the retry of a run a person started, whatever a gate says [TASK-R88]', async () => {
+    readDispatchStartFence.mockResolvedValue({
+      kind: 'held',
+      gate: 'live-config-lock',
+    });
+    try {
+      const lines = await deliver({});
+      expect(lines).toEqual([]);
+      expect(readDispatchStartFence).not.toHaveBeenCalled();
+      expect(kickAgentRun).toHaveBeenCalledTimes(1);
+    } finally {
+      readDispatchStartFence.mockResolvedValue(null);
+    }
   });
 
   it('counts the retry of a run a person started against the per-task budget, and kicks it while the hour has room [TASK-R12]', async () => {

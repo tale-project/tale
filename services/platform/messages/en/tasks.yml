@@ -530,6 +530,7 @@ agentRuns:
     agent_not_found: agent not found or misconfigured
     automation_disabled: task automation is off
     budget_paused: monthly budget exhausted
+    dispatch_gate_held: a dispatch gate holds this task
     task_circuit_breaker: agent runs are paused on this task
   detail:
     openAria: Open {status} details for {agent}

@@ -533,6 +533,7 @@ agentRuns:
     agent_not_found: agent introuvable ou mal configuré
     automation_disabled: l'automatisation des tâches est désactivée
     budget_paused: budget mensuel épuisé
+    dispatch_gate_held: une barrière de la répartition du travail retient cette tâche
     task_circuit_breaker: les exécutions d'agents sont en pause sur cette tâche
   detail:
     openAria: Ouvrir les détails {status} pour {agent}

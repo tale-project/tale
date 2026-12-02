@@ -85,9 +85,10 @@ import {
  * agent that belongs to another project, an automation holding the task,
  * a second hop — an agent another agent started may not put further
  * agents to work (a retried one neither) — and a task on a board the
- * started agent's dispatch serves that the source's label filter does not
- * select: the agent reaches that board only for the work its dispatch
- * takes from it.
+ * started agent's dispatch serves that the source does not take: its label
+ * filter does not select it, or it waits in a ready-work column (Backlog,
+ * To do) the source takes no work from. The agent reaches that board only
+ * for the work its dispatch takes from it.
  *
  * What it answers instead of starting (never throws, so the requester can
  * go on with other work and the answer is recorded as it is):
@@ -119,8 +120,11 @@ import {
  *   the task and holds now (`dispatch-gates.ts`, {@link readDispatchStartFence}):
  *   the start honours the gates the dispatch's own pass honours, so a
  *   freeze or a live configuration lock holds an agent's or an
- *   automation's start as it holds the pass. The dispatch's own starts were
- *   judged by its pass, and a person's Start is never held;
+ *   automation's start as it holds the pass — a manager's review batch is
+ *   held before it is admitted, and the automatic retry of such a start is
+ *   held the same way (`jobs/task-list.ts`, `task.agent_retry`). The
+ *   dispatch's own starts were judged by its pass, and a person's Start is
+ *   never held;
  * - `paused` — the per-task circuit breaker ({@link admitAutomatedStart}):
  *   at most {@link AUTOMATED_STARTS_PER_TASK_PER_HOUR} starts by
  *   automations and agents per task in any rolling hour, every automatic
@@ -981,7 +985,9 @@ export async function startDelegatedAgentRun(
     if (fence?.kind === 'filtered') {
       throw new TaskError(
         'AGENT_START_FORBIDDEN',
-        "The dispatch that serves this board for the agent does not take this task: the task fails the board's label filter",
+        fence.by === 'labels'
+          ? "The dispatch that serves this board for the agent does not take this task: the task fails the board's label filter"
+          : 'The dispatch that serves this board for the agent does not take this task: it takes no ready work from the column the task is in',
         403,
       );
     }
