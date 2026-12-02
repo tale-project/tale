@@ -3,8 +3,6 @@ import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { IncusApiError } from '@tale/incus/api';
-import type { IncusClient } from '@tale/incus/client';
 import type { FakeFile, FakeIncus } from '@tale/incus/fake';
 
 import { CliError } from '../../../../utils/fail';
@@ -22,7 +20,6 @@ import {
 } from './image-facts-cache';
 import {
   ensureImages,
-  isDifferentFormatRefusal,
   pruneImages,
   pullFailure,
   pullSource,
@@ -130,84 +127,6 @@ describe('ensureImages', () => {
       },
     ]);
     expect(pullFailure(result.failed).message).toContain(PROXY.reference);
-  });
-
-  describe('Incus 7.7 "already exists in a different format" refusal', () => {
-    const refusal = (status = 500) =>
-      new IncusApiError(
-        `Image "${'3e'.repeat(32)}" already exists in a different format`,
-        status,
-      );
-
-    /** The fake's client, whose first `failures` pulls throw what they say. */
-    function failingPulls(failures: Error[]): {
-      client: IncusClient;
-      attempts: () => number;
-    } {
-      const client = clientOf(fake);
-      const pull = client.pullOciImage.bind(client);
-      let attempts = 0;
-      client.pullOciImage = async (...args) => {
-        attempts += 1;
-        const failure = failures.shift();
-        if (failure !== undefined) throw failure;
-        return pull(...args);
-      };
-      return { client, attempts: () => attempts };
-    }
-
-    const noPause = { sleep: async () => undefined };
-
-    test('is told apart from other failures', () => {
-      expect(isDifferentFormatRefusal(refusal(500))).toBe(true);
-      expect(isDifferentFormatRefusal(refusal(409))).toBe(true);
-      expect(isDifferentFormatRefusal(refusal(403))).toBe(false);
-      expect(isDifferentFormatRefusal(new Error(refusal().message))).toBe(
-        false,
-      );
-      expect(
-        isDifferentFormatRefusal(new IncusApiError('manifest unknown', 500)),
-      ).toBe(false);
-    });
-
-    test('is pulled again until Incus takes it', async () => {
-      const { client, attempts } = failingPulls([refusal(), refusal(409)]);
-      const result = await ensureImages(client, [BGUTIL], {
-        ...noPause,
-        stateRoot,
-      });
-      expect(result).toEqual({ pulled: [BGUTIL.alias], kept: [], failed: [] });
-      expect(attempts()).toBe(3);
-    });
-
-    test('gives up after five attempts with the refusal itself', async () => {
-      const { client, attempts } = failingPulls(
-        Array.from({ length: 6 }, () => refusal()),
-      );
-      const result = await ensureImages(client, [BGUTIL], {
-        ...noPause,
-        stateRoot,
-      });
-      expect(attempts()).toBe(5);
-      expect(result.pulled).toEqual([]);
-      expect(result.failed).toEqual([
-        { reference: BGUTIL.reference, detail: refusal().message },
-      ]);
-    });
-
-    test('any other failure is not pulled again', async () => {
-      const { client, attempts } = failingPulls([
-        new IncusApiError('manifest unknown', 500),
-      ]);
-      const result = await ensureImages(client, [BGUTIL], {
-        ...noPause,
-        stateRoot,
-      });
-      expect(attempts()).toBe(1);
-      expect(result.failed).toEqual([
-        { reference: BGUTIL.reference, detail: 'manifest unknown' },
-      ]);
-    });
   });
 
   test('a reference without a digest has no pull source', () => {

@@ -1,7 +1,6 @@
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { incusStatus } from '@tale/incus/api';
 import type { IncusClient } from '@tale/incus/client';
 import { z } from 'zod';
 
@@ -38,63 +37,6 @@ const DELETE_WAIT_MS = 120_000;
 /** A stack image alias: the repository part, then 32 hex of the digest. */
 const STACK_ALIAS = /^(tale-[a-z0-9._-]+)-([0-9a-f]{32})$/;
 
-/**
- * Incus 7.7's refusal of an OCI pull whose fingerprint another project
- * already stores at a different size (lxc/incus 418d88e1a, for
- * GHSA-4j59-4pqh-f3qm). A restricted client cannot see that project's
- * private copy, so Incus converts the image again, and the rebuilt tarball
- * is not byte-identical every time: a later attempt can pass. Incus sends it
- * as HTTP 409, or, as the outcome of the pull operation, as a failed
- * operation the client reports as 500.
- *
- * Remove this retry once a fixed Incus build ships:
- * https://github.com/tale-project/tale/issues/5555 (it links the upstream
- * issue once a person files it).
- */
-const DIFFERENT_FORMAT =
-  /^Image "[0-9a-f]+" already exists in a different format$/;
-const DIFFERENT_FORMAT_STATUSES: ReadonlySet<number> = new Set([409, 500]);
-const DIFFERENT_FORMAT_ATTEMPTS = 5;
-const DIFFERENT_FORMAT_BACKOFF_MS = 2_000;
-
-/** Whether `error` is Incus refusing an image as stored in a different
- * format (see DIFFERENT_FORMAT). */
-export function isDifferentFormatRefusal(error: unknown): boolean {
-  const status = incusStatus(error);
-  return (
-    status !== undefined &&
-    DIFFERENT_FORMAT_STATUSES.has(status) &&
-    error instanceof Error &&
-    DIFFERENT_FORMAT.test(error.message)
-  );
-}
-
-/** `pull`, again after a short pause while Incus refuses the image as
- * stored in a different format, up to DIFFERENT_FORMAT_ATTEMPTS attempts;
- * the last refusal, or any other failure, is thrown as it came. */
-async function pullWithFormatRetry(
-  image: string,
-  pull: () => Promise<void>,
-  sleep: (ms: number) => Promise<void>,
-): Promise<void> {
-  for (let attempt = 1; ; attempt += 1) {
-    try {
-      await pull();
-      return;
-    } catch (error) {
-      if (
-        attempt >= DIFFERENT_FORMAT_ATTEMPTS ||
-        !isDifferentFormatRefusal(error)
-      )
-        throw error;
-      console.warn(
-        `Incus refused ${image} as already stored in a different format (attempt ${attempt}/${DIFFERENT_FORMAT_ATTEMPTS}); pulling it again.`,
-      );
-      await sleep(DIFFERENT_FORMAT_BACKOFF_MS * attempt);
-    }
-  }
-}
-
 const historySchema = z.strictObject({
   schemaVersion: z.literal(1),
   /** Repository part of the alias → its aliases, oldest pull first. */
@@ -107,8 +49,6 @@ type ImageHistory = z.infer<typeof historySchema>;
 export interface ImagePullOptions extends RegistryMirrors {
   stateRoot: string;
   waitMs?: number;
-  /** The pause between pull attempts; tests pass one that returns at once. */
-  sleep?: (ms: number) => Promise<void>;
 }
 
 export interface EnsuredImages {
@@ -218,15 +158,10 @@ export async function ensureImages(
       }
       const source = pullSource(image.reference, options);
       try {
-        await pullWithFormatRetry(
-          image.reference,
-          () =>
-            client.pullOciImage(
-              { server: source.server, alias: source.alias },
-              image.alias,
-              options.waitMs ?? PULL_WAIT_MS,
-            ),
-          options.sleep ?? Bun.sleep,
+        await client.pullOciImage(
+          { server: source.server, alias: source.alias },
+          image.alias,
+          options.waitMs ?? PULL_WAIT_MS,
         );
       } catch (error) {
         // Another run may have pulled it meanwhile; the alias decides.
