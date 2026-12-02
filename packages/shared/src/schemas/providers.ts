@@ -1497,6 +1497,26 @@ export const harnessDefinitionSchema = z
         message: 'credentialEnvKeys must be unique',
       }),
     /**
+     * The program of the exec that takes the turn's keys on a descriptor
+     * instead of in its environment, by the name of its executable
+     * (`/proc/self/exe`): the CLI itself, past any wrapper or interpreter
+     * shebang that runs first. Where the runtime image carries the harness
+     * guard (`services/sandbox-runtime/daemon/harness-guard`), runnerd moves
+     * the exec's key variables onto a descriptor, and the guard, loaded into
+     * that program alone, makes it non-dumpable before it puts them in its
+     * environment: no other process of the session's uid reads them from
+     * its `/proc` entries. Its children still inherit them.
+     */
+    keysGuard: z
+      .object({
+        exe: z
+          .array(z.string().regex(/^[A-Za-z0-9._+-]{1,64}$/))
+          .min(1)
+          .max(4),
+      })
+      .strict()
+      .optional(),
+    /**
      * The wire the CLI speaks to the platform gateway on the managed lane
      * (see {@link harnessGatewayWireSchema}). Absent = derived: a harness
      * that reads `ANTHROPIC_BASE_URL` speaks `anthropic`, every other one

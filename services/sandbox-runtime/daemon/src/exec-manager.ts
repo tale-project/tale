@@ -33,6 +33,11 @@ import {
   type StallWatchOptions,
 } from './exec-stall.ts';
 import {
+  HARNESS_KEYS_FD,
+  resolveHarnessGuard,
+  takeHarnessKeys,
+} from './harness-keys.ts';
+import {
   EXEC_TAG_ENV,
   groupMembers,
   processesLeft,
@@ -260,6 +265,10 @@ export class ExecManager {
       /** The subreaper shim to run execs under; unset, {@link
        * resolveExecShim}'s, and null for none. */
       execShim?: string | null;
+      /** The harness guard a harness exec takes its keys through
+       * (harness-keys.ts); unset, {@link resolveHarnessGuard}'s, and null
+       * for none. Used only under the shim. */
+      harnessGuard?: string | null;
       /** The stall watch: its window (`TALE_EXEC_STALL_MS` unless set, 0
        * for none) and how it samples. */
       stall?: StallWatchOptions & { windowMs?: number };
@@ -281,6 +290,10 @@ export class ExecManager {
     this.readMemoryPeak = options.memory?.peak ?? (() => readMemoryPeak());
     this.execShim =
       options.execShim === undefined ? resolveExecShim() : options.execShim;
+    this.harnessGuard =
+      options.harnessGuard === undefined
+        ? resolveHarnessGuard()
+        : options.harnessGuard;
     this.stalls = new StallWatch(
       options.stall?.windowMs ?? execStallMsFromEnv(),
       (execId) => this.endStalled(execId),
@@ -297,6 +310,10 @@ export class ExecManager {
 
   /** The subreaper shim execs run under, or null: they run directly. */
   readonly execShim: string | null;
+
+  /** The harness guard, or null: a harness keeps its keys in its
+   * environment. */
+  readonly harnessGuard: string | null;
 
   liveCount(): number {
     return this.live.size;
@@ -591,13 +608,20 @@ export class ExecManager {
     // exited or could not be executed. Without it, the command is the child,
     // in its own process group, so the whole tree can still be signalled.
     const shim = this.execShim;
+    // A harness's keys leave its environment for a descriptor the guard
+    // reads (harness-keys.ts): only under the shim, which keeps no
+    // descriptor past its status pipe.
+    const keys = takeHarnessKeys(env, shim === null ? null : this.harnessGuard);
     const child =
       shim !== null
         ? spawn(shim, ['--', cmd, ...args], {
             cwd,
             env,
             detached: true,
-            stdio: ['pipe', 'pipe', 'pipe', 'pipe'],
+            stdio:
+              keys === null
+                ? ['pipe', 'pipe', 'pipe', 'pipe']
+                : ['pipe', 'pipe', 'pipe', 'pipe', 'pipe'],
           })
         : spawn(cmd, args, {
             cwd,
@@ -605,6 +629,18 @@ export class ExecManager {
             detached: true,
             stdio: ['pipe', 'pipe', 'pipe'],
           });
+    if (keys !== null) {
+      const handover = child.stdio[HARNESS_KEYS_FD];
+      if (handover !== null && handover !== undefined && 'end' in handover) {
+        handover.on('error', (error: unknown) => {
+          console.warn(
+            `[runnerd] handing exec ${execId} its keys failed:`,
+            error,
+          );
+        });
+        handover.end(keys);
+      }
+    }
 
     let stdoutBytes = 0;
     let stderrBytes = 0;

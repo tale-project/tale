@@ -55,6 +55,9 @@ managed-baseline:
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1'
     CLAUDE_CONFIG_DIR: /agent/.runtime/home/.claude
     CLAUDE_STREAM_IDLE_TIMEOUT_MS: '900000'
+    TALE_CONNECTORS_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: ANTHROPIC_AUTH_TOKEN,TALE_CONNECTORS_TOKEN
+    TALE_HARNESS_KEYS_EXE: claude.exe,claude
   cwd: /agent/workspace
   stdin: |
     {"type":"user","message":{"role":"user","content":[{"type":"text","text":"Ultrathink: Golden battery prompt: fix the flaky login test"}]}}
@@ -125,6 +128,9 @@ managed-model-opus:
     CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1'
     CLAUDE_CONFIG_DIR: /agent/.runtime/home/.claude
     CLAUDE_STREAM_IDLE_TIMEOUT_MS: '900000'
+    TALE_CONNECTORS_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: ANTHROPIC_AUTH_TOKEN,TALE_CONNECTORS_TOKEN
+    TALE_HARNESS_KEYS_EXE: claude.exe,claude
   cwd: /agent/workspace
   stdin: |
     {"type":"user","message":{"role":"user","content":[{"type":"text","text":"Ultrathink: Golden battery prompt: fix the flaky login test"}]}}
@@ -195,6 +201,9 @@ managed-model-gateway-ref:
     CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1'
     CLAUDE_CONFIG_DIR: /agent/.runtime/home/.claude
     CLAUDE_STREAM_IDLE_TIMEOUT_MS: '900000'
+    TALE_CONNECTORS_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: ANTHROPIC_AUTH_TOKEN,TALE_CONNECTORS_TOKEN
+    TALE_HARNESS_KEYS_EXE: claude.exe,claude
   cwd: /agent/workspace
   stdin: |
     {"type":"user","message":{"role":"user","content":[{"type":"text","text":"Ultrathink: Golden battery prompt: fix the flaky login test"}]}}
@@ -265,6 +274,9 @@ managed-model-default:
     CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1'
     CLAUDE_CONFIG_DIR: /agent/.runtime/home/.claude
     CLAUDE_STREAM_IDLE_TIMEOUT_MS: '900000'
+    TALE_CONNECTORS_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: ANTHROPIC_AUTH_TOKEN,TALE_CONNECTORS_TOKEN
+    TALE_HARNESS_KEYS_EXE: claude.exe,claude
   cwd: /agent/workspace
   stdin: |
     {"type":"user","message":{"role":"user","content":[{"type":"text","text":"Ultrathink: Golden battery prompt: fix the flaky login test"}]}}
@@ -338,6 +350,9 @@ managed-model-context-window:
     CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1'
     CLAUDE_CONFIG_DIR: /agent/.runtime/home/.claude
     CLAUDE_STREAM_IDLE_TIMEOUT_MS: '900000'
+    TALE_CONNECTORS_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: ANTHROPIC_AUTH_TOKEN,TALE_CONNECTORS_TOKEN
+    TALE_HARNESS_KEYS_EXE: claude.exe,claude
   cwd: /agent/workspace
   stdin: |
     {"type":"user","message":{"role":"user","content":[{"type":"text","text":"Golden battery prompt: fix the flaky login test"}]}}
@@ -399,6 +414,9 @@ managed-plan:
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1'
     CLAUDE_CONFIG_DIR: /agent/.runtime/home/.claude
     CLAUDE_STREAM_IDLE_TIMEOUT_MS: '900000'
+    TALE_CONNECTORS_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: ANTHROPIC_AUTH_TOKEN,TALE_CONNECTORS_TOKEN
+    TALE_HARNESS_KEYS_EXE: claude.exe,claude
   cwd: /agent/workspace
   stdin: |
     {"type":"user","message":{"role":"user","content":[{"type":"text","text":"Ultrathink: Golden battery prompt: fix the flaky login test"}]}}
@@ -460,6 +478,9 @@ managed-act:
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1'
     CLAUDE_CONFIG_DIR: /agent/.runtime/home/.claude
     CLAUDE_STREAM_IDLE_TIMEOUT_MS: '900000'
+    TALE_CONNECTORS_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: ANTHROPIC_AUTH_TOKEN,TALE_CONNECTORS_TOKEN
+    TALE_HARNESS_KEYS_EXE: claude.exe,claude
   cwd: /agent/workspace
   stdin: |
     {"type":"user","message":{"role":"user","content":[{"type":"text","text":"Ultrathink: Golden battery prompt: fix the flaky login test"}]}}
@@ -523,6 +544,9 @@ managed-resume:
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1'
     CLAUDE_CONFIG_DIR: /agent/.runtime/home/.claude
     CLAUDE_STREAM_IDLE_TIMEOUT_MS: '900000'
+    TALE_CONNECTORS_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: ANTHROPIC_AUTH_TOKEN,TALE_CONNECTORS_TOKEN
+    TALE_HARNESS_KEYS_EXE: claude.exe,claude
   cwd: /agent/workspace
   stdin: |
     {"type":"user","message":{"role":"user","content":[{"type":"text","text":"Ultrathink: Golden battery prompt: fix the flaky login test"}]}}
@@ -587,6 +611,9 @@ managed-instructions:
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1'
     CLAUDE_CONFIG_DIR: /agent/.runtime/home/.claude
     CLAUDE_STREAM_IDLE_TIMEOUT_MS: '900000'
+    TALE_CONNECTORS_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: ANTHROPIC_AUTH_TOKEN,TALE_CONNECTORS_TOKEN
+    TALE_HARNESS_KEYS_EXE: claude.exe,claude
   cwd: /agent/workspace
   stdin: |
     {"type":"user","message":{"role":"user","content":[{"type":"text","text":"Ultrathink: Golden battery prompt: fix the flaky login test"}]}}
@@ -652,6 +679,9 @@ managed-dirs:
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1'
     CLAUDE_CONFIG_DIR: /agent/.runtime/home/.claude
     CLAUDE_STREAM_IDLE_TIMEOUT_MS: '900000'
+    TALE_CONNECTORS_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: ANTHROPIC_AUTH_TOKEN,TALE_CONNECTORS_TOKEN
+    TALE_HARNESS_KEYS_EXE: claude.exe,claude
   cwd: /agent/workspace
   stdin: |
     {"type":"user","message":{"role":"user","content":[{"type":"text","text":"Ultrathink: Golden battery prompt: fix the flaky login test"}]}}
@@ -701,7 +731,7 @@ managed-mcp-headless-bridge:
       - **Never** use an empty catch block — log
       (`console.warn`/`console.error`) or re-throw.
     - --mcp-config
-    - '{"mcpServers":{"playwright":{"command":"tale-playwright-mcp","args":["--headless","--browser","chromium","--isolated","--no-sandbox","--ignore-https-errors"]},"connectors":{"command":"tale-connectors-mcp","env":{"TALE_CONNECTORS_URL":"http://platform.internal/bridge","TALE_CONNECTORS_TOKEN":"golden-session-virtual-key"}}}}'
+    - '{"mcpServers":{"playwright":{"command":"tale-playwright-mcp","args":["--headless","--browser","chromium","--isolated","--no-sandbox","--ignore-https-errors"]},"connectors":{"command":"tale-connectors-mcp","env":{"TALE_CONNECTORS_URL":"http://platform.internal/bridge","TALE_CONNECTORS_TOKEN":"${TALE_CONNECTORS_TOKEN}"}}}}'
     - --strict-mcp-config
     - --disallowedTools
     - AskUserQuestion,WebSearch,WebFetch
@@ -716,6 +746,9 @@ managed-mcp-headless-bridge:
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1'
     CLAUDE_CONFIG_DIR: /agent/.runtime/home/.claude
     CLAUDE_STREAM_IDLE_TIMEOUT_MS: '900000'
+    TALE_CONNECTORS_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: ANTHROPIC_AUTH_TOKEN,TALE_CONNECTORS_TOKEN
+    TALE_HARNESS_KEYS_EXE: claude.exe,claude
   cwd: /agent/workspace
   stdin: |
     {"type":"user","message":{"role":"user","content":[{"type":"text","text":"Ultrathink: Golden battery prompt: fix the flaky login test"}]}}
@@ -765,7 +798,7 @@ managed-mcp-bridge-only:
       - **Never** use an empty catch block — log
       (`console.warn`/`console.error`) or re-throw.
     - --mcp-config
-    - '{"mcpServers":{"connectors":{"command":"tale-connectors-mcp","env":{"TALE_CONNECTORS_URL":"http://platform.internal/bridge","TALE_CONNECTORS_TOKEN":"golden-session-virtual-key"}}}}'
+    - '{"mcpServers":{"connectors":{"command":"tale-connectors-mcp","env":{"TALE_CONNECTORS_URL":"http://platform.internal/bridge","TALE_CONNECTORS_TOKEN":"${TALE_CONNECTORS_TOKEN}"}}}}'
     - --strict-mcp-config
     - --disallowedTools
     - AskUserQuestion,WebSearch,WebFetch
@@ -780,6 +813,9 @@ managed-mcp-bridge-only:
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1'
     CLAUDE_CONFIG_DIR: /agent/.runtime/home/.claude
     CLAUDE_STREAM_IDLE_TIMEOUT_MS: '900000'
+    TALE_CONNECTORS_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: ANTHROPIC_AUTH_TOKEN,TALE_CONNECTORS_TOKEN
+    TALE_HARNESS_KEYS_EXE: claude.exe,claude
   cwd: /agent/workspace
   stdin: |
     {"type":"user","message":{"role":"user","content":[{"type":"text","text":"Ultrathink: Golden battery prompt: fix the flaky login test"}]}}
@@ -848,6 +884,9 @@ managed-vision:
     TALE_GATEWAY_URL: http://golden-gw:8080
     TALE_VISION_MODEL: golden-vision-model
     TALE_VISION_READ_POLYFILL: '1'
+    TALE_CONNECTORS_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: ANTHROPIC_AUTH_TOKEN,TALE_CONNECTORS_TOKEN,TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: claude.exe,claude
   cwd: /agent/workspace
   stdin: |
     {"type":"user","message":{"role":"user","content":[{"type":"text","text":"Ultrathink: Golden battery prompt: fix the flaky login test"}]}}
@@ -916,6 +955,9 @@ managed-vision-lane:
     TALE_GATEWAY_URL: http://golden-gw:8080
     TALE_VISION_MODEL: golden-vision-model
     TALE_VISION_READ_POLYFILL: ''
+    TALE_CONNECTORS_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: ANTHROPIC_AUTH_TOKEN,TALE_CONNECTORS_TOKEN,TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: claude.exe,claude
   cwd: /agent/workspace
   stdin: |
     {"type":"user","message":{"role":"user","content":[{"type":"text","text":"Ultrathink: Golden battery prompt: fix the flaky login test"}]}}
@@ -978,6 +1020,9 @@ managed-steer:
     CLAUDE_CONFIG_DIR: /agent/.runtime/home/.claude
     CLAUDE_STREAM_IDLE_TIMEOUT_MS: '900000'
     TALE_STEER_DIR: /agent/.runtime/tale/steer/exec-golden-42
+    TALE_CONNECTORS_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: ANTHROPIC_AUTH_TOKEN,TALE_CONNECTORS_TOKEN
+    TALE_HARNESS_KEYS_EXE: claude.exe,claude
   cwd: /agent/workspace
   stdin: |
     {"type":"user","message":{"role":"user","content":[{"type":"text","text":"Ultrathink: Golden battery prompt: fix the flaky login test"}]}}
@@ -1038,7 +1083,7 @@ managed-kitchen-sink:
 
       Golden instructions: follow the org runbook.
     - --mcp-config
-    - '{"mcpServers":{"playwright":{"command":"tale-playwright-mcp","args":["--headless","--browser","chromium","--isolated","--no-sandbox","--ignore-https-errors","--image-responses","omit"]},"connectors":{"command":"tale-connectors-mcp","env":{"TALE_CONNECTORS_URL":"http://platform.internal/bridge","TALE_CONNECTORS_TOKEN":"golden-session-virtual-key"}}}}'
+    - '{"mcpServers":{"playwright":{"command":"tale-playwright-mcp","args":["--headless","--browser","chromium","--isolated","--no-sandbox","--ignore-https-errors","--image-responses","omit"]},"connectors":{"command":"tale-connectors-mcp","env":{"TALE_CONNECTORS_URL":"http://platform.internal/bridge","TALE_CONNECTORS_TOKEN":"${TALE_CONNECTORS_TOKEN}"}}}}'
     - --strict-mcp-config
     - --disallowedTools
     - AskUserQuestion,WebSearch,WebFetch
@@ -1065,6 +1110,9 @@ managed-kitchen-sink:
     TALE_STEER_DIR: /agent/.runtime/tale/steer/exec-golden-42
     TALE_VISION_MODEL: golden-vision-model
     TALE_VISION_READ_POLYFILL: '1'
+    TALE_CONNECTORS_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: ANTHROPIC_AUTH_TOKEN,TALE_CONNECTORS_TOKEN,TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: claude.exe,claude
   cwd: /agent/workspace
   stdin: |
     {"type":"user","message":{"role":"user","content":[{"type":"text","text":"Ultrathink: Golden battery prompt: fix the flaky login test"}]}}
@@ -1120,6 +1168,8 @@ byo-baseline:
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1'
     CLAUDE_CONFIG_DIR: /agent/.runtime/home/.claude
     GOLDEN_BYO_KEY: golden-byo-credential-secret
+    TALE_HARNESS_KEYS: GOLDEN_BYO_KEY
+    TALE_HARNESS_KEYS_EXE: claude.exe,claude
   cwd: /agent/workspace
   stdin: |
     {"type":"user","message":{"role":"user","content":[{"type":"text","text":"Ultrathink: Golden battery prompt: fix the flaky login test"}]}}
@@ -1178,6 +1228,8 @@ byo-model:
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1'
     CLAUDE_CONFIG_DIR: /agent/.runtime/home/.claude
     GOLDEN_BYO_KEY: golden-byo-credential-secret
+    TALE_HARNESS_KEYS: GOLDEN_BYO_KEY
+    TALE_HARNESS_KEYS_EXE: claude.exe,claude
   cwd: /agent/workspace
   stdin: |
     {"type":"user","message":{"role":"user","content":[{"type":"text","text":"Ultrathink: Golden battery prompt: fix the flaky login test"}]}}
@@ -1236,6 +1288,8 @@ byo-model-default:
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1'
     CLAUDE_CONFIG_DIR: /agent/.runtime/home/.claude
     GOLDEN_BYO_KEY: golden-byo-credential-secret
+    TALE_HARNESS_KEYS: GOLDEN_BYO_KEY
+    TALE_HARNESS_KEYS_EXE: claude.exe,claude
   cwd: /agent/workspace
   stdin: |
     {"type":"user","message":{"role":"user","content":[{"type":"text","text":"Ultrathink: Golden battery prompt: fix the flaky login test"}]}}
@@ -1307,6 +1361,8 @@ byo-kitchen-sink:
     CLAUDE_CONFIG_DIR: /agent/.runtime/home/.claude
     GOLDEN_BYO_KEY: golden-byo-credential-secret
     TALE_STEER_DIR: /agent/.runtime/tale/steer/exec-golden-42
+    TALE_HARNESS_KEYS: GOLDEN_BYO_KEY
+    TALE_HARNESS_KEYS_EXE: claude.exe,claude
   cwd: /agent/workspace
   stdin: |
     {"type":"user","message":{"role":"user","content":[{"type":"text","text":"Ultrathink: Golden battery prompt: fix the flaky login test"}]}}

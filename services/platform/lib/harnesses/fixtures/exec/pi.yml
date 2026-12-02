@@ -5,6 +5,8 @@ managed-baseline:
     - /agent/workspace
   env:
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: node
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login
     test","settings":{"enableInstallTelemetry":false},"models":{"providers":{"tale-gateway":{"baseUrl":"http://golden-gw:8080/openai/v1","api":"openai-completions","apiKey":"$TALE_GATEWAY_TOKEN"}}},"mcp":{}}'
@@ -20,6 +22,8 @@ managed-model-opus:
     - claude-opus-4-6
   env:
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: node
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login
     test","settings":{"enableInstallTelemetry":false},"models":{"providers":{"tale-gateway":{"baseUrl":"http://golden-gw:8080/openai/v1","api":"openai-completions","apiKey":"$TALE_GATEWAY_TOKEN","models":[{"id":"claude-opus-4-6"}]}}},"mcp":{}}'
@@ -35,6 +39,8 @@ managed-model-gateway-ref:
     - openrouter/anthropic/claude-sonnet-4.6
   env:
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: node
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login
     test","settings":{"enableInstallTelemetry":false},"models":{"providers":{"tale-gateway":{"baseUrl":"http://golden-gw:8080/openai/v1","api":"openai-completions","apiKey":"$TALE_GATEWAY_TOKEN","models":[{"id":"openrouter/anthropic/claude-sonnet-4.6"}]}}},"mcp":{}}'
@@ -50,6 +56,8 @@ managed-model-default:
     - default
   env:
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: node
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login
     test","settings":{"enableInstallTelemetry":false},"models":{"providers":{"tale-gateway":{"baseUrl":"http://golden-gw:8080/openai/v1","api":"openai-completions","apiKey":"$TALE_GATEWAY_TOKEN","models":[{"id":"default"}]}}},"mcp":{}}'
@@ -65,6 +73,8 @@ managed-model-context-window:
     - golden-local/golden-small-model
   env:
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: node
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login
     test","settings":{"enableInstallTelemetry":false},"models":{"providers":{"tale-gateway":{"baseUrl":"http://golden-gw:8080/openai/v1","api":"openai-completions","apiKey":"$TALE_GATEWAY_TOKEN","models":[{"id":"golden-local/golden-small-model","contextWindow":32768}]}}},"mcp":{}}'
@@ -76,6 +86,8 @@ managed-plan:
     - /agent/workspace
   env:
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: node
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login
     test","settings":{"enableInstallTelemetry":false},"models":{"providers":{"tale-gateway":{"baseUrl":"http://golden-gw:8080/openai/v1","api":"openai-completions","apiKey":"$TALE_GATEWAY_TOKEN"}}},"mcp":{}}'
@@ -87,6 +99,8 @@ managed-act:
     - /agent/workspace
   env:
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: node
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login
     test","settings":{"enableInstallTelemetry":false},"models":{"providers":{"tale-gateway":{"baseUrl":"http://golden-gw:8080/openai/v1","api":"openai-completions","apiKey":"$TALE_GATEWAY_TOKEN"}}},"mcp":{}}'
@@ -100,6 +114,8 @@ managed-resume:
     - golden-resume-handle
   env:
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: node
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login
     test","settings":{"enableInstallTelemetry":false},"models":{"providers":{"tale-gateway":{"baseUrl":"http://golden-gw:8080/openai/v1","api":"openai-completions","apiKey":"$TALE_GATEWAY_TOKEN"}}},"mcp":{}}'
@@ -111,6 +127,8 @@ managed-instructions:
     - /agent/workspace
   env:
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: node
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login
     test","settings":{"enableInstallTelemetry":false},"system_prompt":"Golden
@@ -124,6 +142,8 @@ managed-dirs:
     - /agent/workspace
   env:
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: node
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login
     test","settings":{"enableInstallTelemetry":false},"models":{"providers":{"tale-gateway":{"baseUrl":"http://golden-gw:8080/openai/v1","api":"openai-completions","apiKey":"$TALE_GATEWAY_TOKEN"}}},"mcp":{}}'
@@ -135,6 +155,8 @@ managed-mcp-headless-bridge:
     - /agent/workspace
   env:
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: node
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login
     test","settings":{"enableInstallTelemetry":false},"models":{"providers":{"tale-gateway":{"baseUrl":"http://golden-gw:8080/openai/v1","api":"openai-completions","apiKey":"$TALE_GATEWAY_TOKEN"}}},"mcp":{"mcpServers":{"playwright":{"command":"tale-playwright-mcp","args":["--headless","--browser","chromium","--isolated","--no-sandbox","--ignore-https-errors"],"exposure":"direct"},"connectors":{"command":"tale-connectors-mcp","env":{"TALE_CONNECTORS_URL":"http://platform.internal/bridge","TALE_CONNECTORS_TOKEN":"${TALE_GATEWAY_TOKEN}"},"exposure":"direct"}}}}'
@@ -146,6 +168,8 @@ managed-mcp-bridge-only:
     - /agent/workspace
   env:
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: node
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login
     test","settings":{"enableInstallTelemetry":false},"models":{"providers":{"tale-gateway":{"baseUrl":"http://golden-gw:8080/openai/v1","api":"openai-completions","apiKey":"$TALE_GATEWAY_TOKEN"}}},"mcp":{"mcpServers":{"connectors":{"command":"tale-connectors-mcp","env":{"TALE_CONNECTORS_URL":"http://platform.internal/bridge","TALE_CONNECTORS_TOKEN":"${TALE_GATEWAY_TOKEN}"},"exposure":"direct"}}}}'
@@ -157,6 +181,8 @@ managed-vision:
     - /agent/workspace
   env:
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: node
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login
     test","settings":{"enableInstallTelemetry":false},"models":{"providers":{"tale-gateway":{"baseUrl":"http://golden-gw:8080/openai/v1","api":"openai-completions","apiKey":"$TALE_GATEWAY_TOKEN"}}},"mcp":{"mcpServers":{"playwright":{"command":"tale-playwright-mcp","args":["--headless","--browser","chromium","--isolated","--no-sandbox","--ignore-https-errors"],"exposure":"direct"}}}}'
@@ -168,6 +194,8 @@ managed-vision-lane:
     - /agent/workspace
   env:
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: node
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login
     test","settings":{"enableInstallTelemetry":false},"models":{"providers":{"tale-gateway":{"baseUrl":"http://golden-gw:8080/openai/v1","api":"openai-completions","apiKey":"$TALE_GATEWAY_TOKEN"}}},"mcp":{"mcpServers":{"playwright":{"command":"tale-playwright-mcp","args":["--headless","--browser","chromium","--isolated","--no-sandbox","--ignore-https-errors"],"exposure":"direct"}}}}'
@@ -179,6 +207,8 @@ managed-steer:
     - /agent/workspace
   env:
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: node
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login
     test","settings":{"enableInstallTelemetry":false},"models":{"providers":{"tale-gateway":{"baseUrl":"http://golden-gw:8080/openai/v1","api":"openai-completions","apiKey":"$TALE_GATEWAY_TOKEN"}}},"mcp":{}}'
@@ -196,6 +226,8 @@ managed-kitchen-sink:
     - claude-opus-4-6
   env:
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: node
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login
     test","settings":{"enableInstallTelemetry":false},"system_prompt":"Golden
@@ -209,6 +241,8 @@ byo-baseline:
     - /agent/workspace
   env:
     GOLDEN_BYO_KEY: golden-byo-credential-secret
+    TALE_HARNESS_KEYS: GOLDEN_BYO_KEY
+    TALE_HARNESS_KEYS_EXE: node
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login
     test","settings":{"enableInstallTelemetry":false},"mcp":{}}'
@@ -222,6 +256,8 @@ byo-model:
     - claude-opus-4-6
   env:
     GOLDEN_BYO_KEY: golden-byo-credential-secret
+    TALE_HARNESS_KEYS: GOLDEN_BYO_KEY
+    TALE_HARNESS_KEYS_EXE: node
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login
     test","settings":{"enableInstallTelemetry":false},"mcp":{}}'
@@ -235,6 +271,8 @@ byo-model-default:
     - default
   env:
     GOLDEN_BYO_KEY: golden-byo-credential-secret
+    TALE_HARNESS_KEYS: GOLDEN_BYO_KEY
+    TALE_HARNESS_KEYS_EXE: node
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login
     test","settings":{"enableInstallTelemetry":false},"mcp":{}}'
@@ -250,6 +288,8 @@ byo-kitchen-sink:
     - claude-opus-4-6
   env:
     GOLDEN_BYO_KEY: golden-byo-credential-secret
+    TALE_HARNESS_KEYS: GOLDEN_BYO_KEY
+    TALE_HARNESS_KEYS_EXE: node
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login
     test","settings":{"enableInstallTelemetry":false},"system_prompt":"Golden

@@ -50,7 +50,8 @@ RUN bun services/sandbox-runtime/build-gemini-settings.ts /gemini-settings
 # Debian release, so it links against the same glibc. The stage also builds
 # the Node addon runnerd makes itself non-dumpable with before it reads its
 # token (daemon/nondumpable/tale-nondumpable.c), against the headers of the
-# runtime's own Node.
+# runtime's own Node, and the preload a harness CLI takes its keys through
+# (daemon/harness-guard/tale-harness-guard.c, daemon/src/harness-keys.ts).
 FROM debian:bookworm-slim@sha256:7c7b2c966bc9ee8cedfeef67e0e279108992c77681fa595db4a9d65c06ccc587 AS exec-shim-build
 RUN apt-get update \
     && apt-get install -y --no-install-recommends gcc libc6-dev \
@@ -61,6 +62,9 @@ COPY --from=node:24.21.0-bookworm-slim@sha256:d6aa754f16b3197301076f047b5def2f02
 COPY services/sandbox-runtime/daemon/nondumpable/tale-nondumpable.c /build/tale-nondumpable.c
 RUN gcc -O2 -Wall -Wextra -Werror -shared -fPIC -I/build/node-include \
       -o /tale-nondumpable.node /build/tale-nondumpable.c
+COPY services/sandbox-runtime/daemon/harness-guard/tale-harness-guard.c /build/tale-harness-guard.c
+RUN gcc -O2 -Wall -Wextra -Werror -shared -fPIC \
+      -o /tale-harness-guard.so /build/tale-harness-guard.c
 
 # --- harness build base -----------------------------------------------------
 # The stages that install a harness, the browser or the document Node
@@ -646,6 +650,7 @@ COPY --chmod=755 services/sandbox-runtime/tale-qwen-run /usr/local/bin/tale-qwen
 COPY --from=daemon-build /runnerd.mjs /usr/local/lib/tale/runnerd.mjs
 COPY --from=daemon-build /lazy-docker.mjs /usr/local/lib/tale/lazy-docker.mjs
 COPY --from=exec-shim-build /tale-nondumpable.node /usr/local/lib/tale/tale-nondumpable.node
+COPY --from=exec-shim-build /tale-harness-guard.so /usr/local/lib/tale/tale-harness-guard.so
 COPY --from=exec-shim-build /tale-exec-shim /usr/local/bin/tale-exec-shim
 
 # Claude Code managed settings (highest precedence on Linux): disable

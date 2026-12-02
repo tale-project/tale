@@ -958,6 +958,11 @@ export function buildHarnessExec(
     }
   }
 
+  markHarnessKeys(fact, env, [
+    ...(subscriptionTokenVar === undefined ? [] : [subscriptionTokenVar]),
+    ...(spec.credential.mode === 'byo' ? Object.keys(spec.credential.env) : []),
+  ]);
+
   return {
     argv,
     env,
@@ -966,4 +971,45 @@ export function buildHarnessExec(
     stdinMode,
     ...(stagedFiles.length > 0 && { stagedFiles }),
   };
+}
+
+/** The key variables a turn's harness may carry besides its own
+ * `credentialEnvKeys`: the session's gateway key, under the names the
+ * vision tools and the connectors bridge read it by. */
+const SESSION_KEY_ENV = ['TALE_GATEWAY_TOKEN', 'TALE_CONNECTORS_TOKEN'];
+
+/** The names runnerd moves onto the harness guard's descriptor, and the
+ * program that takes them (`harnessDefinitionSchema.keysGuard`). */
+export const HARNESS_KEYS_ENV = 'TALE_HARNESS_KEYS';
+export const HARNESS_KEYS_EXE_ENV = 'TALE_HARNESS_KEYS_EXE';
+
+/**
+ * Name the exec's keys for the harness guard: every credential, subscription
+ * and session key variable the exec sets to a value, and every variable of a
+ * person's own credential, but a `*_URL`. An emptied variable
+ * stays in the environment, where it overrides one the session carries.
+ * Names only: the values stay where they are, and runnerd, where the image
+ * has the guard, moves them onto its descriptor (exec-manager.ts).
+ */
+function markHarnessKeys(
+  fact: HarnessDefinition,
+  env: Record<string, string>,
+  /** The subscription's token variable and a person's own credential
+   * variables, when the turn has them. */
+  turnKeys: readonly string[],
+): void {
+  if (fact.keysGuard === undefined) return;
+  const candidates = new Set([
+    ...fact.credentialEnvKeys,
+    ...SESSION_KEY_ENV,
+    ...turnKeys,
+  ]);
+  // A base URL a credential list names beside its key is no secret.
+  const names = Object.keys(env).filter(
+    (name) =>
+      candidates.has(name) && !name.endsWith('_URL') && env[name] !== '',
+  );
+  if (names.length === 0) return;
+  env[HARNESS_KEYS_ENV] = names.join(',');
+  env[HARNESS_KEYS_EXE_ENV] = fact.keysGuard.exe.join(',');
 }

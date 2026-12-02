@@ -609,6 +609,49 @@ it. Its log line `token=descriptor; dumpable=false` says both held. The
 staged-files manifest is signed under a key derived from the token (HKDF), not
 with the token itself.
 
+A harness CLI (Claude Code, OpenCode, Pi) holds the turn's keys: the session's
+gateway key, a person's subscription token, their own provider keys. They reach
+it the same way, on a descriptor, through the harness guard
+([`daemon/harness-guard/tale-harness-guard.c`](daemon/harness-guard/tale-harness-guard.c),
+[`harness-keys.ts`](daemon/src/harness-keys.ts)):
+
+- **What the platform sends.** The exec builder names the exec's key variables
+  in `TALE_HARNESS_KEYS` (names only). It also names the program that takes
+  them in `TALE_HARNESS_KEYS_EXE`, by executable, past any wrapper; that is the
+  harness's `keysGuard` in its `harness.yml`.
+- **What runnerd does.** Under the shim, runnerd takes the named values out of
+  the exec's environment and writes them on fd 4 (`NAME=VALUE`, NUL-ended). It
+  preloads `/usr/local/lib/tale/tale-harness-guard.so`.
+- **What the guard does.** Loaded into that program alone, the guard makes it
+  non-dumpable, reads fd 4 to its end, and puts the keys in its environment. It
+  then drops itself and the two variables, so the program's children start
+  without it.
+- **What the shim keeps.** It keeps no descriptor past its status pipe.
+
+No other process of the uid reads the keys from the harness's `/proc` entries,
+and its initial environment, all that `/proc/<pid>/environ` shows, never held
+them. Claude Code's `--mcp-config` names the connectors bridge's key as
+`${TALE_CONNECTORS_TOKEN}`, which the CLI expands from that environment, so the
+key is not on argv either: `/proc/<pid>/cmdline` and `ps` show argv to every
+user of the host, dumpable or not.
+
+This is phase 1 of [#5549](https://github.com/tale-project/tale/issues/5549).
+**A harness's children still inherit its keys**: a command it runs for the
+agent (its Bash tool, a hook, an MCP bridge, a dependency's install script)
+reads them in its own environment, and the shell between them holds them in its
+dumpable one. Running workspace commands at a uid of their own closes that
+([#5550](https://github.com/tale-project/tale/issues/5550)).
+
+Some processes keep the keys in their environment as before:
+
+- an exec on a raw host, where the image's guard and shim are not present;
+- a harness without `keysGuard`;
+- a key variable that is set but emptied, so that it overrides one the
+  session carries.
+
+The guarded harness's own exec tag is unreadable to the reaper too; under the
+shim, the harness is still found as the shim's descendant.
+
 runnerd ends an exec that has stalled: no output for `TALE_EXEC_STALL_MS`
 (45 minutes unless the spawner sets it, `0` turns the watch off) and, over that
 same window, under 1% of one CPU used by the exec's processes — its subreaper

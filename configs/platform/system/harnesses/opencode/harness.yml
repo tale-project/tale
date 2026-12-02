@@ -20,6 +20,11 @@ credentialPolicy:
   byo: false
 credentialEnvKeys:
   - TALE_GATEWAY_TOKEN
+# The program that takes the turn's keys on the harness guard's descriptor,
+# made non-dumpable before they enter its environment (keysGuard in
+# harnessDefinitionSchema): the name of its executable, past any wrapper.
+keysGuard:
+  exe: [opencode]
 gatewayWire: openai-chat
 modelIdDialect: vendor-native
 promptTransport: argv
