@@ -498,6 +498,14 @@ export interface AgentRetryPayload {
   /** The checks a retry took while its agent was busy, on a check an
    * earlier image queued; read by nothing. */
   agentBusyWaits?: number;
+  /** The checks this retry already took while a gate of its agent's
+   * dispatch held the task (TASK-R88): its next check waits longer, and
+   * only the first tells the task's timeline. */
+  gateHeldChecks?: number;
+  /** When a gate first held this retry (epoch ms): past
+   * `GATE_HELD_RETRY_LIMIT_MS` the retry gives up and the task goes back to
+   * ready work. */
+  gateHeldSince?: number;
 }
 
 export interface TaskQueueOptions {

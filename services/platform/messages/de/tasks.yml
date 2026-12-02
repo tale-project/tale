@@ -243,6 +243,7 @@ labels:
     TASK_LABEL_UNKNOWN: Dieses Label gibt es im Projekt nicht — wähle eines, das es schon hat. Neue Labels legen Redakteure und höhere Rollen im Picker an.
     TASK_LABELS_INVALID: Ungültiger Labelname.
     TASK_LABEL_IN_USE: Dieses Label hängt noch an einer Aufgabe.
+    TASK_LABEL_GATE_HELD: Eine Schranke der Arbeitsverteilung hält Aufgaben über dieses Label zurück. Benenne es um oder lösche es, sobald sie offen ist.
     createFailed: Label konnte nicht angelegt werden.
     renameFailed: Label konnte nicht umbenannt werden.
     deleteFailed: Label konnte nicht gelöscht werden.
@@ -536,6 +537,8 @@ agentRuns:
     agent_not_found: Agent nicht gefunden oder falsch konfiguriert
     automation_disabled: Aufgaben-Automatisierung ist aus
     budget_paused: Monatsbudget aufgebraucht
+    dispatch_gate_held: eine Schranke der Arbeitsverteilung hält diese Aufgabe zurück
+    dispatch_gate_held_expired: eine Schranke der Arbeitsverteilung hielt diese Aufgabe eine Stunde zurück; sie ist zurück bei der bereiten Arbeit
     task_circuit_breaker: Agenten-Läufe sind auf dieser Aufgabe pausiert
   detail:
     openAria: '{status}-Details für {agent} öffnen'

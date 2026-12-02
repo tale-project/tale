@@ -22,6 +22,7 @@ import { startDelegatedAgentRun } from './delegated-start.ts';
 import {
   gateCandidates,
   gateGoverns,
+  labelIdsByName,
   noteGatedStart,
   readGateStates,
   type GateState,
@@ -411,30 +412,6 @@ async function readBoardCandidates(
   return rows.map((row) =>
     Object.assign(row, { projectId, column: statuses.indexOf(row.status) }),
   );
-}
-
-/** The labels of the named projects by lower-cased name: a name a board
- * shows twice in different case, or two boards each show, matches every
- * one. */
-async function labelIdsByName(
-  sql: Sql,
-  args: { organizationId: string; projectIds: string[]; names: string[] },
-): Promise<Map<string, string[]>> {
-  if (args.names.length === 0 || args.projectIds.length === 0) {
-    return new Map();
-  }
-  const rows = await sql<{ id: string; name: string }[]>`
-    SELECT id, name FROM app.task_labels
-    WHERE org_id = ${args.organizationId}
-      AND project_id = ANY(${args.projectIds})
-      AND lower(name) = ANY(${args.names.map((name) => name.toLowerCase())})
-  `;
-  const byName = new Map<string, string[]>();
-  for (const row of rows) {
-    const key = row.name.toLowerCase();
-    byName.set(key, [...(byName.get(key) ?? []), row.id]);
-  }
-  return byName;
 }
 
 /** Whether the sandbox host admits another start now. An unreachable or

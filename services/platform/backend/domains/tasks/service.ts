@@ -107,6 +107,7 @@ import {
 } from './agent-runs.ts';
 import { assertAutomationForTask } from './automation-access.ts';
 import { openTaskBlockerIds } from './dependencies.ts';
+import { heldGateNamingLabel } from './dispatch-gates.ts';
 import { agentReachesProject } from './dispatch-reach.ts';
 import { TaskError } from './errors.ts';
 import {
@@ -759,6 +760,13 @@ export async function renameTaskLabel(
   if (clash.length > 0) {
     throw new TaskError('TASK_LABEL_TAKEN', 'Label name taken');
   }
+  await refuseHeldGateLabel(tx, {
+    organizationId: auth.organizationId,
+    projectId: label.projectId,
+    labelId: args.labelId,
+    name: label.name,
+    renamedTo: normalized,
+  });
   await tx`
     UPDATE app.task_labels SET
       name = ${normalized}, color = ${defaultTaskLabelColor(normalized)},
@@ -773,17 +781,57 @@ export async function renameTaskLabel(
 }
 
 /**
+ * Refuse a label's rename or deletion while a task wears it and a held
+ * dispatch gate names it (`TASK_LABEL_GATE_HELD`, TASK-R88): it would carry
+ * every task wearing the label out from under the gate at once. Whoever
+ * asks — a person on the board, or managed configuration's sync — renames
+ * or deletes it once the gate opens, or after the gate's labels change.
+ */
+async function refuseHeldGateLabel(
+  tx: TransactionSql,
+  args: {
+    organizationId: string;
+    projectId: string;
+    labelId: string;
+    name: string;
+    renamedTo?: string;
+  },
+): Promise<void> {
+  const worn = await tx<{ id: string }[]>`
+    SELECT id FROM app.tasks
+    WHERE project_id = ${args.projectId} AND ${args.labelId} = ANY(label_ids)
+    LIMIT 1
+  `;
+  if (worn.length === 0) return;
+  const gate = await heldGateNamingLabel(tx, {
+    organizationId: args.organizationId,
+    projectId: args.projectId,
+    name: args.name,
+    ...(args.renamedTo !== undefined ? { renamedTo: args.renamedTo } : {}),
+  });
+  if (gate !== null) {
+    throw new TaskError(
+      'TASK_LABEL_GATE_HELD',
+      'A dispatch gate holds tasks by this label; it keeps its name and stays until the gate opens',
+      409,
+      { gate },
+    );
+  }
+}
+
+/**
  * Delete a label. Without `detach`, a label still carried by any task is
  * refused (`TASK_LABEL_IN_USE` — the 0.4 confirm-flow contract); with it,
- * the label detaches from every task first.
+ * the label detaches from every task first. A label a held dispatch gate
+ * names is refused while a task wears it (`TASK_LABEL_GATE_HELD`).
  */
 export async function deleteTaskLabel(
   tx: TransactionSql,
   auth: ProjectAuthContext,
   args: { labelId: string; detach?: boolean },
 ): Promise<void> {
-  const rows = await tx<{ projectId: string }[]>`
-    SELECT project_id AS "projectId" FROM app.task_labels
+  const rows = await tx<{ projectId: string; name: string }[]>`
+    SELECT project_id AS "projectId", name FROM app.task_labels
     WHERE id = ${args.labelId} LIMIT 1
   `;
   const label = rows[0];
@@ -801,6 +849,13 @@ export async function deleteTaskLabel(
     if (inUse.length > 0) {
       throw new TaskError('TASK_LABEL_IN_USE', 'Label is in use');
     }
+  } else {
+    await refuseHeldGateLabel(tx, {
+      organizationId: auth.organizationId,
+      projectId: label.projectId,
+      labelId: args.labelId,
+      name: label.name,
+    });
   }
   await tx`
     UPDATE app.tasks SET label_ids = array_remove(label_ids, ${args.labelId})

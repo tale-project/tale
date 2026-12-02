@@ -86,6 +86,10 @@ import {
   DISPATCH_REVOKED_BEFORE_LAUNCH,
   SCHEDULE_REVOKED_BEFORE_LAUNCH,
 } from '../domains/tasks/delegated-start.ts';
+import {
+  readDispatchStartFence,
+  readyColumnToReturnTo,
+} from '../domains/tasks/dispatch-gates.ts';
 import { TaskError } from '../domains/tasks/errors.ts';
 import {
   loadTaskRetryHistory,
@@ -98,7 +102,11 @@ import {
 } from '../domains/tasks/run-authority.ts';
 import { retireAutoRetry } from '../domains/tasks/run-failure-notice.ts';
 import { readInPlaceRetryState } from '../domains/tasks/run-start.ts';
-import { deferredAgentKickRefusal } from '../domains/tasks/service.ts';
+import {
+  agentUpdateTaskStatusTrusted,
+  deferredAgentKickRefusal,
+  recordActivity,
+} from '../domains/tasks/service.ts';
 import { runTaskAgentWatchdog } from '../domains/tasks/watchdogs.ts';
 import {
   runVideoCloneJob,
@@ -114,6 +122,7 @@ import {
 import { createCtxShim } from '../lib/ctx-shim.ts';
 import { createDrainProbe } from '../lib/drain-probe.ts';
 import { processShutdown } from '../lib/shutdown.ts';
+import { addJobInTx } from './enqueue.ts';
 
 /** What the worker hands a handler beside its payload. */
 export interface TaskContext {
@@ -305,6 +314,20 @@ function driveWindowSignal(context: TaskContext | undefined): AbortSignal {
     : AbortSignal.any([context.signal, processShutdown.signal]);
 }
 
+/** How long a retry a dispatch gate holds waits before it looks again:
+ * one minute, doubling with each check that found the gate holding, five at
+ * most — so a held retry starts within five minutes of the gate opening. */
+export function gateHeldRecheckMs(checks: number): number {
+  return Math.min(60_000 * 2 ** Math.min(checks, 8), 5 * 60_000);
+}
+
+/** How long a dispatch gate may hold a retry before the retry gives up
+ * (TASK-R88): the failed run is announced to the task's watchers and the
+ * task goes back to the ready-work column it was taken from, where the
+ * dispatch's pass takes it once the gate opens, and the agent's place in the
+ * pass is free meanwhile. */
+export const GATE_HELD_RETRY_LIMIT_MS = 60 * 60_000;
+
 export function createTaskList(deps: TaskDeps): BackendTaskList {
   // Read at most every few seconds, by every walker this process runs: a
   // walker on a replica a deploy is draining hands its run on at its next
@@ -318,6 +341,8 @@ export function createTaskList(deps: TaskDeps): BackendTaskList {
         agentId: z.string().min(1),
         expectedRunId: z.string().min(1),
         startAfterMs: z.number().optional(),
+        gateHeldChecks: z.number().int().nonnegative().optional(),
+        gateHeldSince: z.number().optional(),
       })
       .parse(payload);
     // The 0.5 port of `kickAutoRetryRun`: every guard re-derived in ONE
@@ -350,10 +375,11 @@ export function createTaskList(deps: TaskDeps): BackendTaskList {
           createdBy: string;
           createdByType: string;
           parentTaskId: string | null;
+          labelIds: string[];
         }[]
       >`
         SELECT status, archived_at_ms::float8 AS "archivedAt",
-               project_id AS "projectId",
+               project_id AS "projectId", label_ids AS "labelIds",
                assignee_type AS "assigneeType", assignee_id AS "assigneeId",
                created_by AS "createdBy", created_by_type AS "createdByType",
                parent_task_id AS "parentTaskId"
@@ -425,12 +451,14 @@ export function createTaskList(deps: TaskDeps): BackendTaskList {
         (
           await tx<
             {
+              projectId: string;
               harness: string;
               model: string;
               modelProvider: string | null;
             }[]
           >`
-            SELECT harness, model, model_provider AS "modelProvider"
+            SELECT project_id AS "projectId", harness, model,
+                   model_provider AS "modelProvider"
             FROM app.project_agents
             WHERE id = ${input.agentId}
               AND org_id = ${input.organizationId}
@@ -452,6 +480,125 @@ export function createTaskList(deps: TaskDeps): BackendTaskList {
         // archive/restore is a new human decision, not a deferred retry.
         await retire(refusal === 'not_permitted');
         return refusal;
+      }
+      // A retry of a run an automation, another agent or the dispatch
+      // started is an automated start like the one it continues, so it
+      // honours the fences of the agent's own project's dispatch as that
+      // start did (TASK-R88, `readDispatchStartFence`): a gate that holds
+      // the task now holds its retry, and a served board's source that no
+      // longer takes the task refuses it. Judged before the per-task budget,
+      // so a held retry inserts no run and spends neither the retry budget
+      // nor the hour's automated starts. A held retry stays armed: the task
+      // sits In progress, a column the dispatch pass never takes work from,
+      // so nothing else would start it again once the gate opens. This
+      // delivery queues the next check of the same decision instead (one
+      // minute, doubling to five), and the first hold tells the task's
+      // timeline which gate held it. Every guard above is re-derived on that
+      // check, so a person who moves or reassigns the task meanwhile ends
+      // the retry as usual. Until the gate opens, the armed retry holds its
+      // agent's place in the pass, as any armed retry does. A person's run
+      // is never held, as a person's Start is not.
+      if (startedVia !== undefined) {
+        const fence = await readDispatchStartFence(tx, {
+          organizationId: input.organizationId,
+          dispatchProjectId: agent.projectId,
+          task: {
+            id: input.taskId,
+            projectId: task.projectId,
+            status: task.status,
+            labelIds: task.labelIds,
+          },
+        });
+        if (fence?.kind === 'held') {
+          const checks = input.gateHeldChecks ?? 0;
+          const now = Date.now();
+          // A check an earlier image queued carries no start: it counts
+          // from this one.
+          const heldSince = input.gateHeldSince ?? now;
+          if (now - heldSince >= GATE_HELD_RETRY_LIMIT_MS) {
+            // Held past the limit: the retry gives up, so the run's
+            // failure reaches the task's watchers, and the task goes back
+            // to the ready-work column it was taken from — the dispatch's
+            // pass, which holds it there while the gate holds, takes it
+            // once the gate opens, and the agent's place in the pass is
+            // free meanwhile. A task a person or an automation has moved
+            // out of In progress since stays where it is.
+            await retire(true);
+            await recordActivity(tx, {
+              task: {
+                id: input.taskId,
+                organizationId: input.organizationId,
+                projectId: task.projectId,
+              },
+              actorType: 'agent',
+              actorId: input.agentId,
+              action: 'agent_run.refused',
+              toValue: 'dispatch_gate_held_expired',
+              context: { gate: fence.gate, runId: newest.id },
+            });
+            if (task.status === 'in_progress') {
+              const moved = await agentUpdateTaskStatusTrusted(tx, {
+                organizationId: input.organizationId,
+                actorId: input.agentId,
+                taskId: input.taskId,
+                status: await readyColumnToReturnTo(tx, {
+                  organizationId: input.organizationId,
+                  taskId: input.taskId,
+                  status: task.status,
+                }),
+              });
+              if (!moved.ok) {
+                console.warn(
+                  `[task-agent] a held retry's task stayed In progress: ${moved.reason ?? 'refused'}`,
+                );
+              }
+            }
+            return 'dispatch_gate_held_expired';
+          }
+          if (checks === 0) {
+            await recordActivity(tx, {
+              task: {
+                id: input.taskId,
+                organizationId: input.organizationId,
+                projectId: task.projectId,
+              },
+              actorType: 'agent',
+              actorId: input.agentId,
+              action: 'agent_run.refused',
+              toValue: 'dispatch_gate_held',
+              context: { gate: fence.gate, runId: newest.id },
+            });
+          }
+          // Re-stamped, so the lost-retry sweep sees a live arm rather than
+          // one an hour old with its check queued behind it.
+          await tx`
+            UPDATE app.project_agent_runs
+            SET auto_retry_armed_at_ms = ${now}
+            WHERE id = ${newest.id} AND status = 'failed'
+              AND auto_retry_refused_at_ms IS NULL
+          `;
+          await addJobInTx(
+            tx,
+            'task.agent_retry',
+            {
+              organizationId: input.organizationId,
+              taskId: input.taskId,
+              agentId: input.agentId,
+              expectedRunId: input.expectedRunId,
+              ...(input.startAfterMs !== undefined
+                ? { startAfterMs: input.startAfterMs }
+                : {}),
+              gateHeldChecks: checks + 1,
+              gateHeldSince: heldSince,
+            },
+            { startAfter: new Date(now + gateHeldRecheckMs(checks)) },
+          );
+          return 'dispatch_gate_held';
+        }
+        if (fence?.kind === 'filtered') {
+          await retire(true);
+          return 'agent_out_of_reach';
+        }
       }
       // A run an automation step or another agent started stays one when
       // retried: it still counts as automated and may not delegate. Every
