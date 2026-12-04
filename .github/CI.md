@@ -73,7 +73,8 @@ fork always runs on `ubuntu-latest`, so code from outside never reaches a self-h
 has a Docker daemon of its own that is emptied after every job, so jobs keep the fixed ports,
 container names and prune steps they use on hosted runners. The release and its tag, the Incus end-to-end
 suite, the load test, the workspace upgrade check and the macOS, Windows and arm64 legs stay on
-GitHub-hosted runners.
+GitHub-hosted runners, except the CLI Windows test legs, which take theirs from
+`WINDOWS_ARM64_RUNNER` and `WINDOWS_X64_RUNNER` (below).
 
 ## Current execution graph
 
@@ -152,6 +153,19 @@ GitHub-hosted runners.
   `cli-incus-required` filter then lists the paths of `cli-incus`, in one change with this
   paragraph. Drafts and forks are held as in the sandbox lab, and a dispatch on a branch
   runs it with a runner and a choice of suites.
+- **CLI Windows** (`cli-windows.yml`) cross-compiles the CLI for Windows x64 and arm64 on
+  Linux (`build:windows:compile` and `build:windows-arm64:compile`), checks the machine type
+  each executable declares (`tools/cli/scripts/pe-machine.ts`), and runs each binary's
+  `--version` and compiled smoke suite on a Windows host: arm64 on the runner the repository
+  variable `WINDOWS_ARM64_RUNNER` names (`windows-11-arm` while it is unset), x64 on the one
+  `WINDOWS_X64_RUNNER` names (`windows-latest` while it is unset). A fork's pull request
+  always gets the hosted images. It starts on the paths `cli.yml` builds the binary from
+  (held to them by `cli-windows-workflow.test.ts`), ships nothing, is no part of the
+  candidate receipts and has no `CI ready` context: its verdict is reported, not required.
+  `cli.yml`'s native Windows row still builds the released `tale_windows.exe` and runs the
+  source suite. An arm64 host also runs x64 code under emulation, so an x64 leg there tests
+  the binary but not native x64 behaviour (drivers, nested virtualization, x64 benchmarks
+  and installers that refuse Arm stay on an x64 host).
 - **Build** distinguishes the platform stack from standalone services: the web, docs and
   ui-docs sites and the session manager, which is no site but ships the same way (its own
   image, compose stack, container test and Playwright job, outside the platform stack).

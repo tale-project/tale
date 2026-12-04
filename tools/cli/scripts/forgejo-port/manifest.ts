@@ -162,6 +162,10 @@ export const MANIFEST: Manifest = {
       kind: 'later',
       why: "it builds an Incus node with a ZFS pool on the runner, as the sandbox's Incus lab does, which needs a runner that is a virtual machine",
     },
+    'cli-windows.yml': {
+      kind: 'later',
+      why: 'its test legs run on Windows hosts, arm64 and x64, and the pool serves no Windows label yet',
+    },
     'issue-labeler.yml': {
       kind: 'later',
       why: "it labels issues with github-script and GitHub's REST API; Forgejo's labels API takes ids, not names",
