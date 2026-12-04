@@ -511,9 +511,13 @@ test.each(['web', 'docs', 'ui-docs', 'session-manager'])(
     expect(step(file, 'build', 'Build and push').with?.['cache-to']).toContain(
       writer,
     );
+    // An arm64 runner reads and writes `<service>-arm64`, an x64 runner the
+    // service's own scope, so neither architecture's main export replaces
+    // the other's.
+    const arch = "runner.arch == 'ARM64' && '-arm64' || ''";
     expect(build.with?.set).toBe(
-      `*.cache-from=type=gha,scope=${service}\n` +
-        `\${{ ${writer} && format('*.cache-to=type=gha,scope=${service},mode=max,ghtoken={0},repository={1}', secrets.GITHUB_TOKEN, github.repository) || '' }}\n`,
+      `*.cache-from=type=gha,scope=${service}\${{ ${arch} }}\n` +
+        `\${{ ${writer} && format('*.cache-to=type=gha,scope=${service}{2},mode=max,ghtoken={0},repository={1}', secrets.GITHUB_TOKEN, github.repository, ${arch}) || '' }}\n`,
     );
     expect(build.with?.set).not.toContain(
       `*.cache-from=type=gha,scope=${service},ghtoken=`,

@@ -52,7 +52,10 @@ test('integration teardown is skipped only on an ephemeral runner while the from
     file: 'services/db/Dockerfile',
     push: false,
     load: true,
-    'cache-from': 'type=gha,scope=db',
+    platforms:
+      "${{ runner.arch == 'ARM64' && 'linux/arm64' || 'linux/amd64' }}",
+    'cache-from':
+      "type=gha,scope=db${{ runner.arch == 'ARM64' && '-arm64' || '' }}",
   });
   expect(image?.with?.['cache-to']).toBeUndefined();
   const proof = integration.steps.find(

@@ -303,11 +303,11 @@ describe('container build boundaries', () => {
       (step) => step.name === 'Build and push',
     )!;
     expect(String(image.with?.['cache-from']).trim().split('\n')).toEqual([
-      'type=gha,scope=${{ matrix.service }}',
-      'type=registry,ref=${{ env.REGISTRY }}/${{ github.repository }}/tale-${{ matrix.service }}-buildcache:amd64',
+      'type=gha,scope=${{ matrix.service }}${{ needs.changes.outputs.image_suffix }}',
+      'type=registry,ref=${{ env.REGISTRY }}/${{ github.repository }}/tale-${{ matrix.service }}-buildcache:${{ needs.changes.outputs.image_arch }}',
     ]);
     expect(image.with?.['cache-to']).toBe(
-      "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && format('type=gha,scope={0},mode=max,ghtoken={1},repository={2}', matrix.service, secrets.GITHUB_TOKEN, github.repository) || '' }}",
+      "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && format('type=gha,scope={0}{1},mode=max,ghtoken={2},repository={3}', matrix.service, needs.changes.outputs.image_suffix, secrets.GITHUB_TOKEN, github.repository) || '' }}",
     );
   });
 
@@ -336,4 +336,67 @@ describe('container build boundaries', () => {
     }
     expect(image.with?.tags).not.toContain('buildcache');
   });
+});
+
+describe('runner architecture', () => {
+  test('an image build on a runner a variable picks follows that runner’s architecture', async () => {
+    // A job whose runner a repository variable or input names may land on an
+    // x64 or an arm64 machine. Its builds name the platform and the release
+    // cache from that runner, never a fixed one: an amd64 build on arm64 runs
+    // under emulation, many times slower. Jobs on a fixed hosted label keep
+    // whatever platform they name.
+    const names = (
+      await Array.fromAsync(
+        new Bun.Glob('*.yml').scan(join(repository, '.github/workflows')),
+      )
+    ).toSorted();
+    let checked = 0;
+    for (const name of names) {
+      const file = (await workflow(name)) as unknown as {
+        jobs: Record<string, Job & { 'runs-on'?: unknown }>;
+      };
+      for (const [id, job] of Object.entries(file.jobs)) {
+        if (!String(job['runs-on'] ?? '').includes('${{')) continue;
+        for (const step of job.steps ?? []) {
+          if (!step.uses?.startsWith('docker/build-push-action@')) continue;
+          const where = `${name} ${id} ${step.name}`;
+          checked++;
+          expect(String(step.with?.platforms), where).toContain('${{');
+          expect(String(step.with?.['cache-from'] ?? ''), where).not.toMatch(
+            /buildcache:(amd64|arm64)$/m,
+          );
+        }
+      }
+    }
+    expect(checked).toBeGreaterThanOrEqual(6);
+  });
+
+  test.skipIf(process.platform === 'win32')(
+    'the image build refuses a runner of another architecture than its tag',
+    async () => {
+      const script = (await workflow()).jobs.build!.steps!.find(
+        (step) => step.name === 'Check the runner architecture',
+      )?.run;
+      if (!script) throw new Error('Architecture check missing');
+      for (const [runner, image, code] of [
+        ['X64', 'amd64', 0],
+        ['ARM64', 'arm64', 0],
+        ['ARM64', 'amd64', 1],
+        ['X64', 'arm64', 1],
+        ['ARM', 'arm64', 1],
+        ['X86', 'amd64', 1],
+      ] as const) {
+        const child = Bun.spawn(['bash', '-c', script], {
+          env: {
+            PATH: process.env.PATH,
+            RUNNER_ARCH: runner,
+            IMAGE_ARCH: image,
+          },
+          stdout: 'pipe',
+          stderr: 'pipe',
+        });
+        expect(await child.exited, `${runner} ${image}`).toBe(code);
+      }
+    },
+  );
 });

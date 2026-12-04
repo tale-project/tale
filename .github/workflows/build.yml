@@ -146,6 +146,10 @@ jobs:
       stack: ${{ steps.services.outputs.stack }}
       storybook: ${{ steps.services.outputs.storybook }}
       image_tag: ${{ steps.tag.outputs.value }}
+      # The architecture the images are built for (`amd64` or `arm64`), and
+      # what an arm64 build adds to its tags and cache scopes (`-arm64`).
+      image_arch: ${{ steps.tag.outputs.arch }}
+      image_suffix: ${{ steps.tag.outputs.suffix }}
       # The commit every job builds and tests. `candidate_sha` is that same
       # commit in a release-candidate run and empty otherwise, so a checkout
       # given it as `ref` keeps its event's default everywhere else.
@@ -231,6 +235,14 @@ jobs:
       # main lack a PR number and fall back to `sha-…`. A
       # release candidate's images are `candidate-sha-{fullsha}`: only its own
       # runs write that tag, and its jobs pull the recorded digests anyway.
+      #
+      # The images are built for the runner's own architecture, never under
+      # emulation. An x64 runner keeps the tags above; an arm64 runner adds
+      # `-arm64` to them, so the two architectures' builds of one commit never
+      # overwrite each other's tag. `arch` names the platform the build job
+      # builds and `suffix` the extra part of every tag and cache scope. A
+      # release candidate builds amd64 alone: the candidate gate and the
+      # release read its `candidate-sha-{fullsha}` images as they are.
       - name: Compute image tag
         id: tag
         env:
@@ -241,19 +253,34 @@ jobs:
           if [[ ! "$GITHUB_SHA" =~ ^[a-f0-9]{40}$ ]]; then
             echo '::error::Image source must be a full commit SHA'; exit 1
           fi
+          # A runner that sets no RUNNER_ARCH is read from its kernel (`uname -m`
+          # says x86_64 or aarch64 on Linux, arm64 on macOS).
+          case "${RUNNER_ARCH:-$(uname -m)}" in
+            X64 | x86_64 | amd64) ARCH=amd64; SUFFIX='' ;;
+            ARM64 | aarch64 | arm64) ARCH=arm64; SUFFIX=-arm64 ;;
+            *) echo '::error::Images build on an X64 or ARM64 runner only'; exit 1 ;;
+          esac
           if [ -n "${CANDIDATE_SHA:-}" ]; then
             if [[ ! "$CANDIDATE_SHA" =~ ^[a-f0-9]{40}$ ]]; then
               echo '::error::Image source must be a full commit SHA'; exit 1
             fi
-            echo "value=candidate-sha-${CANDIDATE_SHA}" >> "$GITHUB_OUTPUT"
+            if [ "$ARCH" != amd64 ]; then
+              echo '::error::A release candidate builds its images on an X64 runner'; exit 1
+            fi
+            TAG="candidate-sha-${CANDIDATE_SHA}"
           elif [ -n "$PR_NUMBER" ]; then
             if [[ ! "$PR_NUMBER" =~ ^[0-9]+$ ]]; then
               echo '::error::Pull request number must contain only digits'; exit 1
             fi
-            echo "value=pr-${PR_NUMBER}-sha-${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+            TAG="pr-${PR_NUMBER}-sha-${GITHUB_SHA}${SUFFIX}"
           else
-            echo "value=sha-${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+            TAG="sha-${GITHUB_SHA}${SUFFIX}"
           fi
+          {
+            echo "value=${TAG}"
+            echo "arch=${ARCH}"
+            echo "suffix=${SUFFIX}"
+          } >> "$GITHUB_OUTPUT"
 
   # ---------------------------------------------------------------------------
   # Build each compose-stack service's Docker image and push to GHCR.
@@ -351,6 +378,23 @@ jobs:
             echo '::warning::Full CI disk cleanup completed below the headroom target'
           fi
 
+      # The image tag and platform were chosen on the changes job's runner.
+      # A build on another architecture would run under emulation and push an
+      # image its tag does not name, so it stops here instead.
+      - name: Check the runner architecture
+        env:
+          IMAGE_ARCH: ${{ needs.changes.outputs.image_arch }}
+        run: |
+          set -euo pipefail
+          case "${RUNNER_ARCH:-$(uname -m)}" in
+            X64 | x86_64 | amd64) ARCH=amd64 ;;
+            ARM64 | aarch64 | arm64) ARCH=arm64 ;;
+            *) ARCH="${RUNNER_ARCH:-$(uname -m)}" ;;
+          esac
+          if [ "$ARCH" != "$IMAGE_ARCH" ]; then
+            echo "::error::This runner is ${ARCH}, the images of this run are ${IMAGE_ARCH}"; exit 1
+          fi
+
       - name: Setup Docker builder
         uses: docker/setup-buildx-action@4d04d5d9486b7bd6fa91e7baf45bbb4f8b9deedd # v4.0.0
         with:
@@ -440,7 +484,7 @@ jobs:
         with:
           context: .
           file: services/${{ matrix.service }}/Dockerfile
-          platforms: linux/amd64
+          platforms: linux/${{ needs.changes.outputs.image_arch }}
           push: true
           # New layers are zstd-compressed, as a release's (release.yml), so CI
           # pulls, tests and scans that format, and a layer reused from the
@@ -453,16 +497,18 @@ jobs:
           build-args: |
             VERSION=${{ needs.changes.outputs.image_tag }}
             ${{ matrix.service == 'platform' && format('AUTOMATION_WRITER_PROTOCOL={0}', steps.meta.outputs.automation-protocol) || '' }}
-          # The release's own amd64 cache is read here and never written: a
-          # build whose GHA cache was evicted reuses the layers the last release
-          # shipped instead of rebuilding every one of them.
+          # The release's own cache of this architecture is read here and
+          # never written: a build whose GHA cache was evicted reuses the
+          # layers the last release shipped instead of rebuilding every one of
+          # them. An arm64 build keeps a GHA scope of its own (`<service>-arm64`),
+          # so neither architecture's main export replaces the other's.
           cache-from: |
-            type=gha,scope=${{ matrix.service }}
-            type=registry,ref=${{ env.REGISTRY }}/${{ github.repository }}/tale-${{ matrix.service }}-buildcache:amd64
+            type=gha,scope=${{ matrix.service }}${{ needs.changes.outputs.image_suffix }}
+            type=registry,ref=${{ env.REGISTRY }}/${{ github.repository }}/tale-${{ matrix.service }}-buildcache:${{ needs.changes.outputs.image_arch }}
           # Publish the large shared stack cache only from main. PR-local
           # exports took 148s and cannot seed other PRs; old candidates must
           # not overwrite the current main cache.
-          cache-to: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && format('type=gha,scope={0},mode=max,ghtoken={1},repository={2}', matrix.service, secrets.GITHUB_TOKEN, github.repository) || '' }}
+          cache-to: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && format('type=gha,scope={0}{1},mode=max,ghtoken={2},repository={3}', matrix.service, needs.changes.outputs.image_suffix, secrets.GITHUB_TOKEN, github.repository) || '' }}
           # `labels:` merge into the Dockerfile's LABELs, and a key named in both
           # takes the value given here. These are the labels only a build knows;
           # the Dockerfile's final stage declares the rest. Version is among
@@ -833,8 +879,8 @@ jobs:
           targets: web
           load: true
           set: |
-            *.cache-from=type=gha,scope=web
-            ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && format('*.cache-to=type=gha,scope=web,mode=max,ghtoken={0},repository={1}', secrets.GITHUB_TOKEN, github.repository) || '' }}
+            *.cache-from=type=gha,scope=web${{ runner.arch == 'ARM64' && '-arm64' || '' }}
+            ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && format('*.cache-to=type=gha,scope=web{2},mode=max,ghtoken={0},repository={1}', secrets.GITHUB_TOKEN, github.repository, runner.arch == 'ARM64' && '-arm64' || '') || '' }}
           provenance: false
 
       - name: Run web container test
@@ -904,8 +950,8 @@ jobs:
           targets: docs
           load: true
           set: |
-            *.cache-from=type=gha,scope=docs
-            ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && format('*.cache-to=type=gha,scope=docs,mode=max,ghtoken={0},repository={1}', secrets.GITHUB_TOKEN, github.repository) || '' }}
+            *.cache-from=type=gha,scope=docs${{ runner.arch == 'ARM64' && '-arm64' || '' }}
+            ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && format('*.cache-to=type=gha,scope=docs{2},mode=max,ghtoken={0},repository={1}', secrets.GITHUB_TOKEN, github.repository, runner.arch == 'ARM64' && '-arm64' || '') || '' }}
           provenance: false
 
       - name: Run docs container test
@@ -975,8 +1021,8 @@ jobs:
           targets: ui-docs
           load: true
           set: |
-            *.cache-from=type=gha,scope=ui-docs
-            ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && format('*.cache-to=type=gha,scope=ui-docs,mode=max,ghtoken={0},repository={1}', secrets.GITHUB_TOKEN, github.repository) || '' }}
+            *.cache-from=type=gha,scope=ui-docs${{ runner.arch == 'ARM64' && '-arm64' || '' }}
+            ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && format('*.cache-to=type=gha,scope=ui-docs{2},mode=max,ghtoken={0},repository={1}', secrets.GITHUB_TOKEN, github.repository, runner.arch == 'ARM64' && '-arm64' || '') || '' }}
           provenance: false
 
       - name: Run ui-docs container test
@@ -1048,8 +1094,8 @@ jobs:
           targets: session-manager
           load: true
           set: |
-            *.cache-from=type=gha,scope=session-manager
-            ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && format('*.cache-to=type=gha,scope=session-manager,mode=max,ghtoken={0},repository={1}', secrets.GITHUB_TOKEN, github.repository) || '' }}
+            *.cache-from=type=gha,scope=session-manager${{ runner.arch == 'ARM64' && '-arm64' || '' }}
+            ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && format('*.cache-to=type=gha,scope=session-manager{2},mode=max,ghtoken={0},repository={1}', secrets.GITHUB_TOKEN, github.repository, runner.arch == 'ARM64' && '-arm64' || '') || '' }}
           provenance: false
 
       - name: Run session-manager container test

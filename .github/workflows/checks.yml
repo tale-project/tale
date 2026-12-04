@@ -971,11 +971,11 @@ jobs:
         with:
           context: .
           file: services/db/Dockerfile
-          platforms: linux/amd64
+          platforms: ${{ runner.arch == 'ARM64' && 'linux/arm64' || 'linux/amd64' }}
           push: false
           load: true
           tags: tale-db:itest
-          cache-from: type=gha,scope=db
+          cache-from: type=gha,scope=db${{ runner.arch == 'ARM64' && '-arm64' || '' }}
           provenance: false
 
       # The pin, read from the CLI source: a pin bump moves this job with it.

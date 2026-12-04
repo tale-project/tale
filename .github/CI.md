@@ -75,6 +75,18 @@ container names and prune steps they use on hosted runners. The release and its 
 suite, the load test, the workspace upgrade check and the macOS, Windows and arm64 legs stay on
 GitHub-hosted runners.
 
+Those variables may name x64 or arm64 Linux runners. Every image a job builds there is built for the
+runner's own architecture, never under emulation: `build`'s images, the `tale-db` that the backend
+integration and `docs-screenshots` build, and the Incus suite's sandbox images. On an x64 runner nothing
+changes. On an arm64 runner the pushed tags gain `-arm64` (`pr-<n>-sha-<sha>-arm64`, `sha-<sha>-arm64`),
+the GitHub Actions cache scopes gain `-arm64` too, and the builds read the release's `buildcache:arm64`.
+The two architectures' builds of one commit therefore never overwrite each other's tag or cache, and
+`cleanup-pr-images.yml` deletes both tags of a closed pull request. `build`'s `changes` job picks the
+architecture from its runner, and the image build stops on a runner of the other one. A release
+candidate builds amd64 images alone: on an arm64 runner its tag step refuses, because the candidate
+gate reads `candidate-sha-<sha>` images. `tools/cli/scripts/build-ci.test.ts` fails when a build in a
+job on a variable runner names a fixed platform.
+
 ## Current execution graph
 
 - **Checks / Unit** is the stable required aggregate. Two platform Vitest shards run

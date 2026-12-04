@@ -168,6 +168,27 @@ process.exit(await child.exited);
     expect(result.summary).toContain('Deleted: 1');
   });
 
+  test("an arm64 build's tag belongs to its PR and no other suffix does", async () => {
+    const result = await execute({
+      versions: [
+        version(1, [`${ownTag}-arm64`]),
+        version(2, [ownTag, `${ownTag}-arm64`]),
+        version(3, [`${ownTag}-amd64`]),
+        version(4, [`${ownTag}-arm64-arm64`]),
+        version(5, [`pr-8-sha-${'a'.repeat(40)}-arm64`]),
+        version(6, [`${ownTag}-arm64`, `sha-${'a'.repeat(40)}-arm64`]),
+      ],
+    });
+    expect(result.status, result.output).toBe(0);
+    expect(
+      result.calls
+        .filter((call) => call.operation === 'delete')
+        .map((call) => call.id)
+        .toSorted(),
+    ).toEqual(['1', '2']);
+    expect(result.summary).toContain('Deleted: 2');
+  });
+
   test('new shared tags between listing and deletion preserve the entire version', async () => {
     const result = await execute({
       versions: [version(1)],

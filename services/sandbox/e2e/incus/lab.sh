@@ -151,7 +151,13 @@ install_incus() {
   fi
   sudo install -m 0644 "$key" /etc/apt/keyrings/zabbly.asc
   rm -f "$key"
-  printf 'Enabled: yes\nTypes: deb\nURIs: https://pkgs.zabbly.com/incus/stable\nSuites: %s\nComponents: main\nArchitectures: amd64\nSigned-By: /etc/apt/keyrings/zabbly.asc\n' "$codename" |
+  # Zabbly builds Incus for amd64 and arm64; the source names the host's own.
+  architecture="$(dpkg --print-architecture)"
+  case "$architecture" in
+    amd64 | arm64) ;;
+    *) die "Zabbly builds no Incus for $architecture" ;;
+  esac
+  printf 'Enabled: yes\nTypes: deb\nURIs: https://pkgs.zabbly.com/incus/stable\nSuites: %s\nComponents: main\nArchitectures: %s\nSigned-By: /etc/apt/keyrings/zabbly.asc\n' "$codename" "$architecture" |
     sudo tee /etc/apt/sources.list.d/zabbly-incus-stable.sources >/dev/null
   sudo apt-get update -q
 
