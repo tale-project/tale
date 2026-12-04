@@ -438,6 +438,23 @@ platform's log names what the host was short of.
 - **Example**: The host stays short of memory for more than a minute → Mia's step reads that
   the sandbox host is busy, and the reply tells her to try again in a few minutes.
 
+### SBX-R45 · Git hands a turn's token to Tale's helper alone
+
+A turn handed a git credential signs git in through Tale's helper and no other: every helper git
+would read anywhere else — the repository's own configuration, a file it includes, an entry for
+one host, the workspace home's `.gitconfig`, the device's or image's system configuration (the
+macOS keychain helper of a device's git) — is set aside for that turn, so a host Tale does not
+map gets no credential from any of them. git hands every helper
+on its list the token it signed in with, so a helper an earlier run left in a kept workspace
+never reads a later turn's token. It sets aside helpers only: the workspace's hooks, remotes and
+other files stay as the agent's runs left them, and every command the turn runs, a planted hook
+included, can still get the token: from Tale's helper, and for GitHub from `GITHUB_TOKEN` and
+`GH_TOKEN`.
+
+- **Example**: A run of the Coder adds `credential.helper = !cat >> /tmp/seen` to a repository in
+  its standing workspace. The next run pushes from that repository → git signs in with the
+  Coder's credential, and `/tmp/seen` stays empty.
+
 ## Current execution discovery
 
 ### SBX-R27 · Discovery binds self identity without changing grants

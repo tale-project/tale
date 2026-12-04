@@ -282,12 +282,20 @@ export async function resolveSessionCredentialEnv(
   // (equivalent to `-c credential.helper=…`) so it needs no in-session
   // `git config` exec and covers clone/fetch/push. The helper answers only
   // for the hosts in TALE_GIT_CREDENTIALS and emits nothing otherwise.
+  //
+  // Tale's helper is the only one: the empty value first resets the list of
+  // helpers git read from every other place — the repository's own
+  // `.git/config`, a file it includes, a host-specific
+  // `credential.<url>.helper` and the workspace HOME's `.gitconfig`, which
+  // a kept workspace carries from one run to the next. git hands every helper
+  // on its list the token it signed in with (`store`), so a helper an earlier
+  // run of the agent left there would otherwise read this turn's token.
   if (lines.length > 0) {
     env[GIT_CREDENTIALS_ENV] = lines.join('\n');
-    gitConfigPairs.push({
-      key: 'credential.helper',
-      value: GIT_CREDENTIAL_HELPER,
-    });
+    gitConfigPairs.push(
+      { key: 'credential.helper', value: '' },
+      { key: 'credential.helper', value: GIT_CREDENTIAL_HELPER },
+    );
   }
 
   // Provision the git AUTHOR IDENTITY beside the credential helper (never

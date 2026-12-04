@@ -51110,9 +51110,11 @@ async function checkTurnEquipmentBroker(
   const gitConfigPairs = Object.entries(env)
     .filter(([key]) => key.startsWith('GIT_CONFIG_KEY_'))
     .map(([key, value]) => [value, env[key.replace('KEY', 'VALUE')]]);
-  const helperPair = gitConfigPairs.find(
+  // Tale's helper alone: an empty value first resets every other helper.
+  const helperPairs = gitConfigPairs.filter(
     ([key]) => key === 'credential.helper',
   );
+  const helperPair = helperPairs.at(-1);
   // The audit row names which of the organization's credentials reached the
   // sandbox, not only the connector.
   const audit = await sql<
@@ -51127,7 +51129,9 @@ async function checkTurnEquipmentBroker(
     created.success &&
       env.GITHUB_TOKEN === token &&
       env.GH_TOKEN === token &&
-      env.GIT_CONFIG_COUNT === '3' &&
+      env.GIT_CONFIG_COUNT === '4' &&
+      helperPairs.length === 2 &&
+      helperPairs[0]?.[1] === '' &&
       helperPair?.[1] === '/usr/local/bin/tale-git-credential' &&
       gitConfigPairs.some(([key]) => key === 'user.name') &&
       gitConfigPairs.some(([key]) => key === 'user.email') &&
@@ -51135,7 +51139,7 @@ async function checkTurnEquipmentBroker(
       audit[0]?.slug === 'github' &&
       audit[0]?.kind === 'git' &&
       audit[0]?.credentialId === created.data.credentialId,
-    `created=${created.success}, GITHUB_TOKEN=${env.GITHUB_TOKEN === token}, GH_TOKEN=${env.GH_TOKEN === token}, gitConfig=${env.GIT_CONFIG_COUNT ?? 'unset'} (want 3), helper=${helperPair?.[1] ?? 'missing'}, audit=${audit.map((row) => `${row.slug}:${row.kind}:${row.credentialId ?? 'null'}`).join(',') || 'none'} (want github:git:${created.success ? created.data.credentialId : '?'})`,
+    `created=${created.success}, GITHUB_TOKEN=${env.GITHUB_TOKEN === token}, GH_TOKEN=${env.GH_TOKEN === token}, gitConfig=${env.GIT_CONFIG_COUNT ?? 'unset'} (want 4), helper=${helperPair?.[1] ?? 'missing'}, audit=${audit.map((row) => `${row.slug}:${row.kind}:${row.credentialId ?? 'null'}`).join(',') || 'none'} (want github:git:${created.success ? created.data.credentialId : '?'})`,
   );
 
   // An ungranted turn resolves the same owner's non-secret author identity,
@@ -51149,9 +51153,9 @@ async function checkTurnEquipmentBroker(
     'turn-equipment broker: no grants → owner identity only, no new credential access',
     emptyEnv.GIT_CONFIG_COUNT === '2' &&
       emptyEnv.GIT_CONFIG_KEY_0 === 'user.name' &&
-      emptyEnv.GIT_CONFIG_VALUE_0 === env.GIT_CONFIG_VALUE_1 &&
+      emptyEnv.GIT_CONFIG_VALUE_0 === env.GIT_CONFIG_VALUE_2 &&
       emptyEnv.GIT_CONFIG_KEY_1 === 'user.email' &&
-      emptyEnv.GIT_CONFIG_VALUE_1 === env.GIT_CONFIG_VALUE_2 &&
+      emptyEnv.GIT_CONFIG_VALUE_1 === env.GIT_CONFIG_VALUE_3 &&
       emptyEnv.GITHUB_TOKEN === undefined &&
       (
         await sql`SELECT 1 FROM app.sandbox_credential_access WHERE session_id = ${sessionId}`

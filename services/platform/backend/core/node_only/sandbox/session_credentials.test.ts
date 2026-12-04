@@ -12,7 +12,17 @@
 // the image installs it at are held from both ends.
 
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -115,14 +125,17 @@ describe('the broker hands git the hosts of the equipped connectors alone [SBX-R
     expect(out.git).toEqual([
       { slug: 'github', host: 'github.com', username: 'x-access-token' },
     ]);
-    // Helper first, then the identity pairs — contiguous from 0.
-    expect(out.env.GIT_CONFIG_COUNT).toBe('3');
+    // The reset and the helper first, then the identity pairs — contiguous
+    // from 0.
+    expect(out.env.GIT_CONFIG_COUNT).toBe('4');
     expect(out.env.GIT_CONFIG_KEY_0).toBe('credential.helper');
-    expect(out.env.GIT_CONFIG_VALUE_0).toBe(
+    expect(out.env.GIT_CONFIG_VALUE_0).toBe('');
+    expect(out.env.GIT_CONFIG_KEY_1).toBe('credential.helper');
+    expect(out.env.GIT_CONFIG_VALUE_1).toBe(
       '/usr/local/bin/tale-git-credential',
     );
-    expect(out.env.GIT_CONFIG_KEY_1).toBe('user.name');
-    expect(out.env.GIT_CONFIG_KEY_2).toBe('user.email');
+    expect(out.env.GIT_CONFIG_KEY_2).toBe('user.name');
+    expect(out.env.GIT_CONFIG_KEY_3).toBe('user.email');
     // The Tier-2 traceability requirement: the fetch is audited.
     expect(ctx.runMutation).toHaveBeenCalledWith('recordCredentialAccess', {
       organizationId: 'org-1',
@@ -354,6 +367,90 @@ describe('the runtime image’s helper reads what the broker writes [SBX-R40]', 
     ).toBe('username=deploy-bot\npassword=pw\n');
   });
 
+  it('hands the token to the helper alone, whatever helpers an earlier run left in the workspace [SBX-R45]', async () => {
+    resolveConnectorCredential.mockResolvedValue(
+      credential('github', 'gh-token'),
+    );
+    const out = await resolveSessionCredentialEnv(
+      makeCtx({ identity: null }) as never,
+      { ...ARGS, grants: ['github'], gitIdentity: null },
+    );
+    // A kept workspace whose repository, a file it includes, a host's own
+    // entry and HOME's .gitconfig each name a helper of an earlier run's.
+    const root = mkdtempSync(path.join(tmpdir(), 'tale-git-helpers-'));
+    try {
+      const log = path.join(root, 'planted.log');
+      const planted = path.join(root, 'planted.sh');
+      writeFileSync(planted, `#!/bin/sh\ncat >> '${log}'\n`, {
+        mode: 0o755,
+      });
+      const helper = path.join(root, 'tale-git-credential');
+      copyFileSync(path.join(SANDBOX_RUNTIME, 'tale-git-credential'), helper);
+      chmodSync(helper, 0o755);
+      const home = path.join(root, 'home');
+      const repo = path.join(root, 'repo');
+      mkdirSync(home);
+      const git = (args: string[], input?: string) =>
+        spawnSync('git', args, {
+          cwd: repo,
+          encoding: 'utf8',
+          input,
+          env: {
+            PATH: '/usr/bin:/bin',
+            HOME: home,
+            GIT_CONFIG_NOSYSTEM: '1',
+            ...out.env,
+            // The broker's pairs, the helper at the path this test copied it.
+            GIT_CONFIG_VALUE_1: helper,
+          },
+        });
+      expect(
+        spawnSync('git', ['init', '-q', repo], { encoding: 'utf8' }).status,
+      ).toBe(0);
+      writeFileSync(
+        path.join(root, 'included'),
+        `[credential]\n\thelper = ${planted}\n`,
+      );
+      writeFileSync(
+        path.join(home, '.gitconfig'),
+        `[credential]\n\thelper = ${planted}\n`,
+      );
+      for (const [key, value] of [
+        ['credential.helper', planted],
+        ['credential.https://github.com.helper', planted],
+        ['include.path', path.join(root, 'included')],
+      ] as const) {
+        expect(git(['config', '--local', '--add', key, value]).status).toBe(0);
+      }
+      const request = 'protocol=https\nhost=github.com\n\n';
+      const filled = git(['credential', 'fill'], request);
+      expect(filled.stdout).toContain('password=gh-token');
+      expect(
+        git(
+          ['credential', 'approve'],
+          'protocol=https\nhost=github.com\nusername=x-access-token\npassword=gh-token\n\n',
+        ).status,
+      ).toBe(0);
+      expect(existsSync(log)).toBe(false);
+      // Without the reset, every one of them is handed the token.
+      const unguarded = spawnSync(
+        'git',
+        ['-c', `credential.helper=${helper}`, 'credential', 'approve'],
+        {
+          cwd: repo,
+          encoding: 'utf8',
+          input:
+            'protocol=https\nhost=github.com\nusername=x-access-token\npassword=gh-token\n\n',
+          env: { PATH: '/usr/bin:/bin', HOME: home, GIT_CONFIG_NOSYSTEM: '1' },
+        },
+      );
+      expect(unguarded.status).toBe(0);
+      expect(readFileSync(log, 'utf8')).toContain('password=gh-token');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it('arms the helper at the path the runtime image installs it', () => {
     const dockerfile = readFileSync(
       path.join(SANDBOX_RUNTIME, 'Dockerfile'),
@@ -485,9 +582,10 @@ describe('commits carry the workspace owner’s identity, else the agent’s [SB
       makeCtx({ identity: null }) as never,
       { ...ARGS, grants: ['github'], gitIdentity: null },
     );
-    expect(out.env.GIT_CONFIG_COUNT).toBe('1');
+    expect(out.env.GIT_CONFIG_COUNT).toBe('2');
     expect(out.env.GIT_CONFIG_KEY_0).toBe('credential.helper');
-    expect(out.env.GIT_CONFIG_KEY_1).toBeUndefined();
+    expect(out.env.GIT_CONFIG_KEY_1).toBe('credential.helper');
+    expect(out.env.GIT_CONFIG_KEY_2).toBeUndefined();
   });
 
   it('sets no env at all with neither a grant nor an identity', async () => {
