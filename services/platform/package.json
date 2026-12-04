@@ -69,7 +69,7 @@
     "class-variance-authority": "0.7.1",
     "dayjs": "1.11.20",
     "diff": "8.0.4",
-    "dompurify": "3.4.17",
+    "dompurify": "3.5.0",
     "eventsource-parser": "4.1.1",
     "fast-xml-parser": "5.12.0",
     "file-type": "^22.0.1",
