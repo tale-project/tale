@@ -18,6 +18,7 @@
     "minimumReleaseAge": null,
     "schedule": [],
     "prCreation": "immediate",
+    "groupName": null,
     "labels": ["dependencies", "security"]
   },
   "osvVulnerabilityAlerts": true,
@@ -43,20 +44,46 @@
         "(?<depName>ghcr\\.io/distribution/distribution):(?<currentValue>\\d+\\.\\d+\\.\\d+)@(?<currentDigest>sha256:[a-f0-9]{64})"
       ],
       "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "description": "The Bun version setup-turbo installs when a caller passes none, an input default no built-in manager reads, so the bun group moves it with the packageManager pin (tools/cli/scripts/bun-toolchain.test.ts)",
+      "managerFilePatterns": ["/^\\.github/actions/setup-turbo/action\\.yml$/"],
+      "matchStrings": [
+        "bun-version:\\n(?:[ ]+(?:description:|#).*\\n)*[ ]+default: '(?<currentValue>\\d+\\.\\d+\\.\\d+)'"
+      ],
+      "depNameTemplate": "bun",
+      "datasourceTemplate": "npm"
     }
   ],
   "packageRules": [
     {
-      "description": "Patch updates: 30 day stabilization, grouped",
+      "description": "Patch updates: 30 day stabilization",
       "matchUpdateTypes": ["patch", "digest", "pin"],
-      "minimumReleaseAge": "30 days",
-      "groupName": "patch updates"
+      "minimumReleaseAge": "30 days"
     },
     {
-      "description": "Minor updates: 60 day stabilization, grouped",
+      "description": "Minor updates: 60 day stabilization",
       "matchUpdateTypes": ["minor"],
-      "minimumReleaseAge": "60 days",
-      "groupName": "minor updates"
+      "minimumReleaseAge": "60 days"
+    },
+    {
+      "description": "Non-major JavaScript updates: one weekly group (tools/cli/scripts/renovate-grouping.test.ts)",
+      "matchDatasources": ["npm"],
+      "matchUpdateTypes": ["minor", "patch", "digest", "pin"],
+      "groupName": "javascript packages"
+    },
+    {
+      "description": "Non-major Docker image updates, Dockerfile, Compose and the regex-pinned images alike: one weekly group, apart from the packages since they change the shipped images",
+      "matchDatasources": ["docker"],
+      "matchUpdateTypes": ["minor", "patch", "digest", "pin", "pinDigest"],
+      "groupName": "docker images"
+    },
+    {
+      "description": "Non-major Python requirement updates: one weekly group",
+      "matchDatasources": ["pypi"],
+      "matchUpdateTypes": ["minor", "patch", "digest", "pin"],
+      "groupName": "python packages"
     },
     {
       "description": "Dockerfile images (FROM, COPY --from and the # syntax= frontend) are pinned by digest, image:tag@sha256:…: a tag can be rebuilt under the same name, a digest cannot. Renovate keeps each digest current and opens a pin update for any such reference added without one (tools/cli/scripts/oci-image-metadata.test.ts refuses them too). Scoped to the dockerfile manager so Compose images are not re-pinned.",
@@ -68,6 +95,29 @@
       "matchManagers": ["github-actions"],
       "groupName": "github actions",
       "minimumReleaseAge": "7 days"
+    },
+    {
+      "description": "Bun moves as one across ecosystems: the root packageManager pin, every oven/bun image, the setup-bun bun-version pins and the setup-turbo input default share a version (tools/cli/scripts/bun-toolchain.test.ts)",
+      "matchPackageNames": ["bun", "oven/bun"],
+      "groupName": "bun"
+    },
+    {
+      "description": "Bun patch updates wait the same 30 days in every manager: the github-actions rule's 7 days would otherwise release the setup-bun pins weeks before the packageManager pin and the images, and split the group",
+      "matchPackageNames": ["bun", "oven/bun"],
+      "matchUpdateTypes": ["patch", "digest", "pin"],
+      "minimumReleaseAge": "30 days"
+    },
+    {
+      "description": "Bun minor updates wait the same 60 days in every manager",
+      "matchPackageNames": ["bun", "oven/bun"],
+      "matchUpdateTypes": ["minor"],
+      "minimumReleaseAge": "60 days"
+    },
+    {
+      "description": "Bun major updates wait the same 90 days in every manager",
+      "matchPackageNames": ["bun", "oven/bun"],
+      "matchUpdateTypes": ["major"],
+      "minimumReleaseAge": "90 days"
     },
     {
       "description": "Disable Convex-related packages (manual upgrades only)",
