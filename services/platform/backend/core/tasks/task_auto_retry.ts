@@ -122,8 +122,9 @@ export type TaskRunFailureCode =
    * the start: its base URL resolves to a private address the backend does
    * not admit (`TALE_ALLOW_PRIVATE_PROVIDER_HOSTS`), or to a cloud metadata
    * endpoint. The backend's environment decides it, and a retry meets it
-   * unchanged; an operator admits the host and recreates the backend, then
-   * a person starts the agent again. */
+   * unchanged: an operator admits a private host and recreates the backend,
+   * or gives the provider another host than a metadata endpoint, which no
+   * setting admits; then a person starts the agent again. */
   | 'provider_host_refused'
   /** The organization's content guardrails refused the task's brief or the
    * agent's reply — a rule of the organization, which a retry meets again.

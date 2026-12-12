@@ -48,6 +48,7 @@ import type { Id } from '../../lib/rows';
 import { resolveProviderCredential } from '../../provider_credentials/resolve_credential';
 import {
   GatewayProvisioningError,
+  isProviderHostPolicyError,
   type GatewayProvisioningFailureStage,
 } from './gateway_provisioning_error';
 import {
@@ -436,7 +437,11 @@ async function provisionSessionGatewayKeyInner(
   // THAT — a rotated-away secret — and serve the session on it. Refuse with
   // the connector's own name; the hosts post `message` as the reason the
   // turn could not start.
-  const failed = failures[0];
+  // A policy refusal outranks any other failure in the list: it is the one
+  // a retry cannot change, so the start must not read as a transient one.
+  const failed =
+    failures.find((failure) => isProviderHostPolicyError(failure.error)) ??
+    failures[0];
   if (failed !== undefined) {
     const providerSlug = slugByRecord.get(failed.name) ?? failed.name;
     throw new GatewayProvisioningError(

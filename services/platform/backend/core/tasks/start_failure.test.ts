@@ -46,12 +46,24 @@ describe('classifyStartFailure', () => {
     expect(settled.reason).toContain('TALE_ALLOW_PRIVATE_PROVIDER_HOSTS=1');
     expect(isAutoRetryableFailure(settled.failureCode)).toBe(false);
 
+    // A metadata endpoint is refused the same way and names no setting:
+    // the reason says what the policy said, nothing more.
     const metadata = classifyStartFailure(
-      new GatewayProvisioningError('gateway', 'Provider "x" cannot serve', {
-        cause: new AppError({ code: 'BLOCKED_HOST', message: 'metadata' }),
-      }),
+      new GatewayProvisioningError(
+        'gateway',
+        'Provider "x" cannot serve this session: its credential could not be pushed to the sandbox LLM gateway (Provider host "metadata.google.internal" resolves to a cloud metadata endpoint.)',
+        {
+          cause: new AppError({
+            code: 'BLOCKED_HOST',
+            message:
+              'Provider host "metadata.google.internal" resolves to a cloud metadata endpoint.',
+          }),
+        },
+      ),
     );
     expect(metadata.failureCode).toBe('provider_host_refused');
+    expect(metadata.reason).toContain('cloud metadata endpoint');
+    expect(metadata.reason).not.toContain('TALE_ALLOW_PRIVATE_PROVIDER_HOSTS');
   });
 
   it('keeps a provider host that did not resolve a retried start_failed', () => {

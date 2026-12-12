@@ -49,18 +49,29 @@ const PROVIDER_HOST_REFUSALS: ReadonlySet<string> = new Set([
 /**
  * Whether `provisionSessionGatewayKey` refused because the deployment's
  * provider host policy refused the provider's base URL: it resolves to a
- * private address while `TALE_ALLOW_PRIVATE_PROVIDER_HOSTS` is not set, or to
- * a cloud metadata endpoint. Nothing about a retry changes that — the policy
- * is the backend's environment, which only a recreated backend reads — so a
- * start that meets it fails at once, its reason naming the setting, rather
- * than spending every retry on the same refusal. A host that did not resolve
- * at all is not this: DNS may answer the next time.
+ * private address while `TALE_ALLOW_PRIVATE_PROVIDER_HOSTS` is not set (the
+ * reason names that setting), or to a cloud metadata endpoint (no setting
+ * admits one: the provider needs another host). Nothing about a retry changes
+ * either — the policy is the backend's environment, which only a recreated
+ * backend reads — so a start that meets it fails at once rather than spending
+ * every retry on the same refusal. A host that did not resolve at all is not
+ * this: DNS may answer the next time.
  */
 export function isProviderHostRefusal(error: unknown): boolean {
-  if (!(error instanceof GatewayProvisioningError)) return false;
-  const cause = error.cause;
-  if (!(cause instanceof AppError)) return false;
-  const data: unknown = cause.data;
+  return (
+    error instanceof GatewayProvisioningError &&
+    isProviderHostPolicyError(error.cause)
+  );
+}
+
+/** Whether an error is the provider host policy's own refusal — the cause a
+ * {@link GatewayProvisioningError} wraps when the policy refused. A name any
+ * of whose resolved addresses is private is refused as private: a mixed
+ * answer is what a rebinding attempt looks like, and the policy does not
+ * wait for a cleaner one. */
+export function isProviderHostPolicyError(error: unknown): boolean {
+  if (!(error instanceof AppError)) return false;
+  const data: unknown = error.data;
   return (
     isRecord(data) &&
     typeof data.code === 'string' &&

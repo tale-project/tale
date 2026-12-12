@@ -166,6 +166,7 @@ When a run fails and nothing retries it, because its automatic retries are used 
 | The run waited too long for a free worker | Start the agent again when fewer agents are busy, or ask an Owner or Admin to raise **Agent workers**. |
 | The AI model stayed at capacity for twelve hours | Start the agent again later. If the model stays unavailable, ask an Admin to check the AI provider. |
 | The AI model failed, or the run couldn't start or was interrupted | Start the agent again. If it fails again, show an Admin what the run reported under **View** in the task's history. |
+| This deployment doesn't let agents reach the address of their AI provider | Whoever runs Tale changes the deployment's setting that **View** in the task's history names; then start the agent again. Starting it again before that changes nothing, so no automatic retry follows. |
 | The agent stopped responding | Start the agent again. If it stops again, show an Admin what the run reported under **View** in the task's history: it shows what the agent printed last. |
 
 Tale also tells the person who started the run and everyone watching the task: with the notification **Agent run failed** and, when the organization has a connected mailbox, by email. Only people who can still open the project are told. Starting a new run on the task marks the unread notification as read. Switch these notices off with **Agent escalations** under **Settings > Notifications**.

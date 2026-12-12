@@ -136,6 +136,7 @@ agentRun:
     usage_limit: Das Abonnement, mit dem dieser Agent arbeitet, hat sein Nutzungslimit erreicht und wurde nicht zurückgesetzt, solange der Lauf warten konnte. Starte den Agenten erneut, sobald es zurückgesetzt ist, oder melde ein weiteres Gerät an.
     model: Das KI-Modell hinter diesem Agenten ist ausgefallen, bevor die Arbeit erledigt war. Starte den Agenten erneut — schlägt er wieder fehl, bitte einen Admin, den KI-Anbieter zu prüfen.
     start: 'Der Lauf konnte nicht starten. Versuche es erneut — schlägt er wieder fehl, zeig einem Admin, was der Lauf unter "Details" gemeldet hat.'
+    provider_host: 'Diese Installation lässt Agenten die Adresse ihres KI-Anbieters nicht erreichen, deshalb konnte der Lauf nicht starten, und ein erneuter Start ändert daran nichts. Zeig der Person, die Tale betreibt, was der Lauf unter "Details" gemeldet hat, und starte den Agenten erneut, sobald sie die Einstellung geändert hat.'
     interrupted: Der Lauf wurde unterbrochen, bevor der Agent fertig war. Starte den Agenten erneut.
     out_of_memory: Der Sandbox des Agenten ist der Arbeitsspeicher ausgegangen, deshalb wurde seine Arbeit gestoppt. Starte den Agenten erneut — passiert das wieder, bitte einen Admin, Agenten mehr Arbeitsspeicher zu geben.
     stalled: 'Der Agent hat nicht mehr reagiert: Er hat lange nichts ausgegeben und kaum gearbeitet, deshalb hat seine Sandbox ihn gestoppt. Starte den Agenten erneut — bleibt er wieder stehen, zeig einem Admin, was der Lauf unter "Details" gemeldet hat.'
