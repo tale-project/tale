@@ -275,11 +275,13 @@ describe('buildExternalTurnExec carries the model limits to the harness', () => 
   it('hands Claude Code a resolved window below its own assumption', () => {
     const exec = buildExternalTurnExec({ ...base, contextWindow: 32_768 });
     expect(exec.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW).toBe('32768');
+    expect(exec.env.CLAUDE_CODE_MAX_CONTEXT_TOKENS).toBe('32768');
   });
 
   it('leaves Claude Code to decide without one', () => {
     const exec = buildExternalTurnExec(base);
     expect(exec.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW).toBe('');
+    expect(exec.env.CLAUDE_CODE_MAX_CONTEXT_TOKENS).toBe('');
   });
 
   /** The model entry of the config OpenCode starts with. */

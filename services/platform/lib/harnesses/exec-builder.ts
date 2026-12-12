@@ -244,14 +244,15 @@ interface Substitutions {
   readonly [key: string]: string | undefined;
 }
 
-/** The closed placeholder set. `model.raw`, `model.contextWindow` and
- * `model.maxOutputTokens` are listed before `model`, and `workdir.toml`
+/** The closed placeholder set. `model.raw`, `model.contextWindow`,
+ * `model.maxOutputTokens` and `model.readMaxTokens` are listed before
+ * `model`, and `workdir.toml`
  * before `workdir`, so the longer name wins the alternation; unknown
  * `${…}` sequences fall outside the pattern and pass through
  * byte-identically (several CLIs resolve their own `${VAR}`/`{env:VAR}`/
  * `$VAR` templates from staged config). */
 const PLACEHOLDER_PATTERN =
-  /\$\{(gateway\.baseUrl|gateway\.token|gateway\.streamIdleTimeoutMs|gateway\.requestTimeoutMs|subscription\.baseUrlToml|model\.raw|model\.contextWindow|model\.maxOutputTokens|model|workdir\.toml|workdir|execId|prompt|vision\.model|vision\.polyfill|bridgeUrl)\}/g;
+  /\$\{(gateway\.baseUrl|gateway\.token|gateway\.streamIdleTimeoutMs|gateway\.requestTimeoutMs|subscription\.baseUrlToml|model\.raw|model\.contextWindow|model\.maxOutputTokens|model\.readMaxTokens|model|workdir\.toml|workdir|execId|prompt|vision\.model|vision\.polyfill|bridgeUrl)\}/g;
 
 /** A token count of the spec as placeholder text: a whole, positive count —
  * below `below`, when given — else ''. `${model.contextWindow}` passes the
@@ -264,6 +265,25 @@ function tokenCountText(tokens: number | undefined, below?: number): string {
   if (below !== undefined && tokens >= below) return '';
   return String(tokens);
 }
+
+/** The most one file read may hand the model, as placeholder text: an
+ * eighth of a window below `below` — the room a read can take once the
+ * harness compacts the conversation inside a small window — and never more
+ * than `cap`, the CLI's own per-read default; '' for no window or one the
+ * gate leaves to the CLI. */
+function readMaxTokensText(
+  window: number | undefined,
+  below: number | undefined,
+  cap: number,
+): string {
+  const text = tokenCountText(window, below);
+  if (text === '' || below === undefined) return '';
+  return String(Math.max(1, Math.min(cap, Math.floor(Number(text) / 8))));
+}
+
+/** Claude Code's own limit on one Read's result, in tokens, when nothing
+ * sets one (2.1.285). */
+const CLAUDE_CODE_DEFAULT_READ_MAX_TOKENS = 25_000;
 
 /** SINGLE-PASS substitution: `String.replace` never rescans replacement
  * text, so a spec value containing `${gateway.token}` stays those literal
@@ -561,6 +581,11 @@ export function buildHarnessExec(
     ),
     // The output limit the same way: '' leaves the CLI to cap its answers.
     'model.maxOutputTokens': tokenCountText(spec.maxOutputTokens),
+    'model.readMaxTokens': readMaxTokensText(
+      spec.contextWindow,
+      exec.contextWindow?.below,
+      CLAUDE_CODE_DEFAULT_READ_MAX_TOKENS,
+    ),
     workdir: spec.workdir,
     // The working directory as a TOML basic string (JSON.stringify is TOML
     // basic-string encoding for a path), for a `-c` value that names it.
