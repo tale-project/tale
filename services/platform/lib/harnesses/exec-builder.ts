@@ -567,7 +567,10 @@ export function buildHarnessExec(
     'workdir.toml': JSON.stringify(spec.workdir),
     execId: spec.execId,
     prompt: spec.prompt,
-    'vision.model': spec.vision?.model,
+    // Empty when the lane has no model (a text-only serving model whose
+    // organization reaches none): the hook still polyfills its reads.
+    'vision.model':
+      spec.vision === undefined ? undefined : (spec.vision.model ?? ''),
     // '1' when the harness must polyfill the serving model's own image
     // reads, '' when the lane serves the in-sandbox tools alone — never
     // absent once a vision lane exists, so `vision.env` may reference it.

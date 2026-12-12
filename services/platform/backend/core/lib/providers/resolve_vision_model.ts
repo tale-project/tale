@@ -91,11 +91,21 @@ export interface VisionModelPick {
  * OWN image and PDF reads through it — the polyfill only a text-only serving
  * model needs. A vision-capable serving model reads its own images natively
  * and keeps the lane for in-sandbox tools (batch transcription from scripts).
+ *
+ * `model` is null for a text-only serving model whose organization reaches no
+ * vision model: the polyfill still keeps its reads from it — a PDF's text
+ * needs no vision model, and an image is refused with a reason — where a
+ * native read would send it a file or image block, which a text-only
+ * provider answers with a 400 that fails the turn and every retry of the
+ * same conversation.
  */
 export interface TurnVision {
-  readonly model: VisionModelPick;
+  readonly model: VisionModelPick | null;
   readonly polyfillReads: boolean;
 }
+
+/** A text-only serving model with no vision model to reach. */
+const TEXT_ONLY_READS: TurnVision = { model: null, polyfillReads: true };
 
 type VisionModelPolicyCode =
   | 'VISION_MODEL_POLICY_INVALID'
@@ -141,8 +151,11 @@ function pinnedResolutionFailure(error: unknown): VisionModelPolicyError {
  *
  * Failure semantics follow the serving model: a text-only serving keeps the
  * strict rules (a pinned model that cannot be served, or an unreadable pin,
- * refuses the turn; nothing reachable leaves the turn text-only with a
- * warning). A vision-capable serving model never loses its turn over the
+ * refuses the turn; nothing reachable leaves the lane without a model and
+ * the serving model's reads polyfilled all the same, with a warning when the
+ * resolution failed rather than found nothing; a catalog that could not be
+ * read at all leaves the turn as it was, with no lane, since it cannot say
+ * whether the serving model sees images). A vision-capable serving model never loses its turn over the
  * lane: when nothing else resolves — or the pin cannot be read or served —
  * the lane falls back to the serving model itself (`source: 'serving'`),
  * which the operator already selected for this very turn.
@@ -203,7 +216,7 @@ export async function resolveTurnVisionModel(
       pinned,
     );
     if (model !== null) return { model, polyfillReads };
-    return servingLane;
+    return servingLane ?? TEXT_ONLY_READS;
   } catch (err) {
     if (servingLane !== null) {
       console.warn(
@@ -213,11 +226,18 @@ export async function resolveTurnVisionModel(
       return servingLane;
     }
     if (pinned !== null) throw pinnedResolutionFailure(err);
+    if ('error' in discovery) {
+      console.warn(
+        '[vision-model] turn vision resolution failed (turn proceeds text-only):',
+        err,
+      );
+      return null;
+    }
     console.warn(
-      '[vision-model] turn vision resolution failed (turn proceeds text-only):',
+      '[vision-model] turn vision resolution failed (the serving model’s own reads stay polyfilled without a vision model):',
       err,
     );
-    return null;
+    return TEXT_ONLY_READS;
   }
 }
 

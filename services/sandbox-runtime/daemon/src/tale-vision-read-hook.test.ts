@@ -122,7 +122,18 @@ exit 1
     expect(doc.stdout.trim()).toBe('');
   });
 
-  test('no-op when the polyfill flag is set without a vision model', () => {
+  // A text-only serving model whose organization has no vision model to
+  // reach still gets the polyfill flag: its PDFs and images must not reach
+  // it natively (a text-only provider answers a `file` or image block with a
+  // 400, which failed the run and every retry of the same conversation).
+  test('image Read without a vision model: deny, nothing transcribes it', () => {
+    writeFake(
+      'tale-vision-transcribe',
+      `#!/bin/bash
+echo "must not be called" >&2
+exit 1
+`,
+    );
     const png = join(workDir, 'x.png');
     writeFileSync(png, 'not-a-real-png');
     const img = runHook(png, {
@@ -130,7 +141,56 @@ exit 1
       TALE_VISION_MODEL: '',
     });
     expect(img.status).toBe(0);
-    expect(img.stdout.trim()).toBe('');
+    const reason = denyReason(img.stdout);
+    expect(reason).toContain('cannot see images');
+    expect(reason).toContain('no vision model is available');
+    expect(reason).not.toContain('must not be called');
+  });
+
+  test('PDF with extractable text without a vision model: deny + text, no rasterize hint', () => {
+    writeFake(
+      'pdftotext',
+      `#!/bin/bash
+cat <<'EOF'
+Urteil vom 3. Mai 2026, Erwägung 4.2: Die Beschwerde wird abgewiesen.
+EOF
+`,
+    );
+    const pdf = join(workDir, 'decision.pdf');
+    writeFileSync(pdf, '%PDF-fake');
+
+    const { status, stdout } = runHook(pdf, {
+      TALE_VISION_READ_POLYFILL: '1',
+      TALE_VISION_MODEL: '',
+    });
+    expect(status).toBe(0);
+    const reason = denyReason(stdout);
+    expect(reason).toContain('cannot ingest PDF file blocks');
+    expect(reason).toContain('Erwägung 4.2');
+    expect(reason).toContain('No vision model is available');
+    expect(reason).not.toContain('pdftoppm');
+    expect(reason).toContain('Do NOT Read the .pdf again');
+  });
+
+  test('scanned PDF without a vision model: deny + says the pages cannot be read', () => {
+    writeFake(
+      'pdftotext',
+      `#!/bin/bash
+printf '\\f\\n  \\n'
+`,
+    );
+    const pdf = join(workDir, 'scan.pdf');
+    writeFileSync(pdf, '%PDF-fake');
+
+    const { status, stdout } = runHook(pdf, {
+      TALE_VISION_READ_POLYFILL: '1',
+      TALE_VISION_MODEL: undefined,
+    });
+    expect(status).toBe(0);
+    const reason = denyReason(stdout);
+    expect(reason).toContain('little or no text');
+    expect(reason).toContain('cannot be read here');
+    expect(reason).not.toContain('pdftoppm');
   });
 
   test('PDF with extractable text: deny + pdftotext body + rasterize hint', () => {

@@ -1,9 +1,13 @@
 #!/bin/bash
 # tale-vision-read-hook — PreToolUse(Read) hook for TEXT-ONLY managed agents
 # (armed when TALE_VISION_READ_POLYFILL=1 is set on the exec env, next to the
-# TALE_VISION_MODEL the transcriber calls). A vision-capable agent gets the
+# TALE_VISION_MODEL the transcriber calls, which is empty when the
+# organization has no vision model to reach). A vision-capable agent gets the
 # vision model too — for the in-image tale-vision tools alone — and reads its
 # own images natively: the flag, not the model, decides whether this hook acts.
+# Without a vision model the hook still keeps PDFs and images away from the
+# text-only model: a PDF's text needs no vision model, and an image is denied
+# with a reason that says nothing could read it.
 #
 # Goals:
 #   1. Images (png/jpg/…) never reach the text-only model — transcribe via the
@@ -27,10 +31,9 @@ trap 'exit 0' ERR
 export LC_ALL=C.UTF-8
 
 # Fast no-op for every non-text-only agent (this hook fires on ALL Reads):
-# the polyfill flag says the serving model cannot see images, and the
-# transcriber still needs a vision model to call.
+# the polyfill flag says the serving model cannot see images. It acts with or
+# without a vision model to transcribe through (TALE_VISION_MODEL).
 [ "$TALE_VISION_READ_POLYFILL" = "1" ] || exit 0
-[ -n "$TALE_VISION_MODEL" ] || exit 0
 
 payload=$(cat)
 file_path=$(printf '%s' "$payload" | jq -r '.tool_input.file_path // empty' 2> /dev/null) || exit 0
@@ -65,12 +68,20 @@ case "$lower_path" in
     # Collapse whitespace to judge "has real text" (scanned PDFs are empty or
     # near-empty; a few form-feed/page markers don't count).
     compact=$(printf '%s' "$extracted" | tr -d '[:space:]')
-    raster_hint="If any page is a scan or the text above looks incomplete, rasterize then Read the PNGs (the image path is vision-polyfilled):
+    if [ -n "$TALE_VISION_MODEL" ]; then
+      raster_hint="If any page is a scan or the text above looks incomplete, rasterize then Read the PNGs (the image path is vision-polyfilled):
 
   pdftoppm -png -r 150 \"$file_path\" /tmp/pdfpage
   # then Read /tmp/pdfpage-1.png, /tmp/pdfpage-2.png, …
 
 Do NOT Read the .pdf again with the Read tool — native PDF reads inject unsupported content blocks into text-only models."
+    else
+      # No vision model to transcribe a rasterized page through: suggesting
+      # the PNG route would only meet the image denial below.
+      raster_hint="No vision model is available in this run, so scanned pages (images of text) cannot be read here: say which pages could not be read instead of guessing their contents.
+
+Do NOT Read the .pdf again with the Read tool — native PDF reads inject unsupported content blocks into text-only models."
+    fi
 
     if [ "${#compact}" -ge 40 ]; then
       # Cap reason size so a huge text PDF doesn't blow the hook payload.
@@ -89,6 +100,12 @@ case "$lower_path" in
   *.png | *.jpg | *.jpeg | *.gif | *.webp | *.bmp) ;;
   *) exit 0 ;;
 esac
+
+# No vision model to transcribe through: the image still must not reach the
+# text-only model, so deny it and say plainly that nothing read it.
+if [ -z "$TALE_VISION_MODEL" ]; then
+  emit_deny "[Your own model cannot see images, and no vision model is available in this run to read this one. Do not assume its contents: say that the image could not be read, or work from a text version of it if one exists.]"
+fi
 
 # Transcribe via the gateway vision model. On success `out` is the extracted
 # text; on failure it is the diagnostic (transcribe writes errors to stderr,

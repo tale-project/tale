@@ -1202,6 +1202,46 @@ describe('a managed CLI waits for a silent stream as long as the gateway', () =>
   );
 });
 
+describe('a managed Claude Code exec for a text-only model with no vision model', () => {
+  // A self-hosted text model in an organization that reaches no vision
+  // model: the lane has no model, but the serving model's own PDF and image
+  // reads must still never reach it natively — the hook extracts a PDF's
+  // text and refuses an image, and the browser saves screenshots to disk.
+  const localModel = 'local-inference/qwen3-32b';
+
+  it('arms the read hook with an empty vision model', () => {
+    const exec = buildHarnessExec(
+      fact('claude-code'),
+      managedSpec({ model: localModel, vision: { polyfillReads: true } }),
+    );
+    expect(exec.env.TALE_VISION_READ_POLYFILL).toBe('1');
+    expect(exec.env.TALE_VISION_MODEL).toBe('');
+  });
+
+  it('keeps the browser’s screenshots out of the model’s context', () => {
+    const exec = buildHarnessExec(
+      fact('claude-code'),
+      managedSpec({
+        model: localModel,
+        vision: { polyfillReads: true },
+        mcp: { browser: 'headless' },
+      }),
+    );
+    expect(exec.argv.join(' ')).toContain('--image-responses');
+    expect(exec.argv.join(' ')).toContain('omit');
+  });
+
+  it('a turn with no vision facts at all stays as it was', () => {
+    const exec = buildHarnessExec(
+      fact('claude-code'),
+      managedSpec({ model: localModel, mcp: { browser: 'headless' } }),
+    );
+    expect(exec.env).not.toHaveProperty('TALE_VISION_READ_POLYFILL');
+    expect(exec.env).not.toHaveProperty('TALE_VISION_MODEL');
+    expect(exec.argv.join(' ')).not.toContain('--image-responses');
+  });
+});
+
 describe('a managed Claude Code exec compacts inside the model window', () => {
   // On its own the CLI (2.1.173) assumes a 200,000-token window for a model
   // it does not know and compacts only near 167K prompt tokens. A local
