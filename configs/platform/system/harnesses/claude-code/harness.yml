@@ -251,6 +251,16 @@ exec:
       # once it leaves less than the smaller of max output and 20,000, plus
       # 3,000, of the window: that is now the model's window, not 200,000.
       CLAUDE_CODE_MAX_CONTEXT_TOKENS: '${model.contextWindow}'
+      # Compaction runs between requests and cannot shrink one tool result,
+      # and the CLI lets a single Read hand over up to 25,000 tokens: on a
+      # 65,536-token window, which compaction keeps near 32,500, one such
+      # read takes the prompt past the CLI's last-resort stop (near 42,500)
+      # in a single step, and the turn fails. So below the CLI's 200,000 a
+      # Read hands over at most an eighth of the window (8,192 tokens there),
+      # and a longer file is refused with the CLI's own advice to read it in
+      # parts (offset and limit); never more than the CLI's 25,000. Empty
+      # otherwise, which leaves the CLI's 25,000.
+      CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS: '${model.readMaxTokens}'
   # The window the CLI assumes on its own for a model it does not know:
   # ${model.contextWindow} carries only a smaller one (see
   # CLAUDE_CODE_AUTO_COMPACT_WINDOW and CLAUDE_CODE_MAX_CONTEXT_TOKENS above).

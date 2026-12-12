@@ -1011,6 +1011,7 @@ describe('claude reasoning levers scope to Claude models', () => {
         // 1M is not below the CLI's own 200K assumption: it sizes itself.
         CLAUDE_CODE_AUTO_COMPACT_WINDOW: '',
         CLAUDE_CODE_MAX_CONTEXT_TOKENS: '',
+        CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS: '',
       });
     },
   );
@@ -1234,6 +1235,25 @@ describe('a managed Claude Code exec compacts inside the model window', () => {
   });
 
   it.each([
+    [32_768, '4096'],
+    [65_536, '8192'],
+    [131_072, '16384'],
+    [199_999, '24999'],
+  ] as const)(
+    'a %i-token window lets one Read hand over an eighth of it',
+    (window, expected) => {
+      // Compaction cannot shrink one tool result, and on its own the CLI
+      // lets a Read hand over 25,000 tokens: past a small window's last-
+      // resort stop in one step. Never more than the CLI's own 25,000.
+      const exec = buildHarnessExec(
+        fact('claude-code'),
+        managedSpec({ model: localModel, contextWindow: window }),
+      );
+      expect(exec.env.CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS).toBe(expected);
+    },
+  );
+
+  it.each([
     ['an unknown window', undefined],
     ['the CLI’s own 200K assumption', 200_000],
     ['a larger window', 1_048_576],
@@ -1248,6 +1268,7 @@ describe('a managed Claude Code exec compacts inside the model window', () => {
     // Empty, which the CLI ignores: it keeps its own window.
     expect(exec.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW).toBe('');
     expect(exec.env.CLAUDE_CODE_MAX_CONTEXT_TOKENS).toBe('');
+    expect(exec.env.CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS).toBe('');
   });
 
   it('a Claude model keeps its own 1M window at the catalog’s 200K', () => {
@@ -1284,6 +1305,9 @@ describe('a managed Claude Code exec compacts inside the model window', () => {
     });
     expect(exec.env).not.toHaveProperty('CLAUDE_CODE_AUTO_COMPACT_WINDOW');
     expect(exec.env).not.toHaveProperty('CLAUDE_CODE_MAX_CONTEXT_TOKENS');
+    expect(exec.env).not.toHaveProperty(
+      'CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS',
+    );
   });
 
   // Claude Code reads the window from its environment, Pi and OpenCode
@@ -1306,6 +1330,9 @@ describe('a managed Claude Code exec compacts inside the model window', () => {
         expect(exec).toEqual(buildHarnessExec(harness, withWindow(32_768)));
         expect(exec.env).not.toHaveProperty('CLAUDE_CODE_AUTO_COMPACT_WINDOW');
         expect(exec.env).not.toHaveProperty('CLAUDE_CODE_MAX_CONTEXT_TOKENS');
+        expect(exec.env).not.toHaveProperty(
+          'CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS',
+        );
       }
     },
   );

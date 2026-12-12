@@ -935,6 +935,9 @@ describe('a task agent start', () => {
     expect(io.instructions[0]).toContain('Unterlagen prüfen');
     expect(io.starts[0]?.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW).toBe('32768');
     expect(io.starts[0]?.env.CLAUDE_CODE_MAX_CONTEXT_TOKENS).toBe('32768');
+    expect(io.starts[0]?.env.CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS).toBe(
+      '4096',
+    );
     // The context limit is read for the run's starter, through this very
     // exec's op.
     expect(
