@@ -118,6 +118,13 @@ export type TaskRunFailureCode =
   /** The org's spend cap refused the start — the cap only moves with the
    * period or an admin, so a retry would only be refused again. */
   | 'budget_exceeded'
+  /** The deployment's provider host policy refused the model's provider at
+   * the start: its base URL resolves to a private address the backend does
+   * not admit (`TALE_ALLOW_PRIVATE_PROVIDER_HOSTS`), or to a cloud metadata
+   * endpoint. The backend's environment decides it, and a retry meets it
+   * unchanged; an operator admits the host and recreates the backend, then
+   * a person starts the agent again. */
+  | 'provider_host_refused'
   /** The organization's content guardrails refused the task's brief or the
    * agent's reply — a rule of the organization, which a retry meets again.
    * Changing the task or the policy is a person's call. */
@@ -152,6 +159,7 @@ const NO_RETRY_FAILURE_CODES: ReadonlySet<string> = new Set([
   'equipment_missing',
   'input_missing',
   'budget_exceeded',
+  'provider_host_refused',
   'policy_refused',
 ] satisfies TaskRunFailureCode[]);
 

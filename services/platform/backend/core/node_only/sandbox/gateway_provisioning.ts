@@ -47,6 +47,10 @@ import { resolveProvidersForOrgId } from '../../lib/providers/org_providers';
 import type { Id } from '../../lib/rows';
 import { resolveProviderCredential } from '../../provider_credentials/resolve_credential';
 import {
+  GatewayProvisioningError,
+  type GatewayProvisioningFailureStage,
+} from './gateway_provisioning_error';
+import {
   applyGatewayConfig,
   ensureModelPricingOverride,
   hashVirtualKey,
@@ -67,36 +71,7 @@ interface CredentialRowFacts {
   modelAllowlist?: string[];
 }
 
-/**
- * Which side of the provisioning a refusal came from — what the person who
- * hit it can do about it:
- *
- *  - `credential`: the provider's credential could not be resolved or used —
- *    an unknown provider, a disabled or deleted credential, a secret that
- *    could not be read, a credential the gateway cannot serve. An admin
- *    fixes it in the provider's settings.
- *  - `gateway`: everything after the credential resolved — pushing it into
- *    the sandbox LLM gateway, the auth posture, a custom record's price, the
- *    mint. The gateway is down or refusing; a later retry is the remedy.
- */
-export type GatewayProvisioningFailureStage = 'credential' | 'gateway';
-
-/** A refusal this module raises, tagged with its stage. Its `message` is the
- * sentence the hosts post as the reason a turn could not start, and its
- * `cause` the failure underneath. */
-class GatewayProvisioningError extends Error {
-  readonly stage: GatewayProvisioningFailureStage;
-
-  constructor(
-    stage: GatewayProvisioningFailureStage,
-    message: string,
-    options?: ErrorOptions,
-  ) {
-    super(message, options);
-    this.name = 'GatewayProvisioningError';
-    this.stage = stage;
-  }
-}
+export type { GatewayProvisioningFailureStage } from './gateway_provisioning_error';
 
 /**
  * The stage of whatever `provisionSessionGatewayKey` threw. Its own refusals

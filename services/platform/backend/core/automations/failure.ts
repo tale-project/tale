@@ -92,6 +92,9 @@ const AGENT_RETRY_ONLY_CODES: Record<
   // Refused while the run's workspace was being destroyed: a refused start,
   // as it read before the code was named.
   sandbox_destroying: 'start_failed',
+  // The deployment's provider host policy refused the model's provider: a
+  // refused start, as it read before the code was named.
+  provider_host_refused: 'start_failed',
 };
 
 const AGENT_RETRY_ONLY_CODE_MAP: ReadonlyMap<string, RunFailureCode> = new Map(

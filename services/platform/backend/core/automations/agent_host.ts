@@ -84,6 +84,7 @@ import {
   settlementPending,
 } from '../node_only/sandbox/gateway_key_settlement';
 import { provisionSessionGatewayKey } from '../node_only/sandbox/gateway_provisioning';
+import { isProviderHostRefusal } from '../node_only/sandbox/gateway_provisioning_error';
 import {
   describeStageSkips,
   renewSessionPlace,
@@ -1501,6 +1502,12 @@ export function classifyWorkflowStartFailure(
       retryAtMs: now + noRoom.retryAfterMs,
       retryAfterMs: noRoom.retryAfterMs,
       ...(noRoom.queue !== undefined ? { roomQueued: true as const } : {}),
+    };
+  }
+  if (isProviderHostRefusal(err)) {
+    return {
+      reason: `the agent turn could not start: ${runFailureMessage(err)}`,
+      failureCode: 'provider_host_refused',
     };
   }
   const retryAtMs = credentialRetryAtMs(err);

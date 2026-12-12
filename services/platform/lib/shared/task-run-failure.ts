@@ -74,6 +74,9 @@ const CLASS_BY_CODE: Record<TaskRunFailureCode, TaskRunFailureClass> = {
   credential_rotated: 'model',
   credential_cooldown: 'model',
   start_failed: 'start',
+  // Refused before anything ran, like any refused start; the reason the
+  // run's details show names the setting an operator changes.
+  provider_host_refused: 'start',
   session_gone: 'interrupted',
   turn_crashed: 'interrupted',
   turn_stalled: 'stalled',

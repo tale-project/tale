@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { AppError } from '../../../lib/shared/errors/app-error';
+import { GatewayProvisioningError } from '../node_only/sandbox/gateway_provisioning_error';
 import { SkillUnavailableError } from '../skills/skill_unavailable_error';
 import { classifyStartFailure } from './start_failure';
 import { isAutoRetryableFailure } from './task_auto_retry';
@@ -25,6 +26,45 @@ describe('classifyStartFailure', () => {
       'the agent run could not start: the attachments "Afos.xlsx" and "ks.xlsx" are no longer in storage — remove them from the task or upload them again',
     );
     expect(isAutoRetryableFailure(settled.failureCode)).toBe(false);
+  });
+
+  it('settles a provider host the deployment refuses as provider_host_refused, named, and not retried', () => {
+    // A self-hosted model behind a private address with no
+    // TALE_ALLOW_PRIVATE_PROVIDER_HOSTS: chat answers, every agent start is
+    // refused by the gateway's preflight, and three retries met the same
+    // refusal, each after starting a sandbox for nothing.
+    const message =
+      'Provider host "inference-relay" resolves to a private/loopback address. Set TALE_ALLOW_PRIVATE_PROVIDER_HOSTS=1 in the platform process env to enable self-hosted backends.';
+    const settled = classifyStartFailure(
+      new GatewayProvisioningError(
+        'gateway',
+        `Provider "omlx-chat" cannot serve this session: its credential could not be pushed to the sandbox LLM gateway (${message})`,
+        { cause: new AppError({ code: 'PRIVATE_HOST_BLOCKED', message }) },
+      ),
+    );
+    expect(settled.failureCode).toBe('provider_host_refused');
+    expect(settled.reason).toContain('TALE_ALLOW_PRIVATE_PROVIDER_HOSTS=1');
+    expect(isAutoRetryableFailure(settled.failureCode)).toBe(false);
+
+    const metadata = classifyStartFailure(
+      new GatewayProvisioningError('gateway', 'Provider "x" cannot serve', {
+        cause: new AppError({ code: 'BLOCKED_HOST', message: 'metadata' }),
+      }),
+    );
+    expect(metadata.failureCode).toBe('provider_host_refused');
+  });
+
+  it('keeps a provider host that did not resolve a retried start_failed', () => {
+    // DNS may answer the next time: no policy refused anything.
+    const settled = classifyStartFailure(
+      new GatewayProvisioningError('gateway', 'Provider "x" cannot serve', {
+        cause: new Error(
+          'Provider host "relay" did not resolve to an address.',
+        ),
+      }),
+    );
+    expect(settled.failureCode).toBe('start_failed');
+    expect(isAutoRetryableFailure(settled.failureCode)).toBe(true);
   });
 
   it('keeps every other start error a retried start_failed with its own words', () => {
