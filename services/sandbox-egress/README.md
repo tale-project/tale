@@ -28,6 +28,18 @@ Kubernetes DNS Service can resolve upstream names. It does not allow the
 resolver's subnet or other private destination ports. IPv6 resolver exceptions
 require working IPv6 filtering; the forwarding guard remains unchanged.
 
+Docker's embedded resolver (`nameserver 127.0.0.11`) forwards external names to
+the daemon's upstream resolvers from inside the proxy's network namespace, so
+the firewall sees those queries too. Its `/etc/resolv.conf` lists them in an
+`# ExtServers: [...]` comment, and the entrypoint gives each IPv4 entry the same
+exact UDP/TCP port 53 exception, as the backend's own firewall does. Without it,
+a host whose daemon resolver is a private address (an Incus bridge gateway, a
+VPC resolver, a home router) could resolve no external name, and every
+`CONNECT` failed with `Unable to connect`. A `host(...)` entry is dialed from
+the host's own namespace and opens nothing; loopback, link-local and IPv6
+entries are ignored, and more than 64 refuse the start. The startup log names
+the upstreams it admitted.
+
 Egress is open at the hostname layer by default — the IP-layer firewall is the
 hard boundary. The entrypoint fails closed: if the firewall rules cannot be
 installed, the proxy refuses to start. IPv4 and enabled IPv6 forwarding are
@@ -146,7 +158,14 @@ the `squid` user. The health check asks both: an HTTP request to
 Tinyproxy and a busybox `nslookup` against 127.0.0.1 for
 `sandbox-egress-health.invalid`, a name dnsmasq answers from its own
 `--host-record` without an upstream lookup. dnsmasq caches 4096 names (its
-default is 150), since the whole fleet resolves through it. The container smoke suite boots with a
+default is 150), since the whole fleet resolves through it. Because the health
+check never leaves the container, a forwarder whose upstream fails would still
+read healthy, so the supervising shell asks dnsmasq for a public name
+(`example.com`) once a minute and logs a warning at the first failed lookup,
+after every 30 more in a row, and when lookups answer again, with the count. The
+watch never stops the proxy or fails the health check: a host without public
+DNS on purpose still runs offline sessions, and the sandbox service waits for
+this one to be healthy. The container smoke suite boots with a
 read-only `/tmp` and checks startup, graceful stop and the same container's
 restart. The root supervisor needs `KILL` to signal Tinyproxy after it changes
 user to `nobody`; the proxy itself retains no effective capabilities.
