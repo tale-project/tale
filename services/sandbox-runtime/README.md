@@ -566,7 +566,13 @@ polyfill (`tale-vision-read-hook`: transcribing the agent's own image reads and
 denying native PDF reads) is a separate decision: it acts only when the platform
 also sets `TALE_VISION_READ_POLYFILL=1`, which it does for a text-only serving
 model alone. A vision-capable agent keeps its native image reads and inline
-browser screenshots and still has the batch lane for its scripts.
+browser screenshots and still has the batch lane for its scripts. A text-only
+serving model whose organization reaches no vision model gets the flag with an
+empty `TALE_VISION_MODEL`: the hook still hands it a PDF's text (`pdftotext`)
+and refuses an image, saying nothing could read it, and its browser tools save
+screenshots to disk. A native read would send it a file or image block, which a
+text-only provider answers with a 400 that fails the turn and every retry of
+the same conversation.
 
 ### Per-request vision thinking
 

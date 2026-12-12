@@ -242,7 +242,9 @@ exec:
   # reads images. TALE_VISION_READ_POLYFILL is '1' only for a text-only
   # agent: the tale-vision-read-hook PreToolUse hook (registered globally in
   # managed-settings.json) fires on every Read but self-gates on it,
-  # transcribing image reads and denying native PDF reads. Env, not MCP: the
+  # transcribing image reads and denying native PDF reads. With no vision
+  # model to reach, TALE_VISION_MODEL is empty and the flag still arms the
+  # hook: a PDF's text needs no vision model, and an image is refused. Env, not MCP: the
   # hook and the tools inherit it.
   vision:
     env:

@@ -19,7 +19,9 @@ const path = require('node:path');
 
 // The platform LLM gateway root (no trailing slash) + the session virtual key.
 // Both are injected on the exec env by the adapter; the VK is scoped to allow
-// TALE_VISION_MODEL. Absent ⇒ the vision polyfill is not active for this run.
+// TALE_VISION_MODEL. Absent or empty ⇒ no vision model serves this run: the
+// read hook then refuses images without calling this, and a direct call
+// fails with the missing-environment message.
 const GATEWAY_URL = (process.env.TALE_GATEWAY_URL || '').replace(/\/$/, '');
 const GATEWAY_TOKEN = process.env.TALE_GATEWAY_TOKEN || '';
 const VISION_MODEL = process.env.TALE_VISION_MODEL || '';

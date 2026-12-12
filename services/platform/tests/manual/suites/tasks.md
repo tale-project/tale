@@ -1780,3 +1780,11 @@ the device's file to a revoked token and judge only the boxes that do not need t
 - [ ] `TASK-F98` · **A run moves to the other device when its sign-in reaches its limit** — Make the first device's sign-in answer with its session limit and start the agent → the run fails as at its limit, its retry starts without an **Auto-retry** attempt counted and works on the second device; Settings → Sandboxes shows the first device's **Claude Code sign-in · at its usage limit until** the reset time.
 - [ ] `TASK-F99` · **With every sign-in at its limit, the run waits for the earliest reset** — Make both devices' sign-ins answer with their limits → the Run row reads **Waiting for a sign-in to reset** (`tasks.agentRun.waiting.usage_limit`) with its reason under it (`tasks.agentRun.waitingWhy.usage_limit`), and starts by itself after the earlier reset.
 - [ ] `TASK-B60` · **No device holds a sign-in** — Run `tale sandbox logout claude-code` on both devices and start the agent → the Run row reads **Waiting for a device** (`tasks.agentRun.waiting.device_login`) and nothing starts on the server; `tale sandbox login claude-code` on one device → the run starts there within a minute.
+
+## Runs on a self-hosted text-only model
+
+Configure a provider whose only chat model reads no images (its catalog entry says it does not see
+images) and leave **Vision model** on **Automatic** with nothing in the organization that reads
+images, so the vision lane finds no model.
+
+- [ ] `TASK-F100` · **An attached PDF reaches a text-only model as its text** — Attach a PDF with a text layer and a one-page scanned PDF to a task and start the agent → the run finishes without a provider error about a file or image block; its transcript shows the text-layer PDF's text handed over in place of a native read and the scanned PDF's page named as unreadable, never guessed.

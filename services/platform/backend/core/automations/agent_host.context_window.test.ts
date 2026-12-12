@@ -589,6 +589,34 @@ describe('an automation agent turn', () => {
     ]);
   });
 
+  it('keeps a text-only model’s reads from it when no vision model was reachable', async () => {
+    // The kick resolved the polyfill with no lane model (a self-hosted text
+    // model, nothing in the organization that reads images): the start still
+    // arms the read hook, so an attached PDF reaches the model as its text.
+    servesWindow(65_536);
+    const { ctx } = makeCtx({ status: 'running' });
+
+    await startWorkflowAgentTurnImpl(ctx, {
+      organizationId: 'org-1',
+      runId: 'run-1',
+      nodeId: 'book',
+      execId: 'exec-1',
+      sessionId: 'wf-run-1',
+      harness: 'claude-code',
+      lane: 'gateway',
+      providerSlug: 'local-inference',
+      modelId: 'qwen3-32b',
+      gatewayModel: 'local-inference-org-1/qwen3-32b',
+      visionPolyfillReads: true,
+      deadlineAt: Date.now() + 60_000,
+      request: { model: 'qwen3-32b', prompt: 'Book the synthetic invoice.' },
+    } as never);
+
+    expect(io.starts).toHaveLength(1);
+    expect(io.starts[0]?.env.TALE_VISION_READ_POLYFILL).toBe('1');
+    expect(io.starts[0]?.env.TALE_VISION_MODEL).toBe('');
+  });
+
   it('starts OpenCode with the serving model’s window and output limit', async () => {
     servesWindow(49_152, 12_288);
     const { ctx, scheduled } = makeCtx({ status: 'running' });

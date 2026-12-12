@@ -219,6 +219,7 @@ const {
   removeStagedInstructions,
   removeStagedSubscription,
   spendRefusalReason,
+  turnVisionSpec,
 } = await import('./external_turn_shared');
 const { SessionNotFoundError } =
   await import('../node_only/sandbox/helpers/session_client');
@@ -1955,5 +1956,27 @@ describe('a window that cannot reach the spawner', () => {
 
     expect(result.kind).toBe('running');
     expect(result).not.toHaveProperty('spawnerOutageSince');
+  });
+});
+
+describe('turnVisionSpec', () => {
+  it('hands no vision to a turn with neither a lane model nor the polyfill', () => {
+    expect(turnVisionSpec(undefined, undefined)).toEqual({});
+    expect(turnVisionSpec(undefined, false)).toEqual({});
+  });
+
+  it('hands the lane model, polyfilled or not', () => {
+    expect(turnVisionSpec('gw/qwen3-vl', true)).toEqual({
+      vision: { model: 'gw/qwen3-vl', polyfillReads: true },
+    });
+    expect(turnVisionSpec('gw/qwen3-vl', undefined)).toEqual({
+      vision: { model: 'gw/qwen3-vl', polyfillReads: false },
+    });
+  });
+
+  it('keeps a text-only model’s reads polyfilled with no lane model', () => {
+    expect(turnVisionSpec(undefined, true)).toEqual({
+      vision: { polyfillReads: true },
+    });
   });
 });

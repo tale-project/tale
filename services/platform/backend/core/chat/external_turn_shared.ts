@@ -448,8 +448,10 @@ export function buildExternalTurnExec(args: {
    * call, and — with `polyfillReads` — the one image reads route through
    * instead of the (text-only) serving model. The turn's own gateway key
    * authenticates the vision calls, so the caller must have included this
-   * model in the key's allowed set. */
-  vision?: { model: string; polyfillReads: boolean };
+   * model in the key's allowed set. Without a `model` (no vision model is
+   * reachable) `polyfillReads` still keeps a text-only model's own PDF and
+   * image reads from reaching it: see {@link turnVisionSpec}. */
+  vision?: { model?: string; polyfillReads: boolean };
   /** Extra per-exec env under the harness's own (the Tier-2 broker's git
    * credential + author identity) — the harness env wins on collision, so a
    * connector token can never shadow a credential/config key the harness
@@ -1403,5 +1405,27 @@ export function sandboxEndOf(
       tail !== ''
         ? `${STALLED_TURN_REASON} Last output: ${tail}`
         : STALLED_TURN_REASON,
+  };
+}
+
+/**
+ * The `vision` a lane hands {@link buildExternalTurnExec}: the lane's gateway
+ * model when one resolved, and whether the serving model's own image and PDF
+ * reads are polyfilled. A text-only serving model needs the polyfill whether
+ * or not a vision model resolved — a PDF's text needs no vision model, and an
+ * image it cannot see is refused rather than sent to it, where it would fail
+ * the turn and every retry of the same conversation — so either fact alone
+ * yields a `vision`, and neither yields none.
+ */
+export function turnVisionSpec(
+  modelRef: string | undefined,
+  polyfillReads: boolean | undefined,
+): { vision?: { model?: string; polyfillReads: boolean } } {
+  if (modelRef === undefined && polyfillReads !== true) return {};
+  return {
+    vision: {
+      ...(modelRef !== undefined ? { model: modelRef } : {}),
+      polyfillReads: polyfillReads === true,
+    },
   };
 }

@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process';
 import {
   chmodSync,
   mkdtempSync,
+  readFileSync,
   realpathSync,
   rmSync,
   symlinkSync,
@@ -122,7 +123,18 @@ exit 1
     expect(doc.stdout.trim()).toBe('');
   });
 
-  test('no-op when the polyfill flag is set without a vision model', () => {
+  // A text-only serving model whose organization has no vision model to
+  // reach still gets the polyfill flag: its PDFs and images must not reach
+  // it natively (a text-only provider answers a `file` or image block with a
+  // 400, which failed the run and every retry of the same conversation).
+  test('image Read without a vision model: deny, nothing transcribes it', () => {
+    writeFake(
+      'tale-vision-transcribe',
+      `#!/bin/bash
+echo "must not be called" >&2
+exit 1
+`,
+    );
     const png = join(workDir, 'x.png');
     writeFileSync(png, 'not-a-real-png');
     const img = runHook(png, {
@@ -130,7 +142,56 @@ exit 1
       TALE_VISION_MODEL: '',
     });
     expect(img.status).toBe(0);
-    expect(img.stdout.trim()).toBe('');
+    const reason = denyReason(img.stdout);
+    expect(reason).toContain('cannot see images');
+    expect(reason).toContain('no vision model is available');
+    expect(reason).not.toContain('must not be called');
+  });
+
+  test('PDF with extractable text without a vision model: deny + text, no rasterize hint', () => {
+    writeFake(
+      'pdftotext',
+      `#!/bin/bash
+cat <<'EOF'
+Urteil vom 3. Mai 2026, Erwägung 4.2: Die Beschwerde wird abgewiesen.
+EOF
+`,
+    );
+    const pdf = join(workDir, 'decision.pdf');
+    writeFileSync(pdf, '%PDF-fake');
+
+    const { status, stdout } = runHook(pdf, {
+      TALE_VISION_READ_POLYFILL: '1',
+      TALE_VISION_MODEL: '',
+    });
+    expect(status).toBe(0);
+    const reason = denyReason(stdout);
+    expect(reason).toContain('cannot ingest PDF file blocks');
+    expect(reason).toContain('Erwägung 4.2');
+    expect(reason).toContain('No vision model is available');
+    expect(reason).not.toContain('pdftoppm');
+    expect(reason).toContain('Do NOT Read the .pdf again');
+  });
+
+  test('scanned PDF without a vision model: deny + says the pages cannot be read', () => {
+    writeFake(
+      'pdftotext',
+      `#!/bin/bash
+printf '\\f\\n  \\n'
+`,
+    );
+    const pdf = join(workDir, 'scan.pdf');
+    writeFileSync(pdf, '%PDF-fake');
+
+    const { status, stdout } = runHook(pdf, {
+      TALE_VISION_READ_POLYFILL: '1',
+      TALE_VISION_MODEL: '',
+    });
+    expect(status).toBe(0);
+    const reason = denyReason(stdout);
+    expect(reason).toContain('little or no text');
+    expect(reason).toContain('cannot be read here');
+    expect(reason).not.toContain('pdftoppm');
   });
 
   test('PDF with extractable text: deny + pdftotext body + rasterize hint', () => {
@@ -159,6 +220,61 @@ EOF
     expect(reason).toContain('INV-2026-001');
     expect(reason).toContain('pdftoppm');
     expect(reason).toContain('Do NOT Read the .pdf again');
+  });
+
+  // On a small context window the platform caps a Read's result
+  // (CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS). The hook's reason is a Read's
+  // result in all but name: it inlines no more than that budget, at about
+  // three bytes a token, and saves the whole text to a file read in parts.
+  test('long PDF text on a capped Read: the beginning inline, the whole text in a file', () => {
+    const page = 'Erwägung 4.2: Die Beschwerde wird abgewiesen. '.repeat(40);
+    writeFake(
+      'pdftotext',
+      `#!/bin/bash
+printf '%s' '${page}'
+`,
+    );
+    const pdf = join(workDir, 'decision.pdf');
+    writeFileSync(pdf, '%PDF-fake');
+
+    const { status, stdout } = runHook(pdf, {
+      TALE_VISION_READ_POLYFILL: '1',
+      TALE_VISION_MODEL: '',
+      TMPDIR: workDir,
+      CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS: '100',
+    });
+    expect(status).toBe(0);
+    const reason = denyReason(stdout);
+    const match = /the whole text is in (\S+\.txt):/.exec(reason);
+    expect(match).not.toBeNull();
+    const saved = readFileSync(match?.[1] ?? '', 'utf8');
+    expect(saved).toBe(page);
+    // 100 tokens at three bytes each: the inline text is that beginning alone.
+    const inline = reason.slice(reason.indexOf(']') + 1).trim();
+    expect(Buffer.byteLength(inline)).toBeLessThanOrEqual(300);
+    expect(page.startsWith(inline.slice(0, 40))).toBe(true);
+  });
+
+  test('a PDF text within the budget stays whole and inline', () => {
+    writeFake(
+      'pdftotext',
+      `#!/bin/bash
+cat <<'EOF'
+Invoice number INV-2026-001 Supplier: Marmi Stone AG
+EOF
+`,
+    );
+    const pdf = join(workDir, 'invoice.pdf');
+    writeFileSync(pdf, '%PDF-fake');
+    const { stdout } = runHook(pdf, {
+      TALE_VISION_READ_POLYFILL: '1',
+      TALE_VISION_MODEL: '',
+      TMPDIR: workDir,
+      CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS: '100',
+    });
+    const reason = denyReason(stdout);
+    expect(reason).toContain('INV-2026-001');
+    expect(reason).not.toContain('the whole text is in');
   });
 
   test('PDF with little/no text: deny + scan guidance only', () => {
