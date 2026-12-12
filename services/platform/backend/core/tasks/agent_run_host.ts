@@ -1071,9 +1071,9 @@ async function mintTurnServing(
     // (task attachments, scanned PDFs) polyfilled through it instead of
     // 404ing the turn — and keeps the polyfill when no vision model is
     // reachable, so an attached PDF is read as text rather than failing the
-    // turn with the provider's refusal of a file block. Resolved once: the harness needs it, and — when it
-    // polyfills — the op row records it so the run's viewers can see which
-    // model did the reading after the fact.
+    // turn with the provider's refusal of a file block. Resolved once: the
+    // harness needs it, and — when it polyfills — the op row records it so
+    // the run's viewers can see which model did the reading after the fact.
     const vision = await resolveTurnVisionModel(
       ctx,
       args.organizationId,
