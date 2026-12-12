@@ -294,6 +294,29 @@ describe('bridgeConnectorStatusImpl', () => {
     });
   });
 
+  it('offers a SearXNG search as a read operation the bridge can call', async () => {
+    // SearXNG is read-only too: its one action is offered like tavily.search.
+    const probe: Probe = ({ connectorSlug }) =>
+      Promise.resolve(connectorSlug === 'searxng');
+    const { status } = await getActions();
+
+    const result = (await status(probe, {
+      organizationId: 'org_1',
+      grants: ['searxng'],
+    })) as {
+      connectors: Array<Record<string, unknown>>;
+    };
+
+    expect(result.connectors).toEqual([
+      expect.objectContaining({
+        slug: 'searxng',
+        usable: true,
+        blockers: [],
+        operations: ['search'],
+      }),
+    ]);
+  });
+
   it('puts a turn-wide caller refusal on every shipped connector, first', async () => {
     const probe: Probe = ({ connectorSlug }) =>
       Promise.resolve(connectorSlug === 'tavily');

@@ -21,12 +21,12 @@ The connector determines which fields appear. Use the account's actual credentia
 | Method | Required information |
 | --- | --- |
 | API key | The key issued by the service, such as Tavily or Shopify. Jev decisions takes an OpenRouter API key. |
-| Token | A service token, such as a GitHub personal access token, a Forgejo access token with `read:repository` and `read:issue` (`write:issue` to change issues), a Discord bot token, or a GlitchTip API token with `project:read` and `event:read`. A GitHub token that syncs security alerts also needs read access to the repository's code scanning, Dependabot and secret scanning alerts. |
+| Token | A service token, such as a GitHub personal access token, a Forgejo access token with `read:repository` and `read:issue` (`write:issue` to change issues), a Discord bot token, a GlitchTip API token with `project:read` and `event:read`, or the access token of a SearXNG instance. A GitHub token that syncs security alerts also needs read access to the repository's code scanning, Dependabot and secret scanning alerts. |
 | Username and password | The service's expected pair. This can be a login and app password, or a vendor-specific ID and token. |
 | OAuth | Authorization in the vendor's browser flow; Tale stores the returned authorization. |
 | App sign-in | Your organization's own app registration with the vendor: its directory (tenant) ID, application (client) ID and client secret. The app signs in as itself, without a person; Tale fetches and renews its access token. Outlook uses it to reach a [shared mailbox](#connect-a-shared-outlook-mailbox). |
 
-Some connectors also require an instance address. For Confluence, use the Atlassian site origin. For Forgejo, use the instance origin without a path, such as `https://codeberg.org`, and for GlitchTip the instance origin, such as `https://app.glitchtip.com`; a self-hosted Forgejo or GlitchTip instance must also be allowed by the deployment's connector host policy. For Shopify, use the store's `myshopify.com` origin, not the customer-facing storefront domain.
+Some connectors also require an instance address. For Confluence, use the Atlassian site origin. For Forgejo, use the instance origin without a path, such as `https://codeberg.org`, and for GlitchTip the instance origin, such as `https://app.glitchtip.com`; a self-hosted Forgejo or GlitchTip instance must also be allowed by the deployment's connector host policy. For Shopify, use the store's `myshopify.com` origin, not the customer-facing storefront domain. For SearXNG, use the instance origin, such as `https://search.tale.dev`, with an access token the instance accepts. The instance must enable the JSON output format: list `json` under `search.formats` in its `settings.yml`.
 
 ## Choose the default
 
@@ -84,6 +84,12 @@ The app sign-in is the better fit for a team inbox: it does not depend on one pe
 When the client secret expires, replace it with **Replace app credentials** in the row's menu. The form starts with the directory and application ID filled in, so only the new client secret needs entering; the credential keeps its name, mailbox and references.
 
 If a person handles the mailbox instead, select **Add credential**, then **Microsoft Outlook**. In the box above the form, enter the shared address under **Mailbox**, then select **Connect** and sign in as that person. Because a mailbox is named, the consent screen also asks for access to mailboxes that account can open, and the new credential works in the shared mailbox from its first sync. The person needs Full Access to the mailbox, and Send As to send from it. Leave **Mailbox** empty to connect the person's own mailbox.
+
+## Give agents web search
+
+Agents never get the model vendor's native web tools in managed runs. To give them web search, an administrator adds a Tavily or SearXNG credential under **Settings > Connectors**, then equips the project agent with that connector in its **Skills, connectors & tools** dialog. The agent then searches through the connector, and only its read actions are offered.
+
+A task run must be started by a member: a run with no member is refused with `no_user_context`. Agents can read the pages a search returns from their sandbox, through the egress proxy.
 
 ## Reconnect or diagnose a failure
 

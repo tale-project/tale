@@ -21,12 +21,12 @@ Der Connector bestimmt die Felder. Verwende die tatsächlichen Zugangsdaten des 
 | Methode | Benötigte Angaben |
 | --- | --- |
 | API-Schlüssel | Der vom Dienst ausgegebene Schlüssel, etwa für Tavily oder Shopify. Jev decisions braucht einen OpenRouter-API-Schlüssel. |
-| Token | Ein Dienst-Token, etwa ein persönlicher GitHub-Zugangstoken, ein Forgejo-Zugangstoken mit `read:repository` und `read:issue` (`write:issue`, um Issues zu ändern), ein Discord-Bot-Token oder ein GlitchTip-API-Token mit `project:read` und `event:read`. Ein GitHub-Token, das Sicherheitswarnungen synchronisiert, braucht zusätzlich Lesezugriff auf die Code-Scanning-, Dependabot- und Secret-Scanning-Warnungen des Repositorys. |
+| Token | Ein Dienst-Token, etwa ein persönlicher GitHub-Zugangstoken, ein Forgejo-Zugangstoken mit `read:repository` und `read:issue` (`write:issue`, um Issues zu ändern), ein Discord-Bot-Token ein GlitchTip-API-Token mit `project:read` und `event:read` oder den Zugangstoken einer SearXNG-Instanz. Ein GitHub-Token, das Sicherheitswarnungen synchronisiert, braucht zusätzlich Lesezugriff auf die Code-Scanning-, Dependabot- und Secret-Scanning-Warnungen des Repositorys. |
 | Benutzername und Passwort | Das vom Dienst erwartete Paar, etwa Anmeldung und App-Passwort oder eine anbieterspezifische ID mit Token. |
 | OAuth | Die Freigabe im Browser beim Anbieter. Tale speichert die zurückgegebene Berechtigung. |
 | App-Anmeldung | Die eigene App-Registrierung deiner Organisation beim Anbieter: ihre Verzeichnis-ID (Tenant), Anwendungs-ID (Client) und ihr Client-Secret. Die App meldet sich selbst an, ohne eine Person; ihr Zugriffstoken holt und erneuert Tale. Outlook nutzt sie für ein [freigegebenes Postfach](#ein-freigegebenes-outlook-postfach-verbinden). |
 
-Manche Connectors benötigen zusätzlich die Adresse der Instanz. Für Confluence ist das die Basisadresse der Atlassian-Site. Für Forgejo ist das der Ursprung der Instanz ohne Pfad, etwa `https://codeberg.org`, für GlitchTip der Ursprung der Instanz, etwa `https://app.glitchtip.com`; eine selbst gehostete Forgejo- oder GlitchTip-Instanz muss zusätzlich durch die Host-Richtlinie des Connectors erlaubt sein. Für Shopify verwendest du die `myshopify.com`-Adresse des Shops, nicht die öffentliche Shop-Domain.
+Manche Connectors benötigen zusätzlich die Adresse der Instanz. Für Confluence ist das die Basisadresse der Atlassian-Site. Für Forgejo ist das der Ursprung der Instanz ohne Pfad, etwa `https://codeberg.org`, für GlitchTip der Ursprung der Instanz, etwa `https://app.glitchtip.com`; eine selbst gehostete Forgejo- oder GlitchTip-Instanz muss zusätzlich durch die Host-Richtlinie des Connectors erlaubt sein. Für Shopify verwendest du die `myshopify.com`-Adresse des Shops, nicht die öffentliche Shop-Domain. Für SearXNG verwendest du den Ursprung der Instanz, etwa `https://search.tale.dev`, mit einem Zugangstoken, den die Instanz annimmt. Die Instanz muss das JSON-Ausgabeformat aktivieren: Trage `json` unter `search.formats` in ihrer `settings.yml` ein.
 
 ## Einen Standard wählen
 
@@ -84,6 +84,12 @@ Für ein Team-Postfach eignet sich die App-Anmeldung besser: Sie hängt nicht am
 Läuft das Client-Secret ab, ersetze es im Menü der Zeile mit **App-Zugangsdaten ersetzen**. Verzeichnis-ID und Anwendungs-ID sind im Formular schon eingetragen, du gibst nur das neue Client-Secret ein. Name, Postfach und Verweise der Zugangsdaten bleiben erhalten.
 
 Betreut stattdessen eine Person das Postfach, wähle **Zugangsdaten hinzufügen** und dann **Microsoft Outlook**. Trage im Feld über dem Formular unter **Postfach** die freigegebene Adresse ein, wähle **Verbinden** und melde dich als diese Person an. Weil ein Postfach angegeben ist, fragt die Freigabe auch nach Zugriff auf die Postfächer, die dieses Konto öffnen kann, und die neuen Zugangsdaten arbeiten ab der ersten Synchronisierung im freigegebenen Postfach. Die Person braucht Vollzugriff auf das Postfach und zum Senden die Berechtigung „Senden als“. Lässt du **Postfach** leer, verbindest du das eigene Postfach der Person.
+
+## Agenten Websuche geben
+
+In verwalteten Läufen erhalten Agenten nie die nativen Websuche-Werkzeuge des Modellanbieters. Damit sie suchen können, legt ein Admin unter **Einstellungen > Connectors** ein Tavily- oder SearXNG-Zugangsdatum an und stattet dann den Projektagenten im Dialog **Skills, Connectors & Tools** mit diesem Connector aus. Der Agent sucht danach über den Connector, und ihm stehen nur Leseaktionen zur Verfügung.
+
+Einen Lauf muss ein Mitglied starten: Ein Lauf ohne Mitglied wird mit `no_user_context` abgelehnt. Die Ergebnisseiten einer Suche kann der Agent aus seiner Sandbox über den Egress-Proxy lesen.
 
 ## Eine Verbindung reparieren
 

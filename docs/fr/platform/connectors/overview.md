@@ -24,6 +24,7 @@ Utilise un connector lorsque Tale doit lire ou modifier les données d’un serv
 | IMAP / SMTP Mailbox | Lire ou envoyer du courrier via un service privé. | Nom d’utilisateur et mot de passe. |
 | Jev decisions | Répondre à des questions typées sur les données d’un workflow avec des probabilités calibrées, pour décider s’il faut agir. | Clé API (une clé OpenRouter). |
 | Microsoft Outlook | Travailler avec courrier, calendriers et contacts, dans ta propre boîte ou une [boîte partagée](/fr/platform/admin/connectors#connecter-une-boite-aux-lettres-outlook-partagee). | OAuth, ou une connexion de l’app pour une boîte partagée. |
+| SearXNG | Rechercher sur le web par une instance SearXNG, un métamoteur auto-hébergé, sans compte chez un fournisseur. | Jeton et URL de l’instance. |
 | Shopify | Travailler avec produits, clients et commandes. | Clé API. |
 | Slack | Travailler avec les messages et canaux. | OAuth. |
 | Tavily | Rechercher sur le web et extraire des pages. | Clé API. |
@@ -47,7 +48,7 @@ Choisis **Ajouter des identifiants**, recherche le service et ouvre sa carte. Le
 
 Le champ **Nom** est prérempli avec le nom du connector. Si tu ajoutes plusieurs comptes pour le même service, remplace-le par un nom qui indique l’usage, par exemple `Boîte support` ou `Bot de publication`. Utilise ceux du service externe, pas une clé API Tale. Pour OAuth, connecte-toi chez le fournisseur avec le compte à ajouter et termine le consentement. Chaque connexion ajoute de nouveaux identifiants, nommés d’après le connector puis numérotés (`Gmail`, puis `Gmail 2`) ; Slack en garde un seul jeu par espace. Renomme les nouveaux identifiants pour distinguer les comptes. Si le parcours ne démarre pas, un administrateur doit peut-être configurer l’app OAuth d’abord.
 
-Confluence, Forgejo, GlitchTip et Shopify demandent une **URL de l'instance** pour chaque compte. Utilise l’origine du site Atlassian, l’origine de l’instance Forgejo comme `https://codeberg.org`, l’origine de l’instance GlitchTip comme `https://app.glitchtip.com` ou l’adresse `myshopify.com` de la boutique, pas une page quelconque ni le domaine destiné aux clients. Une instance Forgejo ou GlitchTip auto-hébergée doit aussi être autorisée par la politique des hôtes du connector. [Identifiants des connectors](/fr/platform/admin/connectors) explique les champs, la reconnexion et le renouvellement des secrets.
+Confluence, Forgejo, GlitchTip et Shopify demandent une **URL de l'instance** pour chaque compte. Utilise l’origine du site Atlassian, l’origine de l’instance Forgejo comme `https://codeberg.org`, l’origine de l’instance GlitchTip comme `https://app.glitchtip.com` ou l’adresse `myshopify.com` de la boutique, pas une page quelconque ni le domaine destiné aux clients. Une instance Forgejo ou GlitchTip auto-hébergée doit aussi être autorisée par la politique des hôtes du connector. [Identifiants des connectors](/fr/platform/admin/connectors) explique les champs, la reconnexion et le renouvellement des secrets. Pour SearXNG, utilise l’origine de l’instance, par exemple `https://search.tale.dev` ; l’instance doit activer le format de sortie JSON.
 
 ## Déterminer le compte utilisé
 

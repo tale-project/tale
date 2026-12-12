@@ -1,0 +1,95 @@
+openapi: 3.1.0
+info:
+  title: SearXNG Search API (mock)
+  version: '1.0'
+  description: >-
+    Trimmed spec for the one operation the SearXNG connector
+    (`configs/platform/system/connectors/searxng/connector.yml`) actually calls.
+    Mounted by the mock gateway at `/mock/searxng`; paths mirror a SearXNG
+    instance's origin (`https://search.tale.dev`), which must enable `format: json`.
+servers:
+  - url: /mock/searxng
+components:
+  schemas:
+    SearchResult:
+      type: object
+      properties:
+        title: { type: string }
+        url: { type: string }
+        content: { type: string }
+        engine: { type: string }
+        engines:
+          type: array
+          items: { type: string }
+        publishedDate: { type: string, nullable: true }
+    SearchResponse:
+      type: object
+      properties:
+        query: { type: string }
+        number_of_results: { type: integer }
+        results:
+          type: array
+          items: { $ref: '#/components/schemas/SearchResult' }
+        answers:
+          type: array
+          items: { type: string }
+        suggestions:
+          type: array
+          items: { type: string }
+paths:
+  /search:
+    get:
+      operationId: search
+      summary: Metasearch across the instance's enabled engines.
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema: { type: string }
+        - name: format
+          in: query
+          required: true
+          schema: { type: string, enum: [json] }
+        - name: language
+          in: query
+          schema: { type: string }
+        - name: pageno
+          in: query
+          schema: { type: integer, minimum: 1 }
+        - name: time_range
+          in: query
+          schema: { type: string, enum: [day, month, year] }
+        - name: categories
+          in: query
+          schema: { type: string, enum: [general, news, science, it] }
+      responses:
+        '200':
+          description: Search results.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SearchResponse' }
+              example:
+                query: latest advances in retrieval-augmented generation
+                number_of_results: 2
+                results:
+                  - title: A Practical Guide to Retrieval-Augmented Generation
+                    url: https://example.com/rag-guide
+                    content: >-
+                      Retrieval-augmented generation combines a retriever with a
+                      generator so the model can ground answers in external
+                      documents instead of relying on parametric memory.
+                    engine: duckduckgo
+                    engines: [duckduckgo, wikipedia]
+                    publishedDate: '2026-01-12T00:00:00'
+                  - title: Hybrid Retrieval Strategies for RAG Pipelines
+                    url: https://example.com/hybrid-retrieval
+                    content: >-
+                      Combining dense vector search with sparse keyword search
+                      improves recall on rare terms while keeping semantic
+                      coverage high.
+                    engine: brave
+                    engines: [brave]
+                    publishedDate: null
+                answers: []
+                suggestions:
+                  - retrieval-augmented generation overview

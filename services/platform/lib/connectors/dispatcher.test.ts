@@ -228,7 +228,7 @@ afterEach(() => {
 
 describe('resolution', () => {
   it('loads every shipped connector into the catalog', () => {
-    expect(shipped.length).toBe(24);
+    expect(shipped.length).toBe(25);
   });
 
   it('names a near-miss connector', async () => {
@@ -796,6 +796,7 @@ describe('live yaml-js backend', () => {
     confluence: 'https://acme.atlassian.net',
     forgejo: 'https://codeberg.org',
     shopify: 'https://acme.myshopify.com',
+    searxng: 'https://search.tale.dev',
   };
   /** What the bodies read through `ctx.secrets`. */
   const LIVE_SECRETS = {
@@ -867,6 +868,7 @@ describe('live yaml-js backend', () => {
         'jev',
         'outlook',
         'shopify',
+        'searxng',
         'slack',
         'tavily',
         'teams',
@@ -923,6 +925,91 @@ describe('live yaml-js backend', () => {
       expect(reasonFamily(cause.reason, cause.params)).toBe('connector_error');
     },
   );
+
+  // SearXNG's answer is read through the body: the query string carries the
+  // declared options, results and suggestions are capped, and the instance's
+  // token travels in the header the host owns.
+  it('builds the SearXNG query, caps the answer, and sends the token', async () => {
+    fetchStub.mockImplementation(
+      async () =>
+        new Response(
+          JSON.stringify({
+            query: 'graph databases',
+            results: Array.from({ length: 12 }, (_, i) => ({
+              title: `Result ${i}`,
+              url: `https://example.com/${i}`,
+              content: 'A snippet.',
+              engines: ['brave'],
+              publishedDate: null,
+            })),
+            answers: ['one', 'two', 'three', 'four'],
+            suggestions: ['s1', 's2', 's3', 's4', 's5', 's6'],
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        ),
+    );
+    const result = await executeConnectorAction({
+      connector: 'searxng',
+      action: 'search',
+      input: {
+        query: 'graph databases',
+        language: 'en-US',
+        page: 2,
+        time_range: 'year',
+        categories: 'it',
+        max_results: 3,
+      },
+      caller: { kind: 'workflow', runId: 'run_1', nodeId: 'node_1' },
+      ctx: {
+        organizationId: ORG,
+        mode: 'live',
+        credentials: resolver({
+          authMethod: 'bearer',
+          secrets: LIVE_SECRETS,
+          endpoint: LIVE_ENDPOINTS.searxng,
+        }),
+      },
+    });
+    expect(fetchStub).toHaveBeenCalledTimes(1);
+    const [rawUrl, init] = fetchStub.mock.calls[0];
+    const url = new URL(String(rawUrl));
+    expect(`${url.origin}${url.pathname}`).toBe(
+      'https://search.tale.dev/search',
+    );
+    expect(Object.fromEntries(url.searchParams)).toStrictEqual({
+      q: 'graph databases',
+      format: 'json',
+      pageno: '2',
+      categories: 'it',
+      language: 'en-US',
+      time_range: 'year',
+    });
+    expect(init.headers.Authorization).toBe('Bearer resolved-token');
+    expect(result).toMatchObject({ status: 'ok', backend: 'yaml-js' });
+    const output = result.status === 'ok' ? result.output : undefined;
+    expect(output).toMatchObject({ query: 'graph databases' });
+    expect((output as { results: unknown[] }).results).toHaveLength(3);
+    expect((output as { answers: unknown[] }).answers).toEqual([
+      'one',
+      'two',
+      'three',
+    ]);
+    expect((output as { suggestions: unknown[] }).suggestions).toHaveLength(5);
+  });
+
+  it('refuses a SearXNG answer that is not a success, naming the status', async () => {
+    const failed = await callShipped('searxng', 'search', 404, {
+      error: 'not found',
+    });
+    expect(failed).toBeInstanceOf(ConnectorError);
+    expect(failed).toMatchObject({
+      code: 'LIVE_BODY_FAILED',
+      vendorStatus: 404,
+    });
+    expect((failed as ConnectorError).message).toContain(
+      'SearXNG search failed (404)',
+    );
+  });
 
   // Twilio's Account carries the Auth Token the call is signed with: the
   // body builds the declared members and never hands the answer on.

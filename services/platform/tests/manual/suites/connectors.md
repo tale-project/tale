@@ -1,6 +1,6 @@
 # Connectors
 
-> **Prefix** `CONN-` · **Reset** none · **Cost** 49 boxes
+> **Prefix** `CONN-` · **Reset** none · **Cost** 50 boxes
 
 Exercise the **connector credentials** page under Settings — one flat table of
 every credential the organization holds for a shipped connector (#2889
@@ -312,6 +312,16 @@ Sign in as an owner/admin — the page requires the `developerSettings` ability
   the shared address. Then **Connect** with **Mailbox** empty as the second
   account → the consent asks for its own mailbox only, and the row reads that
   account's own mail.
+
+- [ ] `CONN-F26` · **SearXNG names its instance** — Picker → **SearXNG** →
+  name + token → the required **Instance URL** field
+  (`settings.connectors.dialog.endpointUrl`) carries the SearXNG help copy
+  (`settings.connectors.dialog.endpointHelpSearxng`, which names the JSON
+  output format) and the placeholder `https://search.tale.dev`, beside a
+  masked **Token**; Submit stays disabled until both are filled. Enter
+  `http://search.tale.dev` and Submit → refused (https only). Save with the
+  origin → the row names the instance, and an agent equipped with the
+  connector finds it through **Search the web** only (read action).
 
 ## Boundary & error tests
 

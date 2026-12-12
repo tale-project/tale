@@ -152,6 +152,14 @@ const CONNECTOR_SPECS: readonly MockSpec[] = [
     category: 'connector',
   },
   {
+    name: 'searxng',
+    label: 'SearXNG Search API',
+    specPath: spec('connectors/searxng.openapi.yaml'),
+    mountPrefix: '/mock/searxng',
+    upstreamHosts: ['search.tale.dev'],
+    category: 'connector',
+  },
+  {
     name: 'shopify',
     label: 'Shopify Admin REST API',
     specPath: spec('connectors/shopify.openapi.yaml'),
