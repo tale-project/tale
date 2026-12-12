@@ -222,8 +222,9 @@ exec:
       # to ~140,000 tokens, whose cold prefill outlasted the CLI's own
       # 30-minute stream watchdog, so the turn could never be answered. With
       # this variable the CLI compacts inside min(its model window,
-      # max(100,000, value)): 131,072 compacts near 98,000, and any value up
-      # to 100,000 near 67,000 (the CLI's floor). The value is the model's
+      # max(100,000, value)): 131,072 compacts near 98,000, and on its own
+      # any value up to 100,000 near 67,000 (the CLI's floor; the variable
+      # below takes a smaller window under it). The value is the model's
       # catalog window, narrowed by the organization's context limit, and
       # only when it is below the CLI's own 200,000 (the contextWindow gate
       # below): a larger one changes nothing for a model the CLI does not
@@ -240,7 +241,9 @@ exec:
       # not know is 200,000 unless CLAUDE_CODE_MAX_CONTEXT_TOKENS names it, so
       # the same value goes there too: min(65,536, max(100,000, 65,536)) is
       # the model's own window, and the CLI compacts near 32,500 (the window,
-      # minus the smaller of max output and 20,000, minus 13,000). Read on
+      # minus the smaller of max output and 20,000, minus 13,000; the image
+      # asks for 64,000 output tokens, so 20,000 of the window stay kept for
+      # the answer). Read on
       # 2.1.285: the CLI takes this variable only for an id it does not know
       # as Claude's, so a Claude model keeps its own window. From 100,000 up
       # the compaction point is unchanged; what moves is the CLI's last-resort

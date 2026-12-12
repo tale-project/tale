@@ -1260,6 +1260,20 @@ describe('a managed Claude Code exec compacts inside the model window', () => {
     expect(exec.env.CLAUDE_CODE_MAX_CONTEXT_TOKENS).toBe('');
   });
 
+  it('a Claude model narrowed by a context limit gets the narrowed window in both', () => {
+    // The org's context limit narrows the window below the CLI's 200K: the
+    // exec names it in both variables. The CLI compacts inside it through
+    // the first; the second it reads only for an id it does not know as
+    // Claude's (2.1.285), so a Claude model keeps its own model window — the
+    // CLI's side of that is not something this test can run.
+    const exec = buildHarnessExec(
+      fact('claude-code'),
+      managedSpec({ model: 'claude-sonnet-4-6', contextWindow: 150_000 }),
+    );
+    expect(exec.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW).toBe('150000');
+    expect(exec.env.CLAUDE_CODE_MAX_CONTEXT_TOKENS).toBe('150000');
+  });
+
   it('a byo exec leaves the CLI on its own sizing', () => {
     const exec = buildHarnessExec(fact('claude-code'), {
       prompt: 'p',
