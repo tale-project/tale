@@ -997,6 +997,60 @@ describe('live yaml-js backend', () => {
     expect((output as { suggestions: unknown[] }).suggestions).toHaveLength(5);
   });
 
+  // A small local model reads these results, so each snippet stays short; a
+  // newer SearXNG gives each answer as an object with an `answer` field.
+  it('clips long SearXNG snippets and reads object answers', async () => {
+    const searched = await callShipped('searxng', 'search', 200, {
+      query: 'long',
+      results: [
+        {
+          title: 'T'.repeat(400),
+          url: 'https://example.com/long',
+          content: 'S'.repeat(2000),
+          engines: ['brave'],
+        },
+      ],
+      answers: [{ answer: 'An answer.', url: 'https://example.com/a' }, 'Old'],
+      suggestions: [],
+    });
+    expect(searched).toMatchObject({ status: 'ok' });
+    const output = (searched as { output: Record<string, unknown> }).output;
+    const [hit] = output.results as Array<{ title: string; snippet: string }>;
+    expect(hit.title).toHaveLength(300);
+    expect(hit.snippet).toHaveLength(500);
+    expect(hit.snippet.endsWith('…')).toBe(true);
+    expect(output.answers).toEqual(['An answer.', 'Old']);
+  });
+
+  it('names the json format when a SearXNG instance answers HTML', async () => {
+    fetchStub.mockImplementation(
+      async () =>
+        new Response('<!doctype html><title>SearXNG</title>', {
+          status: 200,
+          headers: { 'content-type': 'text/html' },
+        }),
+    );
+    const failed = await executeConnectorAction({
+      connector: 'searxng',
+      action: 'search',
+      input: { query: 'anything' },
+      caller: { kind: 'workflow', runId: 'run_1', nodeId: 'node_1' },
+      ctx: {
+        organizationId: ORG,
+        mode: 'live',
+        credentials: resolver({
+          authMethod: 'bearer',
+          secrets: LIVE_SECRETS,
+          endpoint: LIVE_ENDPOINTS.searxng,
+        }),
+      },
+    }).catch((error: unknown) => error);
+    expect(failed).toBeInstanceOf(ConnectorError);
+    expect((failed as ConnectorError).message).toContain(
+      'enable the json format',
+    );
+  });
+
   it('refuses a SearXNG answer that is not a success, naming the status', async () => {
     const failed = await callShipped('searxng', 'search', 404, {
       error: 'not found',

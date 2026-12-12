@@ -35,13 +35,13 @@ facet**
   seeded FROM the URL, not bound to it: the facet is multi-select, so the moment
   the operator touches the facet (or clears filters) the param is removed from
   the URL and the facet takes over.
-- The catalog ships 23 connector definitions
-  (`configs/platform/system/connectors/`), but the six **platform-auth**
-  connectors (conversation, document, knowledge, notify, sandbox, task) never
-  reach the client — the listing drops them, so the add-dialog
-  picker offers **17** vendors: confluence, discord, forgejo, github, glitchtip,
+- The catalog ships 25 connector definitions
+  (`configs/platform/system/connectors/`), but the seven **platform-auth**
+  connectors (automation, conversation, document, knowledge, notify, sandbox,
+  task) never reach the client — the listing drops them, so the add-dialog
+  picker offers **18** vendors: confluence, discord, forgejo, github, glitchtip,
   gmail, google-drive, http, imap-smtp, jev (**Jev decisions**), outlook,
-  shopify, slack, tavily, teams, twilio, webdav.
+  searxng, shopify, slack, tavily, teams, twilio, webdav.
 - Both legacy MCP routes redirect in **one hop** to `…/settings/connectors`.
   The MCP **endpoint** section (the platform's own inbound MCP surface) renders
   on `/dashboard/{org}/settings/api/mcp`.
@@ -101,7 +101,7 @@ Sign in as an owner/admin — the page requires the `developerSettings` ability
   the way in — never a bare empty grid.
 - [ ] `CONN-F3` · **Catalog picker (step 1)** — **Add credential** → A dialog
   titled **Add credential** (`settings.credentials.catalog.title`) with its
-  own search (`settings.connectors.searchPlaceholder`). 17 vendors in one list
+  own search (`settings.connectors.searchPlaceholder`). 18 vendors in one list
   (each row: icon, name, tags + action count meta
   `settings.connectors.card.actionCount`); configured vendors carry a
   **Configured** badge (`settings.credentials.catalog.configured`). The
