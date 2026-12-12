@@ -24,6 +24,8 @@ import { releaseTurnKey } from '../automations/agent_host';
 import { loadHarnesses } from '../lib/providers/load_system_config';
 import { resolveModel } from '../lib/providers/resolve_model';
 import { encryptSecret } from '../lib/secret_box';
+import { provisionSessionGatewayKey } from '../node_only/sandbox/gateway_provisioning';
+import { GatewayProvisioningError } from '../node_only/sandbox/gateway_provisioning_error';
 import { SessionMemoryBusyError } from '../node_only/sandbox/helpers/session_client';
 import { resolveProviderCredential } from '../provider_credentials/resolve_credential';
 import {
@@ -189,11 +191,11 @@ vi.mock('../lib/providers/resolve_vision_model', () => ({
   resolveTurnVisionModel: async () => null,
 }));
 vi.mock('../node_only/sandbox/gateway_provisioning', () => ({
-  provisionSessionGatewayKey: async () => ({
+  provisionSessionGatewayKey: vi.fn(async () => ({
     token: 'test-token',
     keyId: 'key-new',
     keyHash: 'hash-new',
-  }),
+  })),
 }));
 vi.mock('../node_only/sandbox/turn_equipment', () => ({
   resolveConfinedTurnEnv: async () => ({}),
@@ -1203,6 +1205,39 @@ describe('a task agent steer restart', () => {
       expect(console.error).not.toHaveBeenCalled();
     },
   );
+
+  it('fails a restart whose provider host the deployment refuses, unretried', async () => {
+    // The restart mints the turn's key again, and the provider host policy
+    // refuses it as it refused the start: a retry would meet it unchanged.
+    vi.mocked(provisionSessionGatewayKey).mockRejectedValueOnce(
+      new GatewayProvisioningError(
+        'gateway',
+        'Provider "local-inference" cannot serve this session: its credential could not be pushed to the sandbox LLM gateway (Provider host "relay" resolves to a private/loopback address. Set TALE_ALLOW_PRIVATE_PROVIDER_HOSTS=1 in the platform process env to enable self-hosted backends.)',
+        {
+          cause: new AppError({
+            code: 'PRIVATE_HOST_BLOCKED',
+            message:
+              'Provider host "relay" resolves to a private/loopback address.',
+          }),
+        },
+      ),
+    );
+    const { ctx, mutations } = makeCtx({ status: 'running', execId: 'exec-1' });
+
+    await steerWithComment(ctx);
+
+    const failed = mutations.find(
+      (m) => m.name === 'tasks/agent_runs:markTaskAgentRunFailed',
+    )?.args;
+    expect(failed).toMatchObject({
+      runId: 'run-1',
+      failureCode: 'provider_host_refused',
+    });
+    expect(String(failed?.error)).toContain(
+      'TALE_ALLOW_PRIVATE_PROVIDER_HOSTS=1',
+    );
+    expect(budgetAfter(failed?.failureCode)).toMatchObject({ retry: false });
+  });
 
   it('still fails a restart that broke for any other reason, spending an attempt [TASK-R25]', async () => {
     io.windows = [new Error('sandbox session exec failed (500)')];

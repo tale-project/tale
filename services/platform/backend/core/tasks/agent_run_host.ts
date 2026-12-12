@@ -86,6 +86,7 @@ import {
 } from '../node_only/sandbox/capacity_refusal';
 import type { TurnConnectorCaller } from '../node_only/sandbox/connectors_bridge';
 import { provisionSessionGatewayKey } from '../node_only/sandbox/gateway_provisioning';
+import { isProviderHostRefusal } from '../node_only/sandbox/gateway_provisioning_error';
 import {
   ExecDiskFullError,
   isSessionExecLimitResult,
@@ -3211,10 +3212,14 @@ export async function steerTaskAgentTurnImpl(
         // Retryable: the retry run's resume prompt carries the comment via
         // the discussion delta, so the steer is not lost with the restart.
         // Except for an attachment the store no longer holds — the restart
-        // re-stages the brief, and a retry would meet the same 404.
+        // re-stages the brief, and a retry would meet the same 404 — and a
+        // provider host the deployment's policy refuses, which the restart's
+        // mint meets as the start did.
         failureCode: isTaskInputMissingError(err)
           ? 'input_missing'
-          : 'steer_restart_failed',
+          : isProviderHostRefusal(err)
+            ? 'provider_host_refused'
+            : 'steer_restart_failed',
         ...(retryAtMs !== undefined ? { retryAtMs } : {}),
       },
     );

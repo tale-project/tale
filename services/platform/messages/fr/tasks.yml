@@ -136,6 +136,7 @@ agentRun:
     usage_limit: L’abonnement avec lequel travaille cet agent a atteint sa limite d’utilisation et n’a pas été réinitialisé tant que l’exécution pouvait attendre. Relance l’agent une fois la limite réinitialisée, ou connecte un autre appareil.
     model: Le modèle d’IA derrière cet agent a échoué avant la fin du travail. Relance l’agent — s’il échoue encore, demande à un admin de vérifier le fournisseur d’IA.
     start: L’exécution n’a pas pu démarrer. Réessaie — si elle échoue encore, montre à un admin ce que l’exécution a signalé dans « Détails ».
+    provider_host: Cette installation ne laisse pas les agents joindre l’adresse de leur fournisseur d’IA, donc l’exécution n’a pas pu démarrer, et la relancer n’y change rien. Montre à la personne qui exploite Tale ce que l’exécution a signalé dans « Détails », puis relance l’agent une fois le réglage modifié.
     interrupted: L’exécution a été interrompue avant que l’agent ait terminé. Relance l’agent.
     out_of_memory: La sandbox de l’agent a manqué de mémoire, son travail a donc été arrêté. Relance l’agent — si cela se reproduit, demande à un admin de donner plus de mémoire aux agents.
     stalled: L’agent ne répondait plus — il n’a rien affiché et n’a presque rien fait pendant longtemps —, sa sandbox l’a donc arrêté. Relance l’agent — s’il s’arrête encore, montre à un admin ce que l’exécution a signalé dans « Détails ».

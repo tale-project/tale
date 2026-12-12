@@ -78,7 +78,12 @@ export type WorkflowAgentFailureCode =
    * room and no retry: once the Destroy settles, a re-kick would continue
    * the run in a fresh, empty workspace, without what its earlier steps
    * left there. */
-  | 'sandbox_destroying';
+  | 'sandbox_destroying'
+  /** The deployment's provider host policy refused the model's provider at
+   * the start (a private address the backend does not admit, or a cloud
+   * metadata endpoint): the backend's environment decides it, which a
+   * re-kick meets unchanged, so none follows. */
+  | 'provider_host_refused';
 
 /** The longest an agent node waits for sandbox room before its run fails:
  * room frees as other work settles, but a deployment whose capacity is
@@ -158,6 +163,7 @@ const NO_RETRY_FAILURE_CODES: ReadonlySet<string> = new Set([
   'ask_expired',
   'budget_exceeded',
   'sandbox_destroying',
+  'provider_host_refused',
 ] satisfies WorkflowAgentFailureCode[]);
 
 export function isWorkflowAgentRetryable(code: string | undefined): boolean {

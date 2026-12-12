@@ -84,6 +84,7 @@ import {
   settlementPending,
 } from '../node_only/sandbox/gateway_key_settlement';
 import { provisionSessionGatewayKey } from '../node_only/sandbox/gateway_provisioning';
+import { isProviderHostRefusal } from '../node_only/sandbox/gateway_provisioning_error';
 import {
   describeStageSkips,
   renewSessionPlace,
@@ -1503,6 +1504,12 @@ export function classifyWorkflowStartFailure(
       ...(noRoom.queue !== undefined ? { roomQueued: true as const } : {}),
     };
   }
+  if (isProviderHostRefusal(err)) {
+    return {
+      reason: `the agent turn could not start: ${runFailureMessage(err)}`,
+      failureCode: 'provider_host_refused',
+    };
+  }
   const retryAtMs = credentialRetryAtMs(err);
   return {
     reason: `the agent turn could not start: ${runFailureMessage(err)}`,
@@ -2641,11 +2648,15 @@ export async function resumeWorkflowAgentTurnWithAnswerImpl(
             roomWait !== undefined
               ? roomWait.reason
               : `the agent turn could not resume after the answer: ${destroying ? SANDBOX_DESTROY_PENDING_MESSAGE : runFailureMessage(err)}`,
+          // A provider host the deployment's policy refuses meets the
+          // resume's mint as it met the start's: no re-kick changes it.
           failureCode: destroying
             ? 'sandbox_destroying'
             : noRoom
               ? 'sandbox_capacity'
-              : 'resume_failed',
+              : isProviderHostRefusal(err)
+                ? 'provider_host_refused'
+                : 'resume_failed',
           ...(retryAtMs !== undefined ? { retryAtMs } : {}),
           ...(roomWait?.retryAfterMs !== undefined
             ? { retryAfterMs: roomWait.retryAfterMs }

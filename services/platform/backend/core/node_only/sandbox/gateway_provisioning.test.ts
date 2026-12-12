@@ -10,6 +10,7 @@ import {
   gatewayProvisioningFailureStage,
   provisionSessionGatewayKey,
 } from './gateway_provisioning';
+import { isProviderHostRefusal } from './gateway_provisioning_error';
 import {
   applyGatewayConfig,
   ensureModelPricingOverride,
@@ -638,6 +639,36 @@ describe('provisionSessionGatewayKey', () => {
       'Provider "openrouter" cannot serve this session: its credential could not be pushed to the sandbox LLM gateway (llm-gateway update key for openrouter/org org_1 failed (503): upstream unavailable)',
     );
     expect(applyGatewayConfig).not.toHaveBeenCalled();
+    expect(mintVirtualKey).not.toHaveBeenCalled();
+  });
+
+  it('names the provider host refusal over an earlier transient failure', async () => {
+    // provisionProviders reports every record that did not land; a refusal
+    // by the provider host policy is the one a retry cannot change, so it is
+    // the one the start reports, wherever it sits in the list.
+    mockedResolve.mockResolvedValue(apiKeyResolution());
+    vi.mocked(provisionProviders).mockResolvedValueOnce([
+      {
+        name: 'openrouter',
+        error: new Error('llm-gateway update key failed (503)'),
+      },
+      {
+        name: 'openrouter',
+        error: new AppError({
+          code: 'PRIVATE_HOST_BLOCKED',
+          message:
+            'Provider host "relay" resolves to a private/loopback address. Set TALE_ALLOW_PRIVATE_PROVIDER_HOSTS=1 in the platform process env to enable self-hosted backends.',
+        }),
+      },
+    ]);
+    const refusal = await provisionSessionGatewayKey(fakeCtx(), {
+      organizationId: 'org_1',
+      sessionId: 'sess-2e',
+      allowedModels: MODELS,
+      budgetCents: 100,
+    }).catch((error: unknown) => error);
+    expect(isProviderHostRefusal(refusal)).toBe(true);
+    expect(String(refusal)).toContain('TALE_ALLOW_PRIVATE_PROVIDER_HOSTS=1');
     expect(mintVirtualKey).not.toHaveBeenCalled();
   });
 

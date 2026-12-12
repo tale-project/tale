@@ -1463,6 +1463,7 @@ const AGENT_RUN_FAILED_BODY_KEY: Record<TaskRunFailureClass, string> = {
   model_capacity: 'agentRunFailedBody',
   usage_limit: 'agentRunFailedBody',
   start: 'agentRunFailedBody',
+  provider_host: 'agentRunFailedProviderHostBody',
   interrupted: 'agentRunFailedBody',
   stalled: 'agentRunFailedBody',
   out_of_memory: 'agentRunFailedBody',
