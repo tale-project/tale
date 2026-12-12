@@ -564,6 +564,7 @@ describe('an automation agent turn', () => {
     expect(io.instructions[0]).toContain('including ask_human');
     expect(io.instructions[0]).toContain('2026 Q1');
     expect(io.starts[0]?.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW).toBe('32768');
+    expect(io.starts[0]?.env.CLAUDE_CODE_MAX_CONTEXT_TOKENS).toBe('32768');
     // The serving connector's entry, and the starter's limit through this
     // exec's op.
     expect(resolveModel).toHaveBeenCalledExactlyOnceWith(
@@ -1073,6 +1074,7 @@ describe('an automation agent turn', () => {
     const resumed = io.starts[0];
     expect(resumed?.execId).not.toBe('exec-asking');
     expect(resumed?.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW).toBe('65536');
+    expect(resumed?.env.CLAUDE_CODE_MAX_CONTEXT_TOKENS).toBe('65536');
     expect(io.builds).toEqual([
       {
         execId: resumed?.execId,

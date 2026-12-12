@@ -1010,6 +1010,7 @@ describe('claude reasoning levers scope to Claude models', () => {
         CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1',
         // 1M is not below the CLI's own 200K assumption: it sizes itself.
         CLAUDE_CODE_AUTO_COMPACT_WINDOW: '',
+        CLAUDE_CODE_MAX_CONTEXT_TOKENS: '',
       });
     },
   );
@@ -1208,11 +1209,16 @@ describe('a managed Claude Code exec compacts inside the model window', () => {
   // model serving 32,768 let a turn grow to ~140K, whose prefill outlasted
   // the CLI's 30-minute stream watchdog, so the turn never finished. The
   // exec hands the CLI the model's own window — only below that 200K
-  // assumption, so a Claude model keeps the window the CLI gives it.
+  // assumption, so a Claude model keeps the window the CLI gives it. The
+  // window goes to both variables: CLAUDE_CODE_AUTO_COMPACT_WINDOW alone is
+  // floored at 100,000 by the CLI (2.1.285), so a 65,536-token model still
+  // compacted only near 67K, past its window, until
+  // CLAUDE_CODE_MAX_CONTEXT_TOKENS named the window itself.
   const localModel = 'local-inference/qwen3-32b';
 
   it.each([
     [32_768, '32768'],
+    [65_536, '65536'],
     [131_072, '131072'],
     [199_999, '199999'],
   ] as const)('a %i-token window reaches the CLI', (window, expected) => {
@@ -1221,6 +1227,10 @@ describe('a managed Claude Code exec compacts inside the model window', () => {
       managedSpec({ model: localModel, contextWindow: window }),
     );
     expect(exec.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW).toBe(expected);
+    // The CLI's own model window, which the compaction window above can only
+    // narrow and never below 100,000: without it a 65,536-token model is
+    // compacted near 67K, after the server has refused the prompt.
+    expect(exec.env.CLAUDE_CODE_MAX_CONTEXT_TOKENS).toBe(expected);
   });
 
   it.each([
@@ -1237,6 +1247,7 @@ describe('a managed Claude Code exec compacts inside the model window', () => {
     );
     // Empty, which the CLI ignores: it keeps its own window.
     expect(exec.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW).toBe('');
+    expect(exec.env.CLAUDE_CODE_MAX_CONTEXT_TOKENS).toBe('');
   });
 
   it('a Claude model keeps its own 1M window at the catalog’s 200K', () => {
@@ -1246,6 +1257,7 @@ describe('a managed Claude Code exec compacts inside the model window', () => {
     );
     expect(exec.argv).toContain('claude-opus-4-8[1m]');
     expect(exec.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW).toBe('');
+    expect(exec.env.CLAUDE_CODE_MAX_CONTEXT_TOKENS).toBe('');
   });
 
   it('a byo exec leaves the CLI on its own sizing', () => {
@@ -1257,6 +1269,7 @@ describe('a managed Claude Code exec compacts inside the model window', () => {
       workdir: '/agent/workspace',
     });
     expect(exec.env).not.toHaveProperty('CLAUDE_CODE_AUTO_COMPACT_WINDOW');
+    expect(exec.env).not.toHaveProperty('CLAUDE_CODE_MAX_CONTEXT_TOKENS');
   });
 
   // Claude Code reads the window from its environment, Pi and OpenCode
@@ -1278,6 +1291,7 @@ describe('a managed Claude Code exec compacts inside the model window', () => {
         const exec = buildHarnessExec(harness, withWindow(undefined));
         expect(exec).toEqual(buildHarnessExec(harness, withWindow(32_768)));
         expect(exec.env).not.toHaveProperty('CLAUDE_CODE_AUTO_COMPACT_WINDOW');
+        expect(exec.env).not.toHaveProperty('CLAUDE_CODE_MAX_CONTEXT_TOKENS');
       }
     },
   );

@@ -934,6 +934,7 @@ describe('a task agent start', () => {
     );
     expect(io.instructions[0]).toContain('Unterlagen prüfen');
     expect(io.starts[0]?.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW).toBe('32768');
+    expect(io.starts[0]?.env.CLAUDE_CODE_MAX_CONTEXT_TOKENS).toBe('32768');
     // The context limit is read for the run's starter, through this very
     // exec's op.
     expect(
@@ -956,6 +957,7 @@ describe('a task agent start', () => {
     await startTaskAgentTurnImpl(ctx, { ...KEYS, sweep: true } as never);
 
     expect(io.starts[0]?.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW).toBe('16384');
+    expect(io.starts[0]?.env.CLAUDE_CODE_MAX_CONTEXT_TOKENS).toBe('16384');
     // The output limit never passes the narrowed window.
     expect(io.builds).toEqual([
       { execId: 'exec-1', contextWindow: 16_384, maxOutputTokens: 16_384 },
@@ -1016,6 +1018,7 @@ describe('a task agent start', () => {
     expect(io.starts.map((s) => s.execId)).toEqual(['exec-1', 'exec-1']);
     for (const start of io.starts) {
       expect(start.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW).toBe('32768');
+      expect(start.env.CLAUDE_CODE_MAX_CONTEXT_TOKENS).toBe('32768');
     }
     // The output limit rides both builds too, from the one catalog read.
     expect(io.builds).toEqual([
@@ -1039,6 +1042,7 @@ describe('a task agent start', () => {
     );
     expect(io.instructions[0]).toContain('Unterlagen prüfen');
     expect(io.starts[0]?.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW).toBe('');
+    expect(io.starts[0]?.env.CLAUDE_CODE_MAX_CONTEXT_TOKENS).toBe('');
     expect(console.error).not.toHaveBeenCalled();
   });
 });

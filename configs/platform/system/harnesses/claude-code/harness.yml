@@ -231,9 +231,26 @@ exec:
       # marker) down to the catalog's 200,000. Otherwise, and when the
       # window is unknown, the value is empty, which the CLI ignores.
       CLAUDE_CODE_AUTO_COMPACT_WINDOW: '${model.contextWindow}'
+      # The variable above cannot go below the CLI's floor, so a model that
+      # serves fewer than about 67,000 tokens still outgrew its window before
+      # the CLI compacted: a server that holds a 65,536-token model to its
+      # window refused the turn's next request (400, prompt too long), and
+      # every retry resumed the same conversation into the same refusal. The
+      # model window in that min() is the CLI's own, which for an id it does
+      # not know is 200,000 unless CLAUDE_CODE_MAX_CONTEXT_TOKENS names it, so
+      # the same value goes there too: min(65,536, max(100,000, 65,536)) is
+      # the model's own window, and the CLI compacts near 32,500 (the window,
+      # minus the smaller of max output and 20,000, minus 13,000). Read on
+      # 2.1.285: the CLI takes this variable only for an id it does not know
+      # as Claude's, so a Claude model keeps its own window. From 100,000 up
+      # the compaction point is unchanged; what moves is the CLI's last-resort
+      # stop, which refuses to send a prompt that compaction could not shrink
+      # once it leaves less than the smaller of max output and 20,000, plus
+      # 3,000, of the window: that is now the model's window, not 200,000.
+      CLAUDE_CODE_MAX_CONTEXT_TOKENS: '${model.contextWindow}'
   # The window the CLI assumes on its own for a model it does not know:
   # ${model.contextWindow} carries only a smaller one (see
-  # CLAUDE_CODE_AUTO_COMPACT_WINDOW above).
+  # CLAUDE_CODE_AUTO_COMPACT_WINDOW and CLAUDE_CODE_MAX_CONTEXT_TOKENS above).
   contextWindow:
     below: 200000
   # Vision lane (managed): the in-image tools (`tale-vision` batch CLI,
