@@ -398,6 +398,12 @@ when the baked browser is present. Explicit browser, executable and configuratio
 overrides keep the real server's installation behavior. Office, PDF, CJK fonts,
 XeTeX, all managed harnesses and Docker tooling remain available offline.
 
+A C toolchain (`build-essential` and `pkg-config`) is part of the image, so a
+coding agent can build native code: Rust links every binary through `cc`, and
+node-gyp modules and Python packages without a wheel for the platform compile
+C or C++. A session cannot install it itself, because its root is read-only and
+its user is not root.
+
 The runtime's image-validation budget measures the sum of unpacked image layers,
 including files superseded in later layers. It does not use packed OCI content
 size, which Docker's containerd store can report through `image inspect .Size`.
