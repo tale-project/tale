@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process';
 import {
   chmodSync,
   mkdtempSync,
+  readFileSync,
   realpathSync,
   rmSync,
   symlinkSync,
@@ -184,7 +185,7 @@ printf '\\f\\n  \\n'
 
     const { status, stdout } = runHook(pdf, {
       TALE_VISION_READ_POLYFILL: '1',
-      TALE_VISION_MODEL: undefined,
+      TALE_VISION_MODEL: '',
     });
     expect(status).toBe(0);
     const reason = denyReason(stdout);
@@ -219,6 +220,61 @@ EOF
     expect(reason).toContain('INV-2026-001');
     expect(reason).toContain('pdftoppm');
     expect(reason).toContain('Do NOT Read the .pdf again');
+  });
+
+  // On a small context window the platform caps a Read's result
+  // (CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS). The hook's reason is a Read's
+  // result in all but name: it inlines no more than that budget, at about
+  // three bytes a token, and saves the whole text to a file read in parts.
+  test('long PDF text on a capped Read: the beginning inline, the whole text in a file', () => {
+    const page = 'Erwägung 4.2: Die Beschwerde wird abgewiesen. '.repeat(40);
+    writeFake(
+      'pdftotext',
+      `#!/bin/bash
+printf '%s' '${page}'
+`,
+    );
+    const pdf = join(workDir, 'decision.pdf');
+    writeFileSync(pdf, '%PDF-fake');
+
+    const { status, stdout } = runHook(pdf, {
+      TALE_VISION_READ_POLYFILL: '1',
+      TALE_VISION_MODEL: '',
+      TMPDIR: workDir,
+      CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS: '100',
+    });
+    expect(status).toBe(0);
+    const reason = denyReason(stdout);
+    const match = /the whole text is in (\S+\.txt):/.exec(reason);
+    expect(match).not.toBeNull();
+    const saved = readFileSync(match?.[1] ?? '', 'utf8');
+    expect(saved).toBe(page);
+    // 100 tokens at three bytes each: the inline text is that beginning alone.
+    const inline = reason.slice(reason.indexOf(']') + 1).trim();
+    expect(Buffer.byteLength(inline)).toBeLessThanOrEqual(300);
+    expect(page.startsWith(inline.slice(0, 40))).toBe(true);
+  });
+
+  test('a PDF text within the budget stays whole and inline', () => {
+    writeFake(
+      'pdftotext',
+      `#!/bin/bash
+cat <<'EOF'
+Invoice number INV-2026-001 Supplier: Marmi Stone AG
+EOF
+`,
+    );
+    const pdf = join(workDir, 'invoice.pdf');
+    writeFileSync(pdf, '%PDF-fake');
+    const { stdout } = runHook(pdf, {
+      TALE_VISION_READ_POLYFILL: '1',
+      TALE_VISION_MODEL: '',
+      TMPDIR: workDir,
+      CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS: '100',
+    });
+    const reason = denyReason(stdout);
+    expect(reason).toContain('INV-2026-001');
+    expect(reason).not.toContain('the whole text is in');
   });
 
   test('PDF with little/no text: deny + scan guidance only', () => {

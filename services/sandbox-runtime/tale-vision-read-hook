@@ -11,12 +11,16 @@
 #
 # Goals:
 #   1. Images (png/jpg/…) never reach the text-only model — transcribe via the
-#      gateway vision model and DENY the native read.
+#      gateway vision model, or say that nothing could read it when there is
+#      none, and DENY the native read.
 #   2. PDFs never reach the text-only model as Claude Code `file` content
 #      blocks (DeepSeek and other text-only providers 400 on `file` /
-#      `image_url`). Instead: extract text with pdftotext when present; when
-#      the PDF is scan-only / hybrid, tell the agent to pdftoppm → Read PNGs
-#      (which then hit the image path above).
+#      `image_url`). Instead: extract text with pdftotext when present, inline
+#      no more of it than a Read would return and save a longer text whole to
+#      a file the agent reads in parts; when the PDF is scan-only / hybrid,
+#      tell the agent to pdftoppm → Read PNGs (which then hit the image path
+#      above), or, with no vision model, that its scanned pages cannot be
+#      read here.
 #
 # A no-op (allow) for every non-text-only agent and every non-image/non-PDF
 # read. Registered in /etc/claude-code/managed-settings.json (PreToolUse: Read).
@@ -84,9 +88,31 @@ Do NOT Read the .pdf again with the Read tool — native PDF reads inject unsupp
     fi
 
     if [ "${#compact}" -ge 40 ]; then
-      # Cap reason size so a huge text PDF doesn't blow the hook payload.
-      body=$(printf '%s' "$extracted" | head -c 120000)
-      emit_deny "[Your own model cannot ingest PDF file blocks. Extracted text from this PDF via pdftotext follows. ${raster_hint}]
+      # Cap what goes inline. A Read never hands the model more than
+      # CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS (the platform sets it for a
+      # small context window), and this reason is a Read's result in all but
+      # name: at about three bytes a token, the same budget, and never more
+      # than 120,000 bytes. A longer text goes whole to a file of its own,
+      # which the agent reads in parts.
+      inline_max=120000
+      read_tokens="${CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS:-}"
+      if [[ "$read_tokens" =~ ^[0-9]+$ ]] && [ "$read_tokens" -gt 0 ] && [ $((read_tokens * 3)) -lt "$inline_max" ]; then
+        inline_max=$((read_tokens * 3))
+      fi
+      body=$(printf '%s' "$extracted" | head -c "$inline_max")
+      more=""
+      if [ "${#extracted}" -gt "${#body}" ]; then
+        text_dir="${TMPDIR:-/tmp}/tale-pdf-text"
+        key=$(printf '%s' "$file_path" | cksum | cut -d ' ' -f 1)
+        base=$(basename "$file_path")
+        text_file="$text_dir/${base%.*}-$key.txt"
+        if mkdir -p "$text_dir" 2>/dev/null && printf '%s' "$extracted" >"$text_file" 2>/dev/null; then
+          more=" Only its beginning follows; the whole text is in $text_file: Read that file in parts (offset and limit), never all at once."
+        else
+          more=" Only its beginning follows, and the rest could not be saved: say that the text was cut."
+        fi
+      fi
+      emit_deny "[Your own model cannot ingest PDF file blocks. Extracted text from this PDF via pdftotext follows.${more} ${raster_hint}]
 
 $body"
     else

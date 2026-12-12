@@ -62,7 +62,7 @@ Désactiver l’interrupteur fait refuser l’appel suivant avec `403 MODEL_API_
 
 Un agent textuel a besoin d’aide pour lire une image, comme une capture d’écran ou une page scannée. La section du modèle de vision choisit celui qui la décrit pour l’agent. Un agent dont le propre modèle lit les images les lit lui-même ; le modèle de vision sert encore les outils d’image que les scripts et agents de code appellent dans leur bac à sable, comme la transcription par lots de pages scannées. Chaque agent géré en reçoit donc un dès qu’un modèle accessible existe.
 
-Sans modèle de vision accessible, un agent textuel reçoit tout de même le texte d’un PDF qu’il lit. Une image ou une page scannée qu’il ne peut pas lire est refusée avec la mention que rien ne l’a lue : l’agent le dit, au lieu que l’exécution échoue.
+Sans modèle de vision accessible, un agent textuel reçoit tout de même la couche de texte d’un PDF qu’il lit. Une image ou une page scannée qu’il ne peut pas lire est refusée avec la mention que rien ne l’a lue : l’agent le dit, au lieu que l’exécution échoue.
 
 Laisse la sélection du modèle de lecture sur automatique pour suivre le catalogue disponible. Tale préfère un modèle de vision recommandé, puis une option accessible peu coûteuse. Le texte sous la sélection indique le choix actuel et sa raison.
 

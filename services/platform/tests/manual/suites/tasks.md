@@ -1787,4 +1787,4 @@ Configure a provider whose only chat model reads no images (its catalog entry sa
 images) and leave **Vision model** on **Automatic** with nothing in the organization that reads
 images, so the vision lane finds no model.
 
-- [ ] `TASK-F100` · **An attached PDF reaches a text-only model as its text** — Attach a PDF with a text layer and a one-page scanned PDF to a task and start the agent → the run finishes without a provider error about a file or image block; its transcript shows the first PDF's text handed over in place of a native read and the scanned page named as unreadable, never guessed.
+- [ ] `TASK-F100` · **An attached PDF reaches a text-only model as its text** — Attach a PDF with a text layer and a one-page scanned PDF to a task and start the agent → the run finishes without a provider error about a file or image block; its transcript shows the text-layer PDF's text handed over in place of a native read and the scanned PDF's page named as unreadable, never guessed.
