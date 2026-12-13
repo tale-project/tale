@@ -89,6 +89,7 @@ agentRunFailedBudgetBody: 'Ein Nutzungslimit hat den Agenten bei "{title}" gesto
 agentRunFailedPolicyBody: 'Die Inhaltsrichtlinie deiner Organisation hat den Agenten bei "{title}" gestoppt. Passe die Aufgabe an oder frag einen Admin nach der Richtlinie, und starte den Agenten dann erneut.'
 agentRunFailedSetupBody: 'Dem Agenten für "{title}" fehlt etwas, das er braucht. Ein Redakteur oder Admin kann das im Tab "Agenten" des Projekts beheben.'
 agentRunFailedInputBody: 'Ein Anhang von "{title}" ist nicht mehr im Speicher. Entferne ihn aus der Aufgabe oder lade ihn erneut hoch, und starte den Agenten dann erneut.'
+agentRunFailedProviderHostBody: 'Der Agent für "{title}" konnte nicht starten: Diese Installation lässt Agenten ihren KI-Anbieter nicht erreichen. Ein erneuter Start ändert nichts, bis die Person, die Tale betreibt, die Einstellung ändert, die die Aufgabe nennt.'
 email:
   cta: In Tale öffnen
   openLink: Link öffnen
