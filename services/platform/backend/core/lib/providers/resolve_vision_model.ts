@@ -91,11 +91,23 @@ export interface VisionModelPick {
  * OWN image and PDF reads through it — the polyfill only a text-only serving
  * model needs. A vision-capable serving model reads its own images natively
  * and keeps the lane for in-sandbox tools (batch transcription from scripts).
+ *
+ * `model` is null for a serving model whose catalog entry says it does not
+ * see images, in an organization that reaches no vision model: the polyfill
+ * still keeps its reads from it — a PDF's text needs no vision model, and an
+ * image is refused with a reason — where a native read would send it a file
+ * or image block, which a text-only provider answers with a 400 that fails
+ * the turn and every retry of the same conversation. A serving model with no
+ * catalog entry gets no such lane: it may see images that nothing records.
  */
 export interface TurnVision {
-  readonly model: VisionModelPick;
+  readonly model: VisionModelPick | null;
   readonly polyfillReads: boolean;
 }
+
+/** A serving model its catalog calls text-only, with no vision model to
+ * reach. */
+const TEXT_ONLY_READS: TurnVision = { model: null, polyfillReads: true };
 
 type VisionModelPolicyCode =
   | 'VISION_MODEL_POLICY_INVALID'
@@ -141,11 +153,16 @@ function pinnedResolutionFailure(error: unknown): VisionModelPolicyError {
  *
  * Failure semantics follow the serving model: a text-only serving keeps the
  * strict rules (a pinned model that cannot be served, or an unreadable pin,
- * refuses the turn; nothing reachable leaves the turn text-only with a
- * warning). A vision-capable serving model never loses its turn over the
- * lane: when nothing else resolves — or the pin cannot be read or served —
- * the lane falls back to the serving model itself (`source: 'serving'`),
- * which the operator already selected for this very turn.
+ * refuses the turn). When nothing is reachable, a serving model its catalog
+ * calls text-only keeps its reads polyfilled with no lane model, with a
+ * warning when the resolution failed rather than found nothing; one the
+ * catalog does not list, or a catalog that could not be read at all, leaves
+ * the turn as it was, with no lane and no polyfill, since nothing says
+ * whether the serving model sees images. A vision-capable serving model
+ * never loses its turn over the lane: when nothing else resolves — or the
+ * pin cannot be read or served — the lane falls back to the serving model
+ * itself (`source: 'serving'`), which the operator already selected for this
+ * very turn.
  */
 export async function resolveTurnVisionModel(
   ctx: ActionCtx,
@@ -153,6 +170,8 @@ export async function resolveTurnVisionModel(
   target: { providerSlug: string; modelId: string },
 ): Promise<TurnVision | null> {
   let servingSeesImages = false;
+  /** Its catalog entry exists and says it does not see images. */
+  let servingKnownTextOnly = false;
   let discovery:
     | { providers: Awaited<ReturnType<typeof resolveProvidersForOrgId>> }
     | { error: unknown };
@@ -166,6 +185,7 @@ export async function resolveTurnVisionModel(
         (candidate) => candidate.id === target.modelId,
       );
       servingSeesImages = entry?.supportsVision === true;
+      servingKnownTextOnly = entry !== undefined && !servingSeesImages;
     }
     discovery = { providers };
   } catch (error) {
@@ -203,7 +223,7 @@ export async function resolveTurnVisionModel(
       pinned,
     );
     if (model !== null) return { model, polyfillReads };
-    return servingLane;
+    return servingLane ?? (servingKnownTextOnly ? TEXT_ONLY_READS : null);
   } catch (err) {
     if (servingLane !== null) {
       console.warn(
@@ -213,11 +233,18 @@ export async function resolveTurnVisionModel(
       return servingLane;
     }
     if (pinned !== null) throw pinnedResolutionFailure(err);
+    if (!servingKnownTextOnly) {
+      console.warn(
+        '[vision-model] turn vision resolution failed (the turn proceeds with no vision lane and its reads not polyfilled):',
+        err,
+      );
+      return null;
+    }
     console.warn(
-      '[vision-model] turn vision resolution failed (turn proceeds text-only):',
+      '[vision-model] turn vision resolution failed (the serving model’s own reads stay polyfilled without a vision model):',
       err,
     );
-    return null;
+    return TEXT_ONLY_READS;
   }
 }
 

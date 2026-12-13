@@ -78,8 +78,19 @@ export const resolveWorkflowAgentServing: typeof import('../../../backend/core/l
   async () => ({ lane: 'gateway', providerSlug: 'fixture', modelId: 'model' });
 export const resolveTurnImageGeneration: typeof import('../../../backend/core/lib/providers/resolve_image_model.ts').resolveTurnImageGeneration =
   async () => null;
-export const resolveTurnVisionModel: typeof import('../../../backend/core/lib/providers/resolve_vision_model.ts').resolveTurnVisionModel =
-  async () => null;
+/** The released vision resolver's answer: a lane then always carried its
+ * model (a text-only turn with no vision model to reach answered nothing);
+ * the live one also answers a model-less polyfill, which the released flow
+ * predates. */
+interface ReleasedTurnVision {
+  readonly model: import('../../../backend/core/lib/providers/resolve_vision_model.ts').VisionModelPick;
+  readonly polyfillReads: boolean;
+}
+export const resolveTurnVisionModel = async (
+  _ctx: ActionCtx,
+  _organizationId: string,
+  _target: { providerSlug: string; modelId: string },
+): Promise<ReleasedTurnVision | null> => null;
 export const ensureAgentSession: typeof import('../../../backend/core/node_only/sandbox/agent_session.ts').ensureAgentSession =
   async () => {
     await legacyAgentEvent('session');

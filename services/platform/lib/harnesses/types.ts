@@ -210,11 +210,14 @@ export interface HarnessRunSpec {
    * for every managed gateway turn that resolved one. `polyfillReads` is
    * true for a TEXT-ONLY serving model: the `tale-vision-read-hook` then
    * transcribes the model's own image reads and denies native PDF reads,
-   * and browser tools save screenshots to disk. Only Claude Code wires it;
+   * and browser tools save screenshots to disk. A text-only serving model
+   * whose organization has no vision model to reach gets the polyfill with
+   * no `model`: the hook still hands it a PDF's text and refuses its images,
+   * which it could only answer with an error. Only Claude Code wires it;
    * the rest ignore it.
    */
   readonly vision?: {
-    readonly model: string;
+    readonly model?: string;
     readonly polyfillReads: boolean;
   };
   /**

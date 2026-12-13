@@ -58,6 +58,7 @@ import {
   resolveHarnessTurnModelLimits,
   SPAWNER_OUTAGE_BUDGET_MS,
   spawnerOutageOutlasted,
+  turnVisionSpec,
   type ExternalTurnServing,
   type HarnessTurnModelLimits,
 } from '../chat/external_turn_shared';
@@ -1013,7 +1014,9 @@ interface PreparedServing {
    * `tale-vision-transcribe`), when one resolved. */
   visionModelRef?: string;
   /** The serving model cannot see images: the harness polyfills its own
-   * image and PDF reads through `visionModelRef` (text-only serving). */
+   * image and PDF reads through `visionModelRef` (text-only serving), or,
+   * with no `visionModelRef`, still keeps them from the model: a PDF's text
+   * is extracted and an image refused. */
   visionPolyfillReads?: boolean;
   /** Opaque broker-scoped selected-account hash (subscription-broker only) —
    * stamped on the run row so a retry's vend can exclude it. */
@@ -1066,20 +1069,25 @@ async function mintTurnServing(
     // Every gateway turn gets the org's vision model for the sandbox's vision
     // lane; a text-only serving model additionally has its own image reads
     // (task attachments, scanned PDFs) polyfilled through it instead of
-    // 404ing the turn. Resolved once: the harness needs it, and — when it
-    // polyfills — the op row records it so the run's viewers can see which
-    // model did the reading after the fact.
+    // 404ing the turn — and keeps the polyfill when no vision model is
+    // reachable, so an attached PDF is read as text rather than failing the
+    // turn with the provider's refusal of a file block. Resolved once: the
+    // harness needs it, and — when it polyfills — the op row records it so
+    // the run's viewers can see which model did the reading after the fact.
     const vision = await resolveTurnVisionModel(
       ctx,
       args.organizationId,
       target,
     );
+    // A text-only serving model with no vision model to reach keeps its read
+    // polyfill and has no lane model: nothing to route or to allow.
+    const visionModel = vision?.model ?? null;
     const visionModelRef =
-      vision !== null
+      visionModel !== null
         ? resolveGatewayRouting(
             args.organizationId,
-            vision.model.providerSlug,
-            vision.model.modelId,
+            visionModel.providerSlug,
+            visionModel.modelId,
           ).gatewayModel
         : undefined;
     // The org's spend cap sizes the key: the deployment default, capped by
@@ -1107,7 +1115,7 @@ async function mintTurnServing(
     const key = await provisionSessionGatewayKey(ctx, {
       organizationId: args.organizationId,
       sessionId: args.sessionId,
-      allowedModels: [target, ...(vision !== null ? [vision.model] : [])],
+      allowedModels: [target, ...(visionModel !== null ? [visionModel] : [])],
       budgetCents,
     });
     return {
@@ -1802,14 +1810,10 @@ export async function startTaskAgentTurnImpl(
         // task turn gets the shim even when the agent has no connectors.
         bridgeUrl: connectorsBridgeUrlForSessions(),
         ...(Object.keys(extraEnv).length > 0 ? { extraEnv } : {}),
-        ...(prepared.visionModelRef !== undefined
-          ? {
-              vision: {
-                model: prepared.visionModelRef,
-                polyfillReads: prepared.visionPolyfillReads === true,
-              },
-            }
-          : {}),
+        ...turnVisionSpec(
+          prepared.visionModelRef,
+          prepared.visionPolyfillReads,
+        ),
       };
       const prompts = buildKickPrompts({
         brief,
@@ -3142,14 +3146,7 @@ export async function steerTaskAgentTurnImpl(
       // task turn gets the shim even when the agent has no connectors.
       bridgeUrl: connectorsBridgeUrlForSessions(),
       ...(Object.keys(extraEnv).length > 0 ? { extraEnv } : {}),
-      ...(prepared.visionModelRef !== undefined
-        ? {
-            vision: {
-              model: prepared.visionModelRef,
-              polyfillReads: prepared.visionPolyfillReads === true,
-            },
-          }
-        : {}),
+      ...turnVisionSpec(prepared.visionModelRef, prepared.visionPolyfillReads),
     });
 
     console.warn(

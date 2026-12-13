@@ -710,9 +710,12 @@ COPY services/sandbox-runtime/tale-connectors-mcp /usr/local/bin/tale-connectors
 # Vision polyfill for a TEXT-ONLY managed agent. `tale-vision-read-hook` is a
 # PreToolUse(Read) hook (registered in managed-settings.json, self-gated on
 # TALE_VISION_READ_POLYFILL=1 — the platform sets it only for a text-only
-# serving model, next to TALE_VISION_MODEL) that (1) transcribes raster Reads
-# via the transcriber and (2) denies native PDF Reads — pdftotext when the PDF
-# has text, else guide pdftoppm → Read PNG (image path). Native PDF/`file`
+# serving model, next to TALE_VISION_MODEL, which is empty when the
+# organization reaches no vision model) that (1) transcribes raster Reads via
+# the transcriber, or refuses them when there is no vision model, and (2)
+# denies native PDF Reads — pdftotext when the PDF has text, else guide
+# pdftoppm → Read PNG (image path), or say that scanned pages cannot be read
+# when there is no vision model. Native PDF/`file`
 # blocks 400 on text-only models (DeepSeek). `tale-vision-transcribe` relays
 # images to the platform LLM gateway's vision model using the session virtual
 # key (no provider key enters the container). See

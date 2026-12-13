@@ -57,6 +57,7 @@ import {
   SKILLS_DIR,
   SPAWNER_OUTAGE_BUDGET_MS,
   spawnerOutageOutlasted,
+  turnVisionSpec,
 } from '../chat/external_turn_shared';
 import { readMandatoryInstructions } from '../chat/guardrails';
 import type { ActionCtx } from '../lib/ctx';
@@ -541,8 +542,12 @@ export function automationAgentHost(
             : {}),
           ...(vision !== null
             ? {
-                visionProviderSlug: vision.model.providerSlug,
-                visionModelId: vision.model.modelId,
+                ...(vision.model !== null
+                  ? {
+                      visionProviderSlug: vision.model.providerSlug,
+                      visionModelId: vision.model.modelId,
+                    }
+                  : {}),
                 visionPolyfillReads: vision.polyfillReads,
               }
             : {}),
@@ -1427,8 +1432,10 @@ export interface StartWorkflowAgentTurnArgs {
   visionProviderSlug?: string;
   visionModelId?: string;
   /** The serving model cannot see images: the harness polyfills its own
-   * image and PDF reads through the vision model above (text-only serving).
-   * Absent or false, the vision model serves the in-sandbox tools alone. */
+   * image and PDF reads through the vision model above (text-only serving),
+   * or, when none was reachable, still keeps them from the model (a PDF's
+   * text is extracted, an image refused). Absent or false, the vision model
+   * serves the in-sandbox tools alone. */
   visionPolyfillReads?: boolean;
   /** Set when the (subscription) serving cannot see images — the reason the
    * start refuses image inputs with, or briefs the agent about. */
@@ -1823,14 +1830,7 @@ export async function startWorkflowAgentTurnImpl(
         ...(args.resume !== undefined
           ? { resume: args.resume.agentSessionId }
           : {}),
-        ...(visionModelRef !== undefined
-          ? {
-              vision: {
-                model: visionModelRef,
-                polyfillReads: args.visionPolyfillReads === true,
-              },
-            }
-          : {}),
+        ...turnVisionSpec(visionModelRef, args.visionPolyfillReads),
       });
 
       // Re-checked after the container/staging/mint work, which takes
@@ -2358,12 +2358,13 @@ export async function resumeWorkflowAgentTurnWithAnswerImpl(
       // Resolved once, for the harness's vision lane and — when it polyfills
       // the serving model's reads — for the op row's record of which model
       // read this turn's images.
+      const visionModel = vision?.model ?? null;
       const visionModelRef =
-        vision !== null
+        visionModel !== null
           ? resolveGatewayRouting(
               args.organizationId,
-              vision.model.providerSlug,
-              vision.model.modelId,
+              visionModel.providerSlug,
+              visionModel.modelId,
             ).gatewayModel
           : undefined;
       const auth = await mintWorkflowTurnAuth(ctx, {
@@ -2379,7 +2380,7 @@ export async function resumeWorkflowAgentTurnWithAnswerImpl(
         ...(serving.lane === 'subscription'
           ? { apiBaseUrl: serving.apiBaseUrl }
           : {}),
-        vision: vision === null ? null : vision.model,
+        vision: visionModel,
         // The resumed turn rotates like a re-kick would — re-minting on an
         // account prior attempts already burned wastes the answer.
         ...(agent.burnedBrokerTokenHashes !== undefined &&
@@ -2575,14 +2576,7 @@ export async function resumeWorkflowAgentTurnWithAnswerImpl(
         bridgeUrl: connectorsBridgeUrlForSessions(),
         ...(Object.keys(extraEnv).length > 0 ? { extraEnv } : {}),
         ...(resumeHandle !== undefined ? { resume: resumeHandle } : {}),
-        ...(visionModelRef !== undefined
-          ? {
-              vision: {
-                model: visionModelRef,
-                polyfillReads: vision?.polyfillReads === true,
-              },
-            }
-          : {}),
+        ...turnVisionSpec(visionModelRef, vision?.polyfillReads),
       });
       if (resumeHandle === undefined) {
         // The asking turn ended without a resume handle (a harness that never
