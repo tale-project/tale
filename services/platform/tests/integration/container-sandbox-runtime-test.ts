@@ -257,6 +257,15 @@ await assertOk(
   10001,
   'command -v git && command -v rg && command -v fd',
 );
+// The native build toolchain (build-essential, pkg-config): Rust links every
+// binary through `cc`, and node-gyp and source-built Python packages compile
+// C. Compile and link a program as the session user. (The probe's /workspace
+// is a noexec tmpfs, so the program is checked, not run.)
+await assertOk(
+  'C toolchain compiles and links a program',
+  10001,
+  "command -v cc && command -v gcc && command -v g++ && command -v make && pkg-config --version && printf 'int main(void) { return 0; }\\n' > /workspace/toolchain.c && cc -o /workspace/toolchain /workspace/toolchain.c && test -s /workspace/toolchain",
+);
 // The broker's git credential helper, armed as the platform arms it
 // (`credential.helper` through GIT_CONFIG_*, the host map in
 // TALE_GIT_CREDENTIALS): the image's git answers each mapped host with its

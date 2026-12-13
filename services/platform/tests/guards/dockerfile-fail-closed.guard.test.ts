@@ -942,6 +942,7 @@ describe('sandbox-runtime: independently cached toolchains', () => {
       'libreoffice-writer',
       'texlive-xetex',
       'docker-ce',
+      'build-essential',
       'openssh-client',
     ].map(position);
     expect(order.every((index) => index >= 0)).toBe(true);
