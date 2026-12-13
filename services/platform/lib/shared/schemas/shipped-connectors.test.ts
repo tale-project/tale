@@ -49,6 +49,7 @@ const EXPECTED_SLUGS = [
   'notify',
   'outlook',
   'sandbox',
+  'searxng',
   'shopify',
   'slack',
   'task',

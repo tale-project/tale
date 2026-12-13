@@ -48,6 +48,7 @@ const BRAND_CONNECTORS = new Set([
   'gmail',
   'google-drive',
   'outlook',
+  'searxng',
   'shopify',
   'slack',
   'tavily',

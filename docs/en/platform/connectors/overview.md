@@ -24,6 +24,7 @@ Use a connector when Tale needs to read or change data in an external service. T
 | IMAP / SMTP Mailbox | Read or send mail through a private mail service. | Username and password. |
 | Jev decisions | Answer typed questions about a workflow's data with calibrated probabilities, to decide whether to act. | API key (an OpenRouter key). |
 | Microsoft Outlook | Work with mail, calendars and contacts, in your own mailbox or a [shared one](/platform/admin/connectors#connect-a-shared-outlook-mailbox). | OAuth, or an app sign-in for a shared mailbox. |
+| SearXNG | Search the web through a SearXNG instance, a self-hosted metasearch engine, without a vendor account. | Token and an Instance URL. |
 | Shopify | Work with products, customers and orders. | API key. |
 | Slack | Work with messages and channels. | OAuth. |
 | Tavily | Search the web and extract pages. | API key. |
@@ -47,7 +48,7 @@ Select **Add credential**, search for the service and choose its card. Connector
 
 The **Name** field starts with the connector’s name. When you add several accounts for the same service, change it to one that identifies the purpose, such as `Support inbox` or `Release bot`. Use the external service’s credentials, not a Tale API key. For OAuth, sign in to the provider as the account you want to add and complete its consent. Each connection adds a new credential named after the connector and numbered (`Gmail`, then `Gmail 2`); Slack keeps one per workspace. Rename a new credential so the accounts stay distinguishable. If consent cannot start, an administrator may need to configure its OAuth app first.
 
-Confluence, Forgejo, GlitchTip and Shopify require an **Instance URL** per credential. Use the Atlassian site origin, the Forgejo instance origin such as `https://codeberg.org`, the GlitchTip instance origin such as `https://app.glitchtip.com`, or the store’s `myshopify.com` origin, rather than an unrelated page or customer-facing domain. A self-hosted Forgejo or GlitchTip instance must also be allowed by the deployment's connector host policy. [Connector credentials](/platform/admin/connectors) covers setup fields, reconnection and rotation.
+Confluence, Forgejo, GlitchTip, SearXNG and Shopify require an **Instance URL** per credential. Use the Atlassian site origin, the Forgejo instance origin such as `https://codeberg.org`, the GlitchTip instance origin such as `https://app.glitchtip.com`, or the store’s `myshopify.com` origin, rather than an unrelated page or customer-facing domain. A self-hosted Forgejo or GlitchTip instance must also be allowed by the deployment's connector host policy. [Connector credentials](/platform/admin/connectors) covers setup fields, reconnection and rotation. For SearXNG, use the origin of the instance, such as `https://search.tale.dev`; the instance must enable the JSON output format.
 
 ## Choose which account an action uses
 

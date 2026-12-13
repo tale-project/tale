@@ -645,6 +645,10 @@ connectors:
       Die Adresse deiner GlitchTip-Instanz, etwa https://app.glitchtip.com.
       Eine selbst gehostete Instanz funktioniert, sobald die Bereitstellung
       ihren Host erlaubt.
+    endpointHelpSearxng:
+      Die Adresse deiner SearXNG-Instanz ohne Pfad, etwa https://search.tale.dev.
+      Die Instanz muss das JSON-Ausgabeformat aktivieren. Eine selbst gehostete
+      Instanz funktioniert, sobald die Bereitstellung ihren Host erlaubt.
     endpointHelpGeneric: Der https-Ursprung der Instanz, zu der dieser Eintrag gehört.
 enterpriseSso:
   connected: Die Anmeldung ist aktiviert.
