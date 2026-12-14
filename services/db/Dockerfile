@@ -35,7 +35,7 @@ RUN set -eux; \
 # =============================================================================
 # Stage 1: CLEANUP — strip bloat from ParadeDB base
 # =============================================================================
-FROM paradedb/paradedb:0.22.6-pg16@sha256:01853b8a310fa5d283c15643aeb7b2507341b5c5884c9fbb54cb4db7c6052e6a AS cleanup
+FROM paradedb/paradedb:v0.26.1-pg16@sha256:7636d9cc13d443e385ebeee716c3bf96d50aaba5607306fe80d18113f6d95757 AS cleanup
 
 USER root
 
