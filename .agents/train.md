@@ -226,10 +226,9 @@ The repository moved to Forgejo on 2026-12-13, and the trains have not run here 
   or merge here; anyone else opens a pull request from a fork), and every merge style is open, with
   a merge commit as Forgejo's default. Merge a pull request into `main` by **squash**, never by a
   merge commit.
-- **The declared rule of `release/0.6` names the Reviewer alone on its merge list** on ops's
-  `main`. It must also name `staff`, as the feature lines of the instance repositories do,
-  before it applies, or nobody can land a person's pull request, an R2 pull request or a held
-  feature train into it; ops's branch `docs/merge-train-contract` adds it.
+- **`release/0.6`'s declared merge list must name `staff` beside the Reviewer** before the rule
+  applies, as the feature lines of the instance repositories do, or nobody can land a
+  person's pull request, an R2 pull request or a held feature train into it.
 - **No check runs.** The workflows are not yet ported to `.forgejo/workflows` (pull request #5591).
   Forgejo queues `.github/workflows` instead; none of those runs has started since the move, and
   each ends cancelled, so every pull request shows its checks failed (`Has been cancelled`) and no
