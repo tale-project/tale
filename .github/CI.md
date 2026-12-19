@@ -119,7 +119,8 @@ GitHub-hosted runners.
   build, a ZFS pool on a file, and the document's own operator block, run verbatim),
   builds the runtime and egress images from the checkout into a local registry that
   Incus pulls from, starts the spawner from the checkout and drives its signed HTTP API
-  through the session contract. Every pull request starts it; its PR scope runs the lab
+  through the session contract. Every pull request into `main` or a release line starts it
+  (`sandbox-incus-e2e.yml` names no other base); its PR scope runs the lab
   on GitHub's runner only for the `sandbox-incus` paths of `.github/ci-scope.yml` (the
   sandbox, runtime and egress services, the sandbox's Incus client `packages/incus` and
   its own file), once the pull request is ready for review and not from a fork. A
@@ -971,49 +972,37 @@ review remains a separate obligation; a CI readiness result does not certify it.
 
 ### Landing on main
 
-Two release lines are open at once, both linear: `main`, the stable line (0.5.x), which takes
-fixes alone, and `release/0.6`, the feature line (0.6.x), which takes everything else and is
-`main` plus its own commits ([the repo contract](../.agents/repo.md) says which change goes
-where). Two lanes land on `main` (ruleset **Tale required CI**; the repository allows squash
-and rebase merges), and the feature train lands on `release/0.6`.
+How a change lands is [the merge trains' contract](../.agents/train.md): two release lines,
+`main` (stable, 0.5.x) and `release/0.6` (feature, 0.6.x), the trains `train` and `feature-train`
+that carry the autonomous development cycle's work into them, and the pull requests of its own
+beside them. What CI does for each:
 
-**The merge trains** (one since 2026-10-30, one per line since the lines split the same day)
-carry the autonomous development cycle's work. A task branch starts from its line's train,
-`train` or `feature-train`, and opens no pull request: once reviewed, it is squashed into one
-commit on top of that train, and that commit is pushed only if the fast gate passes on it
-(formatting, `bunx turbo run typecheck build`); the task branch is then deleted, as GitHub
-deletes a merged pull request's branch. Every eight hours each train's head departs (UTC):
-`train` as `train-<YYYYMMDD-HHMM>` with one pull request into `main` (label `merge-train`,
-`gh pr merge --rebase --auto`, which lands it when the nine `CI ready (…)` contexts pass), and
-`feature-train` as `feature-train-<YYYYMMDD-HHMM>` with one into `release/0.6` (label
-`merge-train`), which the cycle's feature-train role lands with
-`gh pr merge --rebase --match-head-commit` once every `CI ready (…)` check passed: the line has
-no ruleset, because its rebase onto `main` rewrites commits whose checks a ruleset would ask for
-again. The full CI runs once for the whole train instead of once per task, and each task stays
-one commit on its line. One train pull request per line is open at a time: a red one is repaired
-on its own branch (a fix, or a task's commit taken out, its task branch restored at that commit
-for the repair) while its train collects the next, which departs only after it lands. After the
-landing, the train is rebased onto the branch it landed on, keeping only the commits that
-landed after the departure. Whenever `main` moved and no feature-train pull request is open, the
-feature-train role rebases `release/0.6` onto `main`, and `feature-train` with it, so every fix
-reaches the feature line without a merge. A pull request into `release/**` runs the same checks
-as one into `main` and reports the same nine `CI ready (…)` contexts: the pull-request workflows
-name both in their `pull_request` branches (CLI and SAST name none and run for every pull
-request), pushes stay on `main` alone, and `.github/release-candidate-contract.json` and
-`tools/cli/scripts/ci-ready-workflows.test.ts` hold them to it. Scope, readiness and commit
-ranges compare a pull request with its own base, so one into `release/0.6` is judged against
-`release/0.6`, never against `main`.
+- **A train's pull request** (`train-<YYYYMMDD-HHMM>` into `main`, `feature-train-<YYYYMMDD-HHMM>`
+  into `release/0.6`) runs the full CI once for the whole train instead of once per task, and
+  lands by fast-forward once its `CI ready (…)` contexts pass, so each task stays one commit on
+  its line. No workflow runs on a push to a train or to a departure branch: until a train
+  departs, the fast gate on each squashed task commit is its only check.
+- **A pull request of its own** (a person's, or an R2 change's) runs every suite its paths owe,
+  the heavy ones included, so a red shows on the pull request where its author is, and
+  squash-merges once its `CI ready (…)` contexts pass on its head and its review approves. A
+  Renovate update rides a train like a task; its own pull request is closed, never merged.
 
-**A pull request of its own** (a person's, Renovate's) squash-merges once the nine
-`CI ready (…)` contexts pass on its head and its review approves, with
-`gh pr merge <n> --squash --auto`. It runs every suite its paths owe, the heavy ones included,
-so a red shows on the pull request where its author is.
+A pull request into `release/**` runs the same checks as one into `main` and reports the same
+`CI ready (…)` contexts: the pull-request workflows name both in their `pull_request` branches
+(CLI and SAST name none and run for every pull request), pushes stay on `main` alone, and
+`.github/release-candidate-contract.json` and `tools/cli/scripts/ci-ready-workflows.test.ts` hold
+them to it. Scope, readiness and commit ranges compare a pull request with its own base, so one
+into `release/0.6` is judged against `release/0.6`, never against `main`.
 
-The ruleset does not require a branch to be up to date before merging. Two changes that pass on
-their own can still conflict in meaning; the full validation of each push to `main` catches
-that. The release gate binds a candidate to the one pull request whose merge commit it is: a
-squash merge's commit, or a train's last commit, which GitHub records as the rebase merge's
-merge commit. A commit inside a train is not a release candidate.
+`main`'s rule does not require a branch to be up to date before merging (GitHub's ruleset **Tale
+required CI**; on Forgejo, `blockOnOutdatedBranch: false` in `repositories.tale` of ops's
+`config/forgejo.yml`). Two changes that pass on their own can still conflict in meaning; the full
+validation of each push to `main` catches that. The release gate binds a candidate to the one pull
+request whose merge commit it is: a squash merge's commit, or a train's last commit (GitHub records
+it as the rebase merge's merge commit; a Forgejo fast-forward makes it `main`'s head). A commit
+inside a train is not a release candidate. The gate reads those records on GitHub's
+`tale-project/tale` only (`gh api`), so a commit merged on Forgejo has no pull request there and
+stays blocked until the gate reads Forgejo's.
 
 The complete [release-candidate gate](RELEASING.md) remains required before tagging a release.
 

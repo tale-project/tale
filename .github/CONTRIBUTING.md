@@ -2,7 +2,8 @@
 
 Start with a local instance, reproduce the behavior you want to change, and keep
 the code, tests and documentation together. The complete working contract lives in
-[`AGENTS.md`](../AGENTS.md) and [`.agents/repo.md`](../.agents/repo.md).
+[`AGENTS.md`](../AGENTS.md), [`.agents/repo.md`](../.agents/repo.md) and
+[`.agents/train.md`](../.agents/train.md) (how a change lands).
 
 ## Run the product locally
 
@@ -97,8 +98,12 @@ contribution.
 
 ## Submit the contribution
 
-Work on a branch from `main` and open a pull request. Describe the problem, the
-resulting behavior and the checks you actually ran. Use a Conventional Commit
+Work on a branch from the line your change belongs to and open a pull request into
+it: a fix, a test, docs or ci change about what `main` already ships, or a minor
+or patch dependency update branches from `main`; anything else from `release/0.6`,
+the feature line
+([how a change lands](../.agents/train.md)). Describe the problem, the resulting
+behavior and the checks you actually ran. Use a Conventional Commit
 style PR title; squash merging uses it for the final commit. The repository’s PR
 template lists the remaining review requirements.
 

@@ -116,6 +116,7 @@ trivy-reports/
 
 .agents/*
 !.agents/repo.md
+!.agents/train.md
 !.agents/skills/
 
 # Agent scratch notes belong in the global notes directory (see the

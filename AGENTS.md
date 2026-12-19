@@ -1,7 +1,9 @@
 # Working in this repository
 
 The shared contract for every coding agent in every tale-project repository. Read it, then read
-[`.agents/repo.md`](.agents/repo.md) — the repo-specific contract — before your first change.
+[`.agents/repo.md`](.agents/repo.md) — the repo-specific contract — before your first change, and
+[`.agents/train.md`](.agents/train.md) — how a change lands there — before you push a branch or
+open a pull request.
 
 Repositories are Bun workspaces (with Turborepo where there is more than one workspace); a
 workspace script runs through `bun run --filter <workspace> <script>`.
@@ -11,6 +13,11 @@ workspace script runs through `bun run --filter <workspace> <script>`.
 [`.agents/repo.md`](.agents/repo.md) is the per-repo file: layout, stack, domain rules, extra
 gates, and the debt ledger. This shared file never carries repo facts — if a fact is specific to
 one repository, it belongs there. When the two seem to disagree, the repo contract wins.
+
+[`.agents/train.md`](.agents/train.md) is the other per-repo file, the branch protocol: the
+release lines, the merge trains that carry the autonomous development cycle's work into them, the
+pull requests that go beside them, and who may move each branch. It wins over this file on how a
+change lands.
 
 ## How to work
 
@@ -36,9 +43,8 @@ The biggest quality lever is deciding well, not typing fast. Work in this order:
 8. **Prove it** — tests carry the change; observe the real outcome; drive web UIs in a real
    browser.
 9. **Review your own diff** — adversarial read, then the automated reviewers.
-10. **Land it** — meet the shared definition of done, atomic commits, pushed straight to
-    `main`; no branch and no PR unless the repo contract says otherwise. The autonomous
-    development cycle's tasks ride the repo's merge train instead, where it runs one.
+10. **Land it** — meet the shared definition of done, atomic commits, landed the way
+    [`.agents/train.md`](.agents/train.md) says; never push a branch it gives to someone else.
 
 Every code-writing task passes **two gates**. **Gate A — before code:** note · intent · status quo
 · reuse · conventions · blast radius — a divergent second copy of an existing concept is a defect,
@@ -60,6 +66,7 @@ the enforced source and match it (orient in the repo first, then read the surrou
 | Security / SAST         | `tools/opengrep/` — `bun run lint:sast` (where present)        |
 | Manual tests            | any `tests/manual/readme.md` — `bun run lint:manual`           |
 | Repo specifics          | `.agents/repo.md`                                              |
+| Branches & landing      | `.agents/train.md`                                             |
 | Everything at once      | `bun run check`                                                |
 
 The **guards are the spec** — run `bun run check` and read the failures; they teach the house
@@ -102,20 +109,23 @@ Safety and architecture invariants — they hold even where no linter covers the
   only, never string-built SQL or shell.
 - **Accessibility is WCAG 2.1 AA** — real HTML, keyboard reachable, visible focus, labelled
   controls, AA contrast.
-- **Commits** follow `.commitlintrc.json` (atomic, imperative, ≤72-char header) and land
-  **directly on `main`** — no feature branch, no pull request, unless the repo contract says
-  otherwise. **The merge train** is the exception every repository that runs one shares: the
-  autonomous development cycle works each task on a branch off `train` and opens no pull
-  request, its reviewer squashes the task into one commit on `train`, and `train` reaches
-  `main` in one pull request per train (`train-<YYYYMMDD-HHMM>`); the repo contract says when
-  a train departs, how its pull request is checked and who lands it. **Never add
-  `Co-Authored-By` or "Generated with Claude Code" / any attribution line** —
+- **Commits** follow `.commitlintrc.json` (atomic, imperative, ≤72-char header) and land the
+  way [`.agents/train.md`](.agents/train.md) says: on the line the change belongs to, through
+  the lane its author takes. **The merge trains** share one shape in every repository that runs
+  them: the autonomous development cycle works each task on a branch off its line's train and
+  opens no pull request, its reviewer squashes the task into one commit on that train, and the
+  train reaches its line in one pull request per departure (`<train>-<YYYYMMDD-HHMM>`);
+  `train.md` says when a train departs, what leaves it, how its pull request is checked and who
+  lands it.
+  **Never add `Co-Authored-By` or "Generated with Claude Code" / any attribution line** —
   `.husky/commit-msg` strips such trailers before commitlint runs.
-- **Branches** — where the repo contract asks for one, name it for the work, never for the
-  tool that did it: `<type>/<kebab-slug>` with a type from `.commitlintrc.json` (`feat/`,
-  `fix/`, `refactor/`, `docs/`, `chore/`, `ci/`), or `dist/` for published build output.
-  **Never** an agent-vendor namespace (`codex/…`, `claude/…`, `cursor/…`); `renovate/` and
-  `automated/` belong to the bots, `train` and `train-*` to the merge train.
+- **Branches** — name a branch for the work, never for the tool that did it:
+  `<type>/<kebab-slug>` with a type from `.commitlintrc.json` (`feat/`, `fix/`, `refactor/`,
+  `docs/`, `chore/`, `ci/`), or `dist/` for published build output. **Never** an agent-vendor
+  namespace (`codex/…`, `claude/…`, `cursor/…`). `renovate/` and `automated/` belong to the
+  bots; `train`, `feature-train`, `dev-train`, `dev-feature-train` and every branch that starts
+  with one of them and a dash (a departure is `<train>-<YYYYMMDD-HHMM>`) to the merge trains;
+  `release/*` to the release lines.
 - **A change is rarely one file** — sweep the concept's blast radius: a user-visible string →
   every locale the repo ships (+ docs); a new UI element → label + a11y + docs + tests; an env
   var / flag / API field → docs + `.env.example` + the READMEs. The guards catch the big ones —
