@@ -45,8 +45,10 @@ top of it. The departure branches carry no rule (outside ops a rule names one br
   ships, and a minor or patch dependency update (`chore(deps)`, or `fix(deps)` for a security
   one).
 - **`release/0.6`** takes everything else: a `feat`, `perf` or `refactor`, a `chore` other than
-  `chore(deps)`, a major dependency upgrade, and a fix of what only the feature line holds. When
-  in doubt, a change belongs to the feature line.
+  `chore(deps)`, a major upgrade that changes behaviour, and a fix of what only the feature line
+  holds. When in doubt, a change belongs to the feature line. Where a major upgrade that keeps
+  behaviour goes is not settled: the hub's triage keeps it on the stable line, the Reviewer's line
+  rule sends it to the feature line.
 - **The Incus runtime program** is the one exception: it ships on `main`, through pull requests a
   person merges once their checks pass (never on a train), until the program completes or the
   feature line becomes the stable one. Neither this repository nor the hub's texts write down which
@@ -78,7 +80,7 @@ The autonomous development cycle's tasks open no pull request of their own:
 **A Renovate update rides a train too.** Renovate's pull requests target `main`
 (`.github/renovate.json` names no base branch), and none is merged: the Development board's
 Renovate intake makes each one a task (`source:renovate`). Its Coder carries the update onto a
-branch from `train` (from `feature-train` for a major upgrade) and never
+branch from `train` (from `feature-train` for a major upgrade that changes behaviour) and never
 pushes to `renovate/*`; the Reviewer squashes it onto that train under the update's own
 `chore(deps)` or `fix(deps)` message, and whoever lands or cancels it closes Renovate's pull
 request with the reason. Merging one into `main` by hand moves `main` outside the trains.
