@@ -98,6 +98,11 @@ function runFirewall(options: {
   conntrackExit?: number;
   /** The container's resolv.conf; absent when undefined. */
   resolvConf?: string;
+  /** The deployment's TALE_WEBDAV_SOURCE_HOSTS. */
+  webdavSourceHosts?: string;
+  /** What the `getent ahostsv4` stub answers, by host name (absent: no such
+   * host, exit 2). */
+  names?: Record<string, string[]>;
 }): HarnessResult {
   const dir = mkdtempSync(path.join(tmpdir(), 'ssrf-guard-'));
   tempDirs.push(dir);
@@ -140,6 +145,29 @@ function runFirewall(options: {
     );
   }
   symlinkSync(resolveAwk(), path.join(dir, 'awk'));
+  if (options.names !== undefined) {
+    // `getent ahostsv4 <name>` prints one line per socket type per address.
+    const arms = Object.entries(options.names)
+      .map(([name, addresses]) => {
+        const lines = addresses
+          .flatMap((address) => [
+            `${address} STREAM ${name}`,
+            `${address} DGRAM`,
+            `${address} RAW`,
+          ])
+          .map((line) => `printf '%s\\n' '${line}'`)
+          .join('; ');
+        return `  ${name}) ${lines} ;;`;
+      })
+      .join('\n');
+    writeFileSync(
+      path.join(dir, 'getent'),
+      ['#!/bin/bash', 'case "$2" in', arms, '  *) exit 2 ;;', 'esac', ''].join(
+        '\n',
+      ),
+      { mode: 0o755 },
+    );
+  }
 
   const driver = path.join(dir, 'driver.sh');
   writeFileSync(
@@ -154,7 +182,13 @@ function runFirewall(options: {
   );
 
   const result = spawnSync('/bin/bash', [driver], {
-    env: { PATH: dir, IPTABLES_LOG: log },
+    env: {
+      PATH: dir,
+      IPTABLES_LOG: log,
+      ...(options.webdavSourceHosts !== undefined
+        ? { TALE_WEBDAV_SOURCE_HOSTS: options.webdavSourceHosts }
+        : {}),
+    },
     encoding: 'utf8',
   });
   const calls = existsSync(log)
@@ -205,6 +239,89 @@ describe('install_ssrf_firewall rule program', () => {
       );
       expect(reject, `REJECT for ${cidr}`).toBeGreaterThan(lastAccept);
     }
+  });
+
+  describe('the hosts of the WebDAV file source', () => {
+    const accepts = (rules: string[]) =>
+      rules.filter((r) => r.endsWith('-j ACCEPT') && !r.includes('172.18.'));
+
+    it('passes a NAS the operator named, by address and by name, and nothing else of the private space', () => {
+      const { rules, status } = runFirewall({
+        withIp: true,
+        routes: LINK_ROUTES,
+        webdavSourceHosts: '192.168.1.20, nas.lan;\nnas2.lan.',
+        names: {
+          'nas.lan': ['192.168.1.30', '192.168.1.31'],
+          'nas2.lan': ['10.20.0.5'],
+        },
+      });
+      expect(status).toBe(0);
+      expect(
+        accepts(rules).filter((rule) => !rule.includes('10.89.0.0/24')),
+      ).toEqual([
+        '-A OUTPUT -d 192.168.1.20/32 -j ACCEPT',
+        '-A OUTPUT -d 192.168.1.30/32 -j ACCEPT',
+        '-A OUTPUT -d 192.168.1.31/32 -j ACCEPT',
+        '-A OUTPUT -d 10.20.0.5/32 -j ACCEPT',
+      ]);
+      // The rest of the private space is still fenced, and the pass-rules
+      // come ahead of that fence — and behind the metadata and link-local
+      // rejects, which always win.
+      const linkLocalReject = rules.findIndex((r) =>
+        r.includes('-d 169.254.0.0/16 -j REJECT'),
+      );
+      for (const address of ['192.168.1.20', '10.20.0.5']) {
+        const pass = rules.indexOf(`-A OUTPUT -d ${address}/32 -j ACCEPT`);
+        expect(pass, `pass for ${address}`).toBeGreaterThan(linkLocalReject);
+        for (const cidr of ['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16']) {
+          const reject = rules.findIndex(
+            (r) => r.includes(`-d ${cidr}`) && r.includes('-j REJECT'),
+          );
+          expect(reject, `REJECT for ${cidr}`).toBeGreaterThan(pass);
+        }
+      }
+    });
+
+    it('never passes an address in link-local, loopback or this-network space, named or resolved', () => {
+      const { rules, status } = runFirewall({
+        withIp: true,
+        routes: LINK_ROUTES,
+        webdavSourceHosts: '169.254.169.254,127.0.0.1,0.0.0.0,sneaky.lan',
+        names: { 'sneaky.lan': ['169.254.10.10', '127.0.0.9'] },
+      });
+      expect(status).toBe(0);
+      expect(
+        accepts(rules).filter((rule) => !rule.includes('10.89.0.0/24')),
+      ).toEqual([]);
+    });
+
+    it('reads only IPv4 addresses and host names, and warns of a name that does not resolve, without stopping the start', () => {
+      const { rules, stderr, status } = runFirewall({
+        withIp: true,
+        routes: LINK_ROUTES,
+        webdavSourceHosts: 'fd00::5,[fd00::6],-bad,nas.invalid,,1.2.3',
+        names: {},
+      });
+      expect(status).toBe(0);
+      expect(
+        accepts(rules).filter((rule) => !rule.includes('10.89.0.0/24')),
+      ).toEqual([]);
+      expect(stderr).toContain('nas.invalid does not resolve');
+      // The fence itself is whole.
+      expect(rules.some((r) => r.includes('-d 192.168.0.0/16 -j REJECT'))).toBe(
+        true,
+      );
+    });
+
+    it('adds nothing when the operator named no host', () => {
+      const unset = runFirewall({ withIp: true, routes: LINK_ROUTES });
+      const empty = runFirewall({
+        withIp: true,
+        routes: LINK_ROUTES,
+        webdavSourceHosts: '',
+      });
+      expect(empty.rules).toEqual(unset.rules);
+    });
   });
 
   it('skips the RFC1918 fence when the scope-link table is empty', () => {
