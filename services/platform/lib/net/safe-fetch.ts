@@ -164,8 +164,10 @@ export class SafeFetchError extends Error {
 export interface SafeFetchOptions {
   /** The verb is forwarded to `fetch` unchanged; PATCH is here because
    * connector bodies issue partial updates (GitHub issue edits,
-   * for one) through this same audited client. */
-  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'HEAD';
+   * for one) through this same audited client, and PROPFIND because the
+   * WebDAV file source lists a remote folder with it. A redirect keeps a
+   * PROPFIND and its body: only a POST turns into a GET. */
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'HEAD' | 'PROPFIND';
   headers?: Record<string, string>;
   body?: string | FormData;
   timeoutMs?: number;
@@ -1139,5 +1141,84 @@ export async function safeFetchBinary(
       console.warn('[safe_fetch] closing the pinned dispatcher failed:', error);
     });
     await route?.close();
+  }
+}
+
+export interface SafeFetchStreamResponse {
+  status: number;
+  statusText: string;
+  headers: Headers;
+  /** The body as it arrives, never held whole. Null for an answer with none. */
+  body: ReadableStream<Uint8Array> | null;
+  finalUrl: string;
+  /**
+   * Let go of the exchange: stop the deadline, close the pinned connection.
+   * The caller reads (or cancels) the body, then calls this once — in a
+   * `finally`, so a body that was never read still frees its socket. Safe to
+   * call again.
+   */
+  close(): Promise<void>;
+}
+
+/**
+ * `safeFetch` for a body that is passed on as it arrives (a remote file
+ * going into the blob store) and is far too large to hold: the same request,
+ * redirects, pinning and refusals, with the cap left to the reader that
+ * consumes the stream. `timeoutMs` bounds the whole exchange, body included:
+ * a transfer still running at the deadline is torn down and the stream
+ * errors. A refusal before the headers throws, as everywhere; nothing is left
+ * open then.
+ */
+export async function safeFetchStream(
+  rawUrl: string,
+  options: SafeFetchOptions = {},
+): Promise<SafeFetchStreamResponse> {
+  const { timeoutMs = DEFAULT_TIMEOUT_MS, signal } = options;
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  const onCallerAbort = (): void => controller.abort();
+  signal?.addEventListener('abort', onCallerAbort, { once: true });
+  const pinned = new Map<string, readonly ResolvedAddress[]>();
+  const dispatcher = pinnedDispatcher(pinned);
+  const route = options.outboundProxy === true ? ProxyRoute.next() : null;
+
+  let closed: Promise<void> | undefined;
+  const close = (): Promise<void> => {
+    closed ??= (async () => {
+      clearTimeout(timeout);
+      signal?.removeEventListener('abort', onCallerAbort);
+      await dispatcher.destroy().catch((error: unknown) => {
+        console.warn(
+          '[safe_fetch] closing the pinned dispatcher failed:',
+          error,
+        );
+      });
+      await route?.close();
+    })();
+    return closed;
+  };
+
+  try {
+    const { response, finalUrl } = await fetchFollowingRedirects(
+      rawUrl,
+      options,
+      controller.signal,
+      timeoutMs,
+      pinned,
+      dispatcher,
+      route,
+    );
+    return {
+      status: response.status,
+      statusText: response.statusText,
+      headers: response.headers,
+      body: response.body,
+      finalUrl,
+      close,
+    };
+  } catch (error) {
+    await close();
+    throw error;
   }
 }
