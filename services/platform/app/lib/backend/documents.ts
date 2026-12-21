@@ -48,6 +48,11 @@ type RespondToRecordReviewResult =
   ReturnsOf<'documents/records:respondToDocumentRecordReview'>;
 type SubmitRecordResult = ReturnsOf<'documents/records:submitRecordForReview'>;
 type MemberListItem = ItemOf<'members/queries:listByOrganization'>;
+type WebdavConnectionResult = ReturnsOf<'webdav_source/queries:getConnection'>;
+
+/** The query-key entity of a member's WebDAV connection: a read of its own,
+ * refreshed by the connect and disconnect writes (the server sends no hint). */
+const WEBDAV_SOURCE_ENTITY = 'webdav_source';
 
 /** One member row as the pg backend returns it (`GET /members`). */
 interface MemberListWire {
@@ -436,6 +441,20 @@ export const documentReadAdapters: Record<string, ReadAdapter> = {
         }),
     };
   },
+  // The member's own WebDAV connection — the address and the user name, never
+  // the password. Kept apart from the OAuth grants above: it is a different
+  // door with a different shape.
+  'webdav_source/queries:getConnection': (args, ctx) => {
+    const orgId = orgOf(args, ctx);
+    if (orgId === undefined) return null;
+    return {
+      queryKey: backendKey(orgId, WEBDAV_SOURCE_ENTITY, 'connection'),
+      queryFn: () =>
+        backendFetch<WebdavConnectionResult>('/webdav-source/connection', {
+          orgId,
+        }),
+    };
+  },
   'members/queries:listByOrganization': (args, ctx) => {
     const orgId = orgOf(args, ctx);
     if (orgId === undefined) return null;
@@ -746,6 +765,19 @@ function invalidateFolders(
   });
   void client.invalidateQueries({
     queryKey: backendEntityPrefix(orgId, 'task'),
+  });
+}
+
+/** A connect or a disconnect changes what the WebDAV connection read says. */
+function invalidateWebdavConnection(
+  client: QueryClient,
+  args: Record<string, unknown>,
+  ctx: AdapterContext,
+): void {
+  const orgId = orgOf(args, ctx);
+  if (orgId === undefined) return;
+  void client.invalidateQueries({
+    queryKey: backendEntityPrefix(orgId, WEBDAV_SOURCE_ENTITY),
   });
 }
 
@@ -1199,6 +1231,64 @@ export const documentWriteAdapters: Record<string, WriteAdapter> = {
             : {}),
         },
       }),
+    invalidate: invalidateFolders,
+  },
+  // The WebDAV file source: a server's refusal answers 200 `{ success: false,
+  // code }` for every row below that reaches the server, so none of them
+  // throws for one — the caller words the code.
+  'webdav_source/actions:saveConnection': {
+    run: (args, ctx) =>
+      backendFetch('/webdav-source/connection', {
+        orgId: requireOrg(args, ctx),
+        method: 'PUT',
+        body: {
+          baseUrl: stringArg(args, 'baseUrl'),
+          username: stringArg(args, 'username'),
+          password: stringArg(args, 'password'),
+        },
+      }),
+    invalidate: invalidateWebdavConnection,
+  },
+  'webdav_source/mutations:disconnect': {
+    run: (args, ctx) =>
+      backendFetch<{ ok: boolean }>('/webdav-source/connection', {
+        orgId: requireOrg(args, ctx),
+        method: 'DELETE',
+      }).then(() => null),
+    invalidate: invalidateWebdavConnection,
+  },
+  'webdav_source/actions:listFiles': {
+    run: (args, ctx) =>
+      backendFetch('/webdav-source/list-files', {
+        orgId: requireOrg(args, ctx),
+        body:
+          typeof args.folderId === 'string' ? { folderId: args.folderId } : {},
+      }),
+  },
+  // Picks go over as the person ticked them: the server expands a picked
+  // folder. A sync import files a sync root as a folder, so the folder family
+  // refreshes with the documents, as for the drives.
+  'webdav_source/actions:importFiles': {
+    run: (args, ctx) =>
+      backendFetch('/webdav-source/import', {
+        orgId: requireOrg(args, ctx),
+        body: {
+          selections: args.selections,
+          importType: stringArg(args, 'importType'),
+          ...(typeof args.teamId === 'string' ? { teamId: args.teamId } : {}),
+          ...(typeof args.destinationFolderId === 'string'
+            ? { destinationFolderId: args.destinationFolderId }
+            : {}),
+        },
+      }),
+    invalidate: invalidateFolders,
+  },
+  'webdav_source/mutations:cancelSyncConfig': {
+    run: (args, ctx) =>
+      backendFetch<{ ok: boolean }>(
+        `/webdav-source/sync-configs/${encodeURIComponent(stringArg(args, 'configId'))}/cancel`,
+        { orgId: requireOrg(args, ctx), body: {} },
+      ).then(() => null),
     invalidate: invalidateFolders,
   },
   'onedrive/mutations:cancelSyncConfig': {

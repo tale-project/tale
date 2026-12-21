@@ -131,6 +131,7 @@ deleteSyncFolder:
     prefix: Dies wird
     not: nicht
     suffix: die Dateien aus deinem OneDrive löschen.
+    suffixWebdav: die Dateien aus deinem WebDAV-Server löschen.
   deleteButton: Synchronisierungsordner löschen
 noItemsFound: Keine Elemente gefunden
 noItemsMatchingSearch: Keine Elemente entsprechen deiner Suche.
@@ -200,6 +201,7 @@ breadcrumb:
   loadFailed: Der Ordnerpfad konnte nicht geladen werden. Versuche es erneut.
   oneDrive: OneDrive
   googleDrive: Google Drive
+  webdavServer: WebDAV-Server
 aria:
   openFolder: Ordner {name} öffnen
   openDocument: Dokument {name} öffnen
@@ -219,6 +221,7 @@ filter:
     upload: Upload
     oneDrive: OneDrive
     sharePoint: SharePoint
+    webdavRemote: WebDAV-Server
   teams:
     orgWide: Organisationsweit
     mine: Meine Teams
@@ -260,6 +263,7 @@ upload:
   fromYourDevice: Von deinem Gerät
   fromMicrosoft365: Von Microsoft 365
   fromGoogleDrive: Von Google Drive
+  fromWebdav: Von einem WebDAV-Server
   uploadInProgress: Upload läuft
   uploadingFileNamed: '{fileName} wird hochgeladen'
   confirming: Schließt Upload ab…
@@ -444,6 +448,112 @@ googledrive:
   syncFailed: Synchronisierung fehlgeschlagen
   importItems: '{count} {count, plural, one {Element} other {Elemente}} importieren'
   syncItems: '{count} {count, plural, one {Element} other {Elemente}} synchronisieren'
+webdavSource:
+  title: Von einem WebDAV-Server importieren
+  selectDescription: Wähle Dateien oder Ordner zum Importieren
+  notConnected: WebDAV-Server verbinden
+  notConnectedDescription: >-
+    Verbinde einen WebDAV-Server, zum Beispiel ein Synology NAS. Tale liest
+    nur seine Dateien und ändert nichts auf dem Server.
+  reconnect: WebDAV-Server erneut verbinden
+  reconnectDescription: >-
+    Die gespeicherte Verbindung zum Server funktioniert nicht mehr. Gib das
+    Passwort erneut ein oder ändere Adresse oder Benutzername.
+  reconnected: WebDAV-Server erneut verbunden
+  reconnectedDescription: Die Synchronisierung läuft mit dem nächsten Durchlauf weiter, in etwa 15 Minuten.
+  accountHelp: Nimm ein eigenes Konto, das nur die Ordner lesen darf, die du importieren oder synchronisieren willst.
+  address: Serveradresse
+  addressHint: >-
+    Installiere und aktiviere auf einem Synology NAS das Paket „WebDAV
+    Server“ und nutze dessen HTTPS-Port (Standard: 5006).
+  username: Benutzername
+  password: Passwort
+  connect: Verbinden
+  connected: Verbunden
+  connectedAs: Verbunden als {account}
+  changeConnection: Verbindung ändern
+  disconnect: Trennen
+  disconnectTitle: WebDAV-Server trennen?
+  disconnectDescription: >-
+    Bereits importierte Dokumente bleiben in Tale. Synchronisierungen, die
+    diese Verbindung nutzen, stoppen, bis du den Server erneut verbindest.
+  disconnectFailed: WebDAV-Server konnte nicht getrennt werden
+  connectionLoadFailed: Die WebDAV-Verbindung konnte nicht geprüft werden.
+  importInterrupted: >-
+    Die Verbindung zum WebDAV-Server endete während des Imports. {imported,
+    plural, =0 {Es wurden keine Dateien importiert.} one {# von {total}
+    Dateien wurde importiert und bleibt erhalten.} other {# von {total}
+    Dateien wurden importiert und bleiben erhalten.}}
+  reconnectToImportRest: >-
+    Verbinde den Server erneut und importiere dann dieselben Dateien oder
+    Ordner noch einmal, um den Rest zu holen. Bereits importierte Dateien
+    werden nicht doppelt importiert.
+  selectionLimit: >-
+    Du kannst höchstens {max} Elemente auf einmal importieren. Wähle für mehr
+    stattdessen den Ordner aus, der sie enthält.
+  failure:
+    invalidUrl: >-
+      Das ist keine gültige Serveradresse. Verwende https:// gefolgt vom
+      Hostnamen, zum Beispiel https://nas.example.com:5006, und lass
+      Benutzername und Passwort weg.
+    hostRefused: >-
+      Diese Tale-Installation erlaubt diese Adresse nicht. Server in einem
+      privaten Netzwerk und Adressen mit http:// brauchen die Freigabe eines
+      Admins. Wende dich daher an deine Administration.
+    unauthorized: Der Server hat Benutzername oder Passwort abgelehnt. Prüfe beides und versuche es erneut.
+    notWebdav: >-
+      Die Adresse antwortet, aber nicht als WebDAV-Server. Nutze auf einem
+      Synology NAS den Port des Pakets WebDAV Server (Standard: 5006), nicht
+      die DSM-Seite.
+    unreachable: >-
+      Tale erreicht den Server nicht. Prüfe Adresse und Port und ob der Server
+      eingeschaltet und von Tale aus erreichbar ist.
+    tlsError: >-
+      Tale vertraut dem Sicherheitszertifikat des Servers nicht. Richte auf
+      dem Server ein Zertifikat einer vertrauenswürdigen Zertifizierungsstelle
+      ein oder wende dich an deine Administration.
+    forbidden: Der Server hat den Zugriff verweigert. Prüfe, ob das Konto diesen Ordner lesen darf.
+    notFound: Der Server hat unter dieser Adresse keinen Ordner. Er wurde vielleicht verschoben oder gelöscht.
+    listingTooLarge: >-
+      Dieser Ordner enthält mehr Elemente, als Tale auflisten kann. Wähle
+      einen Ordner mit weniger Elementen.
+    tooManyFiles: >-
+      Ein einmaliger Import übernimmt höchstens {max} Dateien. Wähle weniger
+      Dateien aus oder halte den Ordner stattdessen synchron.
+    serverError: >-
+      Der Server hat einen Fehler gemeldet. Versuche es gleich noch einmal und
+      prüfe den Server, falls es immer wieder passiert.
+    notConnected: Der WebDAV-Server ist nicht verbunden. Verbinde ihn, um fortzufahren.
+    connectionMoved: >-
+      Dieses Element gehört zu einer anderen Serveradresse als deine aktuelle
+      Verbindung. Beginne noch einmal auf der obersten Ebene.
+  importSettings: Importeinstellungen
+  settingsDescription:
+    Wähle, wie deine {count} ausgewählten {count, plural, one {Element} other
+    {Elemente}} importiert werden sollen.
+  oneTimeImport: Einmaliger Import
+  oneTimeDescription: Dateien einmal importieren und in deinem Arbeitsbereich speichern
+  syncImport: Synchronisierungsimport
+  syncDescription: >-
+    Dateien automatisch synchron halten. Tale prüft den Server etwa alle 15
+    Minuten.
+  importCount: Importieren ({count})
+  importing: Importiert…
+  syncing: Synchronisiert…
+  importStarted: Import gestartet
+  importingItems: '{count} {count, plural, one {Element wird} other {Elemente werden}} vom Server importiert…'
+  importCompleted: Import abgeschlossen
+  filesImportedCount: '{count} von {total} Dateien importiert'
+  importFailed: Import fehlgeschlagen
+  importItems: '{count} {count, plural, one {Element} other {Elemente}} importieren'
+  syncItems: '{count} {count, plural, one {Element} other {Elemente}} synchronisieren'
+  syncStarted: Synchronisierung gestartet
+  syncStartedDescription: >-
+    {count, plural, one {# Element wird} other {# Elemente werden}}
+    synchronisiert. Die Dateien erscheinen, sobald Tale sie vom Server gelesen
+    hat. Eine Synchronisierung prüft den Server etwa alle 15 Minuten.
+  syncFailed: Synchronisierung fehlgeschlagen
+  noFilesSelected: Keine importierbaren Dateien in der Auswahl
 rag:
   status:
     queued: In Warteschlange
@@ -511,6 +621,8 @@ sourceType:
   oneDriveNotSynced: OneDrive (nicht synchronisiert)
   googleDriveSynced: Google Drive (synchronisiert)
   googleDriveNotSynced: Google Drive (nicht synchronisiert)
+  webdavRemoteSynced: WebDAV-Server (synchronisiert)
+  webdavRemoteNotSynced: WebDAV-Server (nicht synchronisiert)
   sharePointSynced: SharePoint (synchronisiert)
   sharePointNotSynced: SharePoint (nicht synchronisiert)
   uploaded: Upload
@@ -528,16 +640,25 @@ syncHealth:
       versucht es etwa alle 15 Minuten erneut und entfernt diesen Hinweis,
       sobald ein Durchlauf gelingt.
     needsReauthTitle: Zugriff auf {provider} abgelaufen
+    needsReauthTitleWebdav: Zugriff auf den WebDAV-Server abgelaufen
     needsReauthDescription: >-
       Tale erreicht {provider} mit dem Konto, das „{name}“ synchronisiert,
       nicht mehr. Die bisher synchronisierten Dateien bleiben erhalten;
       Neues kommt erst an, wenn dieses Konto erneut verbunden ist.
+    needsReauthDescriptionWebdav: >-
+      Tale erreicht den WebDAV-Server mit der Verbindung, die „{name}“
+      synchronisiert, nicht mehr. Die bisher synchronisierten Dateien bleiben
+      erhalten; Neues kommt erst an, wenn die Verbindung erneut hergestellt
+      ist.
     failingSince: Fehlgeschlagen seit {time}
     syncedBy: Synchronisiert über das Konto von {ownerName}
     syncedByUnknown: Synchronisiert über das Konto eines Mitglieds, das inzwischen gegangen ist
     errorDetails: Fehlerdetails
     ownerNextStep: >-
       Verbinde dein Konto erneut, um die Synchronisierung fortzusetzen. Der
+      nächste Durchlauf nimmt sie innerhalb von 15 Minuten wieder auf.
+    ownerNextStepWebdav: >-
+      Verbinde den Server erneut, um die Synchronisierung fortzusetzen. Der
       nächste Durchlauf nimmt sie innerhalb von 15 Minuten wieder auf.
     otherNextStep: >-
       Bitte {ownerName}, das Konto erneut zu verbinden. Wer Dokumente

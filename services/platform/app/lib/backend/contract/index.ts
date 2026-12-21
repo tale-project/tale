@@ -57,6 +57,7 @@ import type { UserPreferencesContract } from './user-preferences';
 import type { UsersContract } from './users';
 import type { VideoLinksContract } from './video-links';
 import type { WebdavContract } from './webdav';
+import type { WebdavSourceContract } from './webdav-source';
 import type { WebsitesContract } from './websites';
 
 export interface BackendContract
@@ -108,6 +109,7 @@ export interface BackendContract
     UsersContract,
     VideoLinksContract,
     WebdavContract,
+    WebdavSourceContract,
     WebsitesContract {}
 
 /** Every function name in the contract. */

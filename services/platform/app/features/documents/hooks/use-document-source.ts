@@ -3,7 +3,7 @@
 import { GoogleDriveIcon } from '@tale/ui/icons/google-drive-icon';
 import { OneDriveIcon } from '@tale/ui/icons/onedrive-icon';
 import { SharePointIcon } from '@tale/ui/icons/sharepoint-icon';
-import { BookOpen, Bot, Code, Plug, Upload } from 'lucide-react';
+import { BookOpen, Bot, Code, Plug, Server, Upload } from 'lucide-react';
 import type { ComponentType } from 'react';
 
 import { useT } from '@/lib/i18n/client';
@@ -29,8 +29,19 @@ function vendor(
   return { label, Icon, brand: true, synced };
 }
 
-function glyph(Icon: DocumentSource['Icon'], label: string): DocumentSource {
-  return { label, Icon, brand: false };
+/** A generic mark, muted. A source that can be synced says whether it is:
+ *  the same circling arrows (or the same struck through) a vendor mark gets. */
+function glyph(
+  Icon: DocumentSource['Icon'],
+  label: string,
+  synced?: boolean,
+): DocumentSource {
+  return {
+    label,
+    Icon,
+    brand: false,
+    ...(synced !== undefined && { synced }),
+  };
 }
 
 function getDocumentSource(
@@ -83,6 +94,16 @@ function getDocumentSource(
       return glyph(Plug, t('sourceType.webDav'));
     case 'confluence':
       return glyph(Plug, t('sourceType.confluence'));
+    // A member's own WebDAV server (a NAS): no vendor mark, a server glyph.
+    // Not `webdav`, which is what arrives through Tale's own WebDAV server.
+    case 'webdav_remote':
+      return glyph(
+        Server,
+        synced
+          ? t('sourceType.webdavRemoteSynced')
+          : t('sourceType.webdavRemoteNotSynced'),
+        synced,
+      );
     // A provenance a REST caller named itself: its own words are the label.
     default:
       return glyph(Plug, sourceProvider);
