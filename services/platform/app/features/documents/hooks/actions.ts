@@ -22,3 +22,21 @@ export function useImportGoogleDriveFiles() {
     errorToast: false,
   });
 }
+
+// The connect form words a refused connection (and a refusal the door threw)
+// itself, inline; the import dialog reports a failed import in its own toast.
+// The hook's default toast would report either one a second time.
+export function useSaveWebdavConnection() {
+  return useBackendAction('webdav_source/actions:saveConnection', {
+    errorToast: false,
+    // The call's variables hold the password the person typed: react-query
+    // keeps them for five minutes after the form is gone, unless asked not to.
+    gcTime: 0,
+  });
+}
+
+export function useImportWebdavFiles() {
+  return useBackendAction('webdav_source/actions:importFiles', {
+    errorToast: false,
+  });
+}
