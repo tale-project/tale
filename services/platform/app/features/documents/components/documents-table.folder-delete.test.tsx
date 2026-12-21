@@ -90,6 +90,7 @@ vi.mock('../hooks/queries', () => ({
 vi.mock('../hooks/mutations', () => ({
   useCancelOneDriveSync: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useCancelGoogleDriveSync: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useCancelWebdavSync: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useDeleteDocument: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useDeleteFolder: () => ({ mutateAsync: deleteFolder, isPending: false }),
   useMarkDocumentControlled: () => ({ mutateAsync: vi.fn(), isPending: false }),
