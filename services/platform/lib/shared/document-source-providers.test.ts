@@ -13,7 +13,14 @@ describe('isAuthoredSourceProvider', () => {
     },
   );
 
-  it.each(['onedrive', 'google_drive', 'sharepoint', 'confluence', 'webdav'])(
+  it.each([
+    'onedrive',
+    'google_drive',
+    'sharepoint',
+    'confluence',
+    'webdav',
+    'webdav_remote',
+  ])(
     'reads the connector slug %j as owned by its external sync',
     (provider) => {
       expect(isAuthoredSourceProvider(provider)).toBe(false);

@@ -95,6 +95,7 @@ const SYNC_SOURCE_PROVIDERS = new Set([
   'google_drive',
   'gdrive',
   'google-drive',
+  'webdav_remote',
 ]);
 
 function nfc(s: string): string {
