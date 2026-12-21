@@ -228,6 +228,32 @@ describe('lib/net/safe-fetch redirects', () => {
     }
   });
 
+  it('keeps a PROPFIND, its body and its Depth across every redirect that is not a 303', async () => {
+    // A WebDAV server answers a folder asked for without its trailing slash
+    // with a 301: only a POST turns into a GET there, a PROPFIND must stay one
+    // or the listing reads a page instead of a multistatus.
+    for (const status of [301, 302, 307, 308]) {
+      const { calls, spy } = scriptFetch([
+        redirect(status, `${ORIGIN}/dav/docs/`),
+        ok(),
+      ]);
+      await safeFetch(`${ORIGIN}/dav/docs`, {
+        method: 'PROPFIND',
+        headers: {
+          Authorization: 'Basic c2VjcmV0',
+          Depth: '1',
+          'Content-Type': 'application/xml',
+        },
+        body: '<propfind/>',
+      });
+      expect(calls[1].method).toBe('PROPFIND');
+      expect(calls[1].body).toBe('<propfind/>');
+      expect(calls[1].headers.Depth).toBe('1');
+      expect(calls[1].headers.Authorization).toBe('Basic c2VjcmV0');
+      spy.mockRestore();
+    }
+  });
+
   it('leaves a GET → 302 and a HEAD → 303 unchanged', async () => {
     const get = scriptFetch([redirect(302, `${ORIGIN}/elsewhere`), ok()]);
     await safeFetch(`${ORIGIN}/things`);
