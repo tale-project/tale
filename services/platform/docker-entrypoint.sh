@@ -70,6 +70,43 @@ install_ssrf_firewall() {
     log_warn "iptables: failed to reject 169.254.169.254/32 (continuing without IMDS guard)"
   # All link-local — covers Azure 168.63.129.16 and other variants.
   iptables -A OUTPUT -d 169.254.0.0/16 -j REJECT --reject-with icmp-net-prohibited 2>/dev/null || true
+  # The WebDAV file source's hosts (TALE_WEBDAV_SOURCE_HOSTS): a member may
+  # sync from a NAS on the LAN, and the operator names which ones. Only those
+  # addresses pass the RFC1918 fence below — the rest of the private space
+  # stays rejected, which is why this is a pass-list and not
+  # TALE_ALLOW_PRIVATE_PROVIDER_HOSTS. They come AFTER the IMDS and link-local
+  # REJECTs above, so a host that resolves into 169.254/16 is rejected all the
+  # same (the first matching rule wins). A host NAME is resolved here, once,
+  # as the container starts: a NAS whose address moves needs a fixed address,
+  # or the container restarted. IPv6 is not fenced, so an IPv6 entry needs no
+  # rule.
+  webdav_source_hosts="${TALE_WEBDAV_SOURCE_HOSTS:-}"
+  webdav_source_hosts="${webdav_source_hosts//$'\n'/ }"
+  if [ -n "$webdav_source_hosts" ]; then
+    IFS=', ;' read -r -a webdav_entries <<< "$webdav_source_hosts"
+    for webdav_entry in "${webdav_entries[@]}"; do
+      webdav_entry="${webdav_entry%.}"
+      [ -n "$webdav_entry" ] || continue
+      webdav_addresses=""
+      if [[ "$webdav_entry" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]]; then
+        webdav_addresses="$webdav_entry"
+      elif [[ "$webdav_entry" =~ ^[A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9])?$ ]] && command -v getent >/dev/null 2>&1; then
+        # `|| true`: a name that does not resolve must warn, never stop the
+        # start (set -e and pipefail are on).
+        webdav_addresses="$(getent ahostsv4 "$webdav_entry" 2>/dev/null | awk '!seen[$1]++ {print $1}' || true)"
+        if [ -z "$webdav_addresses" ]; then
+          log_warn "TALE_WEBDAV_SOURCE_HOSTS: ${webdav_entry} does not resolve — no pass-rule for it"
+        fi
+      fi
+      for webdav_address in $webdav_addresses; do
+        case "$webdav_address" in
+          169.254.*|0.*|127.*) continue ;;
+        esac
+        iptables -A OUTPUT -d "${webdav_address}/32" -j ACCEPT 2>/dev/null || \
+          log_warn "iptables: failed to pass the WebDAV source host ${webdav_entry} (${webdav_address})"
+      done
+    done
+  fi
   # RFC1918 fence. Same-compose peers (db, object-store, the sandbox net)
   # sit on RFC1918 docker bridge subnets, and this netns's OUTPUT chain
   # filters packets to them too — the bridge driver only forwards what
@@ -118,6 +155,37 @@ install_ssrf_firewall() {
     log_warn "iptables: failed to accept replies on established connections"
 }
 
+# A private certificate authority for the backend's outbound TLS — a NAS whose
+# HTTPS certificate no public authority signed (the DSM default), reached by
+# the WebDAV file source or as an object-store endpoint. Node reads
+# NODE_EXTRA_CA_CERTS once, at start, from a file; a deployment that cannot
+# mount one (`tale deploy` writes the compose file itself) carries the
+# authority in the environment instead: TALE_EXTRA_CA_CERTS_B64 is the base64
+# of one or more PEM certificates, written here to a file Node is pointed at.
+# A mounted file the operator pointed NODE_EXTRA_CA_CERTS at wins and is left
+# alone. A value holding a private key is refused whole — DSM's certificate
+# export carries one — so a key never lands in an environment or a file here.
+# Only the certificates are trusted; a bad value warns and never stops the
+# start.
+install_extra_ca_certs() {
+  [ -n "${TALE_EXTRA_CA_CERTS_B64:-}" ] || return 0
+  if [ -n "${NODE_EXTRA_CA_CERTS:-}" ]; then
+    log_warn "TALE_EXTRA_CA_CERTS_B64 ignored: NODE_EXTRA_CA_CERTS names a file already"
+    return 0
+  fi
+  local target=/tmp/tale-extra-ca-certs.pem
+  if printf '%s' "$TALE_EXTRA_CA_CERTS_B64" | base64 -d > "$target" 2>/dev/null &&
+    grep -q 'BEGIN CERTIFICATE' "$target" &&
+    ! grep -q 'PRIVATE KEY' "$target"; then
+    chmod 0644 "$target"
+    export NODE_EXTRA_CA_CERTS="$target"
+    log_info "Trusting the certificate authority in TALE_EXTRA_CA_CERTS_B64 for outbound TLS"
+  else
+    rm -f "$target"
+    log_warn "TALE_EXTRA_CA_CERTS_B64 is not the base64 of PEM certificates, or it holds a private key — ignored"
+  fi
+}
+
 # The markers a start must not inherit. /tmp outlives a stop whenever the
 # runtime keeps the container's filesystem (`docker restart`, an Incus
 # restart): a shutdown or ready marker of the previous run would answer the
@@ -135,6 +203,7 @@ clear_run_markers() {
 
 if [ "$(id -u)" = '0' ]; then
   install_ssrf_firewall
+  install_extra_ca_certs
   clear_run_markers
   # The org-config volume mounts root-owned on first attach (and volumes a
   # v0.5.0 image ever booted against stayed that way — it never chowned
