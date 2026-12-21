@@ -432,6 +432,10 @@ export interface TaskPayloads {
   'google_drive.sync_scan': Record<string, never>;
   /** Reconcile one Google Drive sync config (claim-fenced). */
   'google_drive.sync_config': { organizationId: string; configId: string };
+  /** 15-min WebDAV file-source sync scan (same engine as OneDrive's). */
+  'webdav.sync_scan': Record<string, never>;
+  /** Reconcile one WebDAV sync config (claim-fenced). */
+  'webdav.sync_config': { organizationId: string; configId: string };
   /** 5-min website crawl scheduler tick (the 0.4 cron). */
   'websites.scan_due': Record<string, never>;
   /** One continuation link of a domain scan — the reused engine body
@@ -860,6 +864,8 @@ export const TASK_QUEUE_OPTIONS: Record<TaskIdentifier, TaskQueueOptions> = {
   'onedrive.sync_config': { retryLimit: 0, expireInSeconds: 1800 },
   'google_drive.sync_scan': { retryLimit: 1, expireInSeconds: 300 },
   'google_drive.sync_config': { retryLimit: 0, expireInSeconds: 1800 },
+  'webdav.sync_scan': { retryLimit: 1, expireInSeconds: 300 },
+  'webdav.sync_config': { retryLimit: 0, expireInSeconds: 1800 },
   'websites.scan_due': { retryLimit: 1, expireInSeconds: 240 },
   // At-most-once per attempt: the pipeline classifies its own errors and
   // self-chains retries; the single-flight lease on the row fences dupes.

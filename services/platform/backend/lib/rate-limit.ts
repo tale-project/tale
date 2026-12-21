@@ -82,6 +82,21 @@ export const RATE_LIMITS = {
     period: MINUTE,
     capacity: 60,
   },
+  // The WebDAV file source's picker and import lanes (a member's own NAS or
+  // file server — one request per folder opened, per file read): the drives'
+  // budgets, in buckets of their own.
+  'external:webdav-source-list': {
+    kind: 'token bucket',
+    rate: 100,
+    period: MINUTE,
+    capacity: 120,
+  },
+  'external:webdav-source-read': {
+    kind: 'token bucket',
+    rate: 50,
+    period: MINUTE,
+    capacity: 60,
+  },
 
   // A person listing a provider's models with a key the dialog holds or a
   // credential they name: each call goes out to the endpoint uncached, so

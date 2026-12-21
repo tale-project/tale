@@ -114,6 +114,10 @@ import {
   runVideoLinkWatchdog,
 } from '../domains/video_links/service.ts';
 import {
+  runWebdavSyncConfigJob,
+  runWebdavSyncScan,
+} from '../domains/webdav_source/service.ts';
+import {
   runWebsiteRegister,
   runWebsitesRowSync,
   runWebsitesScan,
@@ -1499,6 +1503,18 @@ export function createTaskList(deps: TaskDeps): BackendTaskList {
         })
         .parse(payload);
       await runGoogleDriveSyncConfigJob(deps.sql, input);
+    },
+    'webdav.sync_scan': async () => {
+      await runWebdavSyncScan(deps.sql);
+    },
+    'webdav.sync_config': async (payload) => {
+      const input = z
+        .object({
+          organizationId: z.string().min(1),
+          configId: z.string().min(1),
+        })
+        .parse(payload);
+      await runWebdavSyncConfigJob(deps.sql, input);
     },
     'websites.scan_due': async () => {
       await runWebsitesScanDue(deps.sql);
