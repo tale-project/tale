@@ -1361,7 +1361,12 @@ export async function processErasure(
       WHERE org_id = ${organizationId} AND user_id = ${targetUserId}
       RETURNING id
     `;
-    return onedrive.length + googleDrive.length;
+    const webdav = await sql<{ id: string }[]>`
+      DELETE FROM app.webdav_sync_configs
+      WHERE org_id = ${organizationId} AND user_id = ${targetUserId}
+      RETURNING id
+    `;
+    return onedrive.length + googleDrive.length + webdav.length;
   });
 
   // A website whose scan a usage limit stopped names who asked for the scan

@@ -144,7 +144,7 @@ describe('resolveSyncItemListingFolderId', () => {
 });
 
 describe('loadSyncHealthIndex', () => {
-  it('indexes active AND errored configs of both providers, by path and by id', async () => {
+  it('indexes active AND errored configs of every provider, by path and by id', async () => {
     const queries: { text: string; values: unknown[] }[] = [];
     const tag = (strings: TemplateStringsArray, ...values: unknown[]) => {
       const text = strings.join('$');
@@ -181,6 +181,22 @@ describe('loadSyncHealthIndex', () => {
           },
         ]);
       }
+      if (values.includes('app.webdav_sync_configs')) {
+        return Promise.resolve([
+          {
+            id: 'cfg-dav',
+            itemPath: 'Shared/Contracts',
+            status: 'active',
+            lastSyncStatus: 'success',
+            lastSyncAt: 30,
+            errorSince: null,
+            errorMessage: null,
+            ownerUserId: 'user-3',
+            ownerName: 'Noah',
+            ownerEmail: 'noah@example.com',
+          },
+        ]);
+      }
       return Promise.resolve([]);
     };
     const sql = Object.assign(tag, {
@@ -189,8 +205,8 @@ describe('loadSyncHealthIndex', () => {
 
     const index = await loadSyncHealthIndex(sql, 'org-1');
 
-    // Both tables are read, each restricted to syncable statuses.
-    expect(queries).toHaveLength(2);
+    // Every provider's table is read, each restricted to syncable statuses.
+    expect(queries).toHaveLength(3);
     for (const query of queries) {
       expect(query.text.replace(/\s+/g, ' ')).toContain(
         "status IN ('active', 'error')",
@@ -218,7 +234,17 @@ describe('loadSyncHealthIndex', () => {
       ownerUserId: 'user-2',
       ownerName: 'Dana',
     });
+    expect(index.byPath.get('Shared/Contracts')).toEqual({
+      configId: 'cfg-dav',
+      provider: 'webdav_remote',
+      status: 'healthy',
+      needsReauth: false,
+      lastSyncAt: 30,
+      ownerUserId: 'user-3',
+      ownerName: 'Noah',
+    });
     expect(index.byConfigId.get('cfg-od')?.status).toBe('failed');
     expect(index.byConfigId.get('cfg-gd')?.status).toBe('healthy');
+    expect(index.byConfigId.get('cfg-dav')?.status).toBe('healthy');
   });
 });

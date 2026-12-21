@@ -199,7 +199,7 @@ export interface SyncHealthView {
   configId: string;
   /** `app.documents.source_provider` value of the engine — what the Source
    * column labels the row with. */
-  provider: 'onedrive' | 'google_drive';
+  provider: 'onedrive' | 'google_drive' | 'webdav_remote';
   status: 'healthy' | 'failed';
   /** The owner's grant is dead: only reconnecting (or a re-import under
    * another account) resumes the sync. */
@@ -239,6 +239,7 @@ const SYNC_HEALTH_TABLES: readonly {
 }[] = [
   { table: 'app.onedrive_sync_configs', provider: 'onedrive' },
   { table: 'app.google_drive_sync_configs', provider: 'google_drive' },
+  { table: 'app.webdav_sync_configs', provider: 'webdav_remote' },
 ];
 
 function toSyncHealthView(

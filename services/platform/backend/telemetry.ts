@@ -133,6 +133,7 @@ const APP_ROUTE_DOMAINS: ReadonlySet<string> = new Set([
   'users',
   'video-links',
   'webdav',
+  'webdav-source',
   'websites',
 ]);
 
