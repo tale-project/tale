@@ -58,7 +58,7 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 COPY services/sandbox-runtime/daemon/exec-shim/tale-exec-shim.c /build/tale-exec-shim.c
 RUN gcc -O2 -Wall -Wextra -Werror -o /tale-exec-shim /build/tale-exec-shim.c
-COPY --from=node:24.21.0-bookworm-slim@sha256:d6aa754f16b3197301076f047b5def2f02ea1dbbc2ca920407d46d7ec7f87b20 /usr/local/include/node /build/node-include
+COPY --from=node:24.22.0-bookworm-slim@sha256:91acba91b842bec0bf7ea6f5e09c644c7ccad72c4996ed9616d861d1c7cd60d4 /usr/local/include/node /build/node-include
 COPY services/sandbox-runtime/daemon/nondumpable/tale-nondumpable.c /build/tale-nondumpable.c
 RUN gcc -O2 -Wall -Wextra -Werror -shared -fPIC -I/build/node-include \
       -o /tale-nondumpable.node /build/tale-nondumpable.c
@@ -79,7 +79,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       git \
       unzip \
     && rm -rf /var/lib/apt/lists/*
-COPY --from=node:24.21.0-bookworm-slim@sha256:d6aa754f16b3197301076f047b5def2f02ea1dbbc2ca920407d46d7ec7f87b20 /usr/local /opt/node
+COPY --from=node:24.22.0-bookworm-slim@sha256:91acba91b842bec0bf7ea6f5e09c644c7ccad72c4996ed9616d861d1c7cd60d4 /usr/local /opt/node
 ENV PATH=/opt/agents/bin:/opt/node/bin:/usr/local/bin:/usr/bin:/bin
 ENV NPM_CONFIG_UPDATE_NOTIFIER=false
 ENV PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright
@@ -548,10 +548,10 @@ COPY --link --from=ghcr.io/astral-sh/uv:0.5@sha256:7bff3c3776ec467fc1437960f2c46
 
 # Node 24 LTS. OpenClaw requires at least 24.16.0; pin the verified LTS patch
 # so a cached floating image cannot silently leave the upgraded CLI unusable.
-COPY --link --from=node:24.21.0-bookworm-slim@sha256:d6aa754f16b3197301076f047b5def2f02ea1dbbc2ca920407d46d7ec7f87b20 /usr/local /opt/node
+COPY --link --from=node:24.22.0-bookworm-slim@sha256:91acba91b842bec0bf7ea6f5e09c644c7ccad72c4996ed9616d861d1c7cd60d4 /usr/local /opt/node
 # Its bin links yarn/yarnpkg into /opt/yarn-v1.22.22, which comes along, and
 # links nodejs to /usr/local/bin/node, which the RUN below repoints.
-COPY --link --from=node:24.21.0-bookworm-slim@sha256:d6aa754f16b3197301076f047b5def2f02ea1dbbc2ca920407d46d7ec7f87b20 /opt/yarn-v1.22.22 /opt/yarn-v1.22.22
+COPY --link --from=node:24.22.0-bookworm-slim@sha256:91acba91b842bec0bf7ea6f5e09c644c7ccad72c4996ed9616d861d1c7cd60d4 /opt/yarn-v1.22.22 /opt/yarn-v1.22.22
 
 # bun — many JS/TS projects (Tale included) use it for install/test/scripts, so
 # an in-sandbox coding agent needs it on PATH. Reuse the daemon-build stage's

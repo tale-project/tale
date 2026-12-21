@@ -28,7 +28,7 @@
 # The buildkit binaries we run, pinned by version and digest so a rebuild
 # never picks up a different buildkit (Renovate bumps both together); the
 # alpine userland is unused.
-FROM moby/buildkit:v0.33.1@sha256:cec9f139f45e93c5c69c60f8b07cfad9f43f4ef6b6a6cd917527fea5ff2e3dea AS buildkit
+FROM moby/buildkit:v0.34.1@sha256:99368f3e46177c6405b9740e4461d91cee004128daeecca78d4ceac50ec1da5c AS buildkit
 
 # Root + --privileged are required: buildkitd needs the mount/namespace ops a
 # build performs; the daemon is reachable only on its organization's network
