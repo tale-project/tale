@@ -273,6 +273,65 @@ dashboard URL (`/dashboard/AbCd…/chat`).
 
   A matter can be closed but never deleted, so a second run adds 21 more;
   run it once per reset.
+- **A WebDAV server for the file source** — knowledge F42–F45, B32–B33 and
+  A10 import from a WebDAV server. A Synology NAS with its WebDAV Server
+  package does it; so does this throwaway Apache `mod_dav` in a container (what
+  a DSM WebDAV Server is built on), with a Synology-style tree (`@eaDir`,
+  `#recycle`, an Office lock file) and one user, `nasuser` / `naspw`:
+
+  ```sh
+  mkdir -p /tmp/qa-nas/{conf,var} "/tmp/qa-nas/data/Shared/Contracts/2026" \
+    "/tmp/qa-nas/data/Shared/Contracts/@eaDir/Offer" "/tmp/qa-nas/data/Shared/#recycle"
+  printf 'Master agreement between Acme AG and Bravo GmbH.\n' > "/tmp/qa-nas/data/Shared/Contracts/Offer 2026.txt"
+  printf 'Annex A: price list\n' > "/tmp/qa-nas/data/Shared/Contracts/2026/Annex A.txt"
+  printf 'thumbnail' > "/tmp/qa-nas/data/Shared/Contracts/@eaDir/Offer/thumb.jpg"
+  printf 'deleted' > "/tmp/qa-nas/data/Shared/#recycle/old.txt"
+  printf 'lock' > '/tmp/qa-nas/data/Shared/Contracts/~$Offer 2026.txt'
+  docker run --rm httpd:2.4-alpine htpasswd -nbB nasuser naspw > /tmp/qa-nas/conf/htpasswd
+  cat > /tmp/qa-nas/conf/httpd.conf <<'EOF'
+  Listen 80
+  ServerName localhost
+  LoadModule mpm_event_module modules/mod_mpm_event.so
+  LoadModule authn_file_module modules/mod_authn_file.so
+  LoadModule authn_core_module modules/mod_authn_core.so
+  LoadModule authz_core_module modules/mod_authz_core.so
+  LoadModule authz_user_module modules/mod_authz_user.so
+  LoadModule auth_basic_module modules/mod_auth_basic.so
+  LoadModule dav_module modules/mod_dav.so
+  LoadModule dav_fs_module modules/mod_dav_fs.so
+  LoadModule unixd_module modules/mod_unixd.so
+  LoadModule mime_module modules/mod_mime.so
+  User daemon
+  Group daemon
+  ErrorLog /proc/self/fd/2
+  DavLockDB /var/dav/DavLock
+  DocumentRoot "/dav"
+  <Directory "/dav">
+    Dav On
+    DavDepthInfinity Off
+    AuthType Basic
+    AuthName "NAS"
+    AuthUserFile /conf/htpasswd
+    Require valid-user
+  </Directory>
+  EOF
+  chmod -R a+rwX /tmp/qa-nas/data /tmp/qa-nas/var
+  docker run -d --name qa-nas -p 5005:80 -v /tmp/qa-nas/data:/dav \
+    -v /tmp/qa-nas/conf:/conf -v /tmp/qa-nas/var:/var/dav \
+    httpd:2.4-alpine httpd -f /conf/httpd.conf -DFOREGROUND
+  ```
+
+  The address to enter is `http://127.0.0.1:5005` when the backend runs on
+  the host (`bun dev`), `http://host.docker.internal:5005` from the
+  `docker:dev` stack. A deployment refuses a private-network or plain-`http`
+  server until an administrator names its host, so put the host of that
+  address (what follows `http://`, without the port) in
+  `TALE_WEBDAV_SOURCE_HOSTS` in the backend's environment and recreate the
+  backend containers; the entrypoint resolves a name once, as the container
+  starts. An https server with a
+  self-signed certificate (knowledge B32) needs its certificate in
+  `NODE_EXTRA_CA_CERTS` (or `TALE_EXTRA_CA_CERTS_B64`) as well. Remove the
+  container with `docker rm -f qa-nas` afterwards.
 - **Sample upload artifacts** — an automation pack (the inline `workflow.yml`
   probe in automations.md Prerequisites, or zip a copy of a builtin pack under
   `configs/platform/custom/automations/`) for automations F8–F11, and a skill
