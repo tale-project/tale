@@ -87,7 +87,7 @@
     "lru-cache": "^11.5.2",
     "lucide-react": "1.8.0",
     "mailparser": "3.9.28",
-    "mammoth": "1.12.0",
+    "mammoth": "1.12.3",
     "micromark": "4.0.2",
     "mysql2": "3.23.1",
     "nodemailer": "10.0.9",
