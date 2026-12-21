@@ -557,6 +557,64 @@ records and delete them after.
   offers `Retired`, chosen, and pressing it again clears it. Create a product
   of category `Seeds` → the filter offers it without a reload.
 
+- [ ] `KNOW-F42` · **Connect a WebDAV server** — With the server from
+  [setup.md](../setup.md) (a throwaway Apache, or a Synology NAS with its
+  WebDAV Server package) and its host named by an administrator, Documents →
+  **Upload documents** (`documents.upload.importDocuments`) → **From a WebDAV
+  server** (`documents.upload.fromWebdav`) → the dialog asks to **Connect a
+  WebDAV server** (`documents.webdavSource.notConnected`) with **Server
+  address**, **Username** and **Password**. Submit the right address with a
+  wrong password → the words under the form are the
+  `documents.webdavSource.failure.unauthorized` sentence, the dialog stays,
+  and closing and reopening it asks again: nothing was saved. Submit the right
+  password → the server's top folders open (`Home`, `Shared`) with folders
+  before files and **Connected as nasuser@…** (`documents.webdavSource.connectedAs`).
+  Close and reopen → the browser opens straight away and no password field
+  shows. In DevTools → Network, `GET /api/app/webdav-source/connection` carries
+  the address and the user name and no password, and no later request does.
+- [ ] `KNOW-F43` · **Keep a server folder in sync** — Connected (KNOW-F42):
+  open `Shared`, tick `Contracts`, **Sync import**
+  (`documents.webdavSource.syncImport`), **Sync 1 item**
+  (`documents.webdavSource.syncItems`) → at once a **Sync started** toast
+  (`documents.webdavSource.syncStarted`) naming the 15-minute check, and the
+  dialog closes without waiting for any file. Within a minute the `Contracts`
+  folder holds `Offer 2026.txt` and, in `2026`, `Annex A.txt`; never `@eaDir`,
+  `Offer`'s thumbnail or `~$Offer 2026.txt`. Their **Source** cell reads the
+  WebDAV server mark with sync arrows, tipped **WebDAV server (synced)**
+  (`documents.sourceType.webdavRemoteSynced`), also on the folder row. Change
+  `Offer 2026.txt` on the server and delete `Annex A.txt`; after the next run
+  (≤ 15 min) → the document shows the new text, `Annex A.txt` and its emptied
+  `2026` folder are gone and `Contracts` stays. **Open menu** on the
+  `Contracts` row → **Stop syncing** → the documents stay and a further change
+  on the server no longer arrives. The row's **Source** now reads **WebDAV
+  server (not synced)** (`documents.sourceType.webdavRemoteNotSynced`).
+- [ ] `KNOW-F44` · **A one-time import from a server** — Connected, tick two
+  files of `Contracts`, **One-time import**
+  (`documents.webdavSource.oneTimeImport`), **Import 2 items**
+  (`documents.webdavSource.importItems`) → **Import completed**
+  (`documents.webdavSource.importCompleted`) with **2 of 2 files imported**
+  (`documents.webdavSource.filesImportedCount`); both rows reach **Queued** and
+  then a terminal state (KNOW-F1), their **Source** reads **WebDAV server (not
+  synced)**, and a change on the server does not reach them. Import the same two
+  again → **2 of 2 files imported** and no second row. A name with a `#` and an
+  umlaut (`Zürich Bericht #3.txt` on the server) arrives with its name intact.
+- [ ] `KNOW-F45` · **A password the server stops accepting asks for a
+  reconnect** — With the sync of KNOW-F43 running, change `nasuser`'s password
+  on the server and let the next run happen (≤ 15 min) → the `Contracts`
+  folder row's **Source** cell shows the WebDAV mark with a red unplugged plug,
+  tipped **Reconnect needed** (`documents.syncHealth.badge.needsReauth`); its
+  dialog is titled **Access to the WebDAV server expired**
+  (`documents.syncHealth.dialog.needsReauthTitleWebdav`) and, as that member,
+  offers the reconnect; the bell holds one **Cloud sync needs reconnecting**
+  row (`inbox.cloudSyncNeedsReauth`) naming "WebDAV" and the folder, and no
+  second one after another run. Reconnect with the new password → **WebDAV
+  server reconnected** (`documents.webdavSource.reconnected`) with the address
+  and username already filled and the password empty; after the next run the
+  plug is gone, the sync arrows are back and the bell row reads as read. A run
+  that fails because the server is switched off instead shows **Sync failed**
+  (`documents.syncHealth.badge.failed`), removes nothing, and asks nobody to
+  reconnect.
+
 ## Boundary & error tests
 
 - [ ] `KNOW-B1` · **Required name** — KNOW-F4/KNOW-F5/KNOW-F6 manual entry:
@@ -921,6 +979,35 @@ records and delete them after.
   try. In German and French the toast's sentence reads in the page's
   language.
 
+- [ ] `KNOW-B32` · **Addresses the deployment does not allow, and servers
+  that are not WebDAV** — With no host named for the file source, open the
+  dialog (KNOW-F42) and connect: `http://127.0.0.1:5005` → the
+  `documents.webdavSource.failure.hostRefused` sentence ("ask your
+  administrator"), not a network error; `https://169.254.169.254` → the same
+  sentence, whatever an administrator names; `https://nasuser:naspw@host:5006`
+  → `documents.webdavSource.failure.invalidUrl` and the password is not in the
+  address field afterwards; `nas.example.com` → the same. Name the host, point
+  at an address that answers with a web page (any website's port) → the
+  `documents.webdavSource.failure.notWebdav` sentence; at a closed port → the
+  `documents.webdavSource.failure.unreachable` sentence; at an https server
+  with a self-signed certificate not trusted by the backend → the
+  `documents.webdavSource.failure.tlsError` sentence, and the same address
+  connects once the certificate is trusted (`NODE_EXTRA_CA_CERTS`). Each of
+  them shows under the form, as ONE message and no toast, and none ends the
+  Tale session: the page stays signed in.
+- [ ] `KNOW-B33` · **Limits of one import** — A server folder holding 501 small
+  files, connected (KNOW-F42): **One-time import** of it → a toast with the
+  `documents.webdavSource.failure.tooManyFiles` sentence naming 500, and no
+  document is created; **Sync import** of the same folder → **Sync started**
+  and the files arrive over the next runs. Tick more than 100 rows at once →
+  the `documents.webdavSource.selectionLimit` notice names the cap and the
+  button imports no more. A folder of more than 10,000 entries answers the
+  `documents.webdavSource.failure.listingTooLarge` sentence when opened. A
+  folder the account may not read answers
+  `documents.webdavSource.failure.forbidden`, and a folder deleted while the
+  dialog is open answers `documents.webdavSource.failure.notFound` without
+  closing the dialog.
+
 ## Accessibility (WCAG 2.1 AA)
 
 - [ ] `KNOW-A1` · **Tables** → Each list DataTable has accessible column
@@ -984,6 +1071,22 @@ records and delete them after.
   loaded), focus **Try again** without pressing it, switch to another window
   and back → while the refresh runs, and after the error state returns,
   focus is on the region, never on the page.
+
+- [ ] `KNOW-A10` · **The WebDAV dialog from the keyboard** — Open **From a
+  WebDAV server** with the keyboard (KNOW-F42): focus lands in the dialog, on
+  **Server address**; Tab moves to **Username**, **Password**, **Connect**
+  and stops there. Submit a wrong password → the refusal sentence is announced
+  once (an alert) and is tied to the field it blames, which keeps focus
+  reachable; the password field is `type=password` and offers no autofill of a
+  stored login. Connected, Tab reaches each folder's name as a control that
+  opens it and a checkbox named for its item, then the mode choice, then
+  **Import**; Enter on a folder name opens it and the breadcrumb's last
+  segment is the current location; focus returns to the list after a folder
+  opens. **Disconnect** opens **Disconnect the WebDAV server?**
+  (`documents.webdavSource.disconnectTitle`) with focus on a button inside it;
+  Esc closes it and focus returns to **Disconnect**. At 200% zoom and at 320 px
+  nothing is cut off and the rows stay operable. axe reports no violations in
+  the connect form or the browser.
 
 ## Performance
 
