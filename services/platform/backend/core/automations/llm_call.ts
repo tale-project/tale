@@ -41,8 +41,9 @@ import {
   walkDirectServing,
   type DirectServingWalk,
 } from '../lib/providers/agent_serving';
-import { getProviderCatalog } from '../lib/providers/catalog_fetch';
+import { catalogOutageDetail } from '../lib/providers/catalog_outage';
 import { resolveProvidersForOrgId } from '../lib/providers/org_providers';
+import { getOrgProviderCatalog } from '../lib/providers/servable_catalog';
 import { NodeFailure } from './failure';
 import {
   AUTOMATION_LLM_LIFETIME_MS,
@@ -102,10 +103,7 @@ export async function resolveServingTarget(
 ): Promise<BuilderModelTarget> {
   const walk = await walkLlmServing(ctx, organizationId, modelId, fit);
   if (walk.target !== null) return walk.target;
-  const detail =
-    walk.unreachable.length > 0
-      ? ` (the catalog for ${walk.unreachable.map((name) => `"${name}"`).join(', ')} was unreachable)`
-      : '';
+  const detail = catalogOutageDetail(walk);
   // Only an agent turn passes a fit; its model was listed, but its tools
   // need the Responses API, or it is served through Anthropic's API.
   if (walk.wireRefused.length > 0) {
@@ -279,9 +277,9 @@ export function automationLlmCall(
         const pricing =
           connector === undefined
             ? undefined
-            : (await getProviderCatalog(connector)).find(
-                (entry) => entry.id === target.modelId,
-              )?.pricing;
+            : (
+                await getOrgProviderCatalog(ctx, organizationId, connector)
+              ).find((entry) => entry.id === target.modelId)?.pricing;
         if (pricing === undefined)
           throw new Error(
             'The LLM model needs catalog pricing before its budget can be reserved',

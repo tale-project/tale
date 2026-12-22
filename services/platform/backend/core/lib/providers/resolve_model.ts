@@ -18,9 +18,10 @@ import { AppError } from '../../../../lib/shared/errors/app-error';
 import { answersChatTurns } from '../../../../lib/shared/providers/chat_turn_models';
 import type { ActionCtx } from '../ctx';
 import { internal } from '../handler_names';
+import { catalogOutageDetail, listingWantsKey } from './catalog_outage';
 import { directActiveCredential } from './direct_credential';
 import { resolveProvidersForOrgId } from './org_providers';
-import { getServableCatalog } from './servable_catalog';
+import { getOrgServableCatalog } from './servable_catalog';
 
 interface ResolvedModel {
   readonly entry: ModelCatalogEntry;
@@ -69,6 +70,7 @@ export async function resolveModel(
             ),
           ];
   const unreachable: string[] = [];
+  const keyRefused: string[] = [];
   for (const connector of ordered) {
     let allowlist: readonly string[] | undefined;
     if (connector.catalog.source === 'none') {
@@ -82,13 +84,23 @@ export async function resolveModel(
     }
     let catalog: readonly ModelCatalogEntry[];
     try {
-      catalog = await getServableCatalog(connector, allowlist);
-    } catch {
-      // Catalog errors can contain response bytes or URL query values.
+      // With the organization's key, as the picker lists it: a gateway that
+      // refuses an anonymous `/models` must not be "unreachable" to the one
+      // turn that reaches a replica the picker never warmed.
+      catalog = await getOrgServableCatalog(
+        ctx,
+        organizationId,
+        connector,
+        allowlist,
+      );
+    } catch (error) {
+      // Catalog errors can contain response bytes or URL query values: only
+      // the class of the failure is read, never its message.
       console.warn(
         `[resolve-model] could not resolve catalog for "${connector.name}"`,
       );
       unreachable.push(connector.name);
+      if (listingWantsKey(error)) keyRefused.push(connector.name);
       continue;
     }
     // Explicit references cross the same conversational capability boundary
@@ -99,16 +111,16 @@ export async function resolveModel(
     );
     if (entry) return { entry, connector };
   }
-  const unreachableDetail =
-    unreachable.length > 0
-      ? ` (the catalog for ${unreachable.map((name) => `"${name}"`).join(', ')} was unreachable)`
-      : '';
+  const unreachableDetail = catalogOutageDetail({ unreachable, keyRefused });
+  // A refused key is fixed in settings; an outage passes by itself.
+  const retryAdvice =
+    keyRefused.length > 0 ? 'Fix the credential, or' : 'Try again shortly, or';
   if (strict && providerSlug !== undefined) {
     throw new AppError({
       code: 'CHAT_PROVIDER_UNAVAILABLE',
       message:
         unreachable.length > 0
-          ? `Provider "${providerSlug}" cannot serve model "${modelId}" right now${unreachableDetail}. Try again shortly, or pick a pair GET /api/v1/models lists.`
+          ? `Provider "${providerSlug}" cannot serve model "${modelId}" right now${unreachableDetail}. ${retryAdvice} pick a pair GET /api/v1/models lists.`
           : `Provider "${providerSlug}" no longer serves model "${modelId}" in this organization. Pick a pair GET /api/v1/models lists.`,
     });
   }
@@ -116,7 +128,7 @@ export async function resolveModel(
     code: 'CHAT_MODEL_UNKNOWN',
     message:
       unreachable.length > 0
-        ? `No model "${modelId}" is available in this organization${unreachableDetail}. Try again shortly, or pick a model the organization has configured.`
+        ? `No model "${modelId}" is available in this organization${unreachableDetail}. ${retryAdvice} pick a model the organization has configured.`
         : `No model "${modelId}" is available in this organization. Pick a model the organization has configured.`,
   });
 }

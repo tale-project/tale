@@ -44,6 +44,7 @@ import type { ActionCtx } from '../../lib/ctx';
 import { internal } from '../../lib/handler_names';
 import { getProviderCatalog } from '../../lib/providers/catalog_fetch';
 import { resolveProvidersForOrgId } from '../../lib/providers/org_providers';
+import { getOrgProviderCatalog } from '../../lib/providers/servable_catalog';
 import type { Id } from '../../lib/rows';
 import { resolveProviderCredential } from '../../provider_credentials/resolve_credential';
 import {
@@ -147,7 +148,16 @@ export async function buildProviderProvision(
   const models =
     allowlist !== undefined && allowlist.length > 0
       ? allowlist
-      : (await getProviderCatalog(connector)).map((entry) => entry.id);
+      : (
+          await getProviderCatalog(
+            connector,
+            // The key this very provision serves with also lists a gateway
+            // that lists only to a key.
+            connector.catalog.source === 'models-endpoint'
+              ? { bearerToken: resolved.secret }
+              : {},
+          )
+        ).map((entry) => entry.id);
 
   return {
     name: connector.name,
@@ -195,7 +205,11 @@ async function pushModelPricing(
       if (!connector) continue;
       let catalog = catalogs.get(ref.providerSlug);
       if (catalog === undefined) {
-        catalog = await getProviderCatalog(connector);
+        catalog = await getOrgProviderCatalog(
+          ctx,
+          args.organizationId,
+          connector,
+        );
         catalogs.set(ref.providerSlug, catalog);
       }
       const pricing = catalog.find(

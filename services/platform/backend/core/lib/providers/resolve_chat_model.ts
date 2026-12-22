@@ -51,6 +51,7 @@ import {
 import type { ActionCtx } from '../ctx';
 import { internal } from '../handler_names';
 import { walkChatCatalog } from './chat_catalog';
+import { resolveListingBearer } from './listing_bearer';
 
 /** Why an Auto turn refused instead of resolving: the pure screens'
  * reasons, plus the governance-empty case only this layer can see. */
@@ -98,8 +99,14 @@ export async function resolveChatModel(
   );
 
   const excluded = new Set(args.excludeProviders);
+  // The same listing key the composer's picker passes (`walkGovernedChatModels`):
+  // Auto must offer what the picker offers, and a gateway that lists only to a
+  // key is otherwise empty to it whenever this process has not read it yet.
   const hits = (
-    await walkChatCatalog(ctx, args.organizationId, credentials)
+    await walkChatCatalog(ctx, args.organizationId, credentials, {
+      bearerFor: (connector) =>
+        resolveListingBearer(ctx, args.organizationId, connector),
+    })
   ).filter((hit) => !excluded.has(hit.connector.name));
   // First-wins per (connector, id): two direct credentials serving the same
   // catalog produce identical entries, so the duplicate carries nothing.

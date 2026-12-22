@@ -26,7 +26,10 @@ vi.mock('../lib/providers/org_providers', () => ({
 
 const catalogMock = vi.fn();
 vi.mock('../lib/providers/servable_catalog', () => ({
-  getServableCatalog: (...args: unknown[]) => catalogMock(...(args as [])),
+  // The title reads the organization's catalog (with its listing key); what
+  // these tests pin is which connector and allowlist it asked for.
+  getOrgServableCatalog: (_ctx: unknown, _org: unknown, ...rest: unknown[]) =>
+    catalogMock(...(rest as [])),
 }));
 
 const createBuilderModelMock = vi.fn();

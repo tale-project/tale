@@ -66,6 +66,20 @@ provider shows the failure on its own entry.
   that does not resolve → OpenRouter still lists all its models, and the new provider lists none
   and says its address cannot be reached.
 
+### PROV-R7 · A turn lists an organization's own provider with the key the organization saved
+
+A provider that lists its models from its own address is listed with the organization's
+default key whenever a run, a chat turn or a title needs to know what it serves: the key the
+model picker lists it with, so a gateway that refuses a listing without one is no more
+"unreachable" to a run than to the picker. When the provider answers that it needs a working
+key, the refusal names the provider and the credential to check. A subscription is no key
+for a listing and is never resolved for one.
+
+- **Example**: Ada's organization saved a key for its gateway, which refuses any listing
+  without one. The server restarts, and an agent run starts before anyone opens the chat →
+  the run finds its model. When the gateway later refuses the saved key, the run says the
+  gateway needs a working key, not that it was unreachable.
+
 ## Not yet
 
 - **The providers that ship with Tale**, and how an organization's own definition appears

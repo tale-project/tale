@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { resolveProvidersForOrgId } from './org_providers';
 import { resolveModel } from './resolve_model';
-import { getServableCatalog } from './servable_catalog';
+import { getOrgServableCatalog } from './servable_catalog';
 
 /**
  * Two connectors serve the same model id. The composer names one as a HINT:
@@ -19,7 +19,7 @@ vi.mock('./org_providers', () => ({
   resolveProvidersForOrgId: vi.fn(),
 }));
 vi.mock('./servable_catalog', () => ({
-  getServableCatalog: vi.fn(),
+  getOrgServableCatalog: vi.fn(),
 }));
 
 const connector = (name: string, models: string[]) => ({
@@ -33,8 +33,8 @@ function connectors(...defs: Array<{ name: string; models: string[] }>) {
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the resolver reads name, catalog.source and baseUrl
     defs.map((def) => connector(def.name, def.models)) as never,
   );
-  vi.mocked(getServableCatalog).mockImplementation(
-    async (c) =>
+  vi.mocked(getOrgServableCatalog).mockImplementation(
+    async (_ctx, _organizationId, c) =>
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the fake connector carries its model ids
       (c as unknown as { catalog: { models: string[] } }).catalog.models.map(
         (id) => ({ id, provider: c.name, tags: ['chat'] }),
@@ -97,7 +97,7 @@ describe('resolveModel', () => {
     'refuses a transcription-only model with context window %s in both explicit chat paths',
     async (contextWindow) => {
       connectors({ name: 'openrouter', models: ['deepgram/nova-3'] });
-      vi.mocked(getServableCatalog).mockResolvedValue([
+      vi.mocked(getOrgServableCatalog).mockResolvedValue([
         {
           id: 'deepgram/nova-3',
           provider: 'openrouter',
@@ -121,7 +121,7 @@ describe('resolveModel', () => {
       name: 'openrouter',
       models: ['google/gemini-2.5-flash-image'],
     });
-    vi.mocked(getServableCatalog).mockResolvedValue([
+    vi.mocked(getOrgServableCatalog).mockResolvedValue([
       {
         id: 'google/gemini-2.5-flash-image',
         provider: 'openrouter',
@@ -155,7 +155,10 @@ describe('resolveModel', () => {
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- only name/catalog.source are needed by the allowlist catalog
       { name: 'azure', catalog: { source: 'none' } } as never,
     ]);
-    vi.mocked(getServableCatalog).mockImplementation(actual.getServableCatalog);
+    vi.mocked(getOrgServableCatalog).mockImplementation(
+      async (_ctx, _organizationId, provider, allowlist) =>
+        actual.getServableCatalog(provider, allowlist),
+    );
     runQuery.mockResolvedValue({
       status: 'active',
       authMethod: 'env',

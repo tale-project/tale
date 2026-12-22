@@ -3,10 +3,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { ActionCtx } from '../ctx';
 import { walkChatCatalog, type ChatCatalogHit } from './chat_catalog';
+import { resolveListingBearer } from './listing_bearer';
 import { resolveChatModel } from './resolve_chat_model';
 
 vi.mock('./chat_catalog', () => ({
   walkChatCatalog: vi.fn(),
+}));
+vi.mock('./listing_bearer', () => ({
+  resolveListingBearer: vi.fn(),
 }));
 
 const mockedWalk = vi.mocked(walkChatCatalog);
@@ -91,6 +95,28 @@ const BASE_ARGS = {
 afterEach(() => {
   vi.clearAllMocks();
   vi.restoreAllMocks();
+});
+
+describe('resolveChatModel — the catalog it walks', () => {
+  it("lists a provider's own endpoint with the organization's key, as the picker does [PROV-R7]", async () => {
+    mockedWalk.mockResolvedValue([]);
+    vi.mocked(resolveListingBearer).mockResolvedValue('sk-org');
+    const ctx = fakeCtx([{ providerSlug: 'gateway', authMethod: 'api-key' }]);
+
+    await resolveChatModel(ctx, { ...BASE_ARGS, promptText: 'Hello' });
+
+    const options = mockedWalk.mock.calls[0]?.[3];
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- only the name is read
+    const connector = { name: 'gateway' } as never;
+    await expect(options?.bearerFor?.(connector, {} as never)).resolves.toBe(
+      'sk-org',
+    );
+    expect(resolveListingBearer).toHaveBeenCalledWith(
+      ctx,
+      BASE_ARGS.organizationId,
+      connector,
+    );
+  });
 });
 
 describe('resolveChatModel — sources in order', () => {
@@ -253,9 +279,12 @@ describe('resolveChatModel — candidate world', () => {
       ]),
       { ...BASE_ARGS, promptText: 'hi' },
     );
-    expect(mockedWalk).toHaveBeenCalledWith(expect.anything(), 'org-1', [
-      { providerSlug: 'anthropic', authMethod: 'api-key' },
-    ]);
+    expect(mockedWalk).toHaveBeenCalledWith(
+      expect.anything(),
+      'org-1',
+      [{ providerSlug: 'anthropic', authMethod: 'api-key' }],
+      { bearerFor: expect.any(Function) },
+    );
   });
 
   it('narrows to vision models when the message carries images', async () => {

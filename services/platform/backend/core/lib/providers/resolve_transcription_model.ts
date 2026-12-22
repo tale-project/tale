@@ -25,7 +25,7 @@ import type { ActionCtx } from '../ctx';
 import { internal } from '../handler_names';
 import { directActiveCredential } from './direct_credential';
 import { resolveProvidersForOrgId } from './org_providers';
-import { getServableCatalog } from './servable_catalog';
+import { getOrgServableCatalog } from './servable_catalog';
 
 export interface ResolvedTranscriptionModel {
   readonly modelId: string;
@@ -140,7 +140,9 @@ async function candidatesFor(
         ),
       );
       if (direct === null) continue;
-      const catalog = await getServableCatalog(
+      const catalog = await getOrgServableCatalog(
+        ctx,
+        organizationId,
         provider,
         direct.modelAllowlist,
         {

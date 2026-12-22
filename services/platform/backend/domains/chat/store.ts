@@ -19,6 +19,7 @@ import { resolveOrgSlug } from '../../lib/org-config.ts';
 import { budgetPolicyActive } from '../governance/budget-gate.ts';
 import { lockBudgetAdmission } from '../governance/budget-reservations.ts';
 import { incrementUsageLedger } from '../governance/service.ts';
+import { resolveCatalogBearer } from '../provider_credentials/service.ts';
 import { claimMessageSlot, type SlotClaimOptions } from '../threads/store.ts';
 import {
   admitChatTurnSpend,
@@ -785,7 +786,20 @@ export async function estimateTurnCostCents(
       (candidate) => candidate.name === entry.provider,
     );
     if (connector === undefined) return 0;
-    const pricing = (await getProviderCatalog(connector)).find(
+    // Listed with the organization's saved key, as the picker lists it: a
+    // gateway that lists only to a key must not book every turn at 0 cents
+    // because this process has not read it yet.
+    const bearerToken = await resolveCatalogBearer(
+      sql,
+      entry.organizationId,
+      connector,
+    );
+    // anonymous-listing: the organization saved no key (or the provider takes none)
+    const catalog =
+      bearerToken === undefined
+        ? await getProviderCatalog(connector)
+        : await getProviderCatalog(connector, { bearerToken });
+    const pricing = catalog.find(
       (candidate) => candidate.id === entry.model,
     )?.pricing;
     return estimateCostCents(

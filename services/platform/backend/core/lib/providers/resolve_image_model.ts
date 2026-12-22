@@ -66,7 +66,7 @@ import { internal } from '../handler_names';
 import { directActiveCredential } from './direct_credential';
 import { RASTER_MEDIA_TYPES, type ImageGenerationWire } from './image_wire';
 import { resolveProvidersForOrgId } from './org_providers';
-import { getServableCatalog } from './servable_catalog';
+import { getOrgServableCatalog } from './servable_catalog';
 
 /**
  * Curated image models, best first. Matched with {@link modelIdsEquivalent},
@@ -325,7 +325,12 @@ async function imageCandidates(
         ),
       );
       if (direct === null) continue;
-      const catalog = await getServableCatalog(provider, direct.modelAllowlist);
+      const catalog = await getOrgServableCatalog(
+        ctx,
+        organizationId,
+        provider,
+        direct.modelAllowlist,
+      );
       // Narrow before the credential is decrypted: a provider without an
       // image model costs no secret read.
       const declaredWire = imageWireFor(provider, provider.baseUrl).wire;

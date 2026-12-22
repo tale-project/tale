@@ -9,12 +9,17 @@
 import type { Sql } from 'postgres';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { resolveOrgSlug, resolveProvidersForOrg, getProviderCatalog } =
-  vi.hoisted(() => ({
-    resolveOrgSlug: vi.fn(),
-    resolveProvidersForOrg: vi.fn(),
-    getProviderCatalog: vi.fn(),
-  }));
+const {
+  resolveOrgSlug,
+  resolveProvidersForOrg,
+  getProviderCatalog,
+  resolveCatalogBearer,
+} = vi.hoisted(() => ({
+  resolveOrgSlug: vi.fn(),
+  resolveProvidersForOrg: vi.fn(),
+  getProviderCatalog: vi.fn(),
+  resolveCatalogBearer: vi.fn(),
+}));
 
 vi.mock('../../lib/org-config.ts', () => ({ resolveOrgSlug }));
 vi.mock('../../core/lib/providers/org_providers.ts', () => ({
@@ -22,6 +27,12 @@ vi.mock('../../core/lib/providers/org_providers.ts', () => ({
 }));
 vi.mock('../../core/lib/providers/catalog_fetch.ts', () => ({
   getProviderCatalog,
+}));
+vi.mock('../provider_credentials/service.ts', async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import('../provider_credentials/service.ts')
+  >()),
+  resolveCatalogBearer,
 }));
 vi.mock('../../jobs/enqueue.ts', () => ({ addJobInTx: vi.fn() }));
 const budget = vi.hoisted(() => ({
@@ -147,6 +158,7 @@ beforeEach(() => {
   resolveOrgSlug.mockResolvedValue('acme');
   resolveProvidersForOrg.mockReturnValue([OPENROUTER]);
   getProviderCatalog.mockResolvedValue(PRICED_CATALOG);
+  resolveCatalogBearer.mockResolvedValue(undefined);
 });
 
 describe('estimateTurnCostCents', () => {
@@ -156,6 +168,35 @@ describe('estimateTurnCostCents', () => {
     await expect(estimateTurnCostCents(sql, ENTRY)).resolves.toBe(200);
     expect(resolveProvidersForOrg).toHaveBeenCalledWith('acme');
     expect(getProviderCatalog).toHaveBeenCalledWith(OPENROUTER);
+  });
+
+  it("prices a gateway's turn from a listing made with the organization's key [PROV-R7]", async () => {
+    const { sql } = capturingSql();
+    const gateway = {
+      name: 'llm-gateway',
+      catalog: { source: 'models-endpoint' },
+    };
+    resolveProvidersForOrg.mockReturnValue([gateway]);
+    resolveCatalogBearer.mockResolvedValue('sk-org');
+    // A gateway that lists only to a key answers an anonymous read with a
+    // refusal, which would book the turn at 0 cents.
+    getProviderCatalog.mockImplementation(
+      (_provider: unknown, options?: { bearerToken?: string }) =>
+        options?.bearerToken === 'sk-org'
+          ? Promise.resolve(PRICED_CATALOG)
+          : Promise.reject(new Error('catalog fetch returned HTTP 401')),
+    );
+    await expect(
+      estimateTurnCostCents(sql, { ...ENTRY, provider: 'llm-gateway' }),
+    ).resolves.toBe(200);
+    expect(resolveCatalogBearer).toHaveBeenCalledWith(
+      sql,
+      ENTRY.organizationId,
+      gateway,
+    );
+    expect(getProviderCatalog).toHaveBeenCalledWith(gateway, {
+      bearerToken: 'sk-org',
+    });
   });
 
   it('prices the reported cache hits at the catalog cache-hit rate', async () => {

@@ -558,9 +558,12 @@ describe('GET /knowledge/embedding/recommendations — the wire body', () => {
       email: 'u@example.test',
       role: 'admin',
     });
+    // Providers that list their models only to a key are listed with the
+    // organization's, as the picker lists them [PROV-R7].
     expect(listEmbeddingRecommendationsForOrg).toHaveBeenCalledWith(
       'acme',
       credentials,
+      { bearerFor: expect.any(Function) },
     );
   });
 

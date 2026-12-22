@@ -69,10 +69,11 @@ const LISTING = {
   })),
 };
 
-/** The call reads nothing off the context unless a message carries an
- * attachment to inline. */
-// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- unread without attachments
-const ctx = {} as ActionCtx;
+/** The call reads off the context the organization's saved listing key (none
+ * here: the gateway lists anonymously) and, when a message carries an
+ * attachment, the bytes to inline. */
+// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- only the credential read is answered
+const ctx = { runQuery: () => Promise.resolve(null) } as unknown as ActionCtx;
 
 const WEB_FETCH = {
   name: 'web_fetch',

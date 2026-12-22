@@ -21,6 +21,7 @@ function walk(answer: Partial<DirectServingWalk>): DirectServingWalk {
   return {
     target: null,
     unreachable: [],
+    keyRefused: [],
     wireRefused: [],
     anthropicRefused: [],
     rows: new Map(),

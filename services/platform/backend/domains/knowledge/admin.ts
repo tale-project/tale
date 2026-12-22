@@ -14,7 +14,10 @@ import {
   type KnowledgeEmbeddingConfig,
   type KnowledgeEmbeddingWrite,
 } from '@tale/shared/schemas/knowledge';
-import type { ProviderEmbeddingSupport } from '@tale/shared/schemas/providers';
+import type {
+  ProviderDefinition,
+  ProviderEmbeddingSupport,
+} from '@tale/shared/schemas/providers';
 import type { Sql } from 'postgres';
 
 import { checkProviderHostPolicy } from '../../../lib/net/host-policy.ts';
@@ -619,6 +622,11 @@ export async function listEmbeddingRecommendationsForOrg(
     authMethod: string;
     providerSlug: string;
   }>,
+  listing: {
+    /** The key a provider's own `/models` is listed with (the picker's:
+     * `resolveCatalogBearer`); absent lists anonymously. */
+    bearerFor?: (connector: ProviderDefinition) => Promise<string | undefined>;
+  } = {},
 ): Promise<EmbeddingRecommendationsView> {
   const connectors = resolveProvidersForOrg(orgSlug);
   const directProviders = new Set(
@@ -639,9 +647,14 @@ export async function listEmbeddingRecommendationsForOrg(
   for (const connector of connectors) {
     if (!directProviders.has(connector.name)) continue;
     try {
+      const bearerToken = await listing.bearerFor?.(connector);
       catalogs.push({
         providerSlug: connector.name,
-        entries: await getProviderCatalog(connector),
+        // anonymous-listing: the organization saved no key (or the provider takes none)
+        entries:
+          bearerToken === undefined
+            ? await getProviderCatalog(connector)
+            : await getProviderCatalog(connector, { bearerToken }),
       });
     } catch (error) {
       // One unreachable catalog must not blank the recommendations.

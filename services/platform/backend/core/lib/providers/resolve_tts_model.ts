@@ -23,7 +23,7 @@ import type { ActionCtx } from '../ctx';
 import { internal } from '../handler_names';
 import { directActiveCredential } from './direct_credential';
 import { resolveProvidersForOrgId } from './org_providers';
-import { getServableCatalog } from './servable_catalog';
+import { getOrgServableCatalog } from './servable_catalog';
 
 export interface ResolvedTtsModel {
   readonly modelId: string;
@@ -62,7 +62,12 @@ export async function resolveTtsModel(
     if (direct === null) continue;
     let catalog;
     try {
-      catalog = await getServableCatalog(provider, direct.modelAllowlist);
+      catalog = await getOrgServableCatalog(
+        ctx,
+        opts.organizationId,
+        provider,
+        direct.modelAllowlist,
+      );
     } catch (error) {
       // One unreachable catalog must not blank voice for the whole org.
       console.warn(

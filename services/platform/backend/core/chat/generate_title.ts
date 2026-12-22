@@ -13,7 +13,7 @@ import type { ActionCtx } from '../lib/ctx';
 import { internal } from '../lib/handler_names';
 import { directActiveCredential } from '../lib/providers/direct_credential';
 import { resolveProvidersForOrgId } from '../lib/providers/org_providers';
-import { getServableCatalog } from '../lib/providers/servable_catalog';
+import { getOrgServableCatalog } from '../lib/providers/servable_catalog';
 
 /** The whole naming attempt shares one wall-clock budget; past it the
  * fallback title wins and the model call is ABORTED — a reply that can no
@@ -168,7 +168,12 @@ export async function resolveDirectModel(
       // Only models a chat turn runs on: a gateway lists its image models
       // beside the chat ones, and a name or a rewrite is no job for one.
       catalog = (
-        await getServableCatalog(connector, credential.modelAllowlist)
+        await getOrgServableCatalog(
+          ctx,
+          organizationId,
+          connector,
+          credential.modelAllowlist,
+        )
       ).filter(answersChatTurns);
     } catch (error) {
       // One connector's unreachable /models endpoint must not cost the title;

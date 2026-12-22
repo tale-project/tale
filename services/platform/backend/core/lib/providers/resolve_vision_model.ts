@@ -44,8 +44,8 @@ import {
 
 import type { ActionCtx } from '../ctx';
 import { internal } from '../handler_names';
-import { getProviderCatalog } from './catalog_fetch';
 import { resolveProvidersForOrgId } from './org_providers';
+import { getOrgProviderCatalog } from './servable_catalog';
 
 /**
  * Curated vision models, best first — tried before the price sort.
@@ -181,9 +181,9 @@ export async function resolveTurnVisionModel(
       (entry) => entry.name === target.providerSlug,
     );
     if (provider) {
-      const entry = (await getProviderCatalog(provider)).find(
-        (candidate) => candidate.id === target.modelId,
-      );
+      const entry = (
+        await getOrgProviderCatalog(ctx, organizationId, provider)
+      ).find((candidate) => candidate.id === target.modelId);
       servingSeesImages = entry?.supportsVision === true;
       servingKnownTextOnly = entry !== undefined && !servingSeesImages;
     }
@@ -314,7 +314,7 @@ async function eligibleEntriesFor(
   }
   let entries: readonly ModelCatalogEntry[];
   try {
-    entries = await getProviderCatalog(provider);
+    entries = await getOrgProviderCatalog(ctx, organizationId, provider);
   } catch (err) {
     if (pinned) throw err;
     console.warn(

@@ -27,8 +27,8 @@ import { safeFetch, SafeFetchError } from '../../../lib/net/safe-fetch';
 import { AppError } from '../../../lib/shared/errors/app-error';
 import { providerAttributionHeaders } from '../../../lib/shared/providers/attribution';
 import type { ActionCtx } from '../lib/ctx';
-import { getProviderCatalog } from '../lib/providers/catalog_fetch';
 import { resolveProvidersForOrgId } from '../lib/providers/org_providers';
+import { getOrgProviderCatalog } from '../lib/providers/servable_catalog';
 import { sanitizeError } from '../lib/utils/sanitize_secrets';
 import { resolveProviderCredential } from '../provider_credentials/resolve_credential';
 import { buildChatRequest, parseChatReply } from './chat_wire';
@@ -129,9 +129,9 @@ async function resolveWireTarget(
   // think depends on it being sent; the reasoning fact itself only matters
   // to the dialects that gate temperature on it.
   let reasoningModel: boolean | undefined;
-  const entry = (await getProviderCatalog(connector)).find(
-    (candidate) => candidate.id === target.modelId,
-  );
+  const entry = (
+    await getOrgProviderCatalog(ctx, organizationId, connector)
+  ).find((candidate) => candidate.id === target.modelId);
   if (
     connector.wireDialect !== undefined ||
     connector.apiFormat === 'anthropic'

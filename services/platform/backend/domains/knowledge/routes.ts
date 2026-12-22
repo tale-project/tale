@@ -27,6 +27,7 @@ import { getProjectAuthContext, listProjects } from '../projects/service.ts';
 import {
   isCredentialSelectionResolvable,
   listCredentials,
+  resolveCatalogBearer,
 } from '../provider_credentials/service.ts';
 import {
   KnowledgeAdminError,
@@ -381,7 +382,12 @@ export function createKnowledgeRoutes(deps: {
     // `{recommendations, providers}` — the curated picks and each
     // provider's declared embedding support.
     return c.json(
-      await listEmbeddingRecommendationsForOrg(orgSlug, credentials),
+      await listEmbeddingRecommendationsForOrg(orgSlug, credentials, {
+        // A provider that lists its models only to a key is listed with the
+        // organization's, as the picker lists it.
+        bearerFor: (connector) =>
+          resolveCatalogBearer(deps.sql, c.get('orgId'), connector),
+      }),
     );
   });
 

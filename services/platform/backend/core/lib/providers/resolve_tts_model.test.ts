@@ -22,7 +22,10 @@ vi.mock('./org_providers', () => ({
 
 const catalogMock = vi.fn();
 vi.mock('./servable_catalog', () => ({
-  getServableCatalog: (...args: unknown[]) => catalogMock(...(args as [])),
+  // The organization's read (with its listing key); these tests pin which
+  // provider and allowlist it asked about.
+  getOrgServableCatalog: (_ctx: unknown, _org: unknown, ...rest: unknown[]) =>
+    catalogMock(...(rest as [])),
 }));
 
 const credentialMock = vi.fn();

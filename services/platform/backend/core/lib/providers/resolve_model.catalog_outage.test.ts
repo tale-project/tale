@@ -410,3 +410,77 @@ describe('resolveModel past an unreadable catalog', () => {
     expect(requests(REMOTE_LISTING)).toBe(4);
   });
 });
+
+/**
+ * A hosted gateway lists its models only to a key. The chat turn's lookup
+ * reaches it on a process whose catalog cache is cold (the first turn after a
+ * restart, or on a replica the picker never warmed), and used to meet its
+ * 401 as if the provider were down [PROV-R7].
+ */
+describe('resolveModel on a gateway that lists only to a key', () => {
+  const ORG_KEY_ENV = 'TALE_PROVIDER_KEY_REMOTE_GATEWAY';
+  const keyRow = {
+    _id: 'cred-1',
+    organizationId: 'org-1',
+    providerSlug: 'remote-gateway',
+    authMethod: 'env',
+    name: 'Gateway key',
+    envName: ORG_KEY_ENV,
+    status: 'active',
+  };
+
+  /** The gateway's listing: the models to the key it knows, 401 to any other
+   * request — the anonymous one included. */
+  function gatewayKnowing(key: string, ids: readonly string[]): void {
+    vi.mocked(safeFetch).mockImplementation(async (url, init) => {
+      if (url !== REMOTE_LISTING)
+        throw new Error(`unexpected request to ${url}`);
+      const sent = init?.headers as Record<string, string> | undefined;
+      if (sent?.authorization === `Bearer ${key}`) return listing(ids);
+      return { ...listing([]), status: 401, statusText: 'Unauthorized' };
+    });
+  }
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    runQuery.mockReset();
+  });
+
+  it('asks with the organization’s key, so a cold process still finds the model [PROV-R7]', async () => {
+    vi.stubEnv(ORG_KEY_ENV, 'sk-org');
+    runQuery.mockResolvedValue(keyRow);
+    connectors(REMOTE);
+    gatewayKnowing('sk-org', ['gateway-chat']);
+
+    const outcome = await resolve('gateway-chat');
+
+    expect(outcome).toMatchObject({
+      ok: true,
+      value: {
+        connector: { name: 'remote-gateway' },
+        entry: { id: 'gateway-chat' },
+      },
+    });
+    expect(requests(REMOTE_LISTING)).toBe(1);
+  });
+
+  it('says the gateway needs a working key, not that it is unreachable, when the key is refused [PROV-R7]', async () => {
+    vi.stubEnv(ORG_KEY_ENV, 'sk-revoked');
+    runQuery.mockResolvedValue(keyRow);
+    connectors(REMOTE);
+    gatewayKnowing('sk-current', ['gateway-chat']);
+
+    const { code, message } = refusal(
+      await resolve('gateway-chat', 'remote-gateway', true),
+    );
+
+    expect(code).toBe('CHAT_PROVIDER_UNAVAILABLE');
+    expect(message).toContain(
+      'the catalog for "remote-gateway" answered that it needs a working key',
+    );
+    expect(message).toContain('Fix the credential, or pick a pair');
+    expect(message).not.toContain('was unreachable');
+    // A 401 answers the same way again: asked once, never retried.
+    expect(requests(REMOTE_LISTING)).toBe(1);
+  });
+});

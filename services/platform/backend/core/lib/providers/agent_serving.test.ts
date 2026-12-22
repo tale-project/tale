@@ -20,15 +20,16 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ActionCtx } from '../ctx';
 
-const { getProviderCatalog, resolveConnectors, loadHarnesses } = vi.hoisted(
-  () => ({
+const { getProviderCatalog, resolveConnectors, loadHarnesses, listingBearer } =
+  vi.hoisted(() => ({
     getProviderCatalog: vi.fn(),
     resolveConnectors: vi.fn(),
     loadHarnesses: vi.fn(),
-  }),
-);
+    listingBearer: vi.fn(),
+  }));
 
 vi.mock('./catalog_fetch', () => ({ getProviderCatalog }));
+vi.mock('./listing_bearer', () => ({ resolveListingBearer: listingBearer }));
 vi.mock('./org_providers', () => ({
   resolveProvidersForOrgId: resolveConnectors,
 }));
@@ -38,6 +39,7 @@ import {
   resolveWorkflowAgentServing,
   walkDirectServing,
 } from './agent_serving';
+import { CatalogListingError } from './catalog_errors';
 
 const ORG = 'org_agent_serving';
 
@@ -194,6 +196,7 @@ async function shippedOpenAi() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  listingBearer.mockResolvedValue(undefined);
   credentials = {};
   resolveConnectors.mockResolvedValue([ANTHROPIC, OPENROUTER, ZAI]);
   getProviderCatalog.mockResolvedValue([
@@ -798,6 +801,109 @@ describe('resolveWorkflowAgentServing — pinned', () => {
  * images is a fact of the PATHWAY — the endpoint must forward image blocks
  * and the model must read them — not of a static per-model flag alone.
  */
+/** An organization's own gateway: it lists its models from its own `/models`
+ * endpoint, and a hosted one refuses that listing without a key. */
+const GATEWAY: ProviderDefinition = providerDefinitionSchema.parse({
+  name: 'llm-gateway',
+  displayName: 'LLM gateway',
+  apiFormat: 'openai',
+  baseUrl: 'https://gateway.example/v1',
+  catalog: { source: 'models-endpoint' },
+  auth: [{ method: 'api-key' }],
+});
+
+describe('a provider that lists its models from its own endpoint [PROV-R7]', () => {
+  const TURN = {
+    organizationId: ORG,
+    model: 'openai/gpt-6-luna',
+    modelProvider: 'llm-gateway',
+    harness: 'claude-code',
+  };
+
+  /** The gateway answers a listing only to the key it was given. */
+  function gatewayAnswering(key: string) {
+    resolveConnectors.mockResolvedValue([GATEWAY]);
+    credentials = { 'llm-gateway': DIRECT };
+    getProviderCatalog.mockImplementation(
+      (_provider: unknown, options?: { bearerToken?: string }) =>
+        options?.bearerToken === key
+          ? Promise.resolve([{ id: 'openai/gpt-6-luna', tags: ['chat'] }])
+          : Promise.reject(
+              new CatalogListingError(
+                options?.bearerToken === undefined
+                  ? 'PROVIDER_CATALOG_KEY_REQUIRED'
+                  : 'PROVIDER_CATALOG_KEY_REFUSED',
+                'catalog fetch returned HTTP 401',
+              ),
+            ),
+    );
+  }
+
+  it("starts a pinned run on a gateway that lists only to the organization's key [PROV-R7]", async () => {
+    gatewayAnswering('sk-org');
+    listingBearer.mockResolvedValue('sk-org');
+
+    await expect(resolveWorkflowAgentServing(ctx, TURN)).resolves.toMatchObject(
+      {
+        lane: 'gateway',
+        providerSlug: 'llm-gateway',
+        modelId: 'openai/gpt-6-luna',
+      },
+    );
+    expect(listingBearer).toHaveBeenCalledWith(ctx, ORG, GATEWAY);
+    expect(getProviderCatalog).toHaveBeenCalledWith(
+      GATEWAY,
+      expect.objectContaining({ bearerToken: 'sk-org' }),
+    );
+  });
+
+  it("finds the model on the unpinned walk with the organization's key [PROV-R7]", async () => {
+    gatewayAnswering('sk-org');
+    listingBearer.mockResolvedValue('sk-org');
+
+    await expect(
+      walkDirectServing(ctx, ORG, 'openai/gpt-6-luna', [GATEWAY]),
+    ).resolves.toMatchObject({
+      target: { providerSlug: 'llm-gateway', modelId: 'openai/gpt-6-luna' },
+      unreachable: [],
+      keyRefused: [],
+    });
+  });
+
+  it('says the gateway needs a working key, not that it was unreachable [PROV-R7]', async () => {
+    gatewayAnswering('sk-current');
+    listingBearer.mockResolvedValue('sk-revoked');
+
+    const refusal = await resolveWorkflowAgentServing(ctx, TURN).then(
+      () => '',
+      (error: Error) => error.message,
+    );
+    expect(refusal).toContain(
+      'the catalog for "llm-gateway" answered that it needs a working key',
+    );
+    expect(refusal).toContain('Settings → AI providers');
+    expect(refusal).not.toContain('was unreachable');
+    await expect(
+      walkDirectServing(ctx, ORG, 'openai/gpt-6-luna', [GATEWAY]),
+    ).resolves.toMatchObject({
+      target: null,
+      unreachable: ['llm-gateway'],
+      keyRefused: ['llm-gateway'],
+    });
+  });
+
+  it('still says unreachable when the gateway does not answer at all [PROV-R7]', async () => {
+    resolveConnectors.mockResolvedValue([GATEWAY]);
+    credentials = { 'llm-gateway': DIRECT };
+    listingBearer.mockResolvedValue('sk-org');
+    getProviderCatalog.mockRejectedValue(new Error('catalog fetch timed out'));
+
+    await expect(resolveWorkflowAgentServing(ctx, TURN)).rejects.toThrow(
+      /\(the catalog for "llm-gateway" was unreachable\)/,
+    );
+  });
+});
+
 describe('subscription serving reports whether images are readable', () => {
   it('reads Z.ai vision-capable GLM as blind: the coding door drops image blocks', async () => {
     credentials = {

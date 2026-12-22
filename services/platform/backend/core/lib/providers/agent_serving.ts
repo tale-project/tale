@@ -53,11 +53,12 @@ import { isRecord } from '../../../../lib/utils/type-utils';
 import type { ActionCtx } from '../ctx';
 import { internal } from '../handler_names';
 import { servedByAnthropicApi } from './anthropic_api';
+import { catalogOutageDetail, listingWantsKey } from './catalog_outage';
 import { credentialAuthFor } from './credential_auth';
 import { directActiveCredential } from './direct_credential';
 import { loadHarnesses } from './load_system_config';
 import { resolveProvidersForOrgId } from './org_providers';
-import { getServableCatalog } from './servable_catalog';
+import { getOrgServableCatalog, getServableCatalog } from './servable_catalog';
 import {
   subscriptionVisionCapability,
   type SubscriptionVision,
@@ -288,7 +289,11 @@ function findChatModel(
  * pass never re-queries them. */
 export interface DirectServingWalk {
   target: { providerSlug: string; modelId: string } | null;
+  /** Connectors whose catalog could not be read, whatever the cause. */
   unreachable: string[];
+  /** The ones among them whose `/models` answered that it wants a working
+   * key (HTTP 401/403): a credential to fix, not an outage to wait out. */
+  keyRefused: string[];
   /** Connectors whose catalog lists the model with tools on the Responses
    * API alone, which the turn's wire cannot carry. */
   wireRefused: string[];
@@ -356,6 +361,7 @@ export async function walkDirectServing(
   fit?: HarnessModelFit,
 ): Promise<DirectServingWalk> {
   const unreachable: string[] = [];
+  const keyRefused: string[] = [];
   const wireRefused: string[] = [];
   const anthropicRefused: string[] = [];
   const rows = new Map<string, unknown>();
@@ -372,13 +378,22 @@ export async function walkDirectServing(
     }
     let catalog: readonly ModelCatalogEntry[];
     try {
-      catalog = await getServableCatalog(connector, credential.modelAllowlist);
+      // Listed with the organization's key, as the picker lists it: a
+      // gateway that refuses an anonymous `/models` is otherwise
+      // "unreachable" whenever this process has not read it yet.
+      catalog = await getOrgServableCatalog(
+        ctx,
+        organizationId,
+        connector,
+        credential.modelAllowlist,
+      );
     } catch (error) {
       console.warn(
         `[automations] could not resolve catalog for "${connector.name}"`,
         describe(error),
       );
       unreachable.push(connector.name);
+      if (listingWantsKey(error)) keyRefused.push(connector.name);
       continue;
     }
     const entry = findChatModel(catalog, modelId);
@@ -404,12 +419,20 @@ export async function walkDirectServing(
     return {
       target: { providerSlug: connector.name, modelId: entry.id },
       unreachable,
+      keyRefused,
       wireRefused,
       anthropicRefused,
       rows,
     };
   }
-  return { target: null, unreachable, wireRefused, anthropicRefused, rows };
+  return {
+    target: null,
+    unreachable,
+    keyRefused,
+    wireRefused,
+    anthropicRefused,
+    rows,
+  };
 }
 
 /**
@@ -531,12 +554,8 @@ export async function resolvePinnedAgentServing(
     if (walk.anthropicRefused.length > 0) {
       throw new Error(anthropicModelsRefusal(args.model, args.harness));
     }
-    const detail =
-      walk.unreachable.length > 0
-        ? ` (the catalog for ${walk.unreachable.map((name) => `"${name}"`).join(', ')} was unreachable)`
-        : '';
     throw new Error(
-      `provider "${pinned}" cannot serve model "${args.model}" — it needs an active default api-key/env credential whose catalog lists the model and whose allowlist permits it${detail}`,
+      `provider "${pinned}" cannot serve model "${args.model}" — it needs an active default api-key/env credential whose catalog lists the model and whose allowlist permits it${catalogOutageDetail(walk)}`,
     );
   }
 
@@ -557,6 +576,7 @@ export async function resolvePinnedAgentServing(
       `provider "${pinned}"'s default credential does not permit model "${args.model}" — its allowlist excludes it`,
     );
   }
+  // anonymous-listing: a subscription credential is no key for a listing
   const catalog = await getServableCatalog(connector, row.modelAllowlist);
   const entry = findChatModel(catalog, args.model);
   if (entry === undefined) {
@@ -677,6 +697,7 @@ export async function resolveWorkflowAgentServing(
     }
     let catalog: readonly ModelCatalogEntry[];
     try {
+      // anonymous-listing: a subscription credential is no key for a listing
       catalog = await getServableCatalog(connector, row.modelAllowlist);
     } catch (error) {
       console.warn(
@@ -719,10 +740,10 @@ export async function resolveWorkflowAgentServing(
     };
   }
 
-  const unreachableDetail =
-    unreachable.length > 0
-      ? ` (the catalog for ${unreachable.map((name) => `"${name}"`).join(', ')} was unreachable)`
-      : '';
+  const unreachableDetail = catalogOutageDetail({
+    unreachable,
+    keyRefused: direct.keyRefused,
+  });
   const refusalDetail =
     refusals.length > 0
       ? `; subscription credentials that could not serve it: ${refusals.join('; ')}`

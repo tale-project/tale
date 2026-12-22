@@ -99,7 +99,6 @@ import {
 import type { ActionCtx } from '../lib/ctx';
 import { internal } from '../lib/handler_names';
 import { orgSlugFromIdOrNull } from '../lib/helpers/org_slug';
-import { getProviderCatalog } from '../lib/providers/catalog_fetch';
 import { GATEWAY_REFUSAL_STATUSES } from '../lib/providers/gateway_refusal';
 import { sniffRasterMediaType } from '../lib/providers/image_wire';
 import {
@@ -107,6 +106,7 @@ import {
   type ChatAutoResolutionRefusal,
 } from '../lib/providers/resolve_chat_model';
 import { resolveModel } from '../lib/providers/resolve_model';
+import { getOrgProviderCatalog } from '../lib/providers/servable_catalog';
 import { readBlobBytes } from '../lib/storage/blob_access';
 import { sanitizeError } from '../lib/utils/sanitize_secrets';
 import { resolveProviderCredential } from '../provider_credentials/resolve_credential';
@@ -667,9 +667,9 @@ export function createDirectModelCall(
         viaGateway) &&
       !reasoningResolved
     ) {
-      const entry = (await getProviderCatalog(connector)).find(
-        (candidate) => candidate.id === request.model,
-      );
+      const entry = (
+        await getOrgProviderCatalog(ctx, organizationId, connector)
+      ).find((candidate) => candidate.id === request.model);
       reasoningModel =
         entry === undefined ? undefined : entry.reasoning !== undefined;
       reasoningResolved = true;

@@ -1656,6 +1656,17 @@ Restore any toggled setting after the run.
   click. Add it → the dialog closes and, with no **Check models** and no
   reload, the new row shows no `catalogUnavailable` line and a model picker
   (e.g. a project's model setting) offers the gateway's models.
+- [ ] `SET-B54` · **A key-gated gateway serves a run and a reply after a
+  restart** — With the key-gated gateway of `SET-B52` saved as a custom
+  provider whose default credential holds the valid key, restart the backend
+  and, before anyone opens a chat page, start a project agent run that pins one
+  of the gateway's models → the run starts; its details never read `the catalog
+  for "<provider>" was unreachable`, and the gateway's log shows the listing
+  request carried an `Authorization` header. Restart again, open a new chat,
+  pick the same model and send → the reply streams. Replace the credential's
+  key with a wrong one, restart, start the run again → it fails at its start
+  naming `the catalog for "<provider>" answered that it needs a working key`
+  and `Settings → AI providers`, not `was unreachable`.
 
 ## Accessibility (WCAG 2.1 AA)
 
