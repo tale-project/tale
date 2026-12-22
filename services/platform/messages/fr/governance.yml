@@ -471,19 +471,22 @@ retentionPolicy:
     helper: Les documents plus anciens seront supprimés.
   userTemp:
     title: Nettoyage des fichiers temporaires utilisateur
-    description: Supprime automatiquement les fichiers téléversés par les
-      utilisateurs mais jamais enregistrés dans un document (ex. pièces
-      jointes de chat, téléversements interrompus).
+    description:
+      Supprime automatiquement les fichiers téléversés par les utilisateurs qui
+      n'appartiennent ni à un chat ni à un document (ex. téléversements
+      interrompus, fichiers de chats qui n'existent plus). Un fichier d'un chat
+      conservé reste avec ce chat, quel que soit son âge.
     placeholder: ex. 24
-    helper: Les fichiers temporaires plus anciens seront supprimés.
+    helper: Les fichiers qui n'appartiennent ni à un chat ni à un document seront supprimés passé ce délai.
   agentTemp:
     title: Nettoyage des fichiers temporaires d'agent
     description:
-      Supprime automatiquement les fichiers générés par les agents mais
-      jamais enregistrés dans un document (ex. résultats intermédiaires,
-      fichiers de connaissances).
+      Supprime automatiquement les fichiers générés par les agents qui
+      n'appartiennent ni à un chat ni à un document (ex. résultats
+      intermédiaires, fichiers de chats qui n'existent plus). Un fichier d'un
+      chat conservé reste avec ce chat, quel que soit son âge.
     placeholder: ex. 24
-    helper: Les fichiers temporaires plus anciens seront supprimés.
+    helper: Les fichiers qui n'appartiennent ni à un chat ni à un document seront supprimés passé ce délai.
   workflowLogs:
     title: Journaux des exécutions d'automatisation
     description: Supprime automatiquement les enregistrements d'exécution

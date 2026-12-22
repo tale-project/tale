@@ -454,18 +454,21 @@ retentionPolicy:
   userTemp:
     title: Bereinigung temporärer Nutzerdateien
     description:
-      Dateien, die von Nutzern hochgeladen, aber nie in einem Dokument
-      gespeichert wurden (z. B. Chat-Anhänge, abgebrochene Uploads),
-      automatisch löschen.
+      Dateien, die von Nutzern hochgeladen wurden und weder zu einem Chat noch
+      zu einem Dokument gehören (z. B. abgebrochene Uploads, Dateien von Chats,
+      die es nicht mehr gibt), automatisch löschen. Eine Datei in einem Chat,
+      der aufbewahrt wird, bleibt bei diesem Chat, egal wie alt sie ist.
     placeholder: z. B. 24
-    helper: Temporäre Dateien, die älter sind, werden gelöscht.
+    helper: Dateien, die zu keinem Chat und keinem Dokument gehören, werden gelöscht, sobald sie älter als dieser Wert sind.
   agentTemp:
     title: Bereinigung temporärer Agent-Dateien
-    description: Dateien, die von Agenten erzeugt, aber nie in einem Dokument
-      gespeichert wurden (z. B. Zwischenresultate, Wissensdateien),
-      automatisch löschen.
+    description:
+      Dateien, die von Agenten erzeugt wurden und weder zu einem Chat noch zu
+      einem Dokument gehören (z. B. Zwischenresultate, Dateien von Chats, die
+      es nicht mehr gibt), automatisch löschen. Eine Datei in einem Chat, der
+      aufbewahrt wird, bleibt bei diesem Chat, egal wie alt sie ist.
     placeholder: z. B. 24
-    helper: Temporäre Dateien, die älter sind, werden gelöscht.
+    helper: Dateien, die zu keinem Chat und keinem Dokument gehören, werden gelöscht, sobald sie älter als dieser Wert sind.
   workflowLogs:
     title: Protokolle von Automatisierungsläufen
     description:
