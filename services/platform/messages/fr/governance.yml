@@ -176,10 +176,11 @@ defaultModels:
 visionModel:
   title: Modèle pour les images
   description:
-    Quand le modèle d'un agent ne voit pas les images, c'est ce modèle qui
-    les lit pour lui — via la passerelle, donc aucune clé de fournisseur
-    n'entre dans le sandbox. Un modèle qui lit déjà les images ne s'en sert
-    jamais.
+    Quand le modèle d'un agent ou d'un chat ne voit pas les images, c'est ce
+    modèle qui les lit pour lui. Un agent l'atteint via la passerelle, donc
+    aucune clé de fournisseur n'entre dans le sandbox ; un chat envoie chaque
+    image au fournisseur de ce modèle. Un modèle qui lit déjà les images ne
+    s'en sert jamais.
   label: Modèle qui lit les images
   labelHint:
     Automatique convient à la plupart des organisations. Fixe-en un quand tu
@@ -193,9 +194,9 @@ visionModel:
       "Les images sont lues par {model} — le modèle le moins cher que tes
       accès atteignent, aucun des modèles recommandés n'étant disponible."
   resolvedNone:
-    Aucun modèle que tes accès atteignent ne lit les images ; les agents sur
-    un modèle texte seul ne peuvent donc pas non plus. Ajoute un accès à un
-    fournisseur qui sert un modèle capable de lire les images.
+    Aucun modèle que tes accès atteignent ne lit les images ; les agents et
+    les chats sur un modèle texte seul ne peuvent donc pas non plus. Ajoute
+    un accès à un fournisseur qui sert un modèle capable de lire les images.
   searchModels: Rechercher des modèles
   noModelsFound: Aucun modèle capable de lire les images
   saveFailed: Échec de l'enregistrement du modèle pour les images

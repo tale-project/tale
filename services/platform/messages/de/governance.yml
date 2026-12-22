@@ -169,10 +169,11 @@ defaultModels:
 visionModel:
   title: Modell für Bilder
   description:
-    Kann das Modell eines Agenten selbst keine Bilder sehen, liest dieses
-    Modell die Bilder für ihn — über das Gateway, es gelangt also kein
-    Provider-Schlüssel in die Sandbox. Modelle, die Bilder ohnehin lesen,
-    brauchen es nie.
+    Kann das Modell eines Agenten oder eines Chats selbst keine Bilder sehen,
+    liest dieses Modell die Bilder für es. Ein Agent erreicht es über das
+    Gateway, es gelangt also kein Provider-Schlüssel in die Sandbox; ein Chat
+    sendet jedes Bild an den Provider dieses Modells. Modelle, die Bilder
+    ohnehin lesen, brauchen es nie.
   label: Modell, das Bilder liest
   labelHint:
     Automatisch passt für die meisten Organisationen. Lege eins fest, wenn
@@ -187,8 +188,8 @@ visionModel:
       keines der empfohlenen verfügbar ist.'
   resolvedNone:
     Keines deiner erreichbaren Modelle kann Bilder lesen, damit können es
-    Agenten auf einem reinen Textmodell auch nicht. Hinterlege einen Zugang
-    zu einem Provider, der ein Modell für Bilder bedient.
+    Agenten und Chats auf einem reinen Textmodell auch nicht. Hinterlege
+    einen Zugang zu einem Provider, der ein Modell für Bilder bedient.
   searchModels: Modelle suchen
   noModelsFound: Kein Modell verfügbar, das Bilder liest
   saveFailed: Modell für Bilder konnte nicht gespeichert werden

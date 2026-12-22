@@ -169,9 +169,10 @@ defaultModels:
 visionModel:
   title: Vision model
   description:
-    When an agent's own model cannot see images, any image it reads is
-    transcribed by this model — through the gateway, so no provider key
-    enters the sandbox. A model that already reads images never uses it.
+    When the model of an agent or a chat cannot see images, this model reads
+    the images for it. An agent reaches it through the gateway, so no
+    provider key enters the sandbox; a chat sends each image to this model's
+    provider. A model that already reads images never uses it.
   label: Model that reads images
   labelHint:
     Automatic suits most organizations. Pin one when you want the choice to
@@ -184,8 +185,8 @@ visionModel:
     cheapest: 'Currently reading images with {model} — the cheapest model your
       credentials reach, since none of the recommended ones is available.'
   resolvedNone:
-    No model your credentials reach can read images, so agents on a
-    text-only model cannot either. Add a provider credential that serves a
+    No model your credentials reach can read images, so agents and chats on
+    a text-only model cannot either. Add a provider credential that serves a
     vision model.
   searchModels: Search models
   noModelsFound: No model that reads images is available
