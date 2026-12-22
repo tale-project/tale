@@ -38640,10 +38640,12 @@ async function checkWebdavSourceSync(
         status: string;
         lastSyncStatus: string | null;
         errorSince: number | null;
+        errorMessage: string | null;
       }[]
     >`
       SELECT id, status, last_sync_status AS "lastSyncStatus",
-             error_since_ms::float8 AS "errorSince"
+             error_since_ms::float8 AS "errorSince",
+             error_message AS "errorMessage"
       FROM app.webdav_sync_configs
       WHERE org_id = ${orgId} AND item_id = ${idOf('/Reports')}
       LIMIT 1
@@ -38755,6 +38757,31 @@ async function checkWebdavSourceSync(
         sub.data.items.map((i) => i.name).join('+') ===
           '2026+q1.txt+Zürich #3.txt',
       `root=${browse.success ? browse.data.items.map((i) => i.name).join('+') : 'unparsed'}, reports=${sub.success ? sub.data.items.map((i) => i.name).join('+') : 'unparsed'}`,
+    );
+
+    // 2b. A sync is registered only for an item this member's own connection
+    //     can see: an address that was only written registers nothing.
+    const unseen = answer.safeParse(
+      await (
+        await post('/import', {
+          importType: 'sync',
+          selections: [
+            { id: idOf('/Nowhere'), name: 'Nowhere', isFolder: true },
+          ],
+        })
+      ).json(),
+    );
+    const unseenConfigs = await sql<{ count: number }[]>`
+      SELECT count(*)::int AS count FROM app.webdav_sync_configs
+      WHERE org_id = ${orgId} AND item_id = ${idOf('/Nowhere')}
+    `;
+    record(
+      'webdav-source sync import: an item the connection cannot see is refused and nothing is registered',
+      unseen.success &&
+        unseen.data.success === false &&
+        unseen.data.code === 'NOT_FOUND' &&
+        unseenConfigs[0]?.count === 0,
+      `answer=${unseen.success ? `${unseen.data.success}/${unseen.data.code}` : 'unparsed'} (want false/NOT_FOUND), configs=${unseenConfigs[0]?.count}/0`,
     );
 
     // 3. Sync import: the door answers at once and registers; the run mirrors
@@ -38915,18 +38942,77 @@ async function checkWebdavSourceSync(
       `dead: config=${deadConfig?.status}/${deadConfig?.lastSyncStatus} connection=${deadConnection.status} bells=${bells.length}/1 docs=${docsAfterDead.length}/2, healed=${healed?.status}/${healed?.lastSyncStatus} errorSince=${healed?.errorSince}`,
     );
 
-    // 7. The folder is gone at the server: its mirrors go, the config ends.
+    // 7. The tree lists empty: a path is all a server gives to know a file
+    //    by, so an emptied folder and a share that is away read alike. The
+    //    run fails and removes nothing; files that return heal it, and the
+    //    one that is no longer named is pruned as ever.
+    const emptiedQ1 = await dav('/Reports/q1.txt', { method: 'DELETE' });
+    const emptiedZ = await dav(
+      `/Reports/${encodeURIComponent('Zürich #3.txt')}`,
+      { method: 'DELETE' },
+    );
+    await runConfig();
+    const heldConfig = await configRow();
+    const heldDocs = await mirrors();
+    const back = await put('/Reports/q1.txt', 'q1 v3 — back again');
+    await runConfig();
+    const healedEmpty = await configRow();
+    const afterReturn = await mirrors();
+    record(
+      'webdav-source emptied tree: run fails and keeps the mirrors; files returning heal it, the unnamed one is pruned',
+      emptiedQ1.status < 300 &&
+        emptiedZ.status < 300 &&
+        heldConfig?.status === 'error' &&
+        (heldConfig.errorMessage ?? '').includes('lists no files') &&
+        heldDocs.length === 2 &&
+        back.status < 300 &&
+        healedEmpty?.status === 'active' &&
+        healedEmpty.lastSyncStatus === 'success' &&
+        healedEmpty.errorSince === null &&
+        afterReturn.map((d) => d.externalItemId).join('|') ===
+          idOf('/Reports/q1.txt'),
+      `emptied=${emptiedQ1.status}/${emptiedZ.status}, held: config=${heldConfig?.status} docs=${heldDocs.length}/2 message=${(heldConfig?.errorMessage ?? '').slice(0, 60)}, back=${back.status}, healed=${healedEmpty?.status}/${healedEmpty?.lastSyncStatus}, docs=${afterReturn.map((d) => d.externalItemId.replace(`webdav:${baseUrl}#`, '')).join(' ')}`,
+    );
+
+    // 8. The folder is gone at the server — renamed, moved, or its share not
+    //    mounted: the run fails, nothing is removed, the sync stays and heals
+    //    when the folder is back at its path. Stopping the sync is the
+    //    owner's word that it is gone for good, and the documents stay.
     const deleted = await dav('/Reports/', { method: 'DELETE' });
     await runConfig();
-    const gone = await configRow();
-    const left = await mirrors();
+    const awayConfig = await configRow();
+    const awayDocs = await mirrors();
+    const remade = await dav('/Reports', { method: 'MKCOL' });
+    const refilled = await put('/Reports/q1.txt', 'q1 v4 — the share is back');
+    await runConfig();
+    const backConfig = await configRow();
+    const backDocs = await mirrors();
+    const stopped = await fetch(
+      route(`/sync-configs/${backConfig?.id ?? 'none'}/cancel`),
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', cookie, origin: base },
+        body: '{}',
+      },
+    );
+    const stoppedConfig = await configRow();
+    const stoppedDocs = await mirrors();
     record(
-      'webdav-source folder gone at the server: mirrors pruned, config source-deleted',
+      'webdav-source folder gone: run fails, nothing removed, heals when it returns; stopping ends it and keeps the documents',
       deleted.status === 204 &&
-        gone?.status === 'inactive' &&
-        gone.lastSyncStatus === 'source-deleted' &&
-        left.length === 0,
-      `delete=${deleted.status}/204, config=${gone?.status}/${gone?.lastSyncStatus}, docs=${left.length}/0`,
+        awayConfig?.status === 'error' &&
+        (awayConfig.errorMessage ?? '').includes('not found') &&
+        awayDocs.length === 1 &&
+        remade.status === 201 &&
+        refilled.status < 300 &&
+        backConfig?.status === 'active' &&
+        backConfig.lastSyncStatus === 'success' &&
+        backDocs.length === 1 &&
+        backDocs[0]?.id === afterReturn[0]?.id &&
+        stopped.status === 200 &&
+        stoppedConfig?.status === 'inactive' &&
+        stoppedDocs.length === 1,
+      `delete=${deleted.status}/204, away: config=${awayConfig?.status} docs=${awayDocs.length}/1 message=${(awayConfig?.errorMessage ?? '').slice(0, 50)}, remade=${remade.status}/${refilled.status}, back=${backConfig?.status}/${backConfig?.lastSyncStatus} docs=${backDocs.length}/1 sameRow=${backDocs[0]?.id === afterReturn[0]?.id}, stop=${stopped.status}/200 config=${stoppedConfig?.status} docs=${stoppedDocs.length}/1`,
     );
   } finally {
     restoreHosts();
