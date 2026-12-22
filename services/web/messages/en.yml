@@ -157,6 +157,7 @@ footer:
   features: Features
 address:
   country: Switzerland
+  phoneLabel: Phone
 home:
   hero:
     title: Your team and agents, working together.

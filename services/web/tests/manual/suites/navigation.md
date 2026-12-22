@@ -1,6 +1,6 @@
 # Navigation & pages
 
-> **Prefix** `NAV-` · **Reset** none · **Cost** 22 boxes
+> **Prefix** `NAV-` · **Reset** none · **Cost** 23 boxes
 
 Exercise the page inventory and every way to move between pages — the header
 nav, the footer columns, the legal-document pages (tabs, print), in-page hash
@@ -97,6 +97,14 @@ routes render without a backend.
   URL gains its `#v…` hash; the clicked link carries `aria-current="true"` and
   the sticky nav keeps the active row visible; each release offers **View on
   GitHub** (`changelogPage.viewOnGithub`)
+- [ ] `NAV-F13` · **Phone number** — On a phone, open `/contact` and tap the
+  number under the intro; then open `/about`, `/de` and `/fr` at 320 px, scroll
+  to the footer bottom bar and tap **Phone** `+41 32 510 15 60`
+  (`address.phoneLabel`, `address.phone`) → The dialer opens with
+  **+41 32 510 15 60** ready to call, in the same tab; the number stays on one
+  line, the footer address wraps around it without clipping, and the link is
+  easy to hit with a thumb. On a desktop browser the same link hands the call
+  to the system's calling app instead of opening a page
 
 ## Boundary & error tests
 

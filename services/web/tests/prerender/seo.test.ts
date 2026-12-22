@@ -494,6 +494,16 @@ describe('prerender SEO suite', () => {
       expect(html ?? '').toMatch(/"@type":"FAQPage"/);
     });
 
+    it('the Organization node names the company phone number in every language', () => {
+      for (const locale of SUPPORTED_LOCALES) {
+        for (const path of ['/', '/about']) {
+          const html = readHtml(localizedPath(locale, path));
+          expect(html).not.toBeNull();
+          expect(html ?? '').toMatch(/"telephone":"\+41325101560"/);
+        }
+      }
+    });
+
     it('pricing declares BreadcrumbList + FAQPage + SoftwareApplication', () => {
       const html = readHtml('/pricing');
       expect(html).not.toBeNull();
