@@ -896,6 +896,19 @@ export function useCancelGoogleDriveSync() {
   });
 }
 
+export function useCancelWebdavSync() {
+  return useBackendMutation('webdav_source/mutations:cancelSyncConfig', {
+    errorToast: false,
+  });
+}
+
+// The disconnect button toasts a connection it could not drop, with the reason.
+export function useDisconnectWebdav() {
+  return useBackendMutation('webdav_source/mutations:disconnect', {
+    errorToast: false,
+  });
+}
+
 export function useDeleteDocument() {
   return useBackendMutation('documents/mutations:deleteDocument', {
     // EntityDeleteDialog shows its own specific error toast.

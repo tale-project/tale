@@ -125,8 +125,22 @@ export interface SyncProviderAdapter {
   /** Schema-qualified sync-config table. */
   configTable: string;
   /** Per-config job + its dedup key prefix. */
-  configJobName: 'onedrive.sync_config' | 'google_drive.sync_config';
+  configJobName:
+    | 'onedrive.sync_config'
+    | 'google_drive.sync_config'
+    | 'webdav.sync_config';
   singletonPrefix: string;
+  /**
+   * The source knows an item by WHERE it sits, not by an id that survives a
+   * move or a rename (a WebDAV server's paths): a folder that was renamed, a
+   * share that is not mounted at the moment and one that was deleted answer
+   * alike, and so does an empty listing. A source that sets this is never read
+   * as "deleted" — its adapter reports the failure instead of `notFound` — and
+   * a folder whose whole tree lists empty while the config owns mirrors fails
+   * the run and removes nothing. The owner says the files are gone for good by
+   * stopping the sync or deleting its folder.
+   */
+  pathIdentity?: boolean;
   /** Legacy metadata keys that may carry the external item id. */
   metadataItemIdKeys: readonly string[];
   resolveToken(
@@ -164,6 +178,17 @@ export interface SyncProviderAdapter {
     driveId?: string;
     format?: 'pdf';
   }): string;
+  /**
+   * Open one item's bytes when the vendor's download is not a bearer-token
+   * GET of `buildDownloadUrl` — a WebDAV server is signed with its own
+   * credential and dialled through the hardened client. The engine streams
+   * the body into the store and calls `release` once, in a `finally`.
+   * Absent, the engine fetches `buildDownloadUrl` with `Bearer <token>`.
+   */
+  openContent?: (args: { itemId: string; token: string }) => Promise<{
+    response: Response;
+    release: () => Promise<void>;
+  }>;
   /** Run the provider's REUSED 0.4 import pipeline with pg deps. */
   runImport(
     sql: Sql,
@@ -354,11 +379,12 @@ export async function cancelSyncConfigRow(
   }
 }
 
-/** Both providers' config tables — the cross-provider hooks sweep all of
+/** Every provider's config table — the cross-provider hooks sweep all of
  * them, the 0.4 `deactivate_sync_configs.ts` posture. */
 const ALL_SYNC_CONFIG_TABLES = [
   'app.onedrive_sync_configs',
   'app.google_drive_sync_configs',
+  'app.webdav_sync_configs',
 ] as const;
 
 /**
@@ -565,12 +591,23 @@ async function fetchVendorContentToStorage(
   notConvertible?: boolean;
 }> {
   const url = adapter.buildDownloadUrl(args);
+  let release: (() => Promise<void>) | undefined;
   try {
     // A hung vendor download must not park a sync worker forever.
-    const download = await fetch(url, {
-      headers: { Authorization: `Bearer ${args.token}` },
-      signal: AbortSignal.timeout(VENDOR_DOWNLOAD_TIMEOUT_MS),
-    });
+    let download: Response;
+    if (adapter.openContent !== undefined && args.format === undefined) {
+      const opened = await adapter.openContent({
+        itemId: args.itemId,
+        token: args.token,
+      });
+      download = opened.response;
+      release = opened.release;
+    } else {
+      download = await fetch(url, {
+        headers: { Authorization: `Bearer ${args.token}` },
+        signal: AbortSignal.timeout(VENDOR_DOWNLOAD_TIMEOUT_MS),
+      });
+    }
     if (!download.ok) {
       const errorText = await vendorErrorText(download);
       return {
@@ -626,6 +663,10 @@ async function fetchVendorContentToStorage(
       error: error instanceof Error ? error.message : 'Unknown error',
       ...(refusal !== undefined && { refusal }),
     };
+  } finally {
+    // The source's own connection, when it opened one (`openContent`): freed
+    // whether the body was stored, refused or never read.
+    await release?.();
   }
 }
 
@@ -1588,6 +1629,18 @@ export async function syncOneConfigWith(
       }
       if (!listed.success) {
         throw new Error(listed.error ?? 'Failed to list folder contents');
+      }
+      if (adapter.pathIdentity === true && files.length === 0) {
+        const held = selectDocumentsToPrune(
+          config.id,
+          new Set<string>(),
+          await listProviderDocumentRefs(sql, adapter, config.organizationId),
+        ).length;
+        if (held > 0) {
+          throw new Error(
+            `The folder lists no files on the ${adapter.displayName} server, so its ${held} synced ${held === 1 ? 'document was' : 'documents were'} kept. If the files are gone for good, stop syncing the folder or delete its sync folder. If the server or its share is only away, the next run finds them again.`,
+          );
+        }
       }
     }
     return reconcileFolderWith(sql, adapter, {

@@ -22,6 +22,20 @@ import type { ImportType } from './types';
 // uses a sentinel that maps back to `undefined` (no team) on selection.
 const ORG_WIDE_TEAM = '__org_wide__';
 
+/** The ten sentences of the settings stage, already in the person's words. */
+export interface SettingsStageCopy {
+  importSettings: string;
+  settingsDescription: string;
+  oneTimeImport: string;
+  oneTimeDescription: string;
+  syncImport: string;
+  syncDescription: string;
+  importing: string;
+  syncing: string;
+  importItems: string;
+  syncItems: string;
+}
+
 interface OneDriveSettingsStageProps {
   selectedItemCount: number;
   importType: ImportType;
@@ -41,6 +55,12 @@ interface OneDriveSettingsStageProps {
    * `googledrive`). Both providers share the same settings shape.
    */
   messagePrefix?: 'onedrive' | 'googledrive';
+  /**
+   * A source that words the stage itself hands over its sentences, so each is
+   * a plain key its own dialog reads — no prefix to build keys from. Takes
+   * the place of `messagePrefix`.
+   */
+  copy?: SettingsStageCopy;
   onImportTypeChange: (type: ImportType) => void;
   onSelectTeam: (teamId: string | undefined) => void;
   onBack: () => void;
@@ -57,12 +77,29 @@ export function OneDriveSettingsStage({
   t,
   tCommon,
   messagePrefix = 'onedrive',
+  copy,
   supportsSync = true,
   onImportTypeChange,
   onSelectTeam,
   onBack,
   onImport,
 }: OneDriveSettingsStageProps) {
+  const words: SettingsStageCopy = copy ?? {
+    importSettings: t(`${messagePrefix}.importSettings`),
+    settingsDescription: t(`${messagePrefix}.settingsDescription`, {
+      count: selectedItemCount,
+    }),
+    oneTimeImport: t(`${messagePrefix}.oneTimeImport`),
+    oneTimeDescription: t(`${messagePrefix}.oneTimeDescription`),
+    syncImport: t(`${messagePrefix}.syncImport`),
+    syncDescription: t(`${messagePrefix}.syncDescription`),
+    importing: t(`${messagePrefix}.importing`),
+    syncing: t(`${messagePrefix}.syncing`),
+    importItems: t(`${messagePrefix}.importItems`, {
+      count: selectedItemCount,
+    }),
+    syncItems: t(`${messagePrefix}.syncItems`, { count: selectedItemCount }),
+  };
   const footer = (
     <HStack gap={4} className="w-full justify-stretch">
       <Button
@@ -77,16 +114,12 @@ export function OneDriveSettingsStage({
         {isImporting ? (
           <>
             <Loader2 className="mr-2 size-4 animate-spin" />
-            {importType === 'one-time'
-              ? t(`${messagePrefix}.importing`)
-              : t(`${messagePrefix}.syncing`)}
+            {importType === 'one-time' ? words.importing : words.syncing}
           </>
         ) : (
           <>
             <Database className="mr-2 size-4" />
-            {importType === 'one-time'
-              ? t(`${messagePrefix}.importItems`, { count: selectedItemCount })
-              : t(`${messagePrefix}.syncItems`, { count: selectedItemCount })}
+            {importType === 'one-time' ? words.importItems : words.syncItems}
           </>
         )}
       </Button>
@@ -94,10 +127,8 @@ export function OneDriveSettingsStage({
   );
 
   return {
-    title: t(`${messagePrefix}.importSettings`),
-    description: t(`${messagePrefix}.settingsDescription`, {
-      count: selectedItemCount,
-    }),
+    title: words.importSettings,
+    description: words.settingsDescription,
     footer,
     footerClassName: 'border-t border-border p-4',
     customHeader: (
@@ -108,10 +139,8 @@ export function OneDriveSettingsStage({
         className="border-border border-b px-6 py-5"
       >
         <SectionHeader
-          title={t(`${messagePrefix}.importSettings`)}
-          description={t(`${messagePrefix}.settingsDescription`, {
-            count: selectedItemCount,
-          })}
+          title={words.importSettings}
+          description={words.settingsDescription}
         />
       </Row>
     ),
@@ -140,11 +169,9 @@ export function OneDriveSettingsStage({
                 htmlFor="one-time"
                 className="cursor-pointer text-base font-medium"
               >
-                {t(`${messagePrefix}.oneTimeImport`)}
+                {words.oneTimeImport}
               </label>
-              <Description>
-                {t(`${messagePrefix}.oneTimeDescription`)}
-              </Description>
+              <Description>{words.oneTimeDescription}</Description>
             </div>
           </SelectableRow>
 
@@ -159,11 +186,9 @@ export function OneDriveSettingsStage({
                   htmlFor="sync"
                   className="cursor-pointer text-base font-medium"
                 >
-                  {t(`${messagePrefix}.syncImport`)}
+                  {words.syncImport}
                 </label>
-                <Description>
-                  {t(`${messagePrefix}.syncDescription`)}
-                </Description>
+                <Description>{words.syncDescription}</Description>
               </div>
             </SelectableRow>
           )}

@@ -165,14 +165,21 @@ export class SafeFetchError extends Error {
 export interface SafeFetchOptions {
   /** The verb is forwarded to `fetch` unchanged; PATCH is here because
    * connector bodies issue partial updates (GitHub issue edits,
-   * for one) through this same audited client. */
-  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'HEAD';
+   * for one) through this same audited client, and PROPFIND because the
+   * WebDAV file source lists a remote folder with it. A redirect keeps a
+   * PROPFIND and its body: only a POST turns into a GET. */
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'HEAD' | 'PROPFIND';
   headers?: Record<string, string>;
   body?: string | FormData;
   timeoutMs?: number;
   maxResponseBytes?: number;
   maxRedirects?: number;
   allowedHosts?: string[];
+  /** `allowedHosts` names exactly those hosts: `nas.lan` does not admit
+   * `files.nas.lan`. Without it an entry also admits every subdomain of the
+   * host it names, on a redirect hop as on the first request — what a lane
+   * that dials one host an operator named must not leave. */
+  exactHosts?: boolean;
   /** A caller's own deadline. When it fires the request is torn down at once
    * (kind `aborted`) instead of running on to `timeoutMs` — a caller that has
    * already given up on the reply must not keep the provider working. */
@@ -575,10 +582,14 @@ const REDIRECT_STATUSES: ReadonlySet<number> = new Set([
 // (and their tests) have always imported it from.
 export { isPrivateIp };
 
-function hostMatchesEntry(hostname: string, entry: string): boolean {
+function hostMatchesEntry(
+  hostname: string,
+  entry: string,
+  exact: boolean,
+): boolean {
   const h = hostname.toLowerCase();
   const e = entry.toLowerCase();
-  return h === e || h.endsWith(`.${e}`);
+  return h === e || (!exact && h.endsWith(`.${e}`));
 }
 
 /**
@@ -603,6 +614,7 @@ function validateUrl(
   callerAllowedHosts: string[] | undefined,
   httpsOnly = false,
   credentialless = false,
+  exactHosts = false,
 ): URL {
   let parsed: URL;
   try {
@@ -636,10 +648,14 @@ function validateUrl(
   }
   const effectivelyAllowed =
     effectiveAllowedHosts !== undefined &&
-    effectiveAllowedHosts.some((entry) => hostMatchesEntry(hostname, entry));
+    effectiveAllowedHosts.some((entry) =>
+      hostMatchesEntry(hostname, entry, exactHosts),
+    );
   const callerExplicitlyAllowed =
     callerAllowedHosts !== undefined &&
-    callerAllowedHosts.some((entry) => hostMatchesEntry(hostname, entry));
+    callerAllowedHosts.some((entry) =>
+      hostMatchesEntry(hostname, entry, exactHosts),
+    );
   const isPrivate = isPrivateIp(hostname);
 
   // Refuse plaintext `http://` to public hosts. Callers (notably the TTS
@@ -974,6 +990,7 @@ async function fetchFollowingRedirects(
     callerAllowedHosts,
     options.httpsOnly,
     options.credentialless,
+    options.exactHosts,
   );
   // Resolve, check and pin BEFORE the dial — the address the socket gets is
   // the one that passed, on this hop and on every redirect hop below.
@@ -1062,6 +1079,7 @@ async function fetchFollowingRedirects(
       callerAllowedHosts,
       options.httpsOnly,
       options.credentialless,
+      options.exactHosts,
     );
     await pinHost(nextUrl);
     // Drop credential-carrying headers on cross-host hops so an
@@ -1269,5 +1287,84 @@ export async function safeFetchToFile(
       console.warn('[safe_fetch] closing the pinned dispatcher failed:', error);
     });
     await route?.close();
+  }
+}
+
+export interface SafeFetchStreamResponse {
+  status: number;
+  statusText: string;
+  headers: Headers;
+  /** The body as it arrives, never held whole. Null for an answer with none. */
+  body: ReadableStream<Uint8Array> | null;
+  finalUrl: string;
+  /**
+   * Let go of the exchange: stop the deadline, close the pinned connection.
+   * The caller reads (or cancels) the body, then calls this once — in a
+   * `finally`, so a body that was never read still frees its socket. Safe to
+   * call again.
+   */
+  close(): Promise<void>;
+}
+
+/**
+ * `safeFetch` for a body that is passed on as it arrives (a remote file
+ * going into the blob store) and is far too large to hold: the same request,
+ * redirects, pinning and refusals, with the cap left to the reader that
+ * consumes the stream. `timeoutMs` bounds the whole exchange, body included:
+ * a transfer still running at the deadline is torn down and the stream
+ * errors. A refusal before the headers throws, as everywhere; nothing is left
+ * open then.
+ */
+export async function safeFetchStream(
+  rawUrl: string,
+  options: SafeFetchOptions = {},
+): Promise<SafeFetchStreamResponse> {
+  const { timeoutMs = DEFAULT_TIMEOUT_MS, signal } = options;
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  const onCallerAbort = (): void => controller.abort();
+  signal?.addEventListener('abort', onCallerAbort, { once: true });
+  const pinned = new Map<string, readonly ResolvedAddress[]>();
+  const dispatcher = pinnedDispatcher(pinned);
+  const route = options.outboundProxy === true ? ProxyRoute.next() : null;
+
+  let closed: Promise<void> | undefined;
+  const close = (): Promise<void> => {
+    closed ??= (async () => {
+      clearTimeout(timeout);
+      signal?.removeEventListener('abort', onCallerAbort);
+      await dispatcher.destroy().catch((error: unknown) => {
+        console.warn(
+          '[safe_fetch] closing the pinned dispatcher failed:',
+          error,
+        );
+      });
+      await route?.close();
+    })();
+    return closed;
+  };
+
+  try {
+    const { response, finalUrl } = await fetchFollowingRedirects(
+      rawUrl,
+      options,
+      controller.signal,
+      timeoutMs,
+      pinned,
+      dispatcher,
+      route,
+    );
+    return {
+      status: response.status,
+      statusText: response.statusText,
+      headers: response.headers,
+      body: response.body,
+      finalUrl,
+      close,
+    };
+  } catch (error) {
+    await close();
+    throw error;
   }
 }

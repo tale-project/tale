@@ -242,6 +242,10 @@ export function DocumentsTable({
             value: 'sharepoint',
             label: tDocuments('filter.source.sharePoint'),
           },
+          {
+            value: 'webdav_remote',
+            label: tDocuments('filter.source.webdavRemote'),
+          },
         ],
         selectedValues: selectedSources,
         onChange: setSelectedSources,

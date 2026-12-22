@@ -91,10 +91,11 @@ export const SCHEDULES: CronSchedule[] = [
   // Blob-backfill crash recovery: a run whose process died mid-copy would
   // otherwise wedge 'running' and block every future backfill for the org.
   { name: 'watchdog.object_storage', cron: '*/10 * * * *' },
-  // OneDrive / Google Drive mirrors refresh on a 15-minute cadence,
-  // staggered so the two vendors' scans don't land on the same tick.
+  // OneDrive / Google Drive / WebDAV mirrors refresh on a 15-minute cadence,
+  // staggered so the three sources' scans don't land on the same tick.
   { name: 'onedrive.sync_scan', cron: '*/15 * * * *' },
   { name: 'google_drive.sync_scan', cron: '7-59/15 * * * *' },
+  { name: 'webdav.sync_scan', cron: '3-59/15 * * * *' },
   // Website crawls: who is due, staggered kick-offs (the 0.4 5-min cron).
   { name: 'websites.scan_due', cron: '*/5 * * * *' },
   // Video-link stuck-row recovery + unbound-draft GC (the 0.4 5-min cron).
