@@ -1,13 +1,8 @@
 import type { Sql } from 'postgres';
 
-import type { TitleMeter } from '../../core/chat/generate_title.ts';
-import {
-  type DirectCallSubject,
-  isDirectCallLease,
-  openTokenCall,
-  releaseDirectCall,
-  settleTokenCall,
-} from '../governance/direct-calls.ts';
+import type { CallMeter } from '../../core/chat/call_meter.ts';
+import type { DirectCallSubject } from '../governance/direct-calls.ts';
+import { tokenCallMeter } from './token-call-meter.ts';
 
 /** The longest a naming call may hold its worst case: its own 10 s race,
  * with room to spare. */
@@ -23,31 +18,10 @@ const TITLE_CALL_MAX_MS = 2 * 60 * 1000;
 export function titleMeter(
   sql: Sql,
   args: { organizationId: string; subject: DirectCallSubject },
-): TitleMeter {
-  return {
-    async open(call) {
-      const admission = await openTokenCall(sql, {
-        organizationId: args.organizationId,
-        provider: call.provider,
-        model: call.model,
-        lane: 'title',
-        subject: args.subject,
-        promptTokens: call.promptTokens,
-        maxOutputTokens: call.maxOutputTokens,
-        maxDurationMs: TITLE_CALL_MAX_MS,
-      });
-      return admission.allowed ? { lease: admission.lease } : null;
-    },
-    async settle(lease, usage) {
-      if (!isDirectCallLease(lease)) return;
-      await settleTokenCall(sql, lease, {
-        organizationId: args.organizationId,
-        ...usage,
-      });
-    },
-    async release(lease) {
-      if (!isDirectCallLease(lease)) return;
-      await releaseDirectCall(sql, lease);
-    },
-  };
+): CallMeter {
+  return tokenCallMeter(sql, {
+    ...args,
+    lane: 'title',
+    maxDurationMs: TITLE_CALL_MAX_MS,
+  });
 }

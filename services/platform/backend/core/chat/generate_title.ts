@@ -14,6 +14,7 @@ import { internal } from '../lib/handler_names';
 import { directActiveCredential } from '../lib/providers/direct_credential';
 import { resolveProvidersForOrgId } from '../lib/providers/org_providers';
 import { getOrgServableCatalog } from '../lib/providers/servable_catalog';
+import type { CallMeter } from './call_meter';
 
 /** The whole naming attempt shares one wall-clock budget; past it the
  * fallback title wins and the model call is ABORTED — a reply that can no
@@ -281,34 +282,6 @@ export async function resolveDirectModel(
  *  naming it cost" instead of blending them. */
 export const TITLE_AGENT_SLUG = 'thread-title';
 
-/** Where a naming attempt's call is held and booked. Injected rather than
- *  reached for, the way the connector bridge takes its dispatch: this body
- *  runs on a ctx shim that has no ledger of its own. Naming a thread is a
- *  model call the organization pays for — small, but held against the
- *  member's limits while it runs and booked after it, whether or not its
- *  reply makes a usable title. */
-export interface TitleMeter {
-  /** Hold the call's worst case; `null` when a limit refuses it. */
-  open(call: {
-    provider: string;
-    model: string;
-    promptTokens: number;
-    maxOutputTokens: number;
-  }): Promise<{ lease: unknown } | null>;
-  /** Book what the call reported in its hold's place. */
-  settle(
-    lease: unknown,
-    usage: {
-      provider: string;
-      model: string;
-      inputTokens: number;
-      outputTokens: number;
-    },
-  ): Promise<void>;
-  /** Release the hold of a call that reported nothing. */
-  release(lease: unknown): Promise<void>;
-}
-
 /** The naming attempt's wall-clock budget, as the call sees it. */
 interface TitleDeadline {
   /** Fires when the budget runs out; the model call is torn down with it. */
@@ -329,7 +302,7 @@ async function generateWithModel(
   userId: string,
   firstMessage: string,
   deadline: TitleDeadline,
-  meter: TitleMeter | undefined,
+  meter: CallMeter | undefined,
 ): Promise<string | null> {
   let target: DirectModelTarget | null = null;
   let lease: unknown;
@@ -479,7 +452,7 @@ export async function generateThreadTitleImpl(
      * the thread is named from its own words. */
     nameWithoutModel?: boolean;
   },
-  meter?: TitleMeter,
+  meter?: CallMeter,
 ): Promise<null> {
   {
     // Cleared once the race settles — a won race must not leave a timer

@@ -188,7 +188,7 @@ the migration does not guess or reattribute historical spend.
   that holds nothing while no budget binds), books once under its op row's stamp (a call past
   its deadline too, and under the pseudonym once its person was erased), and its lost hold
   lapses; `domains/erasure/service.lifecycle.test.ts` — erasure deletes a person's finished
-  direct-call rows and pseudonymises the running ones before the ledger pass; `domains/chat/title-meter.test.ts`, `core/chat/generate_title.test.ts`,
+  direct-call rows and pseudonymises the running ones before the ledger pass; `domains/chat/title-meter.test.ts`, `domains/chat/token-call-meter.test.ts`, `core/chat/generate_title.test.ts`,
   `jobs/task-list.generate-title.test.ts`, `domains/conversations/improve.test.ts` — the title and
   Improve calls are held under their member (and key) and pick only models the member may use;
   `domains/chat/store.test.ts`, `lib/chat/turn.test.ts`
