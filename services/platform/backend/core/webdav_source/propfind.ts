@@ -140,12 +140,12 @@ function isComplete(xml: string): boolean {
   );
 }
 
-/** The `<response>` elements a document holds, counted on the text: an upper
- * bound (a prefix of any spelling, text that only looks like one), cheap
- * enough to run before the document is built into objects. */
+/** The `<response>` elements a document holds, counted on the text by their
+ * opening tags: an upper bound (a prefix of any spelling, text that only looks
+ * like one), cheap enough to run before the document is built into objects. */
 function countResponses(xml: string): number {
   let count = 0;
-  const element = /[<:]response[\s/>]/g;
+  const element = /<(?:[^\s<>/:]+:)?response[\s/>]/g;
   while (element.exec(xml) !== null) count += 1;
   return count;
 }
