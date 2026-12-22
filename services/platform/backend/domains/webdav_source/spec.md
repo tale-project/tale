@@ -170,6 +170,9 @@ ordinary answer with a code, never as a 401 or 403, which the app reads as "your
   from an S3 bucket or an SMB share.
 - **A private certificate authority per connection**: a NAS certificate that no public authority
   signed is trusted deployment-wide with `NODE_EXTRA_CA_CERTS`, not per connection.
+- **Folders nested deeper than 20 levels** are not read: the hub's own folder-depth cap is the same, so
+  Tale could not file them. A folder moved on the server from within the cap to below it leaves the
+  sync's listing, and its mirrors go with it.
 - **Writing back to the server**: the source is read-only; nothing Tale does changes the NAS.
 - **Who can connect and browse**: any member who may write to the knowledge base. No test holds it
   yet (`routes.ts`).
