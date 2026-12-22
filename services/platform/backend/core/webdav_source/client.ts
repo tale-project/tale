@@ -247,9 +247,17 @@ export interface DavFile {
 }
 
 /**
- * Every file below `rootPath`, breadth first. A walk the bounds cut is an
- * error and never a short list: the sync reads what a listing lacks as
- * deleted, so a partial one would remove mirrors that are still there.
+ * Every file below `rootPath`, breadth first. A walk whose count or size
+ * bound cuts it is an error and never a short list: the sync reads what a
+ * listing lacks as deleted, so a partial one would remove mirrors that are
+ * still there.
+ *
+ * Folders nested deeper than `maxDepth` are the one thing left out without an
+ * error. That bound is the hub's own folder-depth cap: Tale cannot file a
+ * document that deep, so such a tree is outside what a sync mirrors — as with
+ * the drives — rather than part of a listing that came back short. (A folder
+ * moved on the server from within the cap to below it leaves the listing, and
+ * its mirrors go with it.)
  */
 export async function walkTree(
   session: WebdavSession,
