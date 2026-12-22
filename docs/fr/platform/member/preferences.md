@@ -95,7 +95,7 @@ L’interrupteur **M'envoyer les alertes actionnables par e-mail**, sous **Envoi
 - une tâche qui t’est assignée, une mention, une demande de revue, ainsi que les dates de début et d’échéance d’une tâche ;
 - la question ou l’exécution échouée d’un agent, une planification mise en pause et un message d’une automatisation ;
 - une conversation assignée à toi ou à l’une de tes équipes ;
-- une de tes synchronisations OneDrive ou Google Drive qui ne fonctionne plus et, pour les propriétaires et les admins, la demande de crédits d’utilisation supplémentaires d’un membre.
+- une de tes synchronisations OneDrive, Google Drive ou WebDAV qui ne fonctionne plus et, pour les propriétaires et les admins, la demande de crédits d’utilisation supplémentaires d’un membre.
 
 Les changements de statut, les commentaires, une tâche qui t’est retirée, ta désignation comme relecteur avant le début d’une revue, la décision sur un document que tu as soumis et les avis sur l’organisation restent dans la cloche. Désactiver un événement sous **Notifications** arrête aussi ses e-mails.
 

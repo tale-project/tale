@@ -108,7 +108,7 @@ Select files or folders, then choose the import mode:
 | **One-time import** | Copies the selection once and preserves its folder structure. Later source changes do not update the copy. |
 | **Sync import** | Keeps the supported selection current. New files arrive on a later sync; changed files reindex; deleted source files are removed from the mirror. |
 
-In the library, the **Source** column shows where each file came from. An imported file carries the OneDrive, SharePoint, or Google Drive logo. Circling arrows beside the logo mean a sync import keeps the file current, and they appear on the synced folder itself too; the same arrows struck through mean a one-time import. Uploads, files an agent or automation wrote, knowledge entries, and API imports each show their own icon. Point to an icon to read the source in words.
+In the library, the **Source** column shows where each file came from. An imported file carries the OneDrive, SharePoint, or Google Drive logo, or a server icon when it came from a WebDAV server. Circling arrows beside the logo mean a sync import keeps the file current, and they appear on the synced folder itself too; the same arrows struck through mean a one-time import. Uploads, files an agent or automation wrote, knowledge entries, and API imports each show their own icon. Point to an icon to read the source in words.
 
 Starting a folder sync can also reorganize an earlier import. If the same source file is already in Tale, the sync adopts that document and moves it into the matching sync folder, even when its content has not changed. This is a match to the source file, not merely to its name. A sync without a destination folder keeps the existing placement.
 
@@ -122,9 +122,13 @@ If access to your Microsoft 365 or Google Drive account ends during an import, f
 
 Closing the picker does not cancel an import already running. Its result appears in a notice without closing a picker you opened later or changing your new selection. If access ended, open the import again to reconnect your account.
 
-A sync runs about every 15 minutes, under the account of the member who set it up. A file added at the source shows up in its folder within that window and then indexes like an upload. When a run cannot reach the source, the folder row's **Source** cell replaces the circling arrows with a red warning sign whose tooltip reads **Sync failed**, or with a red unplugged plug reading **Reconnect needed** when that member's Microsoft 365 or Google Drive connection has expired. Select the icon to see the cause, when the failures began, and whose account the sync uses; the files synced so far stay in place. That member is also notified in the bell and by email: at once for an expired connection, otherwise once the sync has been failing for an hour. Reconnecting the account, which the dialog offers to that member, resumes the sync on its next run. Any member who can import documents can instead start a new sync import of the same item to run it under their own account. The notice clears with the next successful run.
+A sync runs about every 15 minutes, under the account of the member who set it up. A file added at the source shows up in its folder within that window and then indexes like an upload. When a run cannot reach the source, the folder row's **Source** cell replaces the circling arrows with a red warning sign whose tooltip reads **Sync failed**, or with a red unplugged plug reading **Reconnect needed** when that member's Microsoft 365, Google Drive or WebDAV connection has expired. Select the icon to see the cause, when the failures began, and whose account the sync uses; the files synced so far stay in place. That member is also notified in the bell and by email: at once for an expired connection, otherwise once the sync has been failing for an hour. Reconnecting the account, which the dialog offers to that member, resumes the sync on its next run. Any member who can import documents can instead start a new sync import of the same item to run it under their own account. The notice clears with the next successful run.
 
-To keep the imported files without further updates, use **Stop syncing** on the file or folder row. Deleting the imported item also stops its sync. These actions leave the originals in OneDrive or Google Drive untouched. **Disconnect Google Drive** in the import dialog revokes that connection; reconnect when you need to import again.
+To keep the imported files without further updates, use **Stop syncing** on the file or folder row. Deleting the imported item also stops its sync. These actions leave the originals in OneDrive, Google Drive or on your WebDAV server untouched. **Disconnect Google Drive** in the import dialog revokes that connection; reconnect when you need to import again.
+
+## Import from a WebDAV server
+
+Choose **From a WebDAV server** under **Upload documents** to import from a WebDAV server of your own, such as a Synology NAS. You enter the server's address and an account instead of authorizing a cloud account, and the same choice between **One-time import** and **Sync import** follows. The **Source** column, the **Sync failed** and **Reconnect needed** marks and **Stop syncing**, described above, work for it too. [Import from a WebDAV server or a Synology NAS](/platform/knowledge/webdav-import) covers the connection, what a sync reads and removes, and what to do when it stops.
 
 ## Revising a controlled document
 
@@ -168,7 +172,7 @@ If the reviewer can no longer decide — they left the organization, were disabl
 
 <Warning>
 
-Deleting a folder permanently deletes its files and subfolders. For a synced folder, it also removes the sync configuration and history. The originals in Microsoft 365 or Google Drive remain untouched.
+Deleting a folder permanently deletes its files and subfolders. For a synced folder, it also removes the sync configuration and history. The originals in Microsoft 365, Google Drive or on a WebDAV server remain untouched.
 
 </Warning>
 

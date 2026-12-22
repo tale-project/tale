@@ -33,7 +33,7 @@ Utilise un connector lorsque Tale doit lire ou modifier les données d’un serv
 
 Les cartes du catalogue déployé affichent les actions et méthodes d’authentification actuelles. Ces définitions sont fournies avec la plateforme. Ajouter un compte n’installe pas de code de connector arbitraire.
 
-Les imports de connaissances utilisent l’[indexation des documents](/fr/platform/knowledge/documents). OneDrive et SharePoint passent par l’import dans **Connaissances > Documents**, avec un consentement individuel, plutôt que par un connector d’organisation distinct. Monter les documents Tale sur ton appareil correspond au sens inverse : utilise [WebDAV](/fr/platform/connectors/webdav).
+Les imports de connaissances utilisent l’[indexation des documents](/fr/platform/knowledge/documents). OneDrive et SharePoint passent par l’import dans **Connaissances > Documents**, avec un consentement individuel, plutôt que par un connector d’organisation distinct. Le serveur WebDAV propre à un membre, comme un NAS Synology, suit le même chemin avec une adresse et un compte au lieu d’un consentement : [Importer depuis un serveur WebDAV ou un NAS Synology](/fr/platform/knowledge/webdav-import). Monter les documents Tale sur ton appareil correspond au sens inverse : utilise [WebDAV](/fr/platform/connectors/webdav).
 
 ## Ajouter le compte voulu
 
