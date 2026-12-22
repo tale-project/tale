@@ -161,6 +161,17 @@ ordinary answer with a code, never as a 401 or 403, which the app reads as "your
 - **Example**: Ada's NAS refuses the password → the dialog says so and she stays signed in to
   Tale.
 
+## Who may use it
+
+### WDSRC-R18 · Only a member who may write to the knowledge base can connect, browse or import
+
+Every door of the file source (reading or changing the connection, listing a server's folders,
+importing, stopping a sync) turns away a member whose role cannot write to the knowledge base with
+the app's own refusal (`RBAC_FORBIDDEN`), before the server is dialled or anything is read.
+
+- **Example**: A member with the plain `member` role opens the WebDAV dialog → every door refuses
+  them and nothing is dialled; an editor, a developer, an administrator and an owner are let in.
+
 ## Not yet
 
 - **How a folder sync is scheduled, claimed, reported and removed** (the 15-minute scan, the
@@ -174,5 +185,3 @@ ordinary answer with a code, never as a 401 or 403, which the app reads as "your
   Tale could not file them. A folder moved on the server from within the cap to below it leaves the
   sync's listing, and its mirrors go with it.
 - **Writing back to the server**: the source is read-only; nothing Tale does changes the NAS.
-- **Who can connect and browse**: any member who may write to the knowledge base. No test holds it
-  yet (`routes.ts`).
