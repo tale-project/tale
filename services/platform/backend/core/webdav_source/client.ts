@@ -71,21 +71,35 @@ export function decodeSession(token: string): WebdavSession {
 
 /** One listing request: a big folder on a NAS spinning its disks up is slow. */
 const PROPFIND_TIMEOUT_MS = 60_000;
-/** The answer of one listing, bytes: 10,000 entries are about 5 MiB. */
-const PROPFIND_MAX_BYTES = 32 * 1024 * 1024;
+/**
+ * The answer of one listing, bytes: 10,000 entries are about 5 MiB, and a
+ * listing is read into objects many times its length, in the process every
+ * member's requests share. A server that answers more is a folder to select
+ * a part of, or a server that means harm.
+ */
+const PROPFIND_MAX_BYTES = 8 * 1024 * 1024;
 /** The most entries one folder's listing may hold (the Drive picker's bound). */
 const WEBDAV_LIST_MAX_ITEMS = 10_000;
 /** How deep a sync walks: the folder tree's own cap. */
 const WEBDAV_MAX_DEPTH = 20;
 /** The most files one synced folder may hold. */
 const WEBDAV_MAX_FILES = 20_000;
-/** The most folders one walk lists, a bound on time. */
+/** The most folders one walk lists, a bound on the requests it makes. */
 const WEBDAV_MAX_FOLDERS = 5_000;
+/** How long one walk may take, whatever the server's pace: 5,000 listings at
+ * the timeout of one each would be days. A sync's walk may use a run's time. */
+const WEBDAV_WALK_MAX_MS = 10 * 60 * 1_000;
 
 function transport(session: WebdavSession): SafeFetchOptions {
   if (!session.operatorAllowed) return {};
   const host = new URL(session.baseUrl).hostname.toLowerCase();
-  return { allowPrivateAddresses: true, allowedHosts: [host] };
+  // Exactly the host the operator named: `nas.lan` does not admit
+  // `admin.nas.lan`, not even as the target of a redirect.
+  return {
+    allowPrivateAddresses: true,
+    allowedHosts: [host],
+    exactHosts: true,
+  };
 }
 
 /** What a failed exchange means for a person, in a code and a sentence. */
@@ -257,16 +271,23 @@ export interface DavFile {
  * document that deep, so such a tree is outside what a sync mirrors — as with
  * the drives — rather than part of a listing that came back short. (A folder
  * moved on the server from within the cap to below it leaves the listing, and
- * its mirrors go with it.)
+ * its mirrors go with it.) A walk that runs past `maxMs` is an error too: the
+ * server is too slow for the tree asked of it.
  */
 export async function walkTree(
   session: WebdavSession,
   rootPath: string,
-  options: { maxDepth?: number; maxFiles?: number; maxFolders?: number } = {},
+  options: {
+    maxDepth?: number;
+    maxFiles?: number;
+    maxFolders?: number;
+    maxMs?: number;
+  } = {},
 ): Promise<DavFile[]> {
   const maxDepth = options.maxDepth ?? WEBDAV_MAX_DEPTH;
   const maxFiles = options.maxFiles ?? WEBDAV_MAX_FILES;
   const maxFolders = options.maxFolders ?? WEBDAV_MAX_FOLDERS;
+  const deadline = Date.now() + (options.maxMs ?? WEBDAV_WALK_MAX_MS);
   const root = normalizeRemotePath(rootPath);
   const files: DavFile[] = [];
   const queue: { path: string; prefix: string; depth: number }[] = [
@@ -275,6 +296,12 @@ export async function walkTree(
   let listed = 0;
   for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
     listed += 1;
+    if (Date.now() >= deadline) {
+      throw new WebdavSourceError(
+        'TOO_MANY_FILES',
+        'Reading the folders took too long. Select smaller folders instead.',
+      );
+    }
     if (listed > maxFolders) {
       throw new WebdavSourceError(
         'TOO_MANY_FILES',
