@@ -179,14 +179,18 @@ Tale is a monorepo on Bun workspaces; every workspace script runs through
   not as a rule.
 - **Pencil**: `design/docs/comments.md` is strictly designer↔developer UI communication. Put
   code-level bug analysis in a GitHub issue, never there.
-- **Git**: never commit to `main`, and land the way [`train.md`](train.md) says. Two release
-  lines are open at once: **`main`, the stable line** (0.5.x), which takes fixes alone, and
+- **Git**: never commit to `main`, and land the way [`train.md`](train.md) says. Two release lines
+  are open at once: **`main`, the stable line** (0.5.x), which takes fixes alone, and
   **`release/0.6`, the feature line** (0.6.x), which takes everything else; when in doubt, a change
-  belongs to the feature line. The merge trains `train` and `feature-train` carry the autonomous
-  development cycle's work into them, and a person's change goes beside them as a pull request of
-  its own, branched from the line it belongs to. [`train.md`](train.md) holds the branches, who
-  moves each, how a train departs, lands and is repaired, and what is not yet in force on Forgejo;
-  [the CI guide](../.github/CI.md#landing-on-main) what each lane's checks run.
+  belongs to the feature line. One exception to fixes alone was made on 2026-12-22 and is spent: the
+  WebDAV file source, built for a customer's Synology NAS, was ported from the feature line to
+  `main` as v0.5.115 so that every instance could take it, after its feature-line pull request had
+  been verified; the feature line drops its own copy of that work when it rebases onto `main`, and
+  it is no precedent for another feature. The merge trains `train` and `feature-train` carry the
+  autonomous development cycle's work into them, and a person's change goes beside them as a pull
+  request of its own, branched from the line it belongs to. [`train.md`](train.md) holds the
+  branches, who moves each, how a train departs, lands and is repaired, and what is not yet in force
+  on Forgejo; [the CI guide](../.github/CI.md#landing-on-main) what each lane's checks run.
 - **A release tags one validated candidate** — a version tag goes only on the full `main` SHA
   whose `build.yml` candidate run and release gate
   (`tools/cli/scripts/release-candidate-gate.ts`) passed, and merging never freezes for it:
