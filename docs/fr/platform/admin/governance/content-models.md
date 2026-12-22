@@ -64,6 +64,8 @@ Un agent textuel a besoin d’aide pour lire une image, comme une capture d’é
 
 Sans modèle de vision accessible, un agent textuel reçoit tout de même la couche de texte d’un PDF qu’il lit. Une image ou une page scannée qu’il ne peut pas lire est refusée avec la mention que rien ne l’a lue : l’agent le dit, au lieu que l’exécution échoue.
 
+Le même modèle lit les images d’un chat dont le modèle choisi ne peut pas les voir : il recopie le texte de chaque image et décrit le reste, puis le modèle du chat répond à partir de cette lecture. Chaque lecture est une requête d’IA du membre qui discute, comptée sous `image-read` dans l’[analyse de l’usage](/fr/platform/admin/governance/usage-analytics) ; l’image part chez le fournisseur du modèle de vision, qui peut différer de celui du modèle du chat, ce qu’il faut garder en tête au moment du choix. Sans modèle de vision accessible, ou si celui qui est fixé ne peut pas être servi, l’assistant dit au membre qu’il n’a pas pu lire l’image. [Poser des questions sur des fichiers et des images](/fr/platform/chat/attachments#images-for-text-only-models) décrit ce que voient les membres.
+
 Laisse la sélection du modèle de lecture sur automatique pour suivre le catalogue disponible. Tale préfère un modèle de vision recommandé, puis une option accessible peu coûteuse. Le texte sous la sélection indique le choix actuel et sa raison.
 
 Fixe un modèle si tu souhaites un choix stable. La sélection propose des modèles capables de lire les images. Si le modèle fixé devient indisponible, rétablis son accès fournisseur ou choisis explicitement **Automatique**, puis enregistre. Tale ne remplace pas silencieusement un modèle fixé. Vérifie le choix après une rotation des identifiants ou un changement de disponibilité.

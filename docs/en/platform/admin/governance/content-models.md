@@ -64,6 +64,8 @@ A text-only agent needs help reading an image, such as a screenshot or scanned p
 
 Without a reachable vision model, a text-only agent still gets the text layer of a PDF it reads, and an image or scanned page it cannot read is refused with a note that nothing read it, so the agent says so instead of the run failing on it.
 
+The same model reads the images of a chat whose selected model cannot see them: it transcribes the text in each image and describes the rest, and the chat model answers from that reading. Each read is an AI request of the member chatting, counted under `image-read` in [Usage analytics](/platform/admin/governance/usage-analytics), and the image goes to the vision model’s provider, which can differ from the chat model’s, so choose it with that in mind. Without a reachable vision model, or when a pinned one cannot be served, the assistant tells the member it could not read the image. [Ask about files and images](/platform/chat/attachments#images-for-text-only-models) describes what members see.
+
 Leave **Model that reads images** on **Automatic** to follow the available provider catalog. Tale prefers a recommended vision model and otherwise selects a reachable low-cost option. The text below the picker identifies the current choice and reason.
 
 Pin a model if you need a stable choice. The picker offers models that can read images. If a pin later becomes unavailable, restore its provider access or explicitly choose **Automatic** and save. Tale does not silently switch a pinned model. Review the current choice after rotating credentials or changing model availability.

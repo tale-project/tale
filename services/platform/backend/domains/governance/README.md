@@ -58,7 +58,7 @@ the migration does not guess or reattribute historical spend.
 5. **`agent_slug` is a stable identifier, never a display name.** A chat assistant books under its
    slug, a project agent under its id (`project_agents.id`), an automation under its name (a
    unique path per organization), the system lanes under their sentinels (`__tts__`,
-   `__transcription__`, `__connector__`, `__direct_api__`, `thread-title`). Readers resolve names
+   `__transcription__`, `__connector__`, `__direct_api__`, `thread-title`, `image-read`). Readers resolve names
    at read time (`usage-metrics.ts` resolves project agents).
 6. **One resolver per lane, and only one reader of the door format.** The chat lane books
    `request.userId` (`lib/chat/turn.ts`, `recordUsage`). Managed turns — reservation
@@ -77,8 +77,8 @@ the migration does not guess or reattribute historical spend.
    run's agent turns resolve through too — and `domains/automations/llm-metering.ts` measures that
    subject under the shared admission lock and reserves the full priced prompt/output estimate on an `automation-llm` op before each call. The durable effect attempt identifies the op. Reported usage is persisted before idempotent settlement; an unknown outcome keeps its hold until the bounded request lifetime, then books the reserved estimate. Its `expected_cents` remains NULL and `floor_cents` records that estimate, so it is distinguishable from reported usage. A model without catalog pricing is refused before dispatch. Every lane that measures a run's subject
    builds it with `loadAttributedBudgetSubject` (`attributed-subject.ts`). A call the platform
-   makes straight to a provider for a chat title or the Inbox's Improve is a direct
-   call (`direct-calls.ts`): it is recorded on an op row (kind `direct-call`) under the subject its
+   makes straight to a provider for a chat title, the reading of a chat's pictures or the Inbox's
+   Improve is a direct call (`direct-calls.ts`): it is recorded on an op row (kind `direct-call`) under the subject its
    lane names — holding its worst case while a budget binds, nothing otherwise — and its cost
    booked under that row's stamp, once. A transcription is one too — an uploaded recording's,
    held at its whole length, and a dictation's — priced per audio minute from the catalog
@@ -106,8 +106,8 @@ the migration does not guess or reattribute historical spend.
    (`loadBudgetSubject`), whose spend a team cap counts beside its members' (the key's binding,
    `o.team_id`, never the ledger's `team_id`). The usage page shows a key identity as its own
    labelled row and no active user.
-9. **Spend in a project is the project's too.** Work that belongs to a project — a chat turn or
-   title in one of its threads, an answer read aloud there, the chat's tool calls, a turn of one
+9. **Spend in a project is the project's too.** Work that belongs to a project — a chat turn, its
+   title or the reading of its pictures in one of its threads, an answer read aloud there, the chat's tool calls, a turn of one
    of its agents or of an automation run in it (and that turn's images), a model call of such a
    run's `llm` step, a call made with the
    project's own API key — names its projects to `incrementUsageLedger` (`projectIds`), which
@@ -152,6 +152,7 @@ the migration does not guess or reattribute historical spend.
 | --- | --- | --- | --- | --- | --- |
 | Chat turn (App, REST) | `lib/chat/turn.ts` → `createPgUsageLedger` | the sender / the member acted for | assistant slug; `project_agents.id` when a project agent answers the chat | the REST key | the thread's |
 | Chat title | `core/chat/generate_title.ts`, held and booked as a direct call (`domains/chat/title-meter.ts`) | the thread's member | `thread-title` | the key that sent the message | the thread's (`chat.generate_title` job) |
+| Chat picture reads | `core/chat/image_reading.ts`, one direct call per picture a model that cannot see it is told of, held and booked as a direct call (`domains/chat/image-read-meter.ts`) | the member the turn is for | `image-read` | the key that sent the message | the thread's |
 | Inbox Improve with AI | `domains/conversations/improve.ts`, held and booked as a direct call | the writer | `inbox-improve` | — | — |
 | Project agent turn (`task-agent` op) | `resolveSessionOpAttribution` | `project_agent_runs.started_by` (bare); `__automation__` for `trigger:` | `project_agents.id` | `project_agent_runs.api_key_id` | `project_agent_runs.project_id` |
 | Automation agent turn (`workflow-agent` op) | `resolveSessionOpAttribution` | the person `started_by` names; `__automation__` for `trigger:` | automation name | `automation_runs.api_key_id` | `automation_runs.project_id`, else every project the automation is bound to |
@@ -191,6 +192,13 @@ the migration does not guess or reattribute historical spend.
   direct-call rows and pseudonymises the running ones before the ledger pass; `domains/chat/title-meter.test.ts`, `domains/chat/token-call-meter.test.ts`, `core/chat/generate_title.test.ts`,
   `jobs/task-list.generate-title.test.ts`, `domains/conversations/improve.test.ts` — the title and
   Improve calls are held under their member (and key) and pick only models the member may use;
+  `domains/chat/image-read-meter.test.ts`, `core/chat/image_reading.test.ts`,
+  `core/chat/turn_action.image_reading.test.ts`, `domains/chat/service.test.ts` — a turn whose model
+  cannot see a picture reads it through the organization's vision model, one direct call per
+  picture held under the sender (with the key and the chat's project), refused at a limit while the
+  turn goes on, and booked under `image-read` (`CHAT-R52`);
+  `domains/chat/image-read-meter.integration.ts` (`checkImageReadMetering`) proves the booking and
+  the refusals on the real schema;
   `domains/chat/store.test.ts`, `lib/chat/turn.test.ts`
   — a reply's later rounds raise its hold; `core/file_metadata/transcribe_audio.metering.test.ts`,
   `domains/knowledge/embedding-meter.test.ts`, `core/knowledge/embedding.test.ts` — each embedding
