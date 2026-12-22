@@ -530,6 +530,47 @@ describe('lib/net/safe-fetch resolution guard', () => {
     ).rejects.toMatchObject({ kind: 'insecure_public_http' });
   });
 
+  it('admits a subdomain of an allowed host on a redirect hop, unless the lane names its hosts exactly', async () => {
+    answering({
+      'nas.lan': [{ address: '192.168.1.20', family: 4 }],
+      'admin.nas.lan': [{ address: '192.168.1.30', family: 4 }],
+    });
+    const hop = (): Response =>
+      new Response(null, {
+        status: 302,
+        headers: { Location: 'https://admin.nas.lan/dav/' },
+      });
+    const lane = { allowedHosts: ['nas.lan'], allowPrivateAddresses: true };
+
+    // The default is the suffix rule every other lane has.
+    stubFetch([hop(), new Response('listing')]);
+    const followed = await safeFetch('http://nas.lan/dav/', lane);
+    expect(followed.body).toBe('listing');
+
+    // A lane that dials one named host does not leave it.
+    vi.restoreAllMocks();
+    const { spy } = stubFetch([hop(), new Response('listing')]);
+    await expect(
+      safeFetch('http://nas.lan/dav/', { ...lane, exactHosts: true }),
+    ).rejects.toMatchObject({ kind: 'host_not_allowed' });
+    expect(spy).toHaveBeenCalledTimes(1);
+
+    // The named host itself, redirected within itself, still passes.
+    vi.restoreAllMocks();
+    stubFetch([
+      new Response(null, {
+        status: 301,
+        headers: { Location: 'http://nas.lan/dav/files/' },
+      }),
+      new Response('listing'),
+    ]);
+    const same = await safeFetch('http://nas.lan/dav/', {
+      ...lane,
+      exactHosts: true,
+    });
+    expect(same.body).toBe('listing');
+  });
+
   it('dials the address it checked: the pinned dispatcher answers the lookup, and nothing else', async () => {
     answering({
       'site.example.com': [{ address: '93.184.216.34', family: 4 }],

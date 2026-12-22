@@ -174,6 +174,11 @@ export interface SafeFetchOptions {
   maxResponseBytes?: number;
   maxRedirects?: number;
   allowedHosts?: string[];
+  /** `allowedHosts` names exactly those hosts: `nas.lan` does not admit
+   * `files.nas.lan`. Without it an entry also admits every subdomain of the
+   * host it names, on a redirect hop as on the first request — what a lane
+   * that dials one host an operator named must not leave. */
+  exactHosts?: boolean;
   /** A caller's own deadline. When it fires the request is torn down at once
    * (kind `aborted`) instead of running on to `timeoutMs` — a caller that has
    * already given up on the reply must not keep the provider working. */
@@ -565,10 +570,14 @@ const REDIRECT_STATUSES: ReadonlySet<number> = new Set([
 // (and their tests) have always imported it from.
 export { isPrivateIp };
 
-function hostMatchesEntry(hostname: string, entry: string): boolean {
+function hostMatchesEntry(
+  hostname: string,
+  entry: string,
+  exact: boolean,
+): boolean {
   const h = hostname.toLowerCase();
   const e = entry.toLowerCase();
-  return h === e || h.endsWith(`.${e}`);
+  return h === e || (!exact && h.endsWith(`.${e}`));
 }
 
 /**
@@ -593,6 +602,7 @@ function validateUrl(
   callerAllowedHosts: string[] | undefined,
   httpsOnly = false,
   credentialless = false,
+  exactHosts = false,
 ): URL {
   let parsed: URL;
   try {
@@ -626,10 +636,14 @@ function validateUrl(
   }
   const effectivelyAllowed =
     effectiveAllowedHosts !== undefined &&
-    effectiveAllowedHosts.some((entry) => hostMatchesEntry(hostname, entry));
+    effectiveAllowedHosts.some((entry) =>
+      hostMatchesEntry(hostname, entry, exactHosts),
+    );
   const callerExplicitlyAllowed =
     callerAllowedHosts !== undefined &&
-    callerAllowedHosts.some((entry) => hostMatchesEntry(hostname, entry));
+    callerAllowedHosts.some((entry) =>
+      hostMatchesEntry(hostname, entry, exactHosts),
+    );
   const isPrivate = isPrivateIp(hostname);
 
   // Refuse plaintext `http://` to public hosts. Callers (notably the TTS
@@ -908,6 +922,7 @@ async function fetchFollowingRedirects(
     callerAllowedHosts,
     options.httpsOnly,
     options.credentialless,
+    options.exactHosts,
   );
   // Resolve, check and pin BEFORE the dial — the address the socket gets is
   // the one that passed, on this hop and on every redirect hop below.
@@ -996,6 +1011,7 @@ async function fetchFollowingRedirects(
       callerAllowedHosts,
       options.httpsOnly,
       options.credentialless,
+      options.exactHosts,
     );
     await pinHost(nextUrl);
     // Drop credential-carrying headers on cross-host hops so an
