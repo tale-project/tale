@@ -1,0 +1,361 @@
+/**
+ * The client side of a remote WebDAV server — a Synology NAS, Nextcloud, any
+ * RFC 4918 server: probe a connection, list a folder, read one entry's
+ * properties, walk a tree, open a file.
+ *
+ * Every request goes through `lib/net/safe-fetch.ts`: the name is resolved
+ * and checked before the dial and the checked address is the one dialled, a
+ * redirect never leaves the host the connection names, and the credential is
+ * dropped on any hop that does. The only way a request reaches a private
+ * network is the operator naming the host (`checkWebdavSourceHost`), which
+ * sets `operatorAllowed` on the session. Errors carry a code and a sentence
+ * a person can act on; no message ever holds the credential.
+ */
+
+import { z } from 'zod/v4';
+
+import {
+  SafeFetchError,
+  safeFetch,
+  safeFetchStream,
+  type SafeFetchOptions,
+  type SafeFetchStreamResponse,
+} from '../../../lib/net/safe-fetch.ts';
+import {
+  WebdavSourceError,
+  basePathOf,
+  childPath,
+  normalizeRemotePath,
+  remoteUrl,
+} from './connection.ts';
+import {
+  PROPFIND_BODY,
+  readMultistatus,
+  type DavEntry,
+  type MultistatusRead,
+} from './propfind.ts';
+
+/** A member's connection as the lane uses it: where, and how to sign. */
+export interface WebdavSession {
+  /** The canonical base URL (`normalizeBaseUrl`). */
+  baseUrl: string;
+  /** The `Authorization` header value. */
+  authorization: string;
+  /** The operator named the host: it may sit on a private network. */
+  operatorAllowed: boolean;
+  /** One sync run's own mark: what the run's listing learned of each file is
+   * kept under it (`domains/webdav_source/service.ts`), and no other run, nor
+   * another member's, can read it. */
+  runId?: string | undefined;
+}
+
+const sessionSchema = z.object({
+  baseUrl: z.string().min(1),
+  authorization: z.string().min(1),
+  operatorAllowed: z.boolean(),
+  runId: z.string().min(1).optional(),
+});
+
+/** The opaque credential the sync engine carries between calls (its
+ * "token"): the session, serialized. Never logged, never stored. */
+export function encodeSession(session: WebdavSession): string {
+  return JSON.stringify(session);
+}
+
+export function decodeSession(token: string): WebdavSession {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(token);
+  } catch {
+    throw new Error('The WebDAV session is not readable');
+  }
+  const parsed = sessionSchema.safeParse(raw);
+  if (!parsed.success) throw new Error('The WebDAV session is not readable');
+  return parsed.data;
+}
+
+/** One listing request: a big folder on a NAS spinning its disks up is slow. */
+const PROPFIND_TIMEOUT_MS = 60_000;
+/**
+ * The answer of one listing, bytes: 10,000 entries are about 5 MiB, and a
+ * listing is read into objects many times its length, in the process every
+ * member's requests share. A server that answers more is a folder to select
+ * a part of, or a server that means harm.
+ */
+const PROPFIND_MAX_BYTES = 8 * 1024 * 1024;
+/** The most entries one folder's listing may hold (the Drive picker's bound). */
+const WEBDAV_LIST_MAX_ITEMS = 10_000;
+/** How deep a sync walks: the folder tree's own cap. */
+const WEBDAV_MAX_DEPTH = 20;
+/** The most files one synced folder may hold. */
+const WEBDAV_MAX_FILES = 20_000;
+/** The most folders one walk lists, a bound on the requests it makes. */
+const WEBDAV_MAX_FOLDERS = 5_000;
+/** How long one walk may take, whatever the server's pace: 5,000 listings at
+ * the timeout of one each would be days. A sync's walk may use a run's time. */
+const WEBDAV_WALK_MAX_MS = 10 * 60 * 1_000;
+
+function transport(session: WebdavSession): SafeFetchOptions {
+  if (!session.operatorAllowed) return {};
+  const host = new URL(session.baseUrl).hostname.toLowerCase();
+  // Exactly the host the operator named: `nas.lan` does not admit
+  // `admin.nas.lan`, not even as the target of a redirect.
+  return {
+    allowPrivateAddresses: true,
+    allowedHosts: [host],
+    exactHosts: true,
+  };
+}
+
+/** What a failed exchange means for a person, in a code and a sentence. */
+function refusalOf(error: SafeFetchError): WebdavSourceError {
+  switch (error.kind) {
+    case 'invalid_url':
+    case 'unsupported_protocol':
+    case 'insecure_public_http':
+    case 'private_ip':
+    case 'host_not_allowed':
+      return new WebdavSourceError(
+        'HOST_REFUSED',
+        'This deployment does not allow connecting to that address.',
+      );
+    case 'tls_error':
+      return new WebdavSourceError(
+        'TLS_ERROR',
+        `The server's certificate is not trusted (${error.message}). Use a certificate from a public authority, or ask an administrator to trust your certificate authority.`,
+      );
+    case 'dns_failed':
+      return new WebdavSourceError(
+        'UNREACHABLE',
+        'The server name could not be found. Check the address.',
+      );
+    case 'response_too_large':
+      return new WebdavSourceError(
+        'LISTING_TOO_LARGE',
+        'The server answered with more than a listing can hold. Select a subfolder instead.',
+      );
+    case 'timeout':
+    case 'aborted':
+      return new WebdavSourceError(
+        'UNREACHABLE',
+        'The server did not answer in time.',
+      );
+    default:
+      return new WebdavSourceError(
+        'UNREACHABLE',
+        'The server could not be reached. Check the address, the port and that the WebDAV service is running.',
+      );
+  }
+}
+
+/** The failure a non-success status stands for. */
+function statusFailure(status: number, what: string): WebdavSourceError {
+  if (status === 401) {
+    return new WebdavSourceError(
+      'UNAUTHORIZED',
+      'The server refused the user name or password.',
+    );
+  }
+  if (status === 403) {
+    return new WebdavSourceError(
+      'FORBIDDEN',
+      `The server refused access to ${what}. The account may lack permission for it.`,
+    );
+  }
+  if (status === 404 || status === 410) {
+    return new WebdavSourceError('NOT_FOUND', `${what} was not found.`);
+  }
+  if (status === 405 || status === 501) {
+    return new WebdavSourceError(
+      'NOT_WEBDAV',
+      'The server does not offer WebDAV at this address. On a Synology NAS, install and enable the WebDAV Server package and use its port.',
+    );
+  }
+  if (status === 429) {
+    return new WebdavSourceError(
+      'SERVER_ERROR',
+      'The server is limiting the requests. Try again in a moment.',
+    );
+  }
+  return new WebdavSourceError(
+    'SERVER_ERROR',
+    `The server answered ${status} for ${what}.`,
+  );
+}
+
+async function propfind(
+  session: WebdavSession,
+  path: string,
+  depth: 0 | 1,
+  options: { collection: boolean },
+): Promise<MultistatusRead> {
+  const requestPath = normalizeRemotePath(path);
+  const url = remoteUrl(session.baseUrl, requestPath, {
+    collection: options.collection,
+  });
+  let response;
+  try {
+    response = await safeFetch(url, {
+      method: 'PROPFIND',
+      headers: {
+        Authorization: session.authorization,
+        Depth: String(depth),
+        'Content-Type': 'application/xml; charset=utf-8',
+        Accept: 'application/xml, text/xml',
+      },
+      body: PROPFIND_BODY,
+      timeoutMs: PROPFIND_TIMEOUT_MS,
+      maxResponseBytes: PROPFIND_MAX_BYTES,
+      ...transport(session),
+    });
+  } catch (error) {
+    if (error instanceof SafeFetchError) throw refusalOf(error);
+    throw error;
+  }
+  if (response.status !== 207) {
+    // A 200 is a web page where a WebDAV server should be.
+    if (response.status === 200) {
+      throw new WebdavSourceError(
+        'NOT_WEBDAV',
+        'The address answers with a web page, not a WebDAV listing. On a Synology NAS, use the WebDAV Server port (5006 for https, 5005 for http), not the DSM address.',
+      );
+    }
+    throw statusFailure(
+      response.status,
+      requestPath === '/' ? 'the server' : `"${requestPath}"`,
+    );
+  }
+  return readMultistatus(response.body, {
+    basePath: basePathOf(session.baseUrl),
+    requestPath,
+    maxChildren: WEBDAV_LIST_MAX_ITEMS,
+  });
+}
+
+/** Whether the credentials and address reach a WebDAV server: a listing of
+ * its root. Throws what is wrong, in a code. */
+export async function probeConnection(session: WebdavSession): Promise<void> {
+  await propfind(session, '/', 0, { collection: true });
+}
+
+/** The direct children of a folder — folders and files, litter left out. */
+export async function listFolder(
+  session: WebdavSession,
+  path: string,
+): Promise<DavEntry[]> {
+  const read = await propfind(session, path, 1, { collection: true });
+  if (!read.self.isCollection) {
+    throw new WebdavSourceError('NOT_FOUND', `"${path}" is not a folder.`);
+  }
+  return read.children;
+}
+
+/** One file or folder's properties; `NOT_FOUND` when it is gone. */
+export async function statEntry(
+  session: WebdavSession,
+  path: string,
+): Promise<DavEntry> {
+  const read = await propfind(session, path, 0, { collection: false });
+  return read.self;
+}
+
+export interface DavFile {
+  entry: DavEntry;
+  /** Path below the walked root, with the file name (`2026/Q1/plan.pdf`). */
+  relativePath: string;
+}
+
+/**
+ * Every file below `rootPath`, breadth first. A walk whose count or size
+ * bound cuts it is an error and never a short list: the sync reads what a
+ * listing lacks as deleted, so a partial one would remove mirrors that are
+ * still there.
+ *
+ * Folders nested deeper than `maxDepth` are the one thing left out without an
+ * error. That bound is the hub's own folder-depth cap: Tale cannot file a
+ * document that deep, so such a tree is outside what a sync mirrors — as with
+ * the drives — rather than part of a listing that came back short. (A folder
+ * moved on the server from within the cap to below it leaves the listing, and
+ * its mirrors go with it.) A walk that runs past `maxMs` is an error too: the
+ * server is too slow for the tree asked of it.
+ */
+export async function walkTree(
+  session: WebdavSession,
+  rootPath: string,
+  options: {
+    maxDepth?: number;
+    maxFiles?: number;
+    maxFolders?: number;
+    maxMs?: number;
+  } = {},
+): Promise<DavFile[]> {
+  const maxDepth = options.maxDepth ?? WEBDAV_MAX_DEPTH;
+  const maxFiles = options.maxFiles ?? WEBDAV_MAX_FILES;
+  const maxFolders = options.maxFolders ?? WEBDAV_MAX_FOLDERS;
+  const deadline = Date.now() + (options.maxMs ?? WEBDAV_WALK_MAX_MS);
+  const root = normalizeRemotePath(rootPath);
+  const files: DavFile[] = [];
+  const queue: { path: string; prefix: string; depth: number }[] = [
+    { path: root, prefix: '', depth: 0 },
+  ];
+  let listed = 0;
+  for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
+    listed += 1;
+    if (Date.now() >= deadline) {
+      throw new WebdavSourceError(
+        'TOO_MANY_FILES',
+        'Reading the folders took too long. Select smaller folders instead.',
+      );
+    }
+    if (listed > maxFolders) {
+      throw new WebdavSourceError(
+        'TOO_MANY_FILES',
+        `The folder holds more than ${maxFolders} subfolders. Select smaller folders instead.`,
+      );
+    }
+    for (const entry of await listFolder(session, next.path)) {
+      const relativePath =
+        next.prefix === '' ? entry.name : `${next.prefix}/${entry.name}`;
+      if (entry.isCollection) {
+        if (next.depth < maxDepth) {
+          queue.push({
+            path: childPath(next.path, entry.name),
+            prefix: relativePath,
+            depth: next.depth + 1,
+          });
+        }
+        continue;
+      }
+      files.push({ entry, relativePath });
+      if (files.length > maxFiles) {
+        throw new WebdavSourceError(
+          'TOO_MANY_FILES',
+          `The folder holds more than ${maxFiles} files. Select smaller folders instead.`,
+        );
+      }
+    }
+  }
+  return files;
+}
+
+/** Open a file for reading. The caller streams the body and then closes the
+ * exchange; a refusal throws. */
+export async function openFile(
+  session: WebdavSession,
+  path: string,
+  options: { timeoutMs: number; signal?: AbortSignal },
+): Promise<SafeFetchStreamResponse> {
+  const url = remoteUrl(session.baseUrl, path);
+  try {
+    return await safeFetchStream(url, {
+      method: 'GET',
+      headers: { Authorization: session.authorization, Accept: '*/*' },
+      timeoutMs: options.timeoutMs,
+      ...(options.signal === undefined ? {} : { signal: options.signal }),
+      ...transport(session),
+    });
+  } catch (error) {
+    if (error instanceof SafeFetchError) throw refusalOf(error);
+    throw error;
+  }
+}

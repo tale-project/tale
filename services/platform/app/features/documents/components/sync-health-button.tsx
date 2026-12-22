@@ -13,6 +13,7 @@ import type { DocumentSyncHealth } from '@/types/documents';
 
 import { GoogleReauthButton } from './google-reauth-button';
 import { MicrosoftReauthButton } from './microsoft-reauth-button';
+import { WebdavReauthButton } from './webdav-reauth-button';
 
 interface SyncHealthButtonProps {
   health: DocumentSyncHealth;
@@ -26,6 +27,7 @@ interface SyncHealthButtonProps {
 const PROVIDER_LABEL: Record<DocumentSyncHealth['provider'], string> = {
   onedrive: 'OneDrive',
   google_drive: 'Google Drive',
+  webdav_remote: 'WebDAV server',
 };
 
 /**
@@ -50,18 +52,27 @@ export function SyncHealthButton({
   if (health.status !== 'failed') return null;
 
   const provider = PROVIDER_LABEL[health.provider];
+  // A WebDAV server is a noun phrase, not a name like the drives: its
+  // sentences name the connection themselves, so each language can decline it.
+  const isWebdav = health.provider === 'webdav_remote';
   const isOwner = currentUser?.userId === health.ownerUserId;
   const label = health.needsReauth
     ? t('syncHealth.badge.needsReauth')
     : t('syncHealth.badge.failed');
   const title = health.needsReauth
-    ? t('syncHealth.dialog.needsReauthTitle', { provider })
+    ? isWebdav
+      ? t('syncHealth.dialog.needsReauthTitleWebdav')
+      : t('syncHealth.dialog.needsReauthTitle', { provider })
     : t('syncHealth.dialog.failedTitle');
   const description = health.needsReauth
-    ? t('syncHealth.dialog.needsReauthDescription', {
-        provider,
-        name: itemName,
-      })
+    ? isWebdav
+      ? t('syncHealth.dialog.needsReauthDescriptionWebdav', {
+          name: itemName,
+        })
+      : t('syncHealth.dialog.needsReauthDescription', {
+          provider,
+          name: itemName,
+        })
     : t('syncHealth.dialog.failedDescription', { name: itemName });
 
   return (
@@ -103,10 +114,16 @@ export function SyncHealthButton({
           {health.needsReauth ? (
             isOwner ? (
               <Stack gap={2}>
-                <Text>{t('syncHealth.dialog.ownerNextStep')}</Text>
+                <Text>
+                  {isWebdav
+                    ? t('syncHealth.dialog.ownerNextStepWebdav')
+                    : t('syncHealth.dialog.ownerNextStep')}
+                </Text>
                 <div>
                   {health.provider === 'onedrive' ? (
                     <MicrosoftReauthButton error="RefreshTokenError" />
+                  ) : isWebdav ? (
+                    <WebdavReauthButton />
                   ) : (
                     <GoogleReauthButton error="RefreshTokenError" />
                   )}

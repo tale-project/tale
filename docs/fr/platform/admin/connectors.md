@@ -21,12 +21,12 @@ Le connector détermine les champs. Utilise les identifiants du compte externe, 
 | Méthode | Informations nécessaires |
 | --- | --- |
 | Clé API | La clé fournie par le service, par exemple Tavily ou Shopify. Jev decisions demande une clé API OpenRouter. |
-| Token | Un jeton du service, comme un token d’accès personnel GitHub, un token d’accès Forgejo avec `read:repository` et `read:issue` (`write:issue` pour modifier des issues), un token de bot Discord ou un token d’API GlitchTip avec `project:read` et `event:read`. Un token GitHub qui synchronise des alertes de sécurité doit aussi pouvoir lire les alertes de code scanning, Dependabot et secret scanning du dépôt. |
+| Token | Un jeton du service, comme un token d’accès personnel GitHub, un token d’accès Forgejo avec `read:repository` et `read:issue` (`write:issue` pour modifier des issues), un token de bot Discord un token d’API GlitchTip avec `project:read` et `event:read`, ou le jeton d’accès d’une instance SearXNG. Un token GitHub qui synchronise des alertes de sécurité doit aussi pouvoir lire les alertes de code scanning, Dependabot et secret scanning du dépôt. |
 | Nom d’utilisateur et mot de passe | La paire attendue par le service : connexion et mot de passe d’application, ou identifiant et token propres au fournisseur. |
 | OAuth | Une autorisation dans le navigateur du fournisseur, ensuite conservée par Tale. |
 | Connexion de l'app | L’enregistrement d’application propre à ton organisation chez le fournisseur : son ID d’annuaire (tenant), son ID d’application (client) et son secret client. L’application se connecte elle-même, sans personne ; Tale obtient et renouvelle son jeton d’accès. Outlook s’en sert pour accéder à une [boîte aux lettres partagée](#connecter-une-boite-aux-lettres-outlook-partagee). |
 
-Certains connectors demandent aussi l’adresse de l’instance. Pour Confluence, utilise l’adresse de base du site Atlassian. Pour Forgejo, utilise l’origine de l’instance sans chemin, par exemple `https://codeberg.org`, et pour GlitchTip l’origine de l’instance, par exemple `https://app.glitchtip.com` ; une instance Forgejo ou GlitchTip auto-hébergée doit aussi être autorisée par la politique des hôtes du connector. Pour Shopify, utilise l’adresse `myshopify.com` de la boutique, pas son domaine public destiné aux clients.
+Certains connectors demandent aussi l’adresse de l’instance. Pour Confluence, utilise l’adresse de base du site Atlassian. Pour Forgejo, utilise l’origine de l’instance sans chemin, par exemple `https://codeberg.org`, et pour GlitchTip l’origine de l’instance, par exemple `https://app.glitchtip.com` ; une instance Forgejo ou GlitchTip auto-hébergée doit aussi être autorisée par la politique des hôtes du connector. Pour Shopify, utilise l’adresse `myshopify.com` de la boutique, pas son domaine public destiné aux clients. Pour SearXNG, utilise l’origine de l’instance, par exemple `https://search.tale.dev`, avec un jeton d’accès que l’instance accepte. L’instance doit activer le format de sortie JSON : ajoute `json` sous `search.formats` dans son `settings.yml`.
 
 ## Choisir les identifiants par défaut
 
@@ -84,6 +84,12 @@ Pour une boîte d’équipe, la connexion de l’app convient mieux : elle ne d�
 Quand le secret client expire, remplace-le avec **Remplacer les identifiants de l'app** dans le menu de la ligne. Le formulaire s’ouvre avec l’ID d’annuaire et l’ID d’application déjà remplis : tu ne saisis que le nouveau secret client. Les identifiants gardent leur nom, leur boîte et leurs références.
 
 Si c’est une personne qui gère la boîte, sélectionne **Ajouter des identifiants**, puis **Microsoft Outlook**. Dans l’encadré au-dessus du formulaire, saisis l’adresse partagée sous **Boîte aux lettres**, puis sélectionne **Connecter** et connecte-toi en tant que cette personne. Comme une boîte est indiquée, l’écran de consentement demande aussi l’accès aux boîtes que ce compte peut ouvrir, et les nouveaux identifiants travaillent dans la boîte partagée dès la première synchronisation. La personne a besoin d’un accès complet à la boîte et, pour envoyer, de l’autorisation « Envoyer en tant que ». Laisse **Boîte aux lettres** vide pour connecter la boîte de la personne elle-même.
+
+## Donner aux agents la recherche web
+
+Dans les exécutions gérées, les agents ne reçoivent jamais les outils web natifs du fournisseur du modèle. Pour leur donner la recherche web, un admin ajoute des identifiants Tavily ou SearXNG dans **Paramètres > Connectors**, puis équipe l’agent du projet de ce connector dans sa boîte de dialogue **Skills, connectors & outils**. L’agent recherche ensuite par ce connector, et seules ses actions de lecture lui sont proposées.
+
+Une exécution doit être lancée par un membre : une exécution sans membre est refusée avec `no_user_context`. Les agents peuvent lire, depuis leur sandbox, les pages que renvoie une recherche, par le proxy de sortie.
 
 ## Rétablir une connexion
 

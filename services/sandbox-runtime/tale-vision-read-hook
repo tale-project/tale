@@ -1,18 +1,26 @@
 #!/bin/bash
 # tale-vision-read-hook — PreToolUse(Read) hook for TEXT-ONLY managed agents
 # (armed when TALE_VISION_READ_POLYFILL=1 is set on the exec env, next to the
-# TALE_VISION_MODEL the transcriber calls). A vision-capable agent gets the
+# TALE_VISION_MODEL the transcriber calls, which is empty when the
+# organization has no vision model to reach). A vision-capable agent gets the
 # vision model too — for the in-image tale-vision tools alone — and reads its
 # own images natively: the flag, not the model, decides whether this hook acts.
+# Without a vision model the hook still keeps PDFs and images away from the
+# text-only model: a PDF's text needs no vision model, and an image is denied
+# with a reason that says nothing could read it.
 #
 # Goals:
 #   1. Images (png/jpg/…) never reach the text-only model — transcribe via the
-#      gateway vision model and DENY the native read.
+#      gateway vision model, or say that nothing could read it when there is
+#      none, and DENY the native read.
 #   2. PDFs never reach the text-only model as Claude Code `file` content
 #      blocks (DeepSeek and other text-only providers 400 on `file` /
-#      `image_url`). Instead: extract text with pdftotext when present; when
-#      the PDF is scan-only / hybrid, tell the agent to pdftoppm → Read PNGs
-#      (which then hit the image path above).
+#      `image_url`). Instead: extract text with pdftotext when present, inline
+#      no more of it than a Read would return and save a longer text whole to
+#      a file the agent reads in parts; when the PDF is scan-only / hybrid,
+#      tell the agent to pdftoppm → Read PNGs (which then hit the image path
+#      above), or, with no vision model, that its scanned pages cannot be
+#      read here.
 #
 # A no-op (allow) for every non-text-only agent and every non-image/non-PDF
 # read. Registered in /etc/claude-code/managed-settings.json (PreToolUse: Read).
@@ -27,10 +35,9 @@ trap 'exit 0' ERR
 export LC_ALL=C.UTF-8
 
 # Fast no-op for every non-text-only agent (this hook fires on ALL Reads):
-# the polyfill flag says the serving model cannot see images, and the
-# transcriber still needs a vision model to call.
+# the polyfill flag says the serving model cannot see images. It acts with or
+# without a vision model to transcribe through (TALE_VISION_MODEL).
 [ "$TALE_VISION_READ_POLYFILL" = "1" ] || exit 0
-[ -n "$TALE_VISION_MODEL" ] || exit 0
 
 payload=$(cat)
 file_path=$(printf '%s' "$payload" | jq -r '.tool_input.file_path // empty' 2> /dev/null) || exit 0
@@ -65,17 +72,47 @@ case "$lower_path" in
     # Collapse whitespace to judge "has real text" (scanned PDFs are empty or
     # near-empty; a few form-feed/page markers don't count).
     compact=$(printf '%s' "$extracted" | tr -d '[:space:]')
-    raster_hint="If any page is a scan or the text above looks incomplete, rasterize then Read the PNGs (the image path is vision-polyfilled):
+    if [ -n "$TALE_VISION_MODEL" ]; then
+      raster_hint="If any page is a scan or the text above looks incomplete, rasterize then Read the PNGs (the image path is vision-polyfilled):
 
   pdftoppm -png -r 150 \"$file_path\" /tmp/pdfpage
   # then Read /tmp/pdfpage-1.png, /tmp/pdfpage-2.png, …
 
 Do NOT Read the .pdf again with the Read tool — native PDF reads inject unsupported content blocks into text-only models."
+    else
+      # No vision model to transcribe a rasterized page through: suggesting
+      # the PNG route would only meet the image denial below.
+      raster_hint="No vision model is available in this run, so scanned pages (images of text) cannot be read here: say which pages could not be read instead of guessing their contents.
+
+Do NOT Read the .pdf again with the Read tool — native PDF reads inject unsupported content blocks into text-only models."
+    fi
 
     if [ "${#compact}" -ge 40 ]; then
-      # Cap reason size so a huge text PDF doesn't blow the hook payload.
-      body=$(printf '%s' "$extracted" | head -c 120000)
-      emit_deny "[Your own model cannot ingest PDF file blocks. Extracted text from this PDF via pdftotext follows. ${raster_hint}]
+      # Cap what goes inline. A Read never hands the model more than
+      # CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS (the platform sets it for a
+      # small context window), and this reason is a Read's result in all but
+      # name: at about three bytes a token, the same budget, and never more
+      # than 120,000 bytes. A longer text goes whole to a file of its own,
+      # which the agent reads in parts.
+      inline_max=120000
+      read_tokens="${CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS:-}"
+      if [[ "$read_tokens" =~ ^[0-9]+$ ]] && [ "$read_tokens" -gt 0 ] && [ $((read_tokens * 3)) -lt "$inline_max" ]; then
+        inline_max=$((read_tokens * 3))
+      fi
+      body=$(printf '%s' "$extracted" | head -c "$inline_max")
+      more=""
+      if [ "${#extracted}" -gt "${#body}" ]; then
+        text_dir="${TMPDIR:-/tmp}/tale-pdf-text"
+        key=$(printf '%s' "$file_path" | cksum | cut -d ' ' -f 1)
+        base=$(basename "$file_path")
+        text_file="$text_dir/${base%.*}-$key.txt"
+        if mkdir -p "$text_dir" 2>/dev/null && printf '%s' "$extracted" >"$text_file" 2>/dev/null; then
+          more=" Only its beginning follows; the whole text is in $text_file: Read that file in parts (offset and limit), never all at once."
+        else
+          more=" Only its beginning follows, and the rest could not be saved: say that the text was cut."
+        fi
+      fi
+      emit_deny "[Your own model cannot ingest PDF file blocks. Extracted text from this PDF via pdftotext follows.${more} ${raster_hint}]
 
 $body"
     else
@@ -89,6 +126,12 @@ case "$lower_path" in
   *.png | *.jpg | *.jpeg | *.gif | *.webp | *.bmp) ;;
   *) exit 0 ;;
 esac
+
+# No vision model to transcribe through: the image still must not reach the
+# text-only model, so deny it and say plainly that nothing read it.
+if [ -z "$TALE_VISION_MODEL" ]; then
+  emit_deny "[Your own model cannot see images, and no vision model is available in this run to read this one. Do not assume its contents: say that the image could not be read, or work from a text version of it if one exists.]"
+fi
 
 # Transcribe via the gateway vision model. On success `out` is the extracted
 # text; on failure it is the diagnostic (transcribe writes errors to stderr,

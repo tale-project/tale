@@ -17,7 +17,7 @@ export type RagStatus =
  */
 export interface DocumentSyncHealth {
   configId: string;
-  provider: 'onedrive' | 'google_drive';
+  provider: 'onedrive' | 'google_drive' | 'webdav_remote';
   status: 'healthy' | 'failed';
   needsReauth: boolean;
   /** Last run, successful or not. */

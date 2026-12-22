@@ -157,6 +157,13 @@ describe('other connector gateways serve connector-shaped responses', () => {
     expect(Array.isArray(body.results)).toBe(true);
   });
 
+  test('searxng search → { results[], answers[], suggestions[] }', async () => {
+    const body = await getJson('/mock/searxng/search?q=x&format=json');
+    expect(Array.isArray(body.results)).toBe(true);
+    expect(Array.isArray(body.answers)).toBe(true);
+    expect(Array.isArray(body.suggestions)).toBe(true);
+  });
+
   test('shopify list products → { products[] }', async () => {
     const body = await getJson('/mock/shopify/admin/api/2026-01/products.json');
     expect(Array.isArray(body.products)).toBe(true);

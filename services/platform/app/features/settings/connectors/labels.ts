@@ -59,6 +59,8 @@ export function endpointHelp(t: Translator, connectorSlug: string): string {
       return t('connectors.dialog.endpointHelpForgejo');
     case 'glitchtip':
       return t('connectors.dialog.endpointHelpGlitchtip');
+    case 'searxng':
+      return t('connectors.dialog.endpointHelpSearxng');
     default:
       return t('connectors.dialog.endpointHelpGeneric');
   }
@@ -76,6 +78,8 @@ export function endpointPlaceholder(connectorSlug: string): string {
       return 'https://codeberg.org';
     case 'glitchtip':
       return 'https://app.glitchtip.com';
+    case 'searxng':
+      return 'https://search.tale.dev';
     default:
       return 'https://api.example.com';
   }

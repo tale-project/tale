@@ -26,7 +26,7 @@ beforeAll(() => {
 
 describe('connector registry', () => {
   it('registers every shipped action as a node type', () => {
-    expect(loaded.connectors).toHaveLength(24);
+    expect(loaded.connectors).toHaveLength(25);
     const actionCount = loaded.connectors.reduce(
       (n, c) => n + c.actions.length,
       0,
@@ -35,6 +35,7 @@ describe('connector registry', () => {
     // Node types are addressed as <connector>.<action>.
     expect(loaded.nodeTypes).toContain('github.create_issue');
     expect(loaded.nodeTypes).toContain('tavily.search');
+    expect(loaded.nodeTypes).toContain('searxng.search');
     expect(loaded.nodeTypes).toContain('sandbox.run_script');
     // The organization's knowledge, searched as the run.
     expect(loaded.nodeTypes).toContain('knowledge.search');

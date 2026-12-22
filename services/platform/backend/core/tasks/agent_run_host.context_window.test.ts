@@ -23,7 +23,10 @@ import {
 import { releaseTurnKey } from '../automations/agent_host';
 import { loadHarnesses } from '../lib/providers/load_system_config';
 import { resolveModel } from '../lib/providers/resolve_model';
+import { resolveTurnVisionModel } from '../lib/providers/resolve_vision_model';
 import { encryptSecret } from '../lib/secret_box';
+import { provisionSessionGatewayKey } from '../node_only/sandbox/gateway_provisioning';
+import { GatewayProvisioningError } from '../node_only/sandbox/gateway_provisioning_error';
 import { SessionMemoryBusyError } from '../node_only/sandbox/helpers/session_client';
 import { resolveProviderCredential } from '../provider_credentials/resolve_credential';
 import {
@@ -186,14 +189,14 @@ vi.mock('../lib/providers/resolve_model', () => ({
   resolveModel: vi.fn(),
 }));
 vi.mock('../lib/providers/resolve_vision_model', () => ({
-  resolveTurnVisionModel: async () => null,
+  resolveTurnVisionModel: vi.fn(async () => null),
 }));
 vi.mock('../node_only/sandbox/gateway_provisioning', () => ({
-  provisionSessionGatewayKey: async () => ({
+  provisionSessionGatewayKey: vi.fn(async () => ({
     token: 'test-token',
     keyId: 'key-new',
     keyHash: 'hash-new',
-  }),
+  })),
 }));
 vi.mock('../node_only/sandbox/turn_equipment', () => ({
   resolveConfinedTurnEnv: async () => ({}),
@@ -914,6 +917,25 @@ describe('a task agent start', () => {
     ).toBe(false);
   });
 
+  it('keeps a text-only model’s reads from it when no vision model is reachable', async () => {
+    // A self-hosted text model (supportsVision false) in an organization that
+    // reaches no vision model: the resolver answers a polyfill with no lane
+    // model. The exec still arms the read hook, so an attached PDF reaches
+    // the model as text, not as a file block it answers with a 400.
+    servesWindow(65_536);
+    vi.mocked(resolveTurnVisionModel).mockResolvedValueOnce({
+      model: null,
+      polyfillReads: true,
+    });
+    const { ctx } = makeCtx({ status: 'queued', execId: 'exec-1' });
+
+    await startTaskAgentTurnImpl(ctx, { ...KEYS, sweep: true } as never);
+
+    expect(io.starts).toHaveLength(1);
+    expect(io.starts[0]?.env.TALE_VISION_READ_POLYFILL).toBe('1');
+    expect(io.starts[0]?.env.TALE_VISION_MODEL).toBe('');
+  });
+
   it('hands Claude Code the serving model’s window', async () => {
     servesWindow(32_768);
     const { ctx, queries, mutations } = makeCtx({
@@ -934,6 +956,10 @@ describe('a task agent start', () => {
     );
     expect(io.instructions[0]).toContain('Unterlagen prüfen');
     expect(io.starts[0]?.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW).toBe('32768');
+    expect(io.starts[0]?.env.CLAUDE_CODE_MAX_CONTEXT_TOKENS).toBe('32768');
+    expect(io.starts[0]?.env.CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS).toBe(
+      '4096',
+    );
     // The context limit is read for the run's starter, through this very
     // exec's op.
     expect(
@@ -956,6 +982,7 @@ describe('a task agent start', () => {
     await startTaskAgentTurnImpl(ctx, { ...KEYS, sweep: true } as never);
 
     expect(io.starts[0]?.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW).toBe('16384');
+    expect(io.starts[0]?.env.CLAUDE_CODE_MAX_CONTEXT_TOKENS).toBe('16384');
     // The output limit never passes the narrowed window.
     expect(io.builds).toEqual([
       { execId: 'exec-1', contextWindow: 16_384, maxOutputTokens: 16_384 },
@@ -1016,6 +1043,7 @@ describe('a task agent start', () => {
     expect(io.starts.map((s) => s.execId)).toEqual(['exec-1', 'exec-1']);
     for (const start of io.starts) {
       expect(start.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW).toBe('32768');
+      expect(start.env.CLAUDE_CODE_MAX_CONTEXT_TOKENS).toBe('32768');
     }
     // The output limit rides both builds too, from the one catalog read.
     expect(io.builds).toEqual([
@@ -1039,6 +1067,7 @@ describe('a task agent start', () => {
     );
     expect(io.instructions[0]).toContain('Unterlagen prüfen');
     expect(io.starts[0]?.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW).toBe('');
+    expect(io.starts[0]?.env.CLAUDE_CODE_MAX_CONTEXT_TOKENS).toBe('');
     expect(console.error).not.toHaveBeenCalled();
   });
 });
@@ -1203,6 +1232,39 @@ describe('a task agent steer restart', () => {
       expect(console.error).not.toHaveBeenCalled();
     },
   );
+
+  it('fails a restart whose provider host the deployment refuses, unretried', async () => {
+    // The restart mints the turn's key again, and the provider host policy
+    // refuses it as it refused the start: a retry would meet it unchanged.
+    vi.mocked(provisionSessionGatewayKey).mockRejectedValueOnce(
+      new GatewayProvisioningError(
+        'gateway',
+        'Provider "local-inference" cannot serve this session: its credential could not be pushed to the sandbox LLM gateway (Provider host "relay" resolves to a private/loopback address. Set TALE_ALLOW_PRIVATE_PROVIDER_HOSTS=1 in the platform process env to enable self-hosted backends.)',
+        {
+          cause: new AppError({
+            code: 'PRIVATE_HOST_BLOCKED',
+            message:
+              'Provider host "relay" resolves to a private/loopback address.',
+          }),
+        },
+      ),
+    );
+    const { ctx, mutations } = makeCtx({ status: 'running', execId: 'exec-1' });
+
+    await steerWithComment(ctx);
+
+    const failed = mutations.find(
+      (m) => m.name === 'tasks/agent_runs:markTaskAgentRunFailed',
+    )?.args;
+    expect(failed).toMatchObject({
+      runId: 'run-1',
+      failureCode: 'provider_host_refused',
+    });
+    expect(String(failed?.error)).toContain(
+      'TALE_ALLOW_PRIVATE_PROVIDER_HOSTS=1',
+    );
+    expect(budgetAfter(failed?.failureCode)).toMatchObject({ retry: false });
+  });
 
   it('still fails a restart that broke for any other reason, spending an attempt [TASK-R25]', async () => {
     io.windows = [new Error('sandbox session exec failed (500)')];

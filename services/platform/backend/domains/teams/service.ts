@@ -212,7 +212,12 @@ export async function retireTeamScopes(
     WHERE org_id = ${organizationId} AND team_id = ${teamId}
     RETURNING id
   `;
-  result.syncConfigsUnscoped = onedrive.length + google.length;
+  const webdav = await tx<{ id: string }[]>`
+    UPDATE app.webdav_sync_configs SET team_id = NULL, updated_at_ms = ${now}
+    WHERE org_id = ${organizationId} AND team_id = ${teamId}
+    RETURNING id
+  `;
+  result.syncConfigsUnscoped = onedrive.length + google.length + webdav.length;
 
   // The team's own API keys end with it: what they saw was the team's.
   await retireApiKeysInTx(tx, {
@@ -348,6 +353,8 @@ export async function teamDeletionImpact(
       ((SELECT count(*) FROM app.onedrive_sync_configs s
          WHERE s.org_id = ${organizationId} AND s.team_id = t."id")
        + (SELECT count(*) FROM app.google_drive_sync_configs s
+         WHERE s.org_id = ${organizationId} AND s.team_id = t."id")
+       + (SELECT count(*) FROM app.webdav_sync_configs s
          WHERE s.org_id = ${organizationId} AND s.team_id = t."id"))::int
         AS "syncConfigs",
       (SELECT count(*) FROM app.api_key_owners o

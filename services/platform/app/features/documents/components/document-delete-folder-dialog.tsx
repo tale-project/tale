@@ -13,6 +13,9 @@ interface DocumentDeleteFolderDialogProps {
   isLoading?: boolean;
   folderName?: string | null;
   isSyncFolder?: boolean;
+  /** Where a sync folder's files come from (the folder's `sourceProvider`),
+   *  for the sentence that says the originals are left alone. */
+  syncProvider?: string;
 }
 
 export function DocumentDeleteFolderDialog({
@@ -22,6 +25,7 @@ export function DocumentDeleteFolderDialog({
   isLoading = false,
   folderName,
   isSyncFolder = false,
+  syncProvider,
 }: DocumentDeleteFolderDialogProps) {
   const { t: tDocuments } = useT('documents');
 
@@ -59,7 +63,9 @@ export function DocumentDeleteFolderDialog({
               <strong className="text-foreground">
                 {tDocuments('deleteSyncFolder.willNotDelete.not')}
               </strong>{' '}
-              {tDocuments('deleteSyncFolder.willNotDelete.suffix')}
+              {syncProvider === 'webdav_remote'
+                ? tDocuments('deleteSyncFolder.willNotDelete.suffixWebdav')
+                : tDocuments('deleteSyncFolder.willNotDelete.suffix')}
             </Text>
           </Stack>
         </Stack>

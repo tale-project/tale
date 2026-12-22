@@ -126,6 +126,7 @@ deleteSyncFolder:
     prefix: This will
     not: not
     suffix: delete the files from your OneDrive.
+    suffixWebdav: delete the files from your WebDAV server.
   deleteButton: Delete sync folder
 noItemsFound: No items found
 noItemsMatchingSearch: No items found matching your search.
@@ -191,6 +192,7 @@ breadcrumb:
   loadFailed: Couldn't load this folder's breadcrumb. Try again.
   oneDrive: OneDrive
   googleDrive: Google Drive
+  webdavServer: WebDAV server
 aria:
   openFolder: Open folder {name}
   openDocument: Open document {name}
@@ -210,6 +212,7 @@ filter:
     upload: Upload
     oneDrive: OneDrive
     sharePoint: SharePoint
+    webdavRemote: WebDAV server
   teams:
     orgWide: Organization-wide
     mine: My teams
@@ -248,6 +251,7 @@ upload:
   fromYourDevice: From your device
   fromMicrosoft365: From Microsoft 365
   fromGoogleDrive: From Google Drive
+  fromWebdav: From a WebDAV server
   uploadInProgress: Upload in progress
   uploadingFileNamed: Uploading {fileName}
   confirming: Confirming upload…
@@ -421,6 +425,109 @@ googledrive:
   syncFailed: Sync failed
   importItems: Import {count} {count, plural, one {item} other {items}}
   syncItems: Sync {count} {count, plural, one {item} other {items}}
+webdavSource:
+  title: Import from a WebDAV server
+  selectDescription: Choose files or folders to import
+  notConnected: Connect a WebDAV server
+  notConnectedDescription: >-
+    Connect a WebDAV server, for example a Synology NAS. Tale only reads its
+    files and never changes anything on the server.
+  reconnect: Reconnect WebDAV server
+  reconnectDescription: >-
+    The saved connection to the server no longer works. Enter the password
+    again, or change the address or username.
+  reconnected: WebDAV server reconnected
+  reconnectedDescription: Syncing resumes with the next run, within about 15 minutes.
+  accountHelp: Use a dedicated account that can only read the folders you want to import or sync.
+  address: Server address
+  addressHint: >-
+    On a Synology NAS, install and enable the "WebDAV Server" package and use
+    its HTTPS port (5006 by default).
+  username: Username
+  password: Password
+  connect: Connect
+  connected: Connected
+  connectedAs: Connected as {account}
+  changeConnection: Change connection
+  disconnect: Disconnect
+  disconnectTitle: Disconnect the WebDAV server?
+  disconnectDescription: >-
+    Documents you already imported stay in Tale. Syncs that use this
+    connection stop until you connect the server again.
+  disconnectFailed: Couldn't disconnect the WebDAV server
+  connectionLoadFailed: Couldn't check the WebDAV connection.
+  importInterrupted: >-
+    The connection to the WebDAV server ended during the import. {imported,
+    plural, =0 {No files were imported.} one {# of {total} files was imported
+    and is kept.} other {# of {total} files were imported and are kept.}}
+  reconnectToImportRest: >-
+    Connect the server again, then import the same files or folders again to
+    bring in the rest. The files already imported aren't imported twice.
+  selectionLimit: >-
+    You can import up to {max} items at once. To bring in more, select the
+    folder that holds them instead.
+  failure:
+    invalidUrl: >-
+      That isn't a valid server address. Use https:// followed by the host
+      name, for example https://nas.example.com:5006, and leave the username
+      and password out of it.
+    hostRefused: >-
+      This Tale installation doesn't allow that address. Servers on a private
+      network and plain http:// addresses need an administrator's approval, so
+      ask your administrator.
+    unauthorized: The server rejected the username or password. Check both and try again.
+    notWebdav: >-
+      The address answers, but not as a WebDAV server. On a Synology NAS, use
+      the port of the WebDAV Server package (5006 by default), not the DSM
+      page.
+    unreachable: >-
+      Tale can't reach the server. Check the address and port, and that the
+      server is on and reachable from Tale.
+    tlsError: >-
+      Tale doesn't trust the server's security certificate. Use a certificate
+      from a trusted authority on the server, or ask your administrator.
+    forbidden: The server refused access. Check that the account may read this folder.
+    notFound: The server has no folder at that address. It may have been moved or deleted.
+    listingTooLarge: >-
+      This folder holds more items than Tale can list. Choose a folder with
+      fewer items.
+    tooManyFiles: >-
+      A one-time import brings in at most {max} files. Select fewer files, or
+      keep the folder in sync instead.
+    serverError: >-
+      The server reported an error. Try again in a moment, and check the server
+      if it keeps happening.
+    notConnected: The WebDAV server isn't connected. Connect it to continue.
+    connectionMoved: >-
+      That item belongs to a different server address than your current
+      connection. Start again from the top level.
+  importSettings: Import settings
+  settingsDescription:
+    Choose how to import your {count} selected {count, plural, one {item} other
+    {items}}.
+  oneTimeImport: One-time import
+  oneTimeDescription: Import files once and store them in your workspace
+  syncImport: Sync import
+  syncDescription: >-
+    Keep files automatically synchronized. Tale checks the server about every
+    15 minutes.
+  importCount: Import ({count})
+  importing: Importing...
+  syncing: Syncing...
+  importStarted: Import started
+  importingItems: Importing {count} {count, plural, one {item} other {items}} from the server...
+  importCompleted: Import completed
+  filesImportedCount: '{count} of {total} files imported'
+  importFailed: Import failed
+  importItems: Import {count} {count, plural, one {item} other {items}}
+  syncItems: Sync {count} {count, plural, one {item} other {items}}
+  syncStarted: Sync started
+  syncStartedDescription: >-
+    Syncing {count, plural, one {# item} other {# items}}. Files appear as Tale
+    reads them from the server, and a sync checks the server about every 15
+    minutes.
+  syncFailed: Sync failed
+  noFilesSelected: No importable files in the selection
 rag:
   status:
     queued: Queued
@@ -487,6 +594,8 @@ sourceType:
   api: API
   googleDriveSynced: Google Drive (synced)
   googleDriveNotSynced: Google Drive (not synced)
+  webdavRemoteSynced: WebDAV server (synced)
+  webdavRemoteNotSynced: WebDAV server (not synced)
 syncHealth:
   badge:
     failed: Sync failed
@@ -497,16 +606,24 @@ syncHealth:
       The last sync of "{name}" did not go through. Tale retries about every
       15 minutes and clears this notice as soon as a run succeeds.
     needsReauthTitle: '{provider} access expired'
+    needsReauthTitleWebdav: Access to the WebDAV server expired
     needsReauthDescription: >-
       Tale can no longer reach {provider} with the account that syncs
       "{name}". The files synced so far stay in place; nothing new arrives
       until that account is reconnected.
+    needsReauthDescriptionWebdav: >-
+      Tale can no longer reach the WebDAV server with the connection that
+      syncs "{name}". The files synced so far stay in place; nothing new
+      arrives until that connection is made again.
     failingSince: Failing since {time}
     syncedBy: Synced with the account of {ownerName}
     syncedByUnknown: Synced with the account of a member who has since left
     errorDetails: Error details
     ownerNextStep: >-
       Reconnect your account to resume syncing. The next run picks it up
+      within 15 minutes.
+    ownerNextStepWebdav: >-
+      Connect the server again to resume syncing. The next run picks it up
       within 15 minutes.
     otherNextStep: >-
       Ask {ownerName} to reconnect. A member who can import documents can

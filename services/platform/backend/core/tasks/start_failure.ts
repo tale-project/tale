@@ -1,3 +1,4 @@
+import { isProviderHostRefusal } from '../node_only/sandbox/gateway_provisioning_error';
 import { isTurnBudgetExceededError } from '../node_only/sandbox/turn_budget';
 import {
   credentialRetryAtMs,
@@ -9,13 +10,16 @@ import { isTaskInputMissingError } from './task_input_missing_error';
 
 /**
  * How a run that could not START settles: the reason the run row shows and
- * the failure code the auto-retry reads. Three start failures are decisions
+ * the failure code the auto-retry reads. Four start failures are decisions
  * or facts a retry cannot change, and never retried — the organization's
  * spend cap, a skill the run cannot reach (the agent's configuration; three
- * retries used to burn on it before the author could act), and an attachment
+ * retries used to burn on it before the author could act), an attachment
  * whose bytes left the object store (named in the reason; whoever can change
- * the task removes it or uploads it again). Everything else is
- * `start_failed`, retried by default.
+ * the task removes it or uploads it again), and a provider host the
+ * deployment's policy refuses (a self-hosted model on a private address
+ * without `TALE_ALLOW_PRIVATE_PROVIDER_HOSTS`: the backend's environment,
+ * which three retries used to meet unchanged, each starting a sandbox for
+ * nothing). Everything else is `start_failed`, retried by default.
  *
  * A subscription broker whose every account is cooling down after a rate
  * limit refuses with `credential_cooldown` and says when the first account
@@ -46,7 +50,9 @@ export function classifyStartFailure(err: unknown): {
           ? 'equipment_missing'
           : isTaskInputMissingError(err)
             ? 'input_missing'
-            : 'start_failed',
+            : isProviderHostRefusal(err)
+              ? 'provider_host_refused'
+              : 'start_failed',
     ...(retryAtMs !== undefined && { retryAtMs }),
   };
 }

@@ -1,6 +1,6 @@
 # Connectors
 
-> **Prefix** `CONN-` · **Reset** none · **Cost** 49 boxes
+> **Prefix** `CONN-` · **Reset** none · **Cost** 50 boxes
 
 Exercise the **connector credentials** page under Settings — one flat table of
 every credential the organization holds for a shipped connector (#2889
@@ -35,13 +35,13 @@ facet**
   seeded FROM the URL, not bound to it: the facet is multi-select, so the moment
   the operator touches the facet (or clears filters) the param is removed from
   the URL and the facet takes over.
-- The catalog ships 23 connector definitions
-  (`configs/platform/system/connectors/`), but the six **platform-auth**
-  connectors (conversation, document, knowledge, notify, sandbox, task) never
-  reach the client — the listing drops them, so the add-dialog
-  picker offers **17** vendors: confluence, discord, forgejo, github, glitchtip,
+- The catalog ships 25 connector definitions
+  (`configs/platform/system/connectors/`), but the seven **platform-auth**
+  connectors (automation, conversation, document, knowledge, notify, sandbox,
+  task) never reach the client — the listing drops them, so the add-dialog
+  picker offers **18** vendors: confluence, discord, forgejo, github, glitchtip,
   gmail, google-drive, http, imap-smtp, jev (**Jev decisions**), outlook,
-  shopify, slack, tavily, teams, twilio, webdav.
+  searxng, shopify, slack, tavily, teams, twilio, webdav.
 - Both legacy MCP routes redirect in **one hop** to `…/settings/connectors`.
   The MCP **endpoint** section (the platform's own inbound MCP surface) renders
   on `/dashboard/{org}/settings/api/mcp`.
@@ -101,7 +101,7 @@ Sign in as an owner/admin — the page requires the `developerSettings` ability
   the way in — never a bare empty grid.
 - [ ] `CONN-F3` · **Catalog picker (step 1)** — **Add credential** → A dialog
   titled **Add credential** (`settings.credentials.catalog.title`) with its
-  own search (`settings.connectors.searchPlaceholder`). 17 vendors in one list
+  own search (`settings.connectors.searchPlaceholder`). 18 vendors in one list
   (each row: icon, name, tags + action count meta
   `settings.connectors.card.actionCount`); configured vendors carry a
   **Configured** badge (`settings.credentials.catalog.configured`). The
@@ -312,6 +312,16 @@ Sign in as an owner/admin — the page requires the `developerSettings` ability
   the shared address. Then **Connect** with **Mailbox** empty as the second
   account → the consent asks for its own mailbox only, and the row reads that
   account's own mail.
+
+- [ ] `CONN-F26` · **SearXNG names its instance** — Picker → **SearXNG** →
+  name + token → the required **Instance URL** field
+  (`settings.connectors.dialog.endpointUrl`) carries the SearXNG help copy
+  (`settings.connectors.dialog.endpointHelpSearxng`, which names the JSON
+  output format) and the placeholder `https://search.tale.dev`, beside a
+  masked **Token**; Submit stays disabled until both are filled. Enter
+  `http://search.tale.dev` and Submit → refused (https only). Save with the
+  origin → the row names the instance, and an agent equipped with the
+  connector finds it through **Search the web** only (read action).
 
 ## Boundary & error tests
 

@@ -620,6 +620,10 @@ connectors:
     endpointHelpGlitchtip:
       Your GlitchTip instance origin, such as https://app.glitchtip.com. A
       self-hosted instance works once the deployment allows its host.
+    endpointHelpSearxng:
+      The origin of your SearXNG instance, such as https://search.tale.dev,
+      without a path. The instance must enable the JSON output format. A
+      self-hosted instance works once the deployment allows its host.
     endpointHelpGeneric: The https origin of the instance this credential belongs to.
 enterpriseSso:
   connected: Sign-in is enabled.

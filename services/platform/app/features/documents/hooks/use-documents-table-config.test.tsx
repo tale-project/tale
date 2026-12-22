@@ -255,6 +255,16 @@ describe('useDocumentsTableConfig — source cell', () => {
       sourceMode: 'manual',
       name: 'Google Drive (not synced)',
     },
+    {
+      sourceProvider: 'webdav_remote',
+      sourceMode: 'auto',
+      name: 'WebDAV server (synced)',
+    },
+    {
+      sourceProvider: 'webdav_remote',
+      sourceMode: 'manual',
+      name: 'WebDAV server (not synced)',
+    },
     { sourceProvider: 'upload', sourceMode: 'manual', name: 'Upload' },
     { sourceProvider: 'webdav', sourceMode: 'manual', name: 'WebDAV' },
     { sourceProvider: 'agent', sourceMode: 'manual', name: 'Agent' },
@@ -300,6 +310,70 @@ describe('useDocumentsTableConfig — source cell', () => {
     expect(notSynced.querySelector('.lucide-refresh-cw-off')).not.toBeNull();
     expect(notSynced.querySelector('.lucide-refresh-cw')).toBeNull();
     expect(upload.querySelector('[class*="lucide-refresh"]')).toBeNull();
+  });
+
+  // A member's own WebDAV server wears a generic server glyph, never a
+  // vendor's mark and never the plug of Tale's own WebDAV door, with the same
+  // arrows as the drives.
+  it('draws a WebDAV server as a muted server with the sync arrows', () => {
+    const synced = renderColumnCell('source', {
+      type: 'file',
+      sourceProvider: 'webdav_remote',
+      sourceMode: 'auto',
+    }).container;
+    const notSynced = renderColumnCell('source', {
+      type: 'file',
+      sourceProvider: 'webdav_remote',
+      sourceMode: 'manual',
+    }).container;
+
+    for (const cell of [synced, notSynced]) {
+      const mark = cell.querySelector('.lucide-server');
+      expect(mark).not.toBeNull();
+      expect(mark?.getAttribute('class')).toContain('text-muted-foreground');
+      expect(cell.querySelector('.lucide-plug')).toBeNull();
+    }
+    expect(synced.querySelector('.lucide-refresh-cw')).not.toBeNull();
+    expect(synced.querySelector('.lucide-refresh-cw-off')).toBeNull();
+    expect(notSynced.querySelector('.lucide-refresh-cw-off')).not.toBeNull();
+    expect(notSynced.querySelector('.lucide-refresh-cw')).toBeNull();
+  });
+
+  it('labels a synced folder of a WebDAV server by its config', () => {
+    renderColumnCell('source', {
+      type: 'folder',
+      name: 'Shared',
+      sourceProvider: 'webdav_remote',
+      sourceMode: 'auto',
+      syncHealth: { ...healthy, provider: 'webdav_remote' },
+    });
+    expect(
+      screen.getByRole('img', { name: 'WebDAV server (synced)' }),
+    ).toBeInTheDocument();
+  });
+
+  it('flags a WebDAV sync that lost its connection with the reconnect glyph', async () => {
+    const { user } = renderColumnCellWithUser('source', {
+      type: 'folder',
+      name: 'Shared',
+      sourceProvider: 'webdav_remote',
+      sourceMode: 'auto',
+      syncHealth: {
+        ...healthy,
+        provider: 'webdav_remote',
+        status: 'failed',
+        needsReauth: true,
+      },
+    });
+    const trigger = screen.getByRole('button', {
+      name: 'Access to the WebDAV server expired',
+    });
+    expect(trigger.querySelector('.lucide-unplug')).not.toBeNull();
+    expect(trigger.querySelector('.lucide-server')).not.toBeNull();
+    await user.tab();
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(
+      'Reconnect needed',
+    );
   });
 
   it('shows nothing for a row with no provenance', () => {

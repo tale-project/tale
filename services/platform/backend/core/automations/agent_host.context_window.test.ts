@@ -19,6 +19,8 @@ import { functionRefName } from '../../../lib/shared/handlers/function-refs';
 import { harnessResumesConversations } from '../chat/external_turn_shared';
 import type { ActionCtx } from '../lib/ctx';
 import { resolveModel } from '../lib/providers/resolve_model';
+import { provisionSessionGatewayKey } from '../node_only/sandbox/gateway_provisioning';
+import { GatewayProvisioningError } from '../node_only/sandbox/gateway_provisioning_error';
 import {
   ROOM_PLACE_RENEW_MS,
   SessionMemoryBusyError,
@@ -26,7 +28,10 @@ import {
 } from '../node_only/sandbox/helpers/session_client';
 import { resolveProviderCredential } from '../provider_credentials/resolve_credential';
 import { SANDBOX_DESTROY_PENDING_MESSAGE } from '../sandbox/session_constants';
-import { workflowAgentRetryResume } from './agent_retry';
+import {
+  isWorkflowAgentRetryable,
+  workflowAgentRetryResume,
+} from './agent_retry';
 
 const io = vi.hoisted(() => ({
   /** The serving the resolver answers; the local gateway model when unset. */
@@ -127,11 +132,11 @@ vi.mock('../node_only/sandbox/agent_session', () => ({
   },
 }));
 vi.mock('../node_only/sandbox/gateway_provisioning', () => ({
-  provisionSessionGatewayKey: async () => ({
+  provisionSessionGatewayKey: vi.fn(async () => ({
     token: 'test-token',
     keyId: 'key-new',
     keyHash: 'hash-new',
-  }),
+  })),
 }));
 vi.mock('../node_only/sandbox/turn_equipment', () => ({
   resolveTurnEquipmentEnv: async () => ({}),
@@ -564,6 +569,7 @@ describe('an automation agent turn', () => {
     expect(io.instructions[0]).toContain('including ask_human');
     expect(io.instructions[0]).toContain('2026 Q1');
     expect(io.starts[0]?.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW).toBe('32768');
+    expect(io.starts[0]?.env.CLAUDE_CODE_MAX_CONTEXT_TOKENS).toBe('32768');
     // The serving connector's entry, and the starter's limit through this
     // exec's op.
     expect(resolveModel).toHaveBeenCalledExactlyOnceWith(
@@ -587,6 +593,34 @@ describe('an automation agent turn', () => {
     expect(scheduled).toEqual([
       'automations/agent_host:driveWorkflowAgentTurn',
     ]);
+  });
+
+  it('keeps a text-only model’s reads from it when no vision model was reachable', async () => {
+    // The kick resolved the polyfill with no lane model (a self-hosted text
+    // model, nothing in the organization that reads images): the start still
+    // arms the read hook, so an attached PDF reaches the model as its text.
+    servesWindow(65_536);
+    const { ctx } = makeCtx({ status: 'running' });
+
+    await startWorkflowAgentTurnImpl(ctx, {
+      organizationId: 'org-1',
+      runId: 'run-1',
+      nodeId: 'book',
+      execId: 'exec-1',
+      sessionId: 'wf-run-1',
+      harness: 'claude-code',
+      lane: 'gateway',
+      providerSlug: 'local-inference',
+      modelId: 'qwen3-32b',
+      gatewayModel: 'local-inference-org-1/qwen3-32b',
+      visionPolyfillReads: true,
+      deadlineAt: Date.now() + 60_000,
+      request: { model: 'qwen3-32b', prompt: 'Book the synthetic invoice.' },
+    } as never);
+
+    expect(io.starts).toHaveLength(1);
+    expect(io.starts[0]?.env.TALE_VISION_READ_POLYFILL).toBe('1');
+    expect(io.starts[0]?.env.TALE_VISION_MODEL).toBe('');
   });
 
   it('starts OpenCode with the serving model’s window and output limit', async () => {
@@ -718,6 +752,40 @@ describe('an automation agent turn', () => {
           'the agent turn could not resume after the answer: Every account behind credential "Synthetic broker" is cooling down after a rate limit — try again in 42 seconds.',
       },
     });
+  });
+
+  it('settles an answered-ask resume whose provider host the deployment refuses, never re-kicked', async () => {
+    // The resume mints the turn's key again; the provider host policy refuses
+    // it as it would a start, and a re-kick would meet it unchanged.
+    servesWindow(65_536);
+    vi.mocked(provisionSessionGatewayKey).mockRejectedValueOnce(
+      new GatewayProvisioningError(
+        'gateway',
+        'Provider "local-inference" cannot serve this session: its credential could not be pushed to the sandbox LLM gateway (Provider host "relay" resolves to a private/loopback address. Set TALE_ALLOW_PRIVATE_PROVIDER_HOSTS=1 in the platform process env to enable self-hosted backends.)',
+        {
+          cause: new AppError({
+            code: 'PRIVATE_HOST_BLOCKED',
+            message:
+              'Provider host "relay" resolves to a private/loopback address.',
+          }),
+        },
+      ),
+    );
+    const { ctx, mutations } = makeCtx(WAITING_CURSOR);
+
+    await resumeWorkflowAgentTurnWithAnswerImpl(ctx, {
+      organizationId: 'org-1',
+      askId: 'ask-1',
+    } as never);
+
+    expect(io.starts).toHaveLength(0);
+    const settled = mutations.find(
+      (m) => m.name === 'automations/mutations:recordAgentTurnSettled',
+    )?.args;
+    expect(settled).toMatchObject({
+      result: { errored: true, failureCode: 'provider_host_refused' },
+    });
+    expect(isWorkflowAgentRetryable('provider_host_refused')).toBe(false);
   });
 
   it('settles an answered-ask resume refused for sandbox room with the asking conversation, the answer still undelivered', async () => {
@@ -1073,6 +1141,7 @@ describe('an automation agent turn', () => {
     const resumed = io.starts[0];
     expect(resumed?.execId).not.toBe('exec-asking');
     expect(resumed?.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW).toBe('65536');
+    expect(resumed?.env.CLAUDE_CODE_MAX_CONTEXT_TOKENS).toBe('65536');
     expect(io.builds).toEqual([
       {
         execId: resumed?.execId,

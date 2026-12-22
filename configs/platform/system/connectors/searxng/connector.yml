@@ -1,0 +1,77 @@
+# Connector — web search through a SearXNG instance, a self-hosted metasearch
+# engine, so an organization searches without a vendor account. Each credential
+# names its own instance (`ctx.endpoint`, the credential's https origin), and the
+# token travels as `Authorization: Bearer <token>` for an instance behind a token
+# gate. The instance must enable the JSON output format (`format: json` under
+# `search.formats` in its settings.yml). The mock is deterministic and never
+# touches the network.
+name: searxng
+displayName: SearXNG
+description: Search the web through a SearXNG instance, a self-hosted metasearch engine, without a vendor account. Connect with the instance's address and its access token.
+tags: [Search]
+endpointMode: per-credential
+allowedHosts:
+  - search.tale.dev
+auth:
+  - method: bearer
+actions:
+  - name: search
+    title: Search the web
+    i18n:
+      de:
+        title: Im Web suchen
+      fr:
+        title: Rechercher sur le web
+    description: >-
+      Search the open web through a SearXNG instance. Returns the top results
+      with title, URL, a snippet of at most 500 characters, the engines that found them and, when the source
+      gives one, the publication date, plus direct answers and suggested
+      queries. Use categories for news, science or IT sources and time_range for
+      recency.
+    effects: read
+    input:
+      type: object
+      required: [query]
+      additionalProperties: false
+      properties:
+        query: { type: string, minLength: 1, maxLength: 400, description: 'Search query. Be specific.' }
+        language: { type: string, minLength: 2, maxLength: 35, description: "BCP 47 language tag such as 'de' or 'en-US'. Omit for any language." }
+        page: { type: integer, minimum: 1, maximum: 10, description: 'Result page, from 1.' }
+        time_range: { type: string, enum: [day, month, year], description: 'Only results from the last day, month or year.' }
+        categories: { type: string, enum: [general, news, science, it], description: "Result category. Default 'general'." }
+        max_results: { type: integer, minimum: 1, maximum: 10, description: 'Results to return (1-10, capped at 10). Default 5.' }
+    output: '{ query: string, results: Array<{ title: string, url: string, snippet: string, engines: string[], published?: string }>, answers: string[], suggestions: string[] }'
+    mock: |
+      const limit = input.max_results || 5;
+      const results = [
+        { title: `Result for ${input.query}`, url: 'https://example.com/a', snippet: 'A relevant snippet.', engines: ['duckduckgo', 'wikipedia'], published: '2026-01-12' },
+        { title: 'Secondary source', url: 'https://example.com/b', snippet: 'Another snippet.', engines: ['brave'] },
+      ];
+      return { query: input.query, results: results.slice(0, limit), answers: [], suggestions: [`${input.query} overview`] };
+    backend:
+      kind: yaml-js
+      live: |
+        const q = ['q=' + encodeURIComponent(input.query), 'format=json', 'pageno=' + encodeURIComponent(String(input.page || 1)), 'categories=' + encodeURIComponent(input.categories || 'general')];
+        if (input.language) q.push('language=' + encodeURIComponent(input.language));
+        if (input.time_range) q.push('time_range=' + encodeURIComponent(input.time_range));
+        const r = await ctx.http.get(ctx.endpoint + '/search?' + q.join('&'), { headers: { Accept: 'application/json' } });
+        if (!r.status || r.status < 200 || r.status >= 300) throw Object.assign(new Error(`SearXNG search failed (${r.status})`), { status: r.status });
+        let data;
+        try {
+          data = r.json();
+        } catch (cause) {
+          throw Object.assign(new Error('SearXNG answered without JSON: enable the json format under search.formats in its settings.yml'), { status: r.status, cause });
+        }
+        // Long snippets cost a small model's window: keep each result short.
+        const clip = (value, max) => { const text = String(value || ''); return text.length > max ? text.slice(0, max - 1) + '…' : text; };
+        const limit = input.max_results || 5;
+        const results = (Array.isArray(data.results) ? data.results : []).slice(0, limit).map((item) => {
+          const hit = { title: clip(item.title, 300), url: String(item.url || ''), snippet: clip(item.content, 500), engines: Array.isArray(item.engines) ? item.engines.map(String) : [] };
+          if (item.publishedDate) hit.published = String(item.publishedDate);
+          return hit;
+        });
+        // Older SearXNG answers are strings, newer ones objects with an `answer`.
+        const answers = (Array.isArray(data.answers) ? data.answers : []).map((a) => (typeof a === 'string' ? a : a && typeof a.answer === 'string' ? a.answer : null)).filter((a) => a !== null).map((a) => clip(a, 500)).slice(0, 3);
+        const suggestions = (Array.isArray(data.suggestions) ? data.suggestions : []).filter((s) => typeof s === 'string').slice(0, 5);
+        return { query: input.query, results, answers, suggestions };
+    exampleInput: { query: 'latest advances in retrieval-augmented generation', categories: general, max_results: 5 }

@@ -12,7 +12,8 @@
 #
 # Layers: python:3.12-slim-bookworm + uv + Node 24 + fontconfig (Pillow) +
 # the pinned coding-agent CLIs (claude, opencode, hermes, gemini, codex, pi,
-# openclaw, qwen, cursor) + gh + Playwright/Chromium + ripgrep/fd/git + the
+# openclaw, qwen, cursor) + gh + Playwright/Chromium + ripgrep/fd/git + a C
+# toolchain (build-essential, pkg-config) + the
 # hash-locked Python and Node libraries of the builtin document skills. Every
 # harness the platform registry marks managed must have its exec binary
 # here — the image conformance test walks the registry.
@@ -169,13 +170,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 #       images for the thumbnail / visual-QA loop; `pdftotext` extracts PDF text.
 #   pandoc — clean .docx → markdown/text extraction (handles tracked changes);
 #       the tool the official docx skill uses for reading.
-# Deliberately NOT installed: gcc / libc6-dev for office/soffice.py's AF_UNIX
-# LD_PRELOAD shim. Tale runs the default Docker / RuntimeDefault seccomp profile
+# office/soffice.py's AF_UNIX LD_PRELOAD shim never builds here, compiler or
+# not: Tale runs the default Docker / RuntimeDefault seccomp profile
 # (docker-args.ts: apparmor=docker-default, no custom seccomp; k8s-pod-spec.ts:
-# seccompProfile RuntimeDefault), which permits AF_UNIX sockets — so the skill's
-# _needs_shim() is always false here and the shim (the only thing that would
-# need a compiler at runtime) never builds. No reason to ship a C toolchain in
-# this hardened image.
+# seccompProfile RuntimeDefault), which permits AF_UNIX sockets, so the skill's
+# _needs_shim() is always false. The C toolchain the image does carry is for
+# coding agents, in its own set below ("native build toolchain").
 RUN apt-get update && apt-get install -y --no-install-recommends \
       libreoffice-writer \
       libreoffice-calc \
@@ -265,6 +265,24 @@ RUN install -m 0755 -d /etc/apt/keyrings \
     # Only this strip may fail: its `|| true` is braced, so a failed engine
     # install above still fails the build.
     && { rm -f /etc/systemd/system/multi-user.target.wants/docker.service 2>/dev/null || true; }
+
+# --- native build toolchain ---------------------------------------------------
+# A C toolchain for the native code coding agents build. Rust links every
+# binary through `cc`, and crates such as ring, zstd-sys and psm compile C;
+# node-gyp modules and Python packages without a wheel for the platform
+# compile C or C++. A session cannot add it itself: the root is read-only and
+# the session user is not root. Without it, a task that builds a Rust
+# workspace fails at its first link.
+#   build-essential — gcc, g++, make, libc6-dev and dpkg-dev
+#   pkg-config      — how build scripts find the system libraries they link
+# It gives a session no capability it lacks: session code already runs every
+# interpreter the image carries, as the same user, under the same seccomp
+# profile and behind the same egress fence. The package names stay literal:
+# deployments read this set at a pinned ref to learn what the image supplies.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      build-essential \
+      pkg-config \
+    && rm -rf /var/lib/apt/lists/*
 
 # Everyday session tooling, last of the apt sets because it is the one most
 # often extended: jq for the hook scripts (tale-steer-hook, tale-plan-gate,
@@ -710,9 +728,12 @@ COPY services/sandbox-runtime/tale-connectors-mcp /usr/local/bin/tale-connectors
 # Vision polyfill for a TEXT-ONLY managed agent. `tale-vision-read-hook` is a
 # PreToolUse(Read) hook (registered in managed-settings.json, self-gated on
 # TALE_VISION_READ_POLYFILL=1 — the platform sets it only for a text-only
-# serving model, next to TALE_VISION_MODEL) that (1) transcribes raster Reads
-# via the transcriber and (2) denies native PDF Reads — pdftotext when the PDF
-# has text, else guide pdftoppm → Read PNG (image path). Native PDF/`file`
+# serving model, next to TALE_VISION_MODEL, which is empty when the
+# organization reaches no vision model) that (1) transcribes raster Reads via
+# the transcriber, or refuses them when there is no vision model, and (2)
+# denies native PDF Reads — pdftotext when the PDF has text, else guide
+# pdftoppm → Read PNG (image path), or say that scanned pages cannot be read
+# when there is no vision model. Native PDF/`file`
 # blocks 400 on text-only models (DeepSeek). `tale-vision-transcribe` relays
 # images to the platform LLM gateway's vision model using the session virtual
 # key (no provider key enters the container). See

@@ -38515,6 +38515,512 @@ async function checkGoogleDriveSync(
 }
 
 /**
+ * The WebDAV file source over a real WebDAV server. The remote is a second
+ * organization's OWN WebDAV server on this very backend
+ * (`/dav/<slug>/documents`, app-password Basic auth, a path prefix under the
+ * origin): a real RFC 4918 implementation, reached through the real hardened
+ * client, so what is proven is the whole path — connect and prove the
+ * password, browse, register a sync, mirror the tree, skip the unchanged,
+ * update in place, prune, and what a revoked password does to the connection
+ * and to its owner.
+ */
+async function checkWebdavSourceSync(
+  sql: Sql,
+  base: string,
+  ctx: { cookie: string; orgId: string; userId: string },
+): Promise<void> {
+  const { cookie, orgId, userId } = ctx;
+  const source = await import('./domains/webdav_source/service.ts');
+  const connection = await import('./core/webdav_source/connection.ts');
+
+  // The remote: another organization, its own owner, its own app password.
+  const remote = await signUpOrgOwner(base, 'wdsrc');
+  const minted = z.object({ password: z.string() }).safeParse(
+    await (
+      await fetch(
+        `${base}/api/app/webdav/app-passwords?orgId=${remote.orgId}`,
+        {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            cookie: remote.cookie,
+            origin: base,
+          },
+          body: JSON.stringify({ label: 'wdsrc source' }),
+        },
+      )
+    ).json(),
+  );
+  const remotePassword = minted.success ? minted.data.password : '';
+  let basic = Buffer.from(`wdsrc:${remotePassword}`).toString('base64');
+  const dav = (
+    davPath: string,
+    init: {
+      method?: string;
+      body?: string;
+      headers?: Record<string, string>;
+    } = {},
+  ): Promise<Response> =>
+    fetch(`${base}/dav/${remote.orgSlug}/documents${davPath}`, {
+      method: init.method ?? 'GET',
+      headers: { authorization: `Basic ${basic}`, ...init.headers },
+      ...(init.body !== undefined ? { body: init.body } : {}),
+    });
+  const put = (davPath: string, text: string): Promise<Response> =>
+    dav(davPath, {
+      method: 'PUT',
+      body: text,
+      headers: { 'content-type': 'text/plain' },
+    });
+  const created = [
+    (await dav('/Reports', { method: 'MKCOL' })).status,
+    (await dav('/Reports/2026', { method: 'MKCOL' })).status,
+    (await dav('/Other', { method: 'MKCOL' })).status,
+    (await put('/Reports/q1.txt', 'q1 v1')).status,
+    (await put('/Reports/2026/sum.txt', 'sum v1')).status,
+    (await put(`/Reports/${encodeURIComponent('Zürich #3.txt')}`, 'zurich'))
+      .status,
+    (await put('/Other/o.txt', 'other')).status,
+  ];
+
+  const remoteBase = `${base}/dav/${remote.orgSlug}/documents`;
+  const baseUrl = connection.normalizeBaseUrl(remoteBase);
+  const idOf = (remotePath: string): string =>
+    connection.webdavItemId(baseUrl, remotePath);
+  const priorHosts = process.env.TALE_WEBDAV_SOURCE_HOSTS;
+  const restoreHosts = (): void => {
+    if (priorHosts === undefined) delete process.env.TALE_WEBDAV_SOURCE_HOSTS;
+    else process.env.TALE_WEBDAV_SOURCE_HOSTS = priorHosts;
+  };
+
+  const route = (suffix: string): string =>
+    `${base}/api/app/webdav-source${suffix}?orgId=${orgId}`;
+  const post = (suffix: string, body: unknown): Promise<Response> =>
+    fetch(route(suffix), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie, origin: base },
+      body: JSON.stringify(body),
+    });
+  const putConnection = (password: string): Promise<Response> =>
+    fetch(route('/connection'), {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json', cookie, origin: base },
+      body: JSON.stringify({
+        baseUrl: remoteBase,
+        username: 'wdsrc',
+        password,
+      }),
+    });
+  const answer = z.looseObject({
+    success: z.boolean().optional(),
+    code: z.string().optional(),
+  });
+
+  interface MirrorRow {
+    id: string;
+    externalItemId: string;
+    folderPath: string | null;
+    fileRef: string | null;
+    historyFiles: string[];
+    sourceProvider: string | null;
+  }
+  const mirrors = async (): Promise<MirrorRow[]> =>
+    sql<MirrorRow[]>`
+      SELECT id, external_item_id AS "externalItemId", folder_path AS "folderPath",
+             file_ref AS "fileRef", history_files AS "historyFiles",
+             source_provider AS "sourceProvider"
+      FROM app.documents
+      WHERE org_id = ${orgId} AND source_provider = 'webdav_remote'
+      ORDER BY external_item_id
+    `;
+  const configRow = async () => {
+    const rows = await sql<
+      {
+        id: string;
+        status: string;
+        lastSyncStatus: string | null;
+        errorSince: number | null;
+        errorMessage: string | null;
+      }[]
+    >`
+      SELECT id, status, last_sync_status AS "lastSyncStatus",
+             error_since_ms::float8 AS "errorSince",
+             error_message AS "errorMessage"
+      FROM app.webdav_sync_configs
+      WHERE org_id = ${orgId} AND item_id = ${idOf('/Reports')}
+      LIMIT 1
+    `;
+    return rows[0] ?? null;
+  };
+  const muteRagJobs = async (): Promise<void> => {
+    await sql`
+      UPDATE app.file_metadata SET skip_rag_indexing = true
+      WHERE org_id = ${orgId} AND document_id IN (
+        SELECT id FROM app.documents
+        WHERE org_id = ${orgId} AND source_provider = 'webdav_remote'
+      )
+    `;
+  };
+  /** One run of the folder's sync, to its end: the queued job may be taken by
+   * a worker beside this call, and the claim fence lets only one of them
+   * read, so wait until nobody is mid-run. */
+  const runConfig = async (): Promise<void> => {
+    const config = await configRow();
+    if (!config) throw new Error('webdav-source: no sync config to run');
+    await source.runWebdavSyncConfigJob(sql, {
+      organizationId: orgId,
+      configId: config.id,
+    });
+    const deadline = Date.now() + 20_000;
+    while ((await configRow())?.lastSyncStatus === 'running') {
+      if (Date.now() > deadline)
+        throw new Error('webdav-source: run did not settle');
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    await muteRagJobs();
+  };
+
+  try {
+    // 0. The host is the operator's to name: a loopback server is private.
+    delete process.env.TALE_WEBDAV_SOURCE_HOSTS;
+    const refused = answer.safeParse(
+      await (await putConnection(remotePassword)).json(),
+    );
+    process.env.TALE_WEBDAV_SOURCE_HOSTS = new URL(base).hostname;
+
+    // 1. Connect: a wrong password is refused and nothing is saved; the right
+    //    one is proven against the server, then kept sealed.
+    const wrong = answer.safeParse(
+      await (await putConnection('not-the-password')).json(),
+    );
+    const savedAfterWrong = await source.readWebdavConnection(sql, {
+      organizationId: orgId,
+      userId,
+    });
+    const right = answer.safeParse(
+      await (await putConnection(remotePassword)).json(),
+    );
+    const stored = await sql<{ blob: string }[]>`
+      SELECT encrypted_data::text AS blob FROM app.user_cloud_authorizations
+      WHERE org_id = ${orgId} AND user_id = ${userId} AND provider = 'webdav'
+    `;
+    const view = await (
+      await fetch(route('/connection'), { headers: { cookie, origin: base } })
+    ).text();
+    record(
+      'webdav-source connect: private host needs the operator, wrong password never saved, right one stored sealed',
+      created.join(',') === '201,201,201,201,201,201,201' &&
+        refused.success &&
+        !refused.data.success &&
+        refused.data.code === 'HOST_REFUSED' &&
+        wrong.success &&
+        !wrong.data.success &&
+        wrong.data.code === 'UNAUTHORIZED' &&
+        !savedAfterWrong.connected &&
+        right.success &&
+        right.data.success === true &&
+        stored.length === 1 &&
+        !(stored[0]?.blob ?? '').includes(remotePassword) &&
+        view.includes('"connected":true') &&
+        !view.includes(remotePassword),
+      `put=${created.join(',')} (want seven 201), hostRefused=${refused.success ? refused.data.code : 'unparsed'}, wrong=${wrong.success ? wrong.data.code : 'unparsed'} saved=${savedAfterWrong.connected}, right=${right.success ? right.data.success : 'unparsed'}, sealed=${stored.length === 1 && !(stored[0]?.blob ?? '').includes(remotePassword)}, viewHasPassword=${view.includes(remotePassword)}`,
+    );
+
+    // 2. Browse the server root, folders first, ids named by server and path.
+    const browse = z
+      .object({
+        success: z.boolean(),
+        items: z.array(
+          z.object({ id: z.string(), name: z.string(), isFolder: z.boolean() }),
+        ),
+      })
+      .safeParse(await (await post('/list-files', {})).json());
+    const sub = z
+      .object({
+        success: z.boolean(),
+        items: z.array(z.object({ name: z.string() })),
+      })
+      .safeParse(
+        await (
+          await post('/list-files', { folderId: idOf('/Reports') })
+        ).json(),
+      );
+    record(
+      'webdav-source browse: root and a subfolder, folders first, ids carry the server',
+      browse.success &&
+        browse.data.success &&
+        browse.data.items.map((i) => i.name).join('+') === 'Other+Reports' &&
+        browse.data.items.every(
+          (i) => i.isFolder && i.id === idOf(`/${i.name}`),
+        ) &&
+        sub.success &&
+        sub.data.items.map((i) => i.name).join('+') ===
+          '2026+q1.txt+Zürich #3.txt',
+      `root=${browse.success ? browse.data.items.map((i) => i.name).join('+') : 'unparsed'}, reports=${sub.success ? sub.data.items.map((i) => i.name).join('+') : 'unparsed'}`,
+    );
+
+    // 2b. A sync is registered only for an item this member's own connection
+    //     can see: an address that was only written registers nothing.
+    const unseen = answer.safeParse(
+      await (
+        await post('/import', {
+          importType: 'sync',
+          selections: [
+            { id: idOf('/Nowhere'), name: 'Nowhere', isFolder: true },
+          ],
+        })
+      ).json(),
+    );
+    const unseenConfigs = await sql<{ count: number }[]>`
+      SELECT count(*)::int AS count FROM app.webdav_sync_configs
+      WHERE org_id = ${orgId} AND item_id = ${idOf('/Nowhere')}
+    `;
+    record(
+      'webdav-source sync import: an item the connection cannot see is refused and nothing is registered',
+      unseen.success &&
+        unseen.data.success === false &&
+        unseen.data.code === 'NOT_FOUND' &&
+        unseenConfigs[0]?.count === 0,
+      `answer=${unseen.success ? `${unseen.data.success}/${unseen.data.code}` : 'unparsed'} (want false/NOT_FOUND), configs=${unseenConfigs[0]?.count}/0`,
+    );
+
+    // 3. Sync import: the door answers at once and registers; the run mirrors
+    //    the tree under its sync root, and only the picked folder.
+    const imported = z
+      .object({ success: z.boolean(), queued: z.number().optional() })
+      .safeParse(
+        await (
+          await post('/import', {
+            importType: 'sync',
+            selections: [
+              { id: idOf('/Reports'), name: 'Reports', isFolder: true },
+            ],
+          })
+        ).json(),
+      );
+    const registered = await configRow();
+    await runConfig();
+    const afterImport = await mirrors();
+    const afterConfig = await configRow();
+    const folders = await sql<{ name: string }[]>`
+      SELECT name FROM app.folders
+      WHERE org_id = ${orgId} AND project_id IS NULL AND name IN ('Reports', '2026')
+      ORDER BY name
+    `;
+    record(
+      'webdav-source sync import: queued, mirrored under its root, only the picked folder',
+      imported.success &&
+        imported.data.success &&
+        imported.data.queued === 1 &&
+        registered?.status === 'active' &&
+        afterConfig?.status === 'active' &&
+        afterConfig.lastSyncStatus === 'success' &&
+        afterImport.map((d) => d.externalItemId).join('|') ===
+          [
+            idOf('/Reports/2026/sum.txt'),
+            idOf('/Reports/q1.txt'),
+            idOf('/Reports/Zürich #3.txt'),
+          ].join('|') &&
+        afterImport.every(
+          (d) => d.sourceProvider === 'webdav_remote' && d.fileRef !== null,
+        ) &&
+        afterImport.find(
+          (d) => d.externalItemId === idOf('/Reports/2026/sum.txt'),
+        )?.folderPath === 'Reports/2026' &&
+        afterImport.find((d) => d.externalItemId === idOf('/Reports/q1.txt'))
+          ?.folderPath === 'Reports' &&
+        folders.map((f) => f.name).join('+') === '2026+Reports',
+      `queued=${imported.success ? imported.data.queued : 'unparsed'} config=${registered?.status}->${afterConfig?.status}/${afterConfig?.lastSyncStatus}, docs=${afterImport.map((d) => d.externalItemId.replace(`webdav:${baseUrl}#`, '')).join(' ')}, folders=${folders.map((f) => f.name).join('+')}`,
+    );
+
+    // 4. Idle re-sync: nothing changed at the source, so nothing is fetched
+    //    again — the same blobs stay.
+    const refsBefore = new Map(afterImport.map((d) => [d.id, d.fileRef]));
+    await runConfig();
+    const afterIdle = await mirrors();
+    record(
+      'webdav-source idle re-sync skips on size and modified time',
+      afterIdle.length === afterImport.length &&
+        afterIdle.every(
+          (d) =>
+            refsBefore.get(d.id) === d.fileRef && d.historyFiles.length === 0,
+        ),
+      `docs=${afterIdle.length}/${afterImport.length}, blobs stable=${afterIdle.every((d) => refsBefore.get(d.id) === d.fileRef)}`,
+    );
+
+    // 5. Drift: an edited file updates in place (history grows); a deleted
+    //    file prunes its mirror and the emptied subfolder, keeping the root.
+    const edited = await put('/Reports/q1.txt', 'q1 v2 — longer body');
+    const removed = await dav('/Reports/2026/sum.txt', { method: 'DELETE' });
+    await runConfig();
+    const afterDrift = await mirrors();
+    const q1Before = afterImport.find(
+      (d) => d.externalItemId === idOf('/Reports/q1.txt'),
+    );
+    const q1After = afterDrift.find(
+      (d) => d.externalItemId === idOf('/Reports/q1.txt'),
+    );
+    const foldersAfterDrift = await sql<{ name: string }[]>`
+      SELECT name FROM app.folders
+      WHERE org_id = ${orgId} AND project_id IS NULL AND name IN ('Reports', '2026')
+    `;
+    record(
+      'webdav-source drift: in-place update with history, prune with folder reap',
+      edited.status < 300 &&
+        removed.status < 300 &&
+        q1After?.id === q1Before?.id &&
+        q1After?.fileRef !== q1Before?.fileRef &&
+        q1After?.historyFiles.length === 1 &&
+        q1After.historyFiles[0] === q1Before?.fileRef &&
+        !afterDrift.some(
+          (d) => d.externalItemId === idOf('/Reports/2026/sum.txt'),
+        ) &&
+        afterDrift.length === 2 &&
+        foldersAfterDrift.map((f) => f.name).join('+') === 'Reports',
+      `edit=${edited.status} delete=${removed.status}, q1 sameRow=${q1After?.id === q1Before?.id} history=${q1After?.historyFiles.length}/1, docs=${afterDrift.length}/2, folders=${foldersAfterDrift.map((f) => f.name).join('+')} (want Reports only)`,
+    );
+
+    // 6. The server stops accepting the password: the connection is marked
+    //    and its owner told at once, the mirrors stay, and the run that
+    //    reaches the server again (reconnected) closes the episode.
+    await sql`
+      UPDATE app.webdav_app_passwords SET revoked_at_ms = ${Date.now()}
+      WHERE org_id = ${remote.orgId}
+    `;
+    await sql`
+      DELETE FROM app.user_notifications
+      WHERE org_id = ${orgId} AND type = 'cloud_sync_failed'
+    `;
+    await runConfig();
+    const deadConfig = await configRow();
+    const deadConnection = await source.readWebdavConnection(sql, {
+      organizationId: orgId,
+      userId,
+    });
+    const bells = await sql<{ titleKey: string; params: unknown }[]>`
+      SELECT title_key AS "titleKey", params FROM app.user_notifications
+      WHERE org_id = ${orgId} AND type = 'cloud_sync_failed'
+    `;
+    const docsAfterDead = await mirrors();
+    // Reconnect with a fresh app password.
+    const reminted = z.object({ password: z.string() }).safeParse(
+      await (
+        await fetch(
+          `${base}/api/app/webdav/app-passwords?orgId=${remote.orgId}`,
+          {
+            method: 'POST',
+            headers: {
+              'content-type': 'application/json',
+              cookie: remote.cookie,
+              origin: base,
+            },
+            body: JSON.stringify({ label: 'wdsrc source 2' }),
+          },
+        )
+      ).json(),
+    );
+    const renewedPassword = reminted.success ? reminted.data.password : '';
+    basic = Buffer.from(`wdsrc:${renewedPassword}`).toString('base64');
+    const reconnect = answer.safeParse(
+      await (await putConnection(renewedPassword)).json(),
+    );
+    await runConfig();
+    const healed = await configRow();
+    record(
+      'webdav-source refused password: connection flagged, owner told once, mirrors kept, reconnect heals',
+      deadConfig?.status === 'error' &&
+        deadConfig.lastSyncStatus === 'needs-reauth' &&
+        deadConnection.status === 'needs-reauth' &&
+        bells.length === 1 &&
+        bells[0]?.titleKey === 'cloudSyncNeedsReauth' &&
+        docsAfterDead.length === 2 &&
+        reconnect.success &&
+        reconnect.data.success === true &&
+        healed?.status === 'active' &&
+        healed.lastSyncStatus === 'success' &&
+        healed.errorSince === null,
+      `dead: config=${deadConfig?.status}/${deadConfig?.lastSyncStatus} connection=${deadConnection.status} bells=${bells.length}/1 docs=${docsAfterDead.length}/2, healed=${healed?.status}/${healed?.lastSyncStatus} errorSince=${healed?.errorSince}`,
+    );
+
+    // 7. The tree lists empty: a path is all a server gives to know a file
+    //    by, so an emptied folder and a share that is away read alike. The
+    //    run fails and removes nothing; files that return heal it, and the
+    //    one that is no longer named is pruned as ever.
+    const emptiedQ1 = await dav('/Reports/q1.txt', { method: 'DELETE' });
+    const emptiedZ = await dav(
+      `/Reports/${encodeURIComponent('Zürich #3.txt')}`,
+      { method: 'DELETE' },
+    );
+    await runConfig();
+    const heldConfig = await configRow();
+    const heldDocs = await mirrors();
+    const back = await put('/Reports/q1.txt', 'q1 v3 — back again');
+    await runConfig();
+    const healedEmpty = await configRow();
+    const afterReturn = await mirrors();
+    record(
+      'webdav-source emptied tree: run fails and keeps the mirrors; files returning heal it, the unnamed one is pruned',
+      emptiedQ1.status < 300 &&
+        emptiedZ.status < 300 &&
+        heldConfig?.status === 'error' &&
+        (heldConfig.errorMessage ?? '').includes('lists no files') &&
+        heldDocs.length === 2 &&
+        back.status < 300 &&
+        healedEmpty?.status === 'active' &&
+        healedEmpty.lastSyncStatus === 'success' &&
+        healedEmpty.errorSince === null &&
+        afterReturn.map((d) => d.externalItemId).join('|') ===
+          idOf('/Reports/q1.txt'),
+      `emptied=${emptiedQ1.status}/${emptiedZ.status}, held: config=${heldConfig?.status} docs=${heldDocs.length}/2 message=${(heldConfig?.errorMessage ?? '').slice(0, 60)}, back=${back.status}, healed=${healedEmpty?.status}/${healedEmpty?.lastSyncStatus}, docs=${afterReturn.map((d) => d.externalItemId.replace(`webdav:${baseUrl}#`, '')).join(' ')}`,
+    );
+
+    // 8. The folder is gone at the server — renamed, moved, or its share not
+    //    mounted: the run fails, nothing is removed, the sync stays and heals
+    //    when the folder is back at its path. Stopping the sync is the
+    //    owner's word that it is gone for good, and the documents stay.
+    const deleted = await dav('/Reports/', { method: 'DELETE' });
+    await runConfig();
+    const awayConfig = await configRow();
+    const awayDocs = await mirrors();
+    const remade = await dav('/Reports', { method: 'MKCOL' });
+    const refilled = await put('/Reports/q1.txt', 'q1 v4 — the share is back');
+    await runConfig();
+    const backConfig = await configRow();
+    const backDocs = await mirrors();
+    const stopped = await fetch(
+      route(`/sync-configs/${backConfig?.id ?? 'none'}/cancel`),
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', cookie, origin: base },
+        body: '{}',
+      },
+    );
+    const stoppedConfig = await configRow();
+    const stoppedDocs = await mirrors();
+    record(
+      'webdav-source folder gone: run fails, nothing removed, heals when it returns; stopping ends it and keeps the documents',
+      deleted.status === 204 &&
+        awayConfig?.status === 'error' &&
+        (awayConfig.errorMessage ?? '').includes('not found') &&
+        awayDocs.length === 1 &&
+        remade.status === 201 &&
+        refilled.status < 300 &&
+        backConfig?.status === 'active' &&
+        backConfig.lastSyncStatus === 'success' &&
+        backDocs.length === 1 &&
+        backDocs[0]?.id === afterReturn[0]?.id &&
+        stopped.status === 200 &&
+        stoppedConfig?.status === 'inactive' &&
+        stoppedDocs.length === 1,
+      `delete=${deleted.status}/204, away: config=${awayConfig?.status} docs=${awayDocs.length}/1 message=${(awayConfig?.errorMessage ?? '').slice(0, 50)}, remade=${remade.status}/${refilled.status}, back=${backConfig?.status}/${backConfig?.lastSyncStatus} docs=${backDocs.length}/1 sameRow=${backDocs[0]?.id === afterReturn[0]?.id}, stop=${stopped.status}/200 config=${stoppedConfig?.status} docs=${stoppedDocs.length}/1`,
+    );
+  } finally {
+    restoreHosts();
+    await source.revokeWebdavConnection(sql, { organizationId: orgId, userId });
+  }
+}
+
+/**
  * Websites + the crawl engine — the REUSED 0.4 scan pipeline
  * (discovery → polite fetch → boilerplate strip → chunk → index) running
  * on pg-boss against a FAKE site (global-fetch interception; the engine's
@@ -66096,6 +66602,10 @@ async function main(): Promise<void> {
       [
         'checkGoogleDriveSync',
         () => checkGoogleDriveSync(sql, baseUrl, authCtx),
+      ],
+      [
+        'checkWebdavSourceSync',
+        () => checkWebdavSourceSync(sql, baseUrl, authCtx),
       ],
       ['checkWebsitesCrawl', () => checkWebsitesCrawl(sql, baseUrl, authCtx)],
       ['checkTranscription', () => checkTranscription(sql, baseUrl, authCtx)],

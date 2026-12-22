@@ -119,7 +119,71 @@ install_dns_resolver_rules() {
         exit 1
       fi
     done
+  done || return 1
+  # Docker's embedded resolver (the 127.0.0.11 nameserver) forwards external
+  # names to the daemon's upstream resolvers from inside this network
+  # namespace, so this OUTPUT chain sees those queries too. On a host whose
+  # daemon resolver is a private address (an Incus bridge gateway, a VPC
+  # resolver, a home router), the private-address REJECTs would fail every
+  # external lookup, and tinyproxy would answer every CONNECT with "Unable to
+  # connect". Admit port 53 to each of those upstreams too, as single
+  # addresses, as the backend's own fence does (ssrf_dns_upstreams in
+  # services/platform/docker-entrypoint.sh): the fence keeps rejecting every
+  # other private destination and port.
+  if ! _dns_upstreams="$(printf '%s\n' "$_dns_config" | dns_upstreams)"; then
+    echo "[sandbox-egress] FATAL: the embedded resolver lists more than 64 upstream resolvers; refusing to start"
+    return 1
+  fi
+  if [ -z "$_dns_upstreams" ]; then
+    return 0
+  fi
+  for _dns_address in $_dns_upstreams; do
+    for _dns_protocol in udp tcp; do
+      if ! iptables -I OUTPUT -d "${_dns_address}/32" -p "$_dns_protocol" --dport 53 -j ACCEPT; then
+        echo "[sandbox-egress] FATAL: DNS upstream allowance could not be installed; refusing to start"
+        return 1
+      fi
+    done
   done
+  # shellcheck disable=SC2086 # validated IPv4 addresses, one per line
+  echo "[sandbox-egress] DNS (udp+tcp 53) allowed to the embedded resolver's upstreams:" $_dns_upstreams
+}
+
+# The upstream resolvers Docker's embedded DNS dials from this namespace, one
+# IPv4 address per line, from the resolv.conf on stdin: the plain entries of
+# its `# ExtServers: [...]` comment, which are the daemon's `dns` setting or
+# `--dns`. A `host(...)` entry (the host's own resolvers) is dialed from the
+# host's namespace, never crosses this OUTPUT chain and so opens nothing.
+# `nameserver` lines are admitted above. Loopback, 0.0.0.0/8, link-local (the
+# metadata range stays fenced), IPv6 and anything unparsable are dropped;
+# duplicates print once. More than 64 is an error, like the nameserver list.
+# A start-time snapshot: Docker writes resolv.conf when it creates or restarts
+# the container, and each start runs this entrypoint again.
+dns_upstreams() {
+  LC_ALL=C awk '
+    function emit(address, parts, i) {
+      if (split(address, parts, ".") != 4) return
+      for (i = 1; i <= 4; i++) {
+        if (parts[i] !~ /^[0-9]+$/ || length(parts[i]) > 3 || parts[i] + 0 > 255) return
+        if (length(parts[i]) > 1 && substr(parts[i], 1, 1) == "0") return
+      }
+      if (parts[1] == 127 || parts[1] == 0) return
+      if (parts[1] == 169 && parts[2] == 254) return
+      if (seen[address]++) return
+      if (++total > 64) exit 1
+      print address
+    }
+    /^#[ \t]*ExtServers:/ {
+      list = $0
+      sub(/^#[ \t]*ExtServers:/, "", list)
+      gsub(/[][,]/, " ", list)
+      count = split(list, entries, /[ \t]+/)
+      for (i = 1; i <= count; i++) {
+        if (entries[i] ~ /^host\(/) continue
+        emit(entries[i])
+      }
+    }
+  '
 }
 
 if [ "$SKIP_FIREWALL" = "1" ]; then

@@ -11,19 +11,10 @@ import {
 import { requireSession } from '../../auth/session.ts';
 import { importFiles } from '../../core/google_drive/import_files.ts';
 import { listFiles } from '../../core/google_drive/list_files.ts';
-import {
-  assertTeamsAssignable,
-  TeamAssignmentError,
-} from '../../core/lib/audience.ts';
 import { invalidBodyResponse } from '../../lib/invalid-body-response.ts';
 import { chargeOrgRateLimit } from '../../lib/rate-limit-response.ts';
-import {
-  FolderError,
-  loadHubImportDestination,
-  type FolderRow,
-} from '../folders/service.ts';
+import { resolveImportAudience } from '../cloud_import/import-audience.ts';
 import { SyncConfigError } from '../onedrive/service.ts';
-import { getProjectAuthContext } from '../projects/service.ts';
 import {
   cancelSyncConfig,
   createGoogleDriveImportDeps,
@@ -165,54 +156,11 @@ export function createGoogleDriveRoutes(deps: {
         error: token.error,
       });
     }
-    // A destination is a write into that folder, so it answers to the same
-    // gate an upload does — and a team folder owns the scope of what lands
-    // inside it, so its team wins over whatever the picker had selected.
-    const auth = await getProjectAuthContext(
-      deps.sql,
-      {
-        organizationId: c.get('orgId'),
-        userId: c.get('sessionBundle').user.id,
-        role: c.get('orgMember').role,
-      },
-      c.get('sessionBundle').user.email,
-    );
-    let destination: FolderRow | null = null;
-    if (body.data.destinationFolderId !== undefined) {
-      try {
-        destination = await loadHubImportDestination(
-          deps.sql,
-          auth,
-          body.data.destinationFolderId,
-        );
-      } catch (error) {
-        if (error instanceof FolderError) {
-          return c.json({ error: error.code, message: error.message }, 403);
-        }
-        throw error;
-      }
-    }
-    // The audience the import stamps. A team folder's own wins (the engine
-    // re-reads the landing folder's full team list per document); otherwise
-    // the picker's team, which must be one the caller may assign — the same
-    // rule an upload obeys (`assertTeamsAssignable`).
-    let effectiveTeamId: string | undefined;
-    if (destination !== null && destination.teamTags.length > 0) {
-      effectiveTeamId = destination.teamTags[0];
-    } else if (body.data.teamId !== undefined) {
-      try {
-        await assertTeamsAssignable(deps.sql, auth, [body.data.teamId]);
-        effectiveTeamId = body.data.teamId;
-      } catch (error) {
-        if (error instanceof TeamAssignmentError) {
-          return c.json(
-            { error: error.code, message: error.message },
-            error.status,
-          );
-        }
-        throw error;
-      }
-    }
+    // Where the import lands and who may read it: the answer every drive's
+    // import door gives (`resolveImportAudience`).
+    const audience = await resolveImportAudience(deps.sql, c, body.data);
+    if (!audience.ok) return audience.response;
+    const { destination, teamId: effectiveTeamId } = audience;
     const result = await importFiles(
       {
         items: body.data.items,
