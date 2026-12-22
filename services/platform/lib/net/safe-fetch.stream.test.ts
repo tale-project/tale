@@ -69,6 +69,21 @@ describe('lib/net/safe-fetch safeFetchStream', () => {
     await res.close();
   });
 
+  it('frees the connection pool it made when it closes, and not before', async () => {
+    const spy = answering(new Response('hello world'));
+    const res = await safeFetchStream(`${ORIGIN}/a.txt`);
+    const init = spy.mock.calls[0]?.[1] as
+      | { dispatcher?: { destroyed: boolean } }
+      | undefined;
+    expect(init?.dispatcher).toBeDefined();
+    expect(init?.dispatcher?.destroyed).toBe(false);
+    await readAll(res.body);
+    // Read to its end is not closed: the reader decides when it is done.
+    expect(init?.dispatcher?.destroyed).toBe(false);
+    await res.close();
+    expect(init?.dispatcher?.destroyed).toBe(true);
+  });
+
   it('carries the verb, body and headers of a request (PROPFIND over a stream)', async () => {
     const spy = answering(new Response('<x/>', { status: 207 }));
     const res = await safeFetchStream(`${ORIGIN}/dav/`, {

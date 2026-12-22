@@ -8,7 +8,9 @@ import { importFilesFrom } from '../../core/cloud_import/import_files.ts';
 import {
   listFolder,
   probeConnection,
+  statEntry,
   walkTree,
+  type DavEntry,
   type WebdavSession,
 } from '../../core/webdav_source/client.ts';
 import {
@@ -103,6 +105,7 @@ vi.mock('../../core/webdav_source/client.ts', async (importOriginal) => ({
   >()),
   probeConnection: vi.fn(),
   listFolder: vi.fn(),
+  statEntry: vi.fn(),
   walkTree: vi.fn(),
 }));
 
@@ -151,7 +154,17 @@ const call = (
     }),
   );
 
+const folderEntry = (path: string): DavEntry => ({
+  path,
+  name: path.slice(path.lastIndexOf('/') + 1),
+  isCollection: true,
+  size: 0,
+});
+
 beforeEach(() => {
+  vi.mocked(statEntry).mockImplementation(async (_session, path) =>
+    folderEntry(path),
+  );
   vi.stubEnv('TALE_WEBDAV_SOURCE_HOSTS', '');
   vi.mocked(resolveWebdavSession).mockResolvedValue({
     success: true,
@@ -310,6 +323,10 @@ describe('browsing a server', () => {
     vi.mocked(listFolder).mockRejectedValue(
       new WebdavSourceError('UNAUTHORIZED', 'refused'),
     );
+    // The root refuses it too: it is the password.
+    vi.mocked(probeConnection).mockRejectedValue(
+      new WebdavSourceError('UNAUTHORIZED', 'refused'),
+    );
     const res = await call('POST', '/list-files', {});
     expect(await res.json()).toMatchObject({
       success: false,
@@ -320,6 +337,41 @@ describe('browsing a server', () => {
       organizationId: 'org-1',
       userId: 'user-1',
     });
+  });
+
+  it('does not send a member to retype a password that was right, for a folder only that account cannot read [WDSRC-R13]', async () => {
+    // Apache answers 401, not 403, to an account it knows that lacks the folder.
+    vi.mocked(listFolder).mockRejectedValue(
+      new WebdavSourceError('UNAUTHORIZED', 'refused'),
+    );
+    vi.mocked(probeConnection).mockResolvedValue(undefined);
+    const res = await call('POST', '/list-files', {
+      folderId: webdavItemId(BASE, '/Shared/Closed'),
+    });
+    expect(await res.json()).toMatchObject({
+      success: false,
+      code: 'FORBIDDEN',
+    });
+    expect(probeConnection).toHaveBeenCalledWith(session);
+    expect(markWebdavNeedsReauth).not.toHaveBeenCalled();
+  });
+
+  it('does not blame the password for a server that was only away when the root was asked', async () => {
+    vi.mocked(listFolder).mockRejectedValue(
+      new WebdavSourceError('UNAUTHORIZED', 'refused'),
+    );
+    vi.mocked(probeConnection).mockRejectedValue(
+      new WebdavSourceError(
+        'UNREACHABLE',
+        'The server did not answer in time.',
+      ),
+    );
+    const res = await call('POST', '/list-files', {});
+    expect(await res.json()).toMatchObject({
+      success: false,
+      code: 'UNREACHABLE',
+    });
+    expect(markWebdavNeedsReauth).not.toHaveBeenCalled();
   });
 
   it('does not list a folder of another server address', async () => {
@@ -391,6 +443,25 @@ describe('importing', () => {
     );
     expect(walkTree).not.toHaveBeenCalled();
     expect(importFilesFrom).not.toHaveBeenCalled();
+  });
+
+  it('charges the import its own bucket, apart from the picker’s, and answers 429 when it is spent', async () => {
+    vi.mocked(chargeOrgRateLimit).mockResolvedValueOnce(
+      new Response('{}', { status: 429 }),
+    );
+    const res = await call('POST', '/import', {
+      selections: [folder],
+      importType: 'sync',
+    });
+    expect(res.status).toBe(429);
+    expect(chargeOrgRateLimit).toHaveBeenLastCalledWith(
+      deps.sql,
+      expect.anything(),
+      'external:webdav-source-read',
+      'org-1',
+    );
+    expect(statEntry).not.toHaveBeenCalled();
+    expect(upsertSyncConfig).not.toHaveBeenCalled();
   });
 
   it('brings a one-time import in, folders expanded on the server', async () => {
@@ -499,8 +570,12 @@ describe('importing', () => {
     const again = await importDeps?.resolveToken?.({ forceRefresh: false });
     expect(again).toMatchObject({ success: true });
     expect(markWebdavNeedsReauth).not.toHaveBeenCalled();
-    // …but a password the server has refused cannot be renewed: the import
-    // ends there and the connection is marked, as a listing would.
+    // …but a password the server has refused cannot be renewed: when the root
+    // refuses it too, the import ends there and the connection is marked, as
+    // a listing would.
+    vi.mocked(probeConnection).mockRejectedValue(
+      new WebdavSourceError('UNAUTHORIZED', 'refused'),
+    );
     const refused = await importDeps?.resolveToken?.({ forceRefresh: true });
     expect(refused).toMatchObject({ success: false, needsReauth: true });
     expect(markWebdavNeedsReauth).toHaveBeenCalledWith(deps.sql, {
@@ -508,6 +583,60 @@ describe('importing', () => {
       userId: 'user-1',
     });
   });
+
+  it('leaves the import going, and the password alone, when only one file’s permission was refused', async () => {
+    vi.mocked(walkTree).mockResolvedValue([]);
+    await call('POST', '/import', {
+      selections: [{ ...folder, isFolder: false }],
+      importType: 'one-time',
+    });
+    const [, , importDeps] = vi.mocked(importFilesFrom).mock.calls[0] ?? [];
+    vi.mocked(probeConnection).mockResolvedValue(undefined);
+    const refused = await importDeps?.resolveToken?.({ forceRefresh: true });
+    expect(refused).toMatchObject({ success: false });
+    expect(refused).not.toHaveProperty('needsReauth');
+    expect(markWebdavNeedsReauth).not.toHaveBeenCalled();
+  });
+
+  it('proves with the member’s own connection that each synced item is there, and takes its kind from the server [WDSRC-R15]', async () => {
+    // The request calls it a file; the server says it is a folder.
+    const res = await call('POST', '/import', {
+      selections: [{ ...folder, isFolder: false }],
+      importType: 'sync',
+    });
+    expect(await res.json()).toMatchObject({ success: true, queued: 1 });
+    expect(statEntry).toHaveBeenCalledWith(session, '/Shared/Contracts');
+    expect(upsertSyncConfig).toHaveBeenCalledWith(
+      expect.objectContaining({ itemType: 'folder' }),
+    );
+  });
+
+  it.each([
+    ['NOT_FOUND', 'NOT_FOUND'],
+    ['FORBIDDEN', 'FORBIDDEN'],
+    ['UNREACHABLE', 'UNREACHABLE'],
+  ])(
+    'registers no sync for an item the member’s connection cannot see (%s): another member’s sync is not taken over by an address that was only written',
+    async (code, answered) => {
+      vi.mocked(statEntry).mockRejectedValue(
+        new WebdavSourceError(code as 'NOT_FOUND', 'no'),
+      );
+      const res = await call('POST', '/import', {
+        selections: [
+          folder,
+          { ...folder, id: webdavItemId(BASE, '/b'), name: 'b' },
+        ],
+        importType: 'sync',
+      });
+      expect(await res.json()).toMatchObject({
+        success: false,
+        code: answered,
+        successCount: 0,
+      });
+      expect(upsertSyncConfig).not.toHaveBeenCalled();
+      expect(addJobInTx).not.toHaveBeenCalled();
+    },
+  );
 
   it('refuses a selection that belongs to another server address', async () => {
     const res = await call('POST', '/import', {
@@ -576,6 +705,7 @@ describe('who may use the doors', () => {
       for (const untouched of [
         probeConnection,
         listFolder,
+        statEntry,
         walkTree,
         importFilesFrom,
         saveWebdavConnection,
