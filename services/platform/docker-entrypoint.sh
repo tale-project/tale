@@ -74,7 +74,8 @@ install_ssrf_firewall() {
   # or the container restarted. IPv6 is not fenced, so an IPv6 entry needs no
   # rule.
   webdav_source_hosts="${TALE_WEBDAV_SOURCE_HOSTS:-}"
-  webdav_source_hosts="${webdav_source_hosts//$'\n'/ }"
+  # Every kind of white space separates, as it does in the application.
+  webdav_source_hosts="${webdav_source_hosts//[[:space:]]/ }"
   if [ -n "$webdav_source_hosts" ]; then
     IFS=', ;' read -r -a webdav_entries <<< "$webdav_source_hosts"
     for webdav_entry in "${webdav_entries[@]}"; do
@@ -83,7 +84,15 @@ install_ssrf_firewall() {
       webdav_addresses=""
       if [[ "$webdav_entry" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]]; then
         webdav_addresses="$webdav_entry"
-      elif [[ "$webdav_entry" =~ ^[A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9])?$ ]] && command -v getent >/dev/null 2>&1; then
+      elif [[ "$webdav_entry" == *:*:* || "$webdav_entry" == \[*\] ]]; then
+        # An IPv6 address: the fence is IPv4 only, so there is no rule to make.
+        continue
+      elif [[ ! "$webdav_entry" =~ ^[A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9])?$ ]]; then
+        # A port, a path, a scheme or a wildcard names no host: the application
+        # matches whole host names too, so the entry opens nothing there either.
+        log_warn "TALE_WEBDAV_SOURCE_HOSTS: ignoring '${webdav_entry}': an entry is one IPv4 address or host name, with no scheme, port, path or wildcard"
+        continue
+      elif command -v getent >/dev/null 2>&1; then
         # `|| true`: a name that does not resolve must warn, never stop the
         # start (set -e and pipefail are on).
         webdav_addresses="$(getent ahostsv4 "$webdav_entry" 2>/dev/null | awk '!seen[$1]++ {print $1}' || true)"
@@ -223,21 +232,35 @@ ssrf_dns_upstreams() {
 # export carries one — so a key never lands in an environment or a file here.
 # Only the certificates are trusted; a bad value warns and never stops the
 # start.
+#
+# The file goes into a directory made here, as root, under a random name: /tmp
+# outlives a stop (`docker restart`), and the application user could have left
+# a link at any fixed name in it, which a root write would follow. Neither the
+# directory nor the file is writable by anyone else, so what Node reads cannot
+# be changed by the process that reads it. The directories of earlier starts
+# are removed first.
 install_extra_ca_certs() {
   [ -n "${TALE_EXTRA_CA_CERTS_B64:-}" ] || return 0
   if [ -n "${NODE_EXTRA_CA_CERTS:-}" ]; then
     log_warn "TALE_EXTRA_CA_CERTS_B64 ignored: NODE_EXTRA_CA_CERTS names a file already"
     return 0
   fi
-  local target=/tmp/tale-extra-ca-certs.pem
+  local base=/tmp/tale-extra-ca dir target
+  rm -rf "$base".* 2>/dev/null || true
+  if ! dir="$(mktemp -d "$base.XXXXXX")"; then
+    log_warn "TALE_EXTRA_CA_CERTS_B64 ignored: no directory to put it in"
+    return 0
+  fi
+  target="$dir/ca.pem"
   if printf '%s' "$TALE_EXTRA_CA_CERTS_B64" | base64 -d > "$target" 2>/dev/null &&
     grep -q 'BEGIN CERTIFICATE' "$target" &&
     ! grep -q 'PRIVATE KEY' "$target"; then
+    chmod 0755 "$dir"
     chmod 0644 "$target"
     export NODE_EXTRA_CA_CERTS="$target"
     log_info "Trusting the certificate authority in TALE_EXTRA_CA_CERTS_B64 for outbound TLS"
   else
-    rm -f "$target"
+    rm -rf "$dir"
     log_warn "TALE_EXTRA_CA_CERTS_B64 is not the base64 of PEM certificates, or it holds a private key — ignored"
   fi
 }

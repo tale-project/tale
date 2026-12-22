@@ -250,7 +250,7 @@ describe('install_ssrf_firewall rule program', () => {
       const { rules, stdout, status } = runFirewall({
         withIp: true,
         routes: LINK_ROUTES,
-        webdavSourceHosts: '192.168.1.20, nas.lan;\nnas2.lan.',
+        webdavSourceHosts: '192.168.1.20,\tnas.lan;\r\nnas2.lan.',
         names: {
           'nas.lan': ['192.168.1.30', '192.168.1.31'],
           'nas2.lan': ['10.20.0.5'],
@@ -319,10 +319,35 @@ describe('install_ssrf_firewall rule program', () => {
         accepts(rules).filter((rule) => !rule.includes('10.89.0.0/24')),
       ).toEqual([]);
       expect(stderr).toContain('nas.invalid does not resolve');
+      // IPv6 needs no rule and says nothing; a name this can never be warns.
+      expect(stderr).toContain("ignoring '-bad'");
+      expect(stderr).not.toContain('fd00');
       // The fence itself is whole.
       expect(rules.some((r) => r.includes('-d 192.168.0.0/16 -j REJECT'))).toBe(
         true,
       );
+    });
+
+    it('says an entry with a port, a path, a scheme or a wildcard opens nothing, and passes the rest', () => {
+      const { rules, stderr, status } = runFirewall({
+        withIp: true,
+        routes: LINK_ROUTES,
+        webdavSourceHosts:
+          'nas.lan:5006,http://nas.lan,nas.lan/dav,*.lan,192.168.1.20',
+        names: { 'nas.lan': ['192.168.1.30'] },
+      });
+      expect(status).toBe(0);
+      expect(
+        accepts(rules).filter((rule) => !rule.includes('10.89.0.0/24')),
+      ).toEqual(['-A OUTPUT -d 192.168.1.20/32 -j ACCEPT']);
+      for (const entry of [
+        'nas.lan:5006',
+        'http://nas.lan',
+        'nas.lan/dav',
+        '*.lan',
+      ]) {
+        expect(stderr).toContain(`ignoring '${entry}'`);
+      }
     });
 
     it('adds nothing when the operator named no host', () => {
