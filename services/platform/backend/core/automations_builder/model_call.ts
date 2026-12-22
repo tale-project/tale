@@ -22,6 +22,7 @@ import type {
   WireDialect,
 } from '@tale/shared/schemas/providers';
 
+import type { WireImage } from '../../../lib/chat/wire-parts';
 import { privateProviderHostsAllowed } from '../../../lib/net/host-policy';
 import { safeFetch, SafeFetchError } from '../../../lib/net/safe-fetch';
 import { AppError } from '../../../lib/shared/errors/app-error';
@@ -36,6 +37,10 @@ import { buildChatRequest, parseChatReply } from './chat_wire';
 export interface BuilderMessage {
   role: 'system' | 'user' | 'assistant';
   content: string;
+  /** Pictures riding a user turn, as bytes the caller already read and
+   * bounded. Every wire dialect spells them as the image blocks it takes
+   * (`chat_wire.ts`); the call itself never fetches or resizes one. */
+  images?: WireImage[];
 }
 
 /** A direct text-model call with an explicit provider and model. */
