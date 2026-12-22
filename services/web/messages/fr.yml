@@ -158,6 +158,7 @@ footer:
   features: Fonctionnalités
 address:
   country: Suisse
+  phoneLabel: Téléphone
 home:
   hero:
     title: Ton équipe et tes agents avancent ensemble.

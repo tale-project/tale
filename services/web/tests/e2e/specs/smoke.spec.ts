@@ -9,7 +9,10 @@ import { collectConsoleErrors, expectPageRenders } from '@tale/e2e/smoke';
  * hardcoded literals (AGENTS.md i18n rule).
  */
 
-const { t } = createI18n(new URL('../../../messages/en.yml', import.meta.url));
+const { t } = createI18n(new URL('../../../messages/en.yml', import.meta.url), {
+  // The company's address and phone number, the same in every language.
+  packages: [new URL('../../../messages/global.yml', import.meta.url)],
+});
 
 /** Every English marketing path that must render without console errors. */
 const MARKETING_PATHS = [
@@ -184,6 +187,8 @@ test.describe('web marketing smoke', () => {
             `../../../../../packages/ui/src/i18n/messages/${locale}.yml`,
             import.meta.url,
           ),
+          // The company's address and phone number, the same in every language.
+          new URL('../../../messages/global.yml', import.meta.url),
         ],
       },
     );
@@ -246,7 +251,50 @@ test.describe('web marketing smoke', () => {
         ),
       );
     });
+
+    test(`${locale} footer, contact and about pages list the phone number as a tel: link`, async ({
+      page,
+    }) => {
+      const phone = tLocale('address.phone');
+      const label = tLocale('address.phoneLabel');
+      for (const route of ['/contact', '/about']) {
+        await page.goto(`${prefix}${route}`);
+        for (const region of [page.locator('main'), page.locator('footer')]) {
+          const link = region.getByRole('link', { name: phone, exact: true });
+          // Dialled as +41325101560, never opened in a new tab.
+          await expect(link).toHaveAttribute('href', 'tel:+41325101560');
+          await expect(link).not.toHaveAttribute('target', /.+/);
+          await expect(link.locator('xpath=..')).toContainText(
+            `${label} ${phone}`,
+          );
+        }
+      }
+    });
   }
+
+  test.describe('on a touch screen', () => {
+    test.use({
+      hasTouch: true,
+      isMobile: true,
+      viewport: { width: 390, height: 844 },
+    });
+
+    test('the footer phone number is at least 44 px tall and stays on one line', async ({
+      page,
+    }) => {
+      // Measure the hydrated link: the prerendered node is replaced at the
+      // client commit.
+      await gotoClientPage(page, '/contact');
+      const link = page
+        .locator('footer')
+        .getByRole('link', { name: t('address.phone'), exact: true });
+      await link.scrollIntoViewIfNeeded();
+      await expect
+        .poll(async () => (await link.boundingBox())?.height ?? 0)
+        .toBeGreaterThanOrEqual(44);
+      expect(await link.evaluate((el) => el.getClientRects().length)).toBe(1);
+    });
+  });
 
   test('UI aliases send a cold load to the UI documentation site once and keep the query', async ({
     page,

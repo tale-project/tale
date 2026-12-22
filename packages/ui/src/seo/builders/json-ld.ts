@@ -26,6 +26,8 @@ interface OrganizationParams {
   /** VAT registration, e.g. `CHE-186.532.610`. */
   vatID?: string;
   address?: OrganizationAddress;
+  /** Public phone number with its country code, e.g. `+41325101560`. */
+  telephone?: string;
   logoUrl?: string;
   sameAs?: readonly string[];
 }
@@ -63,6 +65,7 @@ export function buildOrganizationJsonLd(params: OrganizationParams): string {
           },
         }
       : {}),
+    ...(params.telephone ? { telephone: params.telephone } : {}),
     ...(params.logoUrl ? { logo: params.logoUrl } : {}),
     ...(params.sameAs && params.sameAs.length > 0
       ? { sameAs: [...params.sameAs] }

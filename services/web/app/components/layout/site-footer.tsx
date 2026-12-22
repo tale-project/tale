@@ -9,6 +9,7 @@ import type { ReactNode } from 'react';
 
 import { GithubLink } from '@/app/components/layout/github-link';
 import type { LocalizedRoutePath } from '@/app/components/layout/localized-link';
+import { PhoneLink } from '@/app/components/layout/phone-link';
 import {
   MarketingExternalLink,
   MarketingLink,
@@ -179,6 +180,11 @@ export function SiteFooter() {
           <span>{tAddress('company')}</span>
           <span>
             {tAddress('street')} · {tAddress('city')} · {tAddress('country')}
+          </span>
+          <span>
+            {tAddress('phoneLabel')}{' '}
+            {/* A footer control is at least 44 px tall under a finger. */}
+            <PhoneLink className="pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center" />
           </span>
           <MarketingExternalLink
             href={EXTERNAL_LINKS.vatCheck}

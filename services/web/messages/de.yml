@@ -157,6 +157,7 @@ footer:
   features: Funktionen
 address:
   country: Schweiz
+  phoneLabel: Telefon
 home:
   hero:
     title: Dein Team und deine Agenten. Gemeinsam am Werk.
