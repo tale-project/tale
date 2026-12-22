@@ -4,7 +4,16 @@ import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import type { Sql } from 'postgres';
 import { describe, expect, it } from 'vitest';
+
+import { internal } from '../../backend/core/lib/handler_names';
+import { chatShimHandlers } from '../../backend/domains/chat/shim.ts';
+import { knowledgeShimHandlers } from '../../backend/domains/knowledge/service.ts';
+import { credentialShimHandlers } from '../../backend/domains/provider_credentials/service.ts';
+import { agentTurnShimHandlers } from '../../backend/domains/tasks/agent-turn-shim.ts';
+import { shimFunctionName } from '../../backend/lib/ctx-shim.ts';
+import { orgAdapterShimHandlers } from '../../backend/lib/org-config.ts';
 
 /**
  * A provider that lists its models from its own `/models` endpoint is listed
@@ -126,13 +135,48 @@ describe('an organization lists a provider with its saved key [PROV-R7]', () => 
   });
 
   it('keeps no exemption for a file that no longer reads a catalog', () => {
+    // A fresh, non-global pattern: a global one keeps `lastIndex` between
+    // calls, so one file's match would skew the verdict on the next.
+    const reads = new RegExp(RAW_READER.source);
     const unused = Object.keys(EXEMPT).filter(
       (relative) =>
-        !RAW_READER.test(
+        !reads.test(
           withoutComments(readFileSync(path.join(BACKEND, relative), 'utf8')),
         ),
     );
-    RAW_READER.lastIndex = 0;
     expect(unused).toEqual([]);
+  });
+});
+
+/**
+ * The key is read through the context the host runs on, and the resolver
+ * lists anonymously (with a warning) when that read fails, so a host whose
+ * shim cannot answer it would quietly keep the old behaviour: once before, a
+ * resolver's catch turned an un-shimmed read into "text-only" for every agent
+ * turn (`agent-turn-shim.ts`). Every shim a catalog-reading host runs on must
+ * answer the read the resolver makes.
+ */
+describe('every host that reads an organization’s catalog can read its key [PROV-R7]', () => {
+  // The factories only close over `sql`; building the tables runs no query.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- never called
+  const sql = {} as unknown as Sql;
+  const read = shimFunctionName(
+    internal.provider_credentials.queries.getDefaultCredentialInternal,
+  );
+
+  it.each([
+    ['the chat turn, its Auto pick and the title job', chatShimHandlers],
+    ['a task or automation agent turn', agentTurnShimHandlers],
+    [
+      'the knowledge host (voice, embedding recommendations)',
+      knowledgeShimHandlers,
+    ],
+    ['the credential seam itself', credentialShimHandlers],
+  ])('answers the default-credential read for %s', (_host, handlers) => {
+    expect(Object.keys(handlers(sql))).toContain(read);
+  });
+
+  it('can fail: a shim without the credential seam does not carry the read', () => {
+    expect(Object.keys(orgAdapterShimHandlers(sql))).not.toContain(read);
   });
 });
