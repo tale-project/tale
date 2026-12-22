@@ -34,7 +34,7 @@ Nutze einen Connector, wenn Tale Daten in einem externen Dienst lesen oder ände
 
 Die Karten des installierten Katalogs zeigen die aktuellen Aktionen und Anmeldemethoden. Diese Definitionen kommen mit der Plattform. Ein weiteres Konto installiert keinen beliebigen neuen Connector-Code.
 
-Wissensimporte verwenden die [Dokumentenindexierung](/de/platform/knowledge/documents). OneDrive und SharePoint nutzen den Import unter **Wissen > Dokumente** mit persönlicher Zustimmung statt eines separaten Organisations-Connectors. Soll dein Gerät Tale-Dokumente als Laufwerk öffnen, ist die Richtung umgekehrt: Dafür dient [WebDAV](/de/platform/connectors/webdav).
+Wissensimporte verwenden die [Dokumentenindexierung](/de/platform/knowledge/documents). OneDrive und SharePoint nutzen den Import unter **Wissen > Dokumente** mit persönlicher Zustimmung statt eines separaten Organisations-Connectors. Der eigene WebDAV-Server eines Mitglieds, etwa ein Synology NAS, nutzt denselben Weg mit Adresse und Konto statt Zustimmung: [Von WebDAV oder einem Synology NAS importieren](/de/platform/knowledge/webdav-import). Soll dein Gerät Tale-Dokumente als Laufwerk öffnen, ist die Richtung umgekehrt: Dafür dient [WebDAV](/de/platform/connectors/webdav).
 
 ## Das gewünschte Konto hinzufügen
 
