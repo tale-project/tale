@@ -95,7 +95,7 @@ downloaded again; one that did not is skipped on every run.
 - **Example**: Mia's folder is synced again and one file is untouched since the last run → that
   file is skipped.
 
-### WDSRC-R10 · Something is removed from Tale only when a listing that succeeded no longer names it
+### WDSRC-R10 · Something is removed only when a listing that worked no longer names it
 
 A file or folder that the listing of its folder no longer names is removed with its mirror. A
 server that is unreachable, refuses access or fails, an entry it could not read, and a synced folder
@@ -105,7 +105,7 @@ or file it says is not there remove nothing.
   deletes a file on the NAS → the next listing of its folder no longer names it, and its mirror is
   removed.
 
-### WDSRC-R19 · A synced folder that is not found, or lists no file at all, fails the run and removes nothing
+### WDSRC-R19 · A folder that is not found, or lists empty, fails the run and removes nothing
 
 A server knows a file by its path, so a folder that was renamed or moved, a share that is not mounted
 at the moment, and one that was deleted look alike, and so does a tree that lists empty. Such a run
