@@ -17,6 +17,7 @@ import {
   encodeSession,
   listFolder,
   probeConnection,
+  statEntry,
   walkTree,
   type WebdavSession,
 } from '../../core/webdav_source/client.ts';
@@ -64,6 +65,9 @@ import {
 
 /** The most files one one-time import brings in (the drive doors' cap). */
 const ONE_TIME_IMPORT_MAX_FILES = 500;
+/** How long a one-time import may spend reading folders before it answers: it
+ * runs inside the request, which a person is waiting on. */
+const ONE_TIME_IMPORT_WALK_MAX_MS = 2 * 60 * 1_000;
 
 function handleError<E extends OrgEnv>(
   c: Context<E>,
@@ -155,19 +159,45 @@ export function createWebdavSourceRoutes(deps: {
     };
   };
 
+  /** What the server's root says of the saved password: `null` when it
+   * accepts it, else why it does not. */
+  const rootRefusal = async (
+    session: WebdavSession,
+  ): Promise<WebdavSourceError | null> => {
+    try {
+      await probeConnection(session);
+      return null;
+    } catch (error) {
+      if (error instanceof WebdavSourceError) return error;
+      throw error;
+    }
+  };
+
   /** What a server's refusal does to the connection: a refused password
-   * marks it for reconnecting, so the screen and the syncs say so too. */
+   * marks it for reconnecting, so the screen and the syncs say so too. A 401
+   * below the root is not yet that — Apache answers it, not a 403, to an
+   * account it knows that lacks a folder's permission — so the root is asked
+   * before a member who only browsed into a closed folder is sent to type a
+   * password that was right. */
   const failWith = async (
     c: Context<OrgEnv>,
     error: unknown,
+    session: WebdavSession,
   ): Promise<Failure> => {
-    if (error instanceof WebdavSourceError) {
-      if (error.code === 'UNAUTHORIZED') {
-        await markWebdavNeedsReauth(deps.sql, refOf(c));
-      }
-      return failureOf(error);
+    if (!(error instanceof WebdavSourceError)) throw error;
+    if (error.code !== 'UNAUTHORIZED') return failureOf(error);
+    const root = await rootRefusal(session);
+    if (root === null) {
+      return failureOf(
+        new WebdavSourceError(
+          'FORBIDDEN',
+          'The server refused access to this folder. The account may lack permission for it.',
+        ),
+      );
     }
-    throw error;
+    if (root.code !== 'UNAUTHORIZED') return failureOf(root);
+    await markWebdavNeedsReauth(deps.sql, refOf(c));
+    return failureOf(error);
   };
 
   // ------------------------------------------------------------ connection
@@ -297,7 +327,7 @@ export function createWebdavSourceRoutes(deps: {
         items,
       });
     } catch (error) {
-      return c.json(await failWith(c, error));
+      return c.json(await failWith(c, error, session));
     }
   });
 
@@ -368,6 +398,23 @@ export function createWebdavSourceRoutes(deps: {
     const importDeps = createWebdavImportDeps(deps.sql, orgId);
 
     if (body.data.importType === 'sync') {
+      // Each item is asked of the server with THIS member's own connection
+      // before anything is registered. An item id is only an address and is
+      // easily written; a sync takes over the one that exists for the same
+      // item, and runs from then on under this member's account — so it is
+      // never registered for a path this account cannot read, and its kind
+      // is the server's word, not the request's.
+      const kinds = new Map<string, boolean>();
+      try {
+        for (const item of picked) {
+          kinds.set(
+            item.id,
+            (await statEntry(session, item.path)).isCollection,
+          );
+        }
+      } catch (error) {
+        return c.json({ ...empty, ...(await failWith(c, error, session)) });
+      }
       // The sync's hub path carries the destination, so the engine, which
       // runs without one, files into the same folders the first run did.
       const destinationPath =
@@ -376,12 +423,13 @@ export function createWebdavSourceRoutes(deps: {
           : await buildHubFolderPath(deps.sql, orgId, destination.id);
       let queued = 0;
       for (const item of picked) {
+        const isFolder = kinds.get(item.id) ?? item.isFolder;
         const itemPath =
           destinationPath === null
             ? item.name
             : `${destinationPath}/${item.name}`;
         const configId = await importDeps.upsertSyncConfig({
-          itemType: item.isFolder ? 'folder' : 'file',
+          itemType: isFolder ? 'folder' : 'file',
           itemId: item.id,
           itemName: item.name,
           itemPath,
@@ -392,7 +440,7 @@ export function createWebdavSourceRoutes(deps: {
           storagePrefix: `${orgId}/${itemPath}`,
         });
         if (configId === null) continue;
-        if (item.isFolder) {
+        if (isFolder) {
           // The sync root exists from the moment its config does — the row a
           // person stops the sync from — whatever the first run finds.
           await importDeps.getOrCreateFolderPath(
@@ -435,6 +483,7 @@ export function createWebdavSourceRoutes(deps: {
         const room = ONE_TIME_IMPORT_MAX_FILES - items.length;
         for (const file of await walkTree(session, item.path, {
           maxFiles: room,
+          maxMs: ONE_TIME_IMPORT_WALK_MAX_MS,
         })) {
           items.push({
             id: webdavItemId(session.baseUrl, file.entry.path),
@@ -458,7 +507,7 @@ export function createWebdavSourceRoutes(deps: {
         }
       }
     } catch (error) {
-      const failure = await failWith(c, error);
+      const failure = await failWith(c, error, session);
       return c.json({
         ...empty,
         ...failure,
@@ -486,25 +535,38 @@ export function createWebdavSourceRoutes(deps: {
         // The connection again before each file, so one disconnected or
         // refused mid-import stops the import there and keeps what is done.
         resolveToken: async ({ forceRefresh }) => {
-          // The server refused the saved password for a file: asking the
-          // member's saved connection again cannot change that, so the
-          // connection is marked and the import ends at this file.
-          if (forceRefresh) {
-            await markWebdavNeedsReauth(deps.sql, refOf(c));
+          const again = await resolveWebdavSession(deps.sql, refOf(c));
+          if (!again.success) {
             return {
               success: false,
-              error: WEBDAV_RECONNECT_SENTENCE,
-              needsReauth: true,
+              error: again.error,
+              ...(again.needsReauth === true ? { needsReauth: true } : {}),
             };
           }
-          const again = await resolveWebdavSession(deps.sql, refOf(c));
-          return again.success
-            ? { success: true, token: encodeSession(again.session) }
-            : {
-                success: false,
-                error: again.error,
-                ...(again.needsReauth === true ? { needsReauth: true } : {}),
-              };
+          if (!forceRefresh) {
+            return { success: true, token: encodeSession(again.session) };
+          }
+          // The server refused the saved password for a file. Asking the
+          // saved connection again cannot change that, but the root can say
+          // whether it is the password or only this file's permission: a
+          // refused password ends the import here and marks the connection;
+          // a refused file is that file's failure, and the rest go on.
+          const root = await rootRefusal(again.session);
+          if (root === null) {
+            return {
+              success: false,
+              error: 'The server refused access to this file.',
+            };
+          }
+          if (root.code !== 'UNAUTHORIZED') {
+            return { success: false, error: root.message };
+          }
+          await markWebdavNeedsReauth(deps.sql, refOf(c));
+          return {
+            success: false,
+            error: WEBDAV_RECONNECT_SENTENCE,
+            needsReauth: true,
+          };
         },
       },
     );
