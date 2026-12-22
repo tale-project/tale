@@ -6,10 +6,10 @@ The rules a chat is held to: who can open, continue, share and delete it, what a
 and a share link give and take, what a message is refused for, that a chat answers one message
 at a time, what stopping, editing and trying again guarantee, what Arena Mode promises, what a
 delete takes with it, what the REST API can and cannot do, what makes a message wait for its
-attachments and what the assistant knows of them, what the assistant may make and where it
-lands, and how it reads a web page behind a site's bot protection. The rest of attachments, the
-assistant's search, usage booking, title generation and harness-backed chats are not covered;
-see Not yet.
+attachments and what the assistant knows of them, what a model that cannot see pictures is
+given of them, what the assistant may make and where it lands, and how it reads a web page
+behind a site's bot protection. The rest of attachments, the assistant's search, usage booking,
+title generation and harness-backed chats are not covered; see Not yet.
 
 ## Who can see a chat
 
@@ -203,6 +203,32 @@ message, for a model that reads pictures — and is no failed step.
 
 - **Example**: Mia attaches a PNG and asks for its format and size → the reply names PNG and
   889.4 KB, and no step of the reply reads **Not found**.
+
+### CHAT-R52 · A model that cannot see a picture is told what the vision model read in it
+
+When the model answering a chat cannot see pictures, each picture of the message, and of the
+earlier messages of the chat, is read by the organization's vision model: the one chosen under
+Settings › Governance › Models, else the cheapest one the organization can reach. The answering
+model is given the text it transcribed and a short description, beside the picture's name. A
+model that sees pictures is sent them, and nothing is read. Each read is a model call made for
+the person chatting. It is held against the limits that bind them, the key that sent the message
+and the chat's project, and booked to them under `image-read`, so Usage analytics tells it from
+the conversation's own cost. What was read passes the organization's secret scan and PII policy
+as a document's text does. A turn reads at most eight pictures, the newest first, and a picture
+read in the last half hour by the same server is not read again. A reading is kept in that
+server's memory alone, never with the message or the file. A picture that could not be read is
+listed with the reason, and with the note that the sandbox has no OCR program: the organization
+has no vision model, a limit is reached, the picture is over 2 MB, the call failed or took longer
+than 45 seconds, the turn was stopped, more than eight pictures were attached, or the scan or
+the policy refuses what was read.
+
+- **Example**: Mia attaches three concept diagrams to a chat answered by a model that cannot see
+  pictures, and asks for one slide per concept → the model is given what each diagram says, and
+  Mia's usage shows three requests under `image-read`.
+- **Example**: Mia's monthly limit has room for her message but not for a read → her turn goes
+  on, and the model tells her that a usage limit kept it from reading the picture.
+- **Example**: The organization's PII policy blocks e-mail addresses, and a diagram shows one →
+  the model is told that the policy blocks the picture's content, and is given no reading.
 
 ## Stopping, editing and trying again
 
@@ -686,9 +712,17 @@ session.
   supported kinds, each one readable by the sender in this organization
   (`validateTurnAttachments` in `../../core/chat/turn_action.ts`); no test holds it. The
   upload side is files' (`FILE-R5`). What the model receives of an image beyond its name,
-  reference, type and size (`CHAT-R31`, `CHAT-R49`) and of a recording
+  reference, type and size (`CHAT-R31`, `CHAT-R49`, `CHAT-R52`) and of a recording
   (`../../../lib/chat/wire-parts.ts`, `../../../lib/chat/audio-transcript.ts`); a picture's
   pixel size is not recorded.
+- **Undecided: should a picture's reading outlive the server's memory?** Now a restart, another
+  replica, or a reply asked for more than half an hour after the first, reads the picture again
+  (`CHAT-R52`). Keeping the reading with the file would put derived text of a person's file in a
+  store that erasure, retention and legal holds must then govern.
+- **What the vision model reads** is its own judgment, and a reading may contain mistakes; no
+  unit test can hold it (`../../core/chat/image_reading.ts`). The audio transcript of a
+  recording is given to the model as it was written, with no secret scan or PII policy over it
+  (`../../../lib/chat/audio-transcript.ts`).
 - **Messages that wait for their attachments** (`deferred-sends.ts`,
   `deferred-sends.watchdog.ts`) beyond what makes a document wait (`CHAT-R47`): when a waiting
   message sends, and its bounds of 10 waiting messages per chat and 20 attachments per message

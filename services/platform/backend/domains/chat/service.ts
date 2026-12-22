@@ -13,6 +13,7 @@ import {
   assertChatTurnBudget,
   type ChatTurnAdmissionExclude,
 } from './budget-admission.ts';
+import { imageReadMeter } from './image-read-meter.ts';
 import { chatSettingsTools } from './proposals.ts';
 import { chatShimHandlers } from './shim.ts';
 import { createPgTurnStore, createPgUsageLedger } from './store.ts';
@@ -29,7 +30,8 @@ import { chatWorkTools } from './work-tools.ts';
  * the same shim ctx, so it runs unchanged over 0.5 SQL. Its knowledge
  * searches embed their query through the meter this host hands
  * `executeTurn` (`meterEmbeddings`): the turn's own spend, held and booked
- * like the reply. Beside it the host hands the work tools
+ * like the reply — and so is each read of a picture for a model that cannot
+ * see it (`meterImageReads`). Beside it the host hands the work tools
  * (`work-tools.ts`), the shared tools every agent turn makes things with.
  *
  * Same execution contract as the 0.4 action host: the caller awaits the
@@ -164,6 +166,13 @@ export async function runChatTurn(
       },
       meterEmbeddings: (subject) =>
         embeddingMeter(sql, {
+          organizationId: request.organizationId,
+          subject,
+        }),
+      // The reads of a picture a model that cannot see it is told of: the
+      // sender's spend as well, held and booked under their own label.
+      meterImageReads: (subject) =>
+        imageReadMeter(sql, {
           organizationId: request.organizationId,
           subject,
         }),

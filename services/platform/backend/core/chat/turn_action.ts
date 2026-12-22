@@ -1,5 +1,6 @@
 'use node';
 
+import type { PiiConfig } from '@tale/shared/schemas/pii';
 import type {
   ApiFormat,
   ModelCatalogEntry,
@@ -26,6 +27,7 @@ import {
   buildImageAppendix,
   type DocumentAppendixEntry,
   type ImageAppendixEntry,
+  type ImageReading,
 } from '../../../lib/chat/document-appendix';
 import {
   fitSamplingToWindow,
@@ -91,6 +93,7 @@ import {
   buildChatRequest,
   type ChatWireRequest,
 } from '../automations_builder/chat_wire';
+import { createBuilderModel } from '../automations_builder/model_call';
 import type { EmbeddingMeter } from '../knowledge/embedding';
 import {
   RAG_ERROR_PII_SCAN_FAILED,
@@ -106,6 +109,7 @@ import {
   type ChatAutoResolutionRefusal,
 } from '../lib/providers/resolve_chat_model';
 import { resolveModel } from '../lib/providers/resolve_model';
+import { resolveOrgVisionModel } from '../lib/providers/resolve_vision_model';
 import { getOrgProviderCatalog } from '../lib/providers/servable_catalog';
 import { readBlobBytes } from '../lib/storage/blob_access';
 import { sanitizeError } from '../lib/utils/sanitize_secrets';
@@ -114,6 +118,7 @@ import {
   createChatToolExecutor,
   type ChatToolContext,
 } from './assistant_tools';
+import type { CallMeter } from './call_meter';
 import { readCustomInstructions } from './custom_instructions';
 import {
   gatewayResponsesPick,
@@ -129,6 +134,12 @@ import {
   mandatoryInstructionsFor,
   readTurnPolicies,
 } from './guardrails';
+import {
+  createImageReader,
+  IMAGE_READ_AGENT_SLUG,
+  IMAGE_READ_MAX_OUTPUT_TOKENS,
+  type ImageToRead,
+} from './image_reading';
 import { resolveProjectContext } from './project_context';
 import {
   readEvent,
@@ -955,6 +966,17 @@ export interface ExecuteTurnOverrides {
     apiKeyId?: string;
     projectIds?: readonly string[];
   }) => EmbeddingMeter;
+  /** The host's meter for the reads of a turn's pictures, for whoever the
+   * turn is the spend of: a model that cannot see a picture is told what the
+   * organization's vision model read in it, one direct call per picture
+   * (`image_reading.ts`). Absent, no picture is read: this host holds and
+   * books no call of its own, and a read nobody meters is never made. */
+  readonly meterImageReads?: (subject: {
+    userId: string;
+    agentSlug: string;
+    apiKeyId?: string;
+    projectIds?: readonly string[];
+  }) => CallMeter;
   /** The host's work tools for this turn (`domains/agent_tools`), built once
    * the conversation is known: the lineage the files bind to and the project
    * the thread is filed in. Absent, or answering `undefined`, the turn
@@ -1290,6 +1312,9 @@ async function loadAttachmentAppendix(
   organizationId: string,
   userId: string,
   attachments: readonly TurnAttachment[],
+  /** What the organization's vision model read in each picture, by its blob
+   * ref, for a model that cannot see them. */
+  readings?: ReadonlyMap<string, ImageReading>,
 ): Promise<string> {
   // The stored row: its type and size are the store's own, never the
   // figures the client sent along with the message.
@@ -1303,18 +1328,13 @@ async function loadAttachmentAppendix(
     await Promise.all(
       attachments
         .filter((attachment) => isImage(attachment.fileType))
-        .map(async (attachment): Promise<ImageAppendixEntry> => {
-          const meta = await lookup(attachment);
-          const { fileName, fileId } = attachment;
-          return meta === null
-            ? { fileName, fileId }
-            : {
-                fileName,
-                fileId,
-                contentType: meta.contentType,
-                sizeBytes: meta.size,
-              };
-        }),
+        .map(async (attachment): Promise<ImageAppendixEntry> =>
+          imageEntry(
+            attachment,
+            await lookup(attachment),
+            readings?.get(attachment.fileId),
+          ),
+        ),
     ),
   );
   const documents = attachments.filter((attachment) =>
@@ -1365,6 +1385,25 @@ type StoredAttachment = {
   /** The read for the assistant (`domains/knowledge/read-text.ts`). */
   readonly textStatus?: string;
 } | null;
+
+/** One picture's entry of the attachment appendix: its name and ref, the
+ * stored file's own type and size when the sender may read the row, and what
+ * read it for a model that cannot see it. */
+function imageEntry(
+  attachment: TurnAttachment,
+  meta: StoredAttachment,
+  reading: ImageReading | undefined,
+): ImageAppendixEntry {
+  const { fileName, fileId } = attachment;
+  return {
+    fileName,
+    fileId,
+    ...(meta !== null
+      ? { contentType: meta.contentType, sizeBytes: meta.size }
+      : {}),
+    ...(reading !== undefined ? { reading } : {}),
+  };
+}
 
 /**
  * How the assistant can read a document now: through its index once it is
@@ -1423,6 +1462,9 @@ export async function modelFacingUserMessage(
   organizationId: string,
   userId: string,
   parts: readonly MessagePart[],
+  /** What the vision model read in the pictures of a turn whose model cannot
+   * see them, by blob ref (`readTurnImages`). */
+  readings?: ReadonlyMap<string, ImageReading>,
 ): Promise<ChatMessage> {
   const attachments = await readableTurnAttachments(
     ctx,
@@ -1442,11 +1484,113 @@ export async function modelFacingUserMessage(
     organizationId,
     userId,
     attachments,
+    readings,
   );
   return {
     role: 'user',
     parts: userTurnParts(typed + appendix + attachmentAppendix, attachments),
   };
+}
+
+/** The direct call to a vision model, built and made ready: its connector and
+ * credential resolved, so a call that cannot be made fails here, before a read
+ * is held. */
+async function visionCallFor(
+  ctx: ActionCtx,
+  organizationId: string,
+  target: { providerSlug: string; modelId: string },
+): Promise<ReturnType<typeof createBuilderModel>> {
+  const call = createBuilderModel(ctx, {
+    organizationId,
+    target,
+    maxTokens: IMAGE_READ_MAX_OUTPUT_TOKENS,
+  });
+  await call.prepare?.();
+  return call;
+}
+
+/**
+ * What the organization's vision model reads in the pictures of a turn whose
+ * model cannot see them, by blob ref: the pictures of the message being
+ * answered, then those of the earlier ones, newest message first — the order
+ * a turn's cap on reads falls in. Only a picture the sender may still read is
+ * asked for; the reads are held and booked through the host's meter as the
+ * sender's, with the key that sent the message and the chat's project.
+ * Nothing is read for a model that sees pictures, for a host that holds no
+ * meter for the reads, or for a turn that carries no picture.
+ */
+async function readTurnImages(
+  ctx: ActionCtx,
+  turn: {
+    organizationId: string;
+    userId: string;
+    apiKeyId?: string;
+    projectId: string | null;
+    modelSeesImages: boolean;
+    meterImageReads: ExecuteTurnOverrides['meterImageReads'];
+    piiConfig: PiiConfig | null;
+    signal?: AbortSignal;
+    /** The message being answered, already filtered to what its sender may
+     * read. */
+    attachments: readonly TurnAttachment[];
+    /** The thread's earlier messages, oldest first. */
+    historyRows: readonly ChatMessage[];
+  },
+): Promise<ReadonlyMap<string, ImageReading> | undefined> {
+  if (turn.modelSeesImages || turn.meterImageReads === undefined) {
+    return undefined;
+  }
+  const earlier: TurnAttachment[] = [];
+  for (const row of [...turn.historyRows].reverse()) {
+    if (row.role === 'user') earlier.push(...attachmentsFromParts(row.parts));
+  }
+  const readable = await readableTurnAttachments(
+    ctx,
+    turn.organizationId,
+    turn.userId,
+    earlier.filter((attachment) => isImage(attachment.fileType)),
+  );
+  const images: ImageToRead[] = [...turn.attachments, ...readable]
+    .filter((attachment) => isImage(attachment.fileType))
+    .map((attachment) => ({
+      fileId: attachment.fileId,
+      name: attachment.fileName,
+      mediaType: attachment.fileType,
+    }));
+  if (images.length === 0) return undefined;
+
+  // One call is built for the turn's vision model and got ready once: its
+  // connector and credential resolve once, however many pictures are read at
+  // the same time, and before any read takes a hold.
+  let preparedCall: ReturnType<typeof visionCallFor> | undefined;
+  const visionCall = (target: { providerSlug: string; modelId: string }) => {
+    preparedCall ??= visionCallFor(ctx, turn.organizationId, target);
+    return preparedCall;
+  };
+  const reader = createImageReader({
+    organizationId: turn.organizationId,
+    resolveVisionModel: () => resolveOrgVisionModel(ctx, turn.organizationId),
+    loadImage: (image) => loadWireImage(ctx, turn.organizationId, image),
+    prepareVisionModel: async (target) => {
+      await visionCall(target);
+    },
+    askVisionModel: async (target, call) =>
+      (await visionCall(target))({
+        messages: call.messages,
+        temperature: call.temperature,
+        turn: 1,
+        signal: call.signal,
+      }),
+    meter: turn.meterImageReads({
+      userId: turn.userId,
+      agentSlug: IMAGE_READ_AGENT_SLUG,
+      ...(turn.apiKeyId !== undefined ? { apiKeyId: turn.apiKeyId } : {}),
+      ...(turn.projectId !== null ? { projectIds: [turn.projectId] } : {}),
+    }),
+    piiConfig: turn.piiConfig,
+    ...(turn.signal !== undefined ? { signal: turn.signal } : {}),
+  });
+  return reader.read(images);
 }
 
 /** Rebuild the turn-attachment list from a stored user message's parts — how
@@ -1947,6 +2091,22 @@ export async function executeTurn(
       },
     );
   }
+  const historyRows = args.resend === true ? stored.slice(0, -1) : stored;
+  // A model that cannot see a picture is told what the organization's vision
+  // model read in it: the pictures of this message and of the earlier ones,
+  // read here once, ahead of both appendices that carry them.
+  const imageReadings = await readTurnImages(ctx, {
+    organizationId: args.organizationId,
+    userId: args.userId,
+    ...(args.apiKeyId !== undefined ? { apiKeyId: args.apiKeyId } : {}),
+    projectId: threadProjectId,
+    modelSeesImages: resolved.entry.supportsVision,
+    meterImageReads: overrides.meterImageReads,
+    piiConfig: policies.pii,
+    ...(overrides.signal !== undefined ? { signal: overrides.signal } : {}),
+    attachments,
+    historyRows,
+  });
   const audioTranscriptAppendix = await loadAudioTranscriptAppendix(
     ctx,
     args.organizationId,
@@ -1958,8 +2118,8 @@ export async function executeTurn(
     args.organizationId,
     args.userId,
     attachments,
+    imageReadings,
   );
-  const historyRows = args.resend === true ? stored.slice(0, -1) : stored;
   // Prior user turns may still carry a legacy baked-in appendix, or only
   // attachment parts + typed text. Either way the model wire is rebuilt
   // from typed text + fresh `fileMetadata` so regenerate and later turns
@@ -1974,6 +2134,7 @@ export async function executeTurn(
         args.organizationId,
         args.userId,
         message.parts,
+        imageReadings,
       );
     }),
   );

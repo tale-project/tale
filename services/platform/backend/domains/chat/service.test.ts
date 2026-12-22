@@ -3,10 +3,20 @@
 import type { Sql } from 'postgres';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { CallMeter } from '../../core/chat/call_meter.ts';
 import { executeTurn } from '../../core/chat/turn_action.ts';
+import { imageReadMeter } from './image-read-meter.ts';
 import { runChatTurn } from './service.ts';
 
 vi.mock('../../core/chat/turn_action.ts', () => ({ executeTurn: vi.fn() }));
+vi.mock('./image-read-meter.ts', () => ({ imageReadMeter: vi.fn() }));
+
+const mockedImageReadMeter = vi.mocked(imageReadMeter);
+const STAND_IN_METER: CallMeter = {
+  open: async () => null,
+  settle: async () => undefined,
+  release: async () => undefined,
+};
 
 beforeEach(() => {
   vi.mocked(executeTurn).mockReset();
@@ -90,5 +100,54 @@ describe('runChatTurn offers the settings tools in the app only [CHAT-R45]', () 
         ...request,
       }),
     ).rejects.toThrow('stop before the model call');
+  });
+});
+
+describe('runChatTurn hands the turn a meter for its picture reads [CHAT-R52]', () => {
+  const sql = Object.assign(() => Promise.resolve([]), {
+    begin: (_options: string, callback: (tx: unknown) => Promise<unknown>) =>
+      callback(sql),
+  }) as unknown as Sql;
+
+  it('builds it for the organization, under the subject the turn names', async () => {
+    let meter:
+      | ReturnType<
+          NonNullable<Parameters<typeof executeTurn>[2]['meterImageReads']>
+        >
+      | undefined;
+    vi.mocked(executeTurn).mockImplementation(
+      async (_ctx, _args, overrides) => {
+        meter = overrides.meterImageReads?.({
+          userId: 'user_1',
+          agentSlug: 'image-read',
+          apiKeyId: 'key_1',
+          projectIds: ['project_1'],
+        });
+        throw new Error('stop before the model call');
+      },
+    );
+    mockedImageReadMeter.mockReturnValue(STAND_IN_METER);
+
+    await expect(
+      runChatTurn(sql, {
+        organizationId: 'org_1',
+        userId: 'user_1',
+        threadId: 'thread_1',
+        userText: 'hello',
+        modelId: 'model-a',
+        apiKeyId: 'key_1',
+      }),
+    ).rejects.toThrow('stop before the model call');
+
+    expect(meter).toBe(STAND_IN_METER);
+    expect(mockedImageReadMeter).toHaveBeenCalledWith(sql, {
+      organizationId: 'org_1',
+      subject: {
+        userId: 'user_1',
+        agentSlug: 'image-read',
+        apiKeyId: 'key_1',
+        projectIds: ['project_1'],
+      },
+    });
   });
 });

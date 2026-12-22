@@ -53,6 +53,18 @@ describe('work tools', () => {
     expect(schema.required).toEqual(['reason', 'brief']);
   });
 
+  it('says no OCR program is installed, and that a picture attached to the chat is read before the answer [CHAT-R52]', () => {
+    const description = workWireTool('run_code').description;
+    expect(description).toMatch(/No OCR program is installed/);
+    expect(description).toMatch(/tesseract/);
+    // A model told only that it has no OCR looks for another way in; it is
+    // told what happens to the picture instead.
+    expect(description).toMatch(/attached to the chat/);
+    expect(description).toMatch(/before you answer/);
+    expect(description).toMatch(/why nothing could read it/);
+    expect(description).not.toMatch(/[{}]/);
+  });
+
   it('recognizes its own names only', () => {
     expect(isWorkToolName('run_code')).toBe(true);
     expect(isWorkToolName('rag_search')).toBe(false);

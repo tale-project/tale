@@ -391,6 +391,11 @@ const DESCRIPTIONS: Record<WorkToolName, string> = {
     'matplotlib; Node.js 24 with docx and pptxgenjs; LibreOffice ' +
     '(soffice), pandoc with XeLaTeX, and poppler (pdftoppm, pdftotext). ' +
     'Installing other packages works but is slow — prefer what is there. ' +
+    'No OCR program is installed (there is no tesseract): do not try to ' +
+    "read an image's text with code. A picture attached to the chat " +
+    'reaches you before you answer, as the picture itself, or as a ' +
+    'reading in its entry of the attached images, or with the reason ' +
+    'why nothing could read it. ' +
     'Write each file the user should receive to /agent/output/: when the ' +
     'call ends, every file there that is new or changed is attached to the ' +
     'conversation, and it stays in place, so a later call can check or ' +
