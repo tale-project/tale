@@ -45,6 +45,23 @@ and the organization is treated as having no bounds at all.
 - **Example**: A deployment sets a 179-day minimum for an organization's audit log → the
   bounds are ignored, and the server log says the minimum must be at least 180 days.
 
+### RETAIN-R10 · A file in a chat is kept for as long as the chat is kept
+
+The cleanups of temporary files delete only loose files: an upload that never reached a chat,
+a file whose chat no longer exists, and a file an agent made that no chat holds. A file in a
+chat that still exists is left alone, however old: one sent in the chat, made in it, or added
+to its message box. So is a file in a chat in the Trash or waiting out its recovery window,
+because restoring a chat restores its files. When the chat is deleted for good its files are
+loose, and the next cleanup deletes the ones older than the period. The files of a task's
+discussion or of an agent run's transcript are not chat files.
+
+- **Example**: Mia sent a contract in a chat nine days ago, and the organization deletes
+  temporary uploads after seven days → the contract is still in the chat, and it opens. Noah
+  added a file to a new chat last week and closed the tab without sending → the cleanup deletes
+  it.
+- **Example**: Mia's chat is deleted for good → her contract is loose from then on, and the
+  next cleanup deletes it, because it is older than seven days.
+
 ## What the cleanup records
 
 ### RETAIN-R6 · Each run records the policy it enforced and what it destroyed, per category
@@ -89,3 +106,10 @@ its emailed attachments with it. A conversation kept because of an attachment lo
 - **How much one run deletes** before leaving the rest to the next run.
 - **Automation runs and the audit chain**: the order in which the two are locked when runs are
   deleted. Its tests are about that order, not a rule a reader would look up.
+- **Undecided: does a file added to an existing chat and never sent belong to the chat?** The
+  page names the chat when it registers such a file, so RETAIN-R10 reads it as in the chat and
+  keeps it for as long as the chat. Reading the chat's messages instead would show that none holds
+  it and let the cleanup delete it, at the price of a scan of the messages that the cleanup does
+  not make.
+- **A chat forked from another**: it shows the original's attachments, but those files stay bound
+  to the original chat, so they live as long as the original does, not the fork.

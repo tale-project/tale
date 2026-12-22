@@ -70,6 +70,11 @@ function fakeSweep(script: {
     resourceId: string | null;
     ts: number;
   }[];
+  /** The chat threads the chat-history pass B purges (default: none). */
+  chatPassB?: { threadId: string }[];
+  /** The files the temp-file candidate query answers, for either source
+   * (default: none). */
+  tempFiles?: { id: string; storageRef: string }[];
 }): { sql: Sql; statements: Statement[] } {
   const statements: Statement[] = [];
   const tag = (strings: TemplateStringsArray, ...values: unknown[]) => {
@@ -100,7 +105,14 @@ function fakeSweep(script: {
           : text.startsWith('SELECT id, actor_id') &&
               text.includes('FROM app.audit_logs')
             ? (script.auditCandidates ?? [])
-            : [];
+            : text.startsWith('SELECT tm.thread_id AS "threadId"') &&
+                text.includes("tm.status IN ('trashed', 'expired')")
+              ? (script.chatPassB ?? [])
+              : text.startsWith(
+                    'SELECT id, storage_ref AS "storageRef" FROM app.file_metadata',
+                  )
+                ? (script.tempFiles ?? [])
+                : [];
     const fragment: Fragment = { [FRAGMENT]: true, text, values: flat };
     return Object.assign(Promise.resolve(rows), fragment);
   };
@@ -393,5 +405,127 @@ describe('sweepOrgPhase2 — audit-log prefix walk under a custodian hold [RETAI
     expect(purge?.text).toBe(
       'DELETE FROM app.audit_logs WHERE id IN a1 RETURNING id',
     );
+  });
+});
+
+describe('sweepOrgPhase2 — temp files and the chats that hold them', () => {
+  // The ticket's setting: both temp-file cleanups at one week, chat history
+  // kept for a month. Whether a file is a chat's is decided in the candidate
+  // query itself, so what the double records is the whole of the rule's SQL;
+  // the rows it keeps and deletes are proven on a real database
+  // (`chat-files.integration.ts`).
+  const tempOrg = {
+    organizationId: 'org_1',
+    config: {
+      userTempEnabled: true,
+      userTempRetentionHours: 168,
+      agentTempEnabled: true,
+      agentTempRetentionHours: 168,
+      chatHistoryEnabled: true,
+      chatHistoryRetentionDays: 30,
+      deletionGraceDays: 7,
+    },
+  };
+  const NOTHING_HELD = { orgHeld: false, userMembershipIds: new Set<string>() };
+  /** Whitespace, and where it falls around a parenthesis, is not the SQL's meaning. */
+  const compact = (text: string): string => text.replace(/\s+/g, '');
+  const candidateQueries = (statements: Statement[]) =>
+    statements.filter((s) =>
+      s.text.startsWith(
+        'SELECT id, storage_ref AS "storageRef" FROM app.file_metadata',
+      ),
+    );
+
+  it('leaves a file in a chat that still exists out of the candidates of both sources, whatever its age [RETAIN-R10]', async () => {
+    const fake = fakeSweep({ documentsPassB: [] });
+
+    await sweepOrgPhase2(fake.sql, tempOrg, NOTHING_HELD);
+
+    const queries = candidateQueries(fake.statements);
+    expect(
+      queries.map((query) =>
+        query.values.find((value) => value === 'user' || value === 'agent'),
+      ),
+    ).toEqual(['user', 'agent']);
+    for (const query of queries) {
+      // The exemption is part of the candidate query, ahead of its LIMIT: a
+      // batch of files a chat holds can never fill the batch and starve the
+      // loose files behind it, as a filter in JS after the read would.
+      const text = compact(query.text);
+      const exemption = compact(
+        'AND NOT EXISTS (SELECT 1 FROM app.thread_metadata chat WHERE chat.thread_id = fm.thread_id AND chat.org_id = fm.org_id)',
+      );
+      expect(text).toContain(exemption);
+      expect(text.indexOf(exemption)).toBeLessThan(text.indexOf('LIMIT'));
+    }
+  });
+
+  it('asks whether the chat exists, never what kind it is: the app writes its chats as direct, the chat-history sweep lists chat [RETAIN-R10]', async () => {
+    const fake = fakeSweep({ documentsPassB: [] });
+
+    await sweepOrgPhase2(fake.sql, tempOrg, NOTHING_HELD);
+
+    for (const query of candidateQueries(fake.statements)) {
+      // A task run's transcript and a task's discussion are threads with no
+      // chat row, so they are not exempt; a chat is exempt whatever it was
+      // created as.
+      expect(query.text).not.toMatch(/\bkind\b|chat_type|app\.threads\b/);
+      expect(query.text).toContain('app.thread_metadata');
+    }
+  });
+
+  it('keeps the custodian filter on both candidate queries beside the chat exemption [RETAIN-R1]', async () => {
+    const fake = fakeSweep({ documentsPassB: [] });
+
+    await sweepOrgPhase2(fake.sql, tempOrg, {
+      orgHeld: false,
+      userMembershipIds: new Set(['held-user']),
+    });
+
+    const queries = candidateQueries(fake.statements);
+    expect(queries).toHaveLength(2);
+    for (const query of queries) {
+      expect(query.text).toContain(
+        'uploaded_by IS NULL OR uploaded_by <> ALL(?)',
+      );
+      expect(query.values).toContainEqual(['held-user']);
+    }
+  });
+
+  it('looks for loose files only after the chat-history purge of the same run, so a purged chat’s files go with the next cleanup [RETAIN-R10]', async () => {
+    const fake = fakeSweep({
+      documentsPassB: [],
+      chatPassB: [{ threadId: 'chat-1' }],
+    });
+
+    await sweepOrgPhase2(fake.sql, tempOrg, NOTHING_HELD);
+
+    const purged = fake.statements.findIndex((s) =>
+      s.text.startsWith('DELETE FROM app.threads WHERE id IN'),
+    );
+    const firstCandidateQuery = fake.statements.findIndex((s) =>
+      s.text.startsWith(
+        'SELECT id, storage_ref AS "storageRef" FROM app.file_metadata',
+      ),
+    );
+    expect(purged).toBeGreaterThanOrEqual(0);
+    expect(firstCandidateQuery).toBeGreaterThan(purged);
+  });
+
+  it('deletes every loose file its candidate query answers, one by one, and counts both sources [RETAIN-R10]', async () => {
+    const fake = fakeSweep({
+      documentsPassB: [],
+      tempFiles: [{ id: 'loose-1', storageRef: 's3:acme/loose-1' }],
+    });
+
+    const stats = await sweepOrgPhase2(fake.sql, tempOrg, NOTHING_HELD);
+
+    // One loose file per source: the query is the filter, the sweep adds none.
+    expect(stats.tempFiles).toBe(2);
+    expect(releaseRefs).toHaveBeenCalledTimes(2);
+    const removed = fake.statements.filter(
+      (s) => s.text === 'DELETE FROM app.file_metadata WHERE id = ?',
+    );
+    expect(removed.map((s) => s.values)).toEqual([['loose-1'], ['loose-1']]);
   });
 });

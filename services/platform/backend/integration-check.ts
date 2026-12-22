@@ -162,6 +162,7 @@ import { checkBrokerAccountSelection } from './domains/provider_credentials/brok
 import { checkProviderCredentialConfiguration } from './domains/provider_credentials/configuration.integration.ts';
 import { checkCustomProviderCredentialEdit } from './domains/provider_credentials/custom-provider-edit.integration.ts';
 import { checkRetentionAuditTrail } from './domains/retention/audit-trail.integration.ts';
+import { checkChatFilesLiveWithTheirChat } from './domains/retention/chat-files.integration.ts';
 import { checkChatFilterEventRetention } from './domains/retention/chat-filter-events.integration.ts';
 import { checkHeavyPhaseLeases } from './domains/sandbox/heavy-leases.integration.ts';
 import { checkSandboxIdleRelease } from './domains/sandbox/idle-release.integration.ts';
@@ -66198,6 +66199,10 @@ async function main(): Promise<void> {
       [
         'checkChatFilterEventRetention',
         () => checkChatFilterEventRetention(sql, authCtx, record),
+      ],
+      [
+        'checkChatFilesLiveWithTheirChat',
+        () => checkChatFilesLiveWithTheirChat(sql, authCtx, record),
       ],
       [
         'checkErasure',

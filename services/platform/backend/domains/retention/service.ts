@@ -1757,8 +1757,21 @@ async function sweepSandboxLedgers(
   });
 }
 
-/** The loose user and agent uploads past their hour windows: one row for
- * both sources, once both batches are through. */
+/**
+ * The loose user and agent files past their hour windows: one row for both
+ * sources, once both batches are through.
+ *
+ * A file is loose when no chat holds it: an upload that never reached a
+ * chat, a file an agent made that no thread binds, a file whose chat is
+ * gone, and one a task run's transcript or a task's discussion holds (those
+ * threads are not chats). A file a chat that still exists holds is not
+ * loose, at any age: it lives as long as its chat does, in the Trash too,
+ * and the chat's own retention decides when that is. The moment the chat's
+ * rows are gone — `purgeThreadLineage`, from the chat-history category just
+ * before this one in the same pass, or from an erasure — its files are
+ * loose, and this pass (or the next, after an erasure) deletes the ones past
+ * their window.
+ */
 async function sweepTempFiles(
   sql: Sql,
   org: OrgPolicy,
@@ -1799,12 +1812,34 @@ async function sweepTempFileSource(
   }
   const cutoff = Date.now() - hours * 60 * 60 * 1000;
   const protectedIds = [...holds.userMembershipIds];
+  // "The chat" is a thread with a `thread_metadata` row: every chat the
+  // chat domain writes has one, and a task run's transcript and a task's
+  // discussion, written bare by `threads/store.ts`, do not. Only the row's
+  // existence counts. Its `chat_type` never does — the app writes `direct`,
+  // the chat-history sweep lists `chat` — and nor does its status: a chat in
+  // the Trash, or expired within its grace, is restorable, and restoring it
+  // must restore its files. A file binds to the conversation's root, or to
+  // the hidden version the page showed when it was uploaded; both rows live
+  // and die together (`purgeThreadLineage`). The lookup is the primary key
+  // of `thread_metadata`, scoped to the organization, and it sits in this
+  // query, ahead of the LIMIT, so a batch of files that chats hold cannot
+  // fill it and starve the loose ones behind it. A file a chat holds stays a
+  // candidate of the cheap filters every day, so a run pays one key probe per
+  // such file for as long as the chat lives: measured on synthetic data
+  // (PostgreSQL 16, an organization of 500,000 files beside 3.6 million chats,
+  // every agent file old and held — the worst case, a run with nothing to
+  // delete), 150,000 probes took about 0.5 s a source, where the query
+  // without the exemption stopped at its first thousand rows in under 1 ms.
   const rows = await sql<{ id: string; storageRef: string }[]>`
-    SELECT id, storage_ref AS "storageRef" FROM app.file_metadata
+    SELECT id, storage_ref AS "storageRef" FROM app.file_metadata fm
     WHERE org_id = ${org.organizationId} AND source = ${source}
       AND document_id IS NULL AND created_at_ms < ${cutoff}
       AND (${protectedIds.length === 0}
            OR uploaded_by IS NULL OR uploaded_by <> ALL(${protectedIds}))
+      AND NOT EXISTS (
+        SELECT 1 FROM app.thread_metadata chat
+        WHERE chat.thread_id = fm.thread_id AND chat.org_id = fm.org_id
+      )
     LIMIT ${BATCH_LIMIT}
   `;
   if (rows.length === 0) return 0;

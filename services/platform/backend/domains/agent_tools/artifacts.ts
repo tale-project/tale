@@ -23,9 +23,11 @@ import { putOrgBlobBytes } from '../files/service.ts';
  * that person attached, and for nobody else — a run's file reads for
  * everyone who can read the task. The row names the person as its
  * uploader, so their erasure takes it, and its source is `agent`, so the
- * organization's retention rule for agent-produced files covers it. It is
- * not indexed: the model reads a file it made through the sandbox, by its
- * ref, never through a search.
+ * organization's retention rule for agent-produced files covers it — once
+ * no chat holds it: a file lives as long as its chat does, while a run's
+ * file, whose transcript is no chat, follows the rule from the start
+ * (`sweepTempFiles`). It is not indexed: the model reads a file it made
+ * through the sandbox, by its ref, never through a search.
  */
 
 /** The largest file a turn stores — the size the sandbox delivers one
