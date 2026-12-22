@@ -197,4 +197,36 @@ describe('the hosts a deployment lets members connect to [WDSRC-R3]', () => {
       /metadata service/,
     );
   });
+
+  it.each([
+    'http://169.254.1.1',
+    'http://0.0.0.0:5005',
+    'http://0.1.2.3',
+    'http://224.0.0.1',
+    'http://[fe80::1]',
+    'http://[::]',
+    'http://[::ffff:169.254.1.1]',
+  ])(
+    'never admits a link-local, reserved or "this network" address, named or not: %s',
+    (url) => {
+      const named = new URL(url).hostname.replace(/^\[|\]$/g, '');
+      expect(() => checkWebdavSourceHost(url, env(named))).toThrow(
+        /link-local, reserved/,
+      );
+      expect(() => checkWebdavSourceHost(url, env(undefined))).toThrow(
+        WebdavSourceError,
+      );
+    },
+  );
+
+  it('admits a loopback address only when the operator named it', () => {
+    // Where a test server sits; the container's firewall never opens it, so
+    // this is the application's own gate and the operator's to open.
+    expect(() =>
+      checkWebdavSourceHost('http://127.0.0.1:5005', env(undefined)),
+    ).toThrow(/private network/);
+    expect(
+      checkWebdavSourceHost('http://127.0.0.1:5005', env('127.0.0.1')),
+    ).toEqual({ host: '127.0.0.1', operatorAllowed: true });
+  });
 });

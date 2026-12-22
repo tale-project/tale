@@ -5,10 +5,11 @@
  *
  * A WebDAV server is a file source the deployment dials on a member's word —
  * from inside the operator's network — so it answers to the same
- * boundary rules as any outbound lane: the cloud metadata addresses are
- * refused whatever anyone says, a private-network host (a NAS on the LAN)
- * only when the operator named it in `TALE_WEBDAV_SOURCE_HOSTS`, and a public
- * host only over `https://`, because the credential rides every request.
+ * boundary rules as any outbound lane: the cloud metadata addresses, and
+ * every other link-local, "this network" or multicast address, are refused
+ * whatever anyone says; a private-network host (a NAS on the LAN) only when
+ * the operator named it in `TALE_WEBDAV_SOURCE_HOSTS`; and a public host only
+ * over `https://`, because the credential rides every request.
  *
  * The list has a second reader: the backend container's entrypoint
  * (`docker-entrypoint.sh`, `install_ssrf_firewall`) lets exactly the named
@@ -16,7 +17,11 @@
  * container starts. Both must admit a host before a NAS on the LAN answers.
  */
 
-import { isMetadataAddress, isPrivateIp } from '@tale/shared/net/private-ip';
+import {
+  isMetadataAddress,
+  isPrivateIp,
+  isUnroutableAddress,
+} from '@tale/shared/net/private-ip';
 
 import { BLOCKED_METADATA_HOSTS } from '../../../lib/net/host-policy.ts';
 
@@ -244,7 +249,8 @@ export interface WebdavHostDecision {
 /**
  * Whether a member may connect to the server `baseUrl` names, and on what
  * terms. Refuses, with a sentence a person can act on:
- *  - a cloud metadata host, always;
+ *  - a cloud metadata host, always, and any other address no server sits at
+ *    (link-local, "this network", multicast): naming it changes nothing;
  *  - a private-network host the operator did not name (loopback, RFC 1918,
  *    link-local, CGNAT, `.local`) — the sentence says who can allow it;
  *  - plain `http://` to any host the operator did not name.
@@ -263,6 +269,12 @@ export function checkWebdavSourceHost(
     throw new WebdavSourceError(
       'HOST_REFUSED',
       'This address is not allowed: it is a cloud metadata service.',
+    );
+  }
+  if (isUnroutableAddress(host)) {
+    throw new WebdavSourceError(
+      'HOST_REFUSED',
+      'This address is not allowed: it is a link-local, reserved or "this network" address.',
     );
   }
   const operatorAllowed = webdavSourceHosts(env).includes(host);
