@@ -161,6 +161,7 @@ import { checkStandardAgent } from './domains/projects/standard-agent.integratio
 import { checkBrokerAccountSelection } from './domains/provider_credentials/broker-selection.integration.ts';
 import { checkProviderCredentialConfiguration } from './domains/provider_credentials/configuration.integration.ts';
 import { checkCustomProviderCredentialEdit } from './domains/provider_credentials/custom-provider-edit.integration.ts';
+import { checkGatewayListingKey } from './domains/providers/listing-key.integration.ts';
 import { checkRetentionAuditTrail } from './domains/retention/audit-trail.integration.ts';
 import { checkChatFilterEventRetention } from './domains/retention/chat-filter-events.integration.ts';
 import { checkHeavyPhaseLeases } from './domains/sandbox/heavy-leases.integration.ts';
@@ -66016,6 +66017,10 @@ async function main(): Promise<void> {
       [
         'checkCustomProviderCredentialEdit',
         () => checkCustomProviderCredentialEdit(sql, baseUrl, authCtx, record),
+      ],
+      [
+        'checkGatewayListingKey',
+        () => checkGatewayListingKey(sql, baseUrl, authCtx, record),
       ],
       [
         'checkBrokerAccountSelection',
