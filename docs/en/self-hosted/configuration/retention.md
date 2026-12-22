@@ -57,6 +57,14 @@ The backend worker runs scheduled cleanup per organization. Threads, documents, 
 
 Each run deletes a limited number of records per category and organization: up to 50,000 chat filter events, and batches of up to 1,000 records for every other category. A larger backlog, such as a long history when a category is first enabled, takes several daily runs to clear.
 
+`userTempHours` and `agentTempHours` delete only files that belong to no chat and no document:
+
+- an upload that never reached a chat, such as a file added to a new chat that was never sent
+- a file whose chat no longer exists
+- a file an agent made that no chat holds, among them the files of an agent’s run on a task, whose transcript is not a chat
+
+A file in a chat that still exists is kept at any age, whatever state the chat is in: active, in Trash, or expired and waiting out its grace period. Once a chat is deleted for good, its files belong to no chat, and the next run deletes the ones older than their period, provided the category is enabled. The files of a person under a legal hold stay. These categories therefore govern only files that belong to no chat; how long a chat’s files live is how long the chat lives.
+
 `automationVersions` removes saved automation versions that are older than its period. It is off until an admin enables it, and the bundled bounds allow 90 to 3650 days. Whatever the period, the cleanup keeps what the product still reads: the live version, the versions of the last ten deployments, every version a run used, the newest twenty versions, the versions those were restored from or based on, and versions saved by a person under a legal hold. A version number is never reused. The cleanup writes one audit event for each automation that lost versions, naming them.
 
 Audit retention is also organization-scoped. It removes the oldest eligible prefix of that organization’s audit chain, stopping when a held row must remain. One tenant’s shorter window does not shorten another tenant’s history.

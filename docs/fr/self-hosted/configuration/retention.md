@@ -57,6 +57,14 @@ Le worker backend effectue le nettoyage planifié par organisation. Les threads,
 
 Chaque cycle supprime un nombre limité d’éléments par catégorie et par organisation : jusqu’à 50 000 événements chat-filter, et des lots de 1 000 éléments au plus pour toutes les autres catégories. Un arriéré plus important, comme un long historique lors de la première activation d’une catégorie, se résorbe sur plusieurs cycles quotidiens.
 
+`userTempHours` et `agentTempHours` ne suppriment que les fichiers qui n’appartiennent ni à un chat ni à un document :
+
+- un fichier téléversé qui n’a jamais rejoint un chat, comme celui d’un nouveau chat jamais envoyé
+- un fichier dont le chat n’existe plus
+- un fichier créé par un agent qu’aucun chat ne contient, y compris les fichiers de l’exécution d’un agent sur une tâche, dont l’historique n’est pas un chat
+
+Un fichier d’un chat qui existe encore est conservé quel que soit son âge et quel que soit l’état du chat : actif, dans la corbeille ou expiré en attendant la fin de son délai de grâce. Une fois le chat supprimé définitivement, ses fichiers n’appartiennent plus à aucun chat, et le prochain cycle supprime ceux qui dépassent leur durée, à condition que la catégorie soit activée. Les fichiers d’une personne sous conservation légale restent. Ces catégories ne gouvernent donc que les fichiers sans chat : la durée de vie des fichiers d’un chat suit celle du chat.
+
 `automationVersions` supprime les versions d’automatisation enregistrées plus anciennes que sa période. Elle est désactivée tant qu’un admin ne l’active pas, et les bornes livrées autorisent de 90 à 3650 jours. Quelle que soit la période, le nettoyage conserve ce que le produit lit encore : la version en service, les versions des dix dernières mises en service, toute version utilisée par une exécution, les vingt versions les plus récentes, les versions à partir desquelles celles-ci ont été restaurées ou sur lesquelles elles sont basées, et les versions enregistrées par une personne sous conservation légale. Un numéro de version n’est jamais réutilisé. Le nettoyage écrit un événement d’audit pour chaque automatisation qui a perdu des versions, en les nommant.
 
 La rétention des journaux d’audit est aussi propre à chaque organisation. Elle supprime le début éligible de sa chaîne d’audit, du plus ancien au plus récent, et s’arrête lorsqu’une ligne sous conservation légale doit rester. La durée plus courte d’un tenant ne réduit pas l’historique d’un autre.

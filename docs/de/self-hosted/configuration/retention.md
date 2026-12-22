@@ -57,6 +57,14 @@ Der Backend-Worker bereinigt Daten nach Zeitplan und getrennt je Organisation. T
 
 Jeder Lauf löscht je Kategorie und Organisation nur eine begrenzte Zahl von Datensätzen: bis zu 50.000 Chat-Filter-Ereignisse und bei allen anderen Kategorien Stapel von höchstens 1.000 Datensätzen. Ein größerer Rückstand, etwa eine lange Historie beim ersten Aktivieren einer Kategorie, wird über mehrere tägliche Läufe abgebaut.
 
+`userTempHours` und `agentTempHours` löschen nur Dateien, die zu keinem Chat und keinem Dokument gehören:
+
+- ein Upload, der nie in einem Chat angekommen ist, etwa eine Datei, die einem neuen Chat hinzugefügt und nie gesendet wurde
+- eine Datei, deren Chat es nicht mehr gibt
+- eine Datei, die ein Agent erstellt hat und die kein Chat enthält, darunter die Dateien, die ein Agent bei einem Aufgabenlauf erstellt hat; der Verlauf eines Laufs ist kein Chat
+
+Eine Datei in einem Chat, den es noch gibt, bleibt in jedem Alter erhalten, in welchem Zustand der Chat auch ist: aktiv, im Papierkorb oder abgelaufen und in seiner Schonfrist. Ist ein Chat endgültig gelöscht, gehören seine Dateien zu keinem Chat mehr, und der nächste Lauf löscht alle, die älter als ihr Zeitraum sind, sofern die Kategorie eingeschaltet ist. Die Dateien einer Person unter Aufbewahrungssperre bleiben. Diese Kategorien gelten also nur für Dateien ohne Chat: Wie lange die Dateien eines Chats leben, richtet sich allein danach, wie lange der Chat aufbewahrt wird.
+
 `automationVersions` entfernt gespeicherte Versionen von Automatisierungen, die älter als der gewählte Zeitraum sind. Die Kategorie ist aus, bis ein Admin sie einschaltet, und die mitgelieferten Grenzen erlauben 90 bis 3650 Tage. Unabhängig vom Zeitraum behält die Bereinigung, was das Produkt noch liest: die Live-Version, die Versionen der letzten zehn Live-Schaltungen, jede Version, die ein Lauf verwendet hat, die neuesten zwanzig Versionen, die Versionen, aus denen diese wiederhergestellt wurden oder auf denen sie basieren, und Versionen, die eine Person unter Aufbewahrungssperre gespeichert hat. Eine Versionsnummer wird nie erneut vergeben. Für jede Automatisierung, die Versionen verloren hat, schreibt die Bereinigung ein Audit-Ereignis, das sie benennt.
 
 Auch Audit-Einträge werden je Organisation aufbewahrt. Die Bereinigung entfernt den ältesten zulässigen zusammenhängenden Anfang ihrer Audit-Kette und stoppt an einem Eintrag, den eine Aufbewahrungssperre schützt. Eine kürzere Frist eines Mandanten verkürzt nicht die Historie eines anderen.

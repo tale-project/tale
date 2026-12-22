@@ -50,6 +50,10 @@ Chat-Anhänge gehören zu diesem Gespräch. Sie landen nicht automatisch in der 
 
 Eine neu erzeugte Antwort verwendet die gespeicherten Anhänge der ursprünglichen Nachricht. Soll der Assistent eine andere Dateiversion lesen, sende die neue Datei und benenne ausdrücklich die gewünschte Version.
 
+Eine Datei bleibt in ihrem Chat, solange der Chat aufbewahrt wird, egal wie alt sie ist. Das gilt für Dateien, die du gesendet hast, für Dateien, die der Assistent erstellt hat, und für Dateien, die du dem Nachrichtenfeld des Chats hinzugefügt, aber nicht gesendet hast. Die Bereinigung temporärer Dateien, die ein Admin einschalten kann, löscht nie eine Datei in einem Chat, den es noch gibt, auch nicht in einem Chat im [Papierkorb](/de/platform/admin/governance/trash): Wird ein Chat wiederhergestellt, kommen seine Dateien mit zurück.
+
+Ist ein Chat endgültig gelöscht, gehören seine Dateien zu keinem Chat mehr. Führt deine Organisation diese Bereinigung aus, löscht ihr nächster Lauf die Dateien, die älter als der eingestellte Zeitraum sind. Dateien, die zu keinem Chat gehören, etwa eine Datei, die du einem neuen Chat hinzugefügt und nie gesendet hast, folgen diesem Zeitraum von Anfang an.
+
 <Tip>
 
 Lege ein Briefing oder eine Richtlinie für wiederkehrende Fragen einmal im passenden Projekt ab. Starte weitere Chats dort, statt jedes Mal eine neue Kopie hochzuladen.
@@ -66,6 +70,7 @@ Lege ein Briefing oder eine Richtlinie für wiederkehrende Fragen einmal im pass
 | Der Assistent kennt den Namen, aber nicht den Inhalt | Prüfe Format und Verarbeitungsstatus. Wandle alte Dateien in ein unterstütztes modernes Format um. |
 | Ein Dokument zeigt **Nicht lesbar** | Die Prüfung auf Zugangsdaten oder die Datenschutzrichtlinie (PII) deiner Organisation lehnt seinen Inhalt ab. Entferne das Passwort, den Schlüssel oder die personenbezogenen Daten aus der Datei und hänge sie erneut an, oder frag einen Admin nach der Richtlinie. |
 | Ein Dokument zeigt **Kein lesbarer Text** oder **Lässt sich nicht öffnen** | Tale hat in der Datei keinen Text gefunden: Sie ist leer, ein Scan ohne Textebene, beschädigt oder mit einem Passwort geschützt. Hänge eine Kopie mit Textebene und ohne Passwort an. |
+| Eine Datei steht noch im Chat, lässt sich aber nicht öffnen | Versuche es noch einmal. Sagt die Vorschau weiterhin **Dokument konnte nicht geladen werden**, wurde die Datei entfernt: Der Name der Datei bleibt im Chat, sie lässt sich aber nicht mehr öffnen. Hänge die Datei in einer neuen Nachricht erneut an. Passiert es wieder, bitte einen Admin, die [Aufbewahrungszeiträume](/de/platform/admin/governance/policies-and-limits) deiner Organisation zu prüfen. |
 | Die Antwort erfindet Details aus einer Aufnahme | Vergleiche das Transkript mit der Aufnahme und liefere den korrigierten Abschnitt nach. |
 | Eine wartende Nachricht wird nicht gesendet | Prüfe den Status aller Anhänge einschließlich Videolinks. Entferne fehlerhafte Einträge oder versuche sie erneut. |
 | Ein entfernter Videolink erscheint wieder | Tale konnte ihn nicht entfernen; die eingeblendete Meldung nennt den Grund. Der Link bleibt angehängt. Entferne ihn erneut, sobald die Ursache behoben ist, etwa wenn deine Verbindung wieder steht oder nachdem du dich neu angemeldet hast. |

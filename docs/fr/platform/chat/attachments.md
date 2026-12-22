@@ -50,6 +50,10 @@ Les pièces jointes appartiennent à cette conversation. Elles ne rejoignent pas
 
 Une réponse régénérée utilise les pièces jointes enregistrées avec le message d’origine. Pour poser une question sur une autre version, envoie le nouveau fichier et indique laquelle l’assistant doit utiliser.
 
+Un fichier reste dans son chat tant que le chat est conservé, quel que soit son âge : un fichier que tu as envoyé, un fichier créé par l’assistant et un fichier ajouté au champ de message du chat sans être envoyé. Le nettoyage des fichiers temporaires qu’un admin peut activer ne supprime jamais un fichier d’un chat qui existe encore, y compris un chat dans la [Corbeille](/fr/platform/admin/governance/trash) : restaurer un chat restaure ses fichiers.
+
+Une fois le chat supprimé définitivement, ses fichiers n’appartiennent plus à aucun chat. Si ton organisation exécute ce nettoyage, son prochain cycle supprime les fichiers qui dépassent la période définie. Les fichiers qui n’appartiennent à aucun chat, comme un fichier ajouté à un nouveau chat et jamais envoyé, suivent cette période dès le départ.
+
 <Tip>
 
 Pour des questions récurrentes sur un brief ou une politique, ajoute le fichier une fois dans le projet approprié. Démarre les chats suivants dans ce projet au lieu d’importer une copie à chaque fois.
@@ -66,6 +70,7 @@ Pour des questions récurrentes sur un brief ou une politique, ajoute le fichier
 | L’assistant connaît le nom, mais pas le contenu | Vérifie le format et l’état du traitement. Convertis les anciens fichiers dans un format récent compatible. |
 | Un document affiche **Illisible** | La détection de secrets ou la politique de confidentialité (PII) de ton organisation refuse son contenu. Retire du fichier le mot de passe, la clé ou les données personnelles et joins-le de nouveau, ou interroge un admin sur la politique. |
 | Un document affiche **Aucun texte lisible** ou **Impossible à ouvrir** | Tale n’a trouvé aucun texte dans le fichier : il est vide, numérisé sans couche de texte, endommagé ou protégé par un mot de passe. Joins une copie avec une couche de texte et sans mot de passe. |
+| Un fichier garde son nom dans le chat mais ne s’ouvre pas | Réessaie une fois. Si l’aperçu affiche toujours **Échec du chargement du document**, le fichier a été supprimé : son nom reste dans le chat, mais il ne peut plus être ouvert. Joins de nouveau le fichier dans un nouveau message. Si cela se reproduit, demande à un admin de vérifier les [périodes de rétention](/fr/platform/admin/governance/policies-and-limits) de ton organisation. |
 | La réponse invente des détails d’un enregistrement | Compare la transcription à l’enregistrement et fournis le passage corrigé avant de continuer. |
 | Un message reste en attente | Vérifie chaque pièce jointe, y compris les liens vidéo. Retire les éléments en échec ou relance leur traitement. |
 | Un lien vidéo retiré réapparaît | Tale n’a pas pu le retirer, et le message affiché en donne la raison. Le lien reste joint. Retire-le de nouveau une fois la cause réglée, par exemple quand ta connexion est rétablie ou après t’être reconnecté. |

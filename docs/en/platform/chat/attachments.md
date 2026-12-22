@@ -50,6 +50,10 @@ Chat attachments belong to that conversation. They do not automatically enter th
 
 A regenerated reply uses the original message’s stored attachments. If you need to ask about a different version of a file, send the new file and identify which version the assistant should use.
 
+A file stays in its chat for as long as the chat is kept, however old it is: one you sent, one the assistant made, and one you added to the chat’s message field without sending it. The cleanup of temporary files that an admin can switch on never deletes a file in a chat that still exists, including a chat in the [Trash](/platform/admin/governance/trash), because restoring a chat restores its files.
+
+Once a chat is deleted for good, its files belong to no chat, and if your organization runs that cleanup, its next run removes the ones older than the period it sets. Files that belong to no chat, such as one you added to a new chat and never sent, follow that period from the start.
+
 <Tip>
 
 For recurring questions about a brief or policy, put the file in the appropriate project once. Start later chats inside that project instead of uploading a separate copy each time.
@@ -66,6 +70,7 @@ For recurring questions about a brief or policy, put the file in the appropriate
 | The assistant knows the name but not the contents | Check the format and processing status. Convert legacy files to a supported modern format. |
 | A document shows **Can't be read** | Your organization’s secret scan or privacy (PII) policy refuses its content. Remove the password, key, or personal data from the file and attach it again, or ask an admin about the policy. |
 | A document shows **No readable text** or **Can't be opened** | Tale found no text in the file: it is empty, a scan without a text layer, damaged, or password-protected. Attach a copy with a text layer and without a password. |
+| A file keeps its name in the chat but will not open | Try once more. If the preview still says **Couldn't load document**, the file has been removed: its name stays in the chat, but it cannot be opened. Attach the file again in a new message. If it happens again, ask an admin to check your organization’s [retention periods](/platform/admin/governance/policies-and-limits). |
 | The answer invents detail from a recording | Check the transcript against the recording and supply the corrected passage before continuing. |
 | A queued message has not sent | Inspect every attachment’s status, including video links. Remove or retry failed items. |
 | A removed video link comes back | Tale could not remove it, and the message that appears says why. The link is still attached. Remove it again once the cause is resolved, for example when your connection is back or after you sign in again. |
