@@ -60,6 +60,11 @@ const SECOND_MODEL: ComposerModelOption = {
   credential: { authMethod: 'env' },
 };
 
+/** The notice under a staged image when the picked model cannot see it. Read
+ * from the catalog, so the cases that assert it is absent cannot go vacuous
+ * the next time its copy changes. */
+const cannotSeeImages = () => i18n.t('modelCannotSeeImages', { ns: 'chat' });
+
 // Drafts persist in localStorage — each render gets its own conversation key
 // (and the store resets between tests) so text never leaks across cases.
 let draftSeq = 0;
@@ -955,11 +960,7 @@ describe('Composer image attachments', () => {
       attachments: [STAGED],
     });
 
-    expect(
-      screen.getByText(
-        "This model can't view images — it only sees their file names.",
-      ),
-    ).toBeInTheDocument();
+    expect(screen.getByText(cannotSeeImages())).toBeInTheDocument();
   });
 
   it('stays quiet when the picked model has vision', () => {
@@ -970,11 +971,7 @@ describe('Composer image attachments', () => {
       attachments: [STAGED],
     });
 
-    expect(
-      screen.queryByText(
-        "This model can't view images — it only sees their file names.",
-      ),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByText(cannotSeeImages())).not.toBeInTheDocument();
   });
 
   it('offers the attach entry in the + menu', async () => {
@@ -1075,11 +1072,7 @@ describe('Composer audio attachments', () => {
       ]),
     });
 
-    expect(
-      screen.queryByText(
-        "This model can't view images — it only sees their file names.",
-      ),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByText(cannotSeeImages())).not.toBeInTheDocument();
     expect(screen.getByText('Transcribed')).toBeInTheDocument();
   });
 });
@@ -1413,11 +1406,7 @@ describe('Composer document attachments', () => {
       attachments: [DOCUMENT],
     });
 
-    expect(
-      screen.queryByText(
-        "This model can't view images — it only sees their file names.",
-      ),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByText(cannotSeeImages())).not.toBeInTheDocument();
   });
 });
 

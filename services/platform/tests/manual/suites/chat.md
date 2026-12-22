@@ -745,11 +745,14 @@ i18n keys were pruned in #2919 — so this guide carries no canvas cases.
   Models**, **Model that reads images** on **Automatic**, or pinned): in a new
   chat pick a model without vision in the model picker, attach a screenshot of
   a slide that holds a heading, a table and a small diagram with arrows, and
-  ask for one slide per concept → The reply works from what the picture holds:
-  it quotes the heading and the table's figures, names the diagram's parts and
-  the direction of its arrows, and never says it cannot see the image or
-  tries to run an OCR program; the message you sent shows the picture and your
-  words only, never the reading. **Settings > Metrics > Usage** (**Top
+  ask for one slide per concept → Under the picture the composer's notice
+  (`chat.modelCannotSeeImages`) says the organization's vision model reads it,
+  if there is one, and that the model only sees file names otherwise. The
+  reply works from what the picture holds: it quotes the heading and the
+  table's figures, names the diagram's parts and the direction of its arrows,
+  and never says it cannot see the image or tries to run an OCR program; the
+  message you sent shows the picture and your words only, never the reading.
+  **Settings > Metrics > Usage** (**Top
   assistants**) counts one request under `image-read` for it, beside the
   chat's own. Ask a second question about the same picture → the reply still
   works from it, and no further `image-read` request is counted. Attach a

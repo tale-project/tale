@@ -290,7 +290,7 @@ viewImage: Bild ansehen
 removeAttachment: Anhang entfernen
 uploadingFile: Lädt hoch…
 cancelUpload: Upload abbrechen
-modelCannotSeeImages: Dieses Modell kann keine Bilder sehen — es bekommt nur die Dateinamen.
+modelCannotSeeImages: Dieses Modell kann keine Bilder sehen. Hat deine Organisation ein Vision-Modell, liest dieses die Bilder; sonst bekommt das Modell nur die Dateinamen.
 noModelCanSeeImages: Keines der verfügbaren Modelle kann Bilder sehen — sie bekommen nur die Dateinamen.
 imagesTooLargeForModel: '{names} {count, plural, one {ist} other {sind}} größer als {maxSize} MB — das Modell bekommt nur {count, plural, one {den Dateinamen} other {die Dateinamen}}.'
 fileTypes:
