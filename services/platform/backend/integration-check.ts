@@ -107,6 +107,7 @@ import { checkVersionDoors } from './domains/automations/version-doors.integrati
 import { checkVersionHistory } from './domains/automations/version-history.integration.ts';
 import { checkVersionRetention } from './domains/automations/version-retention.integration.ts';
 import { markAutomationWriterInTx } from './domains/automations/writer-protocol.ts';
+import { checkImageReadMetering } from './domains/chat/image-read-meter.integration.ts';
 import { checkChatProjectAgents } from './domains/chat/project-agents.integration.ts';
 import { chatSendAttachmentSchema } from './domains/chat/routes.ts';
 import { appendMessageRow } from './domains/chat/store.ts';
@@ -67221,6 +67222,10 @@ async function main(): Promise<void> {
       [
         'checkProjectBudgets',
         () => checkProjectBudgets(sql, baseUrl, authCtx, record),
+      ],
+      [
+        'checkImageReadMetering',
+        () => checkImageReadMetering(sql, authCtx, record),
       ],
       [
         'checkImmutableBudgetProjects',
