@@ -130,6 +130,17 @@ export interface SyncProviderAdapter {
     | 'google_drive.sync_config'
     | 'webdav.sync_config';
   singletonPrefix: string;
+  /**
+   * The source knows an item by WHERE it sits, not by an id that survives a
+   * move or a rename (a WebDAV server's paths): a folder that was renamed, a
+   * share that is not mounted at the moment and one that was deleted answer
+   * alike, and so does an empty listing. A source that sets this is never read
+   * as "deleted" — its adapter reports the failure instead of `notFound` — and
+   * a folder whose whole tree lists empty while the config owns mirrors fails
+   * the run and removes nothing. The owner says the files are gone for good by
+   * stopping the sync or deleting its folder.
+   */
+  pathIdentity?: boolean;
   /** Legacy metadata keys that may carry the external item id. */
   metadataItemIdKeys: readonly string[];
   resolveToken(
@@ -1618,6 +1629,18 @@ export async function syncOneConfigWith(
       }
       if (!listed.success) {
         throw new Error(listed.error ?? 'Failed to list folder contents');
+      }
+      if (adapter.pathIdentity === true && files.length === 0) {
+        const held = selectDocumentsToPrune(
+          config.id,
+          new Set<string>(),
+          await listProviderDocumentRefs(sql, adapter, config.organizationId),
+        ).length;
+        if (held > 0) {
+          throw new Error(
+            `The folder lists no files on the ${adapter.displayName} server, so its ${held} synced ${held === 1 ? 'document was' : 'documents were'} kept. If the files are gone for good, stop syncing the folder or delete its sync folder. If the server or its share is only away, the next run finds them again.`,
+          );
+        }
       }
     }
     return reconcileFolderWith(sql, adapter, {
