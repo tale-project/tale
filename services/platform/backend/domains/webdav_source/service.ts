@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import type { Sql, TransactionSql } from 'postgres';
 import { z } from 'zod/v4';
 
@@ -20,6 +22,7 @@ import {
   probeConnection,
   statEntry,
   walkTree,
+  type DavFile,
   type WebdavSession,
 } from '../../core/webdav_source/client.ts';
 import {
@@ -316,7 +319,10 @@ async function resolveWebdavTokenForRun(
       error: error instanceof Error ? error.message : 'The server is away',
     };
   }
-  return { success: true, token: encodeSession(resolved.session) };
+  return {
+    success: true,
+    token: encodeSession({ ...resolved.session, runId: randomUUID() }),
+  };
 }
 
 // ------------------------------------------------------------ the adapter
@@ -384,10 +390,86 @@ function hasNoBody(status: number): boolean {
   return status === 204 || status === 205 || status === 304;
 }
 
+// ------------------------------------------------- what a run's listing said
+
+/** What a listing said of one file. */
+interface ListedFile {
+  size: number;
+  modifiedAt?: number;
+  contentType?: string;
+}
+
+/**
+ * The engine asks for a file's properties before it downloads or skips it, and
+ * its walk has just been told them. One more request per file is what a share
+ * of thousands cannot afford every fifteen minutes (a TLS handshake each), so
+ * a run answers from its own listing and only asks the server about a file the
+ * listing did not name. Kept under the run's own mark (its token carries it),
+ * for a little longer than a run may last, and for a few runs at a time.
+ */
+const LISTED_TTL_MS = 35 * 60 * 1000;
+const LISTED_MAX_RUNS = 8;
+const listedByRun = new Map<
+  string,
+  { until: number; files: Map<string, ListedFile> }
+>();
+
+function rememberListed(
+  session: WebdavSession,
+  files: readonly DavFile[],
+): void {
+  if (session.runId === undefined) return;
+  const now = Date.now();
+  for (const [id, run] of listedByRun) {
+    if (run.until < now) listedByRun.delete(id);
+  }
+  const run = listedByRun.get(session.runId) ?? {
+    until: now,
+    files: new Map<string, ListedFile>(),
+  };
+  run.until = now + LISTED_TTL_MS;
+  for (const { entry } of files) {
+    run.files.set(entry.path, {
+      size: entry.size,
+      ...(entry.modifiedAt !== undefined
+        ? { modifiedAt: entry.modifiedAt }
+        : {}),
+      ...(entry.contentType !== undefined
+        ? { contentType: entry.contentType }
+        : {}),
+    });
+  }
+  // Newest last, so that the oldest run is the one that makes room.
+  listedByRun.delete(session.runId);
+  listedByRun.set(session.runId, run);
+  for (const oldest of listedByRun.keys()) {
+    if (listedByRun.size <= LISTED_MAX_RUNS) break;
+    listedByRun.delete(oldest);
+  }
+}
+
+function listedFile(
+  session: WebdavSession,
+  path: string,
+): ListedFile | undefined {
+  if (session.runId === undefined) return undefined;
+  const run = listedByRun.get(session.runId);
+  return run !== undefined && run.until >= Date.now()
+    ? run.files.get(path)
+    : undefined;
+}
+
+/** What a missing synced folder or file means to a person. */
+const NOT_THERE_SENTENCE =
+  'was not found on the server. It may have been renamed or moved, or its share is not mounted right now. Nothing was removed, and the next run looks again; if it is gone for good, stop syncing it.';
+
 export const WEBDAV_SYNC_ADAPTER: SyncProviderAdapter = {
   // Named as the protocol: the notice that names a failing sync carries it
   // into every language, and "WebDAV" reads the same in all of them.
   displayName: 'WebDAV',
+  // A path is all a server gives to know a file by: a rename, an unmounted
+  // share and a deletion read alike, so nothing is removed on a "not found".
+  pathIdentity: true,
   sourceProvider: WEBDAV_SOURCE.sourceProvider,
   configTable: WEBDAV_CONFIG_TABLE,
   configJobName: 'webdav.sync_config',
@@ -400,14 +482,18 @@ export const WEBDAV_SYNC_ADAPTER: SyncProviderAdapter = {
       const path = ownPath(session, args.itemId);
       if (!args.recursive) {
         const entries = await listFolder(session, path);
+        const files = entries.filter((entry) => !entry.isCollection);
+        rememberListed(
+          session,
+          files.map((entry) => ({ entry, relativePath: entry.name })),
+        );
         return {
           success: true,
-          files: entries
-            .filter((entry) => !entry.isCollection)
-            .map((entry) => toFileItem(session.baseUrl, entry)),
+          files: files.map((entry) => toFileItem(session.baseUrl, entry)),
         };
       }
       const files = await walkTree(session, path);
+      rememberListed(session, files);
       return {
         success: true,
         files: files.map((file) =>
@@ -418,14 +504,32 @@ export const WEBDAV_SYNC_ADAPTER: SyncProviderAdapter = {
       return {
         success: false,
         error:
-          error instanceof Error ? error.message : 'Failed to list the folder',
+          error instanceof WebdavSourceError && error.code === 'NOT_FOUND'
+            ? `The synced folder ${NOT_THERE_SENTENCE}`
+            : error instanceof Error
+              ? error.message
+              : 'Failed to list the folder',
       };
     }
   },
   getFileMetadata: async (itemId, token) => {
     try {
       const session = decodeSession(token);
-      const entry = await statEntry(session, ownPath(session, itemId));
+      const path = ownPath(session, itemId);
+      // The run's own listing already said it; ask the server only for a file
+      // it did not name (a single-file sync, a file added since).
+      const entry: ListedFile | undefined =
+        listedFile(session, path) ??
+        (await (async () => {
+          const found = await statEntry(session, path);
+          if (found.isCollection) {
+            throw new WebdavSourceError(
+              'NOT_FOUND',
+              `"${path}" is a folder, not a file.`,
+            );
+          }
+          return found;
+        })());
       return {
         success: true,
         data: {
@@ -443,10 +547,13 @@ export const WEBDAV_SYNC_ADAPTER: SyncProviderAdapter = {
       return {
         success: false,
         error:
-          error instanceof Error ? error.message : 'Failed to read the file',
-        // Only a definitive answer from the server counts as "gone": the
-        // engine removes the mirrors on it.
-        ...(code === 'NOT_FOUND' ? { notFound: true } : {}),
+          code === 'NOT_FOUND' && error instanceof Error
+            ? `${error.message.replace(/ was not found\.$/, '')} ${NOT_THERE_SENTENCE}`
+            : error instanceof Error
+              ? error.message
+              : 'Failed to read the file',
+        // Never `notFound`: the engine would remove the mirrors on it, and a
+        // path that is not there may only be a share that is away.
         ...(code === 'UNAUTHORIZED' ? { unauthorized: true } : {}),
       };
     }
@@ -460,6 +567,18 @@ export const WEBDAV_SYNC_ADAPTER: SyncProviderAdapter = {
     const opened = await openFile(session, ownPath(session, itemId), {
       timeoutMs: WEBDAV_DOWNLOAD_TIMEOUT_MS,
     });
+    if (opened.status < 200 || opened.status >= 300) {
+      // What the server says with a refusal is its error page: no part of it
+      // is carried into the log or a result — the status says it.
+      await opened.close();
+      return {
+        response: new Response(null, {
+          status: opened.status,
+          statusText: opened.statusText,
+        }),
+        release: () => Promise.resolve(),
+      };
+    }
     return {
       response: new Response(hasNoBody(opened.status) ? null : opened.body, {
         status: opened.status,

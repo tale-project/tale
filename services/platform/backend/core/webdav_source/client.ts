@@ -43,12 +43,17 @@ export interface WebdavSession {
   authorization: string;
   /** The operator named the host: it may sit on a private network. */
   operatorAllowed: boolean;
+  /** One sync run's own mark: what the run's listing learned of each file is
+   * kept under it (`domains/webdav_source/service.ts`), and no other run, nor
+   * another member's, can read it. */
+  runId?: string | undefined;
 }
 
 const sessionSchema = z.object({
   baseUrl: z.string().min(1),
   authorization: z.string().min(1),
   operatorAllowed: z.boolean(),
+  runId: z.string().min(1).optional(),
 });
 
 /** The opaque credential the sync engine carries between calls (its

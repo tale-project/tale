@@ -5,6 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { importFilesFrom } from '../../core/cloud_import/import_files.ts';
 import {
+  decryptSecret,
+  type EncryptedSecret,
+} from '../../core/lib/secret_box.ts';
+import {
   encodeSession,
   openFile,
   probeConnection,
@@ -76,7 +80,15 @@ function grantsTable(initial: Row | null = null) {
       return Promise.resolve([]);
     }
     if (text.includes("status = 'revoked'") && row !== null) {
-      row = { ...row, status: 'revoked', encryptedData: values[0] };
+      // The sealed value is replaced only where the statement sets it, so a
+      // revoke that forgot to is seen by what the table still holds.
+      row = {
+        ...row,
+        status: 'revoked',
+        ...(text.includes('encrypted_data =')
+          ? { encryptedData: values[0] }
+          : {}),
+      };
       return Promise.resolve([{ id: 'g-1' }]);
     }
     return Promise.resolve([]);
@@ -152,7 +164,13 @@ describe('the member’s connection', () => {
 
   it('is gone for good once disconnected: the password is replaced, not flagged [WDSRC-R5]', async () => {
     const table = await saved('S3cret-pw');
+    const sealed = table.row()?.encryptedData;
+    expect(decryptSecret(sealed as EncryptedSecret)).toContain('S3cret-pw');
     await expect(revokeWebdavConnection(table.sql, ref)).resolves.toBe(true);
+    // The stored value itself is another one, and opens into no password.
+    const after = table.row()?.encryptedData;
+    expect(after).not.toEqual(sealed);
+    expect(decryptSecret(after as EncryptedSecret)).not.toContain('S3cret-pw');
     expect(JSON.stringify(table.row())).not.toContain('S3cret-pw');
     expect(await readWebdavConnection(table.sql, ref)).toEqual({
       connected: false,
@@ -286,15 +304,20 @@ describe('what the sync adapter reads', () => {
     expect(meta.notFound).toBeUndefined();
   });
 
-  it('takes “gone” only from the server saying so [WDSRC-R10]', async () => {
+  it('never reads a path the server does not have as a deletion, since a share that is away answers alike [WDSRC-R10]', async () => {
     const id = webdavItemId(BASE, '/Shared/a.pdf');
+    expect(WEBDAV_SYNC_ADAPTER.pathIdentity).toBe(true);
     vi.mocked(statEntry).mockRejectedValueOnce(
-      new WebdavSourceError('NOT_FOUND', 'not found'),
+      new WebdavSourceError('NOT_FOUND', '"/Shared/a.pdf" was not found.'),
     );
-    expect(await WEBDAV_SYNC_ADAPTER.getFileMetadata(id, token)).toMatchObject({
+    const missing = await WEBDAV_SYNC_ADAPTER.getFileMetadata(id, token);
+    expect(missing).toMatchObject({
       success: false,
-      notFound: true,
+      error: expect.stringMatching(
+        /not found on the server.*Nothing was removed/,
+      ),
     });
+    expect(missing.notFound).toBeUndefined();
     for (const code of ['UNREACHABLE', 'SERVER_ERROR', 'FORBIDDEN'] as const) {
       vi.mocked(statEntry).mockRejectedValueOnce(
         new WebdavSourceError(code, 'trouble'),
@@ -303,6 +326,168 @@ describe('what the sync adapter reads', () => {
       expect(meta.success).toBe(false);
       expect(meta.notFound).toBeUndefined();
     }
+    // A refused password is still told as that: the import asks for it again.
+    vi.mocked(statEntry).mockRejectedValueOnce(
+      new WebdavSourceError('UNAUTHORIZED', 'refused'),
+    );
+    expect(await WEBDAV_SYNC_ADAPTER.getFileMetadata(id, token)).toMatchObject({
+      success: false,
+      unauthorized: true,
+    });
+  });
+
+  it('says a synced folder that is not there is away, and lists nothing [WDSRC-R19]', async () => {
+    vi.mocked(walkTree).mockRejectedValueOnce(
+      new WebdavSourceError('NOT_FOUND', '"/Shared" was not found.'),
+    );
+    const listed = await WEBDAV_SYNC_ADAPTER.listFolderContents({
+      itemId: webdavItemId(BASE, '/Shared'),
+      token,
+      recursive: true,
+    });
+    expect(listed.success).toBe(false);
+    expect(listed.files).toBeUndefined();
+    expect(listed.error).toMatch(
+      /synced folder.*not found.*Nothing was removed/,
+    );
+  });
+
+  it('answers a file’s properties from the run’s own listing, and asks the server only about what it did not name', async () => {
+    const run = encodeSession({ ...session, runId: 'run-1' });
+    const file = (name: string, size: number) => ({
+      relativePath: name,
+      entry: {
+        path: `/Shared/${name}`,
+        name,
+        isCollection: false,
+        size,
+        modifiedAt: 1_700_000_000_000 + size,
+        contentType: 'application/pdf',
+      },
+    });
+    vi.mocked(walkTree).mockResolvedValue([
+      file('a.pdf', 10),
+      file('b.pdf', 20),
+    ]);
+    await WEBDAV_SYNC_ADAPTER.listFolderContents({
+      itemId: webdavItemId(BASE, '/Shared'),
+      token: run,
+      recursive: true,
+    });
+
+    const named = await WEBDAV_SYNC_ADAPTER.getFileMetadata(
+      webdavItemId(BASE, '/Shared/b.pdf'),
+      run,
+    );
+    expect(named).toEqual({
+      success: true,
+      data: {
+        mimeType: 'application/pdf',
+        size: 20,
+        modifiedAt: 1_700_000_000_020,
+      },
+    });
+    expect(statEntry).not.toHaveBeenCalled();
+
+    // A file the listing did not name is asked of the server.
+    vi.mocked(statEntry).mockResolvedValue({
+      path: '/Shared/new.pdf',
+      name: 'new.pdf',
+      isCollection: false,
+      size: 5,
+    });
+    await WEBDAV_SYNC_ADAPTER.getFileMetadata(
+      webdavItemId(BASE, '/Shared/new.pdf'),
+      run,
+    );
+    expect(statEntry).toHaveBeenCalledTimes(1);
+
+    // Another run, and a token with no run at all, are told nothing of it.
+    for (const other of [
+      encodeSession({ ...session, runId: 'run-2' }),
+      token,
+    ]) {
+      vi.mocked(statEntry).mockClear();
+      vi.mocked(statEntry).mockResolvedValue({
+        path: '/Shared/b.pdf',
+        name: 'b.pdf',
+        isCollection: false,
+        size: 21,
+      });
+      const meta = await WEBDAV_SYNC_ADAPTER.getFileMetadata(
+        webdavItemId(BASE, '/Shared/b.pdf'),
+        other,
+      );
+      expect(statEntry).toHaveBeenCalledTimes(1);
+      expect(meta).toMatchObject({ success: true, data: { size: 21 } });
+    }
+  });
+
+  it('forgets a run’s listing after a while, and keeps only a few runs at a time', async () => {
+    const entry = (name: string) => ({
+      relativePath: name,
+      entry: {
+        path: `/Shared/${name}`,
+        name,
+        isCollection: false,
+        size: 1,
+      },
+    });
+    vi.mocked(walkTree).mockResolvedValue([entry('a.pdf')]);
+    const id = webdavItemId(BASE, '/Shared/a.pdf');
+    vi.mocked(statEntry).mockResolvedValue({
+      path: '/Shared/a.pdf',
+      name: 'a.pdf',
+      isCollection: false,
+      size: 2,
+    });
+    const list = (runId: string) =>
+      WEBDAV_SYNC_ADAPTER.listFolderContents({
+        itemId: webdavItemId(BASE, '/Shared'),
+        token: encodeSession({ ...session, runId }),
+        recursive: true,
+      });
+    const read = async (runId: string) =>
+      (
+        await WEBDAV_SYNC_ADAPTER.getFileMetadata(
+          id,
+          encodeSession({ ...session, runId }),
+        )
+      ).data?.size;
+
+    // Past eight runs the oldest is the one forgotten.
+    for (let n = 0; n < 9; n += 1) await list(`many-${n}`);
+    expect(await read('many-8')).toBe(1);
+    expect(await read('many-0')).toBe(2);
+
+    // And a run's listing does not outlive a run.
+    vi.useFakeTimers();
+    try {
+      await list('old');
+      expect(await read('old')).toBe(1);
+      vi.setSystemTime(Date.now() + 36 * 60 * 1000);
+      expect(await read('old')).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('will not take a folder for a file', async () => {
+    vi.mocked(statEntry).mockResolvedValue({
+      path: '/Shared/docs',
+      name: 'docs',
+      isCollection: true,
+      size: 0,
+    });
+    const meta = await WEBDAV_SYNC_ADAPTER.getFileMetadata(
+      webdavItemId(BASE, '/Shared/docs'),
+      token,
+    );
+    expect(meta).toMatchObject({
+      success: false,
+      error: expect.stringContaining('is a folder'),
+    });
+    expect(meta.notFound).toBeUndefined();
   });
 
   it('reads the size and modified time, no hash: the change key of a server that gives none', async () => {
@@ -345,6 +530,28 @@ describe('what the sync adapter reads', () => {
     expect(openFile).toHaveBeenCalledWith(session, '/a.txt', {
       timeoutMs: expect.any(Number),
     });
+  });
+
+  it('hands the engine a refusal as its status alone, never the server’s page, and lets go at once', async () => {
+    const close = vi.fn(async () => {});
+    vi.mocked(openFile).mockResolvedValue({
+      status: 403,
+      statusText: 'Forbidden',
+      headers: new Headers({ 'content-type': 'text/html' }),
+      body: new Response('<html>403 for /home/ada/.ssh and more</html>').body,
+      finalUrl: `${BASE}/a.txt`,
+      close,
+    });
+    const opened = await WEBDAV_SYNC_ADAPTER.openContent?.({
+      itemId: webdavItemId(BASE, '/a.txt'),
+      token,
+    });
+    expect(opened?.response.status).toBe(403);
+    expect(opened?.response.ok).toBe(false);
+    expect(await opened?.response.text()).toBe('');
+    expect(close).toHaveBeenCalledTimes(1);
+    await opened?.release();
+    expect(close).toHaveBeenCalledTimes(1);
   });
 
   it('will not open a file of another server', async () => {
