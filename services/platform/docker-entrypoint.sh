@@ -102,8 +102,14 @@ install_ssrf_firewall() {
         case "$webdav_address" in
           169.254.*|0.*|127.*) continue ;;
         esac
-        iptables -A OUTPUT -d "${webdav_address}/32" -j ACCEPT 2>/dev/null || \
-          log_warn "iptables: failed to pass the WebDAV source host ${webdav_entry} (${webdav_address})"
+        webdav_label="$webdav_entry"
+        [ "$webdav_entry" = "$webdav_address" ] || webdav_label="${webdav_entry} (${webdav_address})"
+        if iptables -A OUTPUT -d "${webdav_address}/32" -j ACCEPT 2>/dev/null; then
+          # The one line that tells an operator the fence lets the NAS through.
+          log_info "TALE_WEBDAV_SOURCE_HOSTS: ${webdav_label} passes the egress fence"
+        else
+          log_warn "iptables: failed to pass the WebDAV source host ${webdav_label}"
+        fi
       done
     done
   fi

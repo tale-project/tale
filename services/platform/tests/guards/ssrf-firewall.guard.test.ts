@@ -67,6 +67,8 @@ interface HarnessResult {
   rules: string[];
   /** Every iptables invocation, in order. */
   calls: string[];
+  /** What the firewall's `log_info` said. */
+  stdout: string;
   stderr: string;
   status: number | null;
 }
@@ -150,7 +152,7 @@ function runFirewall(options: {
     driver,
     [
       'set -u',
-      'log_info() { :; }',
+      'log_info() { echo "INFO: $*"; }',
       'log_warn() { echo "WARN: $*" >&2; }',
       extractFirewallFunction(),
       'install_ssrf_firewall',
@@ -176,6 +178,7 @@ function runFirewall(options: {
   return {
     rules: calls.filter((line) => line.startsWith('-A OUTPUT')),
     calls,
+    stdout: result.stdout,
     stderr: result.stderr,
     status: result.status,
   };
@@ -249,7 +252,7 @@ describe('install_ssrf_firewall rule program', () => {
       rules.filter((r) => r.endsWith('-j ACCEPT') && !r.includes('172.18.'));
 
     it('passes a NAS the operator named, by address and by name, and nothing else of the private space', () => {
-      const { rules, status } = runFirewall({
+      const { rules, stdout, status } = runFirewall({
         withIp: true,
         routes: LINK_ROUTES,
         webdavSourceHosts: '192.168.1.20, nas.lan;\nnas2.lan.',
@@ -259,6 +262,16 @@ describe('install_ssrf_firewall rule program', () => {
         },
       });
       expect(status).toBe(0);
+      // Each pass-rule is said once, so an operator can tell from the log that
+      // the fence lets the NAS through.
+      expect(
+        stdout.split('\n').filter((line) => line.includes('passes the egress')),
+      ).toEqual([
+        'INFO: TALE_WEBDAV_SOURCE_HOSTS: 192.168.1.20 passes the egress fence',
+        'INFO: TALE_WEBDAV_SOURCE_HOSTS: nas.lan (192.168.1.30) passes the egress fence',
+        'INFO: TALE_WEBDAV_SOURCE_HOSTS: nas.lan (192.168.1.31) passes the egress fence',
+        'INFO: TALE_WEBDAV_SOURCE_HOSTS: nas2.lan (10.20.0.5) passes the egress fence',
+      ]);
       expect(
         accepts(rules).filter((rule) => !rule.includes('10.89.0.0/24')),
       ).toEqual([
@@ -286,13 +299,14 @@ describe('install_ssrf_firewall rule program', () => {
     });
 
     it('never passes an address in link-local, loopback or this-network space, named or resolved', () => {
-      const { rules, status } = runFirewall({
+      const { rules, stdout, status } = runFirewall({
         withIp: true,
         routes: LINK_ROUTES,
         webdavSourceHosts: '169.254.169.254,127.0.0.1,0.0.0.0,sneaky.lan',
         names: { 'sneaky.lan': ['169.254.10.10', '127.0.0.9'] },
       });
       expect(status).toBe(0);
+      expect(stdout).not.toContain('passes the egress fence');
       expect(
         accepts(rules).filter((rule) => !rule.includes('10.89.0.0/24')),
       ).toEqual([]);
