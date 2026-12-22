@@ -615,6 +615,24 @@ records and delete them after.
   (`documents.syncHealth.badge.failed`), removes nothing, and asks nobody to
   reconnect.
 
+- [ ] `KNOW-F46` · **A folder the server cannot show is not a deletion** — With
+  the sync of KNOW-F43 running and its documents indexed, rename `Contracts`
+  on the server to `Contracts 2026` and let the next run happen (≤ 15 min) →
+  the `Contracts` folder row's **Source** cell turns to the red warning sign
+  tipped **Sync failed** (`documents.syncHealth.badge.failed`); its dialog's
+  error details say the synced folder was not found on the server and that
+  nothing was removed, and every document is still there. Rename it back →
+  after the next run the sign is gone and the same documents stand, none
+  imported again. Now delete every file below `Contracts` on the server, keeping
+  the folder → the next run fails the same way, its details saying the folder
+  lists no files and that its documents were kept; put one file back → the next
+  run succeeds, the files deleted on the server are gone from Tale and the one
+  put back is there. A shared folder that a NAS has not mounted (an encrypted
+  one after a reboot) answers like the rename or like the emptied folder: no
+  document goes while it is away, and the sync resumes by itself once it is
+  back. **Open menu** on the row → **Stop syncing** ends a sync whose folder is
+  gone for good, and the documents stay.
+
 ## Boundary & error tests
 
 - [ ] `KNOW-B1` · **Required name** — KNOW-F4/KNOW-F5/KNOW-F6 manual entry:
@@ -1007,6 +1025,18 @@ records and delete them after.
   `documents.webdavSource.failure.forbidden`, and a folder deleted while the
   dialog is open answers `documents.webdavSource.failure.notFound` without
   closing the dialog.
+
+- [ ] `KNOW-B34` · **A closed folder is not a wrong password, and a share's
+  name may hold a space** — Connected (KNOW-F42) as an account the server
+  refuses one folder to (on Apache, a `Require user` for that folder answers
+  401, not 403): open that folder → the
+  `documents.webdavSource.failure.forbidden` sentence under the list, the
+  dialog stays signed in and on the parent folder, **Reconnect WebDAV server**
+  is offered nowhere, no sync row turns red and the bell stays empty. Connect
+  with an address that names a share whose name holds a space, such as
+  `https://host:5006/Gemeinsame Dateien`, and again with an umlaut in it
+  (`Büro`) → **Connected as …** and the share's folders open, rather than the
+  `documents.webdavSource.failure.notWebdav` sentence.
 
 ## Accessibility (WCAG 2.1 AA)
 

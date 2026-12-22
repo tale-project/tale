@@ -32,7 +32,8 @@ appears in no answer, no log line and no error sentence.
 
 A server on the public internet is reached over `https://`. A server on a private network (a NAS
 at `192.168.1.20`), and any server over plain `http://`, only when an administrator has named its
-host in `TALE_WEBDAV_SOURCE_HOSTS`. A cloud metadata address is never reachable, named or not.
+host in `TALE_WEBDAV_SOURCE_HOSTS`. A cloud metadata address, and any other link-local, "this network"
+or multicast address, is never reachable, named or not.
 
 - **Example**: Ada enters `https://192.168.1.20:5006` on a deployment whose administrator named no
   hosts → she is told that address is on a private network and an administrator must allow it
@@ -59,15 +60,20 @@ needing a reconnect; the documents they brought in stay.
 ### WDSRC-R6 · A listing that does not name the folder asked for is an error
 
 A web page, a login screen or a multistatus without the folder itself is never read as an empty
-folder, because a sync removes every document the listing does not name.
+folder, because a sync removes every document the listing does not name. Neither is an answer that
+stops before its end, or one that holds an entry the server could not read or describe: the run
+fails. Only an entry the server hides (403) or says is gone (404, 410) is left out.
 
 - **Example**: A firewall answers Ada's sync with a login page → the run fails and her documents
   stay.
+- **Example**: The NAS drops the connection half-way through a listing → the run fails; it does not
+  read the half it got as a smaller folder.
 
 ### WDSRC-R7 · A folder too large to list in full fails the run
 
-A folder with more than 10,000 entries, a tree of more than 20,000 files or 5,000 folders, or a
-listing cut short is refused, and nothing is removed because of it.
+A folder with more than 10,000 entries (an answer past 8 MiB counts as more), a tree of more than
+20,000 files or 5,000 folders, or a walk of the tree that takes more than ten minutes is refused,
+and nothing is removed because of it.
 
 - **Example**: Noah syncs a share of 30,000 files → the run fails with a sentence asking him to
   select smaller folders, and no document is removed.
@@ -89,13 +95,29 @@ downloaded again; one that did not is skipped on every run.
 - **Example**: Mia's folder is synced again and one file is untouched since the last run → that
   file is skipped.
 
-### WDSRC-R10 · Something is removed from Tale only when the server says it is gone
+### WDSRC-R10 · Something is removed from Tale only when a listing that succeeded no longer names it
 
-A file or folder answered "not found" by the server is removed with its mirror. A server that
-is unreachable, refuses access or fails does not remove anything.
+A file or folder that the listing of its folder no longer names is removed with its mirror. A
+server that is unreachable, refuses access or fails, an entry it could not read, and a synced folder
+or file it says is not there remove nothing.
 
-- **Example**: Ada's NAS is switched off during a run → the run fails, and her documents stay;
-  once the NAS answers that a folder no longer exists, its mirror is removed.
+- **Example**: Ada's NAS is switched off during a run → the run fails, and her documents stay; Noah
+  deletes a file on the NAS → the next listing of its folder no longer names it, and its mirror is
+  removed.
+
+### WDSRC-R19 · A synced folder that is not found, or lists no file at all, fails the run and removes nothing
+
+A server knows a file by its path, so a folder that was renamed or moved, a share that is not mounted
+at the moment, and one that was deleted look alike, and so does a tree that lists empty. Such a run
+fails with a sentence that says what to do; the sync stays and the documents stay. When the folder
+is back at its path, or files return, the next run heals it. Stopping the sync (documents stay) or
+deleting its folder (documents go) is how its owner says the files are gone for good.
+
+- **Example**: Ada's encrypted share is not mounted after the NAS rebooted → her sync fails with
+  "not found on the server … nothing was removed"; once she unlocks the share the next run succeeds
+  by itself, and no document was lost.
+- **Example**: Mia empties the whole synced folder on purpose → the sync fails and tells her to stop
+  it or delete its folder; her documents stay until she does.
 
 ## Which server a sync belongs to
 
@@ -122,7 +144,8 @@ or stops them and starts new ones.
 
 A sync run asks the server for its top folder first. A refused password marks the connection as
 needing a reconnect and notifies the member who owns the sync straight away, as for a drive whose
-access was withdrawn.
+access was withdrawn. A refusal met only below the top folder is asked of the top folder too: where
+it accepts the password, it was that folder's permission, and the connection is not marked.
 
 - **Example**: Ada changes her NAS password → the next run marks her connection and she is told
   to reconnect, instead of an unexplained failed listing an hour later.
@@ -139,8 +162,9 @@ The connection stays usable.
 
 ### WDSRC-R15 · A sync import registers the sync and reads the files in the background
 
-Choosing Sync answers at once: it creates the sync of each ticked folder or file, creates the
-folder it fills and queues the first run. The files arrive as that run reads them.
+Choosing Sync answers at once: it asks the server, with the member's own connection, for each ticked
+folder or file (one the account cannot see registers nothing), creates the sync of each, creates
+the folder it fills and queues the first run. The files arrive as that run reads them.
 
 - **Example**: Noah ticks a folder of 3,000 files and chooses Sync → he is told the sync started
   within a moment; the documents appear as the run works through them.
@@ -185,3 +209,8 @@ the app's own refusal (`RBAC_FORBIDDEN`), before the server is dialled or anythi
   Tale could not file them. A folder moved on the server from within the cap to below it leaves the
   sync's listing, and its mirrors go with it.
 - **Writing back to the server**: the source is read-only; nothing Tale does changes the NAS.
+- **Renames and moves**: a file or folder is known by its path, so a file renamed on the server is a
+  removal and a new document, and a renamed synced folder fails its sync until it is stopped and
+  started again for the new name.
+- **One request per folder, on a new connection each time**: the guarded client dials afresh for
+  every request, so a share of thousands of folders costs a handshake for each.

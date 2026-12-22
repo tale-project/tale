@@ -218,7 +218,7 @@ TALE_WEBDAV_SOURCE_HOSTS=192.168.1.20,nas.lan
 - Separate entries with commas; semicolons, spaces and line breaks work too. Each is a bare host name or IP address: no `https://`, no port, no path, no wildcard and no network range.
 - An entry matches exactly, ignoring case. `192.168.1.20` does not admit `192.168.1.21`, and `nas.lan` does not admit `files.nas.lan`. Write the host as members will type it. A name counts as private when it resolves to a private address.
 - A listed host can also be reached over plain `http://`, on port 5005. The password then travels unencrypted with every request, so keep plain http to a network you trust.
-- Cloud metadata addresses stay refused whatever the list says, and so do the rest of the link-local range (`169.254.0.0/16`), loopback addresses and `0.0.0.0/8`.
+- Cloud metadata addresses stay refused whatever the list says, and so do the rest of the link-local range (`169.254.0.0/16`), `0.0.0.0/8` and the multicast and reserved ranges, when an entry is such an address itself. A loopback address (`127.0.0.1`, `localhost`) can be listed, since a test server sits there, but a NAS never needs it and it lets members reach the backend's own services: leave it out.
 - The list applies to the whole deployment: every member who can write to the knowledge base, in every organization, can ask Tale to connect to a listed host, with any credentials they type.
 - Take a host off the list and the syncs that used it fail with a message that names the host. The documents they brought in stay, and nobody is asked to reconnect.
 
