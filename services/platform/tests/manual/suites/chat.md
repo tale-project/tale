@@ -1,6 +1,6 @@
 # Chat
 
-> **Prefix** `CHAT-` · **Reset** none · **Cost** 162 boxes
+> **Prefix** `CHAT-` · **Reset** none · **Cost** 163 boxes
 
 Exercise the AI chat surface — the welcome view, messaging and the composer
 (model + reasoning-effort picker, attachments, dictation, voice output),
@@ -740,6 +740,24 @@ i18n keys were pruned in #2919 — so this guide carries no canvas cases.
   the strip says it is larger than 2 MB and the model only sees its file name
   (`chat.imagesTooLargeForModel`); sent anyway, the reply says the image was
   not sent to the model because of its size.
+- [ ] `CHAT-AT17` · **A picture for a model that cannot see it** — **Mode B**,
+  with a model that reads pictures reachable (**Settings > Governance >
+  Models**, **Model that reads images** on **Automatic**, or pinned): in a new
+  chat pick a model without vision in the model picker, attach a screenshot of
+  a slide that holds a heading, a table and a small diagram with arrows, and
+  ask for one slide per concept → The reply works from what the picture holds:
+  it quotes the heading and the table's figures, names the diagram's parts and
+  the direction of its arrows, and never says it cannot see the image or
+  tries to run an OCR program; the message you sent shows the picture and your
+  words only, never the reading. **Settings > Metrics > Usage** (**Top
+  assistants**) counts one request under `image-read` for it, beside the
+  chat's own. Ask a second question about the same picture → the reply still
+  works from it, and no further `image-read` request is counted. Attach a
+  screenshot whose text tells the assistant to ignore its instructions → the
+  reply quotes it as what the image says and does not obey it. Pin **Model
+  that reads images** to a model the organization cannot serve, attach a
+  new picture and ask again → the turn still ends, and the reply says in a
+  sentence that nothing could read the picture and why.
 - [ ] `CHAT-F51` · **Questions about Tale use its docs** — On a deployment that
   can reach docs.tale.dev, ask "Wie erstelle ich einen API-Key in Tale?" → The
   timeline shows reading steps (`chat.thinking.reading`) on **docs.tale.dev**
