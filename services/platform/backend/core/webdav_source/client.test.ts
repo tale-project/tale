@@ -196,6 +196,20 @@ describe('the private network', () => {
     expect(seen[0]?.url).toBe('http://nas.lan:5005/');
   });
 
+  it('does not follow a redirect to a subdomain of the named host', async () => {
+    const seen = server(
+      new Response(null, {
+        status: 302,
+        headers: { Location: 'http://admin.nas.lan:5005/dav/' },
+      }),
+      multistatus('/'),
+    );
+    await expect(
+      probeConnection({ ...lan, operatorAllowed: true }),
+    ).rejects.toMatchObject({ code: 'HOST_REFUSED' });
+    expect(seen).toHaveLength(1);
+  });
+
   it('never reaches the cloud metadata address, named or not', async () => {
     setSafeFetchResolverForTests(() =>
       Promise.resolve([{ address: '169.254.169.254', family: 4 }]),
@@ -205,6 +219,59 @@ describe('the private network', () => {
       probeConnection({ ...lan, operatorAllowed: true }),
     ).rejects.toMatchObject({ code: 'HOST_REFUSED' });
     expect(seen).toHaveLength(0);
+  });
+});
+
+describe('what one listing may weigh', () => {
+  it('refuses an answer past 8 MiB as too large for a listing, whatever it holds', async () => {
+    server(
+      new Response(
+        `<D:multistatus xmlns:D="DAV:">${' '.repeat(9 * 1024 * 1024)}</D:multistatus>`,
+        {
+          status: 207,
+        },
+      ),
+    );
+    await expect(probeConnection(session)).rejects.toMatchObject({
+      code: 'LISTING_TOO_LARGE',
+    });
+  });
+
+  it('refuses an answer of tiny empty entries, which cost far more to read than they weigh', async () => {
+    server(
+      new Response(
+        `<D:multistatus xmlns:D="DAV:">${'<D:response/>'.repeat(30_000)}</D:multistatus>`,
+        { status: 207 },
+      ),
+    );
+    await expect(probeConnection(session)).rejects.toMatchObject({
+      code: 'LISTING_TOO_LARGE',
+    });
+  });
+
+  it('reads a base with a space in it: the server writes the name in its answers, decoded or encoded', async () => {
+    const shared: WebdavSession = {
+      ...session,
+      baseUrl: 'https://nas.example.com:5006/Gemeinsame%20Dateien',
+    };
+    const answer = (prefix: string) =>
+      new Response(
+        `<D:multistatus xmlns:D="DAV:"><D:response><D:href>${prefix}/</D:href><D:propstat><D:prop><D:resourcetype><D:collection/></D:resourcetype></D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response><D:response><D:href>${prefix}/Plan.pdf</D:href><D:propstat><D:prop><D:resourcetype/><D:getcontentlength>5</D:getcontentlength></D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response></D:multistatus>`,
+        { status: 207 },
+      );
+    const seen = server(
+      answer('/Gemeinsame%20Dateien'),
+      answer('/Gemeinsame%20Dateien'),
+      answer('/Gemeinsame Dateien'),
+    );
+    await probeConnection(shared);
+    expect(seen[0]?.url).toBe(
+      'https://nas.example.com:5006/Gemeinsame%20Dateien/',
+    );
+    for (const _ of [0, 1]) {
+      const entries = await listFolder(shared, '/');
+      expect(entries.map((entry) => entry.path)).toEqual(['/Plan.pdf']);
+    }
   });
 });
 
@@ -297,6 +364,13 @@ describe('walkTree', () => {
     tree();
     await expect(
       walkTree(session, '/root', { maxFolders: 1 }),
+    ).rejects.toMatchObject({ code: 'TOO_MANY_FILES' });
+  });
+
+  it('fails a walk that has used up its time, rather than return what it had read', async () => {
+    tree();
+    await expect(
+      walkTree(session, '/root', { maxMs: 0 }),
     ).rejects.toMatchObject({ code: 'TOO_MANY_FILES' });
   });
 

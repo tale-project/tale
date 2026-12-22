@@ -257,6 +257,199 @@ describe('readMultistatus — a hostile server', () => {
   });
 });
 
+describe('readMultistatus — an answer that fails the run instead of shortening the folder', () => {
+  const folder = (href: string) =>
+    `<D:response><D:href>${href}</D:href><D:propstat><D:prop><D:resourcetype><D:collection/></D:resourcetype></D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>`;
+  const file = (href: string, size = 1) =>
+    `<D:response><D:href>${href}</D:href><D:propstat><D:prop><D:resourcetype/><D:getcontentlength>${size}</D:getcontentlength></D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>`;
+  const refused = (href: string, status: string) =>
+    `<D:response><D:href>${href}</D:href><D:status>HTTP/1.1 ${status}</D:status></D:response>`;
+  const multistatus = (...rows: string[]) =>
+    `<D:multistatus xmlns:D="DAV:">${rows.join('')}</D:multistatus>`;
+
+  it.each([
+    [
+      'at the closing tag',
+      (xml: string) => xml.replace('</D:multistatus>', ''),
+    ],
+    [
+      'inside an entry',
+      (xml: string) => xml.slice(0, xml.indexOf('b.txt') + 3),
+    ],
+    [
+      'after the last complete entry',
+      (xml: string) => xml.slice(0, xml.lastIndexOf('</D:multistatus>')),
+    ],
+  ])('fails on a listing cut short %s [WDSRC-R7]', (_, cut) => {
+    const whole = multistatus(
+      folder('/x/'),
+      file('/x/a.txt'),
+      file('/x/b.txt'),
+      file('/x/c.txt'),
+    );
+    expect(read(whole, { requestPath: '/x' }).children).toHaveLength(3);
+    expect(() => read(cut(whole), { requestPath: '/x' })).toThrow(
+      expect.objectContaining({ code: 'SERVER_ERROR' }),
+    );
+  });
+
+  it('reads a listing that ends in a newline, and one whose root is closed by `/>`', () => {
+    const whole = `${multistatus(folder('/x/'), file('/x/a.txt'))}\n\n`;
+    expect(read(whole, { requestPath: '/x' }).children).toHaveLength(1);
+    // An empty root names no folder: that is the wrong address, not a cut.
+    expect(() =>
+      read('<D:multistatus xmlns:D="DAV:"/>', { requestPath: '/x' }),
+    ).toThrow(expect.objectContaining({ code: 'NOT_WEBDAV' }));
+  });
+
+  it.each(['D:response', 'd:response', 'response'])(
+    'refuses a document of more <%s> elements than a listing can hold, before it is read',
+    (element) => {
+      const rows = `<${element}/>`.repeat(30);
+      const xml = `<multistatus xmlns="DAV:" xmlns:D="DAV:" xmlns:d="DAV:">${rows}</multistatus>`;
+      expect(() => read(xml, { requestPath: '/x', maxChildren: 10 })).toThrow(
+        expect.objectContaining({ code: 'LISTING_TOO_LARGE' }),
+      );
+    },
+  );
+
+  it('leaves out an entry the server hides or says is gone', () => {
+    const xml = multistatus(
+      folder('/x/'),
+      file('/x/ok.txt'),
+      refused('/x/hidden.txt', '403 Forbidden'),
+      refused('/x/gone.txt', '404 Not Found'),
+      refused('/x/removed.txt', '410 Gone'),
+    );
+    expect(
+      read(xml, { requestPath: '/x' }).children.map((entry) => entry.name),
+    ).toEqual(['ok.txt']);
+  });
+
+  it.each(['500 Internal Server Error', '502 Bad Gateway', '423 Locked'])(
+    'fails on an entry the server could not read (%s), since a folder without it would read as a deletion [WDSRC-R10]',
+    (status) => {
+      const xml = multistatus(
+        folder('/x/'),
+        file('/x/ok.txt'),
+        refused('/x/broken.txt', status),
+      );
+      expect(() => read(xml, { requestPath: '/x' })).toThrow(
+        expect.objectContaining({ code: 'SERVER_ERROR' }),
+      );
+    },
+  );
+
+  it('still skips litter the server could not read', () => {
+    const xml = multistatus(
+      folder('/x/'),
+      file('/x/ok.txt'),
+      refused('/x/@eaDir/', '500 Internal Server Error'),
+      refused('/x/~$ok.docx', '500 Internal Server Error'),
+    );
+    expect(read(xml, { requestPath: '/x' }).children).toHaveLength(1);
+  });
+
+  it.each([
+    ['403 Forbidden', 'FORBIDDEN'],
+    ['404 Not Found', 'NOT_FOUND'],
+    ['500 Internal Server Error', 'SERVER_ERROR'],
+  ])(
+    'names what is wrong when the folder asked for failed (%s)',
+    (status, code) => {
+      const xml = multistatus(refused('/x/', status), file('/x/ok.txt'));
+      expect(() => read(xml, { requestPath: '/x' })).toThrow(
+        expect.objectContaining({ code }),
+      );
+    },
+  );
+
+  it('fails on an entry it cannot tell a file from a folder for, and guesses by the slash only where there is one', () => {
+    const undescribed = (href: string) =>
+      `<D:response><D:href>${href}</D:href><D:propstat><D:prop><D:resourcetype/></D:prop><D:status>HTTP/1.1 404 Not Found</D:status></D:propstat></D:response>`;
+    // No property of it came back: "file" would drop a whole tree from the
+    // listing if it were a folder.
+    expect(() =>
+      read(multistatus(folder('/x/'), undescribed('/x/maybe')), {
+        requestPath: '/x',
+      }),
+    ).toThrow(expect.objectContaining({ code: 'SERVER_ERROR' }));
+    const slashed = read(multistatus(folder('/x/'), undescribed('/x/sub/')), {
+      requestPath: '/x',
+    });
+    expect(slashed.children[0]).toMatchObject({
+      name: 'sub',
+      isCollection: true,
+    });
+  });
+
+  it('leaves out a name it cannot address, rather than refusing the whole folder', () => {
+    const xml = multistatus(
+      folder('/x/'),
+      file('/x/fine.pdf'),
+      file('/x/a%5Cb.pdf'),
+      file('/x/also-fine.pdf'),
+    );
+    expect(
+      read(xml, { requestPath: '/x' }).children.map((entry) => entry.name),
+    ).toEqual(['fine.pdf', 'also-fine.pdf']);
+  });
+});
+
+describe('readMultistatus — a base address with characters a URL writes encoded', () => {
+  const answer = (...hrefs: string[]) =>
+    `<D:multistatus xmlns:D="DAV:">${hrefs
+      .map(
+        (href, index) =>
+          `<D:response><D:href>${href}</D:href><D:propstat><D:prop>${
+            index === 0
+              ? '<D:resourcetype><D:collection/></D:resourcetype>'
+              : '<D:resourcetype/>'
+          }</D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>`,
+      )
+      .join('')}</D:multistatus>`;
+
+  it('meets a space and an umlaut in the base as the server writes them', () => {
+    const xml = answer(
+      '/Gemeinsame%20Dateien/B%C3%BCro/Docs/',
+      '/Gemeinsame%20Dateien/B%C3%BCro/Docs/Offer%20%232.pdf',
+    );
+    const result = read(xml, {
+      basePath: '/Gemeinsame%20Dateien/B%C3%BCro',
+      requestPath: '/Docs',
+    });
+    expect(result.self.path).toBe('/Docs');
+    expect(result.children.map((entry) => entry.path)).toEqual([
+      '/Docs/Offer #2.pdf',
+    ]);
+  });
+
+  it('meets the base across Unicode forms, and keeps the server spelling below it', () => {
+    const decomposed = 'Büro'.normalize('NFD');
+    const name = `Bericht ${decomposed}.pdf`;
+    const xml = answer(
+      `/${encodeURIComponent(decomposed)}/`,
+      `/${encodeURIComponent(decomposed)}/${encodeURIComponent(name)}`,
+    );
+    const result = read(xml, {
+      basePath: '/B%C3%BCro',
+      requestPath: '/',
+    });
+    expect(result.children.map((entry) => entry.name)).toEqual([name]);
+  });
+
+  it('resolves a relative href against a folder whose name holds a "#" or a space', () => {
+    const xml = answer('/dav/Z%C3%BCrich%20%233/', 'report%20one.pdf');
+    const result = read(xml, {
+      basePath: '/dav',
+      requestPath: '/Zürich #3',
+    });
+    expect(result.children.map((entry) => entry.path)).toEqual([
+      '/Zürich #3/report one.pdf',
+    ]);
+  });
+});
+
 describe('isIgnoredName', () => {
   it.each([
     '@eaDir',
