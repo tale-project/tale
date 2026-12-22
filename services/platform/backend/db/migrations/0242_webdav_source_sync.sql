@@ -23,8 +23,13 @@
 -- Rolling-deploy safe: the table is new; the grants check only gains a
 -- value, so the previous image's `onedrive` / `google-drive` rows still
 -- satisfy it, and it never writes `webdav`.
+--
+-- Safe to run twice, which the move to `main` needs: the same table ships
+-- there under its own number, and a database that took that file and later
+-- boots this line must find the table, its indexes and the widened check
+-- already in place rather than fail on them.
 
-CREATE TABLE app.webdav_sync_configs (
+CREATE TABLE IF NOT EXISTS app.webdav_sync_configs (
   id text PRIMARY KEY DEFAULT gen_random_uuid(),
   org_id text NOT NULL,
   -- Config owner: the member whose connection the sync runs under.
@@ -50,10 +55,10 @@ CREATE TABLE app.webdav_sync_configs (
   UNIQUE (org_id, item_id)
 );
 
-CREATE INDEX webdav_sync_configs_org_status
+CREATE INDEX IF NOT EXISTS webdav_sync_configs_org_status
   ON app.webdav_sync_configs (org_id, status);
 
-CREATE INDEX webdav_sync_configs_user
+CREATE INDEX IF NOT EXISTS webdav_sync_configs_user
   ON app.webdav_sync_configs (org_id, user_id);
 
 ALTER TABLE app.user_cloud_authorizations
