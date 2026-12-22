@@ -725,6 +725,14 @@
       "description": "Finde den passenden Ort für Richtlinien, Kontaktdaten, Produktangaben und Website-Inhalte, damit Tale die benötigten Informationen findet."
     }
   },
+  "de:platform/knowledge/webdav-import": {
+    "slug": "platform/knowledge/webdav-import",
+    "locale": "de",
+    "frontmatter": {
+      "title": "Von WebDAV oder einem Synology NAS importieren",
+      "description": "Verbinde einen WebDAV-Server wie ein Synology NAS, importiere seine Dateien einmalig oder halte einen Ordner synchron und behebe eine unterbrochene Verbindung."
+    }
+  },
   "de:platform/member/install-as-app": {
     "slug": "platform/member/install-as-app",
     "locale": "de",
@@ -900,6 +908,14 @@
     "frontmatter": {
       "title": "Geheimnisse mit SOPS schützen",
       "description": "Unterscheide Datei- und Datenbankverschlüsselung und rotiere age-Schlüssel, ohne den Zugriff zu verlieren."
+    }
+  },
+  "de:self-hosted/configuration/synology-nas": {
+    "slug": "self-hosted/configuration/synology-nas",
+    "locale": "de",
+    "frontmatter": {
+      "title": "Ein Synology NAS mit Tale nutzen",
+      "description": "Lege die Dateien von Tale auf NAS-Speicher oder synchronisiere die Dokumente eines Synology NAS in die Wissensdatenbank. Was jeder Weg braucht und was wir nicht getestet haben."
     }
   },
   "de:self-hosted/configuration/tls-and-domains": {
@@ -1976,6 +1992,14 @@
       "description": "Decide where to keep policies, contact details, product data, and website content so Tale can find the right information."
     }
   },
+  "en:platform/knowledge/webdav-import": {
+    "slug": "platform/knowledge/webdav-import",
+    "locale": "en",
+    "frontmatter": {
+      "title": "Import from a WebDAV server or a Synology NAS",
+      "description": "Connect a WebDAV server such as a Synology NAS, import its files once or keep a folder in sync, and recover when a connection stops working."
+    }
+  },
   "en:platform/member/install-as-app": {
     "slug": "platform/member/install-as-app",
     "locale": "en",
@@ -2151,6 +2175,14 @@
     "frontmatter": {
       "title": "Protect configuration secrets with SOPS",
       "description": "Distinguish file and database encryption, configure age keys, and rotate file-encryption keys without losing access."
+    }
+  },
+  "en:self-hosted/configuration/synology-nas": {
+    "slug": "self-hosted/configuration/synology-nas",
+    "locale": "en",
+    "frontmatter": {
+      "title": "Use a Synology NAS with Tale",
+      "description": "Keep Tale's files on NAS storage, or sync the documents that live on a Synology NAS into the knowledge base. What each route needs and what we have not tested."
     }
   },
   "en:self-hosted/configuration/tls-and-domains": {
@@ -3224,6 +3256,14 @@
       "description": "Choisis où conserver les politiques, coordonnées, données produit et pages web pour que Tale retrouve les bonnes informations."
     }
   },
+  "fr:platform/knowledge/webdav-import": {
+    "slug": "platform/knowledge/webdav-import",
+    "locale": "fr",
+    "frontmatter": {
+      "title": "Importer depuis un serveur WebDAV ou un NAS Synology",
+      "description": "Connecte un serveur WebDAV comme un NAS Synology, importe ses fichiers une fois ou garde un dossier synchronisé, et rétablis une connexion interrompue."
+    }
+  },
   "fr:platform/member/install-as-app": {
     "slug": "platform/member/install-as-app",
     "locale": "fr",
@@ -3399,6 +3439,14 @@
     "frontmatter": {
       "title": "Protéger les secrets de configuration avec SOPS",
       "description": "Distingue le chiffrement des fichiers de celui de la base et change les clés age sans perdre l’accès."
+    }
+  },
+  "fr:self-hosted/configuration/synology-nas": {
+    "slug": "self-hosted/configuration/synology-nas",
+    "locale": "fr",
+    "frontmatter": {
+      "title": "Utiliser un NAS Synology avec Tale",
+      "description": "Place les fichiers de Tale sur le stockage d’un NAS, ou synchronise dans la base de connaissances les documents d’un NAS Synology. Ce que chaque voie exige et ce que nous n’avons pas testé."
     }
   },
   "fr:self-hosted/configuration/tls-and-domains": {

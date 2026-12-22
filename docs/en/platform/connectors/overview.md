@@ -34,7 +34,7 @@ Use a connector when Tale needs to read or change data in an external service. T
 
 The deployed catalog’s cards show the current actions and authentication methods. These definitions arrive with the platform; adding an account does not install arbitrary new connector code.
 
-Knowledge imports use the [document indexing pipeline](/platform/knowledge/documents). OneDrive and SharePoint use the import flow in **Knowledge > Documents**, with per-user consent, rather than a separate organization connector. Mounting Tale’s documents on your own device is the other direction; use [WebDAV](/platform/connectors/webdav).
+Knowledge imports use the [document indexing pipeline](/platform/knowledge/documents). OneDrive and SharePoint use the import flow in **Knowledge > Documents**, with per-user consent, rather than a separate organization connector. A member's own WebDAV server, such as a Synology NAS, uses the same flow with an address and an account instead of consent: [Import from a WebDAV server or a Synology NAS](/platform/knowledge/webdav-import). Mounting Tale’s documents on your own device is the other direction; use [WebDAV](/platform/connectors/webdav).
 
 ## Add the intended account
 
