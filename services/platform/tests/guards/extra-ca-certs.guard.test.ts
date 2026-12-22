@@ -3,9 +3,12 @@
 import { spawnSync } from 'node:child_process';
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
+  statSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -62,8 +65,9 @@ function extractFunction(): string {
       'install_extra_ca_certs() not found in docker-entrypoint.sh — update this guard alongside the entrypoint',
     );
   }
-  // The shipped target is the container's /tmp; the harness writes to its own.
-  return match[0].replaceAll('/tmp/tale-extra-ca-certs.pem', '$CA_TARGET');
+  // The shipped directory is made in the container's /tmp; the harness makes
+  // its own in a directory of its own.
+  return match[0].replaceAll('/tmp/tale-extra-ca', '$CA_BASE');
 }
 
 function run(env: Record<string, string>): {
@@ -72,11 +76,11 @@ function run(env: Record<string, string>): {
   stderr: string;
   status: number | null;
   written: string | null;
-  target: string;
+  /** Where the harness's own stand-in for /tmp is. */
+  dir: string;
 } {
   const dir = mkdtempSync(path.join(tmpdir(), 'extra-ca-guard-'));
   tempDirs.push(dir);
-  const target = path.join(dir, 'extra-ca-certs.pem');
   const driver = path.join(dir, 'driver.sh');
   writeFileSync(
     driver,
@@ -84,7 +88,7 @@ function run(env: Record<string, string>): {
       'set -euo pipefail',
       'log_info() { echo "INFO: $*"; }',
       'log_warn() { echo "WARN: $*" >&2; }',
-      `CA_TARGET='${target}'`,
+      `CA_BASE='${path.join(dir, 'ca')}'`,
       extractFunction(),
       'install_extra_ca_certs',
       'echo "EXPORTED=${NODE_EXTRA_CA_CERTS:-}"',
@@ -100,8 +104,11 @@ function run(env: Record<string, string>): {
     stdout: result.stdout,
     stderr: result.stderr,
     status: result.status,
-    written: existsSync(target) ? readFileSync(target, 'utf8') : null,
-    target,
+    written:
+      exported !== '' && existsSync(exported)
+        ? readFileSync(exported, 'utf8')
+        : null,
+    dir,
   };
 }
 
@@ -111,14 +118,64 @@ describe('install_extra_ca_certs', () => {
   it('writes the certificates to a file and points Node at it', () => {
     const result = run({ TALE_EXTRA_CA_CERTS_B64: b64(CERTIFICATE) });
     expect(result.status).toBe(0);
-    expect(result.exported).toBe(result.target);
+    // A directory of a random name, made for this start.
+    expect(path.relative(result.dir, result.exported)).toMatch(
+      /^ca\.[A-Za-z0-9]{6}\/ca\.pem$/,
+    );
     expect(result.written).toBe(CERTIFICATE);
+  });
+
+  it('writes where only it can write: nobody else may change what Node reads', () => {
+    const result = run({ TALE_EXTRA_CA_CERTS_B64: b64(CERTIFICATE) });
+    const file = statSync(result.exported).mode & 0o777;
+    const directory = statSync(path.dirname(result.exported)).mode & 0o777;
+    expect(file).toBe(0o644);
+    expect(directory).toBe(0o755);
+  });
+
+  it('follows no link left at a name it might have used, and removes the directories of earlier starts', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'extra-ca-guard-pre-'));
+    tempDirs.push(dir);
+    const victim = path.join(dir, 'victim');
+    writeFileSync(victim, 'untouched');
+    // What the application user could have left in /tmp, and what an earlier
+    // start left behind.
+    const caBase = path.join(dir, 'ca');
+    symlinkSync(victim, `${caBase}.AAAAAA`);
+    mkdirSync(`${caBase}.BBBBBB`);
+    writeFileSync(path.join(`${caBase}.BBBBBB`, 'ca.pem'), CERTIFICATE);
+    const driver = path.join(dir, 'driver.sh');
+    writeFileSync(
+      driver,
+      [
+        'set -euo pipefail',
+        'log_info() { :; }',
+        'log_warn() { echo "WARN: $*" >&2; }',
+        `CA_BASE='${caBase}'`,
+        extractFunction(),
+        'install_extra_ca_certs',
+        'echo "EXPORTED=${NODE_EXTRA_CA_CERTS:-}"',
+      ].join('\n'),
+    );
+    const result = spawnSync('/bin/bash', [driver], {
+      env: {
+        PATH: process.env.PATH ?? '/usr/bin:/bin',
+        TALE_EXTRA_CA_CERTS_B64: b64(CERTIFICATE),
+      },
+      encoding: 'utf8',
+    });
+    expect(result.status).toBe(0);
+    expect(readFileSync(victim, 'utf8')).toBe('untouched');
+    expect(existsSync(`${caBase}.AAAAAA`)).toBe(false);
+    expect(existsSync(`${caBase}.BBBBBB`)).toBe(false);
+    const exported = /^EXPORTED=(.*)$/m.exec(result.stdout)?.[1] ?? '';
+    expect(readFileSync(exported, 'utf8')).toBe(CERTIFICATE);
   });
 
   it('takes several certificates in one value', () => {
     const bundle = CERTIFICATE + CERTIFICATE;
     const result = run({ TALE_EXTRA_CA_CERTS_B64: b64(bundle) });
-    expect(result.exported).toBe(result.target);
+    expect(result.exported).not.toBe('');
     expect(result.written).toBe(bundle);
   });
 
