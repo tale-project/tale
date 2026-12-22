@@ -1,6 +1,6 @@
 # Governance
 
-> **Prefix** `GOV-` · **Reset** none · **Cost** 103 boxes
+> **Prefix** `GOV-` · **Reset** none · **Cost** 104 boxes
 
 Exercise the org-wide governance controls — content/model defaults, guardrails
 (content-safety / PII / moderation), policies & limits (budgets, upload,
@@ -629,6 +629,33 @@ agent.
   **Version N was removed** (`automations.editor.versionNotFound.removedTitle`)
   and **Open latest** works; the next save is still one more than the latest.
   **Restore the policy afterwards.**
+- [ ] `GOV-F84` · **A chat's files outlive the temporary-file windows, a loose
+  file does not** — `policies-limits` → **Retention policy** → **Edit
+  retention policy** → **User temporary file cleanup**
+  (`governance.retentionPolicy.userTemp.title`) and **Agent temporary file
+  cleanup** (`governance.retentionPolicy.agentTemp.title`) → each description
+  says that a file in a chat that is kept stays with the chat
+  (`governance.retentionPolicy.userTemp.description`,
+  `governance.retentionPolicy.agentTemp.description`) and that the cleanup
+  deletes only files that belong to no chat and no document; neither names chat
+  attachments as something it deletes; the helper under the field
+  (`governance.retentionPolicy.userTemp.helper`,
+  `governance.retentionPolicy.agentTemp.helper`) reads before the allowed
+  range; the same in `de` and `fr`, wrapping without clipping at a 375 px
+  width. Enable both at 24 hours, save and apply. On a test organization,
+  attach a file to a chat and have the assistant make a file in it (CHAT-F66),
+  delete a second chat that has the same two files (it sits in **Trash**),
+  stage an upload in a new chat's composer without sending it, and another in
+  the first chat's composer without sending it. With every one of those file
+  rows back-dated past 24 hours (a database edit on a test organization), the
+  next cleanup leaves the files of both chats: each opens from its chat, the
+  deleted chat's after **Restore** (`governance.trash.restore.label`), and
+  **Couldn't load document** (`documents.preview.failedToLoad`) shows for none
+  of them; the upload staged in the existing chat is still with it, and the
+  one staged in the new chat is gone. **Audit logs** shows one **File retention
+  deleted**
+  (`settings.logs.audit.actionLabels.file_metadata.retention_deleted`) for the
+  run, counting the new chat's upload alone. **Restore the policy afterwards.**
 - [ ] `GOV-F33` · **A blocked erasure receipt tells the truth about the
   hold** — Place a custodian hold on a member (GOV-F7), then file an erasure
   request for them (GOV-F8) → the receipt is **Blocked** and its panel reads
