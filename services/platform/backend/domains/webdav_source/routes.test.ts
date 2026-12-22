@@ -47,7 +47,12 @@ vi.mock('../../auth/session.ts', () => ({
     },
 }));
 
-vi.mock('../../auth/org.ts', () => ({
+// The member's role is the test's to set; the ability guard is the real one,
+// so the doors' own promise about who may use them is held here.
+const member = vi.hoisted(() => ({ role: 'admin' }));
+
+vi.mock('../../auth/org.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../auth/org.ts')>()),
   requireOrgMember:
     () =>
     async (
@@ -55,12 +60,9 @@ vi.mock('../../auth/org.ts', () => ({
       next: () => Promise<void>,
     ) => {
       c.set('orgId', 'org-1');
-      c.set('orgMember', { role: 'admin' });
+      c.set('orgMember', { role: member.role });
       await next();
     },
-  requireOrgAbility: () => async (_c: unknown, next: () => Promise<void>) => {
-    await next();
-  },
 }));
 
 vi.mock('../../lib/rate-limit-response.ts', () => ({
@@ -157,6 +159,7 @@ beforeEach(() => {
   });
 });
 afterEach(() => {
+  member.role = 'admin';
   vi.unstubAllEnvs();
   vi.clearAllMocks();
 });
@@ -538,4 +541,61 @@ describe('importing', () => {
     });
     expect(upsertSyncConfig).not.toHaveBeenCalled();
   });
+});
+
+describe('who may use the doors', () => {
+  const doors: readonly [string, string, unknown?][] = [
+    ['GET', '/connection'],
+    ['PUT', '/connection', { baseUrl: BASE, username: 'ada', password: 'pw' }],
+    ['DELETE', '/connection'],
+    ['POST', '/list-files', {}],
+    [
+      'POST',
+      '/import',
+      {
+        selections: [
+          {
+            id: webdavItemId(BASE, '/Shared'),
+            name: 'Shared',
+            isFolder: true,
+          },
+        ],
+        importType: 'one-time',
+      },
+    ],
+    ['POST', '/sync-configs/cfg-1/cancel'],
+  ];
+
+  it.each(doors)(
+    'turns a member who cannot write to the knowledge base away at %s %s, before anything is dialled [WDSRC-R18]',
+    async (method, route, body) => {
+      member.role = 'member';
+      const res = await call(method, route, body);
+      expect(res.status).toBe(403);
+      expect(await res.json()).toMatchObject({ error: 'RBAC_FORBIDDEN' });
+      for (const untouched of [
+        probeConnection,
+        listFolder,
+        walkTree,
+        importFilesFrom,
+        saveWebdavConnection,
+        resolveWebdavSession,
+        markWebdavNeedsReauth,
+        upsertSyncConfig,
+        addJobInTx,
+      ]) {
+        expect(untouched).not.toHaveBeenCalled();
+      }
+    },
+  );
+
+  it.each(['owner', 'admin', 'developer', 'editor'])(
+    'lets a %s read the connection',
+    async (role) => {
+      member.role = role;
+      const res = await call('GET', '/connection');
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({ connected: true });
+    },
+  );
 });
