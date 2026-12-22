@@ -10,7 +10,6 @@ import {
   probeConnection,
   statEntry,
   walkTree,
-  type DavEntry,
   type WebdavSession,
 } from '../../core/webdav_source/client.ts';
 import {
@@ -18,6 +17,7 @@ import {
   basicAuthorization,
   webdavItemId,
 } from '../../core/webdav_source/connection.ts';
+import type { DavEntry } from '../../core/webdav_source/propfind.ts';
 import { addJobInTx } from '../../jobs/enqueue.ts';
 import { chargeOrgRateLimit } from '../../lib/rate-limit-response.ts';
 import { createWebdavSourceRoutes } from './routes.ts';
