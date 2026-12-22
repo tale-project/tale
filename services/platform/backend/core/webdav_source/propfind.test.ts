@@ -313,6 +313,21 @@ describe('readMultistatus — an answer that fails the run instead of shortening
     },
   );
 
+  it('counts a response once, by its opening tag, so a folder at its limit with litter beside it is read', () => {
+    const rows = [
+      folder('/x/'),
+      ...Array.from({ length: 10 }, (_, index) => file(`/x/f${index}.txt`)),
+      ...Array.from({ length: 5 }, (_, index) =>
+        file(`/x/@eaDir/thumb${index}`).replace('/x/@eaDir/', '/x/~$'),
+      ),
+    ];
+    const result = read(multistatus(...rows), {
+      requestPath: '/x',
+      maxChildren: 10,
+    });
+    expect(result.children).toHaveLength(10);
+  });
+
   it('leaves out an entry the server hides or says is gone', () => {
     const xml = multistatus(
       folder('/x/'),
