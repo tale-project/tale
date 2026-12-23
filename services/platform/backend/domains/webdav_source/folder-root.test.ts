@@ -579,4 +579,28 @@ describe('a project’s sync follows the server to a new address [WDSRC-R38]', (
     expect(carried?.root).toEqual({ key: KEY, path: '/Projects/Alpha' });
     expect(KEY).not.toContain('nas.example');
   });
+
+  it('asks the server only through the connection its run carries, whichever way it looks for the folder [WDSRC-R38]', async () => {
+    // The run's connection is the sync owner's own, and a renamed folder is
+    // looked for in its parent with it as well: nothing in the lookup reads
+    // another member's connection.
+    const s = server({
+      readFolderId: () => Promise.reject(notFound()),
+      resolveById: () =>
+        Promise.resolve({
+          name: 'Alpha 2027',
+          path: '/Projects/Alpha 2027',
+          remoteId: 'oc-fileid:1234',
+        }),
+    });
+
+    await resolved(CONFIG, s.provider);
+
+    const dialled = [
+      ...s.readFolderId.mock.calls,
+      ...s.resolveById.mock.calls,
+    ].map(([used]) => used);
+    expect(dialled).toHaveLength(2);
+    for (const used of dialled) expect(used).toEqual(session);
+  });
 });

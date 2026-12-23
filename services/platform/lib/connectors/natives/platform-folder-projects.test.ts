@@ -1875,6 +1875,46 @@ describe('a person’s own connection is used only by an automation they, or an 
     expect(world.projects).toEqual([]);
   });
 
+  it('follows no renamed folder for a member nobody vouched for: the project keeps its name and its sync is not written [CONN-R46]', async () => {
+    // Acme AG was renamed on the NAS since the last pass. A run that is let
+    // read the folders would rename the project and write down where the
+    // folder sits now in the sync, which is Mia's.
+    const world = newWorld({
+      folders: [folderOf('Acme Holding AG', '1001')],
+      projects: [
+        {
+          id: 'proj_acme',
+          organizationId: 'org_1',
+          key: keyOf('1001'),
+          name: 'Acme AG',
+          archived: false,
+          teamIds: [],
+        },
+      ],
+      syncs: [
+        {
+          organizationId: 'org_1',
+          projectId: 'proj_acme',
+          member: 'user_mia',
+          path: '/Clients/Acme AG',
+          remoteId: '1001',
+          parentPath: '/Clients',
+        },
+      ],
+    });
+    const h = harness(world);
+    h.runFor().listFolders.mockResolvedValueOnce({ ok: false, refusal });
+
+    await refusalOf(h.sync({ member: 'user_mia' }));
+
+    const run = h.runFor();
+    expect(run.renameProject).not.toHaveBeenCalled();
+    expect(run.ensureSync).not.toHaveBeenCalled();
+    expect(run.archiveProject).not.toHaveBeenCalled();
+    expect(world.projects[0]?.name).toBe('Acme AG');
+    expect(world.syncs[0]?.path).toBe('/Clients/Acme AG');
+  });
+
   it('is a failure the schedule counts, never a step that waits to be set up [CONN-R46]', async () => {
     const h = harness(newWorld({ folders: [ACME] }));
     h.runFor().listFolders.mockResolvedValueOnce({ ok: false, refusal });
