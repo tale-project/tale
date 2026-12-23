@@ -1435,6 +1435,40 @@ describe('native backends', () => {
     ).rejects.toMatchObject({ code: 'NATIVE_IMPL_UNAVAILABLE' });
   });
 
+  it('hands a native the workflow caller as the stepper made it, the subautomations it sits in included [CONN-R46]', async () => {
+    const seen: NativeConnectorContext[] = [];
+    const dispose = registerNativeImpl(
+      'demo.native_send',
+      async (_input, ctx) => {
+        seen.push(ctx);
+        return { messageId: 'native-1' };
+      },
+    );
+    const caller = {
+      kind: 'workflow',
+      runId: 'run_1',
+      nodeId: 'sync',
+      documents: [{ name: 'shared-sync', version: 9 }],
+    } as const;
+    try {
+      await executeConnectorAction({
+        connector: 'demo',
+        action: 'native_send',
+        input: { to: 'someone@example.com' },
+        caller,
+        ctx: {
+          organizationId: ORG,
+          mode: 'live',
+          credentials: resolver(),
+          audit: auditSink(),
+        },
+      });
+      expect(seen[0]?.caller).toEqual(caller);
+    } finally {
+      dispose();
+    }
+  });
+
   it('calls a registered impl with the org and the mediated context', async () => {
     const seen: Array<{ input: unknown; ctx: NativeConnectorContext }> = [];
     const dispose = registerNativeImpl(

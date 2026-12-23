@@ -232,6 +232,11 @@ async function triggerMayLend(
  * Whether a run may use `member`'s own connection: the run is a version that
  * the member, or an owner or admin, saved, and — when a person started it,
  * which chooses its input — that person is the member or an owner or admin.
+ * A step that sits in a subautomation runs inside the run's own, whose nodes
+ * its caller's input and the document it names decide, so each subautomation
+ * the run walked to reach the step (`documents`, outermost first) must have
+ * been saved by one of them as well: the version that runs vouches for what it
+ * says, not for a document somebody else may save under the name it calls.
  * A run a trigger started has its member from the trigger's fixed input, so
  * the person who named the member there answers too, whatever the order in
  * which versions were saved and put live. One the project's dispatch started,
@@ -244,6 +249,8 @@ export async function mayRunUseConnectionOf(
   args: {
     organizationId: string;
     run: { name: string; version: number; startedBy: string };
+    /** The subautomations between the run's own document and the step. */
+    documents?: ReadonlyArray<{ name: string; version: number }>;
     member: string;
   },
 ): Promise<boolean> {
@@ -262,16 +269,21 @@ export async function mayRunUseConnectionOf(
   } else if (starter.kind !== 'trigger') {
     return false;
   }
-  const author = await versionAuthor(db, {
-    organizationId,
-    name: run.name,
-    version: run.version,
-  });
-  if (
-    author === null ||
-    !(await mayNameMember(db, { organizationId, actor: author, member }))
-  ) {
-    return false;
+  for (const document of [
+    { name: run.name, version: run.version },
+    ...(args.documents ?? []),
+  ]) {
+    const author = await versionAuthor(db, {
+      organizationId,
+      name: document.name,
+      version: document.version,
+    });
+    if (
+      author === null ||
+      !(await mayNameMember(db, { organizationId, actor: author, member }))
+    ) {
+      return false;
+    }
   }
   return starter.kind === 'trigger'
     ? triggerMayLend(db, {

@@ -168,6 +168,7 @@ async function open(
     ports?: FolderProjectsPorts;
     writes?: boolean;
     organizationId?: string;
+    documents?: ReadonlyArray<{ name: string; version: number }>;
   } = {},
 ) {
   const sql = options.sql ?? recordingSql().sql;
@@ -176,6 +177,9 @@ async function open(
     organizationId: options.organizationId ?? 'org_1',
     runId: 'run_7',
     writes: options.writes ?? true,
+    ...(options.documents === undefined
+      ? {}
+      : { documents: options.documents }),
   });
   if (!opened.ok) {
     throw new Error(`the run was refused: ${JSON.stringify(opened.refusal)}`);
@@ -1655,6 +1659,24 @@ describe('a member’s own connection is lent only to a run they, or an admin, s
         version: 3,
         startedBy: 'user:user_noah',
       }),
+      member: 'user_ada',
+    });
+  });
+
+  it('asks about the subautomations the step sits in, as well as the run’s own version [CONN-R46]', async () => {
+    vi.mocked(getRun).mockResolvedValue({
+      name: 'nightly',
+      version: 3,
+      startedBy: 'trigger:trg_1',
+    } as never);
+    const { sql } = recordingSql();
+    const documents = [{ name: 'shared-sync', version: 9 }];
+    const run = await open({ sql, documents });
+    await run.listFolders({ member: 'user_ada', baseFolder: '/clients' });
+    expect(mayRunUseConnectionOf).toHaveBeenCalledWith(sql, {
+      organizationId: 'org_1',
+      run: expect.objectContaining({ name: 'nightly', version: 3 }),
+      documents,
       member: 'user_ada',
     });
   });

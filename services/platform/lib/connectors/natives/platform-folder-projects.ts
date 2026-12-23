@@ -39,6 +39,7 @@ import { sanitizeUntrustedField } from '../../shared/sanitize-untrusted-field';
 import { cutText, storableText } from '../../shared/utils/storable-text';
 import { hasVisibleText } from '../../shared/utils/visible-text';
 import type {
+  CallerDocument,
   NativeConnectorContext,
   NativeConnectorImpl,
 } from '../dispatcher';
@@ -286,6 +287,10 @@ export interface WorkflowFolderProjectsStore {
     organizationId: string;
     runId: string;
     writes: boolean;
+    /** The subautomations the step sits inside, outermost first, when it
+     * sits inside any: the run's own version vouches for what it says, and
+     * each of these for what it says. */
+    documents?: readonly CallerDocument[];
   }): Promise<
     | { readonly ok: true; readonly run: FolderProjectsRun }
     | { readonly ok: false; readonly refusal: FolderProjectsRefusal }
@@ -624,10 +629,14 @@ async function openRun(
   action: ActionName,
   writes: boolean,
 ): Promise<FolderProjectsRun> {
+  const runId = runIdOf(ctx, action);
+  const documents =
+    ctx.caller?.kind === 'workflow' ? (ctx.caller.documents ?? []) : [];
   const opened = await store.forRun({
     organizationId: ctx.organizationId,
-    runId: runIdOf(ctx, action),
+    runId,
     writes,
+    ...(documents.length > 0 && { documents }),
   });
   if (!opened.ok) throw refused(action, opened.refusal);
   return opened.run;
