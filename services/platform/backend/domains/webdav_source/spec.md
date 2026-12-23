@@ -519,12 +519,14 @@ cause, or the causes the server's answer cannot tell apart: a folder that no fol
 has the id of reads alike when it was moved out, deleted or given no id any more. A parent too large
 to list is said to be so in the words of a sync, never with the advice to select a subfolder. No
 document is removed, no folder is taken for the sync's by its name, and the next run looks again.
-The sync stays until its owner stops it. When the parent was renamed, the sentence says to name its
-new path as the base folder of the automation, after which the sync goes on with the documents it has.
+The sync stays until its owner stops it. No screen stops a project's sync, so for a folder that may
+be gone for good the sentence says to archive the project: the sync of an archived project rests
+(ODRIVE-R12). When the parent was renamed, the sentence says to name its new path as the base folder
+of the automation, after which the sync goes on with the documents it has.
 
 - **Example**: Noah moves `Alpha` from `Projects` into `Archive` → Alpha's sync fails and says that no
-  folder inside `/Projects` has the folder's id; every document stays, and the project's **Files** tab
-  marks the sync as failed.
+  folder inside `/Projects` has the folder's id, and to archive the project if the folder is gone for
+  good; every document stays, and the project's **Files** tab marks the sync as failed.
 - **Example**: Mia deletes `Alpha` and makes another folder named `Alpha` → the sync does not take it
   for the old one: it fails the same way, and the new folder's files are not brought into the project.
 - **Example**: Noah renames `/Projects` to `/Clients` → every project's sync fails and says that

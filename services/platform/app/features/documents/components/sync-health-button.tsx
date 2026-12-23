@@ -77,7 +77,14 @@ export function SyncHealthButton({
           provider,
           name: itemName,
         })
-    : t('syncHealth.dialog.failedDescription', { name: itemName });
+    : // A project's sync has no screen that stops it and its folder may be gone
+      // for good, so its notice never promises to clear itself.
+      t(
+        ofProject
+          ? 'syncHealth.dialog.failedDescriptionProject'
+          : 'syncHealth.dialog.failedDescription',
+        { name: itemName },
+      );
 
   return (
     <>

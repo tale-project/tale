@@ -326,3 +326,67 @@ describe('the Source cell of a WebDAV sync that failed', () => {
     ).toBeNull();
   });
 });
+
+// A project's sync has no screen that stops it, and its folder may be gone for
+// good, so the dialog never promises that the notice clears itself: it says
+// how often Tale tries again and where the cause is.
+describe('the mark of a project’s sync that failed [FOLDER-R11]', () => {
+  const failed = (patch: Partial<DocumentSyncHealth> = {}) =>
+    webdavHealth({
+      needsReauth: false,
+      errorMessage: 'No folder inside "/Clients" has the id of this folder.',
+      ...patch,
+    });
+
+  it('says Tale tries again while the project is not archived, and does not say the notice clears [FOLDER-R11]', async () => {
+    const { user } = await renderCell(failed(), { ofProject: true });
+
+    await user.click(
+      screen.getByRole('button', {
+        name: documents('syncHealth.dialog.failedTitle'),
+      }),
+    );
+
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveAccessibleDescription(
+      documents('syncHealth.dialog.failedDescriptionProject', {
+        name: 'Reports',
+      }),
+    );
+    expect(dialog).toHaveTextContent('while the project is not archived');
+    expect(dialog).not.toHaveTextContent('clears this notice');
+    expect(dialog).toHaveTextContent('No folder inside "/Clients"');
+  });
+
+  it('keeps the library’s sentence for a sync of the library [FOLDER-R11]', async () => {
+    const { user } = await renderCell(failed());
+
+    await user.click(
+      screen.getByRole('button', {
+        name: documents('syncHealth.dialog.failedTitle'),
+      }),
+    );
+
+    expect(await screen.findByRole('dialog')).toHaveAccessibleDescription(
+      documents('syncHealth.dialog.failedDescription', { name: 'Reports' }),
+    );
+  });
+
+  it.each([
+    ['de', 'solange das Projekt nicht archiviert ist'],
+    ['fr', 'tant que le projet n’est pas archivé'],
+  ] as const)('says it in %s too [FOLDER-R11]', async (locale, words) => {
+    const { user } = await renderCell(failed(), { ofProject: true, locale });
+
+    await user.click(
+      await screen.findByRole('button', {
+        name: i18n.t('syncHealth.dialog.failedTitle', {
+          ns: 'documents',
+          lng: locale,
+        }),
+      }),
+    );
+
+    expect(await screen.findByRole('dialog')).toHaveTextContent(words);
+  });
+});

@@ -975,7 +975,8 @@ describe('the run of a project’s sync', () => {
       ),
     );
     expect(message).toMatch(/so its 1 synced document was kept/);
-    expect(message).toMatch(/the sync of the project has to be stopped/);
+    expect(message).toMatch(/archive the project to stop the sync trying/);
+    expect(message).not.toMatch(/stopped/);
     expect(message).not.toMatch(/sync folder/);
     expect(purgeDocument).not.toHaveBeenCalled();
   });

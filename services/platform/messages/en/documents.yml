@@ -608,6 +608,10 @@ syncHealth:
     failedDescription: >-
       The last sync of "{name}" did not go through. Tale retries about every
       15 minutes and clears this notice as soon as a run succeeds.
+    failedDescriptionProject: >-
+      The last sync of "{name}" did not go through. Tale tries again about
+      every 15 minutes while the project is not archived. The details below
+      say what keeps it from going through.
     needsReauthTitle: '{provider} access expired'
     needsReauthTitleWebdav: Access to the WebDAV server expired
     needsReauthDescription: >-

@@ -652,6 +652,10 @@ syncHealth:
       La dernière synchronisation de « {name} » a échoué. Tale réessaie
       environ toutes les 15 minutes et retire cet avis dès qu’un passage
       réussit.
+    failedDescriptionProject: >-
+      La dernière synchronisation de « {name} » a échoué. Tale
+      réessaie environ toutes les 15 minutes tant que le projet n’est pas
+      archivé. Les détails ci-dessous disent ce qui l’empêche d’aboutir.
     needsReauthTitle: Accès à {provider} expiré
     needsReauthTitleWebdav: Accès au serveur WebDAV expiré
     needsReauthDescription: >-
