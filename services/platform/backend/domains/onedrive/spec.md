@@ -95,8 +95,8 @@ is registered is in the WebDAV file source spec.
 ### ODRIVE-R10 · A sync for a project files into that project and nowhere else
 
 The folders and documents it creates belong to the project: they carry its id and no team, because
-the project decides who sees them, and they are indexed and billed as the project's. None of them is in
-the library. A sync with no project files into the library, as before.
+the project decides who sees them. None of them is in the library. A sync with no project files into
+the library, as before.
 
 - **Example**: Ada's project Alpha syncs the NAS folder Contracts, which holds `Offer.pdf` and a
   subfolder `2026` → both land in Alpha's files, none in the library, and a search of Alpha finds the
@@ -190,6 +190,10 @@ and its reason and way back are read.
   part-way. It follows the Google Drive spec's rules; its tests are not named here.
 - **The size limit of one imported file**, and the words a refused file carries.
 - **Two runs of one sync at the same time** (`service.ts`).
+- **Indexing and billing of a project's synced documents**: the indexer reads the project, and the
+  spend it books, from the document that holds the file, so a mirror is indexed and billed as the
+  project's. No test of this workspace follows a mirror from the sync to the indexer or to the usage
+  ledger.
 - **A run already under way when its project is archived** finishes: the pause is decided when a run
   starts, and the run does not look again between files.
 - **A single file synced into a project**: only a folder can be registered for a project today, and
