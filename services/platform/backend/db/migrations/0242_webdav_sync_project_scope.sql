@@ -17,6 +17,11 @@
 --                only: nothing reads it yet, apart from the list a connector
 --                makes of one parent's projects.
 --
+-- A project IS its server folder: its files sit at the project's root, with no
+-- folder named for the server's. So `item_path`, the library path a sync files
+-- under, stays NULL for a project's sync, and `item_name` is only what notices
+-- call the server folder.
+--
 -- `item_id` keeps its meaning (`webdav:<base URL>#<path>`), still unique per
 -- organization: one server folder is one sync, and a document's external item
 -- id is unique per organization too (0073), so one file is never mirrored into
