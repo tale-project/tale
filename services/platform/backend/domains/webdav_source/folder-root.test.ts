@@ -489,6 +489,22 @@ describe('a project’s sync that cannot find its folder fails and removes nothi
     expect(s.resolveById).not.toHaveBeenCalled();
   });
 
+  it('fails a sync whose remembered name no path can be made of, and asks the server nothing [WDSRC-R37]', async () => {
+    const s = server();
+
+    for (const itemName of ['..', 'a\\b']) {
+      const { error, statements } = await failed(
+        { ...CONFIG, itemName },
+        s.provider,
+      );
+      expect(error).toContain('is not one the server can take');
+      expect(error).toContain('Nothing was removed');
+      expect(statements).toEqual([]);
+    }
+    expect(s.readFolderId).not.toHaveBeenCalled();
+    expect(s.resolveById).not.toHaveBeenCalled();
+  });
+
   it('lets a fault that is no answer of the server surface as a fault [WDSRC-R37]', async () => {
     const s = server({
       readFolderId: () => Promise.reject(new TypeError('boom')),
