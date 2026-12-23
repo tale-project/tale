@@ -270,7 +270,10 @@ it fails: every later `/api/v1` call on that user's keys would answer
 its own. No lane writes into the run's builtin catalog (`TALE_CONFIG_BUILTIN_DIR`),
 which may be the repository's own `configs/platform`: a lane that needs a pack there
 plants it with `withBuiltinCatalog`, in a throwaway catalog of its own
-(`integration-lane-helpers.test.ts` holds the harness to it). A lane's result never
+(`integration-lane-helpers.test.ts` holds the harness to it). A lane that makes an
+automation from a shipped pack's template plants that pack too, since a run's
+catalog holds none: CI starts it empty
+(`tests/guards/integration-pack-catalog.guard.test.ts`). A lane's result never
 rests on rows another lane leaves or removes, so it passes alone (`ITEST_LANES`) and
 in any order: it seeds what it reads (an organization of its own from
 `signUpOrgOwner`, a mailbox from `withMailbox`, retention bounds from
