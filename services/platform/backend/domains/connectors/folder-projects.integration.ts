@@ -29,14 +29,16 @@
  * organization reading the same folders with the same member makes projects of
  * its own and never touches these.
  *
- * It signs up the organizations and people it needs, so it runs alone:
- * `ITEST_LANES=checkProjectsFromFolders`. Run it beside the file source's own
- * lanes (`checkWebdavSourceSync`, `checkWebdavProjectSync`) to see them
- * unchanged. Its rename step proves the sync that follows a renamed folder by
- * its id, which lands apart from this lane: until it has, that one check
- * reads red and says why.
+ * It signs up the organizations and people it needs, and plants the shipped
+ * template's pack in a builtin catalog of its own (the run's has none), so it
+ * runs alone: `ITEST_LANES=checkProjectsFromFolders`. Run it beside the file
+ * source's own lanes (`checkWebdavSourceSync`, `checkWebdavProjectSync`) to
+ * see them unchanged. Its rename step proves the sync that follows a renamed
+ * folder by its id, which lands apart from this lane: until it has, that one
+ * check reads red and says why.
  */
 import { randomUUID } from 'node:crypto';
+import { join as joinPath, resolve as resolvePath } from 'node:path';
 
 import type { Sql } from 'postgres';
 import { z } from 'zod';
@@ -52,6 +54,7 @@ import { webdavPropertiesProvider } from '../../core/webdav_source/folder_identi
 import {
   signUpOrgOwner,
   signUpUser,
+  withBuiltinCatalog,
   type RecordCheck,
 } from '../../integration-lane-helpers.ts';
 import { getRun } from '../automations/store.ts';
@@ -151,6 +154,28 @@ async function until(
   return predicate();
 }
 
+/**
+ * The shipped pack the lane makes its automation from, as a catalog holds it:
+ * the template is a PACK of the builtin catalog, read from
+ * `automations/folder-projects/sync-projects` below it, and the run's own
+ * catalog has none (CI starts it empty, and the harness makes an empty one
+ * when it is given none). The lane plants the real files in a catalog of its
+ * own with `withBuiltinCatalog`, so its request for the template finds the
+ * one the repository ships and the run's catalog is never written to.
+ */
+export function folderProjectsPack(): Record<string, string> {
+  const slug = 'folder-projects/sync-projects';
+  const shipped = resolvePath(
+    process.cwd(),
+    '../../configs/platform/custom/automations',
+    slug,
+  );
+  return {
+    [`automations/${slug}/automation.yml`]: joinPath(shipped, 'automation.yml'),
+    [`automations/${slug}/workflow.yml`]: joinPath(shipped, 'workflow.yml'),
+  };
+}
+
 export async function checkProjectsFromFolders(
   sql: Sql,
   base: string,
@@ -160,7 +185,9 @@ export async function checkProjectsFromFolders(
   const priorHosts = process.env.TALE_WEBDAV_SOURCE_HOSTS;
   process.env.TALE_WEBDAV_SOURCE_HOSTS = new URL(base).hostname;
   try {
-    await prove(sql, base, record, suffix);
+    await withBuiltinCatalog(folderProjectsPack(), () =>
+      prove(sql, base, record, suffix),
+    );
   } finally {
     if (priorHosts === undefined) delete process.env.TALE_WEBDAV_SOURCE_HOSTS;
     else process.env.TALE_WEBDAV_SOURCE_HOSTS = priorHosts;
