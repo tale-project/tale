@@ -309,8 +309,11 @@ function entryFailure(
   );
 }
 
-/** The longest value read as an id: a longer one is no id but a blob, and a
- * project key is built on the id (`folderKey`). */
+/** The longest value read as an id, counted as a folder's key writes it
+ * (`folderKey` percent-encodes it, so a `:` takes three characters and a
+ * letter with an accent six): a longer one is no id but a blob, and with it a
+ * key stays under the 256 characters a project can store, whatever the id is
+ * made of. */
 const FILE_ID_MAX_LENGTH = 200;
 
 /**
@@ -329,8 +332,8 @@ const ID_PROPERTIES = [
 ] as const;
 
 /** One property's value as an id, or undefined when it is none: empty, with a
- * control character in it, too long, or written twice (a server that cannot
- * say which one is meant has no id to give). */
+ * control character in it, broken text, too long, or written twice (a server
+ * that cannot say which one is meant has no id to give). */
 function idValue(property: string, value: unknown): string | undefined {
   // RFC 5842 wraps the URI in an `href`; the ownCloud ids are plain text.
   const text =
@@ -339,7 +342,9 @@ function idValue(property: string, value: unknown): string | undefined {
       : textOf(value);
   if (text === undefined) return undefined;
   const id = text.normalize('NFC');
-  if (id.length > FILE_ID_MAX_LENGTH || /\p{Cc}/u.test(id)) return undefined;
+  // A lone surrogate cannot be written into a key at all.
+  if (!id.isWellFormed() || /\p{Cc}/u.test(id)) return undefined;
+  if (encodeURIComponent(id).length > FILE_ID_MAX_LENGTH) return undefined;
   return id;
 }
 
