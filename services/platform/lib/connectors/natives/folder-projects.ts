@@ -31,7 +31,9 @@ import PQueue from 'p-queue';
 import { z } from 'zod';
 
 import type { FailureCause } from '../../engine/core/record/failure';
+import { sanitizeUntrustedField } from '../../shared/sanitize-untrusted-field';
 import { cutText, storableText } from '../../shared/utils/storable-text';
+import { hasVisibleText } from '../../shared/utils/visible-text';
 import type {
   NativeConnectorContext,
   NativeConnectorImpl,
@@ -227,19 +229,29 @@ export interface FolderProjectRow {
 
 // ------------------------------------------------------------ the rules
 
+/** The marks that redraw the text beside them: the embeddings and overrides
+ * (U+202A to U+202E) and the isolates (U+2066 to U+2069). A folder named
+ * "Invoices", an override, "gpj.exe" is a list entry that reads "Invoices
+ * exe.jpg". The joiners and the left-to-right and right-to-left marks stay:
+ * real scripts and emoji sequences are written with them. */
+const REDRAWING_MARKS = /[\u202A-\u202E\u2066-\u2069]/gu;
+
 /**
  * The project name a folder name makes: composed (NFC), trimmed, a control
- * character read as a space, and at most as long as a project's name may be
- * — counted the way the project counts it, in UTF-16 units — with an
- * ellipsis where it was cut. Null for a name that is nothing once cleaned.
+ * character read as a space, the marks that redraw the text beside them
+ * left out, and at most as long as a project's name may be — counted the
+ * way the project counts it, in UTF-16 units — with an ellipsis where it was
+ * cut. Null for a name that is nothing once cleaned, or that draws nothing:
+ * a project named by a zero-width space would be a blank row in every list.
  */
 export function projectNameFromFolder(folderName: string): string | null {
   const name = folderName
     .normalize('NFC')
     .toWellFormed()
     .replaceAll(/\p{Cc}/gu, ' ')
+    .replaceAll(REDRAWING_MARKS, '')
     .trim();
-  if (name === '') return null;
+  if (name === '' || !hasVisibleText(name)) return null;
   if (name.length <= PROJECT_NAME_MAX) return name;
   let kept = '';
   for (const point of name) {
@@ -663,7 +675,8 @@ async function syncFolder(
     return { ...head, projectId: project.id, action };
   } catch (error) {
     console.warn(
-      `[folder-projects] folder "${folder.path}" failed:`,
+      // The path is the server's text: one line, whatever it was called.
+      `[folder-projects] folder "${sanitizeUntrustedField(folder.path, ROW_ERROR_MAX)}" failed:`,
       error instanceof Error ? error.message : String(error),
     );
     return failed(UNEXPECTED);
