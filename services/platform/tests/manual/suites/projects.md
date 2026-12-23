@@ -1074,9 +1074,12 @@ team and the project **Beta** none.
   **Sync failed**/**Reconnect needed** (`documents.syncHealth.badge.failed`,
   `documents.syncHealth.badge.needsReauth`) naming the project, with the
   reconnect button; as another member it names the owner to ask, and nobody
-  can rename `2026` through any door while the sync runs; asked of the failed
-  dialog, a member who is not its owner reads to ask the owner and is offered no
-  new sync import to take the sync over
+  can rename `2026` through any door while the sync runs. The server's files
+  offer no **Remove from project** (`projects.files.detachAction`) either, and a
+  file of your own does (`reference/error-codes.md` says how a stale row's
+  removal reaches the toast `projects.files.detachSyncManaged`). In the failed
+  dialog, a member who is not the sync's owner reads to ask the owner and is
+  offered no new sync import to take the sync over
   (`documents.syncHealth.dialog.otherNextStepProject`). No screen stops a
   project's sync: stop it with `POST /api/app/webdav-source/sync-configs/<id>/cancel`
   from the console, `<id>` being the `configId` that

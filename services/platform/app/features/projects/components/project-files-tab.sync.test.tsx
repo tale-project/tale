@@ -62,6 +62,31 @@ const ANSWERED = {
   failureCount: 0,
 };
 
+interface DocumentFixture {
+  _id: string;
+  _creationTime: number;
+  title: string;
+  fileId: string;
+  mimeType: string;
+  ragStatus: 'completed';
+  sourceProvider: string;
+}
+
+const documentOf = (
+  id: string,
+  title: string,
+  sourceProvider: string,
+): DocumentFixture => ({
+  _id: id,
+  _creationTime: 0,
+  title,
+  fileId: `storage-${id}`,
+  mimeType: 'text/plain',
+  ragStatus: 'completed',
+  sourceProvider,
+});
+
+let documentsFixture: DocumentFixture[] = [];
 let foldersFixture: FolderFixture[] = [];
 let syncFixture: DocumentSyncHealth | null = null;
 let projectFixture = ACTIVE_PROJECT;
@@ -70,13 +95,17 @@ const retrySync = vi.fn();
 
 vi.mock('../hooks/queries', () => ({
   useProject: () => ({ project: projectFixture, isLoading: false }),
-  useProjectDocuments: () => ({ documents: [], isLoading: false }),
+  useProjectDocuments: () => ({
+    documents: documentsFixture,
+    isLoading: false,
+  }),
   useProjectFolders: () => ({ folders: foldersFixture, isLoading: false }),
   useProjectSync: () => ({ sync: syncFixture, ...syncRead, retry: retrySync }),
 }));
 
+const detachMutateAsync = vi.fn();
 vi.mock('../hooks/mutations', () => ({
-  useDetachDocumentFromProject: () => ({ mutateAsync: vi.fn() }),
+  useDetachDocumentFromProject: () => ({ mutateAsync: detachMutateAsync }),
 }));
 
 const deleteFolderMutateAsync = vi.fn();
@@ -155,6 +184,7 @@ const hasDelete = (name: string): boolean =>
 const STATUS_LINE = 'Kept in step with a folder on a server';
 
 beforeEach(() => {
+  documentsFixture = [];
   foldersFixture = [];
   syncFixture = null;
   projectFixture = ACTIVE_PROJECT;
@@ -302,6 +332,62 @@ describe('a project filled from a server folder', () => {
     );
     expect(dialog).not.toHaveTextContent(
       /start a new sync import of this item/i,
+    );
+  });
+
+  it('offers no Remove from project on a file the sync keeps, and keeps it on a person’s upload [DOC-R14]', () => {
+    // Taking a mirror out of the project would publish it to the whole
+    // library and leave the sync failing on it at every run.
+    syncFixture = HEALTHY;
+    documentsFixture = [
+      documentOf('doc-offer', 'Offer.pdf', 'webdav_remote'),
+      documentOf('doc-notes', 'Notes.docx', 'upload'),
+    ];
+    render(<ProjectFilesTab organizationId="org-1" projectId="project-a" />);
+
+    expect(
+      screen.getAllByRole('button', { name: 'Remove from project' }),
+    ).toHaveLength(1);
+  });
+
+  it('offers Remove from project on a server file once nothing keeps it [DOC-R14]', () => {
+    // No sync, or a stopped one: the file is the project's like any other.
+    documentsFixture = [documentOf('doc-offer', 'Offer.pdf', 'webdav_remote')];
+    render(<ProjectFilesTab organizationId="org-1" projectId="project-a" />);
+
+    expect(
+      screen.getByRole('button', { name: 'Remove from project' }),
+    ).toBeInTheDocument();
+  });
+
+  it('says why the server refused a removal the tab did not offer [DOC-R14]', async () => {
+    // A tab opened before the sync was registered still offers the removal;
+    // the server then refuses it, and the refusal is told in words.
+    documentsFixture = [documentOf('doc-offer', 'Offer.pdf', 'webdav_remote')];
+    detachMutateAsync.mockRejectedValueOnce(
+      new AppError({ code: 'DOCUMENT_SYNC_MANAGED' }),
+    );
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { user } = render(
+      <ProjectFilesTab organizationId="org-1" projectId="project-a" />,
+    );
+
+    await user.click(
+      screen.getByRole('button', { name: 'Remove from project' }),
+    );
+    const dialog = await screen.findByRole('dialog');
+    await user.click(
+      within(dialog).getByRole('button', { name: 'Remove from project' }),
+    );
+
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title:
+            "This file is kept in step with a server, so it can't be removed from the project while its sync is active.",
+          variant: 'destructive',
+        }),
+      ),
     );
   });
 

@@ -214,10 +214,12 @@ const APP_ONLY_CODES: ReadonlySet<string> = new Set<string>([
   // and carries no `teamIds`, so a project+team clash never reaches the
   // domain; a blank title is trimmed and refused at the door (`nonBlank`),
   // so the domain's own title check cannot fire; detaching a document
-  // from its project is the app's own action; and a bare file row's delete
-  // (`FILE_BOUND_TO_DOCUMENT`) is the app's files lane — REST deletes the
-  // document, never the row.
+  // from its project is the app's own action, and so is its refusal for a
+  // file the project's sync keeps (`DOCUMENT_SYNC_MANAGED`); and a bare file
+  // row's delete (`FILE_BOUND_TO_DOCUMENT`) is the app's files lane — REST
+  // deletes the document, never the row.
   'DOCUMENT_NOT_IN_PROJECT',
+  'DOCUMENT_SYNC_MANAGED',
   'DOCUMENT_SCOPE_CONFLICT',
   'DOCUMENT_TITLE_INVALID',
   'FILE_BOUND_TO_DOCUMENT',

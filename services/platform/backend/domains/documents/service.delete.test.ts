@@ -66,12 +66,29 @@ const PROJECT = {
   archivedAt: null as number | null,
 };
 
+/** The row of the sync that files into the project, as the health read answers
+ * it: running, owned by a member, with no library path. */
+const PROJECT_SYNC = {
+  id: 'cfg-1',
+  itemPath: null,
+  status: 'active',
+  lastSyncStatus: 'success',
+  lastSyncAt: null,
+  errorSince: null,
+  errorMessage: null,
+  ownerUserId: 'user-2',
+  ownerName: 'Ada',
+  ownerEmail: null,
+};
+
 /** A recorder answering the point reads the lane makes (the document, and
- * its project for a project-scoped fixture); `begin` runs the callback
- * inline so the transaction's statements are recorded too. */
+ * its project for a project-scoped fixture, and the running sync of the
+ * project when it has one); `begin` runs the callback inline so the
+ * transaction's statements are recorded too. */
 function fakeSql(
   doc: Record<string, unknown> = HUB_DOC,
   project: Record<string, unknown> = PROJECT,
+  sync: Record<string, unknown> | null = null,
 ): {
   sql: Sql;
   statements: Statement[];
@@ -87,6 +104,11 @@ function fakeSql(
     }
     if (text.includes('FROM app.projects WHERE id = ?')) {
       return Promise.resolve([project]);
+    }
+    // The health read of the project's sync (its table is an `unsafe`
+    // fragment, so the text names the project's column instead).
+    if (text.includes('cfg.project_id = ?')) {
+      return Promise.resolve(sync === null ? [] : [sync]);
     }
     return Promise.resolve([]);
   };
@@ -216,5 +238,68 @@ describe('archived project [DOC-R11]', () => {
     expect(
       fake.statements.some((s) => s.text.startsWith('UPDATE app.documents')),
     ).toBe(true);
+  });
+});
+
+// A file the running sync of its project mirrors cannot be taken out of the
+// project: the sync would fail on it at every run, and the library would list
+// it as synced while nothing syncs it.
+describe('a file the sync of its project keeps [DOC-R14]', () => {
+  const projectDoc = { ...HUB_DOC, projectId: 'proj-1' };
+
+  it('refuses the detach of a file the project’s running sync keeps, writing nothing [DOC-R14]', async () => {
+    // A mirror taken out of its project would leave the sync failing on it at
+    // every run, and show the file to the whole library as a synced one that
+    // nothing syncs.
+    const mirror = {
+      ...projectDoc,
+      sourceProvider: 'webdav_remote',
+      metadata: { sourceMode: 'auto', syncConfigId: 'cfg-1' },
+    };
+    const fake = fakeSql(mirror, PROJECT, PROJECT_SYNC);
+
+    await expect(
+      detachDocumentFromProject(fake.sql as never, auth, 'doc-1'),
+    ).rejects.toMatchObject({ code: 'DOCUMENT_SYNC_MANAGED', status: 409 });
+    expect(fake.statements.some((s) => s.text.startsWith('UPDATE'))).toBe(
+      false,
+    );
+    expect(createAuditLog).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['of a sync that was stopped', { ...PROJECT_SYNC }, null],
+    [
+      'of another sync than the project’s running one',
+      { ...PROJECT_SYNC, id: 'cfg-other' },
+      PROJECT_SYNC,
+    ],
+  ])(
+    'detaches a mirror %s, which nothing keeps now [DOC-R14]',
+    async (_which, boundTo, running) => {
+      const mirror = {
+        ...projectDoc,
+        sourceProvider: 'webdav_remote',
+        metadata: { sourceMode: 'auto', syncConfigId: boundTo.id },
+      };
+      // A stopped sync answers no row (the read is of syncs that are syncing).
+      const fake = fakeSql(mirror, PROJECT, running);
+
+      await expect(
+        detachDocumentFromProject(fake.sql as never, auth, 'doc-1'),
+      ).resolves.toEqual({ fileRef: 's3:acme/blob-1' });
+    },
+  );
+
+  it('detaches a file a person uploaded, whatever the project’s sync is doing [DOC-R14]', async () => {
+    const fake = fakeSql(
+      { ...projectDoc, sourceProvider: 'upload', metadata: {} },
+      PROJECT,
+      PROJECT_SYNC,
+    );
+
+    await expect(
+      detachDocumentFromProject(fake.sql as never, auth, 'doc-1'),
+    ).resolves.toEqual({ fileRef: 's3:acme/blob-1' });
   });
 });
