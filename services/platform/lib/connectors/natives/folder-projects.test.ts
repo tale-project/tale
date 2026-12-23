@@ -1,8 +1,22 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import path from 'node:path';
+
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
 
 import { failureCauseOf, reasonFamily } from '../../engine/core/record/failure';
+import { setCodeRunner } from '../../engine/core/runner';
+import { nodeTypes } from '../../engine/core/slots';
+import { nodeVmRunner } from '../../engine/runners/node-vm';
 import type { NativeConnectorContext } from '../dispatcher';
 import { ConnectorError } from '../errors';
+import { loadConnectors } from '../registry';
 import {
   FOLDER_PROJECTS_BUDGET_MS,
   FOLDER_PROJECTS_CONCURRENCY,
@@ -1455,6 +1469,28 @@ describe('a step that is not set up yet does nothing and succeeds [CONN-R44]', (
     const answer = await h.sync();
     expect(answer.configured).toBe(true);
     expect(answer).not.toHaveProperty('note');
+  });
+
+  describe('the connector’s mock', () => {
+    beforeAll(() => {
+      setCodeRunner(nodeVmRunner());
+      loadConnectors(
+        path.join(
+          path.dirname(new URL(import.meta.url).pathname),
+          '../../../../../configs/platform/system',
+        ),
+      );
+    });
+
+    it('answers a blank base folder as the native does, so a test run on the mock holds what a run does [CONN-R44]', async () => {
+      const connector = nodeTypes().get('folder-projects.sync')?.connector;
+      expect(connector).toBeDefined();
+      if (connector === undefined) return;
+      const h = harness(newWorld({ folders: [ACME] }));
+      expect(
+        await connector.mock({ member: 'user_ada', baseFolder: '  ' }),
+      ).toEqual(await h.sync({ baseFolder: '  ' }));
+    });
   });
 
   it('says one sentence that fits a result row’s limit and names what is missing [CONN-R44]', async () => {
