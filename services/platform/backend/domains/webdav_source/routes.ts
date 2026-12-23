@@ -424,11 +424,12 @@ export function createWebdavSourceRoutes(deps: {
       } catch (error) {
         return c.json({ ...empty, ...(await failWith(c, error, session)) });
       }
-      // A project's sync holds its server folder and everything inside it: a
-      // file is one document of the organization, so the library neither
-      // takes the same folder nor one that holds or sits inside it — its run
-      // would meet those files in the project and leave every one failed.
-      // Refused before anything is registered.
+      // A project's sync holds its server folder and everything inside it, for
+      // the project's readers alone: the library neither takes the same folder
+      // nor one that holds or sits inside it, since its run would mirror those
+      // files again for everyone who reads the library (a project made
+      // without its folder's id would meet them as one document and leave
+      // every one failed). Refused before anything is registered.
       for (const item of picked) {
         const overlapping = await findOverlappingWebdavSync(deps.sql, {
           organizationId: orgId,

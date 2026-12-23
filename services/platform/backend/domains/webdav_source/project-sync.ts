@@ -4,14 +4,20 @@ import { defineAbilityFor } from '../../../lib/permissions/ability.ts';
 import { findOrganizationMember } from '../../auth/membership.ts';
 import { probeConnection, statEntry } from '../../core/webdav_source/client.ts';
 import {
+  FOLDER_KEY_PREFIX,
   WebdavSourceError,
   baseName,
+  childPath,
+  folderKey,
+  folderScope,
+  isFolderItemId,
   normalizeRemotePath,
   parentPath as parentOfPath,
   parseWebdavItemId,
   sameRemotePath,
   webdavItemId,
 } from '../../core/webdav_source/connection.ts';
+import { readFolderId } from '../../core/webdav_source/folder_identity.ts';
 import { addJobInTx } from '../../jobs/enqueue.ts';
 import { emitHintInTx } from '../../realtime/outbox.ts';
 import { SyncConfigError } from '../onedrive/service.ts';
@@ -44,14 +50,18 @@ import {
  *
  * The row's `item_path`, the library path a sync files under, is NULL for a
  * project's sync: it files at the project's root, so a server folder renamed
- * on the server changes nothing in the project, and a later re-point of the
- * server path touches the row's address alone. `item_name` is the server
+ * on the server changes nothing in the project. `item_name` is the server
  * folder's name as last seen — what notices call the sync.
  *
- * `remoteId` and `parentPath` are what a later run needs to find the folder
- * again when its path vanishes (the server's own id of it, and the folder it
- * sits directly under). They are stored and read back here and acted on
- * nowhere: nothing in this module follows a renamed folder.
+ * A sync registered with the server's own id of the folder (`remoteId`) and
+ * the folder it sits directly under (`parentPath`) is known by the folder's
+ * KEY, `item_id` = `folderKey(...)`, and not by a path: a run finds the folder
+ * by that id wherever it is now (`folder-root.ts`), and nothing that names the
+ * sync or a file of it holds an address, a name or an ancestor of the folder.
+ * The folder's place is `parentPath` and `item_name`, which the sync's own runs
+ * and a repeat of this call keep current. A sync registered without both is
+ * known by `webdav:<server>#<path>`, as every library sync is, and follows
+ * nothing.
  */
 
 const TABLE = 'app.webdav_sync_configs';
@@ -66,10 +76,13 @@ export interface WebdavProjectSyncConfig {
   projectId: string;
   /** The member whose connection the sync runs under. */
   userId: string;
-  /** `webdav:<server>#<path>`: the engine's identity of the folder. */
+  /** The engine's identity of the folder: its key, `webdav-folder:<scope>#<id>`,
+   * for a sync made with the folder's id and its parent, else
+   * `webdav:<server>#<path>`. */
   itemId: string;
-  /** The folder's path on the server, read from `itemId`; null for an id of a
-   * shape this lane does not write. */
+  /** Where the folder was last seen on the server: the path `itemId` names, or,
+   * for a sync known by its folder's key, the folder it sits under and its
+   * name. Null for an id of a shape this lane does not write. */
   remotePath: string | null;
   /** The server folder's name as last seen: what notices call the sync. */
   itemName: string;
@@ -119,6 +132,21 @@ const CONFIG_SELECT = `
   parent_path AS "parentPath", status, last_sync_status AS "lastSyncStatus"
 `;
 
+/** Where the sync's folder was last seen on the server, from what the row
+ * says of it; null when the row says nothing a path can be made of. */
+function lastSeenPath(row: ConfigRow): string | null {
+  const named = parseWebdavItemId(row.itemId);
+  if (named !== null) return named.path;
+  if (!isFolderItemId(row.itemId) || row.parentPath === null) return null;
+  try {
+    return childPath(row.parentPath, row.itemName);
+  } catch (error) {
+    // A name a path cannot be made of: the row has no place to speak of.
+    if (error instanceof WebdavSourceError) return null;
+    throw error;
+  }
+}
+
 function toConfig(row: ConfigRow): WebdavProjectSyncConfig {
   return {
     configId: row.configId,
@@ -126,7 +154,7 @@ function toConfig(row: ConfigRow): WebdavProjectSyncConfig {
     projectId: row.projectId,
     userId: row.userId,
     itemId: row.itemId,
-    remotePath: parseWebdavItemId(row.itemId)?.path ?? null,
+    remotePath: lastSeenPath(row),
     itemName: row.itemName,
     itemPath: row.itemPath,
     remoteId: row.remoteId,
@@ -230,15 +258,26 @@ export interface OverlappingWebdavSync {
   itemId: string;
 }
 
+/** Where a project's sync known by its folder's key last saw the folder, as a
+ * path: the folder it sits under and its name, the one place a key keeps no
+ * path of its own. */
+const KEYED_LAST_SEEN_PATH = `(CASE WHEN parent_path = '/' THEN '' ELSE parent_path END || '/' || item_name)`;
+
 /**
  * A sync of the organization, of any status, whose server folder is the one
- * given, a folder above it or anything below it on the same server — what a
- * second sync of the folder would meet on every run. A file is one document of
- * the organization, so two syncs over one tree cannot both keep it: the one
- * that did not make the document leaves it alone and counts it failed. A
- * stopped sync counts: its documents are where they were. `projectsOnly` reads
- * the syncs of projects alone, which is all the library's own registration
- * has to keep out of.
+ * given, a folder above it or anything below it — what a second sync of the
+ * folder would meet in the other place. A file is one document of the
+ * organization's knowledge, and a library sync of a folder that a project
+ * keeps would bring its files in again, for everyone who can read the library:
+ * a project's folder is the project's alone. A stopped sync counts: its
+ * documents are where they were. `projectsOnly` reads the syncs of projects
+ * alone, which is all the library's own registration has to keep out of.
+ *
+ * A sync known by a path holds server and path in its item id, and is compared
+ * on that server. A project's sync known by its folder's key holds no address,
+ * so it is compared by the path its folder was last seen at, whichever server
+ * the path is on: a conservative reading, since two servers that both hold the
+ * folder `/Projects/Alpha` refuse each other.
  */
 export async function findOverlappingWebdavSync(
   db: Sql | TransactionSql,
@@ -254,16 +293,26 @@ export async function findOverlappingWebdavSync(
   },
 ): Promise<OverlappingWebdavSync | null> {
   const remotePath = normalizeRemotePath(args.remotePath);
-  const heldIds = [remotePath, ...foldersAbove(remotePath)].map((path) =>
-    webdavItemId(args.baseUrl, path),
-  );
+  const heldPaths = [remotePath, ...foldersAbove(remotePath)];
+  const heldIds = heldPaths.map((path) => webdavItemId(args.baseUrl, path));
   // `/` under itself is `/`, with no second slash before what lies below it.
   const below = `${webdavItemId(args.baseUrl, remotePath).replace(/\/$/, '')}/`;
+  const belowPath = remotePath === '/' ? '/' : `${remotePath}/`;
   const rows = await db<OverlappingWebdavSync[]>`
     SELECT id AS "configId", project_id AS "projectId", item_id AS "itemId"
     FROM ${db.unsafe(TABLE)}
     WHERE org_id = ${args.organizationId}
-      AND (item_id = ANY(${heldIds}) OR starts_with(item_id, ${below}))
+      AND (
+        item_id = ANY(${heldIds}) OR starts_with(item_id, ${below})
+        OR (
+          project_id IS NOT NULL AND parent_path IS NOT NULL
+          AND starts_with(item_id, ${FOLDER_KEY_PREFIX})
+          AND (
+            ${db.unsafe(KEYED_LAST_SEEN_PATH)} = ANY(${heldPaths})
+            OR starts_with(${db.unsafe(KEYED_LAST_SEEN_PATH)}, ${belowPath})
+          )
+        )
+      )
       AND (${args.exceptProjectId ?? null}::text IS NULL
            OR project_id IS DISTINCT FROM ${args.exceptProjectId ?? null})
       ${db.unsafe(args.projectsOnly === true ? 'AND project_id IS NOT NULL' : '')}
@@ -289,6 +338,100 @@ function cleanParentPath(
   return parent;
 }
 
+/** What a repeat of the door asked for, cleaned. */
+interface Asked {
+  organizationId: string;
+  userId: string;
+  remotePath: string;
+  itemName: string;
+  remoteId: string | null;
+  parentPath: string | null;
+}
+
+/**
+ * The folder and its place as the server last said them, written to the sync
+ * that is the same folder asked again: the folder it sits under (when the call
+ * names one) and its name. A plain write of two facts the caller read from the
+ * server a moment ago, which nothing dials for and which leaves the sync's
+ * identity, owner, status and run alone; written only when one of them moved.
+ */
+async function rememberWhereItSits(
+  sql: Sql,
+  row: ConfigRow,
+  asked: Asked,
+): Promise<ConfigRow> {
+  const parentPath = asked.parentPath ?? row.parentPath;
+  if (row.parentPath === parentPath && row.itemName === asked.itemName) {
+    return row;
+  }
+  const rows = await sql<ConfigRow[]>`
+    UPDATE ${sql.unsafe(TABLE)} SET
+      parent_path = ${parentPath}, item_name = ${asked.itemName},
+      updated_at_ms = ${Date.now()}
+    WHERE id = ${row.configId} AND org_id = ${row.organizationId}
+    RETURNING ${sql.unsafe(CONFIG_SELECT)}
+  `;
+  return rows[0] ?? row;
+}
+
+/**
+ * What the project's own sync answers to a call that came again. A sync known
+ * by its folder's key is the same folder as the one asked for when the server's
+ * id is the same, whatever path or address the folder is asked at now: a
+ * renamed folder, a renamed parent and a server reached under a new address are
+ * all the sync's own folder, and the sync keeps where it sits now. Another id is
+ * another folder. A sync made without an id is a folder and a server and a path:
+ * the same path on another address than the one the member's saved connection
+ * names is another folder, made for an address the run no longer reads. The
+ * saved address is read without dialling anything, and with none saved there is
+ * nothing to compare with.
+ */
+async function answerExisting(
+  sql: Sql,
+  row: ConfigRow,
+  asked: Asked,
+): Promise<CreateWebdavProjectSyncConfigResult> {
+  if (
+    isFolderItemId(row.itemId) &&
+    row.remoteId !== null &&
+    asked.remoteId !== null
+  ) {
+    if (row.remoteId !== asked.remoteId) {
+      return { outcome: 'other_folder', config: toConfig(row) };
+    }
+    return {
+      outcome: 'existing',
+      config: toConfig(await rememberWhereItSits(sql, row, asked)),
+    };
+  }
+  let sameFolder: boolean;
+  if (isFolderItemId(row.itemId)) {
+    const seen = lastSeenPath(row);
+    sameFolder = seen !== null && sameRemotePath(seen, asked.remotePath);
+  } else {
+    const synced = parseWebdavItemId(row.itemId);
+    sameFolder =
+      synced !== null && sameRemotePath(synced.path, asked.remotePath);
+    if (sameFolder && synced !== null) {
+      const saved = await readWebdavConnection(sql, {
+        organizationId: asked.organizationId,
+        userId: asked.userId,
+      });
+      sameFolder =
+        saved.baseUrl === undefined || saved.baseUrl === synced.baseUrl;
+    }
+  }
+  return {
+    outcome: sameFolder ? 'existing' : 'other_folder',
+    config: toConfig(row),
+  };
+}
+
+/** The sentence of a refusal for a folder that does not carry the id the call
+ * names: the list it was made from is older than the server's answer. */
+const ID_MISMATCH_SENTENCE =
+  'The server does not give the folder at that path the id it was asked to follow: it may have been renamed or replaced since it was listed. Nothing was registered, and the next run looks again.';
+
 /**
  * Register the sync of one server folder into a project, idempotently.
  *
@@ -300,18 +443,31 @@ function cleanParentPath(
  * every door of the file source), and the folder asked for must exist and be a
  * folder. Nothing is registered for a path the account cannot see.
  *
+ * With the folder's id and the folder it sits under (`remoteId` and
+ * `parentPath`) the sync is made for the folder, not for its path: the server
+ * must say the folder at the path has that id, and the sync is known by the
+ * key built on the member, the id the server gives the parent and the folder's
+ * id (`folderKey`), which names no address, path or name. The key is the same
+ * for the project the connector keeps for the folder, so a rename of the
+ * folder, of its parent and a new address for the server leave it as it was.
+ *
  * The project is the key. When it already has a sync, that sync is answered
- * as it is and nothing is written or asked of the server: `existing` for the
- * same folder, `other_folder` for another — pointing a project's sync at
- * another folder is not done here. A new sync makes no folder in the project
- * — its files will sit at the project's root — and its first run is queued.
+ * and nothing is asked of the server: `existing` for the same folder,
+ * `other_folder` for another — pointing a project's sync at another folder is
+ * not done here. A sync known by its folder's key is the same folder when the
+ * id is the same, whatever path or address it is asked for now, and a repeat
+ * writes down where the folder sits now (its name and its parent), a plain
+ * write; a stopped sync is answered as stopped, not woken. A new sync makes no
+ * folder in the project — its files will sit at the project's root — and its
+ * first run is queued.
  *
  * Refusals: the project's (`ProjectError`), the file source's
  * (`WebdavSourceError`: no connection, a refused password or folder, a server
  * that is away) and this door's (`SyncConfigError`: `SYNC_CONFIG_CONFLICT`
  * when another sync — the library's or another project's — already holds the
  * server folder or a folder at, inside or above it, `SYNC_ROOT_NOT_A_FOLDER`,
- * `SYNC_ROOT_INVALID`, `SYNC_PARENT_MISMATCH`, `SYNC_REMOTE_ID_INVALID`).
+ * `SYNC_ROOT_INVALID`, `SYNC_PARENT_MISMATCH`, `SYNC_REMOTE_ID_INVALID`,
+ * `SYNC_REMOTE_ID_MISMATCH`).
  */
 export async function createWebdavProjectSyncConfig(
   sql: Sql,
@@ -321,10 +477,11 @@ export async function createWebdavProjectSyncConfig(
     projectId: string;
     /** The folder's path on the member's server. */
     remotePath: string;
-    /** The server's own id of the folder; stored, never read by a run. */
+    /** The server's own id of the folder, as the server gives it
+     * (`oc-fileid:1234`): with `parentPath`, what the sync is known by. */
     remoteId?: string;
-    /** The server folder the root sits directly under; stored, never read by a
-     * run. */
+    /** The server folder the root sits directly under: with `remoteId`, where
+     * a run looks for the folder when its name has changed. */
     parentPath?: string;
   },
 ): Promise<CreateWebdavProjectSyncConfigResult> {
@@ -333,36 +490,21 @@ export async function createWebdavProjectSyncConfig(
   const itemName = serverFolderName(remotePath);
   const remoteId = cleanRemoteId(args.remoteId);
   const parentPath = cleanParentPath(args.parentPath, remotePath);
-
-  // A folder is a server and a path. The same path on another address is
-  // another folder: the member's connection was made again for a new address,
-  // and the sync — made for the old one — fails on every run. The address the
-  // saved connection names is read without dialling anything; with none saved
-  // there is nothing to compare with, and the path alone answers.
-  const answerExisting = async (
-    row: ConfigRow,
-  ): Promise<CreateWebdavProjectSyncConfigResult> => {
-    const synced = parseWebdavItemId(row.itemId);
-    let sameFolder = synced !== null && sameRemotePath(synced.path, remotePath);
-    if (sameFolder && synced !== null) {
-      const saved = await readWebdavConnection(sql, {
-        organizationId: args.organizationId,
-        userId: args.userId,
-      });
-      sameFolder =
-        saved.baseUrl === undefined || saved.baseUrl === synced.baseUrl;
-    }
-    return {
-      outcome: sameFolder ? 'existing' : 'other_folder',
-      config: toConfig(row),
-    };
+  const asked: Asked = {
+    organizationId: args.organizationId,
+    userId: args.userId,
+    remotePath,
+    itemName,
+    remoteId,
+    parentPath,
   };
+
   const existing = await readProjectConfig(
     sql,
     args.organizationId,
     args.projectId,
   );
-  if (existing !== null) return await answerExisting(existing);
+  if (existing !== null) return await answerExisting(sql, existing, asked);
 
   const ref = { organizationId: args.organizationId, userId: args.userId };
   const resolved = await resolveWebdavSession(sql, ref);
@@ -396,9 +538,19 @@ export async function createWebdavProjectSyncConfig(
     }
     throw error;
   }
+  // Known by the folder's key when both the id and the parent are given; the
+  // server is then asked for the folder's own id, and for the parent's, which
+  // is what the key is built on.
+  const keyed = remoteId !== null && parentPath !== null;
   let entry: Awaited<ReturnType<typeof statEntry>>;
+  let parentRemoteId: string | null = null;
   try {
-    entry = await statEntry(session, remotePath);
+    entry = keyed
+      ? await statEntry(session, remotePath, { ids: true })
+      : await statEntry(session, remotePath);
+    if (keyed && entry.isCollection && entry.fileId === remoteId) {
+      parentRemoteId = await readFolderId(session, parentPath);
+    }
   } catch (error) {
     // The top folder took the password a moment ago, so a refusal here is
     // this folder's permission, never a reason to reconnect.
@@ -417,7 +569,35 @@ export async function createWebdavProjectSyncConfig(
     );
   }
 
-  const itemId = webdavItemId(session.baseUrl, remotePath);
+  let itemId: string;
+  if (keyed) {
+    if (entry.fileId !== remoteId) {
+      throw new SyncConfigError(
+        'SYNC_REMOTE_ID_MISMATCH',
+        ID_MISMATCH_SENTENCE,
+        409,
+      );
+    }
+    try {
+      itemId = folderKey(
+        folderScope({
+          memberId: args.userId,
+          parentRemoteId,
+          normalizedBase: session.baseUrl,
+        }),
+        remoteId,
+      );
+    } catch {
+      // Unreachable for an id the server gave (the reader takes none that a
+      // key cannot hold), but a refusal in words beats a fault if it comes.
+      throw new SyncConfigError(
+        'SYNC_REMOTE_ID_INVALID',
+        "The server's id of the folder cannot name a sync.",
+      );
+    }
+  } else {
+    itemId = webdavItemId(session.baseUrl, remotePath);
+  }
   const now = Date.now();
   const configId = await sql.begin(async (tx) => {
     // No conflict target: the sync of the project and the sync of the server
@@ -461,7 +641,7 @@ export async function createWebdavProjectSyncConfig(
       args.organizationId,
       args.projectId,
     );
-    if (winner !== null) return await answerExisting(winner);
+    if (winner !== null) return await answerExisting(sql, winner, asked);
     throw new SyncConfigError(
       'SYNC_CONFIG_CONFLICT',
       SYNCED_ONCE_SENTENCE,
