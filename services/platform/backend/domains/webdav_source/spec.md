@@ -365,6 +365,14 @@ can store is refused, not cut.
 - **Example**: Ada's NAS at `HTTPS://NAS.example.com:5006/` gives `Alpha` the id `oc-fileid:1234` →
   its key is `webdav-folder:https://nas.example.com:5006#oc-fileid:1234`, whatever `Alpha` is called.
 
+### WDSRC-R34 · The folder browser carries the id a server gave an item
+
+Each item the browser lists carries the id its server gave it (`remoteId`), when it gave one; an item
+it gave none carries no `remoteId`. The item's `id` (its server and path) is unchanged.
+
+- **Example**: Mia opens her Nextcloud in the import dialog → each folder is listed with its id;
+  Noah's NAS lists the same folders without one.
+
 ## Not yet
 
 - **How a folder sync is scheduled, claimed, reported and removed** (the 15-minute scan, the

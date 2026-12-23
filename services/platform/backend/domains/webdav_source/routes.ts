@@ -265,7 +265,9 @@ export function createWebdavSourceRoutes(deps: {
   // ---------------------------------------------------------------- browse
 
   /** One folder of the server: its folders and files, folders first. An
-   * absent `folderId` is the server's root. */
+   * absent `folderId` is the server's root. Each item carries the stable id
+   * its server gave it (`remoteId`), when it gave one: unlike the path in
+   * `id`, that survives a rename on the server. */
   app.post('/list-files', async (c) => {
     const body = z
       .object({ folderId: z.string().min(1).max(4_000).optional() })
@@ -294,7 +296,7 @@ export function createWebdavSourceRoutes(deps: {
       path = own;
     }
     try {
-      const entries = await listFolder(session, path);
+      const entries = await listFolder(session, path, { ids: true });
       const items = entries
         .map((entry) => {
           const item: {
@@ -304,6 +306,7 @@ export function createWebdavSourceRoutes(deps: {
             isFolder: boolean;
             mimeType?: string;
             lastModified?: number;
+            remoteId?: string;
           } = {
             id: webdavItemId(session.baseUrl, entry.path),
             name: entry.name,
@@ -312,6 +315,7 @@ export function createWebdavSourceRoutes(deps: {
           };
           if (entry.contentType !== undefined)
             item.mimeType = entry.contentType;
+          if (entry.fileId !== undefined) item.remoteId = entry.fileId;
           if (entry.modifiedAt !== undefined) {
             item.lastModified = entry.modifiedAt;
           }
