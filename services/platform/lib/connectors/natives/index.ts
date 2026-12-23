@@ -106,6 +106,7 @@ export {
   type WorkflowKnowledgeSearch,
 } from './platform-knowledge';
 export {
+  type FolderIdReason,
   type FolderProject,
   type FolderProjectArchived,
   type FolderProjectBound,

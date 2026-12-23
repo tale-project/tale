@@ -532,6 +532,7 @@ const folderProjectsStore: WorkflowFolderProjectsStore = {
             ok: true,
             parentPath: '/Clients',
             idSupport: 'provided',
+            truncated: false,
             folders: [
               {
                 name: 'Beta GmbH',

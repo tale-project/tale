@@ -426,13 +426,16 @@ inside them.
 ### CONN-R36 · A folder is matched by the id its server gives it, never by its path
 
 A folder's project is found by a key built from the server and the folder's id, so renaming or
-moving the folder keeps it the same project. A server that gives its folders no id is refused
-(`FOLDER_PROJECTS_NO_FOLDER_IDS`) and nothing is written; the preview still lists the folders and
-says so. A folder the server gave no id in an otherwise numbered listing, and folders that share
-an id, fail alone.
+moving the folder keeps it the same project. A listing whose ids cannot all be used is refused
+(`FOLDER_PROJECTS_NO_FOLDER_IDS`) and nothing is written, in the words of why: the server gives
+its folders no id, gave some folders one and others none, or gave two folders the same one. The
+preview still lists the folders and says so. A listing that claims ids and still lacks one for a
+folder, or repeats one, fails those folders alone, so a folder is never keyed by its path.
 
 - **Example**: Ada's NAS gives its folders no id → `sync` changes nothing and says the server tells
-  folders apart by their path alone, while `preview` still lists "Acme AG", without an id.
+  folders apart by their path alone, while `preview` still lists "Acme AG", without an id. Eli's
+  server gives every folder an id but two folders the same one → `sync` changes nothing and says
+  two folders share an id.
 
 ### CONN-R37 · A folder's project is made when missing, and named after the folder
 
@@ -461,8 +464,8 @@ decision.
 
 A project bound to the base folder whose folder id the listing no longer holds is reported as gone.
 It is archived only when the step says `archive`, and no project is ever deleted. A listing that
-failed, came back empty, was cut at 500 folders, or lacks an id for a folder it lists says nothing
-about what is gone, so nothing is.
+failed, came back empty, was cut at 500 folders or by the server, or lacks an id for a folder it
+lists says nothing about what is gone, so nothing is.
 
 - **Example**: Noah's step archives gone folders, and a NAS share is unmounted for an hour → the
   listing is empty and no project is archived. Later "Beta GmbH" is deleted for good → its project
@@ -470,8 +473,9 @@ about what is gone, so nothing is.
 
 ### CONN-R40 · One folder's failure never stops the others
 
-Folders are handled four at a time, at most 500 for a step (the rest are reported as cut), and for
-at most five minutes, after which each folder not yet reached is reported failed. A folder that
+Folders are handled four at a time, at most 500 for a step (the rest are reported as cut, and so
+is a listing the server itself cut), and for at most five minutes, after which each folder not yet
+reached is reported failed. A folder that
 fails is reported with a sentence and the pass goes on. The step fails only when the listing fails
 or every folder failed (`FOLDER_PROJECTS_ALL_FAILED`).
 

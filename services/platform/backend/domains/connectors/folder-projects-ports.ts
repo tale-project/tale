@@ -1,5 +1,6 @@
 import type { Sql } from 'postgres';
 
+import type { FolderIdReason } from '../../../lib/connectors/natives/index.ts';
 import {
   probeConnection,
   type WebdavSession,
@@ -27,8 +28,15 @@ import {
 
 /** The direct subfolders of a folder, as the server listed them. */
 export interface FolderIdentityListing {
-  /** Whether the server gives folders an id at all. */
+  /** `provided` only when every listed folder has an id and no two share
+   * one; the ids are to be trusted as keys only then. */
   readonly idSupport: 'provided' | 'none';
+  /** Why `idSupport` is `none`; a provider that does not say reads as
+   * `unsupported`. */
+  readonly reason?: FolderIdReason;
+  /** The folder holds more than one listing carries: `folders` is a cut of
+   * them, and a folder missing from it is not known to be gone. */
+  readonly truncated: boolean;
   readonly folders: ReadonlyArray<{
     readonly name: string;
     /** The folder's path on the server. */

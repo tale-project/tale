@@ -25,6 +25,7 @@ import {
   FOLDER_PROJECTS_MAX_FOLDERS,
   folderProjectsNatives,
   projectNameFromFolder,
+  type FolderIdReason,
   type FolderProjectRow,
   type FolderProjectsFolder,
   type FolderProjectsOptions,
@@ -99,6 +100,10 @@ interface WorldSync {
 interface World {
   folders: FolderProjectsFolder[];
   idSupport: 'provided' | 'none';
+  /** Why the server gives no ids, when it says. */
+  reason?: FolderIdReason;
+  /** The server cut the listing, whatever its size. */
+  truncated: boolean;
   parentPath: string;
   projects: WorldProject[];
   syncs: WorldSync[];
@@ -108,6 +113,7 @@ function newWorld(overrides: Partial<World> = {}): World {
   return {
     folders: [],
     idSupport: 'provided',
+    truncated: false,
     parentPath: '/Clients',
     projects: [],
     syncs: [],
@@ -138,6 +144,8 @@ function storeOver(world: World) {
           ok: true,
           parentPath: world.parentPath,
           idSupport: world.idSupport,
+          ...(world.reason === undefined ? {} : { reason: world.reason }),
+          truncated: world.truncated,
           folders: world.folders,
         }),
       ),
@@ -554,6 +562,32 @@ describe('a folder is matched by the id its server gives it [CONN-R36]', () => {
     expect(run.ensureSync).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['unsupported', 'unsupported', 'gives its folders no id'],
+    [undefined, 'unsupported', 'gives its folders no id'],
+    ['missing', 'missing', 'some of its folders no id'],
+    ['duplicate', 'duplicate', 'two folders the same id'],
+  ] as const)(
+    'says why the ids of a listing cannot be used (%s), and writes nothing [CONN-R36]',
+    async (given, why, words) => {
+      const h = harness(
+        newWorld({
+          idSupport: 'none',
+          ...(given === undefined ? {} : { reason: given }),
+          folders: [folderOf('Acme AG', '7'), folderOf('Beta GmbH', null)],
+        }),
+      );
+      const error = await refusalOf(h.sync());
+      expect(causeOf(error)).toMatchObject({
+        reason: 'FOLDER_PROJECTS_NO_FOLDER_IDS',
+        params: { why },
+      });
+      // The engine's own English says what the server did, in the same words.
+      expect(error.message).toContain(words);
+      expect(h.runFor().createProject).not.toHaveBeenCalled();
+    },
+  );
+
   it('still lists the folders in a preview, and says the server gives no ids [CONN-R36]', async () => {
     const h = harness(
       newWorld({
@@ -598,7 +632,10 @@ describe('a folder is matched by the id its server gives it [CONN-R36]', () => {
     expect(again).toMatchObject({ created: 0, renamed: 1 });
   });
 
-  it('fails only the folder the server gave no id in a listing that has ids [CONN-R36]', async () => {
+  // A listing the server's reader calls `provided` has an id for every
+  // folder, each its own. A provider that says so and still breaks it fails
+  // those folders alone: no folder is ever keyed by its path.
+  it('fails only the folder a listing that claims ids gave none [CONN-R36]', async () => {
     const world = newWorld({ folders: [ACME, folderOf('Bad', null), BETA] });
     const answer = await harness(world).sync();
     expect(answer).toMatchObject({ created: 2, failed: 1 });
@@ -608,7 +645,7 @@ describe('a folder is matched by the id its server gives it [CONN-R36]', () => {
     expect(world.projects).toHaveLength(2);
   });
 
-  it('fails the folders that share an id, since a project cannot tell them apart [CONN-R36]', async () => {
+  it('fails the folders that share an id in a listing that claims ids, since a project cannot tell them apart [CONN-R36]', async () => {
     const world = newWorld({
       folders: [folderOf('One', '77'), folderOf('Two', '77'), BETA],
     });
@@ -1024,6 +1061,18 @@ describe('a project whose folder is gone is reported, and archived only when ask
     expect(world.projects.filter((p) => p.archived)).toEqual([]);
   });
 
+  it('finds nothing gone when the server cut the listing, however few folders it holds [CONN-R39]', async () => {
+    const { world, h } = await afterBetaVanished();
+    // Beta is missing from what the server returned, and so is anything it
+    // did not reach: the server says the listing is a cut of the folder.
+    world.truncated = true;
+    h.runFor().boundProjects.mockClear();
+    const answer = await h.sync({ onFolderGone: 'archive' });
+    expect(answer).toMatchObject({ truncated: true, gone: 0, failed: 0 });
+    expect(h.runFor().boundProjects).not.toHaveBeenCalled();
+    expect(world.projects.filter((p) => p.archived)).toEqual([]);
+  });
+
   it('finds nothing gone while a folder in the listing has no id [CONN-R39]', async () => {
     const { world, h } = await afterBetaVanished();
     world.folders = [ACME, folderOf('Charlie SA', null)];
@@ -1249,6 +1298,14 @@ describe('one folder’s failure never stops the others [CONN-R40]', () => {
     const previewed = await h.preview();
     expect(previewed.truncated).toBe(true);
     expect(previewed.folders).toHaveLength(FOLDER_PROJECTS_MAX_FOLDERS);
+  });
+
+  it('says a listing the server cut is cut, in a preview and in a sync, whatever its size [CONN-R40]', async () => {
+    const world = newWorld({ folders: [ACME, BETA], truncated: true });
+    const h = harness(world);
+    expect((await h.preview()).truncated).toBe(true);
+    const answer = await h.sync();
+    expect(answer).toMatchObject({ truncated: true, created: 2 });
   });
 
   it('stops starting folders once its time is spent, and reports each one it did not reach [CONN-R40]', async () => {
