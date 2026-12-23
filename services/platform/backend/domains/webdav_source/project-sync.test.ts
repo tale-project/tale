@@ -1105,6 +1105,37 @@ describe('a project’s sync known by its folder’s key holds its folder as a p
     expect(await asksFor(sql, '/Archive', true)).toBeNull();
   });
 
+  it('asked only what holds a folder, holds it by the sync’s folder and by each folder above it, never by what lies below it [WDSRC-R23]', async () => {
+    // A pass that makes a project for each folder inside a base folder asks it
+    // once before anything is made: the projects' own syncs below the base
+    // folder are not what it looks for, a sync of the base folder or above it
+    // is.
+    const { sql } = configTable([beta]);
+    const holds = (remotePath: string) =>
+      findOverlappingWebdavSync(sql, {
+        organizationId: 'org-1',
+        baseUrl: BASE,
+        remotePath,
+        enclosingOnly: true,
+      });
+
+    expect(await holds('/Projects/Beta')).toMatchObject({
+      configId: 'cfg-beta',
+    });
+    expect(await holds('/Projects/Beta/2026')).toMatchObject({
+      configId: 'cfg-beta',
+    });
+    // Beta's folder lies below `/Projects` and the server's top: asked for
+    // them as a base folder, it is one of the projects' own syncs.
+    expect(await holds('/Projects')).toBeNull();
+    expect(await holds('/')).toBeNull();
+    // Not asked so, it is held, as a second sync of the base folder meets it.
+    expect(await asksFor(sql, '/Projects')).toMatchObject({
+      configId: 'cfg-beta',
+    });
+    expect(await holds('/Projects/Alpha')).toBeNull();
+  });
+
   it('holds the whole server through a project’s sync, and no other organization’s [WDSRC-R23]', async () => {
     const { sql } = configTable([
       beta,
