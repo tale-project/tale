@@ -344,6 +344,11 @@ runtime:
       explanation: Projekte aus Ordnern liest die Ordner mit der WebDAV-Verbindung eines Mitglieds der Organisation und kann die Verbindung von niemandem nutzen, der kein aktives Mitglied ist.
       cause: '{member} ist kein aktives Mitglied der Organisation.'
       fix: Nenne ein aktives Mitglied der Organisation mit seiner Benutzer-ID.
+    FOLDER_PROJECTS_MEMBER_CANNOT_SYNC:
+      title: Das Mitglied kann diese Projekte nicht synchronisieren
+      explanation: Jedes Projekt bekommt die Synchronisierung seines eigenen Ordners, die mit der WebDAV-Verbindung und den Rechten des Mitglieds läuft. Das Mitglied muss die Projekte bearbeiten dürfen, die dieser Schritt anlegt; deshalb wurde nichts angelegt.
+      cause: "{why, select, teams {{member} gehört zu keinem der Teams, für die die neuen Projekte offen sind.} other {Die Rolle von {member} darf der Wissensdatenbank keine Dateien hinzufügen.}}"
+      fix: "{why, select, teams {Nenne ein Mitglied eines der Teams oder einen Admin, oder lass die Teams leer, damit die Projekte für alle Mitglieder offen sind.} other {Nenne ein Mitglied mit der Rolle Redakteur oder einer höheren.}}"
     FOLDER_PROJECTS_NOT_ALLOWED:
       title: Dieser Lauf darf keine Projekte ändern
       explanation: Ein Lauf, den eine Person gestartet hat, ändert Projekte mit den Rechten dieser Person, ein Lauf, den ein Zeitplan gestartet hat, als die Automatisierung selbst.
@@ -367,8 +372,8 @@ runtime:
     FOLDER_PROJECTS_NO_FOLDER_IDS:
       title: Der Server gibt seinen Ordnern keine ID
       explanation: Ein Projekt folgt seinem Ordner durch eine Umbenennung anhand der ID des Ordners. Ohne IDs sähe eine Umbenennung aus wie ein verschwundener und ein neuer Ordner, deshalb wurde nichts geändert.
-      cause: Dieser Server unterscheidet Ordner allein an ihrem Pfad.
-      fix: Nutze einen Server, der Ordnern eine ID gibt, etwa Nextcloud. Die Vorschau zeigt, was der Server antwortet.
+      cause: "{why, select, missing {Der Server hat einigen Ordnern eine ID gegeben und anderen keine.} duplicate {Der Server hat zwei Ordnern dieselbe ID gegeben.} other {Dieser Server unterscheidet Ordner allein an ihrem Pfad.}}"
+      fix: '{why, select, missing {Ein Schritt "Projekte aus Ordnern vorschauen" zeigt, welche Ordner keine ID haben. Ein Ordner ohne ID muss den Basisordner verlassen, oder der Server muss ihm eine geben.} duplicate {Ein Schritt "Projekte aus Ordnern vorschauen" zeigt, welche Ordner sich eine ID teilen. Tale kann sie nicht unterscheiden, also muss einer von ihnen den Basisordner verlassen.} other {Nutze einen Server, der Ordnern eine ID gibt, etwa Nextcloud. Ein Schritt "Projekte aus Ordnern vorschauen" zeigt, was der Server antwortet.}}'
     FOLDER_PROJECTS_ALL_FAILED:
       title: Kein Ordner konnte verarbeitet werden
       explanation: Jeder Ordner unter dem Basisordner ist fehlgeschlagen, deshalb ist der Schritt fehlgeschlagen. Ein fehlschlagender Ordner hält die anderen nicht auf.

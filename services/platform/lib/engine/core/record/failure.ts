@@ -60,6 +60,7 @@ export const STEP_FAILURE_REASONS = [
   'NOTIFY_NOT_A_MEMBER',
   'NOTIFY_RUN_LIMIT',
   'FOLDER_PROJECTS_MEMBER_UNKNOWN',
+  'FOLDER_PROJECTS_MEMBER_CANNOT_SYNC',
   'FOLDER_PROJECTS_NOT_ALLOWED',
   'FOLDER_PROJECTS_NO_CONNECTION',
   'FOLDER_PROJECTS_SERVER_AWAY',
@@ -174,13 +175,17 @@ export const STEP_FAILURE_META: Readonly<
   NOTIFY_RUN_LIMIT: { params: ['limit'] },
   // The member the step named, who is no active member of the organization.
   FOLDER_PROJECTS_MEMBER_UNKNOWN: { params: ['member'] },
+  // The member the step named, whose rights do not reach the projects its
+  // syncs would fill. `why`: role or teams.
+  FOLDER_PROJECTS_MEMBER_CANNOT_SYNC: { params: ['member', 'why'] },
   FOLDER_PROJECTS_NOT_ALLOWED: NONE,
   // The platform's own sentence for what is wrong with the connection, the
   // server's answer or the base folder: shown under technical details.
   FOLDER_PROJECTS_NO_CONNECTION: { params: [], technical: ['detail'] },
   FOLDER_PROJECTS_SERVER_AWAY: { params: [], technical: ['detail'] },
   FOLDER_PROJECTS_LISTING_FAILED: { params: [], technical: ['detail'] },
-  FOLDER_PROJECTS_NO_FOLDER_IDS: NONE,
+  // `why`: unsupported, missing or duplicate.
+  FOLDER_PROJECTS_NO_FOLDER_IDS: { params: ['why'] },
   // How many folders failed and the first one's sentence.
   FOLDER_PROJECTS_ALL_FAILED: { params: [], technical: ['detail'] },
   LLM_OUTPUT_INVALID: { params: ['model'] },
