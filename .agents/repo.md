@@ -187,11 +187,14 @@ Tale is a monorepo on Bun workspaces; every workspace script runs through
   reaches it without a merge. When in doubt, a change belongs to the feature line. The Incus
   runtime program is the standing exception to fixes alone: it ships on the stable line, `main`,
   through pull requests a person merges once their checks pass (never `--auto`), until the
-  program completes or the feature line becomes the stable one. One further exception was made
-  on 2026-12-22 and is spent: the WebDAV file source, built for a customer's Synology NAS, was
-  ported from the feature line to `main` as v0.5.115 so that every instance could take it,
-  after its feature-line pull request had been verified. The feature line drops its own copy
-  of that work when it rebases onto `main`. It is no precedent for another feature.
+  program completes or the feature line becomes the stable one. Two further exceptions
+  were made, on 2026-12-22 and 2026-12-23, and are spent: the WebDAV file source, built for a
+  customer's Synology NAS, was ported from the feature line to `main` as v0.5.115 so that every
+  instance could take it, after its feature-line pull request had been verified, and the owner
+  then ruled that the work that makes projects from the folders of such a NAS (the Projects from
+  folders automation, the member-connection rules it needed and the refusal of a trigger that
+  changes them) goes into that same line and release. The feature line drops its own copy of
+  that work when it rebases onto `main`. Neither is a precedent for another feature.
   Once a person makes the feature line stable with its release, `main` takes its commits, the
   0.5.x line ends and `release/0.7` opens. The lanes:
   - **The merge trains** carry the autonomous development cycle's work. A task branch starts
