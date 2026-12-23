@@ -594,9 +594,10 @@ fails (`FOLDER_PROJECTS_CONNECTION_NOT_THEIRS`) before the connection is read, a
 as a `sync`, so no server is asked and nothing is made.
 
 - **Example**: Lena, an Admin, set up the hourly pass for Mia → the runs read Mia's NAS. Noah, a
-  Developer, saves a new version of it → the next run fails and says Mia's connection is used only
-  by an automation Mia or an admin set up, and nothing is made, until Lena or Mia saves a version.
-  Noah starts the automation by hand and names Mia → it fails the same way. He tries to change only
+  Developer, saves and deploys a new version of it → the next run fails and says Mia's connection is
+  used only by an automation Mia or an admin set up, and nothing is made, until Lena or Mia saves and
+  deploys a version; a version Noah saves and does not deploy changes nothing, since the run reads
+  the deployed one. Noah starts the automation by hand and names Mia → it fails the same way. He tries to change only
   the base folder in its trigger → the save is refused, and the runs still read the folder Lena
   named.
 - **Example**: Lena, an Admin, set up the hourly "nightly" for Mia, and it calls "shared-sync", which
@@ -672,8 +673,8 @@ row for each folder.
 - **Undecided: should an admin who names the member of a developer's automation be enough?** Today
   a run asks both who saved the version that runs and who named the member in the trigger
   (`CONN-R46`), so an admin who names Mia in the trigger of an automation a developer saved finds
-  its runs refused until an admin saves a version of it too. The other reading lets the person who
-  named the member answer for it alone.
+  its runs refused until an admin saves and deploys a version of it too. The other reading lets the
+  person who named the member answer for it alone.
 - **Undecided: should the guard follow a member named some other way?** It reads the trigger input's
   `member`, the key the template uses, and a step of Projects from folders in a document's own
   nodes. A run is asked at its step all the same, so an automation that calls such an automation

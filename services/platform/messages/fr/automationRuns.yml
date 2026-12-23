@@ -353,7 +353,7 @@ runtime:
       title: Cette automatisation ne peut pas utiliser la connexion de ce membre
       explanation: La connexion NAS d’une personne n’est utilisée que par les automatisations que cette personne, ou un admin, a mises en place. Cette automatisation, ou une qu’elle appelle, a été enregistrée en dernier par quelqu’un d’autre, ou quelqu’un d’autre a modifié en dernier ce que son déclencheur désigne, ou cette exécution a été lancée par quelqu’un d’autre ; la connexion n’a donc pas été ouverte et rien n’a été modifié.
       cause: "La connexion propre de {member} ne peut pas être utilisée ici : ni {member} ni un propriétaire ou un admin n’a mis en place cette automatisation."
-      fix: Demande à {member}, ou à un propriétaire ou un admin, d’enregistrer une nouvelle version de l’automatisation, puis son déclencheur, ou de la recréer depuis le modèle, et relance ensuite.
+      fix: Demande à {member}, ou à un propriétaire ou un admin, d’enregistrer une nouvelle version de l’automatisation et de la mettre en service, puis d’enregistrer son déclencheur, ou de la recréer depuis le modèle, et relance ensuite.
     FOLDER_PROJECTS_BASE_FOLDER_SYNCED:
       title: Une synchronisation occupe déjà le dossier de base
       explanation: Chaque projet reçoit la synchronisation de son propre dossier, et un dossier n’est synchronisé qu’une fois pour toute l’organisation. Une synchronisation de la bibliothèque ou d’un autre projet occupe le dossier de base, ou un dossier au-dessus, si bien qu’aucun des dossiers qu’il contient ne peut avoir la sienne, et rien n’a été créé.
