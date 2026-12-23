@@ -129,7 +129,7 @@ Tale follows a folder through a rename by an id the server gives it. A server th
 | Apache's WebDAV module (`mod_dav`) | No. |
 | A Synology NAS with the WebDAV Server package | Not known. Synology documents no folder id for it, and we have not tested one. |
 
-[Use a Synology NAS with Tale](/self-hosted/configuration/synology-nas#folder-id-check) shows how to ask your own server. Tale does not guess an id from a folder's path, and it cannot tell an id that changes when a folder is renamed from one that stays. On a server whose id changes with the name, the first rename gives the folder a second project, and the first project counts as gone. Run the rename check before you rely on a server.
+[Use a Synology NAS with Tale](/self-hosted/configuration/synology-nas#folder-id-check) shows how to ask your own server. Tale does not guess an id from a folder's path, and it cannot tell an id that changes when a folder is renamed from one that stays. On a server whose id changes with the name, the first rename gives the folder a second project, and the first project counts as gone. Run the rename check and the delete check before you rely on a server: the id must stay when a folder is renamed, and must differ when a folder is deleted and another of the same name is made. A server that hands an id out twice would fill the old project with the new folder's files.
 
 To see what a server answers for a base folder, add the **Preview projects from folders** step to an automation of your own and run it. It lists the folders with the id the server gives each and the project each already has, and it changes nothing. Its `idSupport` says `provided` when every folder has an id of its own, and `none` otherwise.
 

@@ -289,6 +289,8 @@ curl -k --user "$DSM_USER" -X PROPFIND \
 
 Une propriété qui revient sous `200 OK` avec une valeur est un identifiant que le NAS donne ; une sous `404 Not Found` n’est pas proposée. Renomme le dossier dans DSM, interroge de nouveau avec sa nouvelle adresse et compare : un identifiant qui reste le même est un identifiant que Tale peut suivre. Quand toutes les propriétés manquent, l’automatisation refuse le NAS avec **Le serveur ne donne pas d’identifiant à ses dossiers** et ne change rien. Elle ne distingue pas un identifiant qui change avec le nom du dossier d’un identifiant qui reste : si la valeur a changé après le renommage, n’utilise pas ce NAS pour l’automatisation, car Tale créerait un second projet pour le dossier renommé et, si tu l’as choisi, archiverait le premier.
 
+Vérifie encore une chose qu’un renommage ne montre pas : qu’un identifiant n’est jamais attribué deux fois. Supprime un dossier de test dans DSM, crée un autre dossier du même nom et interroge de nouveau : l’identifiant doit être différent. Tale fait entièrement confiance à un identifiant ; si un serveur donne à un nouveau dossier l’identifiant d’un dossier supprimé, comme peut le faire un identifiant qui est un numéro de système de fichiers réutilisé, le projet du dossier supprimé recevrait les fichiers du nouveau, sans que rien ne le signale.
+
 ### Pousser plutôt : Cloud Sync vers le serveur WebDAV de Tale {#push-route}
 
 Quand Tale ne peut pas joindre le NAS, le NAS peut joindre Tale. Tale exploite son propre serveur WebDAV, et Cloud Sync de Synology prend en charge les services compatibles WebDAV comme destination. Une tâche Cloud Sync peut alors pousser un partage dans le centre de documents. Synology documente les éléments ; nous n’avons pas fait tourner cette combinaison.
@@ -328,4 +330,4 @@ Non vérifié :
 - Tale sur Container Manager.
 - Cloud Sync vers le serveur WebDAV de Tale.
 - WebDAV Server derrière le reverse proxy de DSM.
-- Si WebDAV Server de DSM donne un identifiant aux dossiers et le garde à travers un renommage. L’automatisation qui fait un projet de chaque dossier en a besoin ; [Vérifier si le NAS donne un identifiant aux dossiers](#folder-id-check) montre comment interroger.
+- Si WebDAV Server de DSM donne un identifiant aux dossiers, le garde à travers un renommage et ne donne jamais l’identifiant d’un dossier supprimé à un nouveau. L’automatisation qui fait un projet de chaque dossier en a besoin ; [Vérifier si le NAS donne un identifiant aux dossiers](#folder-id-check) montre comment interroger.
