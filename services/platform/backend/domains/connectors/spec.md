@@ -376,11 +376,11 @@ blanks names none.
 
 The Projects from folders connector (`folder-projects`) lets one automation step keep the
 organization's projects in step with the direct subfolders of one base folder on a WebDAV server,
-such as a Synology NAS: `preview` lists the folders and the project each already has, and `sync`
-makes and renames projects and gives each one the sync of its own folder. It reads the folders with
-the WebDAV connection of the member the step names, and acts as the run it is a step of. A `sync`
-that has nothing to read yet, because no base folder is named or its member has connected no
-server, waits and succeeds instead of failing.
+that gives its folders an id: `preview` lists the folders and the project each already has, and
+`sync` makes and renames projects and gives each one the sync of its own folder. It reads the
+folders with the WebDAV connection of the member the step names, and acts as the run it is a step
+of. A `sync` that has nothing to read yet, because no base folder is named or its member has
+connected no server, waits and succeeds instead of failing.
 
 ### CONN-R33 · A projects-from-folders step acts as its run, and only as one
 
@@ -399,17 +399,23 @@ sentence that says there is nobody to act as.
 ### CONN-R34 · The member a step names must be active, with a connection that works
 
 The step reads the folders with the WebDAV connection of the member it names, who must be an
-active member of this organization (`FOLDER_PROJECTS_MEMBER_UNKNOWN`). A connection the server
-refused, one nobody can read, or an address this deployment does not admit fails with
-`FOLDER_PROJECTS_NO_CONNECTION`, and a refused password also asks the member to connect again. A
-member who has connected no server at all fails a `preview` the same way, while a `sync` waits to
-be set up (`CONN-R44`). A server that does not answer fails with `FOLDER_PROJECTS_SERVER_AWAY`,
-which a schedule does not count toward its pause, and a base folder the server cannot list with
-`FOLDER_PROJECTS_LISTING_FAILED`. A failed listing changes nothing.
+active member of this organization (`FOLDER_PROJECTS_MEMBER_UNKNOWN`) and is named by user id:
+a connection is kept under that id alone, so a door's spelling of it (`user:` or `api-key:`
+before the id) names nobody. A connection the server refused, one nobody can read, or an address
+this deployment does not admit fails with `FOLDER_PROJECTS_NO_CONNECTION`, and a refused password
+also asks the member to connect again. A refusal met only below the server's top folder is asked
+of the top folder first, as the file source's own doors ask it: when the top folder takes the
+password, the account lacks that folder's permission, the base folder cannot be listed, and the
+connection is left alone. A member who has connected no server at all fails a `preview` the same
+way, while a `sync` waits to be set up (`CONN-R44`). A server that does not answer fails with
+`FOLDER_PROJECTS_SERVER_AWAY`, which a schedule does not count toward its pause, and a base folder
+the server cannot list with `FOLDER_PROJECTS_LISTING_FAILED`. A failed listing changes nothing.
 
 - **Example**: Ada changed her NAS password → the 06:00 pass fails with a sentence saying her
   connection must be made again, her Documents page asks her to connect again, and no project
-  moved.
+  moved. Mia's password is right, but her account may not read `/Finance`, and the server answers
+  that folder with a refusal of her password → the pass fails saying the account may lack
+  permission for the folder, and her Documents page does not ask her to type a password again.
 
 ### CONN-R35 · Only the direct subfolders of a base folder inside the connection count
 
@@ -439,9 +445,10 @@ folder, or repeats one, fails those folders alone, so a folder is never keyed by
 
 ### CONN-R37 · A folder's project is made when missing, and named after the folder
 
-A folder without a project gets one named after the folder (composed, trimmed, and cut at 80
-characters with an ellipsis), open to every member or to the teams the step names, made by the
-run's principal. The teams are set when a project is made and never changed by a later pass. A
+A folder without a project gets one named after the folder (composed, trimmed, cut at 80
+characters with an ellipsis, and without the marks that redraw the text beside them, so a name
+cannot pass for another one in a list), open to every member or to the teams the step names, made
+by the run's principal. A folder whose name draws nothing once cleaned fails alone. The teams are set when a project is made and never changed by a later pass. A
 project named otherwise is renamed to the folder's name at the next pass, so a name changed by hand
 is reset and a rename on the server is followed; a name already right writes nothing. Running the
 step again changes nothing more.
