@@ -470,6 +470,9 @@ export const WEBDAV_SYNC_ADAPTER: SyncProviderAdapter = {
   // A path is all a server gives to know a file by: a rename, an unmounted
   // share and a deletion read alike, so nothing is removed on a "not found".
   pathIdentity: true,
+  // Its config table can name a project to file into (0242); the drives'
+  // tables cannot.
+  projectScoped: true,
   sourceProvider: WEBDAV_SOURCE.sourceProvider,
   configTable: WEBDAV_CONFIG_TABLE,
   configJobName: 'webdav.sync_config',
@@ -592,7 +595,14 @@ export const WEBDAV_SYNC_ADAPTER: SyncProviderAdapter = {
     importFilesFrom(
       WEBDAV_SOURCE,
       args,
-      createSyncImportDeps(sql, WEBDAV_SYNC_ADAPTER, args.organizationId),
+      createSyncImportDeps(
+        sql,
+        WEBDAV_SYNC_ADAPTER,
+        args.organizationId,
+        args.projectId !== undefined
+          ? { projectId: args.projectId }
+          : undefined,
+      ),
     ),
 };
 

@@ -23,7 +23,9 @@ import { FileError, putOrgBlobBytes } from '../files/service.ts';
 import {
   buildHubFolderPath,
   findHubFolderByPath,
+  findProjectFolderByPath,
   getOrCreateHubFolderPath,
+  getOrCreateProjectFolderPath,
   reapEmptyAncestorFolders,
 } from '../folders/paths.ts';
 import {
@@ -38,6 +40,7 @@ import {
   decideFailureNotification,
   emitSyncRunHints,
   notifyOwnerOfSyncFailure,
+  PROJECT_SCOPED_CONFIG_TABLES,
   resolveSyncItemListingFolderId,
   settleSyncRecovery,
 } from './sync-health.ts';
@@ -64,9 +67,13 @@ import {
 
 export class SyncConfigError extends Error {
   readonly code: string;
-  readonly status: 400 | 403 | 404;
+  readonly status: 400 | 403 | 404 | 409;
 
-  constructor(code: string, message: string, status: 400 | 403 | 404 = 400) {
+  constructor(
+    code: string,
+    message: string,
+    status: 400 | 403 | 404 | 409 = 400,
+  ) {
     super(message);
     this.name = 'SyncConfigError';
     this.code = code;
@@ -96,6 +103,14 @@ export interface SyncConfigRow {
   errorSince: number | null;
   /** When the owner was told about the open episode; null until then. */
   failureNotifiedAt: number | null;
+  /**
+   * The project the sync files into — read only for an adapter whose table
+   * says it can (`projectScoped`); absent or null, the sync files into the
+   * library hub, as every sync of the drives does.
+   */
+  projectId?: string | null;
+  /** When that project was archived, read with the row; null while it is not. */
+  projectArchivedAt?: number | null;
 }
 
 const CONFIG_COLUMNS = `
@@ -108,6 +123,18 @@ const CONFIG_COLUMNS = `
   error_since_ms::float8 AS "errorSince",
   failure_notified_at_ms::float8 AS "failureNotifiedAt"
 `;
+
+/** The columns of an adapter's config row: a table that can file into a
+ * project also says which one, and whether it is archived right now. */
+function configColumnsOf(adapter: SyncProviderAdapter): string {
+  if (adapter.projectScoped !== true) return CONFIG_COLUMNS;
+  const table = adapter.configTable;
+  return `${CONFIG_COLUMNS},
+  ${table}.project_id AS "projectId",
+  (SELECT p.archived_at_ms::float8 FROM app.projects p
+    WHERE p.id = ${table}.project_id) AS "projectArchivedAt"
+`;
+}
 
 /** The provider seam the generic sync engine runs over. Fetchers are the
  * reused 0.4 modules; table/provider names come from a CLOSED constant set
@@ -136,6 +163,13 @@ export interface SyncProviderAdapter {
    * stopping the sync or deleting its folder.
    */
   pathIdentity?: boolean;
+  /**
+   * The config table has a `project_id` column (migration 0242): a config may
+   * file its documents into a project's own tree instead of the library hub.
+   * Only the WebDAV source says so — the drives' tables have no such column,
+   * and a sync that sets nothing here behaves exactly as it always did.
+   */
+  projectScoped?: boolean;
   /** Legacy metadata keys that may carry the external item id. */
   metadataItemIdKeys: readonly string[];
   resolveToken(
@@ -190,6 +224,9 @@ export interface SyncProviderAdapter {
       organizationId: string;
       importType: 'one-time' | 'sync';
       teamId?: string;
+      /** The project the documents belong to (a `projectScoped` adapter's
+       * config that names one); absent files into the library hub. */
+      projectId?: string;
       token: string;
       userId: string;
     },
@@ -230,9 +267,10 @@ async function getSyncConfigRow(
   db: Sql | TransactionSql,
   table: string,
   configId: string,
+  columns: string = CONFIG_COLUMNS,
 ): Promise<SyncConfigRow | null> {
   const rows = await db<SyncConfigRow[]>`
-    SELECT ${db.unsafe(CONFIG_COLUMNS)} FROM ${db.unsafe(table)}
+    SELECT ${db.unsafe(columns)} FROM ${db.unsafe(table)}
     WHERE id = ${configId} LIMIT 1
   `;
   return rows[0] ?? null;
@@ -247,6 +285,11 @@ async function getSyncConfigRow(
  * run would otherwise hold the claim fence for the stale window). A live
  * row keeps its marker: re-selecting an item whose sync is in flight must
  * not admit a second concurrent run.
+ *
+ * `hubOnly` is for a table that can also hold a PROJECT's sync (`projectScoped`
+ * adapters): the same item selected for the hub never takes such a row over —
+ * its owner, path and team stay, and the call answers null, as for any item the
+ * statement did not write.
  */
 export async function upsertSyncConfigRow(
   db: Sql | TransactionSql,
@@ -262,6 +305,7 @@ export async function upsertSyncConfigRow(
     storagePrefix?: string;
     teamId?: string;
   },
+  options: { hubOnly?: boolean } = {},
 ): Promise<string | null> {
   const now = Date.now();
   // `cfg` names the EXISTING row inside DO UPDATE — an unqualified column
@@ -289,6 +333,7 @@ export async function upsertSyncConfigRow(
       last_sync_status = CASE
         WHEN cfg.status = 'inactive' THEN NULL ELSE cfg.last_sync_status END,
       updated_at_ms = ${now}
+    ${db.unsafe(options.hubOnly === true ? 'WHERE cfg.project_id IS NULL' : '')}
     RETURNING id
   `;
   return rows[0]?.id ?? null;
@@ -384,6 +429,8 @@ const ALL_SYNC_CONFIG_TABLES = [
  * Deleting a synced hub folder means "stop syncing it" — deactivate every
  * active config (any provider) whose synced tree lives at or below the
  * given hub path, or the next sync run resurrects the folder just removed.
+ * A project's sync is not one of them: a library folder that shares its
+ * path's name is another folder, and the project's tree is not touched.
  */
 export async function deactivateSyncConfigsForPath(
   db: Sql | TransactionSql,
@@ -399,6 +446,7 @@ export async function deactivateSyncConfigsForPath(
       WHERE org_id = ${organizationId} AND status = 'active'
         AND (coalesce(item_path, '') = ${folderPath}
              OR coalesce(item_path, '') LIKE ${folderPath + '/%'})
+        ${db.unsafe(PROJECT_SCOPED_CONFIG_TABLES.includes(table) ? 'AND project_id IS NULL' : '')}
       RETURNING id
     `;
     deactivated += rows.length;
@@ -673,6 +721,29 @@ async function scheduleDocumentRagIndexing(
   return true;
 }
 
+/** Where a sync files its documents when it is not the library hub: one
+ * project's own tree. A sync with no scope files into the hub, as always. */
+export interface SyncImportScope {
+  /** The project whose folders and documents the sync writes. */
+  projectId: string;
+}
+
+/**
+ * A project's sync met a document of the same source file that lives outside
+ * the project — in the library, or in another project. A document's external
+ * id is unique per organization (0073), so one file is never mirrored twice:
+ * the sync leaves that document exactly as it is, and the file counts as
+ * failed in the run's status.
+ */
+export class SyncScopeConflictError extends Error {
+  constructor() {
+    super(
+      'This file is already a document outside this project, in the library or in another project. A file is mirrored once per organization, so this project leaves it as it is.',
+    );
+    this.name = 'SyncScopeConflictError';
+  }
+}
+
 /** The structural dep object both providers' REUSED pipelines accept —
  * wide-typed params (a `sourceProvider: string` impl satisfies each
  * pipeline's narrower literal union under parameter contravariance). */
@@ -833,6 +904,7 @@ async function updateDocumentRow(
     metadata?: Record<string, unknown>;
     folderId?: string;
   },
+  scope?: SyncImportScope,
 ): Promise<void> {
   const documentId = updateArgs.documentId;
   const rows = await sql<DocumentSyncRow[]>`
@@ -841,6 +913,11 @@ async function updateDocumentRow(
   `;
   const doc = rows[0];
   if (!doc) throw new Error('Document not found');
+  // A project's sync refreshes only documents of its own project: the same
+  // source file held anywhere else is left exactly as it is.
+  if (scope !== undefined && doc.projectId !== scope.projectId) {
+    throw new SyncScopeConflictError();
+  }
   // `projectId`/`teamId` are mutually exclusive (the 0.4 invariant) —
   // refuse rather than team-stamp a doc someone attached to a project.
   if (updateArgs.teamId !== undefined && doc.projectId !== null) {
@@ -861,14 +938,20 @@ async function updateDocumentRow(
   // stored hash just because the pipeline had nothing to say about it.
   const folderId =
     updateArgs.folderId !== undefined ? updateArgs.folderId : null;
+  // A project document keeps no denormalized path (the folder tree is the
+  // truth, `resolveDocumentFolderPath`) and no team: the project decides who
+  // sees it, so its audience columns are never written.
   const folderPath =
-    folderId !== null
+    folderId !== null && scope === undefined
       ? await buildHubFolderPath(sql, organizationId, folderId)
       : null;
   // A team folder owns the audience of everything inside it, so a landing
   // folder's FULL team list wins over the single team the pipeline carries;
   // outside one, the pipeline's team (if it said anything) is the audience.
-  const nextTeamTags = await importedAudience(sql, folderId, updateArgs.teamId);
+  const nextTeamTags =
+    scope === undefined
+      ? await importedAudience(sql, folderId, updateArgs.teamId)
+      : undefined;
 
   await sql`
     UPDATE app.documents SET
@@ -919,12 +1002,23 @@ async function updateDocumentRow(
  * direct SQL twins of the 0.4 internal mutations, provider-parameterized.
  * System lane: the route gates membership; the sync engine runs under the
  * config owner.
+ *
+ * With a `scope` the sync files into ONE PROJECT instead of the hub: its
+ * folders and documents are the project's (project id stamped, no team — the
+ * project decides who sees them), it refreshes only documents of that project
+ * and leaves the same source file anywhere else exactly as it is
+ * ({@link SyncScopeConflictError}), and it never writes its own config row
+ * (a project's sync is created through one door and only read here, so a run
+ * of a deleted project cannot bring a hub sync of the same folder back).
+ * Without one, every statement below is what the drives always ran.
  */
 export function createSyncImportDeps(
   sql: Sql,
   adapter: SyncProviderAdapter,
   organizationId: string,
+  scope?: SyncImportScope,
 ): PgSyncImportDeps {
+  const projectId = scope?.projectId ?? null;
   return {
     getFileMetadata: (itemId, token, siteId, driveId) =>
       adapter.getFileMetadata(itemId, token, siteId, driveId),
@@ -944,10 +1038,11 @@ export function createSyncImportDeps(
           contentHash: string | null;
           metadata: Record<string, unknown> | null;
           folderId: string | null;
+          projectId: string | null;
         }[]
       >`
         SELECT id, content_hash AS "contentHash", metadata,
-               folder_id AS "folderId"
+               folder_id AS "folderId", project_id AS "projectId"
         FROM app.documents
         WHERE org_id = ${findArgs.organizationId}
           AND external_item_id = ${findArgs.externalItemId}
@@ -956,6 +1051,11 @@ export function createSyncImportDeps(
       `;
       const row = rows[0];
       if (!row) return null;
+      // The id is unique per organization, so the row is the hub's or
+      // another project's: not this project's to adopt, move or refresh.
+      if (scope !== undefined && row.projectId !== scope.projectId) {
+        throw new SyncScopeConflictError();
+      }
       return {
         // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- pg ids stand in for the reused pipeline's Convex Id<'documents'> brand
         _id: row.id as never,
@@ -967,11 +1067,11 @@ export function createSyncImportDeps(
     // An adopted-unchanged document moves into the folder its sync names;
     // the corpus stamp follows so a folder-scoped search finds it there.
     setDocumentFolder: async ({ documentId, folderId }) => {
-      const folderPath = await buildHubFolderPath(
-        sql,
-        organizationId,
-        folderId,
-      );
+      // A project document keeps no denormalized path: the tree is the truth.
+      const folderPath =
+        scope === undefined
+          ? await buildHubFolderPath(sql, organizationId, folderId)
+          : null;
       await sql`
         UPDATE app.documents SET
           folder_id = ${folderId},
@@ -986,24 +1086,28 @@ export function createSyncImportDeps(
       const folderId =
         createArgs.folderId !== undefined ? createArgs.folderId : null;
       const folderPath =
-        folderId !== null
+        folderId !== null && projectId === null
           ? await buildHubFolderPath(sql, createArgs.organizationId, folderId)
           : null;
-      // The landing folder's full audience, else the pipeline's team.
+      // The landing folder's full audience, else the pipeline's team; a
+      // project's document carries none (the project decides who sees it).
       const teamTags =
-        (await importedAudience(sql, folderId, createArgs.teamId)) ?? [];
+        projectId !== null
+          ? []
+          : ((await importedAudience(sql, folderId, createArgs.teamId)) ?? []);
       const inserted = await sql<{ id: string }[]>`
         INSERT INTO app.documents (
           org_id, title, file_ref, mime_type, extension, source_provider,
-          external_item_id, content_hash, team_id, team_tags, metadata,
-          created_by, folder_id, folder_path, created_at_ms, updated_at_ms
+          external_item_id, content_hash, team_id, team_tags, project_id,
+          metadata, created_by, folder_id, folder_path, created_at_ms,
+          updated_at_ms
         ) VALUES (
           ${createArgs.organizationId}, ${createArgs.title},
           ${createArgs.fileId}, ${createArgs.mimeType ?? null},
           ${extractExtension(createArgs.title) ?? null},
           ${createArgs.sourceProvider}, ${createArgs.externalItemId},
           ${createArgs.contentHash ?? null}, ${audienceMirror(teamTags).teamId},
-          ${teamTags},
+          ${teamTags}, ${projectId},
           ${createArgs.metadata === undefined ? null : sql.json(toJson(createArgs.metadata))},
           ${createArgs.createdBy ?? null}, ${folderId}, ${folderPath},
           ${now}, ${now}
@@ -1032,28 +1136,33 @@ export function createSyncImportDeps(
         `;
         id = existing[0]?.id;
         if (id !== undefined) {
-          await updateDocumentRow(sql, organizationId, {
-            documentId: id,
-            title: createArgs.title,
-            fileId: createArgs.fileId,
-            ...(createArgs.mimeType !== undefined
-              ? { mimeType: createArgs.mimeType }
-              : {}),
-            sourceProvider: createArgs.sourceProvider,
-            externalItemId: createArgs.externalItemId,
-            ...(createArgs.contentHash !== undefined
-              ? { contentHash: createArgs.contentHash }
-              : {}),
-            ...(createArgs.teamId !== undefined
-              ? { teamId: createArgs.teamId }
-              : {}),
-            ...(createArgs.metadata !== undefined
-              ? { metadata: createArgs.metadata }
-              : {}),
-            ...(createArgs.folderId !== undefined
-              ? { folderId: createArgs.folderId }
-              : {}),
-          });
+          await updateDocumentRow(
+            sql,
+            organizationId,
+            {
+              documentId: id,
+              title: createArgs.title,
+              fileId: createArgs.fileId,
+              ...(createArgs.mimeType !== undefined
+                ? { mimeType: createArgs.mimeType }
+                : {}),
+              sourceProvider: createArgs.sourceProvider,
+              externalItemId: createArgs.externalItemId,
+              ...(createArgs.contentHash !== undefined
+                ? { contentHash: createArgs.contentHash }
+                : {}),
+              ...(createArgs.teamId !== undefined
+                ? { teamId: createArgs.teamId }
+                : {}),
+              ...(createArgs.metadata !== undefined
+                ? { metadata: createArgs.metadata }
+                : {}),
+              ...(createArgs.folderId !== undefined
+                ? { folderId: createArgs.folderId }
+                : {}),
+            },
+            scope,
+          );
         }
       }
       if (!id) throw new Error('Document insert failed');
@@ -1061,7 +1170,7 @@ export function createSyncImportDeps(
       return id as never;
     },
     updateDocument: (updateArgs) =>
-      updateDocumentRow(sql, organizationId, updateArgs),
+      updateDocumentRow(sql, organizationId, updateArgs, scope),
     getOrCreateFolderPath: async (
       orgId,
       pathSegments,
@@ -1069,14 +1178,23 @@ export function createSyncImportDeps(
       teamId,
       parentId,
     ) =>
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- pg ids stand in for the reused pipeline's Convex Id<'folders'> brand
-      (await getOrCreateHubFolderPath(sql, {
-        organizationId: orgId,
-        pathSegments,
-        ...(createdBy !== undefined ? { createdBy } : {}),
-        ...(teamId !== undefined ? { teamId } : {}),
-        ...(parentId !== undefined ? { parentId } : {}),
-      })) as never,
+      scope !== undefined
+        ? // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- pg ids stand in for the reused pipeline's Convex Id<'folders'> brand
+          ((await getOrCreateProjectFolderPath(sql, {
+            organizationId: orgId,
+            projectId: scope.projectId,
+            pathSegments,
+            ...(createdBy !== undefined ? { createdBy } : {}),
+            ...(parentId !== undefined ? { parentId } : {}),
+          })) as never)
+        : // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- pg ids stand in for the reused pipeline's Convex Id<'folders'> brand
+          ((await getOrCreateHubFolderPath(sql, {
+            organizationId: orgId,
+            pathSegments,
+            ...(createdBy !== undefined ? { createdBy } : {}),
+            ...(teamId !== undefined ? { teamId } : {}),
+            ...(parentId !== undefined ? { parentId } : {}),
+          })) as never),
     saveFileMetadata: async (
       storageId,
       fileName,
@@ -1137,9 +1255,43 @@ export function createSyncImportDeps(
         WHERE id = ${documentId} AND org_id = ${organizationId}
       `;
     },
-    upsertSyncConfig: async (target) =>
-      upsertSyncConfigRow(sql, adapter.configTable, target),
+    upsertSyncConfig: async (target) => {
+      if (scope === undefined) {
+        return upsertSyncConfigRow(sql, adapter.configTable, target, {
+          hubOnly: adapter.projectScoped === true,
+        });
+      }
+      const configId = await readProjectSyncConfigId(sql, adapter.configTable, {
+        organizationId: target.organizationId,
+        projectId: scope.projectId,
+        itemId: target.itemId,
+      });
+      // Files filed without their sync's id would never be pruned: a run whose
+      // config is gone (its project was deleted meanwhile) stops here.
+      if (configId === null) {
+        throw new Error('The sync of this project was removed while it ran.');
+      }
+      return configId;
+    },
   };
+}
+
+/** The id of the project's own sync config for an item — a read, never a
+ * write: a project's sync is created through one door (`project-sync.ts`) and
+ * the run that files into the project only learns the id it stamps on its
+ * documents. */
+async function readProjectSyncConfigId(
+  db: Sql | TransactionSql,
+  table: string,
+  args: { organizationId: string; projectId: string; itemId: string },
+): Promise<string | null> {
+  const rows = await db<{ id: string }[]>`
+    SELECT id FROM ${db.unsafe(table)}
+    WHERE org_id = ${args.organizationId} AND project_id = ${args.projectId}
+      AND item_id = ${args.itemId}
+    LIMIT 1
+  `;
+  return rows[0]?.id ?? null;
 }
 
 // -------------------------------------------------------------------- prune
@@ -1252,18 +1404,37 @@ function metadataRecord(value: unknown): Record<string, unknown> {
   return isRecord(value) ? value : {};
 }
 
-/** Every org document imported from this provider, as prune candidates. */
+/**
+ * The documents imported from this provider, as prune candidates: every one
+ * of the organization's for a hub sync, as it always read. A PROJECT's sync
+ * reads only the mirrors of its own project — with one sync per project, the
+ * organization-wide read would make every run cost the documents of every
+ * project (syncs × organization documents on each scan), and it can only ever
+ * prune what carries its own config id, which sits in its own project.
+ */
 async function listProviderDocumentRefs(
   sql: Sql,
   adapter: SyncProviderAdapter,
   organizationId: string,
+  projectId?: string,
 ): Promise<SyncedDocumentRef[]> {
   const refs: SyncedDocumentRef[] = [];
   let after = '';
   for (;;) {
-    const rows = await sql<DocumentSyncRow[]>`
+    const rows =
+      projectId === undefined
+        ? await sql<DocumentSyncRow[]>`
       SELECT ${sql.unsafe(DOC_SYNC_COLUMNS)} FROM app.documents
       WHERE org_id = ${organizationId}
+        AND source_provider = ${adapter.sourceProvider}
+        AND id > ${after}
+      ORDER BY id ASC
+      LIMIT 200
+    `
+        : await sql<DocumentSyncRow[]>`
+      SELECT ${sql.unsafe(DOC_SYNC_COLUMNS)} FROM app.documents
+      WHERE org_id = ${organizationId}
+        AND project_id = ${projectId}
         AND source_provider = ${adapter.sourceProvider}
         AND id > ${after}
       ORDER BY id ASC
@@ -1311,6 +1482,7 @@ async function reconcileFolderWith(
     itemPath?: string;
     userId: string;
     teamId?: string;
+    projectId?: string;
     files: FileItem[];
     token: string;
   },
@@ -1329,6 +1501,7 @@ async function reconcileFolderWith(
     organizationId: args.organizationId,
     importType: 'sync',
     ...(args.teamId !== undefined ? { teamId: args.teamId } : {}),
+    ...(args.projectId !== undefined ? { projectId: args.projectId } : {}),
     token: args.token,
     userId: args.userId,
   });
@@ -1338,6 +1511,7 @@ async function reconcileFolderWith(
     configId: args.configId,
     itemName: args.itemName,
     ...(args.itemPath !== undefined ? { itemPath: args.itemPath } : {}),
+    ...(args.projectId !== undefined ? { projectId: args.projectId } : {}),
     currentItemIds: new Set(args.files.map((f) => f.id)),
   });
 
@@ -1365,6 +1539,9 @@ async function pruneDepartedFolderDocuments(
     configId: string;
     itemName: string;
     itemPath?: string;
+    /** A project's sync: its mirrors are read, and its root resolved, in the
+     * project's own tree. */
+    projectId?: string;
     currentItemIds: ReadonlySet<string>;
   },
 ): Promise<number> {
@@ -1372,6 +1549,7 @@ async function pruneDepartedFolderDocuments(
     sql,
     adapter,
     args.organizationId,
+    args.projectId,
   );
   const toPrune = selectDocumentsToPrune(
     args.configId,
@@ -1388,8 +1566,14 @@ async function pruneDepartedFolderDocuments(
     .filter((s) => s.trim().length > 0);
   const cleanupAncestorsUpTo =
     refsToPrune.length > 0 && rootSegments.length > 0
-      ? ((await findHubFolderByPath(sql, args.organizationId, rootSegments)) ??
-        undefined)
+      ? ((args.projectId === undefined
+          ? await findHubFolderByPath(sql, args.organizationId, rootSegments)
+          : await findProjectFolderByPath(
+              sql,
+              args.organizationId,
+              args.projectId,
+              rootSegments,
+            )) ?? undefined)
       : undefined;
 
   return pruneSyncedDocuments(sql, {
@@ -1439,6 +1623,7 @@ async function reconcileSingleFileWith(
     itemPath?: string;
     userId: string;
     teamId?: string;
+    projectId?: string;
     token: string;
   },
 ): Promise<ReconcileResult> {
@@ -1454,6 +1639,7 @@ async function reconcileSingleFileWith(
     organizationId: args.organizationId,
     importType: 'sync',
     ...(args.teamId !== undefined ? { teamId: args.teamId } : {}),
+    ...(args.projectId !== undefined ? { projectId: args.projectId } : {}),
     token: args.token,
     userId: args.userId,
   });
@@ -1532,6 +1718,12 @@ export async function syncOneConfigWith(
       : new Error(message);
   }
 
+  // The project a sync files into, when its config names one: read through
+  // every branch below, so the project's own tree and mirrors are the ones
+  // read, written and pruned.
+  const projectId =
+    typeof config.projectId === 'string' ? config.projectId : undefined;
+
   if (config.itemType === 'folder') {
     const listed = await adapter.listFolderContents({
       itemId: config.itemId,
@@ -1547,6 +1739,7 @@ export async function syncOneConfigWith(
           configId: config.id,
           itemName: config.itemName,
           ...(config.itemPath !== null ? { itemPath: config.itemPath } : {}),
+          ...(projectId !== undefined ? { projectId } : {}),
           currentItemIds: new Set<string>(),
         });
         return {
@@ -1564,7 +1757,12 @@ export async function syncOneConfigWith(
         const held = selectDocumentsToPrune(
           config.id,
           new Set<string>(),
-          await listProviderDocumentRefs(sql, adapter, config.organizationId),
+          await listProviderDocumentRefs(
+            sql,
+            adapter,
+            config.organizationId,
+            projectId,
+          ),
         ).length;
         if (held > 0) {
           throw new Error(
@@ -1581,6 +1779,7 @@ export async function syncOneConfigWith(
       ...(config.itemPath !== null ? { itemPath: config.itemPath } : {}),
       userId: config.userId,
       ...(config.teamId !== null ? { teamId: config.teamId } : {}),
+      ...(projectId !== undefined ? { projectId } : {}),
       files,
       token: token.token,
     });
@@ -1594,6 +1793,7 @@ export async function syncOneConfigWith(
     ...(config.itemPath !== null ? { itemPath: config.itemPath } : {}),
     userId: config.userId,
     ...(config.teamId !== null ? { teamId: config.teamId } : {}),
+    ...(projectId !== undefined ? { projectId } : {}),
     token: token.token,
   });
 }
@@ -1618,6 +1818,38 @@ async function renewSyncClaim(
     WHERE id = ${payload.configId} AND org_id = ${payload.organizationId}
       AND last_sync_status = 'running'
   `;
+}
+
+/** The `last_sync_status` of a sync that skipped its run because its project
+ * is archived — a plain state, never a failure. */
+const SYNC_PAUSED_STATUS = 'paused';
+
+/**
+ * End a run that did not happen because the project is archived. The claim
+ * already marked the row 'running'; settle that marker so the next scan finds
+ * a row it may claim, touching nothing else: no failure episode opens (the
+ * sync is not failing), and one that was open stays as it is, with the status
+ * that told its owner — so a restored project that still fails is not told
+ * about again as news. The time of the last real run is kept.
+ */
+async function settlePausedRun(
+  sql: Sql,
+  table: string,
+  config: SyncConfigRow,
+  previousSyncStatus: string | null,
+): Promise<void> {
+  const failing = config.errorSince != null || config.status === 'error';
+  // A stale reclaim hands back 'running' as the previous stamp: restoring
+  // that would hold the claim fence shut again.
+  const told =
+    previousSyncStatus !== null && previousSyncStatus !== 'running'
+      ? previousSyncStatus
+      : 'error';
+  await updateSyncConfigStatusRow(sql, table, {
+    configId: config.id,
+    organizationId: config.organizationId,
+    lastSyncStatus: failing ? told : SYNC_PAUSED_STATUS,
+  });
 }
 
 /** Configs per scan page — how many sit in memory at once, not how many
@@ -1716,8 +1948,20 @@ export async function runSyncConfigJobWith(
     sql,
     adapter.configTable,
     payload.configId,
+    configColumnsOf(adapter),
   );
   if (!config) return;
+
+  // An archived project is read-only, and its sync waits with it: the run
+  // contacts nobody and writes nothing, and a restored project is served by
+  // the next scan with no one setting anything up again.
+  if (
+    typeof config.projectId === 'string' &&
+    config.projectArchivedAt != null
+  ) {
+    await settlePausedRun(sql, adapter.configTable, config, previousSyncStatus);
+    return;
+  }
 
   // Heartbeat: the fence treats a 'running' stamp older than
   // SYNC_CLAIM_STALE_MS as a crashed worker. Nothing used to refresh the
@@ -1816,11 +2060,16 @@ export async function runSyncConfigJobWith(
           itemName: config.itemName,
           needsReauth,
           errorMessage,
-          hubFolderId: await resolveSyncItemListingFolderId(sql, {
-            organizationId: config.organizationId,
-            itemPath: config.itemPath,
-            itemName: config.itemName,
-          }),
+          // A project's sync root is a folder of the project, not a library
+          // folder: there is no library listing to open for it.
+          hubFolderId:
+            typeof config.projectId === 'string'
+              ? null
+              : await resolveSyncItemListingFolderId(sql, {
+                  organizationId: config.organizationId,
+                  itemPath: config.itemPath,
+                  itemName: config.itemName,
+                }),
         });
       } catch (notifyError) {
         console.error(
