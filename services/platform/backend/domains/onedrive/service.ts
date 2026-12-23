@@ -2164,7 +2164,12 @@ export async function runSyncConfigJobWith(
         result.errorsCount > 0
           ? partialSyncStatus(result.errorsCount)
           : 'success',
-      errorMessage: result.failedFiles ?? null,
+      // Which files and why are kept for a source whose listing says so (the
+      // one that can hold a project's sync). A drive's row never held such
+      // text: its names and the vendor's answers are not for everyone who
+      // can open the folder.
+      errorMessage:
+        adapter.projectScoped === true ? (result.failedFiles ?? null) : null,
       errorSince: null,
       failureNotifiedAt: null,
     });

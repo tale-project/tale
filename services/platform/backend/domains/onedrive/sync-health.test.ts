@@ -401,7 +401,7 @@ describe('a run that left files out [ODRIVE-R19]', () => {
       expect(view).not.toHaveProperty('filesFailed');
     });
 
-    it('tells the library’s listing the same, so the read is one [ODRIVE-R19]', async () => {
+    it('tells the library’s listing the same for a source that can hold a project’s sync, so the read is one [ODRIVE-R19]', async () => {
       const sql = answer({
         ...ROW,
         itemPath: 'Reports',
@@ -409,9 +409,44 @@ describe('a run that left files out [ODRIVE-R19]', () => {
       });
       const index = await loadSyncHealthIndex(sql, 'org-1');
       expect(index.byPath.get('Reports')).toMatchObject({
+        provider: 'webdav_remote',
         status: 'partial',
         filesFailed: 1,
       });
+    });
+
+    it('keeps saying healthy for a drive’s sync that left files out, as it always did [ODRIVE-R19]', async () => {
+      // The drives are no part of what says which files a sync left out:
+      // their listing reads as it read before, whatever their last run
+      // stamped.
+      const drives = [
+        'app.onedrive_sync_configs',
+        'app.google_drive_sync_configs',
+      ];
+      const tag = (_strings: TemplateStringsArray, ...values: unknown[]) =>
+        Promise.resolve(
+          drives.some((table) => values.includes(table))
+            ? [
+                {
+                  ...ROW,
+                  itemPath: 'Drive/Q3',
+                  lastSyncStatus: 'partial: 2 file(s) failed',
+                  errorMessage: null,
+                },
+              ]
+            : [],
+        );
+      const sql = Object.assign(tag, {
+        unsafe: (text: string) => text,
+      }) as unknown as Sql;
+
+      const index = await loadSyncHealthIndex(sql, 'org-1');
+
+      expect(index.byPath.get('Drive/Q3')).toMatchObject({
+        status: 'healthy',
+        needsReauth: false,
+      });
+      expect(index.byPath.get('Drive/Q3')).not.toHaveProperty('filesFailed');
     });
   });
 });
