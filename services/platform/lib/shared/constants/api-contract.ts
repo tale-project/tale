@@ -940,7 +940,13 @@
  * folder that is no longer there; it deletes nothing. `StepFailure.reason`
  * gains `FOLDER_PROJECTS_MEMBER_UNKNOWN`,
  * `FOLDER_PROJECTS_MEMBER_CANNOT_SYNC` (the member named may not edit the
- * projects whose syncs run under their connection), `FOLDER_PROJECTS_NOT_ALLOWED`,
+ * projects whose syncs run under their connection),
+ * `FOLDER_PROJECTS_CONNECTION_NOT_THEIRS` (neither the member named nor an
+ * owner or admin set the automation up, or started the run: a person's own
+ * connection is used only by automations that person, or an admin, has set
+ * up), `FOLDER_PROJECTS_BASE_FOLDER_SYNCED` (a sync of the library or of
+ * another project holds the base folder or one above it),
+ * `FOLDER_PROJECTS_NOT_ALLOWED`,
  * `FOLDER_PROJECTS_NO_CONNECTION`, `FOLDER_PROJECTS_SERVER_AWAY` (a server
  * that did not answer: like any service that may answer next time, it does
  * not count toward a schedule's pause), `FOLDER_PROJECTS_LISTING_FAILED`,

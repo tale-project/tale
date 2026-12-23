@@ -727,8 +727,8 @@ function platformOfTwoFolders(options: { connected?: boolean } = {}) {
     (name, at) => ({
       name,
       path: `/Clients/${name}`,
-      remoteId: String(1001 + at),
-      externalItemId: `webdav-folder:8d8127cc143d8dca#${1001 + at}`,
+      remoteId: `oc-fileid:${1001 + at}`,
+      externalItemId: `webdav-folder:8d8127cc143d8dca#oc-fileid%3A${1001 + at}`,
     }),
   );
   const projects = new Map<
@@ -754,12 +754,14 @@ function platformOfTwoFolders(options: { connected?: boolean } = {}) {
               ok: true,
               parentPath: '/Clients',
               baseUrl,
+              scope: '8d8127cc143d8dca',
               idSupport: 'provided',
               truncated: false,
               folders,
             },
       ),
     mayMemberSync: () => Promise.resolve({ ok: true }),
+    checkBaseFolder: () => Promise.resolve({ ok: true }),
     findProjects: (keys) =>
       Promise.resolve(
         new Map(

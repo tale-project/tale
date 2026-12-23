@@ -7,6 +7,8 @@ import type {
   FolderProjectBound,
   FolderProjectCreated,
   FolderProjectRenamed,
+  FolderProjectsBaseFolderCheck,
+  FolderProjectsFolder,
   FolderProjectsListing,
   FolderProjectsMemberCheck,
   FolderProjectsRefusal,
@@ -21,10 +23,12 @@ import { checkProjectAccess } from '../../core/projects/access.ts';
 import type { WebdavSession } from '../../core/webdav_source/client.ts';
 import {
   normalizeRemotePath,
+  parentPath as parentOfPath,
   WebdavSourceError,
 } from '../../core/webdav_source/connection.ts';
 import { authorizeActorRun } from '../automations/dispatch-store.ts';
-import { getRun } from '../automations/store.ts';
+import { mayRunUseConnectionOf } from '../automations/member-connection.ts';
+import { getRun, type RunRow } from '../automations/store.ts';
 import {
   archiveProject,
   assertCanCreateProjects,
@@ -80,6 +84,58 @@ const NOT_CONNECTED =
 const FOLDER_FORBIDDEN =
   'The server refused access to the base folder. The account may lack permission for it.';
 
+/** What the row of a folder says when the id its server gave it cannot name
+ * a project. */
+const ID_CANNOT_NAME_A_PROJECT =
+  'The server gave this folder an id that cannot name a project: it is too long or not plain text. Nothing was changed.';
+
+/** The base folder as the server spells it: the folder its listing was
+ * asked for, as the folders it holds write their parent — which differs from
+ * what a member typed when the server writes names in another Unicode form —
+ * or the one asked for when it listed none. */
+function serverSpelling(
+  asked: string,
+  folders: ReadonlyArray<{ path: string }>,
+): string {
+  const first = folders[0];
+  return first === undefined ? asked : parentOfPath(first.path);
+}
+
+/** One listed folder as the native handles it: its key, or the sentence that
+ * says why an id the server did give makes none. A folder without an id has
+ * no key and says nothing more. */
+function folderOf(
+  ports: Pick<FolderProjectsPorts, 'folderKey'>,
+  scope: string | null,
+  folder: { name: string; path: string; remoteId: string | null },
+): FolderProjectsFolder {
+  const { name, path, remoteId } = folder;
+  if (remoteId === null || scope === null) {
+    return { name, path, remoteId, externalItemId: null };
+  }
+  try {
+    return {
+      name,
+      path,
+      remoteId,
+      externalItemId: ports.folderKey(scope, remoteId),
+    };
+  } catch (error) {
+    // One folder's id is unusable: that folder alone fails, with a sentence.
+    console.warn(
+      '[folder-projects] a folder id could not make a key:',
+      error instanceof Error ? error.message : String(error),
+    );
+    return {
+      name,
+      path,
+      remoteId,
+      externalItemId: null,
+      keyError: ID_CANNOT_NAME_A_PROJECT,
+    };
+  }
+}
+
 /** What a server's refusal means for a call: the connection, the server's
  * answer, or the base folder. */
 function serverRefusal(error: WebdavSourceError): FolderProjectsRefusal {
@@ -98,13 +154,13 @@ function serverRefusal(error: WebdavSourceError): FolderProjectsRefusal {
   }
 }
 
-/** The principal a run acts as. */
+/** The principal a run acts as, with the run it is. */
 async function principalOf(
   sql: Sql,
   organizationId: string,
   runId: string,
 ): Promise<
-  | { ok: true; auth: ProjectAuthContext }
+  | { ok: true; auth: ProjectAuthContext; run: RunRow }
   | { ok: false; refusal: FolderProjectsRefusal }
 > {
   const run = await getRun(sql, organizationId, runId);
@@ -118,6 +174,7 @@ async function principalOf(
         userId: 'system',
         role: 'owner',
       }),
+      run,
     };
   }
   if (starter.kind === 'user' || starter.kind === 'api-key') {
@@ -130,6 +187,7 @@ async function principalOf(
           starter.userId,
           'membership',
         ),
+        run,
       };
     } catch (error) {
       if (isActorRefusal(error)) {
@@ -148,6 +206,7 @@ function runOf(
   ports: FolderProjectsPorts,
   organizationId: string,
   auth: ProjectAuthContext,
+  run: Pick<RunRow, 'name' | 'version' | 'startedBy'>,
 ): FolderProjectsRun {
   /** Members this run already knows to be active, with their rights. */
   const members = new Map<string, ProjectAuthContext>();
@@ -221,6 +280,17 @@ function runOf(
       if (!(await isActiveMember(member))) {
         return { ok: false, refusal: { kind: 'member_unknown', member } };
       }
+      // A member's own connection is theirs to lend: before it is so much as
+      // opened, the run must be one the member, or an owner or admin, set up.
+      if (
+        !(await mayRunUseConnectionOf(sql, {
+          organizationId,
+          run,
+          member,
+        }))
+      ) {
+        return { ok: false, refusal: { kind: 'member_not_theirs', member } };
+      }
       const ref = { organizationId, userId: member };
       const resolved = await ports.resolveSession(sql, ref);
       if (!resolved.success) {
@@ -262,24 +332,22 @@ function runOf(
           : null;
         return {
           ok: true,
-          parentPath,
+          // The base folder as the SERVER spells it, which the folders'
+          // paths show: a sync is registered under it and found under it,
+          // whatever spelling the member typed.
+          parentPath: serverSpelling(parentPath, listing.folders),
           baseUrl: resolved.session.baseUrl,
+          scope,
           idSupport: listing.idSupport,
           ...(listing.reason === undefined ? {} : { reason: listing.reason }),
           truncated: listing.truncated,
-          folders: listing.folders.map((folder) => {
-            // A server that gives no ids gives none to match a project by.
-            const remoteId = provided ? folder.remoteId : null;
-            return {
-              name: folder.name,
-              path: folder.path,
-              remoteId,
-              externalItemId:
-                remoteId === null || scope === null
-                  ? null
-                  : ports.folderKey(scope, remoteId),
-            };
-          }),
+          folders: listing.folders.map((folder) =>
+            folderOf(
+              ports,
+              scope,
+              provided ? folder : { ...folder, remoteId: null },
+            ),
+          ),
         };
       } catch (error) {
         if (!(error instanceof WebdavSourceError)) throw error;
@@ -418,7 +486,7 @@ function runOf(
           detail: 'The member whose connection syncs this folder is gone.',
         };
       }
-      const answer = await ports.ensureProjectSync({
+      const answer = await ports.ensureProjectSync(sql, {
         organizationId,
         userId: member,
         projectId,
@@ -449,20 +517,28 @@ function runOf(
 
     async boundProjects({
       member,
-      baseUrl,
+      scope,
       parentPath,
     }): Promise<readonly FolderProjectBound[]> {
       // A parent path is a path on SOME server, and what a member's account
-      // sees of it is theirs: only the syncs of this member's connection to
-      // this server say which projects this listing could have held.
+      // sees of it is theirs: only the syncs of this member's own connection
+      // say which projects this listing could have held, and of those only
+      // the projects that carry the key this listing's scope gives their
+      // folder — another server's, or another base folder's, never do.
       const syncs = (
-        await ports.listProjectSyncs({ organizationId, parentPath })
-      ).filter((entry) => entry.userId === member && entry.baseUrl === baseUrl);
+        await ports.listProjectSyncs(sql, { organizationId, parentPath })
+      ).filter((entry) => entry.userId === member && entry.remoteId !== null);
       if (syncs.length === 0) return [];
       const rows = await sql<
-        { id: string; name: string; archivedAt: number | null }[]
+        {
+          id: string;
+          name: string;
+          archivedAt: number | null;
+          externalItemId: string | null;
+        }[]
       >`
-        SELECT id, name, archived_at_ms::float8 AS "archivedAt"
+        SELECT id, name, archived_at_ms::float8 AS "archivedAt",
+               external_item_id AS "externalItemId"
         FROM app.projects
         WHERE org_id = ${organizationId}
           AND id = ANY(${syncs.map((entry) => entry.projectId)})
@@ -470,18 +546,47 @@ function runOf(
       const projects = new Map(rows.map((row) => [row.id, row]));
       return syncs.flatMap((entry) => {
         const project = projects.get(entry.projectId);
-        return project === undefined
-          ? []
-          : [
-              {
-                projectId: entry.projectId,
-                projectName: project.name,
-                archived: project.archivedAt !== null,
-                remoteId: entry.remoteId,
-                remotePath: entry.remotePath,
-              },
-            ];
+        if (project === undefined || entry.remoteId === null) return [];
+        let key: string;
+        try {
+          key = ports.folderKey(scope, entry.remoteId);
+        } catch (error) {
+          // An id no key can be made of is no folder of this listing.
+          console.warn(
+            `[folder-projects] the sync of project ${entry.projectId} holds an id that makes no key:`,
+            error instanceof Error ? error.message : String(error),
+          );
+          return [];
+        }
+        if (
+          project.externalItemId === null ||
+          canonicalExternalKey(project.externalItemId) !==
+            canonicalExternalKey(key)
+        ) {
+          return [];
+        }
+        return [
+          {
+            projectId: entry.projectId,
+            projectName: project.name,
+            archived: project.archivedAt !== null,
+            remoteId: entry.remoteId,
+            remotePath: entry.remotePath,
+          },
+        ];
       });
+    },
+
+    async checkBaseFolder({
+      baseUrl,
+      parentPath,
+    }): Promise<FolderProjectsBaseFolderCheck> {
+      const held = await ports.findEnclosingSync(sql, {
+        organizationId,
+        baseUrl,
+        remotePath: parentPath,
+      });
+      return held === null ? { ok: true } : { ok: false, detail: held.detail };
     },
 
     async archiveProject({ projectId }): Promise<FolderProjectArchived> {
@@ -518,7 +623,7 @@ export function pgFolderProjectsStore(
       }
       return {
         ok: true,
-        run: runOf(sql, ports, organizationId, principal.auth),
+        run: runOf(sql, ports, organizationId, principal.auth, principal.run),
       };
     },
   };

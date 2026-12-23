@@ -19,6 +19,7 @@ import {
   type WebdavSourceErrorCode,
 } from '../../core/webdav_source/connection.ts';
 import { authorizeActorRun } from '../automations/dispatch-store.ts';
+import { mayRunUseConnectionOf } from '../automations/member-connection.ts';
 import { getRun } from '../automations/store.ts';
 import {
   archiveProject,
@@ -37,6 +38,9 @@ vi.mock('@tale/shared/db/serializable', () => ({
 vi.mock('../automations/store.ts', () => ({ getRun: vi.fn() }));
 vi.mock('../automations/dispatch-store.ts', () => ({
   authorizeActorRun: vi.fn(),
+}));
+vi.mock('../automations/member-connection.ts', () => ({
+  mayRunUseConnectionOf: vi.fn(),
 }));
 vi.mock('../projects/service.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../projects/service.ts')>()),
@@ -108,7 +112,11 @@ function portsDouble() {
         truncated: false,
         parentRemoteId: CLIENTS_ID,
         folders: [
-          { name: 'Acme AG', path: '/clients/Acme AG', remoteId: '1001' },
+          {
+            name: 'Acme AG',
+            path: '/clients/Acme AG',
+            remoteId: 'oc-fileid:1001',
+          },
         ],
       }),
     ),
@@ -120,6 +128,9 @@ function portsDouble() {
     ),
     listProjectSyncs: vi.fn<FolderProjectsPorts['listProjectSyncs']>(() =>
       Promise.resolve([]),
+    ),
+    findEnclosingSync: vi.fn<FolderProjectsPorts['findEnclosingSync']>(() =>
+      Promise.resolve(null),
     ),
   };
   return ports;
@@ -140,10 +151,15 @@ function serverRefusal(code: WebdavSourceErrorCode, message: string) {
 beforeEach(() => {
   vi.resetAllMocks();
   vi.mocked(getRun).mockResolvedValue({
+    name: 'clients-from-the-nas',
+    version: 3,
     startedBy: 'trigger:trg_hourly',
   } as never);
   vi.mocked(getProjectAuthContext).mockResolvedValue(SYSTEM as never);
   vi.mocked(authorizeActorRun).mockResolvedValue(ADA as never);
+  // The rule of whose connection a run may use is the automations domain's
+  // own and tested there; here it says yes unless a test says otherwise.
+  vi.mocked(mayRunUseConnectionOf).mockResolvedValue(true);
 });
 
 async function open(
@@ -707,6 +723,147 @@ describe('the base folder is a path inside the connection [CONN-R35]', () => {
   });
 });
 
+describe('the base folder is named as the server spells it, once [CONN-R35]', () => {
+  const composed = 'Z\u00fcrich';
+  const decomposed = 'Zu\u0308rich';
+
+  it('names it by the parent of the folders the server listed, not by what the member typed [CONN-R35]', async () => {
+    const ports = portsDouble();
+    ports.listSubfolders.mockResolvedValue({
+      idSupport: 'provided',
+      truncated: false,
+      parentRemoteId: CLIENTS_ID,
+      folders: [
+        {
+          name: 'Acme AG',
+          path: `/${decomposed}/Acme AG`,
+          remoteId: 'oc-fileid:1001',
+        },
+      ],
+    });
+    const run = await open({ ports });
+    const answer = await run.listFolders({
+      member: 'user_ada',
+      baseFolder: `/${composed}`,
+    });
+    // The server is asked for the path the member typed; every later call
+    // names the folder as the server writes it, so the sync made for a folder
+    // is found again under the base folder it was made for.
+    expect(ports.listSubfolders).toHaveBeenCalledWith(SESSION, `/${composed}`);
+    expect(answer).toMatchObject({ ok: true, parentPath: `/${decomposed}` });
+  });
+
+  it('keeps the base folder the member typed when the server lists no folder in it [CONN-R35]', async () => {
+    const ports = portsDouble();
+    ports.listSubfolders.mockResolvedValue({
+      idSupport: 'provided',
+      truncated: false,
+      parentRemoteId: CLIENTS_ID,
+      folders: [],
+    });
+    const run = await open({ ports });
+    await expect(
+      run.listFolders({ member: 'user_ada', baseFolder: `/${composed}/` }),
+    ).resolves.toMatchObject({ ok: true, parentPath: `/${composed}` });
+  });
+
+  it('names the folder above a base folder that is the server’s top folder as the top folder [CONN-R35]', async () => {
+    const ports = portsDouble();
+    ports.listSubfolders.mockResolvedValue({
+      idSupport: 'provided',
+      truncated: false,
+      parentRemoteId: CLIENTS_ID,
+      folders: [
+        { name: 'Acme AG', path: '/Acme AG', remoteId: 'oc-fileid:1001' },
+      ],
+    });
+    const run = await open({ ports });
+    await expect(
+      run.listFolders({ member: 'user_ada', baseFolder: '/' }),
+    ).resolves.toMatchObject({ ok: true, parentPath: '/' });
+  });
+});
+
+describe('the scope and the key of a listing [CONN-R36]', () => {
+  it('hands the scope of its keys back, and none when the server gives no ids [CONN-R36]', async () => {
+    const ports = portsDouble();
+    const run = await open({ ports });
+    await expect(
+      run.listFolders({ member: 'user_ada', baseFolder: '/clients' }),
+    ).resolves.toMatchObject({ ok: true, scope: ADA_SCOPE });
+    ports.listSubfolders.mockResolvedValue({
+      idSupport: 'none',
+      reason: 'unsupported',
+      truncated: false,
+      parentRemoteId: null,
+      folders: [{ name: 'Acme AG', path: '/clients/Acme AG', remoteId: null }],
+    });
+    await expect(
+      run.listFolders({ member: 'user_ada', baseFolder: '/clients' }),
+    ).resolves.toMatchObject({ ok: true, scope: null });
+  });
+
+  it('fails a folder whose id no key can be made of alone, with a sentence, and keys the others [CONN-R36]', async () => {
+    const ports = portsDouble();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    ports.listSubfolders.mockResolvedValue({
+      idSupport: 'provided',
+      truncated: false,
+      parentRemoteId: CLIENTS_ID,
+      folders: [
+        {
+          name: 'Acme AG',
+          path: '/clients/Acme AG',
+          remoteId: 'oc-fileid:1001',
+        },
+        { name: 'Zed Ltd', path: '/clients/Zed Ltd', remoteId: 'oc-fileid:9' },
+      ],
+    });
+    const real = ports.folderKey.getMockImplementation();
+    ports.folderKey.mockImplementation((scope, remoteId) => {
+      if (remoteId === 'oc-fileid:9') {
+        throw new Error("The folder's id is too long to name a project by.");
+      }
+      return real === undefined ? '' : real(scope, remoteId);
+    });
+    const run = await open({ ports });
+    const answer = await run.listFolders({
+      member: 'user_ada',
+      baseFolder: '/clients',
+    });
+    expect(answer).toMatchObject({
+      ok: true,
+      folders: [
+        {
+          name: 'Acme AG',
+          externalItemId: `webdav-folder:${ADA_SCOPE}#oc-fileid%3A1001`,
+        },
+        {
+          name: 'Zed Ltd',
+          remoteId: 'oc-fileid:9',
+          externalItemId: null,
+          keyError: expect.stringContaining('cannot name a project'),
+        },
+      ],
+    });
+    // The answer is a sentence for a person, never the thrown message.
+    expect(JSON.stringify(answer)).not.toContain('too long to name');
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+  });
+
+  it('lets a fault of the scope through: it is the platform’s, never a folder’s [CONN-R36]', async () => {
+    const ports = portsDouble();
+    ports.folderScope.mockImplementation(() => {
+      throw new Error('A folder scope needs the user id of one member.');
+    });
+    const run = await open({ ports });
+    await expect(
+      run.listFolders({ member: 'user_ada', baseFolder: '/clients' }),
+    ).rejects.toThrow('A folder scope needs');
+  });
+});
+
 describe('a folder is matched by the id its server gives it [CONN-R36]', () => {
   const ask = (ports: FolderProjectsPorts, member = 'user_ada') =>
     open({ ports }).then((run) =>
@@ -720,7 +877,11 @@ describe('a folder is matched by the id its server gives it [CONN-R36]', () => {
       truncated: false,
       parentRemoteId: CLIENTS_ID,
       folders: [
-        { name: 'Acme AG', path: '/clients/Acme AG', remoteId: '1001' },
+        {
+          name: 'Acme AG',
+          path: '/clients/Acme AG',
+          remoteId: 'oc-fileid:1001',
+        },
         { name: 'Odd', path: '/clients/Odd', remoteId: null },
       ],
     });
@@ -728,14 +889,15 @@ describe('a folder is matched by the id its server gives it [CONN-R36]', () => {
       ok: true,
       parentPath: '/clients',
       baseUrl: 'https://nas.example.com:5006',
+      scope: ADA_SCOPE,
       idSupport: 'provided',
       truncated: false,
       folders: [
         {
           name: 'Acme AG',
           path: '/clients/Acme AG',
-          remoteId: '1001',
-          externalItemId: `webdav-folder:${ADA_SCOPE}#1001`,
+          remoteId: 'oc-fileid:1001',
+          externalItemId: `webdav-folder:${ADA_SCOPE}#oc-fileid%3A1001`,
         },
         {
           name: 'Odd',
@@ -753,13 +915,13 @@ describe('a folder is matched by the id its server gives it [CONN-R36]', () => {
       normalizedBase: 'https://nas.example.com:5006',
     });
     expect(ports.folderKey).toHaveBeenCalledTimes(1);
-    expect(ports.folderKey).toHaveBeenCalledWith(ADA_SCOPE, '1001');
+    expect(ports.folderKey).toHaveBeenCalledWith(ADA_SCOPE, 'oc-fileid:1001');
   });
 
   it('shows no address, path or name in a key [CONN-R36]', async () => {
     const answer = await ask(portsDouble());
     const key = answer.ok ? answer.folders[0]?.externalItemId : undefined;
-    expect(key).toMatch(/^webdav-folder:[0-9a-f]{16}#1001$/);
+    expect(key).toMatch(/^webdav-folder:[0-9a-f]{16}#oc-fileid%3A1001$/);
     for (const shown of [
       'nas',
       'example',
@@ -779,7 +941,11 @@ describe('a folder is matched by the id its server gives it [CONN-R36]', () => {
       truncated: false,
       parentRemoteId: null,
       folders: [
-        { name: 'Acme AG', path: '/clients/Acme AG', remoteId: '1001' },
+        {
+          name: 'Acme AG',
+          path: '/clients/Acme AG',
+          remoteId: 'oc-fileid:1001',
+        },
       ],
     });
     await ask(ports);
@@ -877,7 +1043,11 @@ describe('a folder is matched by the id its server gives it [CONN-R36]', () => {
       truncated: false,
       parentRemoteId: null,
       folders: [
-        { name: 'Acme AG', path: '/clients/Acme AG', remoteId: '1001' },
+        {
+          name: 'Acme AG',
+          path: '/clients/Acme AG',
+          remoteId: 'oc-fileid:1001',
+        },
       ],
     });
     const answer = await ask(ports);
@@ -921,7 +1091,7 @@ describe('what the server said of a listing is passed on [CONN-R36]', () => {
     expect(answer).not.toHaveProperty('reason');
   });
 
-  it('says which server the folders were read from, so their syncs can be told from another server’s [CONN-R39]', async () => {
+  it('says which server the folders were read from, so a sync that holds the base folder is looked for on that server [CONN-R47]', async () => {
     const ports = portsDouble();
     ports.resolveSession.mockResolvedValue({
       success: true,
@@ -943,7 +1113,11 @@ describe('what the server said of a listing is passed on [CONN-R36]', () => {
       truncated: true,
       parentRemoteId: CLIENTS_ID,
       folders: [
-        { name: 'Acme AG', path: '/clients/Acme AG', remoteId: '1001' },
+        {
+          name: 'Acme AG',
+          path: '/clients/Acme AG',
+          remoteId: 'oc-fileid:1001',
+        },
       ],
     });
     const run = await open({ ports });
@@ -1006,14 +1180,14 @@ describe('a folder’s project is found, made and renamed [CONN-R37]', () => {
     const run = await open();
     await expect(
       run.createProject({
-        externalItemId: `webdav-folder:${ADA_SCOPE}#1001`,
+        externalItemId: `webdav-folder:${ADA_SCOPE}#oc-fileid%3A1001`,
         name: 'Acme AG',
         teamIds: ['team_sales'],
       }),
     ).resolves.toEqual({ ok: true, projectId: 'proj_new' });
     expect(createProject).toHaveBeenCalledWith(expect.anything(), SYSTEM, {
       name: 'Acme AG',
-      externalItemId: `webdav-folder:${ADA_SCOPE}#1001`,
+      externalItemId: `webdav-folder:${ADA_SCOPE}#oc-fileid%3A1001`,
       teamIds: ['team_sales'],
       deriveKeyOnCollision: true,
     });
@@ -1136,7 +1310,7 @@ describe('a folder’s project is found, made and renamed [CONN-R37]', () => {
 });
 
 describe('a project gets one sync of its folder [CONN-R38]', () => {
-  const folder = { path: '/clients/Acme AG', remoteId: '1001' };
+  const folder = { path: '/clients/Acme AG', remoteId: 'oc-fileid:1001' };
 
   it('asks the project syncs for one, under the member’s connection and this organization [CONN-R38]', async () => {
     const ports = portsDouble();
@@ -1149,12 +1323,12 @@ describe('a project gets one sync of its folder [CONN-R38]', () => {
         parentPath: '/clients',
       }),
     ).resolves.toEqual({ ok: true, status: 'created' });
-    expect(ports.ensureProjectSync).toHaveBeenCalledWith({
+    expect(ports.ensureProjectSync).toHaveBeenCalledWith(expect.anything(), {
       organizationId: 'org_9',
       userId: 'user_ada',
       projectId: 'proj_1',
       remotePath: '/clients/Acme AG',
-      remoteId: '1001',
+      remoteId: 'oc-fileid:1001',
       parentPath: '/clients',
     });
   });
@@ -1208,19 +1382,21 @@ describe('a project gets one sync of its folder [CONN-R38]', () => {
   });
 });
 
-/** The connection a pass reads the base folder with. */
+/** The base folder of a pass, and the scope of the keys it listed. */
 const ADA_BOUND = {
   member: 'user_ada',
-  baseUrl: SESSION.baseUrl,
+  scope: ADA_SCOPE,
   parentPath: '/clients',
 };
+
+/** The key a folder's project carries in Ada's scope. */
+const acmeKey = folderKey(ADA_SCOPE, 'oc-fileid:1001');
 
 /** One sync of a project, as the sync domain lists it. */
 const ADA_SYNC = {
   projectId: 'proj_1',
   userId: 'user_ada',
-  baseUrl: SESSION.baseUrl as string | null,
-  remoteId: '1001' as string | null,
+  remoteId: 'oc-fileid:1001' as string | null,
   remotePath: '/clients/Acme AG',
 };
 
@@ -1231,30 +1407,40 @@ describe('a project whose folder is gone is found among the syncs of the base fo
       {
         ...ADA_SYNC,
         projectId: 'proj_1',
-        remoteId: '1001',
+        remoteId: 'oc-fileid:1001',
         remotePath: '/clients/Acme AG',
       },
       {
         ...ADA_SYNC,
         projectId: 'proj_2',
-        remoteId: null,
+        remoteId: 'oc-fileid:1002',
         remotePath: '/clients/Old',
       },
       {
         ...ADA_SYNC,
         projectId: 'proj_other',
-        remoteId: '9',
+        remoteId: 'oc-fileid:9',
         remotePath: '/clients/Zed',
       },
     ]);
     const { sql, queries } = recordingSql([
-      { id: 'proj_1', name: 'Acme AG', archivedAt: null },
-      { id: 'proj_2', name: 'Old', archivedAt: 1_700_000_000_000 },
+      {
+        id: 'proj_1',
+        name: 'Acme AG',
+        archivedAt: null,
+        externalItemId: acmeKey,
+      },
+      {
+        id: 'proj_2',
+        name: 'Old',
+        archivedAt: 1_700_000_000_000,
+        externalItemId: folderKey(ADA_SCOPE, 'oc-fileid:1002'),
+      },
     ]);
     const run = await open({ sql, ports, organizationId: 'org_9' });
     queries.length = 0;
     const bound = await run.boundProjects(ADA_BOUND);
-    expect(ports.listProjectSyncs).toHaveBeenCalledWith({
+    expect(ports.listProjectSyncs).toHaveBeenCalledWith(sql, {
       organizationId: 'org_9',
       parentPath: '/clients',
     });
@@ -1267,14 +1453,14 @@ describe('a project whose folder is gone is found among the syncs of the base fo
         projectId: 'proj_1',
         projectName: 'Acme AG',
         archived: false,
-        remoteId: '1001',
+        remoteId: 'oc-fileid:1001',
         remotePath: '/clients/Acme AG',
       },
       {
         projectId: 'proj_2',
         projectName: 'Old',
         archived: true,
-        remoteId: null,
+        remoteId: 'oc-fileid:1002',
         remotePath: '/clients/Old',
       },
     ]);
@@ -1288,30 +1474,29 @@ describe('a project whose folder is gone is found among the syncs of the base fo
     expect(queries).toEqual([]);
   });
 
-  it('keeps only the syncs of this member’s connection to this server, whatever the parent path says [CONN-R39]', async () => {
-    // The parent path is a path on SOME server: two NAS with a share called
-    // /clients, and two members who see different folders of one NAS, are
-    // four sets of syncs under one path, and only one is this pass's to
-    // call gone.
+  it('keeps only the syncs of this member’s own connection, whatever the parent path says [CONN-R39]', async () => {
+    // The parent path is a path on SOME server: two members who see different
+    // folders of one NAS are two sets of syncs under one path, and only one
+    // is this pass's to call gone. A sync made without an id can be told
+    // gone by nothing, and is never read.
     const ports = portsDouble();
     ports.listProjectSyncs.mockResolvedValue([
-      { ...ADA_SYNC, projectId: 'proj_mine', remoteId: '1' },
-      {
-        ...ADA_SYNC,
-        projectId: 'proj_geneva',
-        remoteId: '2',
-        baseUrl: 'https://geneva.example.com',
-      },
+      { ...ADA_SYNC, projectId: 'proj_mine', remoteId: 'oc-fileid:1001' },
       {
         ...ADA_SYNC,
         projectId: 'proj_lena',
-        remoteId: '3',
+        remoteId: 'oc-fileid:3',
         userId: 'user_lena',
       },
-      { ...ADA_SYNC, projectId: 'proj_unread', remoteId: '4', baseUrl: null },
+      { ...ADA_SYNC, projectId: 'proj_unread', remoteId: null },
     ]);
     const { sql, queries } = recordingSql([
-      { id: 'proj_mine', name: 'Mine', archivedAt: null },
+      {
+        id: 'proj_mine',
+        name: 'Mine',
+        archivedAt: null,
+        externalItemId: acmeKey,
+      },
     ]);
     const run = await open({ sql, ports });
     queries.length = 0;
@@ -1321,14 +1506,100 @@ describe('a project whose folder is gone is found among the syncs of the base fo
     expect(queries[0]?.values).toEqual(['org_1', ['proj_mine']]);
   });
 
-  it('asks no project when every sync under the base folder is another connection’s [CONN-R39]', async () => {
+  it('keeps only the projects that carry the key this listing gives their folder, so another server’s or another base folder’s never read as gone [CONN-R39]', async () => {
+    // A member who connected another NAS under the same share name, a
+    // project made by hand, and one that carries no key at all: each is a
+    // project with a sync under /clients, and none is a folder of this
+    // listing.
     const ports = portsDouble();
     ports.listProjectSyncs.mockResolvedValue([
+      { ...ADA_SYNC, projectId: 'proj_mine', remoteId: 'oc-fileid:1001' },
+      { ...ADA_SYNC, projectId: 'proj_geneva', remoteId: 'oc-fileid:2' },
+      { ...ADA_SYNC, projectId: 'proj_hand', remoteId: 'oc-fileid:3' },
+      { ...ADA_SYNC, projectId: 'proj_keyless', remoteId: 'oc-fileid:4' },
+    ]);
+    const { sql } = recordingSql([
       {
-        ...ADA_SYNC,
-        projectId: 'proj_geneva',
-        baseUrl: 'https://geneva.example.com',
+        id: 'proj_mine',
+        name: 'Mine',
+        archivedAt: null,
+        externalItemId: acmeKey,
       },
+      {
+        id: 'proj_geneva',
+        name: 'Geneva',
+        archivedAt: null,
+        externalItemId: folderKey('fedcba9876543210', 'oc-fileid:2'),
+      },
+      {
+        id: 'proj_hand',
+        name: 'By hand',
+        archivedAt: null,
+        externalItemId: 'made-by-hand',
+      },
+      {
+        id: 'proj_keyless',
+        name: 'No key',
+        archivedAt: null,
+        externalItemId: null,
+      },
+    ]);
+    const run = await open({ sql, ports });
+    const bound = await run.boundProjects(ADA_BOUND);
+    expect(bound.map((entry) => entry.projectId)).toEqual(['proj_mine']);
+  });
+
+  it('reads a key the way a project stores it, composed and trimmed [CONN-R39]', async () => {
+    const ports = portsDouble();
+    ports.listProjectSyncs.mockResolvedValue([ADA_SYNC]);
+    const { sql } = recordingSql([
+      {
+        id: 'proj_1',
+        name: 'Acme AG',
+        archivedAt: null,
+        externalItemId: ` ${acmeKey}`.normalize('NFC'),
+      },
+    ]);
+    const run = await open({ sql, ports });
+    await expect(run.boundProjects(ADA_BOUND)).resolves.toHaveLength(1);
+  });
+
+  it('skips a sync whose id no key can be made of, and says so, rather than failing the pass [CONN-R39]', async () => {
+    const ports = portsDouble();
+    ports.listProjectSyncs.mockResolvedValue([
+      ADA_SYNC,
+      { ...ADA_SYNC, projectId: 'proj_odd', remoteId: 'oc-fileid:5' },
+    ]);
+    ports.folderKey.mockImplementation((scope, remoteId) => {
+      if (remoteId === 'oc-fileid:5') {
+        throw new Error("The folder's id is too long to name a project by.");
+      }
+      return folderKey(scope, remoteId);
+    });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { sql } = recordingSql([
+      {
+        id: 'proj_1',
+        name: 'Acme AG',
+        archivedAt: null,
+        externalItemId: acmeKey,
+      },
+      { id: 'proj_odd', name: 'Odd', archivedAt: null, externalItemId: 'x' },
+    ]);
+    const run = await open({ sql, ports });
+    const bound = await run.boundProjects(ADA_BOUND);
+    expect(bound.map((entry) => entry.projectId)).toEqual(['proj_1']);
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining('proj_odd'),
+      expect.stringContaining('too long'),
+    );
+    warn.mockRestore();
+  });
+
+  it('asks no project when every sync under the base folder is another member’s [CONN-R39]', async () => {
+    const ports = portsDouble();
+    ports.listProjectSyncs.mockResolvedValue([
+      { ...ADA_SYNC, projectId: 'proj_lena', userId: 'user_lena' },
     ]);
     const { sql, queries } = recordingSql();
     const run = await open({ sql, ports });
@@ -1355,5 +1626,111 @@ describe('a project whose folder is gone is found among the syncs of the base fo
       ok: false,
       detail: 'Admin role required',
     });
+  });
+});
+
+describe('a member’s own connection is lent only to a run they, or an admin, set up [CONN-R46]', () => {
+  it('asks the automations domain with this organization, the run and the member, as the run it is [CONN-R46]', async () => {
+    vi.mocked(getRun).mockResolvedValue({
+      name: 'clients-from-the-nas',
+      version: 3,
+      startedBy: 'user:user_noah',
+    } as never);
+    const { sql } = recordingSql();
+    // Noah started the run and names Ada, whose connection it would read.
+    const run = await open({ sql, organizationId: 'org_9' });
+    await run.listFolders({ member: 'user_ada', baseFolder: '/clients' });
+    expect(mayRunUseConnectionOf).toHaveBeenCalledWith(sql, {
+      organizationId: 'org_9',
+      run: expect.objectContaining({
+        name: 'clients-from-the-nas',
+        version: 3,
+        startedBy: 'user:user_noah',
+      }),
+      member: 'user_ada',
+    });
+  });
+
+  it('refuses a run nobody vouched for before the connection is opened or any server asked [CONN-R46]', async () => {
+    vi.mocked(mayRunUseConnectionOf).mockResolvedValue(false);
+    const ports = portsDouble();
+    const run = await open({ ports });
+    await expect(
+      run.listFolders({ member: 'user_ada', baseFolder: '/clients' }),
+    ).resolves.toEqual({
+      ok: false,
+      refusal: { kind: 'member_not_theirs', member: 'user_ada' },
+    });
+    expect(ports.resolveSession).not.toHaveBeenCalled();
+    expect(ports.readConnection).not.toHaveBeenCalled();
+    expect(ports.listSubfolders).not.toHaveBeenCalled();
+    expect(ports.markNeedsReauth).not.toHaveBeenCalled();
+  });
+
+  it('asks only about an active member, so a stranger is an unknown member and not a refused one [CONN-R46]', async () => {
+    const run = await open();
+    vi.mocked(authorizeActorRun).mockRejectedValue(actorRefusal());
+    await expect(
+      run.listFolders({ member: 'user_eve', baseFolder: '/clients' }),
+    ).resolves.toMatchObject({
+      ok: false,
+      refusal: { kind: 'member_unknown' },
+    });
+    expect(mayRunUseConnectionOf).not.toHaveBeenCalled();
+  });
+
+  it('asks after a path that leaves the connection is refused, which needs no member [CONN-R46]', async () => {
+    const run = await open();
+    await run.listFolders({ member: 'user_ada', baseFolder: '/clients/..' });
+    expect(mayRunUseConnectionOf).not.toHaveBeenCalled();
+  });
+
+  it('lets a fault of the rule through, rather than reading it as a refusal [CONN-R46]', async () => {
+    vi.mocked(mayRunUseConnectionOf).mockRejectedValue(
+      new Error('database down'),
+    );
+    const run = await open();
+    await expect(
+      run.listFolders({ member: 'user_ada', baseFolder: '/clients' }),
+    ).rejects.toThrow('database down');
+  });
+});
+
+describe('a sync that holds the base folder is looked for once, before anything is made [CONN-R47]', () => {
+  it('asks for a sync at or above the base folder on the server read, in this organization [CONN-R47]', async () => {
+    const ports = portsDouble();
+    const { sql } = recordingSql();
+    const run = await open({ sql, ports, organizationId: 'org_9' });
+    await expect(
+      run.checkBaseFolder({ baseUrl: SESSION.baseUrl, parentPath: '/clients' }),
+    ).resolves.toEqual({ ok: true });
+    expect(ports.findEnclosingSync).toHaveBeenCalledWith(sql, {
+      organizationId: 'org_9',
+      baseUrl: SESSION.baseUrl,
+      remotePath: '/clients',
+    });
+  });
+
+  it('answers with the sentence the sync’s own door refuses with, when one holds it [CONN-R47]', async () => {
+    const ports = portsDouble();
+    ports.findEnclosingSync.mockResolvedValue({
+      detail: 'That folder of the server is already synced.',
+    });
+    const run = await open({ ports });
+    await expect(
+      run.checkBaseFolder({ baseUrl: SESSION.baseUrl, parentPath: '/' }),
+    ).resolves.toEqual({
+      ok: false,
+      detail: 'That folder of the server is already synced.',
+    });
+  });
+
+  it('lets a fault of the read through [CONN-R47]', async () => {
+    const ports = portsDouble();
+    ports.findEnclosingSync.mockRejectedValue(new Error('database down'));
+    const run = await open({ ports });
+    await expect(
+      run.checkBaseFolder({ baseUrl: SESSION.baseUrl, parentPath: '/clients' }),
+    ).rejects.toThrow('database down');
   });
 });

@@ -112,6 +112,7 @@ export {
   type FolderProjectBound,
   type FolderProjectCreated,
   type FolderProjectRenamed,
+  type FolderProjectsBaseFolderCheck,
   type FolderProjectsFolder,
   type FolderProjectsListing,
   type FolderProjectsMemberCheck,

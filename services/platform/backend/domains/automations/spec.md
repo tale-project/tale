@@ -844,6 +844,33 @@ base folder, or another member, takes effect at the next run once the trigger is
   He changes the base folder in the trigger at 10:30 → the 11:00 pass reads the new folder, and
   version 1 is still the live one.
 
+### AUTO-R80 · Projects from folders names only its creator, unless an admin makes it
+
+The member question of the template that keeps projects in step with the folders of a NAS lends
+that member's own NAS connection to every run. A person who uses the template may therefore name
+only themselves, unless they are an owner or admin of the organization, who may name any member.
+Any other answer is refused against that question before anything is written, in the words of the
+rule (a person's own NAS connection is used only by automations that person, or an admin, has set
+up), and no automation is made. Another template's member question lends nothing and takes any
+member of the organization.
+
+- **Example**: Noah, a Developer, uses Projects from folders and names Mia → it is refused against
+  the member question and no automation exists. He names himself → it is made. Lena, an Admin, names
+  Mia → it is made.
+
+### AUTO-R81 · A trigger that lends a member's connection is saved only by them or an admin
+
+Editing a trigger's fixed input makes no new version, so the version's author never answers for the
+member it names; the save does. A save that names a member the stored trigger did not, for an
+automation that has a step acting with a member's own connection (Projects from folders), is
+refused (`AUTOMATION_TRIGGER_INVALID`) unless the person who saves it is that member or an owner or
+admin. A save that leaves the member as it was, names none, or belongs to an automation with no such
+step is not asked, and a write that names no person, the platform's own, may name no one.
+
+- **Example**: Noah, a Developer, changes the member of Lena's "clients-from-the-nas" trigger to
+  Lena → the save is refused and the trigger is as it was. He changes only its base folder → it is
+  saved. Lena changes the member to Noah → it is saved.
+
 ## When a run ends
 
 ### AUTO-R14 · A run that ends takes its open approvals and questions with it

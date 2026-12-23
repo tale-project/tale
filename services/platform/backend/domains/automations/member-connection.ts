@@ -1,0 +1,194 @@
+import type { Sql, TransactionSql } from 'postgres';
+
+import type { Automation } from '../../../lib/engine/core/types.ts';
+import {
+  parseRunStarter,
+  runStarterUserId,
+} from '../../../lib/shared/run-starter.ts';
+import { findOrganizationMember, isAdminRole } from '../../auth/membership.ts';
+
+/**
+ * Whose connection an automation may use.
+ *
+ * A member's own connection — the NAS login they saved under Documents — is a
+ * secret that was given to Tale for that member, not for whoever may author an
+ * automation. A step that reads a server with a named member's connection
+ * therefore runs only when that member, or an owner or admin, set the
+ * automation up. This module is the one place that says so: which steps
+ * borrow a member's connection, who may name whom, and the sentence a refusal
+ * carries. The doors that decide (the template's create, the trigger's save,
+ * and the step itself at run time) each ask it.
+ */
+
+/** The steps that act with a named member's OWN connection, each with the
+ * input that names the member. */
+export const MEMBER_CONNECTION_STEPS: ReadonlyMap<string, string> = new Map([
+  ['folder-projects.preview', 'member'],
+  ['folder-projects.sync', 'member'],
+]);
+
+/** The rule, in the words every refusal of it starts from. */
+export const OWN_CONNECTION_SENTENCE =
+  "A person's own NAS connection is used only by automations that person, or an admin, has set up.";
+
+/** Whether a document has a step that acts with a named member's connection. */
+export function usesMemberConnection(
+  document: Pick<Automation, 'nodes'>,
+): boolean {
+  return (
+    Array.isArray(document.nodes) &&
+    document.nodes.some((node) => MEMBER_CONNECTION_STEPS.has(node.type))
+  );
+}
+
+/** Whether a person with this role, who is `userId`, may name `member`: the
+ * member themselves, or an owner or admin. */
+export function mayNameMemberAs(
+  person: { userId: string; role: string },
+  member: string,
+): boolean {
+  return person.userId === member || isAdminRole(person.role);
+}
+
+/**
+ * Whether the person behind `actor` may name `member` in this organization.
+ * `actor` is how a definition write or a run names who did it: a bare user id,
+ * `user:<id>` or `api-key:<id>`. A value that names nobody (`system:…`, a
+ * trigger, nothing readable), a person who has left the organization and one
+ * whose seat is disabled may name no one.
+ */
+export async function mayNameMember(
+  db: Sql | TransactionSql,
+  args: { organizationId: string; actor: string; member: string },
+): Promise<boolean> {
+  const userId = runStarterUserId(args.actor);
+  if (userId === null) return false;
+  const seat = await findOrganizationMember(db, args.organizationId, userId);
+  if (seat === null || seat.role === 'disabled') return false;
+  return mayNameMemberAs({ userId, role: seat.role }, args.member);
+}
+
+/** The member a trigger's fixed input names, or null when it names none. */
+export function memberNamedBy(input: unknown): string | null {
+  if (input === null || typeof input !== 'object') return null;
+  const named: unknown = Reflect.get(input, 'member');
+  if (typeof named !== 'string') return null;
+  const member = named.trim();
+  return member === '' ? null : member;
+}
+
+/** The documents an automation's trigger may start: its newest version and
+ * its deployed one. */
+async function liveDocuments(
+  db: Sql | TransactionSql,
+  organizationId: string,
+  name: string,
+): Promise<Array<Pick<Automation, 'nodes'>>> {
+  const rows = await db<{ document: Pick<Automation, 'nodes'> }[]>`
+    SELECT document FROM app.automations
+    WHERE org_id = ${organizationId} AND name = ${name}
+      AND (
+        version = (
+          SELECT max(version) FROM app.automations
+          WHERE org_id = ${organizationId} AND name = ${name}
+        )
+        OR version = (
+          SELECT version FROM app.automation_deployments
+          WHERE org_id = ${organizationId} AND name = ${name}
+        )
+      )
+  `;
+  return rows.map((row) => row.document);
+}
+
+/**
+ * The sentence that refuses a trigger save, or null when it is allowed: the
+ * save names a member in the trigger's fixed input that the stored trigger did
+ * not name, the automation has a step that acts with that member's own
+ * connection, and the person saving is neither the member nor an owner or
+ * admin. A save that leaves the member as it was, or names none, changes whose
+ * connection runs nothing and is never asked. The write origin is not a
+ * person for a platform write, which therefore cannot name anyone.
+ */
+export async function triggerMemberRefusal(
+  db: Sql | TransactionSql,
+  args: {
+    organizationId: string;
+    name: string;
+    actor: string;
+    next: unknown;
+    previous: unknown;
+  },
+): Promise<string | null> {
+  const member = memberNamedBy(args.next);
+  if (member === null || member === memberNamedBy(args.previous)) return null;
+  const documents = await liveDocuments(db, args.organizationId, args.name);
+  if (!documents.some(usesMemberConnection)) return null;
+  const allowed = await mayNameMember(db, {
+    organizationId: args.organizationId,
+    actor: args.actor,
+    member,
+  });
+  return allowed
+    ? null
+    : `${OWN_CONNECTION_SENTENCE} Only that member, or an owner or admin, can name them in this trigger.`;
+}
+
+/** Who saved one version of an automation, as the version records it
+ * (`created_by`: a user id, `api-key:<id>` or `system:<what>`); null when
+ * there is no such version. */
+async function versionAuthor(
+  db: Sql | TransactionSql,
+  args: { organizationId: string; name: string; version: number },
+): Promise<string | null> {
+  const rows = await db<{ createdBy: string }[]>`
+    SELECT created_by AS "createdBy" FROM app.automations
+    WHERE org_id = ${args.organizationId} AND name = ${args.name}
+      AND version = ${args.version}
+  `;
+  return rows[0]?.createdBy ?? null;
+}
+
+/**
+ * Whether a run may use `member`'s own connection: the run is a version that
+ * the member, or an owner or admin, saved, and — when a person started it,
+ * which chooses its input — that person is the member or an owner or admin.
+ * A run a trigger started has its member from the trigger's fixed input,
+ * which the trigger's save answered for; one the project's dispatch started,
+ * or that names no starter, is nobody's to lend with. A version nobody can be
+ * named for (a platform write, a deleted account) lends nothing: the answer is
+ * never "allowed" for want of an author.
+ */
+export async function mayRunUseConnectionOf(
+  db: Sql | TransactionSql,
+  args: {
+    organizationId: string;
+    run: { name: string; version: number; startedBy: string };
+    member: string;
+  },
+): Promise<boolean> {
+  const { organizationId, run, member } = args;
+  const starter = parseRunStarter(run.startedBy);
+  if (starter.kind === 'user' || starter.kind === 'api-key') {
+    if (
+      !(await mayNameMember(db, {
+        organizationId,
+        actor: run.startedBy,
+        member,
+      }))
+    ) {
+      return false;
+    }
+  } else if (starter.kind !== 'trigger') {
+    return false;
+  }
+  const author = await versionAuthor(db, {
+    organizationId,
+    name: run.name,
+    version: run.version,
+  });
+  return (
+    author !== null &&
+    (await mayNameMember(db, { organizationId, actor: author, member }))
+  );
+}

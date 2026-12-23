@@ -61,6 +61,8 @@ export const STEP_FAILURE_REASONS = [
   'NOTIFY_RUN_LIMIT',
   'FOLDER_PROJECTS_MEMBER_UNKNOWN',
   'FOLDER_PROJECTS_MEMBER_CANNOT_SYNC',
+  'FOLDER_PROJECTS_CONNECTION_NOT_THEIRS',
+  'FOLDER_PROJECTS_BASE_FOLDER_SYNCED',
   'FOLDER_PROJECTS_NOT_ALLOWED',
   'FOLDER_PROJECTS_NO_CONNECTION',
   'FOLDER_PROJECTS_SERVER_AWAY',
@@ -178,6 +180,12 @@ export const STEP_FAILURE_META: Readonly<
   // The member the step named, whose rights do not reach the projects its
   // syncs would fill. `why`: role or teams.
   FOLDER_PROJECTS_MEMBER_CANNOT_SYNC: { params: ['member', 'why'] },
+  // The member whose own connection the step names, when neither they nor an
+  // owner or admin set the automation up (or started the run).
+  FOLDER_PROJECTS_CONNECTION_NOT_THEIRS: { params: ['member'] },
+  // A sync of the library or of another project holds the base folder or a
+  // folder above it; the sync's own door's sentence is the detail.
+  FOLDER_PROJECTS_BASE_FOLDER_SYNCED: { params: [], technical: ['detail'] },
   FOLDER_PROJECTS_NOT_ALLOWED: NONE,
   // The platform's own sentence for what is wrong with the connection, the
   // server's answer or the base folder: shown under technical details.
