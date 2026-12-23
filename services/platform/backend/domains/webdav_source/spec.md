@@ -336,6 +336,10 @@ is not archived; the refusal is the project's own. A library sync is stopped as 
   fails there and leaves that document as it is (ODRIVE-R11). Mirroring a file in two places needs
   the document's identity to include where it is filed, a key every writer of documents uses.
 - **No screen registers a project's sync**; the connector does, through the door above.
+- **A project's sync registered during a rolling release**: an instance still on the previous image
+  knows no project, would pick the sync's job up and run it as a library sync. Nothing prevents the
+  connector from registering one before every instance serves the new image; the migration's header
+  says to wait.
 - **A known limitation: a project deleted with its content** leaves its documents expired until the
   retention sweep, and they still hold their source ids: a project made again for the same folder
   meets them as documents outside the project, so its files fail (ODRIVE-R11) until the sweep has

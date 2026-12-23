@@ -30,10 +30,19 @@
 -- A sync files into a project OR carries a team for the hub, never both: a
 -- project decides who sees its documents. One project has at most one sync.
 --
--- Rolling-deploy safe: the columns are nullable and new; the previous image
--- never writes them, so every row it writes (hub, no team and project) still
--- satisfies the check and the unique index, which only constrains rows that
--- name a project.
+-- Rolling-deploy safe for what the previous image WRITES: the columns are
+-- nullable and new; the previous image never writes them, so every row it
+-- writes (hub, no team and project) still satisfies the check and the unique
+-- index, which only constrains rows that name a project.
+--
+-- Not safe for a project's sync REGISTERED while the previous image still
+-- serves: that image knows no `project_id`, reads a config by its id alone and
+-- would run the sync as a library one — the server folder's files filed
+-- organization-wide under the sync's `item_name`, and the project's own runs
+-- then failing on them. So no project's sync is to be registered until every
+-- instance serves the new image. Only the folder-projects connector registers
+-- one (`createWebdavProjectSyncConfig`, no screen does), and it does nothing
+-- until an administrator has set up its template.
 --
 -- Safe to run twice: every statement is idempotent, so a re-run after a
 -- half-failed deploy finds the columns, the check and the index in place.
