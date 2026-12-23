@@ -611,12 +611,15 @@ that gives no ids ask nothing.
 ### CONN-R48 · A folder whose own sync would be refused gets no project
 
 Before a project is made for a folder that has none, a `sync` asks the file source's own read
-(`WDSRC-R23`) whether a sync of the organization, the library's or another project's, holds that
-folder, a folder inside it or one above it. When one does, that folder fails alone in the sync
-door's own sentence and no project is made for it, so none is left without its files; the other
-folders go on. A folder that has its project is not asked: its sync is made once and the door answers
-it itself. `CONN-R47` asks the same read once for the base folder and what is above it, so a base
-folder held as a whole is one refusal and not a failed row for each folder.
+(`WDSRC-R23`), with the id the server gives the folder, whether a sync of the organization, the
+library's or another project's, holds that folder, a folder inside it or one above it. When one
+does, that folder fails alone in the sync door's own sentence and no project is made for it, so none
+is left without its files; the other folders go on. A folder that has its project is not asked: its
+sync is made once and the door answers it itself. A folder made again under the name of a gone one
+is not held by the sync of the folder that was there, because the server gives it another id
+(`WDSRC-R23`): it gets a project and a sync of its own. `CONN-R47` asks the same read once for the
+base folder and what is above it, so a base folder held as a whole is one refusal and not a failed
+row for each folder.
 
 - **Example**: Noah syncs `/Clients/Beta GmbH` into the library, and Mia's pass reads "Acme AG" and
   "Beta GmbH" → "Acme AG" gets its project and sync, and "Beta GmbH" fails and says the folder is
@@ -624,6 +627,10 @@ folder held as a whole is one refusal and not a failed row for each folder.
 - **Example**: Ada's step used to name Mia and now names Lena, and Mia's projects still have their
   syncs on the folders → every folder fails alone in that sentence, no project of Lena's is made, and
   the pass fails because every folder failed.
+- **Example**: Noah deletes `Beta GmbH` on the NAS and makes another folder of that name, to which
+  the server gives another id → the sync of the old project, which last saw its folder under that
+  name, does not hold the new folder: Mia's pass makes a second project `Beta GmbH` with a sync of
+  its own and reports the first one as gone.
 
 ## Not yet
 

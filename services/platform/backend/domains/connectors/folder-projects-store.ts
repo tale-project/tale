@@ -592,12 +592,19 @@ function runOf(
       return held === null ? { ok: true } : { ok: false, detail: held.detail };
     },
 
-    async checkFolder({ baseUrl, path }): Promise<FolderProjectsSyncCheck> {
-      // The whole read the sync door makes for a folder of its own.
+    async checkFolder({
+      baseUrl,
+      path,
+      remoteId,
+    }): Promise<FolderProjectsSyncCheck> {
+      // The whole read the sync door makes for a folder of its own, with the
+      // id the listing gave the folder, as the door asks it: a folder made
+      // again under the name of a gone one is not held by that one's sync.
       const held = await ports.findHeldSync(sql, {
         organizationId,
         baseUrl,
         remotePath: path,
+        remoteId,
       });
       return held === null ? { ok: true } : { ok: false, detail: held.detail };
     },

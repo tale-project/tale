@@ -133,14 +133,18 @@ export interface FolderProjectsPorts {
    * `baseUrl`, which the sync door of a folder there would refuse for: a sync
    * of that folder, of one inside it or of one above it. With `enclosingOnly`
    * only the folder itself and the folders above it count, which is what the
-   * sync of every folder directly inside it would meet. Null when none holds
-   * it; else the sentence the file source's own door refuses with. */
+   * sync of every folder directly inside it would meet. `remoteId` is the id
+   * the server gives the folder asked for, which is how the door tells a
+   * folder that took the name of a gone one from the folder a project's sync
+   * last saw there, as the door asks it for its own call. Null when none
+   * holds it; else the sentence the file source's own door refuses with. */
   findHeldSync(
     sql: Sql,
     args: {
       organizationId: string;
       baseUrl: string;
       remotePath: string;
+      remoteId?: string;
       enclosingOnly?: boolean;
     },
   ): Promise<{ readonly detail: string } | null>;

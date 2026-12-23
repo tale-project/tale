@@ -1739,19 +1739,25 @@ describe('a sync that holds the base folder is looked for once, before anything 
 describe('a sync that holds a folder is looked for before its project is made [CONN-R48]', () => {
   const FOLDER = '/clients/Acme AG';
 
-  it('asks for a sync at, inside or above the folder on the server read, in this organization [CONN-R48]', async () => {
+  it('asks for a sync at, inside or above the folder on the server read, in this organization, with the id the server gives the folder [CONN-R48]', async () => {
     const ports = portsDouble();
     const { sql } = recordingSql();
     const run = await open({ sql, ports, organizationId: 'org_9' });
     await expect(
-      run.checkFolder({ baseUrl: SESSION.baseUrl, path: FOLDER }),
+      run.checkFolder({
+        baseUrl: SESSION.baseUrl,
+        path: FOLDER,
+        remoteId: 'oc-fileid:1001',
+      }),
     ).resolves.toEqual({ ok: true });
     // The whole read the sync door makes for a folder of its own: no flag
-    // narrows it to what lies above.
+    // narrows it to what lies above, and the id is what tells the folder from
+    // one that took the name of a gone folder.
     expect(ports.findHeldSync).toHaveBeenCalledWith(sql, {
       organizationId: 'org_9',
       baseUrl: SESSION.baseUrl,
       remotePath: FOLDER,
+      remoteId: 'oc-fileid:1001',
     });
   });
 
@@ -1762,7 +1768,11 @@ describe('a sync that holds a folder is looked for before its project is made [C
     });
     const run = await open({ ports });
     await expect(
-      run.checkFolder({ baseUrl: SESSION.baseUrl, path: FOLDER }),
+      run.checkFolder({
+        baseUrl: SESSION.baseUrl,
+        path: FOLDER,
+        remoteId: 'oc-fileid:1001',
+      }),
     ).resolves.toEqual({
       ok: false,
       detail: 'That folder of the server is already synced.',
@@ -1774,7 +1784,11 @@ describe('a sync that holds a folder is looked for before its project is made [C
     ports.findHeldSync.mockRejectedValue(new Error('database down'));
     const run = await open({ ports });
     await expect(
-      run.checkFolder({ baseUrl: SESSION.baseUrl, path: FOLDER }),
+      run.checkFolder({
+        baseUrl: SESSION.baseUrl,
+        path: FOLDER,
+        remoteId: 'oc-fileid:1001',
+      }),
     ).rejects.toThrow('database down');
   });
 });
