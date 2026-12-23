@@ -356,17 +356,17 @@ runtime:
       fix: Demande au membre de reconnecter le serveur WebDAV depuis Documents, puis relance.
     FOLDER_PROJECTS_SERVER_AWAY:
       title: Le serveur WebDAV n’a pas répondu
-      explanation: Tale n’a pas pu joindre le serveur WebDAV à temps ; les dossiers n’ont donc pas été lus et rien n’a été modifié.
+      explanation: Tale n’a pas pu joindre le serveur WebDAV à temps ; les dossiers n’ont donc pas été lus et rien n’a été modifié.
       cause: Le serveur n’a pas répondu à la demande des dossiers du dossier de base.
       fix: Vérifie que le serveur est allumé et joignable depuis Tale. La prochaine exécution planifiée réessaie.
     FOLDER_PROJECTS_LISTING_FAILED:
       title: Le dossier de base n’a pas pu être lu
-      explanation: Le serveur a répondu, mais pas avec les dossiers du dossier de base ; rien n’a donc été modifié.
+      explanation: Le serveur a répondu, mais pas avec les dossiers du dossier de base ; rien n’a donc été modifié.
       cause: Le serveur n’a pas pu lister le dossier de base. Les détails techniques reprennent sa réponse.
       fix: Vérifie que le dossier de base existe et n’a pas été renommé, et que le compte de la connexion peut le lire.
     FOLDER_PROJECTS_NO_FOLDER_IDS:
       title: Le serveur ne donne pas d’identifiant à ses dossiers
-      explanation: Un projet suit son dossier à travers un renommage grâce à l’identifiant du dossier. Sans identifiant, un renommage ressemblerait à un dossier disparu et à un nouveau dossier ; rien n’a donc été modifié.
+      explanation: Un projet suit son dossier à travers un renommage grâce à l’identifiant du dossier. Sans identifiant, un renommage ressemblerait à un dossier disparu et à un nouveau dossier ; rien n’a donc été modifié.
       cause: Ce serveur ne distingue les dossiers que par leur chemin.
       fix: Utilise un serveur qui donne un identifiant aux dossiers, comme Nextcloud. L’aperçu montre ce que répond le serveur.
     FOLDER_PROJECTS_ALL_FAILED:
