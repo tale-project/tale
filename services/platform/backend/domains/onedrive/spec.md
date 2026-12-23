@@ -134,11 +134,15 @@ project is restored the next scan runs the sync again, with nothing to set up.
 ### ODRIVE-R13 · A project's sync reads only its own project's documents
 
 To decide what left the folder it looks at the documents of its own project, never at the
-organization's. A project's sync does not slow down as the organization's projects grow, and the
-library's syncs read what they always read.
+organization's. A project's sync does not slow down as the organization's projects grow. A library
+sync of a source that can hold a project's sync (the WebDAV source) reads the library's documents
+alone, never a project's, for none of them is its own to remove; the drives' syncs read what they
+always read.
 
 - **Example**: Ada's organization has forty projects, each with a sync → Alpha's run reads Alpha's
   documents, not the other thirty-nine projects'.
+- **Example**: The same organization also syncs a library folder of the NAS → its run reads the
+  library's documents of the NAS, not the forty projects' files.
 
 ### ODRIVE-R14 · A project's sync is made by one door and no run or import changes it
 
