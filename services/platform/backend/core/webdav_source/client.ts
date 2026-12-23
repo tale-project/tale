@@ -128,6 +128,15 @@ function transport(session: WebdavSession): SafeFetchOptions {
   };
 }
 
+/** The cause code a refused certificate's text ends with, in parentheses, or
+ * nothing. The text before it is Node's own, and names the host that was asked
+ * for and every name the certificate holds: a sentence that is kept with a sync
+ * and read by everyone who can open its project must carry none of them. */
+function tlsCauseOf(message: string): string {
+  const code = /\(([A-Z][A-Z0-9_]+)\)\s*$/.exec(message)?.[1];
+  return code === undefined ? '' : ` (${code})`;
+}
+
 /** What a failed exchange means for a person, in a code and a sentence. */
 function refusalOf(error: SafeFetchError): WebdavSourceError {
   switch (error.kind) {
@@ -143,7 +152,7 @@ function refusalOf(error: SafeFetchError): WebdavSourceError {
     case 'tls_error':
       return new WebdavSourceError(
         'TLS_ERROR',
-        `The server's certificate is not trusted (${error.message}). Use a certificate from a public authority, or ask an administrator to trust your certificate authority.`,
+        `The server's certificate is not trusted${tlsCauseOf(error.message)}. Use a certificate from a public authority, or ask an administrator to trust your certificate authority.`,
       );
     case 'dns_failed':
       return new WebdavSourceError(
