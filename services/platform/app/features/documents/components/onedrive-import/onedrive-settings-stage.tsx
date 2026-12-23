@@ -1,6 +1,7 @@
 'use client';
 
 import { Button } from '@tale/ui/button';
+import { cn } from '@tale/ui/cn';
 import { Description } from '@tale/ui/description';
 import { EmptyState } from '@tale/ui/empty-state';
 import { FormSection } from '@tale/ui/form-section';
@@ -8,11 +9,11 @@ import { HStack, Row, Stack } from '@tale/ui/layout';
 import { RadioGroup, RadioGroupItem } from '@tale/ui/radio-group';
 import { SectionHeader } from '@tale/ui/section-header';
 import { Select } from '@tale/ui/select';
-import { SelectableRow } from '@tale/ui/selectable-row';
 import { Separator } from '@tale/ui/separator';
 import { Spinner } from '@tale/ui/spinner';
 import type { TFunction } from 'i18next';
 import { Database, Loader2, Users } from 'lucide-react';
+import { useId } from 'react';
 
 import { narrowStringUnion } from '@/lib/utils/type-utils';
 
@@ -65,6 +66,48 @@ interface OneDriveSettingsStageProps {
   onSelectTeam: (teamId: string | undefined) => void;
   onBack: () => void;
   onImport: () => void;
+}
+
+/**
+ * One import mode as a card whose control is its radio button. The whole card
+ * is the radio's label, so a click anywhere on it chooses the mode and no
+ * button holds another: the radio is the one control, named by the title and
+ * described by the sentence under it.
+ */
+function ImportModeOption({
+  value,
+  selected,
+  title,
+  description,
+}: {
+  value: ImportType;
+  selected: boolean;
+  title: string;
+  description: string;
+}) {
+  const id = useId();
+  return (
+    <label
+      htmlFor={`${id}-radio`}
+      className={cn(
+        'bg-card hover:bg-accent/50 flex w-full cursor-pointer items-center gap-3 rounded-lg border p-3 text-left transition-colors',
+        selected && 'ring-primary ring-2',
+      )}
+    >
+      <RadioGroupItem
+        id={`${id}-radio`}
+        value={value}
+        aria-labelledby={`${id}-title`}
+        aria-describedby={`${id}-description`}
+      />
+      <div className="flex-1">
+        <span id={`${id}-title`} className="text-base font-medium">
+          {title}
+        </span>
+        <Description id={`${id}-description`}>{description}</Description>
+      </div>
+    </label>
+  );
 }
 
 export function OneDriveSettingsStage({
@@ -159,38 +202,20 @@ export function OneDriveSettingsStage({
           }}
           className="space-y-2"
         >
-          <SelectableRow
+          <ImportModeOption
+            value="one-time"
             selected={importType === 'one-time'}
-            onClick={() => onImportTypeChange('one-time')}
-          >
-            <RadioGroupItem value="one-time" id="one-time" />
-            <div className="flex-1">
-              <label
-                htmlFor="one-time"
-                className="cursor-pointer text-base font-medium"
-              >
-                {words.oneTimeImport}
-              </label>
-              <Description>{words.oneTimeDescription}</Description>
-            </div>
-          </SelectableRow>
+            title={words.oneTimeImport}
+            description={words.oneTimeDescription}
+          />
 
           {supportsSync && (
-            <SelectableRow
+            <ImportModeOption
+              value="sync"
               selected={importType === 'sync'}
-              onClick={() => onImportTypeChange('sync')}
-            >
-              <RadioGroupItem value="sync" id="sync" />
-              <div className="flex-1">
-                <label
-                  htmlFor="sync"
-                  className="cursor-pointer text-base font-medium"
-                >
-                  {words.syncImport}
-                </label>
-                <Description>{words.syncDescription}</Description>
-              </div>
-            </SelectableRow>
+              title={words.syncImport}
+              description={words.syncDescription}
+            />
           )}
         </RadioGroup>
 
