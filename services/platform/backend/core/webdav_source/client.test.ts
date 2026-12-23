@@ -531,6 +531,7 @@ describe('asking for the stable ids a server may serve', () => {
       multistatus('/root', [{ path: '/root/sub', folder: true }]),
       multistatus('/root/sub', [{ path: '/root/sub/b.txt' }]),
     );
+    const timers = vi.spyOn(globalThis, 'setTimeout');
     await probeConnection(session);
     await listFolder(session, '/Shared');
     await statEntry(session, '/Shared/a.txt');
@@ -539,7 +540,34 @@ describe('asking for the stable ids a server may serve', () => {
     for (const request of seen) {
       expect(request.method).toBe('PROPFIND');
       expect(request.body).toBe(PROPFIND_BODY);
+      // The body as a sync always sent it, written out: a change to the
+      // constant itself changes what every sync asks of every server.
+      expect(request.body).toBe(
+        '<?xml version="1.0" encoding="utf-8"?><d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/><d:getcontentlength/><d:getlastmodified/><d:getetag/><d:getcontenttype/></d:prop></d:propfind>',
+      );
+      expect(Object.keys(request.headers).sort()).toEqual([
+        'Accept',
+        'Authorization',
+        'Content-Type',
+        'Depth',
+      ]);
+      expect(request.headers).toMatchObject({
+        Accept: 'application/xml, text/xml',
+        Authorization: session.authorization,
+        'Content-Type': 'application/xml; charset=utf-8',
+      });
     }
+    expect(seen.map((request) => request.headers.Depth)).toEqual([
+      '0',
+      '1',
+      '0',
+      '1',
+      '1',
+    ]);
+    // Each request waits a minute for a NAS that spins its disks up.
+    expect(
+      timers.mock.calls.filter(([, delay]) => delay === 60_000),
+    ).toHaveLength(5);
   });
 
   it('asks nothing of a server but PROPFIND, which changes nothing there [WDSRC-R28]', async () => {
