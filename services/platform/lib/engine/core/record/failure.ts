@@ -59,6 +59,13 @@ export const STEP_FAILURE_REASONS = [
   'TASK_ASSIGNEE_UNKNOWN',
   'NOTIFY_NOT_A_MEMBER',
   'NOTIFY_RUN_LIMIT',
+  'FOLDER_PROJECTS_MEMBER_UNKNOWN',
+  'FOLDER_PROJECTS_NOT_ALLOWED',
+  'FOLDER_PROJECTS_NO_CONNECTION',
+  'FOLDER_PROJECTS_SERVER_AWAY',
+  'FOLDER_PROJECTS_LISTING_FAILED',
+  'FOLDER_PROJECTS_NO_FOLDER_IDS',
+  'FOLDER_PROJECTS_ALL_FAILED',
   'LLM_OUTPUT_INVALID',
   'LLM_PROVIDER',
   'AGENT_FAILED',
@@ -165,6 +172,17 @@ export const STEP_FAILURE_META: Readonly<
   // The first recipient the step named who is not a member.
   NOTIFY_NOT_A_MEMBER: { params: ['recipient'] },
   NOTIFY_RUN_LIMIT: { params: ['limit'] },
+  // The member the step named, who is no active member of the organization.
+  FOLDER_PROJECTS_MEMBER_UNKNOWN: { params: ['member'] },
+  FOLDER_PROJECTS_NOT_ALLOWED: NONE,
+  // The platform's own sentence for what is wrong with the connection, the
+  // server's answer or the base folder: shown under technical details.
+  FOLDER_PROJECTS_NO_CONNECTION: { params: [], technical: ['detail'] },
+  FOLDER_PROJECTS_SERVER_AWAY: { params: [], technical: ['detail'] },
+  FOLDER_PROJECTS_LISTING_FAILED: { params: [], technical: ['detail'] },
+  FOLDER_PROJECTS_NO_FOLDER_IDS: NONE,
+  // How many folders failed and the first one's sentence.
+  FOLDER_PROJECTS_ALL_FAILED: { params: [], technical: ['detail'] },
   LLM_OUTPUT_INVALID: { params: ['model'] },
   LLM_PROVIDER: { params: ['model', 'providerCode'] },
   AGENT_FAILED: { params: ['agentCode'], optional: ['harness', 'attempts'] },
@@ -192,6 +210,8 @@ const TRANSIENT_CONNECTOR_REASONS: ReadonlySet<string> = new Set([
   'HTTP_TIMEOUT',
   'HTTP_UNREACHABLE',
   'HTTP_RATE_LIMITED',
+  // A NAS that is off for the night is no reason to pause an hourly schedule.
+  'FOLDER_PROJECTS_SERVER_AWAY',
 ]);
 
 /** A status that says the service is busy or failing on its own side. */
@@ -223,7 +243,8 @@ export function reasonFamily(reason: string, params?: FailureParams): string {
     reason.startsWith('HTTP_') ||
     reason.startsWith('KNOWLEDGE_') ||
     reason.startsWith('TASK_') ||
-    reason.startsWith('NOTIFY_')
+    reason.startsWith('NOTIFY_') ||
+    reason.startsWith('FOLDER_PROJECTS_')
   ) {
     return 'connector_error';
   }

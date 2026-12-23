@@ -339,6 +339,41 @@ runtime:
       explanation: Ein Lauf schickt nur eine begrenzte Zahl von Nachrichten, damit ein Schritt in einer Schleife niemandes Benachrichtigungen überflutet.
       cause: 'Mit diesem Schritt hätte der Lauf mehr als {limit} Nachrichten geschickt, deshalb hat er gar nichts geschickt.'
       fix: Schicke eine Nachricht an mehrere Mitglieder statt eine pro Eintrag, oder verteile die Arbeit auf mehrere Läufe.
+    FOLDER_PROJECTS_MEMBER_UNKNOWN:
+      title: Das Mitglied ist in dieser Organisation nicht aktiv
+      explanation: Projekte aus Ordnern liest die Ordner mit der WebDAV-Verbindung eines Mitglieds der Organisation und kann die Verbindung von niemandem nutzen, der kein aktives Mitglied ist.
+      cause: '{member} ist kein aktives Mitglied der Organisation.'
+      fix: Nenne ein aktives Mitglied der Organisation mit seiner Benutzer-ID.
+    FOLDER_PROJECTS_NOT_ALLOWED:
+      title: Dieser Lauf darf keine Projekte ändern
+      explanation: Ein Lauf, den eine Person gestartet hat, ändert Projekte mit den Rechten dieser Person, ein Lauf, den ein Zeitplan gestartet hat, als die Automatisierung selbst.
+      cause: Die Person, die diesen Lauf gestartet hat, darf Projekte weder anlegen noch ändern.
+      fix: Starte den Lauf als Redakteur oder mit einer höheren Rolle, oder lass einen Zeitplan ihn ausführen.
+    FOLDER_PROJECTS_NO_CONNECTION:
+      title: Die WebDAV-Verbindung ist nicht nutzbar
+      explanation: Der Schritt liest die Ordner mit der eigenen WebDAV-Verbindung des Mitglieds. Sie fehlt, der Server hat sie abgelehnt, oder diese Installation erlaubt die Adresse des Servers nicht.
+      cause: Die WebDAV-Verbindung des Mitglieds ist nicht nutzbar. Die technischen Details nennen den Grund.
+      fix: Bitte das Mitglied, den WebDAV-Server unter Dokumente erneut zu verbinden, und führe den Lauf dann erneut aus.
+    FOLDER_PROJECTS_SERVER_AWAY:
+      title: Der WebDAV-Server hat nicht geantwortet
+      explanation: Tale konnte den WebDAV-Server nicht rechtzeitig erreichen, deshalb wurden die Ordner nicht gelesen und nichts geändert.
+      cause: Der Server hat auf die Anfrage nach den Ordnern des Basisordners nicht geantwortet.
+      fix: Prüfe, ob der Server eingeschaltet und von Tale aus erreichbar ist. Der nächste geplante Lauf versucht es erneut.
+    FOLDER_PROJECTS_LISTING_FAILED:
+      title: Der Basisordner konnte nicht gelesen werden
+      explanation: Der Server hat geantwortet, aber nicht mit den Ordnern unter dem Basisordner, deshalb wurde nichts geändert.
+      cause: Der Server konnte den Basisordner nicht auflisten. Die technischen Details enthalten seine eigenen Worte.
+      fix: Prüfe, ob der Basisordner existiert und nicht umbenannt wurde und ob das Konto der Verbindung ihn lesen darf.
+    FOLDER_PROJECTS_NO_FOLDER_IDS:
+      title: Der Server gibt seinen Ordnern keine ID
+      explanation: Ein Projekt folgt seinem Ordner durch eine Umbenennung anhand der ID des Ordners. Ohne IDs sähe eine Umbenennung aus wie ein verschwundener und ein neuer Ordner, deshalb wurde nichts geändert.
+      cause: Dieser Server unterscheidet Ordner allein an ihrem Pfad.
+      fix: Nutze einen Server, der Ordnern eine ID gibt, etwa Nextcloud. Die Vorschau zeigt, was der Server antwortet.
+    FOLDER_PROJECTS_ALL_FAILED:
+      title: Kein Ordner konnte verarbeitet werden
+      explanation: Jeder Ordner unter dem Basisordner ist fehlgeschlagen, deshalb ist der Schritt fehlgeschlagen. Ein fehlschlagender Ordner hält die anderen nicht auf.
+      cause: Jeder Ordner ist fehlgeschlagen. Die technischen Details nennen den Grund des ersten Ordners.
+      fix: Behebe, was der erste Ordner meldet, und führe den Lauf dann erneut aus.
     LLM_OUTPUT_INVALID:
       title: Die Antwort des Modells passte nicht
       explanation: Der Schritt hat das Modell um eine strukturierte Antwort gebeten, und die Antwort entsprach nicht dem Ausgabeschema.
