@@ -1,0 +1,151 @@
+# Keeps the organization's projects in step with the folders directly inside
+# one folder of a NAS (a WebDAV server). One step does the whole pass
+# (folder-projects.sync): it reads the folders with the WebDAV connection of
+# the member the trigger names, makes the project of each folder that has
+# none, renames a project to its folder's name, gives each project the sync of
+# its own folder and reports the projects whose folder is gone. A folder is
+# known by the id the server gives it, never by its path, so a rename on the
+# NAS never makes a second project.
+#
+# The member, the base folder, the audience and what to do with a gone folder
+# are the trigger's fixed input: the questions of the template answer them,
+# and the trigger can change them later without a new version. A run with no
+# base folder named, or for a member who has connected no NAS, succeeds and
+# says what is missing: an automation installed before its NAS is connected is
+# never counted as failing. A NAS that refuses the password, a base folder
+# the server cannot list and a server that gives its folders no id fail the
+# run, so the schedule counts them.
+version: 1
+name: folder-projects-sync-projects
+description: Keep one project for each folder directly inside a NAS folder, named after it, each with a sync of its own folder.
+inputs:
+  type: object
+  properties:
+    member:
+      type: string
+      minLength: 1
+      description: The user id of the member whose WebDAV connection reads the folders.
+    baseFolder:
+      type: string
+      maxLength: 1024
+      description: The folder whose direct subfolders become projects, as a path such as /Clients. Empty, or left out, until it is named; every run then waits.
+    teamIds:
+      type: array
+      maxItems: 21
+      items:
+        type: string
+        minLength: 1
+        maxLength: 200
+      description: The teams a new project is open to; none means every member.
+    onFolderGone:
+      type: string
+      enum: [leave, archive]
+      description: What to do with the project of a folder that is gone. Leave is the default.
+    # Every trigger-started run arrives inside the trigger wrapper
+    # (docs/en/platform/automations/triggers.md). A declared schema must
+    # describe that wrapper, or the pack's own schedule is refused at start
+    # and the trigger records `start_refused`.
+    trigger:
+      type: string
+      description: Which trigger started the run; a schedule sends "schedule".
+    firedAt:
+      type: number
+      description: Epoch-ms occurrence the schedule fired for.
+  required:
+    - member
+  additionalProperties: false
+nodes:
+  - id: sync
+    type: folder-projects.sync
+    input:
+      member: '{{ input.member }}'
+      baseFolder: "{{ input.baseFolder ?? '' }}"
+      teamIds: '{{ input.teamIds ?? [] }}'
+      onFolderGone: "{{ input.onFolderGone ?? 'leave' }}"
+output: '{{ nodes.sync.output }}'
+tests:
+  - name: makes the project of a new folder and leaves the one it has as it is
+    input:
+      trigger: schedule
+      firedAt: 1791000000000
+      member: user_ada
+      baseFolder: /Clients
+      teamIds: []
+      onFolderGone: leave
+    expect:
+      outputIncludes:
+        configured: true
+        created: 1
+        unchanged: 1
+        failed: 0
+        gone: 0
+      effects:
+        - connector: folder-projects.sync
+          node: sync
+          inputIncludes:
+            member: user_ada
+            baseFolder: /Clients
+            teamIds: []
+            onFolderGone: leave
+  - name: opens new projects to the teams it is given and archives a project whose folder is gone
+    input:
+      trigger: schedule
+      firedAt: 1791000000000
+      member: user_ada
+      baseFolder: /Clients
+      teamIds: [team_sales, team_support]
+      onFolderGone: archive
+    expect:
+      effects:
+        - connector: folder-projects.sync
+          node: sync
+          inputIncludes:
+            teamIds: [team_sales, team_support]
+            onFolderGone: archive
+  - name: leaves a gone folder alone and opens projects to everyone when the trigger names neither
+    input:
+      trigger: schedule
+      firedAt: 1791000000000
+      member: user_ada
+      baseFolder: /Clients
+    expect:
+      effects:
+        - connector: folder-projects.sync
+          node: sync
+          inputIncludes:
+            teamIds: []
+            onFolderGone: leave
+  - name: with no base folder named it succeeds, does nothing and says it is not set up
+    input:
+      trigger: schedule
+      firedAt: 1791000000000
+      member: user_ada
+      baseFolder: ''
+    expect:
+      outputIncludes:
+        configured: false
+        created: 0
+        renamed: 0
+        failed: 0
+        gone: 0
+        folders: []
+  - name: with no base folder in the trigger's input at all it waits just the same
+    input:
+      trigger: schedule
+      firedAt: 1791000000000
+      member: user_ada
+    expect:
+      outputIncludes:
+        configured: false
+        failed: 0
+  - name: a run that could not read the base folder fails, so the schedule counts it
+    input:
+      trigger: schedule
+      firedAt: 1791000000000
+      member: user_ada
+      baseFolder: /Clients
+    failures:
+      sync: 'folder-projects.sync: the base folder could not be listed'
+    expect:
+      failure:
+        node: sync

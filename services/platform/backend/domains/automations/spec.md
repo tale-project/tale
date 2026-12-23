@@ -821,6 +821,29 @@ recently changed issues.
 - **Example**: Ada's triage ran yesterday morning → today it scores only the two issues changed
   since, and tells Ben the one that is ready to be worked.
 
+### AUTO-R78 · Projects from folders can be used before its NAS is ready, and then waits
+
+The template that keeps projects in step with the folders of a NAS asks only for the member whose
+NAS connection it reads; the base folder may stay empty, and the member may not have connected
+the NAS yet. Started that way, each run succeeds, does nothing and says what is missing, so the
+schedule never counts it toward its pause (`AUTO-R13`) and never turns itself off. Once the
+member has connected the NAS and the base folder is named, the next run does the work.
+
+- **Example**: Ada, an Admin, uses the template for Mia, who has not connected the NAS, and leaves
+  the base folder empty → every hourly run says no base folder is named. Ada names `/Clients` →
+  the runs say Mia has not connected a server. Mia connects it → the next run makes the projects.
+
+### AUTO-R79 · Projects from folders asks the same of the platform at every run
+
+The member, the base folder, the teams and what to do with a gone folder are the trigger's fixed
+input, not part of the version: every run asks for the same pass, keeps no place and no count of
+its own, and a run that follows one that did the work finds nothing left to do. Naming another
+base folder, or another member, takes effect at the next run once the trigger is saved.
+
+- **Example**: Noah's hourly pass made 12 projects at 09:00 → the 10:00 pass reports 12 unchanged.
+  He changes the base folder in the trigger at 10:30 → the 11:00 pass reads the new folder, and
+  version 1 is still the live one.
+
 ## When a run ends
 
 ### AUTO-R14 · A run that ends takes its open approvals and questions with it

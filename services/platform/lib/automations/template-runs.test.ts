@@ -22,7 +22,11 @@ import { nodeTypes, registerNodeType } from '../engine/core/slots';
 import type { Automation, NodeDef } from '../engine/core/types';
 import { compileSchema } from '../engine/core/validate/schema';
 import { nodeVmRunner } from '../engine/runners/node-vm';
-import { loadAutomationTemplates } from './templates';
+import {
+  instantiateTemplate,
+  loadAutomationTemplates,
+  templateAnswerIssues,
+} from './templates';
 
 const REPO = path.join(
   path.dirname(new URL(import.meta.url).pathname),
@@ -37,10 +41,14 @@ const templates = loadAutomationTemplates({
   packsRoot: path.join(REPO, 'configs/platform/custom'),
 });
 
-function documentOf(slug: string): Automation {
+function templateOf(slug: string): (typeof templates)[number] {
   const found = templates.find((template) => template.slug === slug);
   if (found === undefined) throw new Error(`no shipped template "${slug}"`);
-  return found.automation;
+  return found;
+}
+
+function documentOf(slug: string): Automation {
+  return templateOf(slug).automation;
 }
 
 /** The document with one step's input changed, as an answer would. */
@@ -692,5 +700,201 @@ describe('issue triage scores an issue again only once it changed [AUTO-R77]', (
     expect(effectsOf(result, 'automation.save_position')[0]).toMatchObject({
       key: 'tale/website',
     });
+  });
+});
+
+const FOLDER_PROJECTS = 'folder-projects/sync-projects';
+
+/** What a schedule sends: its wrapper over the trigger's fixed input. */
+function scheduledInput(instance: ReturnType<typeof instantiateTemplate>) {
+  return { trigger: 'schedule', firedAt: FIRED, ...instance.trigger?.input };
+}
+
+describe('projects from folders is made with what is known, and waits for the rest [AUTO-R78]', () => {
+  it('asks for the member alone: the base folder, the teams and the choice for a gone folder may stay as they are', () => {
+    const template = templateOf(FOLDER_PROJECTS);
+    expect(templateAnswerIssues(template, { member: 'user_mia' })).toEqual([]);
+    expect(
+      templateAnswerIssues(template, { member: 'user_mia', baseFolder: '  ' }),
+    ).toEqual([]);
+    expect(
+      templateAnswerIssues(template, {}).map((problem) => [
+        problem.field,
+        problem.code,
+      ]),
+    ).toEqual([['member', 'required']]);
+  });
+
+  it('leaves the base folder empty in the trigger, where every run reads it', () => {
+    const { trigger, document } = instantiateTemplate(
+      templateOf(FOLDER_PROJECTS),
+      { name: 'nas-projects', answers: { member: 'user_mia' } },
+    );
+    expect(trigger?.kind).toBe('schedule');
+    expect(trigger?.input).toEqual({
+      member: 'user_mia',
+      baseFolder: '',
+      teamIds: [],
+      onFolderGone: 'leave',
+    });
+    // Nothing the person answers is written into the version itself.
+    expect(JSON.stringify(document.nodes)).not.toContain('user_mia');
+  });
+
+  it('succeeds with no base folder, does nothing and says it is not set up, so the schedule never counts it', async () => {
+    const instance = instantiateTemplate(templateOf(FOLDER_PROJECTS), {
+      name: 'nas-projects',
+      answers: { member: 'user_mia' },
+    });
+    const result = await execute(instance.document, {
+      input: scheduledInput(instance),
+    });
+    expect(result.status, result.error?.message).toBe('success');
+    expect(result.output).toMatchObject({
+      configured: false,
+      created: 0,
+      renamed: 0,
+      failed: 0,
+      folders: [],
+    });
+    expect(JSON.stringify(result.output)).toContain('Not set up yet: ');
+  });
+
+  it('succeeds for a member who has connected no server, whatever the base folder', async () => {
+    standIn('folder-projects.sync', () => ({
+      configured: false,
+      note: 'Not set up yet: the member has not connected a WebDAV server.',
+      created: 0,
+      renamed: 0,
+      unchanged: 0,
+      skipped: 0,
+      failed: 0,
+      gone: 0,
+      truncated: false,
+      folders: [],
+    }));
+    const instance = instantiateTemplate(templateOf(FOLDER_PROJECTS), {
+      name: 'nas-projects',
+      answers: { member: 'user_mia', baseFolder: '/Clients' },
+    });
+    const result = await execute(instance.document, {
+      input: scheduledInput(instance),
+    });
+    expect(result.status, result.error?.message).toBe('success');
+    expect(result.output).toMatchObject({ configured: false, failed: 0 });
+  });
+
+  it('fails the run when the pass cannot read the base folder, which the schedule does count', async () => {
+    const instance = instantiateTemplate(templateOf(FOLDER_PROJECTS), {
+      name: 'nas-projects',
+      answers: { member: 'user_mia', baseFolder: '/Gone' },
+    });
+    const result = await execute(instance.document, {
+      input: scheduledInput(instance),
+      bench: {
+        failures: {
+          sync: 'folder-projects.sync: the base folder could not be listed',
+        },
+      },
+    });
+    expect(result.status).toBe('error');
+    expect(result.error?.nodeId).toBe('sync');
+  });
+});
+
+describe('projects from folders asks the same at every run [AUTO-R79]', () => {
+  const answers = {
+    member: 'user_noah',
+    baseFolder: '/Clients',
+    teamIds: ['team_sales'],
+    onFolderGone: 'archive',
+  };
+
+  /** The platform's side of a pass over two folders: it makes what is
+   * missing and finds what the pass before made. */
+  function nasOfTwoFolders() {
+    const known = new Set<string>();
+    standIn('folder-projects.sync', () => {
+      const rows = ['Acme AG', 'Beta GmbH'].map((name, at) => {
+        const action = known.has(name) ? 'unchanged' : 'created';
+        known.add(name);
+        return {
+          name,
+          path: `/Clients/${name}`,
+          remoteId: String(1001 + at),
+          projectId: `proj_${at + 1}`,
+          action,
+        };
+      });
+      const count = (action: string) =>
+        rows.filter((row) => row.action === action).length;
+      return {
+        configured: true,
+        created: count('created'),
+        renamed: 0,
+        unchanged: count('unchanged'),
+        skipped: 0,
+        failed: 0,
+        gone: 0,
+        truncated: false,
+        folders: rows,
+      };
+    });
+  }
+
+  it('makes the projects the first time and changes nothing the second, asking for the same pass twice', async () => {
+    nasOfTwoFolders();
+    const instance = instantiateTemplate(templateOf(FOLDER_PROJECTS), {
+      name: 'nas-projects',
+      answers,
+    });
+    const first = await execute(instance.document, {
+      input: scheduledInput(instance),
+    });
+    const second = await execute(instance.document, {
+      input: scheduledInput(instance),
+    });
+    expect(first.status, first.error?.message).toBe('success');
+    expect(second.status, second.error?.message).toBe('success');
+    expect(first.output).toMatchObject({ created: 2, unchanged: 0 });
+    expect(second.output).toMatchObject({ created: 0, unchanged: 2 });
+    const asked = effectsOf(first, 'folder-projects.sync');
+    expect(asked).toEqual(effectsOf(second, 'folder-projects.sync'));
+    expect(asked).toEqual([
+      {
+        member: 'user_noah',
+        baseFolder: '/Clients',
+        teamIds: ['team_sales'],
+        onFolderGone: 'archive',
+      },
+    ]);
+  });
+
+  it('reads another base folder at the next run from the same version, once the trigger is saved', async () => {
+    nasOfTwoFolders();
+    const instance = instantiateTemplate(templateOf(FOLDER_PROJECTS), {
+      name: 'nas-projects',
+      answers,
+    });
+    const before = await execute(instance.document, {
+      input: scheduledInput(instance),
+    });
+    const after = await execute(instance.document, {
+      input: { ...scheduledInput(instance), baseFolder: '/Customers' },
+    });
+    expect(effectsOf(before, 'folder-projects.sync')[0]).toMatchObject({
+      baseFolder: '/Clients',
+    });
+    expect(effectsOf(after, 'folder-projects.sync')[0]).toMatchObject({
+      baseFolder: '/Customers',
+      member: 'user_noah',
+    });
+    expect(after.status, after.error?.message).toBe('success');
+  });
+
+  it('keeps no place and no count of its own between runs', () => {
+    expect(
+      documentOf(FOLDER_PROJECTS).nodes.map((node) => [node.id, node.type]),
+    ).toEqual([['sync', 'folder-projects.sync']]);
   });
 });
