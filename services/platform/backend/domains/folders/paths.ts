@@ -19,8 +19,8 @@ import { audienceMirror, normalizeTeamIds } from '../../core/lib/audience.ts';
  * Everything here is hub-exact: auto-vivification and path resolution are
  * Knowledge Hub concepts and must never match — or write into — a project
  * folder that shares (org, parent, name). The project twins
- * (`getOrCreateProjectFolderPath`, `findProjectFolderByPath`) are project-exact
- * the same way: they match and write only the folders of the project they are
+ * (`getOrCreateProjectFolderPath`, `findProjectChild`) are project-exact the
+ * same way: they match and write only the folders of the project they are
  * given, never a hub folder and never another project's.
  */
 
