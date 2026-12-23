@@ -561,16 +561,30 @@ reach the projects it would make, for the teams it names, and fails if they do n
 - **The size of the limit** in `CONN-R6`.
 - **Projects from folders: the files a project holds.** What fills a project from its folder
   (reading, mirroring, pruning, a renamed folder followed by its id) is the WebDAV file source's.
-- **Projects from folders: the unique key and the transactions** the store relies on are proved
-  against real Postgres by the integration lane, not by the rules above.
+- **Projects from folders: the unique key and the transactions** the store relies on are not yet
+  proved against real Postgres: the integration lane for them (`checkProjectsFromFolders`) is still
+  to be written, and the rules above are held by tests over doubles of the platform's services.
 - **Undecided: may a step use the WebDAV connection of a member other than the one who set the
   automation up?** Today any active member named by user id is used, as the template's member
-  question puts it; the other reading is that only the one who set it up, or an administrator,
-  may name them.
+  question puts it. Whoever may create an automation can therefore name a member who never agreed:
+  every run then reads that member's NAS with their credentials, and the files of the folders it
+  syncs become readable by every member of the projects it makes, in the member's name. The other
+  reading is that only the one who set it up, or an administrator, may name them, checked when the
+  automation or its trigger is saved and again when a run starts; a connection the member allows
+  automations to use is a third. Until it is decided the docs tell whoever sets the automation up
+  to name only a member who agrees.
+- **Undecided: should the key of a folder's project hold the server's address?** Today it is the
+  address of the connection and the folder's id, and a project's key is part of what every reader
+  of the project receives, so every member who may open a project sees where the NAS is and, on a
+  server that puts the account in the address, which account; the other reading keys on a digest of
+  the address, which is just as unique per server and shows nothing.
 - **Undecided: should a project somebody made by hand with a folder's key be adopted?** Today it is
   found by its key and treated as the folder's own (renamed, given a sync), which is how a pass
   that was cut after the project and before its sync is repaired; the other reading refuses a
   project no pass of the step made.
+- **Undecided: should a sync made for an existing project count as work?** Today a folder's count
+  says what happened to its project's name (made, renamed, left as it was), so a pass that only made
+  the syncs of projects whose syncs failed before reports them as left as they were.
 - **Undecided: should a member who disconnected their server on purpose make a `sync` fail?**
   Today it waits to be set up, as for a member who never connected one, because the platform reads
   both as not connected; the other reading fails it with the connection's words, and an hourly
