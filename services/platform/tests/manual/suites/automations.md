@@ -1,6 +1,6 @@
 # Automations
 
-> **Prefix** `AUTO-` · **Reset** none · **Cost** 260 boxes
+> **Prefix** `AUTO-` · **Reset** none · **Cost** 328 boxes
 
 Exercise the draft→deploy→version automation surface: each automation is one
 workflow document under a name, with an append-only version history, at most
@@ -2442,16 +2442,23 @@ output:
       once more and select Run now, then Start run** → the run fails with
       `automationRuns.runtime.codes.FOLDER_PROJECTS_CONNECTION_NOT_THEIRS.title`
       before any folder is read, because whoever starts a run chooses its
-      input. As the Admin the same Run now succeeds. A member's own Run now
-      of an automation an Admin saved for them succeeds too.
-- [ ] `AUTO-B59` · **In Knowledge › Documents sync the NAS's base folder, or
-      the folder above it, into the library with a WebDAV sync import, add a
-      new folder on the NAS and select Run now** → the run fails at its step
-      with
+      input. As the Admin the same Run now succeeds.
+- [ ] `AUTO-B59` · **On the NAS make a second base folder that no project
+      covers yet, such as `Archive` holding one folder `2019`. In Knowledge ›
+      Documents sync `Archive` into the library with a WebDAV sync import.
+      As the Admin set `baseFolder` in Fixed input
+      (`automations.trigger.fixedInput.label`) of the automation to
+      the folder `Archive`, written with its leading slash, select Save
+      trigger and select Run now** → the run fails at
+      its step with
       `automationRuns.runtime.codes.FOLDER_PROJECTS_BASE_FOLDER_SYNCED.title`,
       its technical details holding the sentence that the folder, or one at,
-      inside or above it, is already synced, and no project is made. Stop that
-      library sync and select Run now → the new folder's project is made.
+      inside or above it, is already synced, and no project is made. Choose
+      Stop syncing (`documents.actions.stopSync`) for that library sync in its row
+      menu and select Run now → the project `2019` is made, and the files the
+      stopped sync brought in stay in the library. The base folder the earlier
+      boxes made projects for cannot be tried this way: its projects' syncs
+      hold it, and the library refuses a sync of it.
 - [ ] `AUTO-B60` · **As the Developer of AUTO-B57, in the Admin's Projects from
       folders automation save a version whose only step is a Transform step
       and deploy it, change `member` in Fixed input
@@ -2463,15 +2470,18 @@ output:
       though the Admin saved the version that runs, no server is asked and no
       project is made. As the Admin save the trigger with the first member
       again → the next run reads that member's folders.
-- [ ] `AUTO-B61` · **In Knowledge › Documents sync one folder inside the base
-      folder, such as `Beta GmbH`, into the library with a WebDAV sync
-      import, make sure the NAS has that folder and another that has no
-      project yet, and select Run now** → the run succeeds; the output's row
-      for `Beta GmbH` is `failed`, with no `projectId` and the sentence that the
-      folder, or one at, inside or above it, is already synced; the other
-      folder gets its project; Projects holds none named `Beta GmbH`. Stop
-      that library sync and select Run now → `Beta GmbH` is made, with its own
-      sync.
+- [ ] `AUTO-B61` · **Turn the automation's schedule off, add two folders to
+      the base folder on the NAS, `Delta SA` and `Epsilon AG` (each holding a
+      file), and in Knowledge › Documents sync `Delta SA` into the library
+      with a WebDAV sync import before any run has met it, then select Run
+      now** → the run succeeds; the output's row for `Delta SA` is `failed`,
+      with no `projectId` and the sentence that the folder, or one at, inside
+      or above it, is already synced; `Epsilon AG` gets its project; Projects
+      holds none named `Delta SA`. Choose Stop syncing (`documents.actions.stopSync`)
+      for that library sync and select Run now → `Delta SA` is made, with its
+      own sync, and the library keeps the files the stopped sync brought in.
+      A folder that already has a project cannot be tried this way: its sync
+      holds it, and the library refuses a sync of it.
 
 ## Run liveness — chaos recovery (backend, scripted)
 
