@@ -9,11 +9,14 @@ import {
   baseName,
   basicAuthorization,
   checkWebdavSourceHost,
+  folderItemId,
   folderKey,
   folderScope,
+  isFolderItemId,
   normalizeBaseUrl,
   normalizeRemotePath,
   parentPath,
+  parseFolderItemId,
   parseWebdavItemId,
   remoteUrl,
   sameRemotePath,
@@ -310,6 +313,104 @@ describe('folder keys [WDSRC-R33]', () => {
     expect(() => folderKey(scopeOf(), 'oc-fileid:1\ud834')).toThrow(
       'well-formed',
     );
+  });
+});
+
+describe('the id of a file of a project’s sync [WDSRC-R35]', () => {
+  const key = folderKey(
+    folderScope({
+      memberId: 'user_ada',
+      parentRemoteId: 'oc-fileid:100',
+      normalizedBase: 'https://nas.example.com:5006',
+    }),
+    'oc-fileid:1234',
+  );
+
+  it('is the folder’s key and the path below the folder, each segment encoded [WDSRC-R35]', () => {
+    expect(folderItemId(key)).toBe(key);
+    expect(folderItemId(key, ['2026', 'Q1', 'plan.pdf'])).toBe(
+      `${key}/2026/Q1/plan.pdf`,
+    );
+    expect(folderItemId(key, ['offer #3 (final)?.pdf', '100%', 'é'])).toBe(
+      `${key}/offer%20%233%20(final)%3F.pdf/100%25/%C3%A9`,
+    );
+  });
+
+  it('holds no address, no name of the folder and no ancestor of it [WDSRC-R35]', () => {
+    const id = folderItemId(key, ['plan.pdf']);
+    expect(id).toBe(`${key}/plan.pdf`);
+    for (const named of ['nas.example.com', 'Projects', 'Alpha', 'https']) {
+      expect(id).not.toContain(named);
+    }
+    // Another path above the same folder, or another address, makes the same
+    // id: only the key and what is below the folder are in it.
+    expect(folderItemId(key, ['plan.pdf'])).toBe(id);
+  });
+
+  it('reads back the key and the segments it was made of, whatever they hold [WDSRC-R35]', () => {
+    for (const segments of [
+      [],
+      ['plan.pdf'],
+      ['2026', 'Q1', 'plan.pdf'],
+      ['offer #3 (final)?.pdf', '100%', '日本語', 'a b'],
+      ['%2F', '%41', '..a', 'a..', '...'],
+    ]) {
+      expect(parseFolderItemId(folderItemId(key, segments))).toEqual({
+        key,
+        segments,
+      });
+    }
+  });
+
+  it('keeps a name that looks like an escape as that name, not as what it would decode to [WDSRC-R35]', () => {
+    const id = folderItemId(key, ['%2e%2e']);
+    expect(id).toBe(`${key}/%252e%252e`);
+    expect(parseFolderItemId(id)?.segments).toEqual(['%2e%2e']);
+  });
+
+  it('is told from a path id of a library sync, and from an id that is no id of its own [WDSRC-R35]', () => {
+    expect(isFolderItemId(key)).toBe(true);
+    expect(isFolderItemId(`${key}/a.pdf`)).toBe(true);
+    expect(isFolderItemId(webdavItemId('https://nas:5006', '/a.pdf'))).toBe(
+      false,
+    );
+    expect(parseWebdavItemId(`${key}/a.pdf`)).toBeNull();
+    expect(
+      parseFolderItemId(webdavItemId('https://nas:5006', '/a')),
+    ).toBeNull();
+    expect(parseFolderItemId('')).toBeNull();
+  });
+
+  it.each([
+    ['a key with no scope', 'webdav-folder:#oc-fileid%3A1'],
+    [
+      'a scope that is no digest',
+      'webdav-folder:ZZZZZZZZZZZZZZZZ#oc-fileid%3A1',
+    ],
+    ['a key with no id', 'webdav-folder:8d8127cc143d8dca#'],
+    ['a key with no #', 'webdav-folder:8d8127cc143d8dca'],
+    ['an empty segment', `${key}//a.pdf`],
+    ['a trailing slash', `${key}/a.pdf/`],
+    ['a step to the parent', `${key}/../a.pdf`],
+    ['a step to the parent, written as an escape', `${key}/%2e%2e/a.pdf`],
+    ['a step to the folder itself', `${key}/./a.pdf`],
+    ['a slash written as an escape', `${key}/a%2Fb`],
+    ['an escape that is no text', `${key}/%E0%A4%A`],
+  ])(
+    'does not read %s as an id of a project’s file [WDSRC-R35]',
+    (_what, id) => {
+      expect(parseFolderItemId(id)).toBeNull();
+    },
+  );
+
+  it('refuses to make an id from what is no key, or from a segment that is not one level [WDSRC-R35]', () => {
+    expect(() => folderItemId('webdav:https://nas#/a')).toThrow(
+      'needs the key',
+    );
+    expect(() => folderItemId(`${key}/a`)).toThrow('needs the key');
+    for (const segment of ['', '.', '..', 'a/b']) {
+      expect(() => folderItemId(key, [segment])).toThrow('no empty');
+    }
   });
 });
 

@@ -407,6 +407,31 @@ it gave none carries no `remoteId`. The item's `id` (its server and path) is unc
 - **Example**: Mia opens her Nextcloud in the import dialog → each folder is listed with its id;
   Noah's NAS lists the same folders without one.
 
+## A project's sync follows its folder
+
+A project's sync is made for one folder of a server that gives its folders an id, and it knows that
+folder by a key built on the id, never by its path. The project keeps its documents when the folder is
+renamed, when the folder above it is renamed and when the server is reached at another address. A
+sync made without the folder's id, and every sync of the library, knows its folder by its path, as
+before.
+
+### WDSRC-R35 · A file of a project's sync is known by its folder's key, not a path
+
+The id Tale keeps for such a file is the folder's key (WDSRC-R33) and the file's path below the
+folder, each name written as a web address writes it. It holds no address, no name of the folder and
+no ancestor of it, so a renamed folder, a renamed parent and a server reached at a new address leave
+every id as it was, and with it every document, its history and what people changed in it. Where the
+folder is on the server is read when a run starts, never from an id. A library sync keeps knowing a
+file by its server and its path (WDSRC-R11).
+
+- **Example**: Ada's project Alpha mirrors `/Projects/Alpha/2026/plan.pdf` as
+  `webdav-folder:8d8127cc143d8dca#oc-fileid%3A1234/2026/plan.pdf` → when the folder becomes
+  `/Projects/Alpha 2027`, or the NAS is reached by its host name instead of its IP address, the file
+  keeps that id and its document stays the same one.
+- **Example**: Noah's library sync of `/Shared` still knows `plan.pdf` as
+  `webdav:https://nas.example.com:5006#/Shared/plan.pdf` → the id names the server and the path, as
+  it always did.
+
 ## Not yet
 
 - **How a folder sync is scheduled, claimed, reported and removed** (the 15-minute scan, the

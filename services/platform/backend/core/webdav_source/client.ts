@@ -37,6 +37,18 @@ import {
   type MultistatusRead,
 } from './propfind.ts';
 
+/** Where the folder a project's sync mirrors is on the server right now.
+ * A run finds it fresh every time and nothing stores it: the key names the
+ * folder for good, the path only for as long as nobody renames it. */
+export interface WebdavSessionRoot {
+  /** The folder's key (`folderKey`), which every item id of the run is built
+   * on. */
+  key: string;
+  /** The folder's path under the connection's base URL, in the server's
+   * spelling, as of the start of the run. */
+  path: string;
+}
+
 /** A member's connection as the lane uses it: where, and how to sign. */
 export interface WebdavSession {
   /** The canonical base URL (`normalizeBaseUrl`). */
@@ -49,6 +61,10 @@ export interface WebdavSession {
    * kept under it (`domains/webdav_source/service.ts`), and no other run, nor
    * another member's, can read it. */
   runId?: string | undefined;
+  /** The folder of a project's sync, found for this run: the item ids built
+   * on its key are read from its path. Absent for every other sync, which
+   * reads the path its item ids name. */
+  root?: WebdavSessionRoot | undefined;
 }
 
 const sessionSchema = z.object({
@@ -56,6 +72,9 @@ const sessionSchema = z.object({
   authorization: z.string().min(1),
   operatorAllowed: z.boolean(),
   runId: z.string().min(1).optional(),
+  root: z
+    .object({ key: z.string().min(1), path: z.string().min(1) })
+    .optional(),
 });
 
 /** The opaque credential the sync engine carries between calls (its

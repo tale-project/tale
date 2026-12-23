@@ -302,6 +302,80 @@ export function folderKey(scope: string, remoteId: string): string {
   return key;
 }
 
+/** What a folder key looks like: the prefix, a scope, `#` and an id with no
+ * `/` in it (an id is percent-encoded), which is what lets a path follow. */
+const FOLDER_KEY_PATTERN = new RegExp(
+  `^${FOLDER_KEY_PREFIX}[0-9a-f]{${FOLDER_SCOPE_DIGITS}}#[^/]+$`,
+);
+
+/** Whether an item id is made on a folder key: the key itself, which is the
+ * id of a project's synced folder, or the id of a file below that folder. */
+export function isFolderItemId(id: string): boolean {
+  return id.startsWith(FOLDER_KEY_PREFIX);
+}
+
+/** A name one level of a path can hold: not empty, not a step to the folder
+ * itself or its parent, and no slash, which would make it two levels. */
+function isPlainSegment(segment: string): boolean {
+  return (
+    segment !== '' &&
+    segment !== '.' &&
+    segment !== '..' &&
+    !segment.includes('/')
+  );
+}
+
+/**
+ * The id the sync engine keys a file on when its folder is known by a key (a
+ * project's sync): the key, then each segment of the path below the folder,
+ * percent-encoded and joined by `/`. The folder itself is the key alone. The
+ * id holds no address, no name of the folder and no ancestor of it, so a
+ * folder renamed or moved inside its parent, a parent renamed and a server
+ * reached at a new address leave every id as it was. The segments are the
+ * server's own names, byte for byte, as `webdavItemId` keeps a path.
+ */
+export function folderItemId(
+  key: string,
+  segments: readonly string[] = [],
+): string {
+  if (!FOLDER_KEY_PATTERN.test(key)) {
+    throw new Error('A folder item id needs the key that folderKey makes.');
+  }
+  if (segments.some((segment) => !isPlainSegment(segment))) {
+    throw new Error(
+      'A folder item id names no empty, "." or ".." segment, and none that holds a slash.',
+    );
+  }
+  return segments.length === 0
+    ? key
+    : `${key}/${segments.map((segment) => encodeURIComponent(segment)).join('/')}`;
+}
+
+/** The key and the path segments below the folder an item id names, decoded;
+ * null for an id that is no folder item id, or is a broken one (an empty
+ * segment, a `.` or `..`, an escape that is not text). */
+export function parseFolderItemId(
+  id: string,
+): { key: string; segments: string[] } | null {
+  if (!isFolderItemId(id)) return null;
+  const split = id.indexOf('/');
+  const key = split === -1 ? id : id.slice(0, split);
+  if (!FOLDER_KEY_PATTERN.test(key)) return null;
+  if (split === -1) return { key, segments: [] };
+  const segments: string[] = [];
+  for (const raw of id.slice(split + 1).split('/')) {
+    let segment: string;
+    try {
+      segment = decodeURIComponent(raw);
+    } catch {
+      return null;
+    }
+    if (!isPlainSegment(segment)) return null;
+    segments.push(segment);
+  }
+  return { key, segments };
+}
+
 /** `Authorization` value of a user name and password (RFC 7617, UTF-8). */
 export function basicAuthorization(username: string, password: string): string {
   return `Basic ${Buffer.from(`${username}:${password}`, 'utf8').toString('base64')}`;
