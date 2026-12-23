@@ -35,6 +35,7 @@ import {
   signUpUser,
   type RecordCheck,
 } from '../../integration-lane-helpers.ts';
+import { addJobInTx } from '../../jobs/enqueue.ts';
 import { getOrCreateProjectFolderPath } from '../folders/paths.ts';
 import { assertProjectFolderNotSyncManaged } from '../folders/service.ts';
 import {
@@ -907,6 +908,42 @@ export async function checkWebdavProjectSync(
       'webdav project sync: the run of a deleted project’s sync makes no sync of its own',
       gone === '' && after.length === before.length,
       `error=${gone || 'none'}, syncs ${before.length} -> ${after.length}`,
+    );
+
+    // 13. The scan offers every sync a job every quarter of an hour, and a
+    //     sync may wait for hours behind its organization's slots: the queue
+    //     keeps ONE queued job per sync however many scans come by. Offered
+    //     here by hand under a key of its own and parked a day ahead, so the
+    //     harness's worker never takes it and no real sync is touched.
+    const queuedKey = `webdav-sync-itest-${randomUUID()}`;
+    const offerJob = () =>
+      addJobInTx(
+        sql,
+        'webdav.sync_config',
+        { organizationId: owner.orgId, configId: `itest-${randomUUID()}` },
+        {
+          singletonKey: queuedKey,
+          startAfter: new Date(Date.now() + 86_400_000),
+        },
+      );
+    const offered = [await offerJob(), await offerJob(), await offerJob()];
+    const queued = await sql<{ n: number; policy: string | null }[]>`
+      SELECT count(*)::int AS n, max(policy) AS policy FROM pgboss.job
+      WHERE name = 'webdav.sync_config' AND state = 'created'
+        AND singleton_key = ${queuedKey}
+    `;
+    await sql`
+      DELETE FROM pgboss.job
+      WHERE name = 'webdav.sync_config' AND singleton_key = ${queuedKey}
+    `;
+    record(
+      'webdav sync queue: three scans offer one sync three jobs and the queue holds one, so a backlog cannot stack',
+      offered[0] !== null &&
+        offered[1] === null &&
+        offered[2] === null &&
+        queued[0]?.n === 1 &&
+        queued[0].policy === 'short',
+      `offers answered ${offered.map((id) => (id === null ? 'dropped' : 'queued')).join('/')} (want queued/dropped/dropped), queued jobs for the key=${queued[0]?.n}/1, policy=${queued[0]?.policy}`,
     );
   } finally {
     if (priorHosts === undefined) delete process.env.TALE_WEBDAV_SOURCE_HOSTS;

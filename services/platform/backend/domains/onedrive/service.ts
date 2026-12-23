@@ -2084,9 +2084,12 @@ const SYNC_SCAN_PAGE_SIZE = 1000;
  * trigger scanner's idiom) rather than taking the first N: a bare
  * `LIMIT 1000 ORDER BY created_at_ms` handed every config past the
  * thousandth to never — the newest syncs sat `active` with no job, no
- * error and no log. The per-config `singletonKey` keeps a config that is
- * still queued from being enqueued twice, so a complete walk costs one
- * no-op enqueue per busy config and nothing else.
+ * error and no log. On a queue whose policy collapses by key (the WebDAV
+ * one: `short`) the per-config `singletonKey` keeps a config that is still
+ * queued from being enqueued twice, so a complete walk costs one no-op
+ * enqueue per queued config and nothing else. On the drives' queues the key
+ * only throttles, so a backlog there stacks one job per scan; their jobs
+ * drain in seconds, which is why it never showed.
  */
 export async function runSyncScanWith(
   sql: Sql,
