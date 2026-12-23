@@ -537,6 +537,12 @@ documents it has. A library sync is made for one address and fails when the conn
   belongs to its folder: a swap of two names would otherwise bring one folder's files into the other's
   project and remove the project's own. A server that gives ids at first and none later is read as a
   fault of the server: the owner is told after an hour, and the sync goes on when the ids return.
+- **Undecided: what should a new address do to the projects of a server that gives the base folder
+  no id?** Their keys are built on the address (WDSRC-R33), so a new address finds no project for any
+  folder and makes a new one for each, whose sync is refused because the old project's sync holds the
+  same folder with the same id (WDSRC-R23). The new projects stay empty and the run reports their
+  folders as failed, while the old projects' syncs go on through the new address (WDSRC-R38). Handing
+  the old sync to the new project, or leaving the new ones unmade, is not decided.
 - **Undecided: should a run say that the parent's list was cut, when it was and a folder in it has no
   id?** WDSRC-R32 believes a cut list only when every folder in it has an id, and otherwise answers
   that no folder has the id, so the sentence of WDSRC-R37 reads like a folder that is gone, and does
