@@ -2063,10 +2063,12 @@ output:
 - [ ] `AUTO-F253` · **As that Developer, open the General tab of the Admin's
       Projects from folders automation, change `member` in Fixed input
       (`automations.trigger.fixedInput.label`) to another member and select
-      Save trigger** → the save is refused with the sentence that a person's
-      own NAS connection is used only by automations that person, or an
-      admin, has set up, and the trigger keeps the member it had. Change only
-      `baseFolder` and save → saved. As the Admin, change `member` → saved.
+      Save trigger** → the save is refused with
+      `automations.trigger.issues.input.memberNotAllowed` in the language of
+      the app: a person's own NAS connection is used only by automations that
+      person, or an admin, has set up. The trigger keeps the member it had.
+      Change only `baseFolder` and save → saved. As the Admin, change `member`
+      → saved.
 
 ## Boundary & error tests
 
