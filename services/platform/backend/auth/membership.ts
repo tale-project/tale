@@ -87,6 +87,34 @@ export async function findOrganizationMember(
   return row ? { ...row, role: row.role.toLowerCase() } : null;
 }
 
+/**
+ * The display names of the given users who are members of the organization,
+ * for a sentence that names a person: the name they gave, else their email. A
+ * user who is no member of it is not in the answer — a name never crosses
+ * organizations through an id — so a caller falls back to what it was given.
+ */
+export async function memberDisplayNames(
+  sql: Sql | TransactionSql,
+  organizationId: string,
+  userIds: readonly string[],
+): Promise<Map<string, string>> {
+  const ids = [...new Set(userIds)];
+  if (ids.length === 0) return new Map();
+  const rows = await sql<{ id: string; name: string | null; email: string }[]>`
+    SELECT u."id", u."name", u."email"
+    FROM "user" u
+    JOIN "member" m ON m."userId" = u."id"
+    WHERE m."organizationId" = ${organizationId}
+      AND u."id" = ANY(${ids})
+  `;
+  return new Map(
+    rows.map((row) => [
+      row.id,
+      row.name !== null && row.name.trim() !== '' ? row.name : row.email,
+    ]),
+  );
+}
+
 async function organizationExists(
   sql: Sql | TransactionSql,
   organizationId: string,

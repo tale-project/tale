@@ -19,6 +19,7 @@ import type {
 import { defineAbilityFor } from '../../../lib/permissions/ability.ts';
 import { parseRunStarter } from '../../../lib/shared/run-starter.ts';
 import { canonicalExternalKey } from '../../../lib/shared/utils/external-key.ts';
+import { memberDisplayNames } from '../../auth/membership.ts';
 import { checkProjectAccess } from '../../core/projects/access.ts';
 import type { WebdavSession } from '../../core/webdav_source/client.ts';
 import {
@@ -27,7 +28,7 @@ import {
   WebdavSourceError,
 } from '../../core/webdav_source/connection.ts';
 import { authorizeActorRun } from '../automations/dispatch-store.ts';
-import { mayRunUseConnectionOf } from '../automations/member-connection.ts';
+import { connectionRefusalOf } from '../automations/member-connection.ts';
 import { getRun, type RunRow } from '../automations/store.ts';
 import {
   archiveProject,
@@ -239,6 +240,18 @@ function runOf(
   };
   const isActiveMember = async (member: string): Promise<boolean> =>
     (await memberOf(member)) !== null;
+  /** How this organization names an active member, for a sentence that says
+   * who: nothing when it has no name or email for them, which a sentence reads
+   * as the id the step was given. Only ever asked of a member who is one: the
+   * lookup is the organization's own, so a name never crosses organizations. */
+  const nameOf = async (
+    member: string,
+  ): Promise<{ name: string } | Record<string, never>> => {
+    const name = (await memberDisplayNames(sql, organizationId, [member])).get(
+      member,
+    );
+    return name === undefined ? {} : { name };
+  };
 
   /** What a refused password met on the base folder means. Apache answers
    * 401, not 403, to an account it knows that lacks a folder's permission,
@@ -284,16 +297,24 @@ function runOf(
       }
       // A member's own connection is theirs to lend: before it is so much as
       // opened, the run must be one the member, or an owner or admin, set up,
-      // and so must every subautomation the step sits in.
-      if (
-        !(await mayRunUseConnectionOf(sql, {
-          organizationId,
-          run,
-          ...(documents.length > 0 && { documents }),
-          member,
-        }))
-      ) {
-        return { ok: false, refusal: { kind: 'member_not_theirs', member } };
+      // and so must every subautomation the step sits in. The refusal says
+      // which cause it is, since each has its own remedy.
+      const notTheirs = await connectionRefusalOf(sql, {
+        organizationId,
+        run,
+        ...(documents.length > 0 && { documents }),
+        member,
+      });
+      if (notTheirs !== null) {
+        return {
+          ok: false,
+          refusal: {
+            kind: 'member_not_theirs',
+            member,
+            why: notTheirs,
+            ...(await nameOf(member)),
+          },
+        };
       }
       const ref = { organizationId, userId: member };
       const resolved = await ports.resolveSession(sql, ref);
@@ -371,17 +392,19 @@ function runOf(
     }): Promise<FolderProjectsMemberCheck> {
       const named = await memberOf(member);
       // A member who is none was refused when the folders were listed.
-      if (
-        named === null ||
-        defineAbilityFor(named.role).cannot('write', 'knowledgeWrite')
-      ) {
-        return { ok: false, why: 'role' };
+      if (named === null) return { ok: false, why: 'role' };
+      if (defineAbilityFor(named.role).cannot('write', 'knowledgeWrite')) {
+        return { ok: false, why: 'role', ...(await nameOf(member)) };
       }
       // The projects are made as the automation; each one's sync is made
       // with this member's rights, which edit a project they can open.
       const access = checkProjectAccess({ teamIds }, named.teamIds, named.role);
       if (access.canEdit) return { ok: true };
-      return { ok: false, why: access.canRead ? 'role' : 'teams' };
+      return {
+        ok: false,
+        why: access.canRead ? 'role' : 'teams',
+        ...(await nameOf(member)),
+      };
     },
 
     async findProjects(externalItemIds) {

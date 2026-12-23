@@ -27,7 +27,7 @@ import {
   parentPath as parentOfPath,
 } from '../../core/webdav_source/connection.ts';
 import { authorizeActorRun } from '../automations/dispatch-store.ts';
-import { mayRunUseConnectionOf } from '../automations/member-connection.ts';
+import { connectionRefusalOf } from '../automations/member-connection.ts';
 import { getRun } from '../automations/store.ts';
 import {
   getProjectAuthContext,
@@ -56,7 +56,7 @@ vi.mock('../automations/dispatch-store.ts', () => ({
   authorizeActorRun: vi.fn(),
 }));
 vi.mock('../automations/member-connection.ts', () => ({
-  mayRunUseConnectionOf: vi.fn(),
+  connectionRefusalOf: vi.fn(),
 }));
 vi.mock('../projects/service.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../projects/service.ts')>()),
@@ -239,7 +239,7 @@ beforeEach(() => {
   } as never);
   vi.mocked(authorizeActorRun).mockResolvedValue(ADA);
   vi.mocked(getProjectAuthContext).mockResolvedValue(ADA);
-  vi.mocked(mayRunUseConnectionOf).mockResolvedValue(true);
+  vi.mocked(connectionRefusalOf).mockResolvedValue(null);
   vi.mocked(findOrganizationMember).mockResolvedValue({
     id: 'm_1',
     organizationId: 'org_1',

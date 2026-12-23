@@ -19,7 +19,7 @@ import {
   MEMBER_CONNECTION_STEPS,
   mayNameMember,
   mayNameMemberAs,
-  mayRunUseConnectionOf,
+  connectionRefusalOf,
   memberNamedBy,
   OWN_CONNECTION_SENTENCE,
   triggerMemberNamer,
@@ -537,11 +537,11 @@ describe('a run opens a member’s own connection only if they, or an admin, set
       author === null ? [] : [{ createdBy: author }],
       trigger,
     );
-    return mayRunUseConnectionOf(sql, {
+    return connectionRefusalOf(sql, {
       organizationId: 'org_1',
       run: run(startedBy, input),
       member,
-    }).then((allowed) => ({ allowed, queries }));
+    }).then((refusal) => ({ allowed: refusal === null, refusal, queries }));
   };
 
   it('lends the connection to a schedule of a version the member saved, or an admin did [CONN-R46]', async () => {
@@ -743,6 +743,72 @@ describe('a run opens a member’s own connection only if they, or an admin, set
     expect(queries).toEqual([]);
   });
 
+  describe('says which of the two causes refused it, so the remedy fits [CONN-R46]', () => {
+    it('says it was started by someone who may not, whatever the versions say [CONN-R46]', async () => {
+      // Lena saved the version for Mia; Noah started it by hand. Saving a new
+      // version would not help: whoever starts a run chooses its input.
+      for (const startedBy of ['user:user_noah', 'api-key:user_noah']) {
+        await expect(
+          may(startedBy, 'user_lena'),
+          startedBy,
+        ).resolves.toMatchObject({ allowed: false, refusal: 'started' });
+      }
+      // The starter is asked first: the version is not even read.
+      const { refusal, queries } = await may('user:user_noah', 'user_noah');
+      expect(refusal).toBe('started');
+      expect(queries).toEqual([]);
+    });
+
+    it('says it was started by nobody who can lend, for a run the project’s dispatch or nothing started [CONN-R46]', async () => {
+      for (const startedBy of ['dispatch:proj_1', 'dispatch:', '']) {
+        await expect(
+          may(startedBy, 'user_lena'),
+          startedBy,
+        ).resolves.toMatchObject({ allowed: false, refusal: 'started' });
+      }
+    });
+
+    it('says what it reads was saved by someone else, for a version a developer saved [CONN-R46]', async () => {
+      for (const author of ['user_noah', 'system:migration', 'user_gone']) {
+        await expect(
+          may('trigger:trg_1', author),
+          author,
+        ).resolves.toMatchObject({ allowed: false, refusal: 'saved' });
+      }
+      // No such version at all.
+      await expect(may('trigger:trg_1', null)).resolves.toMatchObject({
+        refusal: 'saved',
+      });
+    });
+
+    it('says what it reads was saved by someone else, for a trigger whose input another person saved [CONN-R46]', async () => {
+      const widened = { ...INPUT, baseFolder: '/' };
+      await expect(
+        may(
+          'trigger:trg_1',
+          'user_lena',
+          'user_mia',
+          [row(widened, 'user_lena', fixedInputDigest(INPUT))],
+          widened,
+        ),
+      ).resolves.toMatchObject({ allowed: false, refusal: 'saved' });
+      await expect(
+        may('trigger:trg_1', 'user_lena', 'user_mia', []),
+      ).resolves.toMatchObject({ allowed: false, refusal: 'saved' });
+    });
+
+    it('names no cause when the run may use it [CONN-R46]', async () => {
+      await expect(may('trigger:trg_1', 'user_lena')).resolves.toMatchObject({
+        allowed: true,
+        refusal: null,
+      });
+      await expect(may('user:user_mia', 'user_lena')).resolves.toMatchObject({
+        allowed: true,
+        refusal: null,
+      });
+    });
+  });
+
   describe('a step inside a subautomation answers for every document on the way [CONN-R46]', () => {
     /** Who saved each version, in the order they are asked: the run's own,
      * then each subautomation outermost first; then the trigger's row. */
@@ -758,12 +824,12 @@ describe('a run opens a member’s own connection only if they, or an admin, set
         ),
         trigger,
       );
-      return mayRunUseConnectionOf(sql, {
+      return connectionRefusalOf(sql, {
         organizationId: 'org_1',
         run: run(startedBy),
         documents,
         member: 'user_mia',
-      }).then((allowed) => ({ allowed, queries }));
+      }).then((refusal) => ({ allowed: refusal === null, refusal, queries }));
     };
     const SHARED = { name: 'shared-sync', version: 9 };
 
@@ -771,12 +837,14 @@ describe('a run opens a member’s own connection only if they, or an admin, set
       // Lena's "nightly" calls "shared-sync", and Noah saved its version 9 with
       // the step that names Mia: the version that runs vouches for Mia, the
       // document that holds the step does not.
-      const { allowed } = await through(
+      const { allowed, refusal } = await through(
         'trigger:trg_1',
         ['user_lena', 'user_noah'],
         [SHARED],
       );
       expect(allowed).toBe(false);
+      // What it reads was saved by someone else: not who started the run.
+      expect(refusal).toBe('saved');
     });
 
     it('lends it when the member, or an admin, saved each document on the way [CONN-R46]', async () => {

@@ -1,5 +1,6 @@
 import type { Sql, TransactionSql } from 'postgres';
 
+import { memberDisplayNames } from '../../auth/membership.ts';
 import type { SkillSummaryView } from '../../core/skills/views.ts';
 import { SKILL_WRITE_ACTIONS } from './audit.ts';
 
@@ -21,30 +22,6 @@ import { SKILL_WRITE_ACTIONS } from './audit.ts';
  *   outside Tale since, a row the retention sweep has removed — answers no
  *   editor rather than a wrong one.
  */
-
-/** The display names of the given users who are members of the org. A
- * member without a name reads as their email. */
-async function memberDisplayNames(
-  sql: Sql | TransactionSql,
-  organizationId: string,
-  userIds: readonly string[],
-): Promise<Map<string, string>> {
-  const ids = [...new Set(userIds)];
-  if (ids.length === 0) return new Map();
-  const rows = await sql<{ id: string; name: string | null; email: string }[]>`
-    SELECT u."id", u."name", u."email"
-    FROM "user" u
-    JOIN "member" m ON m."userId" = u."id"
-    WHERE m."organizationId" = ${organizationId}
-      AND u."id" = ANY(${ids})
-  `;
-  return new Map(
-    rows.map((row) => [
-      row.id,
-      row.name !== null && row.name.trim() !== '' ? row.name : row.email,
-    ]),
-  );
-}
 
 /** Per slug, the actor of its newest recorded write when that write is an
  * edit that produced the given tag. */

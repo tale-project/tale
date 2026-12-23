@@ -19,7 +19,7 @@ import {
   type WebdavSourceErrorCode,
 } from '../../core/webdav_source/connection.ts';
 import { authorizeActorRun } from '../automations/dispatch-store.ts';
-import { mayRunUseConnectionOf } from '../automations/member-connection.ts';
+import { connectionRefusalOf } from '../automations/member-connection.ts';
 import { getRun } from '../automations/store.ts';
 import {
   archiveProject,
@@ -40,7 +40,7 @@ vi.mock('../automations/dispatch-store.ts', () => ({
   authorizeActorRun: vi.fn(),
 }));
 vi.mock('../automations/member-connection.ts', () => ({
-  mayRunUseConnectionOf: vi.fn(),
+  connectionRefusalOf: vi.fn(),
 }));
 vi.mock('../projects/service.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../projects/service.ts')>()),
@@ -159,7 +159,7 @@ beforeEach(() => {
   vi.mocked(authorizeActorRun).mockResolvedValue(ADA as never);
   // The rule of whose connection a run may use is the automations domain's
   // own and tested there; here it says yes unless a test says otherwise.
-  vi.mocked(mayRunUseConnectionOf).mockResolvedValue(true);
+  vi.mocked(connectionRefusalOf).mockResolvedValue(null);
 });
 
 async function open(
@@ -585,6 +585,38 @@ describe('the member’s rights reach the projects a sync would make [CONN-R45]'
   it('refuses a member who is none, as one whose role may not [CONN-R45]', async () => {
     vi.mocked(authorizeActorRun).mockRejectedValue(actorRefusal());
     await expect(check([])).resolves.toEqual({ ok: false, why: 'role' });
+  });
+
+  it('names the member it refuses as the organization does, so the sentence reads a person and not an id [CONN-R45]', async () => {
+    member('member', []);
+    const { sql, queries } = recordingSql([
+      { id: 'user_ada', name: 'Ada Lovelace', email: 'ada@example.com' },
+    ]);
+    const run = await open({ sql, organizationId: 'org_9' });
+    await expect(
+      run.mayMemberSync({ member: 'user_ada', teamIds: [] }),
+    ).resolves.toEqual({ ok: false, why: 'role', name: 'Ada Lovelace' });
+    expect(queries[0]?.values).toEqual(['org_9', ['user_ada']]);
+  });
+
+  it('asks for no name when the member may, or is none [CONN-R45]', async () => {
+    member('editor', []);
+    const allowed = recordingSql();
+    await (
+      await open({ sql: allowed.sql })
+    ).mayMemberSync({
+      member: 'user_ada',
+      teamIds: [],
+    });
+    vi.mocked(authorizeActorRun).mockRejectedValue(actorRefusal());
+    const none = recordingSql();
+    await (
+      await open({ sql: none.sql })
+    ).mayMemberSync({
+      member: 'user_ada',
+      teamIds: [],
+    });
+    expect([...allowed.queries, ...none.queries]).toEqual([]);
   });
 
   it('asks about the member once, whatever else the run asks of them [CONN-R45]', async () => {
@@ -1652,7 +1684,7 @@ describe('a member’s own connection is lent only to a run they, or an admin, s
     // Noah started the run and names Ada, whose connection it would read.
     const run = await open({ sql, organizationId: 'org_9' });
     await run.listFolders({ member: 'user_ada', baseFolder: '/clients' });
-    expect(mayRunUseConnectionOf).toHaveBeenCalledWith(sql, {
+    expect(connectionRefusalOf).toHaveBeenCalledWith(sql, {
       organizationId: 'org_9',
       run: expect.objectContaining({
         name: 'clients-from-the-nas',
@@ -1674,7 +1706,7 @@ describe('a member’s own connection is lent only to a run they, or an admin, s
     const { sql } = recordingSql();
     const run = await open({ sql });
     await run.listFolders({ member: 'user_ada', baseFolder: '/clients' });
-    expect(mayRunUseConnectionOf).toHaveBeenCalledWith(sql, {
+    expect(connectionRefusalOf).toHaveBeenCalledWith(sql, {
       organizationId: 'org_1',
       run: expect.objectContaining({ startedBy: 'trigger:trg_1', input }),
       member: 'user_ada',
@@ -1691,7 +1723,7 @@ describe('a member’s own connection is lent only to a run they, or an admin, s
     const documents = [{ name: 'shared-sync', version: 9 }];
     const run = await open({ sql, documents });
     await run.listFolders({ member: 'user_ada', baseFolder: '/clients' });
-    expect(mayRunUseConnectionOf).toHaveBeenCalledWith(sql, {
+    expect(connectionRefusalOf).toHaveBeenCalledWith(sql, {
       organizationId: 'org_1',
       run: expect.objectContaining({ name: 'nightly', version: 3 }),
       documents,
@@ -1699,20 +1731,91 @@ describe('a member’s own connection is lent only to a run they, or an admin, s
     });
   });
 
-  it('refuses a run nobody vouched for before the connection is opened or any server asked [CONN-R46]', async () => {
-    vi.mocked(mayRunUseConnectionOf).mockResolvedValue(false);
+  it('refuses a run nobody vouched for before the connection is opened or any server asked, and says which cause it is [CONN-R46]', async () => {
+    vi.mocked(connectionRefusalOf).mockResolvedValue('saved');
     const ports = portsDouble();
     const run = await open({ ports });
     await expect(
       run.listFolders({ member: 'user_ada', baseFolder: '/clients' }),
     ).resolves.toEqual({
       ok: false,
-      refusal: { kind: 'member_not_theirs', member: 'user_ada' },
+      refusal: { kind: 'member_not_theirs', member: 'user_ada', why: 'saved' },
     });
     expect(ports.resolveSession).not.toHaveBeenCalled();
     expect(ports.readConnection).not.toHaveBeenCalled();
     expect(ports.listSubfolders).not.toHaveBeenCalled();
     expect(ports.markNeedsReauth).not.toHaveBeenCalled();
+  });
+
+  it('says a run someone else started as that cause [CONN-R46]', async () => {
+    vi.mocked(connectionRefusalOf).mockResolvedValue('started');
+    const run = await open();
+    await expect(
+      run.listFolders({ member: 'user_ada', baseFolder: '/clients' }),
+    ).resolves.toMatchObject({
+      ok: false,
+      refusal: { kind: 'member_not_theirs', why: 'started' },
+    });
+  });
+
+  it('names the member as the organization does, looked up in this organization, so the sentence reads a person and not an id [CONN-R46]', async () => {
+    vi.mocked(connectionRefusalOf).mockResolvedValue('started');
+    const { sql, queries } = recordingSql([
+      { id: 'user_ada', name: 'Ada Lovelace', email: 'ada@example.com' },
+    ]);
+    const run = await open({ sql, organizationId: 'org_9' });
+    await expect(
+      run.listFolders({ member: 'user_ada', baseFolder: '/clients' }),
+    ).resolves.toEqual({
+      ok: false,
+      refusal: {
+        kind: 'member_not_theirs',
+        member: 'user_ada',
+        why: 'started',
+        name: 'Ada Lovelace',
+      },
+    });
+    expect(queries).toHaveLength(1);
+    expect(queries[0]?.values).toEqual(['org_9', ['user_ada']]);
+  });
+
+  it('names a member who has no name by their email, and leaves the id where the organization has nobody by it [CONN-R46]', async () => {
+    vi.mocked(connectionRefusalOf).mockResolvedValue('saved');
+    const nameless = recordingSql([
+      { id: 'user_ada', name: null, email: 'ada@example.com' },
+    ]);
+    await expect(
+      (await open({ sql: nameless.sql })).listFolders({
+        member: 'user_ada',
+        baseFolder: '/clients',
+      }),
+    ).resolves.toMatchObject({
+      refusal: { name: 'ada@example.com' },
+    });
+    const nobody = recordingSql([]);
+    const answer = await (
+      await open({ sql: nobody.sql })
+    ).listFolders({
+      member: 'user_ada',
+      baseFolder: '/clients',
+    });
+    expect(answer).toEqual({
+      ok: false,
+      refusal: { kind: 'member_not_theirs', member: 'user_ada', why: 'saved' },
+    });
+  });
+
+  it('asks nothing of the member table for a member who is not one: that answer keeps the id as it was typed [CONN-R46]', async () => {
+    const { sql, queries } = recordingSql();
+    vi.mocked(authorizeActorRun).mockRejectedValue(actorRefusal());
+    const run = await open({ sql });
+    await expect(
+      run.listFolders({ member: 'user:user_ada', baseFolder: '/clients' }),
+    ).resolves.toEqual({
+      ok: false,
+      refusal: { kind: 'member_unknown', member: 'user:user_ada' },
+    });
+    expect(queries).toEqual([]);
   });
 
   it('asks only about an active member, so a stranger is an unknown member and not a refused one [CONN-R46]', async () => {
@@ -1724,17 +1827,17 @@ describe('a member’s own connection is lent only to a run they, or an admin, s
       ok: false,
       refusal: { kind: 'member_unknown' },
     });
-    expect(mayRunUseConnectionOf).not.toHaveBeenCalled();
+    expect(connectionRefusalOf).not.toHaveBeenCalled();
   });
 
   it('asks after a path that leaves the connection is refused, which needs no member [CONN-R46]', async () => {
     const run = await open();
     await run.listFolders({ member: 'user_ada', baseFolder: '/clients/..' });
-    expect(mayRunUseConnectionOf).not.toHaveBeenCalled();
+    expect(connectionRefusalOf).not.toHaveBeenCalled();
   });
 
   it('lets a fault of the rule through, rather than reading it as a refusal [CONN-R46]', async () => {
-    vi.mocked(mayRunUseConnectionOf).mockRejectedValue(
+    vi.mocked(connectionRefusalOf).mockRejectedValue(
       new Error('database down'),
     );
     const run = await open();

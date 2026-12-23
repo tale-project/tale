@@ -177,12 +177,18 @@ export const STEP_FAILURE_META: Readonly<
   NOTIFY_RUN_LIMIT: { params: ['limit'] },
   // The member the step named, who is no active member of the organization.
   FOLDER_PROJECTS_MEMBER_UNKNOWN: { params: ['member'] },
-  // The member the step named, whose rights do not reach the projects its
-  // syncs would fill. `why`: role or teams.
+  // The member the step named, by their name (their id when the organization
+  // has none for them), whose rights do not reach the projects its syncs would
+  // fill. `why`: role or teams.
   FOLDER_PROJECTS_MEMBER_CANNOT_SYNC: { params: ['member', 'why'] },
-  // The member whose own connection the step names, when neither they nor an
-  // owner or admin set the automation up (or started the run).
-  FOLDER_PROJECTS_CONNECTION_NOT_THEIRS: { params: ['member'] },
+  // The member whose own connection the step names, by their name (their id
+  // when the organization has none for them), when neither they nor an owner
+  // or admin set the automation up or started the run. `why`: started or
+  // saved; a run recorded before the cause was told carries none.
+  FOLDER_PROJECTS_CONNECTION_NOT_THEIRS: {
+    params: ['member'],
+    optional: ['why'],
+  },
   // A sync of the library or of another project holds the base folder or a
   // folder above it; the sync's own door's sentence is the detail.
   FOLDER_PROJECTS_BASE_FOLDER_SYNCED: { params: [], technical: ['detail'] },

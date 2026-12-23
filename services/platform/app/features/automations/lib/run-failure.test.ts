@@ -304,6 +304,71 @@ describe('the folder-projects failures that say why', () => {
     );
   });
 
+  describe('a connection nobody vouched for says which of its two causes it is [CONN-R46]', () => {
+    const textOf = (params: StepFailure['params'], locale: string) =>
+      stepFailureText(
+        {
+          code: codeOf('FOLDER_PROJECTS_CONNECTION_NOT_THEIRS'),
+          reason: 'FOLDER_PROJECTS_CONNECTION_NOT_THEIRS',
+          params,
+          message: 'ENGINE ENGLISH',
+        },
+        context(locale),
+      );
+
+    it('says a run someone else started as that, and lets the member, an admin or the schedule start it [CONN-R46]', () => {
+      const en = textOf({ member: 'Mia Meier', why: 'started' }, 'en');
+      expect(en.cause).toBe(
+        "The own connection of Mia Meier can't be used here: this run was started by someone who is neither Mia Meier nor an owner or admin.",
+      );
+      expect(en.fix).toBe(
+        'Ask Mia Meier, or an owner or admin, to start the run, or let the schedule run it.',
+      );
+      // Saving a new version would not help the one who starts it again.
+      expect(en.fix).not.toMatch(/save|deploy|version|template/i);
+    });
+
+    it('says what it reads was saved by someone else as that, and has the member or an admin save it again [CONN-R46]', () => {
+      const en = textOf({ member: 'Mia Meier', why: 'saved' }, 'en');
+      expect(en.cause).toBe(
+        "The own connection of Mia Meier can't be used here: neither Mia Meier nor an owner or admin set this automation up.",
+      );
+      expect(en.fix).toBe(
+        'Ask Mia Meier, or an owner or admin, to save and deploy a new version of the automation and then save its trigger, or to create it again from the template, then run again.',
+      );
+    });
+
+    it('reads a run recorded before the cause was told as what it reads being saved by someone else [CONN-R46]', () => {
+      const old = textOf({ member: 'Mia Meier' }, 'en');
+      const saved = textOf({ member: 'Mia Meier', why: 'saved' }, 'en');
+      expect(old.cause).toBe(saved.cause);
+      expect(old.fix).toBe(saved.fix);
+    });
+
+    it('says both causes, with the member by name, in every language [CONN-R46]', () => {
+      for (const locale of LOCALES) {
+        const started = textOf({ member: 'Mia Meier', why: 'started' }, locale);
+        const saved = textOf({ member: 'Mia Meier', why: 'saved' }, locale);
+        expectWords(
+          [started.cause, started.fix, saved.cause, saved.fix],
+          locale,
+        );
+        expect(started.cause, locale).toContain('Mia Meier');
+        expect(started.fix, locale).toContain('Mia Meier');
+        expect(saved.fix, locale).toContain('Mia Meier');
+        // Two different causes read differently, and so do their remedies.
+        expect(started.cause, locale).not.toBe(saved.cause);
+        expect(started.fix, locale).not.toBe(saved.fix);
+      }
+      expect(textOf({ member: 'Mia Meier', why: 'started' }, 'de').fix).toBe(
+        'Bitte Mia Meier oder einen Inhaber oder Admin, den Lauf zu starten, oder lass ihn vom Zeitplan ausführen.',
+      );
+      expect(textOf({ member: 'Mia Meier', why: 'started' }, 'fr').fix).toBe(
+        'Demande à Mia Meier, ou à un propriétaire ou un admin, de lancer l’exécution, ou laisse la planification l’exécuter.',
+      );
+    });
+  });
+
   it('says a base folder another sync holds in every language, with the sync’s own sentence in the technical details [CONN-R47]', () => {
     for (const locale of LOCALES) {
       const text = stepFailureText(

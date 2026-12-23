@@ -2438,14 +2438,19 @@ output:
       in the editor, save a new version and deploy it, then wait for the
       schedule** → the run fails at its step with
       `automationRuns.runtime.codes.FOLDER_PROJECTS_CONNECTION_NOT_THEIRS.title`,
-      its cause naming the member; no server is asked and no project is made
+      its cause naming the member by name and saying that neither the member
+      nor an owner or admin set the automation up, its fix to ask them to save
+      and deploy a new version; no server is asked and no project is made
       or renamed though the NAS holds a new folder. As the Admin save and
       deploy a new version → the next run makes the new folder's project.
 - [ ] `AUTO-B58` · **As the Developer of AUTO-B57, open the Admin's automation
       once more and select Run now, then Start run** → the run fails with
       `automationRuns.runtime.codes.FOLDER_PROJECTS_CONNECTION_NOT_THEIRS.title`
       before any folder is read, because whoever starts a run chooses its
-      input. As the Admin the same Run now succeeds.
+      input; the cause names the member by name and says the run was started by
+      someone who is neither them nor an owner or admin, and the fix says to
+      ask the member or an owner or admin to start it, or let the schedule run
+      it, not to save a new version. As the Admin the same Run now succeeds.
 - [ ] `AUTO-B59` · **On the NAS make a second base folder that no project
       covers yet, such as `Archive` holding one folder `2019`. In Knowledge ›
       Documents sync `Archive` into the library with a WebDAV sync import.
