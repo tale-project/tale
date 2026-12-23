@@ -3,9 +3,11 @@ import type { Sql } from 'postgres';
 import type { WebdavSession } from '../../core/webdav_source/client.ts';
 import {
   markWebdavNeedsReauth,
+  readWebdavConnection,
   resolveWebdavSession,
   type ResolveSessionResult,
   type WebdavConnectionRef,
+  type WebdavConnectionView,
 } from '../webdav_source/service.ts';
 
 /**
@@ -67,6 +69,13 @@ export interface FolderProjectsPorts {
   ): Promise<ResolveSessionResult>;
   /** The server refused the member's password: ask them to connect again. */
   markNeedsReauth(sql: Sql, ref: WebdavConnectionRef): Promise<void>;
+  /** What the member's connection is: `connected: false` with no `status`
+   * says none was ever made, or it was disconnected on purpose; a `status`
+   * says one exists that the server refused or nobody can read. */
+  readConnection(
+    sql: Sql,
+    ref: WebdavConnectionRef,
+  ): Promise<WebdavConnectionView>;
   /** The direct subfolders of `parentPath`, each with the id the server
    * gives it. Throws a `WebdavSourceError` for what the server refused. */
   listSubfolders(
@@ -130,6 +139,7 @@ export function liveFolderProjectsPorts(): FolderProjectsPorts {
   return {
     resolveSession: resolveWebdavSession,
     markNeedsReauth: markWebdavNeedsReauth,
+    readConnection: readWebdavConnection,
     listSubfolders: notJoined('the listing of folders with their ids'),
     folderKey: () => {
       throw new SourceNotJoined('the key of a folder');

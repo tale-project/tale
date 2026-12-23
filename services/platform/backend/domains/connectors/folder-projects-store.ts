@@ -67,6 +67,10 @@ function violatedIndex(error: unknown): string {
  * create took the one it derived. */
 const KEY_ATTEMPTS = 3;
 
+/** What a member who has connected no WebDAV server is told. */
+const NOT_CONNECTED =
+  'The member has not connected a WebDAV server. They connect it from Documents.';
+
 /** What a server's refusal means for a call: the connection, the server's
  * answer, or the base folder. */
 function serverRefusal(error: WebdavSourceError): FolderProjectsRefusal {
@@ -172,6 +176,19 @@ function runOf(
       const ref = { organizationId, userId: member };
       const resolved = await ports.resolveSession(sql, ref);
       if (!resolved.success) {
+        // A member who made no connection, or disconnected it, broke
+        // nothing: a step that syncs is waiting to be set up. One whose
+        // connection exists and does not work says so by its status, and a
+        // host the deployment no longer admits is not the member's doing.
+        if (resolved.needsReauth === true) {
+          const connection = await ports.readConnection(sql, ref);
+          if (!connection.connected && connection.status === undefined) {
+            return {
+              ok: false,
+              refusal: { kind: 'not_connected', detail: NOT_CONNECTED },
+            };
+          }
+        }
         return {
           ok: false,
           refusal: { kind: 'no_connection', detail: resolved.error },
