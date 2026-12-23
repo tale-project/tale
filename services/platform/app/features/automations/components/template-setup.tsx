@@ -65,6 +65,22 @@ const EMPTY_CHOICE = '\u2063empty';
  * click's time — and never creates. */
 const SETTLE_MS = 500;
 
+/** The id of a question's control (the Name field is `name`): what a label
+ * names and what a refused create takes the focus to. */
+function controlId(formId: string, question: string): string {
+  return `${formId}-${question}`;
+}
+
+/** Takes the focus to a control the create was refused for. The Create button
+ * that held it went disabled while the create ran, so it would otherwise fall
+ * to the dialog and leave the refusal for a pointer to find. */
+function focusControl(id: string): void {
+  const control = document.getElementById(id);
+  // Optional call: jsdom has no scrollIntoView.
+  control?.scrollIntoView?.({ block: 'nearest' });
+  control?.focus({ preventScroll: true });
+}
+
 /** What a create from a template made: where to open it, whether it
  * started, and the webhook token it minted, shown once. */
 export interface TemplateCreated {
@@ -369,8 +385,10 @@ export function useTemplateSetup({
       const code = automationErrorCode(error);
       if (code === 'AUTOMATION_NAME_TAKEN') {
         update(() => ({ nameError: t('blank.nameTaken') }));
+        focusControl(controlId(formId, 'name'));
       } else if (code === 'AUTOMATION_NAME_RESERVED') {
         update(() => ({ nameError: t('blank.nameReserved') }));
+        focusControl(controlId(formId, 'name'));
       } else {
         const errors: Record<string, string> = {};
         for (const issue of automationAnswerIssues(error) ?? []) {
@@ -383,6 +401,11 @@ export function useTemplateSetup({
         }
         if (Object.keys(errors).length > 0) {
           update(() => ({ fieldErrors: errors }));
+          // The first question the server refused, in the form's own order.
+          const first = template.fields.find(
+            (entry) => errors[entry.id] !== undefined,
+          );
+          if (first !== undefined) focusControl(controlId(formId, first.id));
         } else {
           toast({
             title: t('templates.createFailed', {
@@ -480,7 +503,7 @@ export function TemplateSetupFields({
       ),
     [catalogQuery.data],
   );
-  const nameId = `${setup.formId}-name`;
+  const nameId = controlId(setup.formId, 'name');
   // When the questions opened: an Enter in the Name field this soon after
   // is the tail of the double press that opened them.
   const openedAt = useRef(0);
@@ -612,17 +635,17 @@ function TemplateQuestion({
 }) {
   const { t } = useT('automations');
   const words = fieldWords(field, locale);
-  const id = `${setup.formId}-${field.id}`;
+  const id = controlId(setup.formId, field.id);
   const error = setup.fieldErrors[field.id];
   const answer = setup.answers[field.id];
   const text = typeof answer === 'string' ? answer : '';
   const picked = (next: FormAnswer) => setup.setAnswer(field.id, next);
-  const errorProps =
-    error === undefined
-      ? words.description === undefined
-        ? {}
-        : { description: words.description }
-      : { error: true, description: error };
+  // The help stays under the label and the refusal is told under the control
+  // (an alert, in the error colour, tied to the control), as `Select` does.
+  const described = {
+    ...(words.description !== undefined && { description: words.description }),
+    ...(error !== undefined && { errorMessage: error }),
+  };
 
   switch (field.kind) {
     case 'project':
@@ -633,7 +656,7 @@ function TemplateQuestion({
           label={words.label}
           value={text}
           onChange={picked}
-          {...errorProps}
+          {...described}
         />
       );
     case 'member':
@@ -644,7 +667,7 @@ function TemplateQuestion({
           label={words.label}
           value={text}
           onChange={picked}
-          {...errorProps}
+          {...described}
         />
       );
     case 'choice':
@@ -853,7 +876,7 @@ function ProjectQuestion({
   label,
   value,
   onChange,
-  error,
+  errorMessage,
   description,
 }: {
   organizationId: string;
@@ -861,7 +884,7 @@ function ProjectQuestion({
   label: string;
   value: string;
   onChange: (projectId: string) => void;
-  error?: boolean;
+  errorMessage?: string;
   description?: string;
 }) {
   const { t } = useT('automations');
@@ -883,7 +906,7 @@ function ProjectQuestion({
       onValueChange={onChange}
       required
       modal
-      {...(error === true && { error })}
+      {...(errorMessage !== undefined && { errorMessage })}
       {...(description !== undefined && { description })}
     />
   );
@@ -895,7 +918,7 @@ function MemberQuestion({
   label,
   value,
   onChange,
-  error,
+  errorMessage,
   description,
 }: {
   organizationId: string;
@@ -903,7 +926,7 @@ function MemberQuestion({
   label: string;
   value: string;
   onChange: (userId: string) => void;
-  error?: boolean;
+  errorMessage?: string;
   description?: string;
 }) {
   const { t } = useT('automations');
@@ -934,7 +957,7 @@ function MemberQuestion({
       onValueChange={onChange}
       required
       modal
-      {...(error === true && { error })}
+      {...(errorMessage !== undefined && { errorMessage })}
       {...(description !== undefined && { description })}
     />
   );

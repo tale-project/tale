@@ -9,7 +9,7 @@ import { SkeletonBox } from '@tale/ui/skeleton';
 import { Text } from '@tale/ui/text';
 import { TooltipContent } from '@tale/ui/tooltip';
 import { useVirtualList } from '@tale/ui/use-virtual-list';
-import { Check, ChevronDown, Circle, Search } from 'lucide-react';
+import { Check, ChevronDown, Circle, Search, XCircle } from 'lucide-react';
 import {
   Fragment,
   type KeyboardEvent,
@@ -77,6 +77,13 @@ export interface SearchableSelectProps {
   placeholder?: ReactNode;
   /** Marks the default trigger as invalid (adds error ring + aria-invalid). */
   error?: boolean;
+  /**
+   * The error text, rendered under the control as an alert and named in the
+   * trigger's `aria-describedby`; implies `error`. Never route an error
+   * through `description`: it stays the help under the label, and the error
+   * is told beside it, as `Select` does.
+   */
+  errorMessage?: string;
   /** Description text rendered below the default trigger. */
   description?: ReactNode;
   /** Adds a required asterisk next to the default trigger's label. */
@@ -269,6 +276,7 @@ function SearchableSelectBase({
   label,
   placeholder,
   error,
+  errorMessage,
   description,
   required,
   disabled,
@@ -303,7 +311,10 @@ function SearchableSelectBase({
   const optionId = (index: number) => `${instanceId}-option-${index}`;
   const triggerId = providedId ?? `${instanceId}-trigger`;
   const descriptionId = `${instanceId}-description`;
+  const errorId = `${instanceId}-error`;
   const labelId = `${instanceId}-label`;
+  const hasMessage = errorMessage !== undefined;
+  const hasError = error === true || hasMessage;
   const searchLabel = searchPlaceholder?.trim();
   const fieldLabel =
     ariaLabel?.trim() || (typeof label === 'string' ? label.trim() : undefined);
@@ -326,8 +337,17 @@ function SearchableSelectBase({
         type="button"
         id={triggerId}
         disabled={disabled}
-        aria-describedby={description ? descriptionId : undefined}
-        className={cn(selectTriggerClasses({ error }), triggerClassName)}
+        // oxlint-disable-next-line jsx-a11y/role-supports-aria-props -- WAI-ARIA 1.2 lists aria-invalid for a combobox and not for a button, which this trigger is, but browsers expose it on any element and screen readers announce the entry as invalid, as the prop has always promised
+        aria-invalid={hasError ? true : undefined}
+        aria-describedby={
+          [description && descriptionId, hasMessage && errorId]
+            .filter(Boolean)
+            .join(' ') || undefined
+        }
+        className={cn(
+          selectTriggerClasses({ error: hasError }),
+          triggerClassName,
+        )}
       >
         <span className={cn(!selectedOption && 'text-muted-foreground')}>
           {selectedOption ? selectedOption.label : placeholder}
@@ -751,7 +771,7 @@ function SearchableSelectBase({
     </PopoverPrimitive.Root>
   );
 
-  if (!label && !description) {
+  if (!label && !description && !hasMessage) {
     return popover;
   }
 
@@ -764,7 +784,7 @@ function SearchableSelectBase({
                 id={labelId}
                 htmlFor={triggerId}
                 required={required}
-                error={error}
+                error={hasError}
               >
                 {label}
               </Label>
@@ -775,6 +795,21 @@ function SearchableSelectBase({
         ? {
             description: (
               <Description id={descriptionId}>{description}</Description>
+            ),
+          }
+        : {})}
+      {...(hasMessage
+        ? {
+            error: (
+              <p
+                id={errorId}
+                role="alert"
+                aria-live="polite"
+                className="text-destructive flex items-center gap-1.5 text-sm"
+              >
+                <XCircle className="size-4" aria-hidden="true" />
+                {errorMessage}
+              </p>
             ),
           }
         : {})}

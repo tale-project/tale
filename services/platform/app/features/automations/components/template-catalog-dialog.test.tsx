@@ -535,6 +535,108 @@ describe('TemplateCatalogDialog', { timeout: 30_000 }, () => {
     expect(navigate).not.toHaveBeenCalled();
   });
 
+  // The refusal of a member is the form's one error a person can only fix by
+  // reading it: it is told as an alert, in the error colour, the question is
+  // marked invalid, and the focus is taken there once the create is refused.
+  describe('a refused member', () => {
+    const refuseMember = () =>
+      create.mockRejectedValue(
+        Object.assign(new Error('refused'), {
+          data: {
+            code: 'TEMPLATE_ANSWERS_INVALID',
+            message: 'Some answers cannot be used.',
+            fields: [{ field: 'reviewer', code: 'not_allowed', message: 'x' }],
+          },
+        }),
+      );
+    const REFUSAL =
+      "You can only name yourself here. A person's own NAS connection is used only by automations that person, or an admin, has set up.";
+
+    /** Opens the questions of Tell the reviewer, names Ada and creates it:
+     * the server refuses her. */
+    async function openAndCreateRefused() {
+      refuseMember();
+      const { user } = renderCatalog('proj-7');
+      await user.click(
+        screen.getByRole('button', { name: /Tell the reviewer/ }),
+      );
+      await user.click(
+        screen.getByRole('button', { name: 'Use this template' }),
+      );
+      await user.click(screen.getByRole('button', { name: /^Reviewer/ }));
+      await user.click(screen.getByRole('option', { name: /Ada Lovelace/ }));
+      await user.click(
+        screen.getByRole('button', { name: 'Create automation' }),
+      );
+      return user;
+    }
+
+    it('is announced as an alert in the error colour under the question [AUTO-R80]', async () => {
+      await openAndCreateRefused();
+
+      const alert = await screen.findByRole('alert');
+      expect(alert).toHaveTextContent(REFUSAL);
+      expect(alert).toHaveClass('text-destructive');
+      // The question keeps its help: the refusal is told beside it.
+      expect(
+        screen.getByText('Who is told when a task is ready for review.'),
+      ).toBeVisible();
+    });
+
+    it('marks the question invalid and describes it by the refusal [AUTO-R80]', async () => {
+      await openAndCreateRefused();
+
+      await screen.findByRole('alert');
+      const question = screen.getByRole('button', { name: /^Reviewer/ });
+      expect(question).toHaveAttribute('aria-invalid', 'true');
+      expect(question).toHaveAccessibleDescription(
+        `Who is told when a task is ready for review. ${REFUSAL}`,
+      );
+    });
+
+    it('takes the focus to the question the create was refused for [AUTO-R80]', async () => {
+      await openAndCreateRefused();
+
+      await screen.findByRole('alert');
+      expect(screen.getByRole('button', { name: /^Reviewer/ })).toHaveFocus();
+    });
+
+    it('lets go of the alert and the invalid mark once another answer is chosen [AUTO-R80]', async () => {
+      const user = await openAndCreateRefused();
+      await screen.findByRole('alert');
+
+      await user.click(screen.getByRole('button', { name: /^Reviewer/ }));
+      await user.click(screen.getByRole('option', { name: /Ada Lovelace/ }));
+
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(
+        screen.getByRole('button', { name: /^Reviewer/ }),
+      ).not.toHaveAttribute('aria-invalid');
+    });
+
+    it('passes an axe audit with the refusal shown [AUTO-R80]', async () => {
+      await openAndCreateRefused();
+
+      await screen.findByRole('alert');
+      await checkAccessibility(screen.getByRole('dialog'));
+    });
+  });
+
+  it('takes the focus back to the name when the create is refused for it', async () => {
+    create.mockRejectedValue(
+      Object.assign(new Error('refused'), {
+        data: { code: 'AUTOMATION_NAME_TAKEN', message: 'That name is used.' },
+      }),
+    );
+    const { user } = renderCatalog('proj-7');
+    await useTemplate(user, /Create tasks from a webhook/);
+    await user.click(screen.getByRole('button', { name: 'Create automation' }));
+
+    const name = screen.getByRole('textbox', { name: /^Name/ });
+    await waitFor(() => expect(name).toHaveFocus());
+    expect(name).toBeInvalid();
+  });
+
   it('shows a webhook template its address once, then opens the automation', async () => {
     create.mockResolvedValue({
       name: 'create-tasks-from-a-webhook',
