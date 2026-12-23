@@ -341,8 +341,9 @@ itself, and `unsupported` when it does not. An id is a key only under `provided`
 Only the direct folders are listed, not files and not the housekeeping folders and leftovers a sync
 skips (WDSRC-R8), by name. The answer is read as whole, bounded and from the named host as a sync's
 listing is (WDSRC-R3, WDSRC-R6, WDSRC-R7), except that a folder of more than 10,000 entries is cut at
-10,000 and marked `truncated` instead of refused, because reading removes nothing. A folder missing
-from a cut list is not known to be gone.
+10,000 and marked `truncated` instead of refused, because reading removes nothing; an answer past
+8 MiB or of more than 20,000 entries is refused all the same. A folder missing from a cut list is not
+known to be gone.
 
 - **Example**: Noah's `Projects` holds `Beta`, `Alpha`, `@eaDir` and `notes.txt` → the listing names
   `Alpha` and `Beta`, in that order; a share of 12,000 entries answers 10,000 and says it was cut.
