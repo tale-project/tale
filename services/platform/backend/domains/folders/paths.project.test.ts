@@ -118,11 +118,34 @@ describe('getOrCreateProjectFolderPath', () => {
     });
 
     expect(id).toBe('existing');
-    // The sibling index folds case, so the match does: the name is compared
-    // lower-cased on both sides.
-    expect(statements.find(isFind)?.text).toContain('lower(name) = $');
-    expect(statements.find(isFind)?.values).toContain('invoices');
+    // The sibling index folds case, so the match does, and Postgres folds
+    // both sides: the name goes to the query as it was given.
+    expect(statements.find(isFind)?.text).toContain('lower(name) = lower($)');
+    expect(statements.find(isFind)?.values).toContain('INVOICES');
     expect(statements.some(isInsert)).toBe(false);
+  });
+
+  it("never folds the name in JavaScript, whose lower case is not the index's [FOLDER-R7]", async () => {
+    // `İstanbul` lower-cases to `i̇stanbul` in JavaScript and to `istanbul`
+    // in Postgres, and `ΑΣ` to `ας` and `ασ`: a name folded here would not
+    // find the folder the index holds under the other spelling, and the
+    // insert that follows would meet that index and write nothing.
+    const { sql, statements } = recordingSql((s) =>
+      isFind(s) ? [{ id: 'existing' }] : undefined,
+    );
+
+    for (const name of ['\u0130stanbul', '\u0391\u03a3']) {
+      statements.length = 0;
+      await getOrCreateProjectFolderPath(sql, {
+        organizationId: 'org-1',
+        projectId: 'proj-1',
+        pathSegments: [name],
+      });
+      const find = statements.find(isFind);
+      expect(find?.text).toContain('lower(name) = lower($)');
+      expect(find?.values).toContain(name);
+      expect(find?.values).not.toContain(name.toLowerCase());
+    }
   });
 
   it('hands back the folder the other writer made when it loses the insert [FOLDER-R8]', async () => {

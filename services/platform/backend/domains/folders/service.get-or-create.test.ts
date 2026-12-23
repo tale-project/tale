@@ -73,7 +73,7 @@ function fakeTx(
 
 const siblingLookup = (text: string) =>
   text.startsWith('SELECT id, name FROM app.folders') &&
-  text.includes('lower(name) = ?');
+  text.includes('lower(name) = lower(?)');
 
 describe('getOrCreateProjectFolder', () => {
   it('refuses a folder write on an archived project before any lookup [FOLDER-R5]', async () => {
@@ -102,7 +102,9 @@ describe('getOrCreateProjectFolder', () => {
     });
     expect(result).toEqual({ folderId: 'f-1', name: 'inbox', created: false });
     const lookup = statements.find((s) => siblingLookup(s.text));
-    expect(lookup?.values).toContain('inbox');
+    // Postgres folds both sides, as the sibling index does: the name goes to
+    // the query as it was given.
+    expect(lookup?.values).toContain('INBOX');
     expect(statements.some((s) => s.text.startsWith('INSERT'))).toBe(false);
   });
 

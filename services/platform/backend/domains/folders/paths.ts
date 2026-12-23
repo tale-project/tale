@@ -258,8 +258,11 @@ export async function findHubFolderByPath(
  * the spelling it is stored under. A project's sibling names are unique
  * case-folded, in the schema (`folders_project_sibling_name`), so the match
  * folds too: `Invoices` is the folder a sync that names `invoices` means. The
- * one place the rule is read: the sync's folder walk and the REST
- * get-or-create both come here.
+ * fold is Postgres's, on both sides, because it is the index's: a name folded
+ * in JavaScript differs from it for `İstanbul` and for a capital final
+ * sigma, finds nothing where the index holds the folder, and the insert that
+ * follows writes nothing. The one place the rule is read: the sync's folder
+ * walk and the REST get-or-create both come here.
  */
 export async function findProjectChild(
   db: Sql | TransactionSql,
@@ -272,7 +275,7 @@ export async function findProjectChild(
     SELECT id, name FROM app.folders
     WHERE org_id = ${organizationId} AND project_id = ${projectId}
       AND parent_id IS NOT DISTINCT FROM ${parentId ?? null}
-      AND lower(name) = ${name.toLowerCase()}
+      AND lower(name) = lower(${name})
     LIMIT 1
   `;
   return rows[0];
