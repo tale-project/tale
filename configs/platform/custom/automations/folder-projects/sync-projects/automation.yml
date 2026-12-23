@@ -278,10 +278,10 @@ template:
           label: Membre dont la connexion NAS lit les dossiers
           description: >-
             Il connecte le NAS dans Documents, même plus tard, et la synchronisation de chaque projet
-            utilise la même connexion. La connexion NAS d’une personne n’est utilisée que par les
+            utilise cette connexion. La connexion NAS d’une personne n’est utilisée que par les
             automatisations qu’elle, ou un admin, a mises en place : si tu n’es ni propriétaire ni
-            admin, tu ne peux nommer que toi-même. Le membre a le rôle Éditeur ou supérieur et, avec
-            des équipes, appartient à l’une d’elles.
+            admin, tu ne peux nommer que toi-même. Il doit avoir le rôle Éditeur ou supérieur et, si
+            tu cites des équipes, appartenir à l’une d’elles.
     - id: baseFolder
       kind: text
       label: Base folder
