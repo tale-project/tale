@@ -91,6 +91,7 @@ Endet die Verbindung während eines Imports, etwa weil sich das Passwort auf dem
 - Eine Antwort, die den angeforderten Ordner nicht nennt, etwa eine Anmeldeseite einer Firewall, ist ein Fehler und nie ein leerer Ordner.
 - Tale überspringt, was Server und Editoren neben Dokumenten ablegen: die Ordner `@eaDir`, `#recycle` und `#snapshot` von Synology, Systemdateien wie `.DS_Store`, `Thumbs.db` und `desktop.ini` sowie Sperr- und temporäre Dateien von Editoren wie `~$`-Dateien, `.tmp`-Dateien und `.part`-Dateien.
 - Eine Datei über der Upload-Grenze von Tale wird nicht übernommen, wie bei den anderen Importen.
+- Ein Serverordner wird nur einmal synchronisiert. **Synchronisierungsimport** lehnt einen Ordner ab, den ein Projekt bereits synchronisiert, ebenso einen Ordner darin und einen Ordner, der ihn enthält. Er sagt, dass sich der Ordner mit einem Ordner überschneidet, den ein Projekt synchronisiert, und legt nichts an. Eine Datei ist ein Dokument der Organisation und lässt sich nicht an zwei Stellen aktuell halten.
 
 Ein Ordner, der zu groß zum Auflisten ist, lässt den Durchlauf scheitern, und deswegen wird nichts entfernt: Wähle stattdessen kleinere Ordner. Die Grenzen:
 
@@ -109,7 +110,7 @@ In der Spalte **Quelle** trägt eine Datei von einem Server ein Server-Symbol, m
 
 Um die Dateien zu behalten und eine Synchronisierung zu beenden, wähle **Synchronisierung beenden** im Zeilenmenü der synchronisierten Datei oder des Ordners: Die importierten Dateien bleiben in deinem Arbeitsbereich. Das Löschen des synchronisierten Elements in Tale beendet die Synchronisierung ebenfalls. Beides ändert nichts auf dem Server. Tale schreibt dort nie, eine in Tale gelöschte Datei bleibt also auf dem NAS.
 
-Startet ein anderes Mitglied einen Synchronisierungsimport desselben Ordners auf demselben Server, geht die Synchronisierung an dieses Mitglied über und läuft über dessen Verbindung.
+Startet ein anderes Mitglied einen Synchronisierungsimport desselben Ordners auf demselben Server, geht die Synchronisierung an dieses Mitglied über und läuft über dessen Verbindung. Ein Ordner, den ein Projekt synchronisiert, ist die Ausnahme: Er gehört dem Projekt, und ein Synchronisierungsimport dieses Ordners wird abgelehnt.
 
 ## Die Verbindung ändern oder beenden
 
@@ -121,7 +122,7 @@ Startet ein anderes Mitglied einen Synchronisierungsimport desselben Ordners auf
 
 Kann ein Durchlauf den Server nicht lesen, ersetzt die Zelle **Quelle** der Ordnerzeile die Kreispfeile durch ein rotes Warnzeichen mit dem Hinweis **Sync-Fehler** oder durch einen roten gezogenen Stecker mit dem Hinweis **Neu verbinden**. Das Symbol öffnet die Ursache, den Beginn der Fehlschläge und die Verbindung, über die die Synchronisierung läuft. Die bisher synchronisierten Dateien bleiben erhalten.
 
-- **Neu verbinden** heißt: Der Server hat das gespeicherte Passwort abgelehnt, oder die Verbindung wurde getrennt. Das Mitglied, dem die Verbindung gehört, sieht in diesem Dialog **WebDAV-Server erneut verbinden**: Adresse und Benutzername sind eingetragen, du gibst das Passwort ein, und die Synchronisierung läuft beim nächsten Durchlauf weiter, in etwa 15 Minuten. Andere Mitglieder lesen, wen sie fragen können, oder starten einen neuen Synchronisierungsimport desselben Elements und übernehmen die Synchronisierung über die eigene Verbindung.
+- **Neu verbinden** heißt: Der Server hat das gespeicherte Passwort abgelehnt, oder die Verbindung wurde getrennt. Das Mitglied, dem die Verbindung gehört, sieht in diesem Dialog **WebDAV-Server erneut verbinden**: Adresse und Benutzername sind eingetragen, du gibst das Passwort ein, und die Synchronisierung läuft beim nächsten Durchlauf weiter, in etwa 15 Minuten. Andere Mitglieder lesen, wen sie fragen können, oder starten einen neuen Synchronisierungsimport desselben Elements und übernehmen die Synchronisierung über die eigene Verbindung. Die Synchronisierung eines Projekts lässt sich so nicht übernehmen: Ihr Dialog im Tab **Wissen** des Projekts nennt nur, wen du fragen kannst.
 - **Sync-Fehler** betrifft, was sich von selbst erledigen kann: Tale versucht es etwa alle 15 Minuten erneut und entfernt den Hinweis, sobald ein Durchlauf gelingt. Die Fehlerdetails nennen die Ursache: ein Server, der aus oder nicht erreichbar ist, ein abgelaufenes Zertifikat, ein Ordner, der zu groß zum Auflisten ist, ein synchronisierter Ordner, der umbenannt oder verschoben wurde oder dessen Freigabe nicht eingebunden ist, ein Ordner, der keine Dateien auflistet, während Tale Dateien aus ihm hält, ein Server, den deine Administration nicht mehr erlaubt (die Meldung nennt den Host; niemand muss sich neu verbinden, und die Dokumente bleiben), oder eine Synchronisierung für eine Adresse, die du inzwischen ersetzt hast.
 
 Einen Server, der nur nicht erreichbar ist, lastet Tale nie dem Passwort an: Eine Zeitüberschreitung, eine abgelehnte Verbindung oder ein Serverfehler lässt einen Durchlauf scheitern, und der nächste versucht es erneut.

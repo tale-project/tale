@@ -59,6 +59,14 @@ Importer un autre fichier sous le même nom crée un document distinct. Un nom i
 
 Le document maîtrisé commence en brouillon. **Remplacer le fichier** met à jour un brouillon ou ouvre le brouillon suivant à partir d’une version approuvée, tout en conservant cette dernière. **Soumettre à la relecture** fige le brouillon pour le relecteur désigné. [Documents maîtrisés](/fr/platform/knowledge/documents) décrit le cycle complet et les règles de revue.
 
+## Quand un dossier de serveur remplit le projet
+
+Un projet peut contenir les documents d’un dossier d’un serveur WebDAV, par exemple d’un NAS Synology. Les fichiers du dossier se trouvent en haut de l’onglet **Connaissances** et ses sous-dossiers juste en dessous, sans dossier portant le nom de celui du serveur ; Tale lit le serveur environ toutes les 15 minutes. [Comment fonctionne une synchronisation](/fr/platform/knowledge/webdav-import#comment-fonctionne-une-synchronisation) explique ces passages.
+
+Une ligne au-dessus des fichiers indique où en est la synchronisation : **Synchronisé avec un dossier sur un serveur**, **La synchronisation avec le dossier du serveur a échoué**, **La connexion au serveur doit être rétablie pour que la synchronisation reprenne** ou **En pause tant que le projet est archivé**. Quand une synchronisation a échoué, l’icône du serveur à côté de la ligne ouvre la cause. Le membre dont la connexion sert à la synchronisation peut y reconnecter le serveur, et tous les autres lisent qui demander ; une nouvelle importation synchronisée du même dossier ne reprend pas la synchronisation d’un projet.
+
+Les dossiers que la synchronisation remplit ne peuvent être ni renommés ni supprimés tant qu’elle est active, car le passage suivant les reconstruirait ; une suppression répond que le dossier est synchronisé avec un serveur. Ce que tu ajoutes toi-même reste à toi : des fichiers en haut ou dans un dossier, et des dossiers qui ne contiennent aucun fichier de la synchronisation. Un passage ne les modifie ni ne les retire jamais, et un fichier à toi qui porte le nom d’un fichier du serveur reste à côté de lui.
+
 ## Déplacer vers les connaissances ou supprimer
 
 **Retirer du projet** déplace le fichier vers la bibliothèque de connaissances de l’organisation. Cette action ne le supprime pas.
@@ -71,6 +79,6 @@ Retirer le fichier du projet le rend visible par toute l’organisation. N’uti
 
 Pour retirer le fichier entièrement, choisis **Supprimer** dans son menu et lis la confirmation. Supprimer un dossier retire aussi les fichiers, sous-dossiers et entrées de recherche qu’il contient. Ces actions ne peuvent pas être annulées depuis l’arborescence. Une conservation légale ou un document maîtrisé protégé peut empêcher la suppression.
 
-**Supprimer** est proposé pour les fichiers téléversés ici et pour ceux qu’un agent a écrits dans le projet, comme des lectures ou des rapports générés. Un fichier synchronisé depuis un connector ne propose pas de suppression dans le projet, car la prochaine synchronisation le restaurerait ; retire-le plutôt à sa source.
+**Supprimer** est proposé pour les fichiers téléversés ici et pour ceux qu’un agent a écrits dans le projet, comme des lectures ou des rapports générés. Un fichier synchronisé depuis un connector ne propose pas de suppression dans le projet, car la prochaine synchronisation le restaurerait ; retire-le plutôt à sa source. Un fichier que la synchronisation WebDAV d’un projet garde ne propose pas non plus **Retirer du projet** : il reviendrait dans le projet au passage suivant et ferait échouer la synchronisation tant qu’il serait dans la bibliothèque.
 
 Si un fichier sert à plusieurs projets indépendants, envisage une copie partagée avec les équipes appropriées dans la [bibliothèque de connaissances](/fr/platform/knowledge/documents). Évite de conserver plusieurs versions contradictoires de la même politique.

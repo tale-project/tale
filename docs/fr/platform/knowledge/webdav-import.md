@@ -91,6 +91,7 @@ Si la connexion prend fin pendant un import, par exemple parce que le mot de pas
 - Une réponse qui ne nomme pas le dossier demandé, comme une page de connexion d’un pare-feu, est une erreur et jamais un dossier vide.
 - Tale ignore ce que serveurs et éditeurs laissent à côté des documents : les dossiers `@eaDir`, `#recycle` et `#snapshot` de Synology, les fichiers système comme `.DS_Store`, `Thumbs.db` et `desktop.ini`, et les fichiers de verrou et temporaires des éditeurs, comme les fichiers `~$`, `.tmp` et `.part`.
 - Un fichier qui dépasse la limite de téléversement de Tale n’est pas repris, comme pour les autres imports.
+- Un dossier du serveur n’est synchronisé qu’une seule fois. **Importation synchronisée** refuse un dossier qu’un projet synchronise déjà, un dossier qu’il contient et un dossier qui le contient. Elle indique que ce dossier chevauche un dossier qu’un projet synchronise et n’enregistre rien. Un fichier est un seul document de l’organisation : il ne peut pas être tenu à jour à deux endroits.
 
 Un dossier trop grand pour être listé fait échouer le passage, et rien n’est retiré pour autant : choisis plutôt des dossiers plus petits. Les limites :
 
@@ -109,7 +110,7 @@ Dans la colonne **Source**, un fichier venu d’un serveur porte une icône de s
 
 Pour garder les fichiers et mettre fin à une synchronisation, choisis **Arrêter la synchronisation** dans le menu de la ligne du fichier ou du dossier synchronisé : les fichiers importés restent dans ton espace de travail. Supprimer l’élément synchronisé dans Tale arrête aussi sa synchronisation. Ni l’un ni l’autre ne change rien sur le serveur. Tale n’y écrit jamais : un fichier supprimé dans Tale reste donc sur le NAS.
 
-Si un autre membre lance une importation synchronisée du même dossier sur le même serveur, la synchronisation passe à ce membre et s’exécute avec sa connexion.
+Si un autre membre lance une importation synchronisée du même dossier sur le même serveur, la synchronisation passe à ce membre et s’exécute avec sa connexion. Un dossier qu’un projet synchronise fait exception : il appartient au projet, et son importation synchronisée est refusée.
 
 ## Modifier ou terminer la connexion
 
@@ -121,7 +122,7 @@ Si un autre membre lance une importation synchronisée du même dossier sur le m
 
 Quand un passage ne peut pas lire le serveur, la cellule **Source** de la ligne du dossier remplace les flèches circulaires par un panneau d’avertissement rouge dont l’infobulle indique **Sync en échec**, ou par une prise débranchée rouge indiquant **À reconnecter**. L’icône ouvre la cause, le début des échecs et la connexion utilisée par la synchronisation. Les fichiers déjà synchronisés restent en place.
 
-- **À reconnecter** signifie que le serveur a refusé le mot de passe enregistré, ou que la connexion a été déconnectée. Le membre à qui appartient la connexion voit **Reconnecter le serveur WebDAV** dans ce dialogue : l’adresse et le nom d’utilisateur sont remplis, tu saisis le mot de passe, et la synchronisation reprend au passage suivant, dans environ 15 minutes. Les autres membres lisent qui demander, ou lancent une nouvelle importation synchronisée du même élément pour reprendre la synchronisation avec leur propre connexion.
+- **À reconnecter** signifie que le serveur a refusé le mot de passe enregistré, ou que la connexion a été déconnectée. Le membre à qui appartient la connexion voit **Reconnecter le serveur WebDAV** dans ce dialogue : l’adresse et le nom d’utilisateur sont remplis, tu saisis le mot de passe, et la synchronisation reprend au passage suivant, dans environ 15 minutes. Les autres membres lisent qui demander, ou lancent une nouvelle importation synchronisée du même élément pour reprendre la synchronisation avec leur propre connexion. La synchronisation d’un projet ne se reprend pas ainsi : son dialogue, dans l’onglet **Connaissances** du projet, indique seulement qui demander.
 - **Sync en échec** couvre ce qui peut passer tout seul : Tale réessaie environ toutes les 15 minutes et retire l’avis dès qu’un passage réussit. Les détails de l’erreur nomment la cause : un serveur éteint ou injoignable, un certificat expiré, un dossier trop grand pour être listé, un dossier synchronisé renommé, déplacé ou dont le partage n’est pas monté, un dossier qui ne liste aucun fichier alors que Tale en détient, un serveur que ton administration n’autorise plus (le message nomme l’hôte ; personne n’est invité à se reconnecter, et les documents restent), ou une synchronisation établie pour une adresse que tu as remplacée depuis.
 
 Tale ne met jamais sur le compte du mot de passe un serveur seulement absent : un délai dépassé, une connexion refusée ou une erreur du serveur fait échouer un passage, et le suivant réessaie.

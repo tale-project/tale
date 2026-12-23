@@ -125,4 +125,7 @@ who cannot read the project is refused with the project's own answer (`PROJECT_F
   [`.agents/repo.md`](../../../../../.agents/repo.md) records it.
 - **Deleting a project's synced folder over REST** is not held to FOLDER-R9: the REST error vocabulary
   (registry, OpenAPI document, API reference in three languages) has no word for it, so the app's
-  delete asks for the rule and the REST delete does not. The sync rebuilds what was deleted.
+  delete asks for the rule and the REST delete does not. The sync rebuilds what was deleted at its
+  next run, reading and indexing the files again as the project's spend, and the documents a person
+  put into a folder the sync had taken for its own go with it. The same key can already delete a
+  single synced file over REST.

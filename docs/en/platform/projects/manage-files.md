@@ -59,6 +59,14 @@ Uploading another file with the same name creates a separate document; a matchin
 
 A controlled record starts as a draft. **Replace file** updates a draft or opens the next draft from an approved version while preserving that approved version. **Submit for review** freezes the draft for the named reviewer. See [Controlled documents](/platform/knowledge/documents#revising-a-controlled-document) for the complete lifecycle and reviewer rules.
 
+## When a server folder fills the project
+
+A project can hold the documents of one folder of a WebDAV server, such as a Synology NAS. The folder's files sit at the top of the **Knowledge** tab and its subfolders directly under them, with no folder named for the server's, and Tale reads the server about every 15 minutes. [How a sync works](/platform/knowledge/webdav-import#how-a-sync-works) explains the runs.
+
+A line above the files says how the sync is doing: **Kept in step with a folder on a server**, **The sync with the server folder failed**, **The server connection has to be made again for the sync to resume**, or **Paused while this project is archived**. When a sync failed, the server icon beside the line opens the cause. The member whose connection the sync uses can connect the server again there, and everyone else reads whom to ask; a new sync import of the same folder does not take a project's sync over.
+
+The folders the sync fills cannot be renamed or deleted while it is active, because the next run would rebuild them; a delete answers that the folder is kept in step with a server. What you add yourself stays yours: files at the top or in a folder, and folders that hold none of the sync's files. A run never changes or removes them, and a file of yours with the name of a server file stays beside it.
+
 ## Move to Knowledge or delete
 
 **Remove from project** moves the file to the organization’s Knowledge library. It does not delete the file.
@@ -71,6 +79,6 @@ Removing a file from the project makes it visible to everyone in the organizatio
 
 To remove a file entirely, use **Delete** in its row menu and read the deletion confirmation. Folder deletion removes its contained files and subfolders as well as their search entries. These actions cannot be undone through the file tree. Legal holds and protected controlled records can block deletion.
 
-**Delete** is offered for files uploaded here and for files an agent wrote into the project, such as readings or generated reports. A file synced from a connector offers no Delete in the project, because the next sync would restore it; remove it at its source instead.
+**Delete** is offered for files uploaded here and for files an agent wrote into the project, such as readings or generated reports. A file synced from a connector offers no Delete in the project, because the next sync would restore it; remove it at its source instead. A file a project's WebDAV sync keeps offers no **Remove from project** either: it would go back to the project at the next run and fail the sync while it sits in the library.
 
 If a file serves several unrelated projects, consider keeping an appropriately scoped copy in the [Knowledge library](/platform/knowledge/documents). Avoid maintaining several conflicting copies of the same policy.
