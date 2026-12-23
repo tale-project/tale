@@ -839,11 +839,15 @@ member has connected the NAS and the base folder is named, the next run does the
 The member, the base folder, the teams and what to do with a gone folder are the trigger's fixed
 input, not part of the version: every run asks for the same pass, keeps no place and no count of
 its own, and a run that follows one that did the work finds nothing left to do. Naming another
-base folder, or another member, takes effect at the next run once the trigger is saved.
+base folder, or another member, takes effect at the next run once the trigger is saved. When the
+pass reads the NAS with a member's own connection, only that member, or an owner or admin, may save
+it (`AUTO-R81`), and the runs after it are asked as `CONN-R46` says.
 
-- **Example**: Noah's hourly pass made 12 projects at 09:00 → the 10:00 pass reports 12 unchanged.
-  He changes the base folder in the trigger at 10:30 → the 11:00 pass reads the new folder, and
-  version 1 is still the live one.
+- **Example**: Noah's own hourly pass made 12 projects at 09:00 → the 10:00 pass reports 12
+  unchanged. He changes the base folder in the trigger at 10:30 → the 11:00 pass reads the new
+  folder, and version 1 is still the live one.
+- **Example**: Noah, a Developer, makes the same change in Lena's pass for Mia → the save is
+  refused, and the 11:00 pass reads the folder Lena named.
 
 ### AUTO-R80 · Projects from folders names only its creator, unless an admin makes it
 
