@@ -11,7 +11,9 @@
 
 import path from 'node:path';
 
+import { PROJECT_SHARED_TEAMS_MAX } from '@tale/shared/schemas/projects';
 import { afterEach, describe, expect, it } from 'vitest';
+import { z } from 'zod';
 
 import { loadConnectorDefinitions } from '../connectors/catalog';
 import type { NativeConnectorContext } from '../connectors/dispatcher';
@@ -848,6 +850,19 @@ describe('projects from folders is made with what is known, and waits for the re
         problem.code,
       ]),
     ).toEqual([['member', 'required']]);
+  });
+
+  it('lets the trigger name as many teams as a project’s audience holds', () => {
+    // The step takes the same number (CONN-R37), so a template that allowed
+    // more would fail every run the trigger sent them to.
+    const inputs = z
+      .object({
+        properties: z.object({ teamIds: z.object({ maxItems: z.number() }) }),
+      })
+      .parse(documentOf(FOLDER_PROJECTS).inputs);
+    expect(inputs.properties.teamIds.maxItems).toBe(
+      PROJECT_SHARED_TEAMS_MAX + 1,
+    );
   });
 
   it('leaves the base folder empty in the trigger, where every run reads it', () => {
