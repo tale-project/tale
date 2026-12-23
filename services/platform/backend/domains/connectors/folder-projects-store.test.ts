@@ -1,0 +1,829 @@
+// @vitest-environment node
+
+/**
+ * The folder-projects natives over the platform's projects, syncs and WebDAV
+ * connections: whom a run acts as, what a refused connection or listing
+ * turns into, and that every query and write carries the call's
+ * organization. The domain services are doubles and `sql` records what it
+ * was asked; the real-Postgres proof of the unique keys and the transactions
+ * is the integration lane's.
+ */
+
+import type { Sql } from 'postgres';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import {
+  WebdavSourceError,
+  type WebdavSourceErrorCode,
+} from '../../core/webdav_source/connection.ts';
+import { authorizeActorRun } from '../automations/dispatch-store.ts';
+import { getRun } from '../automations/store.ts';
+import {
+  archiveProject,
+  createProject,
+  getProjectAuthContext,
+  ProjectError,
+  updateProjectIdentity,
+} from '../projects/service.ts';
+import type { FolderProjectsPorts } from './folder-projects-ports.ts';
+import { pgFolderProjectsStore } from './folder-projects-store.ts';
+
+vi.mock('@tale/shared/db/serializable', () => ({
+  transactSerializable: (_sql: unknown, work: (tx: object) => unknown) =>
+    work({ transaction: true }),
+}));
+vi.mock('../automations/store.ts', () => ({ getRun: vi.fn() }));
+vi.mock('../automations/dispatch-store.ts', () => ({
+  authorizeActorRun: vi.fn(),
+}));
+vi.mock('../projects/service.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../projects/service.ts')>()),
+  archiveProject: vi.fn(),
+  createProject: vi.fn(),
+  getProjectAuthContext: vi.fn(),
+  updateProjectIdentity: vi.fn(),
+}));
+vi.mock('../webdav_source/service.ts', () => ({
+  WEBDAV_RECONNECT_SENTENCE: 'Connect the WebDAV server again.',
+  markWebdavNeedsReauth: vi.fn(),
+  resolveWebdavSession: vi.fn(),
+}));
+
+const SYSTEM = {
+  organizationId: 'org_1',
+  userId: 'system',
+  role: 'owner',
+  teamIds: [],
+};
+const ADA = {
+  organizationId: 'org_1',
+  userId: 'user_ada',
+  role: 'editor',
+  teamIds: ['team_sales'],
+};
+const SESSION = {
+  baseUrl: 'https://nas.example.com:5006',
+  authorization: 'Basic x',
+  operatorAllowed: true,
+};
+
+/** `sql` as a tagged template that answers what a test queued and records
+ * what it was asked and with which values. */
+function recordingSql(...answers: unknown[][]) {
+  const queries: Array<{ text: string; values: unknown[] }> = [];
+  const queued = [...answers];
+  const sql = vi.fn((strings: TemplateStringsArray, ...values: unknown[]) => {
+    queries.push({ text: strings.join('?'), values });
+    return Promise.resolve(queued.shift() ?? []);
+  });
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a stub of the tagged template the store calls
+  return { sql: sql as unknown as Sql, queries };
+}
+
+function portsDouble() {
+  const ports = {
+    resolveSession: vi.fn<FolderProjectsPorts['resolveSession']>(() =>
+      Promise.resolve({ success: true, session: SESSION }),
+    ),
+    markNeedsReauth: vi.fn<FolderProjectsPorts['markNeedsReauth']>(() =>
+      Promise.resolve(),
+    ),
+    listSubfolders: vi.fn<FolderProjectsPorts['listSubfolders']>(() =>
+      Promise.resolve({
+        idSupport: 'provided',
+        folders: [
+          { name: 'Acme AG', path: '/clients/Acme AG', remoteId: '1001' },
+        ],
+      }),
+    ),
+    folderKey: vi.fn<FolderProjectsPorts['folderKey']>(
+      (baseUrl, remoteId) => `webdav-folder:${baseUrl}#${remoteId}`,
+    ),
+    ensureProjectSync: vi.fn<FolderProjectsPorts['ensureProjectSync']>(() =>
+      Promise.resolve({ status: 'created' }),
+    ),
+    listProjectSyncs: vi.fn<FolderProjectsPorts['listProjectSyncs']>(() =>
+      Promise.resolve([]),
+    ),
+  };
+  return ports;
+}
+
+/** An error the way `authorizeActorRun` raises one for an actor it cannot
+ * name: its class is private to its module, so it is known by its name. */
+function actorRefusal() {
+  return Object.assign(new Error('The caller is not a member.'), {
+    name: 'ActorAuthError',
+  });
+}
+
+function serverRefusal(code: WebdavSourceErrorCode, message: string) {
+  return new WebdavSourceError(code, message);
+}
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  vi.mocked(getRun).mockResolvedValue({
+    startedBy: 'trigger:trg_hourly',
+  } as never);
+  vi.mocked(getProjectAuthContext).mockResolvedValue(SYSTEM as never);
+  vi.mocked(authorizeActorRun).mockResolvedValue(ADA as never);
+});
+
+async function open(
+  options: {
+    sql?: Sql;
+    ports?: FolderProjectsPorts;
+    writes?: boolean;
+    organizationId?: string;
+  } = {},
+) {
+  const sql = options.sql ?? recordingSql().sql;
+  const ports = options.ports ?? portsDouble();
+  const opened = await pgFolderProjectsStore(sql, ports).forRun({
+    organizationId: options.organizationId ?? 'org_1',
+    runId: 'run_7',
+    writes: options.writes ?? true,
+  });
+  if (!opened.ok) {
+    throw new Error(`the run was refused: ${JSON.stringify(opened.refusal)}`);
+  }
+  return opened.run;
+}
+
+describe('a run acts as the person who started it, or as the automation [CONN-R33]', () => {
+  it('acts as the system owner for a run a trigger started [CONN-R33]', async () => {
+    const { sql } = recordingSql();
+    const store = pgFolderProjectsStore(sql, portsDouble());
+    const opened = await store.forRun({
+      organizationId: 'org_1',
+      runId: 'run_7',
+      writes: true,
+    });
+    expect(opened.ok).toBe(true);
+    expect(getRun).toHaveBeenCalledWith(sql, 'org_1', 'run_7');
+    expect(getProjectAuthContext).toHaveBeenCalledWith(sql, {
+      organizationId: 'org_1',
+      userId: 'system',
+      role: 'owner',
+    });
+    expect(authorizeActorRun).not.toHaveBeenCalled();
+  });
+
+  it('acts with the rights of the person who started the run [CONN-R33]', async () => {
+    vi.mocked(getRun).mockResolvedValue({
+      startedBy: 'user:user_ada',
+    } as never);
+    const run = await open();
+    vi.mocked(createProject).mockResolvedValue('proj_1');
+    await run.createProject({
+      externalItemId: 'k1',
+      name: 'Acme AG',
+      teamIds: [],
+    });
+    expect(authorizeActorRun).toHaveBeenCalledWith(
+      expect.anything(),
+      'org_1',
+      'user_ada',
+      'membership',
+    );
+    expect(createProject).toHaveBeenCalledWith(
+      expect.anything(),
+      ADA,
+      expect.anything(),
+    );
+    expect(getProjectAuthContext).not.toHaveBeenCalled();
+  });
+
+  it('reads an API key’s start as the member it names [CONN-R33]', async () => {
+    vi.mocked(getRun).mockResolvedValue({
+      startedBy: 'api-key:user_ada',
+    } as never);
+    const opened = await pgFolderProjectsStore(
+      recordingSql().sql,
+      portsDouble(),
+    ).forRun({ organizationId: 'org_1', runId: 'run_7', writes: true });
+    expect(opened.ok).toBe(true);
+    expect(authorizeActorRun).toHaveBeenCalledWith(
+      expect.anything(),
+      'org_1',
+      'user_ada',
+      'membership',
+    );
+  });
+
+  it('refuses a person who may not create projects when the call writes, not when it only reads [CONN-R33]', async () => {
+    vi.mocked(getRun).mockResolvedValue({
+      startedBy: 'user:user_vic',
+    } as never);
+    vi.mocked(authorizeActorRun).mockResolvedValue({
+      ...ADA,
+      userId: 'user_vic',
+      role: 'member',
+    } as never);
+    const store = pgFolderProjectsStore(recordingSql().sql, portsDouble());
+    await expect(
+      store.forRun({ organizationId: 'org_1', runId: 'run_7', writes: true }),
+    ).resolves.toEqual({ ok: false, refusal: { kind: 'not_allowed' } });
+    await expect(
+      store.forRun({ organizationId: 'org_1', runId: 'run_7', writes: false }),
+    ).resolves.toMatchObject({ ok: true });
+  });
+
+  it('answers a run that is gone, a person who left, and a run nobody who may change projects started, as a run with nobody to act as [CONN-R33]', async () => {
+    const store = pgFolderProjectsStore(recordingSql().sql, portsDouble());
+    const ask = () =>
+      store.forRun({ organizationId: 'org_1', runId: 'run_7', writes: true });
+    vi.mocked(getRun).mockResolvedValueOnce(null);
+    await expect(ask()).resolves.toEqual({
+      ok: false,
+      refusal: { kind: 'no_run' },
+    });
+    vi.mocked(getRun).mockResolvedValueOnce({
+      startedBy: 'user:user_gone',
+    } as never);
+    vi.mocked(authorizeActorRun).mockRejectedValueOnce(actorRefusal());
+    await expect(ask()).resolves.toEqual({
+      ok: false,
+      refusal: { kind: 'no_run' },
+    });
+    vi.mocked(getRun).mockResolvedValueOnce({
+      startedBy: 'dispatch:proj_1',
+    } as never);
+    await expect(ask()).resolves.toEqual({
+      ok: false,
+      refusal: { kind: 'no_run' },
+    });
+  });
+
+  it('lets a failure that is not a refusal of the actor through [CONN-R33]', async () => {
+    vi.mocked(getRun).mockResolvedValue({
+      startedBy: 'user:user_ada',
+    } as never);
+    vi.mocked(authorizeActorRun).mockRejectedValue(new Error('database down'));
+    await expect(
+      pgFolderProjectsStore(recordingSql().sql, portsDouble()).forRun({
+        organizationId: 'org_1',
+        runId: 'run_7',
+        writes: true,
+      }),
+    ).rejects.toThrow('database down');
+  });
+});
+
+describe('the member and the connection a listing needs [CONN-R34]', () => {
+  it('refuses a member who is not active in the organization, before any server is asked [CONN-R34]', async () => {
+    const ports = portsDouble();
+    const run = await open({ ports });
+    vi.mocked(authorizeActorRun).mockRejectedValue(actorRefusal());
+    await expect(
+      run.listFolders({ member: 'user_eve', baseFolder: '/clients' }),
+    ).resolves.toEqual({
+      ok: false,
+      refusal: { kind: 'member_unknown', member: 'user_eve' },
+    });
+    expect(authorizeActorRun).toHaveBeenCalledWith(
+      expect.anything(),
+      'org_1',
+      'user_eve',
+      'membership',
+    );
+    expect(ports.resolveSession).not.toHaveBeenCalled();
+    expect(ports.listSubfolders).not.toHaveBeenCalled();
+  });
+
+  it('opens the connection of the member of THIS organization [CONN-R34]', async () => {
+    const ports = portsDouble();
+    const run = await open({ ports, organizationId: 'org_9' });
+    await run.listFolders({ member: 'user_ada', baseFolder: '/clients' });
+    expect(ports.resolveSession).toHaveBeenCalledWith(expect.anything(), {
+      organizationId: 'org_9',
+      userId: 'user_ada',
+    });
+  });
+
+  it('says a missing or refused connection in the connection’s own sentence [CONN-R34]', async () => {
+    const ports = portsDouble();
+    ports.resolveSession.mockResolvedValue({
+      success: false,
+      error: 'The WebDAV server is not connected.',
+      needsReauth: true,
+    });
+    const run = await open({ ports });
+    await expect(
+      run.listFolders({ member: 'user_ada', baseFolder: '/clients' }),
+    ).resolves.toEqual({
+      ok: false,
+      refusal: {
+        kind: 'no_connection',
+        detail: 'The WebDAV server is not connected.',
+      },
+    });
+    expect(ports.listSubfolders).not.toHaveBeenCalled();
+  });
+
+  it.each<[WebdavSourceErrorCode, string, Record<string, unknown>, boolean]>([
+    [
+      'UNAUTHORIZED',
+      'The server refused the user name or password.',
+      { kind: 'no_connection', detail: 'Connect the WebDAV server again.' },
+      true,
+    ],
+    [
+      'HOST_REFUSED',
+      'This deployment does not allow connecting to that address.',
+      {
+        kind: 'no_connection',
+        detail: 'This deployment does not allow connecting to that address.',
+      },
+      false,
+    ],
+    [
+      'UNREACHABLE',
+      'The server did not answer in time.',
+      { kind: 'server_away', detail: 'The server did not answer in time.' },
+      false,
+    ],
+    [
+      'SERVER_ERROR',
+      'The server answered 503.',
+      { kind: 'server_away', detail: 'The server answered 503.' },
+      false,
+    ],
+    [
+      'NOT_FOUND',
+      '"/clients" was not found.',
+      { kind: 'listing_failed', detail: '"/clients" was not found.' },
+      false,
+    ],
+    [
+      'FORBIDDEN',
+      'The server refused access to "/clients".',
+      {
+        kind: 'listing_failed',
+        detail: 'The server refused access to "/clients".',
+      },
+      false,
+    ],
+    [
+      'LISTING_TOO_LARGE',
+      'The folder holds more than a listing can.',
+      {
+        kind: 'listing_failed',
+        detail: 'The folder holds more than a listing can.',
+      },
+      false,
+    ],
+  ])(
+    'turns a server’s %s into a refusal that says what to do, and asks for a new sign-in only for a refused password [CONN-R34]',
+    async (code, message, refusal, reauth) => {
+      const ports = portsDouble();
+      ports.listSubfolders.mockRejectedValue(serverRefusal(code, message));
+      const run = await open({ ports });
+      await expect(
+        run.listFolders({ member: 'user_ada', baseFolder: '/clients' }),
+      ).resolves.toEqual({ ok: false, refusal });
+      expect(ports.markNeedsReauth).toHaveBeenCalledTimes(reauth ? 1 : 0);
+      if (reauth) {
+        expect(ports.markNeedsReauth).toHaveBeenCalledWith(expect.anything(), {
+          organizationId: 'org_1',
+          userId: 'user_ada',
+        });
+      }
+    },
+  );
+
+  it('does not take a fault of the platform for a refusal of the server [CONN-R34]', async () => {
+    const ports = portsDouble();
+    ports.listSubfolders.mockRejectedValue(new TypeError('x is undefined'));
+    const run = await open({ ports });
+    await expect(
+      run.listFolders({ member: 'user_ada', baseFolder: '/clients' }),
+    ).rejects.toThrow(TypeError);
+  });
+});
+
+describe('the base folder is a path inside the connection [CONN-R35]', () => {
+  it.each(['/clients/../..', '..', '/a/./b', 'a\\b'])(
+    'refuses %j before a query is made or a server is asked [CONN-R35]',
+    async (baseFolder) => {
+      const { sql, queries } = recordingSql();
+      const ports = portsDouble();
+      const run = await open({ sql, ports });
+      queries.length = 0;
+      vi.mocked(authorizeActorRun).mockClear();
+      const answer = await run.listFolders({ member: 'user_ada', baseFolder });
+      expect(answer).toMatchObject({
+        ok: false,
+        refusal: { kind: 'base_folder_invalid' },
+      });
+      expect(queries).toEqual([]);
+      expect(authorizeActorRun).not.toHaveBeenCalled();
+      expect(ports.resolveSession).not.toHaveBeenCalled();
+      expect(ports.listSubfolders).not.toHaveBeenCalled();
+    },
+  );
+
+  it('names the base folder the way the server addresses it, once, for every later call [CONN-R35]', async () => {
+    const ports = portsDouble();
+    const run = await open({ ports });
+    const answer = await run.listFolders({
+      member: 'user_ada',
+      baseFolder: 'clients/',
+    });
+    expect(answer).toMatchObject({ ok: true, parentPath: '/clients' });
+    expect(ports.listSubfolders).toHaveBeenCalledWith(SESSION, '/clients');
+  });
+
+  it('keeps the server’s own spelling of a folder, never recomposing it [CONN-R35]', async () => {
+    const ports = portsDouble();
+    const decomposed = 'Z\u0075\u0308rich';
+    const run = await open({ ports });
+    await run.listFolders({ member: 'user_ada', baseFolder: decomposed });
+    expect(ports.listSubfolders).toHaveBeenCalledWith(
+      SESSION,
+      `/${decomposed}`,
+    );
+  });
+});
+
+describe('a folder is matched by the id its server gives it [CONN-R36]', () => {
+  it('builds each folder’s key from the server of the connection and the folder’s id [CONN-R36]', async () => {
+    const ports = portsDouble();
+    ports.listSubfolders.mockResolvedValue({
+      idSupport: 'provided',
+      folders: [
+        { name: 'Acme AG', path: '/clients/Acme AG', remoteId: '1001' },
+        { name: 'Odd', path: '/clients/Odd', remoteId: null },
+      ],
+    });
+    const run = await open({ ports });
+    await expect(
+      run.listFolders({ member: 'user_ada', baseFolder: '/clients' }),
+    ).resolves.toEqual({
+      ok: true,
+      parentPath: '/clients',
+      idSupport: 'provided',
+      folders: [
+        {
+          name: 'Acme AG',
+          path: '/clients/Acme AG',
+          remoteId: '1001',
+          externalItemId: 'webdav-folder:https://nas.example.com:5006#1001',
+        },
+        {
+          name: 'Odd',
+          path: '/clients/Odd',
+          remoteId: null,
+          externalItemId: null,
+        },
+      ],
+    });
+    expect(ports.folderKey).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives no folder an id when the server gives none, whatever it listed [CONN-R36]', async () => {
+    const ports = portsDouble();
+    ports.listSubfolders.mockResolvedValue({
+      idSupport: 'none',
+      folders: [
+        { name: 'Acme AG', path: '/clients/Acme AG', remoteId: '1001' },
+      ],
+    });
+    const run = await open({ ports });
+    const answer = await run.listFolders({
+      member: 'user_ada',
+      baseFolder: '/clients',
+    });
+    expect(answer).toMatchObject({
+      ok: true,
+      idSupport: 'none',
+      folders: [{ remoteId: null, externalItemId: null }],
+    });
+    expect(ports.folderKey).not.toHaveBeenCalled();
+  });
+});
+
+describe('a folder’s project is found, made and renamed [CONN-R37]', () => {
+  it('finds projects by their canonical keys in this organization only, answering under the keys asked [CONN-R37]', async () => {
+    const decomposed = 'webdav-folder:https://nas#Z\u0075\u0308rich';
+    const composed = decomposed.normalize('NFC');
+    const { sql, queries } = recordingSql([
+      {
+        externalItemId: composed,
+        id: 'proj_1',
+        name: 'Zürich',
+        archivedAt: null,
+      },
+      {
+        externalItemId: 'webdav-folder:https://nas#2',
+        id: 'proj_2',
+        name: 'Old',
+        archivedAt: 1_700_000_000_000,
+      },
+    ]);
+    const run = await open({ sql, organizationId: 'org_9' });
+    queries.length = 0;
+    const found = await run.findProjects([
+      decomposed,
+      'webdav-folder:https://nas#2',
+    ]);
+    expect(queries).toHaveLength(1);
+    expect(queries[0]?.values).toEqual([
+      'org_9',
+      [composed, 'webdav-folder:https://nas#2'],
+    ]);
+    expect(queries[0]?.text).toContain('org_id =');
+    expect(found.get(decomposed)).toEqual({
+      id: 'proj_1',
+      name: 'Zürich',
+      archived: false,
+    });
+    expect(found.get('webdav-folder:https://nas#2')).toMatchObject({
+      archived: true,
+    });
+  });
+
+  it('asks nothing when there is nothing to find [CONN-R37]', async () => {
+    const { sql, queries } = recordingSql();
+    const run = await open({ sql });
+    queries.length = 0;
+    await expect(run.findProjects([])).resolves.toEqual(new Map());
+    expect(queries).toEqual([]);
+  });
+
+  it('creates the project under the run’s principal, open to the teams named, with a task prefix that gives way [CONN-R37]', async () => {
+    vi.mocked(createProject).mockResolvedValue('proj_new');
+    const run = await open();
+    await expect(
+      run.createProject({
+        externalItemId: 'webdav-folder:https://nas#1001',
+        name: 'Acme AG',
+        teamIds: ['team_sales'],
+      }),
+    ).resolves.toEqual({ ok: true, projectId: 'proj_new' });
+    expect(createProject).toHaveBeenCalledWith(expect.anything(), SYSTEM, {
+      name: 'Acme AG',
+      externalItemId: 'webdav-folder:https://nas#1001',
+      teamIds: ['team_sales'],
+      deriveKeyOnCollision: true,
+    });
+  });
+
+  it('derives the task prefix again when a create beside it took the one it had [CONN-R37]', async () => {
+    vi.mocked(createProject)
+      .mockRejectedValueOnce(
+        Object.assign(new Error('duplicate key'), {
+          code: '23505',
+          constraint_name: 'projects_org_key',
+        }),
+      )
+      .mockResolvedValueOnce('proj_new');
+    const run = await open();
+    await expect(
+      run.createProject({ externalItemId: 'k1', name: 'Acme AG', teamIds: [] }),
+    ).resolves.toEqual({ ok: true, projectId: 'proj_new' });
+    expect(createProject).toHaveBeenCalledTimes(2);
+  });
+
+  it('gives up on a task prefix after three tries and says the next run tries again [CONN-R37]', async () => {
+    vi.mocked(createProject).mockRejectedValue(
+      Object.assign(new Error('duplicate key'), {
+        code: '23505',
+        constraint_name: 'projects_org_key',
+      }),
+    );
+    const run = await open();
+    const answer = await run.createProject({
+      externalItemId: 'k1',
+      name: 'Acme AG',
+      teamIds: [],
+    });
+    expect(answer).toMatchObject({ ok: false, kind: 'refused' });
+    expect(createProject).toHaveBeenCalledTimes(3);
+  });
+
+  it('answers a key a project already holds as taken, from the check and from the index [CONN-R37]', async () => {
+    const run = await open();
+    vi.mocked(createProject).mockRejectedValueOnce(
+      new ProjectError(
+        'PROJECT_DUPLICATE_EXTERNAL_ID',
+        'A project with externalItemId "k1" already exists',
+        409,
+      ),
+    );
+    await expect(
+      run.createProject({ externalItemId: 'k1', name: 'A', teamIds: [] }),
+    ).resolves.toEqual({ ok: false, kind: 'key_taken' });
+    for (const constraint of [
+      'projects_org_external_item',
+      'projects_org_external_item_canonical',
+    ]) {
+      vi.mocked(createProject).mockRejectedValueOnce(
+        Object.assign(new Error('duplicate key'), {
+          code: '23505',
+          constraint_name: constraint,
+        }),
+      );
+      await expect(
+        run.createProject({ externalItemId: 'k1', name: 'A', teamIds: [] }),
+      ).resolves.toEqual({ ok: false, kind: 'key_taken' });
+    }
+  });
+
+  it('says what the project domain refused in its own words, and lets a fault through [CONN-R37]', async () => {
+    const run = await open();
+    vi.mocked(createProject).mockRejectedValueOnce(
+      new ProjectError(
+        'PROJECT_SHARING_INVALID',
+        'Unknown team in project sharing',
+      ),
+    );
+    await expect(
+      run.createProject({ externalItemId: 'k1', name: 'A', teamIds: ['x'] }),
+    ).resolves.toEqual({
+      ok: false,
+      kind: 'refused',
+      detail: 'Unknown team in project sharing',
+    });
+    vi.mocked(createProject).mockRejectedValueOnce(new Error('database down'));
+    await expect(
+      run.createProject({ externalItemId: 'k1', name: 'A', teamIds: [] }),
+    ).rejects.toThrow('database down');
+  });
+
+  it('renames through the project’s own identity update, which writes nothing for a name already right [CONN-R37]', async () => {
+    vi.mocked(updateProjectIdentity).mockResolvedValue(undefined);
+    const run = await open();
+    await expect(
+      run.renameProject({ projectId: 'proj_1', name: 'Acme Holding AG' }),
+    ).resolves.toEqual({ ok: true });
+    expect(updateProjectIdentity).toHaveBeenCalledWith(
+      expect.anything(),
+      SYSTEM,
+      { projectId: 'proj_1', name: 'Acme Holding AG' },
+    );
+  });
+
+  it('answers an archived project as archived, and another refusal in its words [CONN-R37]', async () => {
+    const run = await open();
+    vi.mocked(updateProjectIdentity).mockRejectedValueOnce(
+      new ProjectError('PROJECT_ARCHIVED', 'Project is archived', 403),
+    );
+    await expect(
+      run.renameProject({ projectId: 'proj_1', name: 'A' }),
+    ).resolves.toEqual({ ok: false, kind: 'archived' });
+    vi.mocked(updateProjectIdentity).mockRejectedValueOnce(
+      new ProjectError('RBAC_FORBIDDEN', 'Editor role required', 403),
+    );
+    await expect(
+      run.renameProject({ projectId: 'proj_1', name: 'A' }),
+    ).resolves.toEqual({
+      ok: false,
+      kind: 'refused',
+      detail: 'Editor role required',
+    });
+  });
+});
+
+describe('a project gets one sync of its folder [CONN-R38]', () => {
+  const folder = { path: '/clients/Acme AG', remoteId: '1001' };
+
+  it('asks the project syncs for one, under the member’s connection and this organization [CONN-R38]', async () => {
+    const ports = portsDouble();
+    const run = await open({ ports, organizationId: 'org_9' });
+    await expect(
+      run.ensureSync({
+        member: 'user_ada',
+        projectId: 'proj_1',
+        folder,
+        parentPath: '/clients',
+      }),
+    ).resolves.toEqual({ ok: true, status: 'created' });
+    expect(ports.ensureProjectSync).toHaveBeenCalledWith({
+      organizationId: 'org_9',
+      userId: 'user_ada',
+      projectId: 'proj_1',
+      remotePath: '/clients/Acme AG',
+      remoteId: '1001',
+      parentPath: '/clients',
+    });
+  });
+
+  it.each([
+    [{ status: 'existing' as const }, { ok: true, status: 'existing' }],
+    [
+      { status: 'repoint_needed' as const, pointsAt: '/old' },
+      { ok: true, status: 'repoint_needed', pointsAt: '/old' },
+    ],
+    [
+      { status: 'refused' as const, detail: 'Not this connection.' },
+      { ok: false, kind: 'refused', detail: 'Not this connection.' },
+    ],
+  ])('passes %j on as the native reads it [CONN-R38]', async (answer, read) => {
+    const ports = portsDouble();
+    ports.ensureProjectSync.mockResolvedValue(answer);
+    const run = await open({ ports });
+    await expect(
+      run.ensureSync({
+        member: 'user_ada',
+        projectId: 'proj_1',
+        folder,
+        parentPath: '/clients',
+      }),
+    ).resolves.toEqual(read);
+  });
+
+  it('makes no sync for a member who is no longer active, and asks about each member once [CONN-R38]', async () => {
+    const ports = portsDouble();
+    const run = await open({ ports });
+    vi.mocked(authorizeActorRun).mockClear();
+    const args = {
+      member: 'user_ada',
+      projectId: 'proj_1',
+      folder,
+      parentPath: '/clients',
+    };
+    await run.ensureSync(args);
+    await run.ensureSync({ ...args, projectId: 'proj_2' });
+    expect(authorizeActorRun).toHaveBeenCalledTimes(1);
+    vi.mocked(authorizeActorRun).mockRejectedValue(actorRefusal());
+    ports.ensureProjectSync.mockClear();
+    await expect(
+      run.ensureSync({ ...args, member: 'user_eve' }),
+    ).resolves.toMatchObject({ ok: false, kind: 'refused' });
+    expect(ports.ensureProjectSync).not.toHaveBeenCalled();
+  });
+});
+
+describe('a project whose folder is gone is found among the syncs of the base folder [CONN-R39]', () => {
+  it('joins the syncs of the base folder with this organization’s projects, and drops one whose project is not here [CONN-R39]', async () => {
+    const ports = portsDouble();
+    ports.listProjectSyncs.mockResolvedValue([
+      { projectId: 'proj_1', remoteId: '1001', remotePath: '/clients/Acme AG' },
+      { projectId: 'proj_2', remoteId: null, remotePath: '/clients/Old' },
+      { projectId: 'proj_other', remoteId: '9', remotePath: '/clients/Zed' },
+    ]);
+    const { sql, queries } = recordingSql([
+      { id: 'proj_1', name: 'Acme AG', archivedAt: null },
+      { id: 'proj_2', name: 'Old', archivedAt: 1_700_000_000_000 },
+    ]);
+    const run = await open({ sql, ports, organizationId: 'org_9' });
+    queries.length = 0;
+    const bound = await run.boundProjects({ parentPath: '/clients' });
+    expect(ports.listProjectSyncs).toHaveBeenCalledWith({
+      organizationId: 'org_9',
+      parentPath: '/clients',
+    });
+    expect(queries[0]?.values).toEqual([
+      'org_9',
+      ['proj_1', 'proj_2', 'proj_other'],
+    ]);
+    expect(bound).toEqual([
+      {
+        projectId: 'proj_1',
+        projectName: 'Acme AG',
+        archived: false,
+        remoteId: '1001',
+        remotePath: '/clients/Acme AG',
+      },
+      {
+        projectId: 'proj_2',
+        projectName: 'Old',
+        archived: true,
+        remoteId: null,
+        remotePath: '/clients/Old',
+      },
+    ]);
+  });
+
+  it('asks no project when no sync is bound to the base folder [CONN-R39]', async () => {
+    const { sql, queries } = recordingSql();
+    const run = await open({ sql });
+    queries.length = 0;
+    await expect(
+      run.boundProjects({ parentPath: '/clients' }),
+    ).resolves.toEqual([]);
+    expect(queries).toEqual([]);
+  });
+
+  it('archives through the project’s own archive, as the run’s principal, and says why when it cannot [CONN-R39]', async () => {
+    vi.mocked(archiveProject).mockResolvedValue(undefined);
+    const run = await open();
+    await expect(run.archiveProject({ projectId: 'proj_1' })).resolves.toEqual({
+      ok: true,
+    });
+    expect(archiveProject).toHaveBeenCalledWith(
+      expect.anything(),
+      SYSTEM,
+      'proj_1',
+    );
+    vi.mocked(archiveProject).mockRejectedValueOnce(
+      new ProjectError('ROLE_FORBIDDEN', 'Admin role required', 403),
+    );
+    await expect(run.archiveProject({ projectId: 'proj_1' })).resolves.toEqual({
+      ok: false,
+      detail: 'Admin role required',
+    });
+  });
+});

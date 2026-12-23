@@ -1,0 +1,140 @@
+import type { Sql } from 'postgres';
+
+import type { WebdavSession } from '../../core/webdav_source/client.ts';
+import {
+  markWebdavNeedsReauth,
+  resolveWebdavSession,
+  type ResolveSessionResult,
+  type WebdavConnectionRef,
+} from '../webdav_source/service.ts';
+
+/**
+ * What the folder-projects store takes from the WebDAV file source and from
+ * the syncs of project folders, as the shapes the store needs and no more.
+ *
+ * Two of its sources are built beside it: the listing of a folder's direct
+ * subfolders with the ids the server gives them, and the sync that fills a
+ * PROJECT from one folder. The store codes against the shapes below and
+ * never imports either, so the modules can land in any order; the one place
+ * that joins them is {@link liveFolderProjectsPorts}, at the foot of this
+ * file. Nothing else in the store names where a function comes from.
+ */
+
+/** The direct subfolders of a folder, as the server listed them. */
+export interface FolderIdentityListing {
+  /** Whether the server gives folders an id at all. */
+  readonly idSupport: 'provided' | 'none';
+  readonly folders: ReadonlyArray<{
+    readonly name: string;
+    /** The folder's path on the server. */
+    readonly path: string;
+    /** The id the server gave this folder; null when it gave it none. */
+    readonly remoteId: string | null;
+  }>;
+}
+
+/** A project's sync, as the store needs to read it. */
+export interface ProjectSyncConfig {
+  readonly projectId: string;
+  /** The id the folder had when the sync was made; null for one made
+   * without. */
+  readonly remoteId: string | null;
+  /** The folder's path as the sync last knew it. */
+  readonly remotePath: string;
+}
+
+/**
+ * What making a project's sync came to.
+ *
+ * `existing` is also the answer for a sync bound to the SAME folder (the
+ * same id) under an older path: a folder renamed on the server is the
+ * normal case, the sync follows it by its id, and a pass that called it
+ * a failure would raise an alarm at every rename.
+ */
+export type ProjectSyncAnswer =
+  | { readonly status: 'created' | 'existing' }
+  /** The project has a sync bound to ANOTHER folder than the one named (a
+   * different id, or none); it was left as it was. */
+  | { readonly status: 'repoint_needed'; readonly pointsAt: string }
+  /** The sync was not made; `detail` is a sentence a person can read. */
+  | { readonly status: 'refused'; readonly detail: string };
+
+export interface FolderProjectsPorts {
+  /** The member's WebDAV connection, ready to dial. */
+  resolveSession(
+    sql: Sql,
+    ref: WebdavConnectionRef,
+  ): Promise<ResolveSessionResult>;
+  /** The server refused the member's password: ask them to connect again. */
+  markNeedsReauth(sql: Sql, ref: WebdavConnectionRef): Promise<void>;
+  /** The direct subfolders of `parentPath`, each with the id the server
+   * gives it. Throws a `WebdavSourceError` for what the server refused. */
+  listSubfolders(
+    session: WebdavSession,
+    parentPath: string,
+  ): Promise<FolderIdentityListing>;
+  /** The key a folder's project carries: the server and the folder's id. */
+  folderKey(baseUrl: string, remoteId: string): string;
+  /** One sync for a project's folder, made once for the project. */
+  ensureProjectSync(args: {
+    organizationId: string;
+    userId: string;
+    projectId: string;
+    remotePath: string;
+    remoteId: string;
+    parentPath: string;
+  }): Promise<ProjectSyncAnswer>;
+  /** The syncs of projects whose folder lies directly in `parentPath`. */
+  listProjectSyncs(args: {
+    organizationId: string;
+    parentPath: string;
+  }): Promise<readonly ProjectSyncConfig[]>;
+}
+
+/** A source the store needs that this build does not have yet. */
+class SourceNotJoined extends Error {
+  override readonly name = 'SourceNotJoined';
+  constructor(what: string) {
+    super(
+      `folder-projects cannot run in this build: ${what} is not joined in folder-projects-ports.ts`,
+    );
+  }
+}
+
+function notJoined(what: string): () => Promise<never> {
+  return () => Promise.reject(new SourceNotJoined(what));
+}
+
+/**
+ * The ports as the platform runs them.
+ *
+ * INTEGRATOR: this is the one place the units built beside the store are
+ * joined. The WebDAV connection is the file source's own; the other four
+ * are not in this build, and each stops the connector with a sentence that
+ * says so, rather than guessing:
+ *
+ *  - `listSubfolders` and `folderKey`: the folder-id reading of the WebDAV
+ *    client (`listSubfolders(session, parentPath)` answering
+ *    `{ idSupport, folders: [{ name, path, remoteId }] }`, and
+ *    `folderKey(baseUrl, remoteId)`);
+ *  - `ensureProjectSync` and `listProjectSyncs`: the project-scoped sync of
+ *    the WebDAV source (`createWebdavProjectSyncConfig` and
+ *    `listWebdavProjectSyncConfigs`), their answers shaped into
+ *    {@link ProjectSyncAnswer} and {@link ProjectSyncConfig}. The store
+ *    names the base folder once (`parentPath`, as the server spells it) and
+ *    passes that same string to both, so a sync is found under the folder
+ *    it was made for. A sync with the folder's own id answers `existing`
+ *    whatever path it holds.
+ */
+export function liveFolderProjectsPorts(): FolderProjectsPorts {
+  return {
+    resolveSession: resolveWebdavSession,
+    markNeedsReauth: markWebdavNeedsReauth,
+    listSubfolders: notJoined('the listing of folders with their ids'),
+    folderKey: () => {
+      throw new SourceNotJoined('the key of a folder');
+    },
+    ensureProjectSync: notJoined('the sync of a project folder'),
+    listProjectSyncs: notJoined('the list of project syncs'),
+  };
+}

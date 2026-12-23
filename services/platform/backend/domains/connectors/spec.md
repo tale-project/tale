@@ -372,6 +372,135 @@ blanks names none.
   screen asks for access to mailboxes she can open, and the new credential works in
   `support@example.com` from its first call.
 
+## Keeping projects in step with the folders of a NAS
+
+The Projects from folders connector (`folder-projects`) lets one automation step keep the
+organization's projects in step with the direct subfolders of one base folder on a WebDAV server,
+such as a Synology NAS: `preview` lists the folders and the project each already has, and `sync`
+makes and renames projects and gives each one the sync of its own folder. It reads the folders with
+the WebDAV connection of the member the step names, and acts as the run it is a step of.
+
+### CONN-R33 · A projects-from-folders step acts as its run, and only as one
+
+Which run a step belongs to comes from the call itself, and so does the organization, never from
+the step's input. A call that is not a step of an automation run is refused before anything is
+opened (`CALLER_UNKNOWN`). A run a person started changes projects with that person's rights; a run
+a schedule or another trigger started changes them as the automation alone, which records `system`
+as the creator. A person who may not create projects fails the step
+(`FOLDER_PROJECTS_NOT_ALLOWED`); so does a run that is gone, or whose person has left, with a
+sentence that says there is nobody to act as.
+
+- **Example**: Mia's hourly automation runs on its schedule → the projects it makes are made by the
+  automation alone. Noah, a Member, starts the same automation by hand → the step fails and says a
+  run he started may not change projects.
+
+### CONN-R34 · The member a step names must be active, with a connection that works
+
+The step reads the folders with the WebDAV connection of the member it names, who must be an
+active member of this organization (`FOLDER_PROJECTS_MEMBER_UNKNOWN`). A missing connection, a
+password the server refused, or an address this deployment does not admit fails with
+`FOLDER_PROJECTS_NO_CONNECTION`, and a refused password also asks the member to connect again. A
+server that does not answer fails with `FOLDER_PROJECTS_SERVER_AWAY`, which a schedule does not
+count toward its pause, and a base folder the server cannot list with
+`FOLDER_PROJECTS_LISTING_FAILED`. A failed listing changes nothing.
+
+- **Example**: Ada changed her NAS password → the 06:00 pass fails with a sentence saying her
+  connection must be made again, her Documents page asks her to connect again, and no project
+  moved.
+
+### CONN-R35 · Only the direct subfolders of a base folder inside the connection count
+
+The base folder is read below the connection's address and spelled the way the server spells it.
+A path that names nothing, or that leaves the connection (`..`, `.`, a backslash), is refused as an
+input that does not fit, before anything is asked. Only the folders directly in it count, never
+the folders inside them.
+
+- **Example**: Mia names `/Clients/../..` → the step fails as an input that does not fit. She
+  names `/Clients` → each of its folders, and none of the folders inside them, is a candidate for a
+  project.
+
+### CONN-R36 · A folder is matched by the id its server gives it, never by its path
+
+A folder's project is found by a key built from the server and the folder's id, so renaming or
+moving the folder keeps it the same project. A server that gives its folders no id is refused
+(`FOLDER_PROJECTS_NO_FOLDER_IDS`) and nothing is written; the preview still lists the folders and
+says so. A folder the server gave no id in an otherwise numbered listing, and folders that share
+an id, fail alone.
+
+- **Example**: Ada's NAS gives its folders no id → `sync` changes nothing and says the server tells
+  folders apart by their path alone, while `preview` still lists "Acme AG", without an id.
+
+### CONN-R37 · A folder's project is made when missing, and named after the folder
+
+A folder without a project gets one named after the folder (composed, trimmed, and cut at 80
+characters with an ellipsis), open to every member or to the teams the step names, made by the
+run's principal. The teams are set when a project is made and never changed by a later pass. A
+project named otherwise is renamed to the folder's name at the next pass, so a name changed by hand
+is reset and a rename on the server is followed; a name already right writes nothing. Running the
+step again changes nothing more.
+
+- **Example**: Ada renames the NAS folder "Acme AG" to "Acme Holding AG" → at the next pass the
+  project "Acme AG" is renamed, not made again. A colleague who renamed the project by hand finds
+  the folder's name back.
+
+### CONN-R38 · Each project gets one sync of its folder, and a sync elsewhere is reported
+
+Each project that is made, renamed or already right gets one sync of its own folder, under the
+member's connection, and a project that has one keeps it. A project whose sync points at another
+folder is reported as failed, with where it points, and left as it is: moving a sync is a person's
+decision.
+
+- **Example**: Lena's project "Acme AG" has a sync pointing at `/Clients/Acme (old)` → the pass
+  reports that folder as failed and names the old path, and leaves the sync where it is.
+
+### CONN-R39 · A project whose folder is gone is reported, and archived only when asked
+
+A project bound to the base folder whose folder id the listing no longer holds is reported as gone.
+It is archived only when the step says `archive`, and no project is ever deleted. A listing that
+failed, came back empty, was cut at 500 folders, or lacks an id for a folder it lists says nothing
+about what is gone, so nothing is.
+
+- **Example**: Noah's step archives gone folders, and a NAS share is unmounted for an hour → the
+  listing is empty and no project is archived. Later "Beta GmbH" is deleted for good → its project
+  is archived at the next pass.
+
+### CONN-R40 · One folder's failure never stops the others
+
+Folders are handled four at a time, at most 500 for a step (the rest are reported as cut), and for
+at most five minutes, after which each folder not yet reached is reported failed. A folder that
+fails is reported with a sentence and the pass goes on. The step fails only when the listing fails
+or every folder failed (`FOLDER_PROJECTS_ALL_FAILED`).
+
+- **Example**: One of Mia's 40 folders names a team that no longer exists → that folder is reported
+  failed with the reason, the other 39 are made, and the step succeeds.
+
+### CONN-R41 · Another organization's projects are never read or changed
+
+Projects, keys and syncs are looked up and changed only in the call's organization, so two
+organizations whose servers give a folder the same id keep separate projects. A key that a project
+holds but the lookup cannot match to the folder fails that folder, not the pass.
+
+- **Example**: Ada's NAS and Eli's NAS both give a folder the id 1001 → each organization's pass
+  finds and renames only its own project for it.
+
+### CONN-R42 · An archived project is neither renamed nor synced
+
+A folder whose project is archived is reported as skipped: the project keeps its name and gets no
+sync, until a person restores it.
+
+- **Example**: Mia archives "Beta GmbH" → the next pass reports that folder as skipped, and the
+  project is not renamed or synced.
+
+### CONN-R43 · The connector is the platform's own, and no agent is offered it
+
+It has nothing to connect, is not among the connectors an agent can be equipped with, and its
+changing step is not one an agent's bridge runs. Its write needs no approval, as the writes of the
+platform's own connectors do.
+
+- **Example**: Noah equips an agent in a project → Projects from folders is not among the
+  connectors offered, and an agent that names its sync is told that changes are not available to
+  it.
+
 ## Not yet
 
 - **The catalog of connectors**, what each can do, and which need an approval before they
@@ -382,3 +511,20 @@ blanks names none.
 - **Documents a connector reads and writes** (`document-store.ts`, `document-listing.ts`,
   `blob-sink.ts`), and events Slack sends (`slack-events.ts`).
 - **The size of the limit** in `CONN-R6`.
+- **Projects from folders: the files a project holds.** What fills a project from its folder
+  (reading, mirroring, pruning, a renamed folder followed by its id) is the WebDAV file source's.
+- **Projects from folders: the unique key and the transactions** the store relies on are proved
+  against real Postgres by the integration lane, not by the rules above.
+- **Undecided: may a step use the WebDAV connection of a member other than the one who set the
+  automation up?** Today any active member named by user id is used, as the template's member
+  question puts it; the other reading is that only the one who set it up, or an administrator,
+  may name them.
+- **Undecided: should a project somebody made by hand with a folder's key be adopted?** Today it is
+  found by its key and treated as the folder's own (renamed, given a sync), which is how a pass
+  that was cut after the project and before its sync is repaired; the other reading refuses a
+  project no pass of the step made.
+- **Undecided: should a folder moved to another base folder count as gone?** Today a folder the
+  base folder's listing no longer holds is gone from it, wherever it went, so a step that archives
+  gone folders archives the project of a folder moved into a base folder another step manages; the
+  other reading looks the folder's id up elsewhere first, which needs a server that can find a
+  folder by its id outside one parent.

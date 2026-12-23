@@ -1,0 +1,419 @@
+import { transactSerializable } from '@tale/shared/db/serializable';
+import type { Sql } from 'postgres';
+
+import type {
+  FolderProject,
+  FolderProjectArchived,
+  FolderProjectBound,
+  FolderProjectCreated,
+  FolderProjectRenamed,
+  FolderProjectsListing,
+  FolderProjectsRefusal,
+  FolderProjectsRun,
+  FolderProjectSynced,
+  WorkflowFolderProjectsStore,
+} from '../../../lib/connectors/natives/index.ts';
+import { parseRunStarter } from '../../../lib/shared/run-starter.ts';
+import { canonicalExternalKey } from '../../../lib/shared/utils/external-key.ts';
+import {
+  normalizeRemotePath,
+  WebdavSourceError,
+} from '../../core/webdav_source/connection.ts';
+import { authorizeActorRun } from '../automations/dispatch-store.ts';
+import { getRun } from '../automations/store.ts';
+import {
+  archiveProject,
+  assertCanCreateProjects,
+  createProject,
+  getProjectAuthContext,
+  ProjectError,
+  updateProjectIdentity,
+  type ProjectAuthContext,
+} from '../projects/service.ts';
+import { WEBDAV_RECONNECT_SENTENCE } from '../webdav_source/service.ts';
+import {
+  liveFolderProjectsPorts,
+  type FolderProjectsPorts,
+} from './folder-projects-ports.ts';
+
+/**
+ * The folder-projects natives over the platform's projects, their syncs and
+ * the members' WebDAV connections — what `folder-projects.preview` and
+ * `.sync` act through.
+ *
+ * A run is opened once per call, and with it who it acts as: the person who
+ * started the run, with their rights, or — for a run a schedule or another
+ * trigger started — the platform's own `system` owner, as the task natives
+ * do. Every query and every write after it carries the organization the call
+ * came from; a project id or key from another organization finds nothing.
+ */
+
+/** Whether `error` is the refusal of an actor the platform cannot name (the
+ * person left, or never was a member). The class is private to its module,
+ * so it is read by name, as the task store reads it. */
+function isActorRefusal(error: unknown): boolean {
+  return error instanceof Error && error.name === 'ActorAuthError';
+}
+
+/** The unique index a Postgres 23505 names, or '' for any other error. */
+function violatedIndex(error: unknown): string {
+  if (error === null || typeof error !== 'object') return '';
+  if (Reflect.get(error, 'code') !== '23505') return '';
+  const name: unknown = Reflect.get(error, 'constraint_name');
+  return typeof name === 'string' ? name : '';
+}
+
+/** How often a create looks for a free project key again when a concurrent
+ * create took the one it derived. */
+const KEY_ATTEMPTS = 3;
+
+/** What a server's refusal means for a call: the connection, the server's
+ * answer, or the base folder. */
+function serverRefusal(error: WebdavSourceError): FolderProjectsRefusal {
+  switch (error.code) {
+    case 'UNAUTHORIZED':
+      return { kind: 'no_connection', detail: WEBDAV_RECONNECT_SENTENCE };
+    case 'HOST_REFUSED':
+      return { kind: 'no_connection', detail: error.message };
+    case 'UNREACHABLE':
+    case 'SERVER_ERROR':
+      return { kind: 'server_away', detail: error.message };
+    case 'INVALID_URL':
+      return { kind: 'base_folder_invalid', detail: error.message };
+    default:
+      return { kind: 'listing_failed', detail: error.message };
+  }
+}
+
+/** The principal a run acts as. */
+async function principalOf(
+  sql: Sql,
+  organizationId: string,
+  runId: string,
+): Promise<
+  | { ok: true; auth: ProjectAuthContext }
+  | { ok: false; refusal: FolderProjectsRefusal }
+> {
+  const run = await getRun(sql, organizationId, runId);
+  if (run === null) return { ok: false, refusal: { kind: 'no_run' } };
+  const starter = parseRunStarter(run.startedBy);
+  if (starter.kind === 'trigger') {
+    return {
+      ok: true,
+      auth: await getProjectAuthContext(sql, {
+        organizationId,
+        userId: 'system',
+        role: 'owner',
+      }),
+    };
+  }
+  if (starter.kind === 'user' || starter.kind === 'api-key') {
+    try {
+      return {
+        ok: true,
+        auth: await authorizeActorRun(
+          sql,
+          organizationId,
+          starter.userId,
+          'membership',
+        ),
+      };
+    } catch (error) {
+      if (isActorRefusal(error)) {
+        return { ok: false, refusal: { kind: 'no_run' } };
+      }
+      throw error;
+    }
+  }
+  // The project's dispatch, or a door this build does not know: nobody who
+  // may change projects.
+  return { ok: false, refusal: { kind: 'no_run' } };
+}
+
+function runOf(
+  sql: Sql,
+  ports: FolderProjectsPorts,
+  organizationId: string,
+  auth: ProjectAuthContext,
+): FolderProjectsRun {
+  /** Members this run already knows to be active. */
+  const activeMembers = new Set<string>();
+  const isActiveMember = async (member: string): Promise<boolean> => {
+    if (activeMembers.has(member)) return true;
+    try {
+      await authorizeActorRun(sql, organizationId, member, 'membership');
+    } catch (error) {
+      if (isActorRefusal(error)) return false;
+      throw error;
+    }
+    activeMembers.add(member);
+    return true;
+  };
+
+  return {
+    async listFolders({ member, baseFolder }): Promise<FolderProjectsListing> {
+      // The path first, before anything is read: a path that leaves the
+      // connection is refused without a query.
+      let parentPath: string;
+      try {
+        parentPath = normalizeRemotePath(baseFolder);
+      } catch (error) {
+        if (error instanceof WebdavSourceError) {
+          return {
+            ok: false,
+            refusal: { kind: 'base_folder_invalid', detail: error.message },
+          };
+        }
+        throw error;
+      }
+      if (!(await isActiveMember(member))) {
+        return { ok: false, refusal: { kind: 'member_unknown', member } };
+      }
+      const ref = { organizationId, userId: member };
+      const resolved = await ports.resolveSession(sql, ref);
+      if (!resolved.success) {
+        return {
+          ok: false,
+          refusal: { kind: 'no_connection', detail: resolved.error },
+        };
+      }
+      try {
+        const listing = await ports.listSubfolders(
+          resolved.session,
+          parentPath,
+        );
+        const provided = listing.idSupport === 'provided';
+        return {
+          ok: true,
+          parentPath,
+          idSupport: listing.idSupport,
+          folders: listing.folders.map((folder) => {
+            // A server that gives no ids gives none to match a project by.
+            const remoteId = provided ? folder.remoteId : null;
+            return {
+              name: folder.name,
+              path: folder.path,
+              remoteId,
+              externalItemId:
+                remoteId === null
+                  ? null
+                  : ports.folderKey(resolved.session.baseUrl, remoteId),
+            };
+          }),
+        };
+      } catch (error) {
+        if (!(error instanceof WebdavSourceError)) throw error;
+        // A refused password is told to the member at once, as a sync run
+        // tells it: their connection asks to be made again.
+        if (error.code === 'UNAUTHORIZED') {
+          await ports.markNeedsReauth(sql, ref);
+        }
+        return { ok: false, refusal: serverRefusal(error) };
+      }
+    },
+
+    async findProjects(externalItemIds) {
+      // The key is stored composed and trimmed: ask for it that way, and
+      // answer under the spelling it was asked for.
+      const asked = new Map(
+        externalItemIds.map((key) => [canonicalExternalKey(key), key]),
+      );
+      const found = new Map<string, FolderProject>();
+      if (asked.size === 0) return found;
+      const rows = await sql<
+        {
+          externalItemId: string;
+          id: string;
+          name: string;
+          archivedAt: number | null;
+        }[]
+      >`
+        SELECT external_item_id AS "externalItemId", id, name,
+               archived_at_ms::float8 AS "archivedAt"
+        FROM app.projects
+        WHERE org_id = ${organizationId}
+          AND external_item_id = ANY(${[...asked.keys()]})
+      `;
+      for (const row of rows) {
+        const key = asked.get(row.externalItemId);
+        if (key === undefined) continue;
+        found.set(key, {
+          id: row.id,
+          name: row.name,
+          archived: row.archivedAt !== null,
+        });
+      }
+      return found;
+    },
+
+    async createProject({
+      externalItemId,
+      name,
+      teamIds,
+    }): Promise<FolderProjectCreated> {
+      for (let attempt = 1; attempt <= KEY_ATTEMPTS; attempt += 1) {
+        try {
+          const projectId = await transactSerializable(sql, (tx) =>
+            createProject(tx, auth, {
+              name,
+              externalItemId,
+              teamIds: [...teamIds],
+              // Many folders of one NAS begin alike: a taken task prefix
+              // gets a suffix, as it does for a project made over REST.
+              deriveKeyOnCollision: true,
+            }),
+          );
+          return { ok: true, projectId };
+        } catch (error) {
+          if (error instanceof ProjectError) {
+            return error.code === 'PROJECT_DUPLICATE_EXTERNAL_ID'
+              ? { ok: false, kind: 'key_taken' }
+              : { ok: false, kind: 'refused', detail: error.message };
+          }
+          const index = violatedIndex(error);
+          if (
+            index === 'projects_org_external_item' ||
+            index === 'projects_org_external_item_canonical'
+          ) {
+            return { ok: false, kind: 'key_taken' };
+          }
+          // Another create took the prefix this one derived a moment ago:
+          // derive it again.
+          if (index === 'projects_org_key' && attempt < KEY_ATTEMPTS) continue;
+          if (index === 'projects_org_key') break;
+          throw error;
+        }
+      }
+      return {
+        ok: false,
+        kind: 'refused',
+        detail: 'No free project key was found. The next run tries again.',
+      };
+    },
+
+    async renameProject({ projectId, name }): Promise<FolderProjectRenamed> {
+      try {
+        await transactSerializable(sql, (tx) =>
+          updateProjectIdentity(tx, auth, { projectId, name }),
+        );
+        return { ok: true };
+      } catch (error) {
+        if (!(error instanceof ProjectError)) throw error;
+        return error.code === 'PROJECT_ARCHIVED'
+          ? { ok: false, kind: 'archived' }
+          : { ok: false, kind: 'refused', detail: error.message };
+      }
+    },
+
+    async ensureSync({
+      member,
+      projectId,
+      folder,
+      parentPath,
+    }): Promise<FolderProjectSynced> {
+      if (!(await isActiveMember(member))) {
+        return {
+          ok: false,
+          kind: 'refused',
+          detail: 'The member whose connection syncs this folder is gone.',
+        };
+      }
+      const answer = await ports.ensureProjectSync({
+        organizationId,
+        userId: member,
+        projectId,
+        remotePath: folder.path,
+        remoteId: folder.remoteId,
+        parentPath,
+      });
+      switch (answer.status) {
+        case 'created':
+        case 'existing':
+          return { ok: true, status: answer.status };
+        case 'repoint_needed':
+          return {
+            ok: true,
+            status: 'repoint_needed',
+            pointsAt: answer.pointsAt,
+          };
+        case 'refused':
+          return { ok: false, kind: 'refused', detail: answer.detail };
+        default: {
+          const unknown: never = answer;
+          throw new Error(`unknown sync answer ${JSON.stringify(unknown)}`);
+        }
+      }
+    },
+
+    async boundProjects({
+      parentPath,
+    }): Promise<readonly FolderProjectBound[]> {
+      const syncs = await ports.listProjectSyncs({
+        organizationId,
+        parentPath,
+      });
+      if (syncs.length === 0) return [];
+      const rows = await sql<
+        { id: string; name: string; archivedAt: number | null }[]
+      >`
+        SELECT id, name, archived_at_ms::float8 AS "archivedAt"
+        FROM app.projects
+        WHERE org_id = ${organizationId}
+          AND id = ANY(${syncs.map((entry) => entry.projectId)})
+      `;
+      const projects = new Map(rows.map((row) => [row.id, row]));
+      return syncs.flatMap((entry) => {
+        const project = projects.get(entry.projectId);
+        return project === undefined
+          ? []
+          : [
+              {
+                projectId: entry.projectId,
+                projectName: project.name,
+                archived: project.archivedAt !== null,
+                remoteId: entry.remoteId,
+                remotePath: entry.remotePath,
+              },
+            ];
+      });
+    },
+
+    async archiveProject({ projectId }): Promise<FolderProjectArchived> {
+      try {
+        await transactSerializable(sql, (tx) =>
+          archiveProject(tx, auth, projectId),
+        );
+        return { ok: true };
+      } catch (error) {
+        if (!(error instanceof ProjectError)) throw error;
+        return { ok: false, detail: error.message };
+      }
+    },
+  };
+}
+
+export function pgFolderProjectsStore(
+  sql: Sql,
+  ports: FolderProjectsPorts = liveFolderProjectsPorts(),
+): WorkflowFolderProjectsStore {
+  return {
+    async forRun({ organizationId, runId, writes }) {
+      const principal = await principalOf(sql, organizationId, runId);
+      if (!principal.ok) return principal;
+      if (writes) {
+        try {
+          assertCanCreateProjects(principal.auth);
+        } catch (error) {
+          if (error instanceof ProjectError) {
+            return { ok: false, refusal: { kind: 'not_allowed' } };
+          }
+          throw error;
+        }
+      }
+      return {
+        ok: true,
+        run: runOf(sql, ports, organizationId, principal.auth),
+      };
+    },
+  };
+}
