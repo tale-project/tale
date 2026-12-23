@@ -353,6 +353,8 @@ function runOf(
             status: 'repoint_needed',
             pointsAt: answer.pointsAt,
           };
+        case 'archived':
+          return { ok: false, kind: 'archived' };
         case 'refused':
           return { ok: false, kind: 'refused', detail: answer.detail };
         default: {

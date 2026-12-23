@@ -815,6 +815,9 @@ describe('a project gets one sync of its folder [CONN-R38]', () => {
       { status: 'refused' as const, detail: 'Not this connection.' },
       { ok: false, kind: 'refused', detail: 'Not this connection.' },
     ],
+    // Archived between the lookup and the sync: the native skips the folder,
+    // as it does a project it saw archived.
+    [{ status: 'archived' as const }, { ok: false, kind: 'archived' }],
   ])('passes %j on as the native reads it [CONN-R38]', async (answer, read) => {
     const ports = portsDouble();
     ports.ensureProjectSync.mockResolvedValue(answer);

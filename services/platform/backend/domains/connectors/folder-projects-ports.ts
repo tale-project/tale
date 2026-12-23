@@ -58,6 +58,8 @@ export type ProjectSyncAnswer =
   /** The project has a sync bound to ANOTHER folder than the one named (a
    * different id, or none); it was left as it was. */
   | { readonly status: 'repoint_needed'; readonly pointsAt: string }
+  /** The project was archived before its sync was made. */
+  | { readonly status: 'archived' }
   /** The sync was not made; `detail` is a sentence a person can read. */
   | { readonly status: 'refused'; readonly detail: string };
 
@@ -133,7 +135,8 @@ function notJoined(what: string): () => Promise<never> {
  *    names the base folder once (`parentPath`, as the server spells it) and
  *    passes that same string to both, so a sync is found under the folder
  *    it was made for. A sync with the folder's own id answers `existing`
- *    whatever path it holds.
+ *    whatever path it holds. A refusal of the project's own, that it is
+ *    archived, answers `archived`.
  */
 export function liveFolderProjectsPorts(): FolderProjectsPorts {
   return {
