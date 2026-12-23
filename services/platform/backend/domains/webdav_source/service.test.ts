@@ -427,7 +427,7 @@ describe('what the sync adapter reads', () => {
     }
   });
 
-  it('forgets a run’s listing after a while, and keeps only a few runs at a time', async () => {
+  describe('how long a run’s listing is kept [ODRIVE-R21]', () => {
     const entry = (name: string) => ({
       relativePath: name,
       entry: {
@@ -437,20 +437,14 @@ describe('what the sync adapter reads', () => {
         size: 1,
       },
     });
-    vi.mocked(walkTree).mockResolvedValue([entry('a.pdf')]);
     const id = webdavItemId(BASE, '/Shared/a.pdf');
-    vi.mocked(statEntry).mockResolvedValue({
-      path: '/Shared/a.pdf',
-      name: 'a.pdf',
-      isCollection: false,
-      size: 2,
-    });
     const list = (runId: string) =>
       WEBDAV_SYNC_ADAPTER.listFolderContents({
         itemId: webdavItemId(BASE, '/Shared'),
         token: encodeSession({ ...session, runId }),
         recursive: true,
       });
+    /** 1 when the run's own listing answered; 2 when the server was asked. */
     const read = async (runId: string) =>
       (
         await WEBDAV_SYNC_ADAPTER.getFileMetadata(
@@ -459,21 +453,82 @@ describe('what the sync adapter reads', () => {
         )
       ).data?.size;
 
-    // Past eight runs the oldest is the one forgotten.
-    for (let n = 0; n < 9; n += 1) await list(`many-${n}`);
-    expect(await read('many-8')).toBe(1);
-    expect(await read('many-0')).toBe(2);
+    beforeEach(() => {
+      vi.mocked(walkTree).mockResolvedValue([entry('a.pdf')]);
+      vi.mocked(statEntry).mockResolvedValue({
+        path: '/Shared/a.pdf',
+        name: 'a.pdf',
+        isCollection: false,
+        size: 2,
+      });
+    });
 
-    // And a run's listing does not outlive a run.
-    vi.useFakeTimers();
-    try {
-      await list('old');
-      expect(await read('old')).toBe(1);
-      vi.setSystemTime(Date.now() + 36 * 60 * 1000);
-      expect(await read('old')).toBe(2);
-    } finally {
-      vi.useRealTimers();
-    }
+    it('as long as the run lasts, however many runs list at once', async () => {
+      // A worker runs as many syncs at once as it has slots, up to 64.
+      for (let n = 0; n < 70; n += 1) await list(`many-${n}`);
+
+      expect(await read('many-0')).toBe(1);
+      expect(await read('many-69')).toBe(1);
+      expect(statEntry).not.toHaveBeenCalled();
+    });
+
+    it('as long as the run asks, however long it takes', async () => {
+      vi.useFakeTimers();
+      try {
+        await list('long');
+        // Hours of files, each asked for within minutes of the one before.
+        for (let step = 0; step < 8; step += 1) {
+          vi.setSystemTime(Date.now() + 30 * 60 * 1000);
+          expect(await read('long')).toBe(1);
+        }
+        expect(statEntry).not.toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('until the run ends, when the engine lets go of it', async () => {
+      await list('ended');
+      expect(await read('ended')).toBe(1);
+
+      WEBDAV_SYNC_ADAPTER.releaseRun?.(
+        encodeSession({ ...session, runId: 'ended' }),
+      );
+
+      expect(await read('ended')).toBe(2);
+      // Another run's listing is not touched by it.
+      await list('beside');
+      WEBDAV_SYNC_ADAPTER.releaseRun?.(
+        encodeSession({ ...session, runId: 'ended' }),
+      );
+      expect(await read('beside')).toBe(1);
+    });
+
+    it('never past what a run nobody ended could leave behind', async () => {
+      vi.useFakeTimers();
+      try {
+        await list('orphan');
+        expect(await read('orphan')).toBe(1);
+        vi.setSystemTime(Date.now() + 36 * 60 * 1000);
+        expect(await read('orphan')).toBe(2);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('lets go of a token with no run without a word, and says only that one it cannot read was met', () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        expect(() => WEBDAV_SYNC_ADAPTER.releaseRun?.(token)).not.toThrow();
+        expect(warn).not.toHaveBeenCalled();
+        expect(() =>
+          WEBDAV_SYNC_ADAPTER.releaseRun?.('not a token'),
+        ).not.toThrow();
+        expect(warn).toHaveBeenCalledOnce();
+      } finally {
+        warn.mockRestore();
+      }
+    });
   });
 
   it('will not take a folder for a file', async () => {

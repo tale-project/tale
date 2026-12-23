@@ -1367,6 +1367,113 @@ describe('the run of a project’s sync whose member may no longer sync into it 
   });
 });
 
+describe('a run that reaches its time limit [ODRIVE-R21]', () => {
+  it('hands the import the run’s signal, and ends as a run that stopped when it fired, keeping what it read', async () => {
+    const controller = new AbortController();
+    const runImport = vi.fn<SyncProviderAdapter['runImport']>(() => {
+      controller.abort();
+      return Promise.resolve({
+        success: true,
+        successCount: 1,
+        failedCount: 0,
+        skippedCount: 0,
+        results: [{ fileId: 'f-1', fileName: 'a.txt', status: 'success' }],
+      });
+    });
+    const { adapter } = trackedAdapter({ runImport });
+    const { sql, statements } = jobSql(PROJECT_CONFIG);
+
+    await runSyncConfigJobWith(
+      sql,
+      adapter,
+      { organizationId: 'org-1', configId: 'cfg-1' },
+      { signal: controller.signal },
+    );
+
+    expect(runImport.mock.calls[0]?.[1]).toMatchObject({
+      signal: controller.signal,
+    });
+    const stamp = outcomeStamp(statements)?.values;
+    expect(stamp?.[0]).toBe('error');
+    expect(stamp?.[3]).toMatch(/time limit/);
+    expect(stamp?.[3]).toMatch(/next run goes on/);
+    // What the run read stays: the stop removes nothing of its own.
+    expect(
+      statements.filter((s) => s.text.startsWith('DELETE FROM app.documents')),
+    ).toEqual([]);
+  });
+
+  it('is an ordinary run when the signal never fires', async () => {
+    const { adapter, runImport } = trackedAdapter();
+    const { sql, statements } = jobSql(PROJECT_CONFIG);
+
+    await runSyncConfigJobWith(
+      sql,
+      adapter,
+      { organizationId: 'org-1', configId: 'cfg-1' },
+      { signal: new AbortController().signal },
+    );
+
+    expect(runImport).toHaveBeenCalledOnce();
+    expect(outcomeStamp(statements)?.values.slice(0, 3)).toEqual([
+      'active',
+      expect.any(Number),
+      'success',
+    ]);
+  });
+});
+
+describe('the end of a run, whatever it did [ODRIVE-R21]', () => {
+  const releasing = (overrides: Partial<SyncProviderAdapter> = {}) => {
+    const releaseRun = vi.fn<NonNullable<SyncProviderAdapter['releaseRun']>>();
+    return { ...trackedAdapter({ releaseRun, ...overrides }), releaseRun };
+  };
+
+  it('lets a source go of what it kept for the run, with the token the run carried', async () => {
+    const { adapter, releaseRun } = releasing();
+    const { sql } = jobSql(PROJECT_CONFIG);
+
+    await runSyncConfigJobWith(sql, adapter, {
+      organizationId: 'org-1',
+      configId: 'cfg-1',
+    });
+
+    expect(releaseRun).toHaveBeenCalledExactlyOnceWith('tok');
+  });
+
+  it('does so for a run that failed too', async () => {
+    const { adapter, releaseRun } = releasing({
+      listFolderContents: vi.fn(() =>
+        Promise.resolve({ success: false, error: 'The server is away' }),
+      ),
+    });
+    const { sql } = jobSql(PROJECT_CONFIG);
+
+    await runSyncConfigJobWith(sql, adapter, {
+      organizationId: 'org-1',
+      configId: 'cfg-1',
+    });
+
+    expect(releaseRun).toHaveBeenCalledExactlyOnceWith('tok');
+  });
+
+  it('has nothing to let go of when no token was opened', async () => {
+    const { adapter, releaseRun } = releasing({
+      resolveToken: vi.fn(() =>
+        Promise.resolve({ success: false as const, error: 'refused' }),
+      ),
+    });
+    const { sql } = jobSql(PROJECT_CONFIG);
+
+    await runSyncConfigJobWith(sql, adapter, {
+      organizationId: 'org-1',
+      configId: 'cfg-1',
+    });
+
+    expect(releaseRun).not.toHaveBeenCalled();
+  });
+});
+
 describe('the folder a project’s sync fills, filed by the import pipeline', () => {
   /** A run's filing, start to end: the engine's own items for a project, the
    * real import pipeline, the project's deps, and a database that remembers

@@ -865,7 +865,20 @@ export const TASK_QUEUE_OPTIONS: Record<TaskIdentifier, TaskQueueOptions> = {
   'google_drive.sync_scan': { retryLimit: 1, expireInSeconds: 300 },
   'google_drive.sync_config': { retryLimit: 0, expireInSeconds: 1800 },
   'webdav.sync_scan': { retryLimit: 1, expireInSeconds: 300 },
-  'webdav.sync_config': { retryLimit: 0, expireInSeconds: 1800 },
+  // At-most-once per scan round, like the drives' syncs, but a run is read
+  // off a server somebody else runs: a first fill of a share of thousands of
+  // files takes hours, so the expiry is the time limit of a run, which stops
+  // starting files at it (`job.signal`) and goes on at the next scan. The
+  // claim on the config row fences a second run of the same sync. The
+  // heartbeat tells a killed worker's run apart within about two minutes: an
+  // organization's running syncs are counted from the active jobs of its group
+  // (`TASK_JOB_GROUP`), and a dead worker's would otherwise hold its share
+  // until the expiry.
+  'webdav.sync_config': {
+    retryLimit: 0,
+    expireInSeconds: 21_600,
+    heartbeatSeconds: 60,
+  },
   'websites.scan_due': { retryLimit: 1, expireInSeconds: 240 },
   // At-most-once per attempt: the pipeline classifies its own errors and
   // self-chains retries; the single-flight lease on the row fences dupes.
@@ -942,6 +955,10 @@ export const TASK_WORKER_SLOT_QUEUES: ReadonlySet<string> =
     // The read a message waits for: one file per slot, so a long document
     // never holds the next person's.
     'rag.read_file',
+    // A sync reads a server somebody else runs: a first fill takes hours and
+    // a server that is away makes each run wait out its dial. Batched, one
+    // slow sync held its batch-mates' slots and every sync queued after it.
+    'webdav.sync_config',
   ]);
 
 /**
@@ -959,6 +976,7 @@ export const TASK_JOB_GROUP: {
   'automation.step': (payload) => payload.organizationId,
   'task.agent_native': (payload) => payload.organizationId,
   'rag.read_file': (payload) => payload.organizationId,
+  'webdav.sync_config': (payload) => payload.organizationId,
 };
 
 /**
@@ -980,12 +998,23 @@ export const NATIVE_RUNS_PER_ORG = 4;
 export const READS_PER_ORG = 2;
 
 /**
+ * How many WebDAV syncs one organization runs at once across every worker.
+ * A sync can hold its slot for hours, reading a server the organization's
+ * members point it at, and the slots are shared by every organization: a
+ * first fill of forty projects, or a server that is away for each of five
+ * hundred, must not take every slot while another organization's syncs wait.
+ * The sync past the limit waits its turn in the queue.
+ */
+export const WEBDAV_SYNCS_PER_ORG = 4;
+
+/**
  * How many jobs of one group a queue runs at once across all workers, or
  * `undefined` for no limit. Automation steps take the operator's
  * AUTOMATION_ORG_CONCURRENCY, so one organization's burst of runs cannot
  * take every worker's step slots while another organization's runs wait
  * behind it; 0 turns the limit off. Native task runs take the fixed
- * {@link NATIVE_RUNS_PER_ORG}, document reads the fixed {@link READS_PER_ORG}.
+ * {@link NATIVE_RUNS_PER_ORG}, document reads the fixed {@link READS_PER_ORG},
+ * WebDAV syncs the fixed {@link WEBDAV_SYNCS_PER_ORG}.
  */
 export function queueGroupConcurrency(
   name: string,
@@ -993,6 +1022,7 @@ export function queueGroupConcurrency(
 ): number | undefined {
   if (name === 'task.agent_native') return NATIVE_RUNS_PER_ORG;
   if (name === 'rag.read_file') return READS_PER_ORG;
+  if (name === 'webdav.sync_config') return WEBDAV_SYNCS_PER_ORG;
   if (name !== 'automation.step') return undefined;
   const limit = options.automationOrgConcurrency;
   return limit !== undefined && limit > 0 ? limit : undefined;

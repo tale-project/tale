@@ -22,6 +22,7 @@ import {
   TASK_JOB_GROUP,
   TASK_QUEUE_OPTIONS,
   TASK_WORKER_SLOT_QUEUES,
+  WEBDAV_SYNCS_PER_ORG,
 } from './tasks.ts';
 
 describe('run-walker and turn lanes never retry through pg-boss', () => {
@@ -91,7 +92,8 @@ describe('automation steps', () => {
       if (
         name === 'automation.step' ||
         name === 'task.agent_native' ||
-        name === 'rag.read_file'
+        name === 'rag.read_file' ||
+        name === 'webdav.sync_config'
       ) {
         continue;
       }
@@ -147,6 +149,53 @@ describe('native task runs [TASK-R38]', () => {
           automationOrgConcurrency,
         }),
       ).toBe(NATIVE_RUNS_PER_ORG);
+    }
+  });
+});
+
+describe('WebDAV syncs [ODRIVE-R21]', () => {
+  // A sync reads a server somebody else runs: a share of thousands of files
+  // takes hours, and a server that is away makes each run wait out its dial.
+  // Batched, one slow sync held its batch-mates' slots and every job queued
+  // after it, for every organization of the deployment.
+  it('run one sync per slot, so a slow one holds no other', () => {
+    expect(TASK_WORKER_SLOT_QUEUES.has('webdav.sync_config')).toBe(true);
+  });
+
+  it('count each against its organization, a few at a time across workers', () => {
+    expect(
+      TASK_JOB_GROUP['webdav.sync_config']?.({
+        organizationId: 'org-1',
+        configId: 'cfg-1',
+      }),
+    ).toBe('org-1');
+    for (const automationOrgConcurrency of [undefined, 0, 8]) {
+      expect(
+        queueGroupConcurrency('webdav.sync_config', {
+          automationOrgConcurrency,
+        }),
+      ).toBe(WEBDAV_SYNCS_PER_ORG);
+    }
+    expect(WEBDAV_SYNCS_PER_ORG).toBe(4);
+  });
+
+  it('are given a time limit that outlasts a long first fill, and a heartbeat that frees a killed worker’s share', () => {
+    const { retryLimit, expireInSeconds, heartbeatSeconds } =
+      TASK_QUEUE_OPTIONS['webdav.sync_config'];
+    // The scan is the retry: a lost run is queued again by the next one.
+    expect(retryLimit).toBe(0);
+    expect(expireInSeconds).toBeGreaterThanOrEqual(6 * 3600);
+    expect(heartbeatSeconds).toBe(60);
+  });
+
+  it('leave the drives’ syncs as they were', () => {
+    for (const lane of ['onedrive.sync_config', 'google_drive.sync_config']) {
+      expect(TASK_WORKER_SLOT_QUEUES.has(lane)).toBe(false);
+      expect(queueGroupConcurrency(lane, {})).toBeUndefined();
+      expect(TASK_QUEUE_OPTIONS[lane as 'onedrive.sync_config']).toMatchObject({
+        retryLimit: 0,
+        expireInSeconds: 1800,
+      });
     }
   });
 });
