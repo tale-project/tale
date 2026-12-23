@@ -530,7 +530,7 @@ describe('asking for the stable ids a server may serve', () => {
     expect(seen[1]?.headers.Depth).toBe('0');
   });
 
-  it.each([400, 403, 415, 422, 501])(
+  it.each([400, 403, 406, 409, 413, 415, 422, 500, 501, 502, 503, 504])(
     'asks once more without the ids when the server answers the id request %i [WDSRC-R28]',
     async (status) => {
       const seen = server(new Response('no', { status }), withIds(false));
@@ -548,11 +548,12 @@ describe('asking for the stable ids a server may serve', () => {
   );
 
   it.each([
+    [200, 'NOT_WEBDAV'],
     [401, 'UNAUTHORIZED'],
     [404, 'NOT_FOUND'],
     [405, 'NOT_WEBDAV'],
-    [500, 'SERVER_ERROR'],
-    [503, 'SERVER_ERROR'],
+    [410, 'NOT_FOUND'],
+    [429, 'SERVER_ERROR'],
   ])(
     'does not ask again for %i, which the plain request would meet as well [WDSRC-R28]',
     async (status, code) => {
@@ -563,6 +564,18 @@ describe('asking for the stable ids a server may serve', () => {
       expect(seen).toHaveLength(1);
     },
   );
+
+  it('names a server error that both requests meet as the failure, after two requests and no more [WDSRC-R28]', async () => {
+    const seen = server(
+      new Response('', { status: 500 }),
+      new Response('', { status: 500 }),
+      withIds(false),
+    );
+    await expect(
+      readFolder(session, '/Shared', { ids: true }),
+    ).rejects.toMatchObject({ code: 'SERVER_ERROR' });
+    expect(seen).toHaveLength(2);
+  });
 
   it('asks only once more, and what the plain request says is the failure [WDSRC-R28]', async () => {
     const seen = server(

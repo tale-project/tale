@@ -228,7 +228,7 @@ describe('listSubfolders', () => {
     ]);
   });
 
-  it.each([400, 403, 415, 422, 501])(
+  it.each([400, 403, 406, 409, 415, 422, 500, 501, 503])(
     'reads a server that refuses the id request as one with no ids, folders still listed [WDSRC-R28 WDSRC-R30]',
     async (status) => {
       const seen = server(

@@ -185,13 +185,16 @@ function statusFailure(status: number, what: string): WebdavSourceError {
   );
 }
 
-/** The answers to the id request that say the server will not take THAT
- * request (a property or a namespace it does not know, a body it does not
- * parse) rather than that the folder cannot be read: the same listing is then
- * asked for once more without the ids. Anything else (401, 404, a 5xx) would
- * be the same answer to the plain request, and is the failure itself. */
-const ID_BODY_REFUSED_STATUSES: ReadonlySet<number> = new Set([
-  400, 403, 415, 422, 501,
+/** The answers to the id request that the plain request would meet as well,
+ * because they are about who asks (401), where (404, 410), which method (405),
+ * how often (429) or what the address is (200, a web page): each is the failure
+ * itself, and asking again would only double a failed login or a request over a
+ * limit. Any other answer but a listing says the server refused, or failed on,
+ * THAT request (a property or a namespace it does not know, a body it does not
+ * parse, a firewall in front of it), and the same listing is asked for once
+ * more without the ids. */
+const SAME_FOR_ANY_BODY_STATUSES: ReadonlySet<number> = new Set([
+  200, 401, 404, 405, 410, 429,
 ]);
 
 /** The header Tale's own WebDAV door sets on a listing it cut at its cap of
@@ -258,7 +261,9 @@ async function propfind(
     options.ids === true ? PROPFIND_IDS_BODY : PROPFIND_BODY,
   );
   const idsRefused =
-    options.ids === true && ID_BODY_REFUSED_STATUSES.has(response.status);
+    options.ids === true &&
+    response.status !== 207 &&
+    !SAME_FOR_ANY_BODY_STATUSES.has(response.status);
   if (idsRefused) response = await exchange(session, url, depth, PROPFIND_BODY);
   if (response.status !== 207) {
     // A 200 is a web page where a WebDAV server should be.
