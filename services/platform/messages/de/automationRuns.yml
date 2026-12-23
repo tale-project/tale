@@ -353,7 +353,7 @@ runtime:
       title: Diese Automatisierung darf die Verbindung dieses Mitglieds nicht nutzen
       explanation: Die NAS-Verbindung einer Person nutzen nur Automatisierungen, die diese Person oder ein Admin eingerichtet hat. Diese Automatisierung oder eine, die sie aufruft, wurde zuletzt von jemand anderem gespeichert, oder jemand anderes hat zuletzt geändert, was ihr Trigger nennt, oder jemand anderes hat diesen Lauf gestartet; deshalb wurde die Verbindung nicht geöffnet und nichts geändert.
       cause: "Die eigene Verbindung von {member} ist hier nicht nutzbar: Weder {member} noch ein Inhaber oder Admin hat diese Automatisierung eingerichtet."
-      fix: Bitte {member} oder einen Inhaber oder Admin, eine neue Version der Automatisierung und danach ihren Trigger zu speichern oder die Automatisierung aus der Vorlage neu anzulegen, und führe den Lauf dann erneut aus.
+      fix: Bitte {member} oder einen Inhaber oder Admin, eine neue Version der Automatisierung zu speichern und live zu schalten und danach ihren Trigger zu speichern oder die Automatisierung aus der Vorlage neu anzulegen, und führe den Lauf dann erneut aus.
     FOLDER_PROJECTS_BASE_FOLDER_SYNCED:
       title: Eine Synchronisierung belegt schon den Basisordner
       explanation: Jedes Projekt bekommt die Synchronisierung seines eigenen Ordners, und ein Ordner wird für die ganze Organisation nur einmal synchronisiert. Eine Synchronisierung der Bibliothek oder eines anderen Projekts belegt den Basisordner oder einen Ordner darüber, deshalb kann keiner der Ordner darin eine eigene bekommen, und es wurde nichts angelegt.
