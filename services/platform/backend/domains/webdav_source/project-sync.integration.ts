@@ -36,6 +36,7 @@ import {
 import { assertProjectFolderNotSyncManaged } from '../folders/service.ts';
 import {
   createWebdavProjectSyncConfig,
+  findOverlappingWebdavSync,
   listWebdavProjectSyncConfigs,
 } from './project-sync.ts';
 import { resolveWebdavSession, runWebdavSyncConfigJob } from './service.ts';
@@ -752,8 +753,11 @@ export async function checkWebdavProjectSync(
  * out of their parent, deleted and made again under the same name, and their
  * parent renamed. What is judged is what the unit tests can only describe: the
  * documents stay the same rows with the same ids and the same bytes, nothing
- * is made twice or removed on a lookup that failed, and what cannot be found by
- * its id fails the run with the sentence that says so.
+ * is made twice or removed on a lookup that failed, what cannot be found by
+ * its id fails the run with the sentence that says so, a folder made again
+ * under a lost name gets a sync of its own, and the check that keeps the
+ * library and a second project out of a folder reads the path a keyed sync last
+ * saw its folder at.
  */
 export async function checkWebdavFollowFolderId(
   sql: Sql,
@@ -832,13 +836,16 @@ export async function checkWebdavFollowFolderId(
       .status,
   ];
 
-  // The syncing organization: its owner and two projects.
+  // The syncing organization: its owner and three projects, the third for a
+  // folder that is made again under the name of one that was lost.
   const owner = await signUpOrgOwner(base, `wdfollow-${suffix}`);
   const alpha = randomUUID();
   const beta = randomUUID();
+  const gamma = randomUUID();
   for (const [id, name] of [
     [alpha, 'Alpha'],
     [beta, 'Beta'],
+    [gamma, 'Gamma'],
   ] as const) {
     await sql`
       INSERT INTO app.projects (
@@ -1019,6 +1026,64 @@ export async function checkWebdavFollowFolderId(
       `put=${made.join(',')}, ids=${first.idSupport}/${idOf('Alpha') !== idOf('Beta') ? 'distinct' : 'repeated'}, outcomes=${alphaSync.outcome}+${betaSync.outcome}, keys=${alphaSync.config.itemId === alphaKey}+${betaSync.config.itemId === betaKey}, alpha=${alphaFirst.map((d) => d.externalItemId).join(' ')}, beta=${betaFirst.map((d) => d.externalItemId).join(' ')}, library documents=${await inTheLibrary()}/0`,
     );
 
+    // 1b. The folder a keyed sync holds is read from the row it keeps in place
+    //     of a path, its parent and its name, and the library and another
+    //     project are kept out of the folder, the folders above it and
+    //     everything below it by that: the one reading of the overlap check
+    //     that no unit test can hold to the database. A folder that has
+    //     another id than the sync's own, at the path the sync last saw its
+    //     folder at, is no overlap; a sibling, and a name that only starts like
+    //     the folder's, are none either.
+    const holder = async (
+      path: string,
+      remoteId?: string,
+    ): Promise<string | null> =>
+      (
+        await findOverlappingWebdavSync(sql, {
+          organizationId: owner.orgId,
+          baseUrl,
+          remotePath: path,
+          projectsOnly: true,
+          ...(remoteId === undefined ? {} : { remoteId }),
+        })
+      )?.configId ?? null;
+    const heldBy = {
+      alphaItself: await holder('/Clients/Alpha'),
+      alphaBelow: await holder('/Clients/Alpha/2026'),
+      alphaFile: await holder('/Clients/Alpha/offer.txt'),
+      betaBelow: await holder('/Clients/Beta/2026'),
+      above: await holder('/Clients'),
+      wholeServer: await holder('/'),
+      sameId: await holder('/Clients/Alpha', idOf('Alpha')),
+      aboveWithAnotherId: await holder('/Clients', idOf('Beta')),
+    };
+    const free = {
+      sibling: await holder('/Clients/Gamma'),
+      startsLike: await holder('/Clients/Alpha2'),
+      elsewhere: await holder('/Archive'),
+      anotherId: await holder('/Clients/Alpha', idOf('Beta')),
+    };
+    record(
+      'webdav follow the id: a folder a project’s sync is known by the key of is held by the path it was last seen at — the folder, what is above it and what is below it — and a sibling, a name that only starts like it and a folder of another id at that path are not',
+      heldBy.alphaItself === alphaSync.config.configId &&
+        heldBy.alphaBelow === alphaSync.config.configId &&
+        heldBy.alphaFile === alphaSync.config.configId &&
+        heldBy.betaBelow === betaSync.config.configId &&
+        heldBy.above !== null &&
+        heldBy.wholeServer !== null &&
+        heldBy.sameId === alphaSync.config.configId &&
+        heldBy.aboveWithAnotherId !== null &&
+        free.sibling === null &&
+        free.startsLike === null &&
+        free.elsewhere === null &&
+        free.anotherId === null,
+      `held: ${Object.entries(heldBy)
+        .map(([how, id]) => `${how}=${id === null ? 'no' : 'yes'}`)
+        .join(' ')}; free: ${Object.entries(free)
+        .map(([how, id]) => `${how}=${id === null ? 'free' : 'held'}`)
+        .join(' ')}`,
+    );
+
     // 2. Rename Alpha on the server and run again: the sync finds its folder by
     //    its id under the new name. The documents are the same rows, with the
     //    same ids, the same blobs and no history of a second download; nothing
@@ -1142,6 +1207,47 @@ export async function checkWebdavFollowFolderId(
         afterImpostor.every((d) => d.title !== 'impostor.txt') &&
         (await snapshot(alpha)).join(',') === beforeImpostor.join(','),
       `deleted=${gone.status}, made again=${impostor.join(',')}, sync=${taken?.status}, impostor filed=${afterImpostor.some((d) => d.title === 'impostor.txt')}, documents kept=${(await snapshot(alpha)).join(',') === beforeImpostor.join(',')}`,
+    );
+
+    // 5b. The folder made again is another folder, with an id of its own: the
+    //     connector asks for a sync for it under the very name the old sync
+    //     last saw its folder at, and gets one, which fills a project of its
+    //     own with the new folder's files, while the old sync keeps failing
+    //     and keeps its documents.
+    const remade = (await listing('/Clients')).folders.find(
+      (folder) => folder.name === 'Alpha back',
+    );
+    const gammaSync =
+      remade === undefined
+        ? null
+        : await createWebdavProjectSyncConfig(sql, {
+            organizationId: owner.orgId,
+            userId: owner.userId,
+            projectId: gamma,
+            remotePath: remade.path,
+            remoteId: remade.remoteId ?? '',
+            parentPath: '/Clients',
+          });
+    if (gammaSync !== null) await run(gammaSync.config.configId);
+    const gammaDocs = await mirrors(gamma);
+    const gammaRow =
+      gammaSync === null ? undefined : await config(gammaSync.config.configId);
+    const stillLost = await config(alphaSync.config.configId);
+    record(
+      'webdav follow the id: a folder made again under the name a lost sync last saw gets a sync and a project of its own that fills with its files, while the old sync keeps failing and keeps its documents',
+      remade !== undefined &&
+        remade.remoteId !== null &&
+        remade.remoteId !== idOf('Alpha') &&
+        gammaSync?.outcome === 'created' &&
+        gammaSync.config.itemId !== alphaSync.config.itemId &&
+        gammaSync.config.itemName === 'Alpha back' &&
+        gammaDocs.map((d) => d.title).join('|') === 'impostor.txt' &&
+        gammaRow?.status === 'active' &&
+        gammaRow.lastSyncStatus === 'success' &&
+        stillLost?.status === 'error' &&
+        (await snapshot(alpha)).join(',') === beforeImpostor.join(',') &&
+        (await inTheLibrary()) === 0,
+      `made again=${remade?.remoteId ?? 'not listed'} (the old folder had ${idOf('Alpha')}), outcome=${gammaSync?.outcome}, new project holds ${gammaDocs.map((d) => d.title).join('+') || 'nothing'} (${gammaRow?.status}/${gammaRow?.lastSyncStatus}), old sync ${stillLost?.status}, old documents kept=${(await snapshot(alpha)).join(',') === beforeImpostor.join(',')}, library documents=${await inTheLibrary()}/0`,
     );
 
     // 6. The parent renamed too: the sync cannot look in a folder that is not
