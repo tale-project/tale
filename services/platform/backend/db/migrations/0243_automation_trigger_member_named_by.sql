@@ -13,9 +13,12 @@
 --   member_named_by   the actor of the save that put the member in the fixed
 --                     input, as `created_by` names an actor: a bare user id,
 --                     `user:<id>`, `api-key:<id>` or `system:<what>`. The same
---                     member saved again leaves it as it was while that person
---                     may still name them; otherwise it passes to the member or
---                     an owner or admin who saves it.
+--                     input saved again leaves it as it was while that person
+--                     may still name the member; an input that is not the one
+--                     they named passes to whoever saves it (0244 keeps which
+--                     input that was); and when they can no longer name the
+--                     member it passes to the member or an owner or admin who
+--                     saves it.
 --                     NULL when the input names no member, and for a trigger
 --                     saved before this column: a run refuses to lend a
 --                     member's connection for it until the member, or an owner
