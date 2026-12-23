@@ -40,7 +40,9 @@ interface Statement {
   values: unknown[];
 }
 
-function fakeTx(options: { takenBy?: string; archived?: boolean } = {}): {
+function fakeTx(
+  options: { takenBy?: string; archived?: boolean; currentKey?: string } = {},
+): {
   tx: TransactionSql;
   statements: Statement[];
 } {
@@ -49,10 +51,12 @@ function fakeTx(options: { takenBy?: string; archived?: boolean } = {}): {
     const text = strings.join('?').replace(/\s+/g, ' ').trim();
     statements.push({ text, values });
     if (text.includes('FROM app.projects WHERE id = ?')) {
+      const held =
+        options.currentKey === undefined
+          ? PROJECT
+          : { ...PROJECT, externalItemId: options.currentKey };
       return Promise.resolve([
-        options.archived
-          ? { ...PROJECT, archivedAt: 1_700_000_000_000 }
-          : PROJECT,
+        options.archived ? { ...held, archivedAt: 1_700_000_000_000 } : held,
       ]);
     }
     // The uniqueness lookup (its `AND id <> ?` exclusion is a fragment —
@@ -115,6 +119,35 @@ describe('updateProjectExternalItemId', () => {
     expect(writes(statements)).toEqual([]);
     const { createAuditLog } = await import('../audit_logs/service.ts');
     expect(vi.mocked(createAuditLog)).not.toHaveBeenCalled();
+  });
+
+  it('refuses to re-key a project to a key the platform keeps for a folder of a server, writing nothing [PROJ-R31]', async () => {
+    const { tx, statements } = fakeTx();
+    await expect(
+      updateProjectExternalItemId(tx, auth, {
+        projectId: 'project-1',
+        externalItemId: 'webdav-folder:8d8127cc143d8dca#oc-fileid%3A4711',
+      }),
+    ).rejects.toMatchObject({
+      code: 'PROJECT_EXTERNAL_ITEM_ID_INVALID',
+      status: 400,
+    });
+    expect(writes(statements)).toEqual([]);
+  });
+
+  it('lets a project that holds such a key be asked for it again, and release it [PROJ-R31]', async () => {
+    const held = 'webdav-folder:8d8127cc143d8dca#oc-fileid%3A4711';
+    const { tx, statements } = fakeTx({ currentKey: held });
+    await updateProjectExternalItemId(tx, auth, {
+      projectId: 'project-1',
+      externalItemId: `  ${held} `,
+    });
+    expect(writes(statements)).toEqual([]);
+    await updateProjectExternalItemId(tx, auth, {
+      projectId: 'project-1',
+      externalItemId: null,
+    });
+    expect(writes(statements)).toHaveLength(1);
   });
 
   it('refuses another project’s key with 409 and the key beside it, writing nothing [PROJ-R5]', async () => {

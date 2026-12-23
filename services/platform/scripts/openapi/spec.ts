@@ -3457,7 +3457,11 @@ export function buildSpec(): Json {
         'and unique per organization regardless of lifecycle: a conflict ' +
         'against an archived project is still a 409 (delete or restore it ' +
         'first). A value that is blank once trimmed, or over-long, is a 400 ' +
-        '`INVALID_BODY`. `key` (the task-identifier prefix) is derived from ' +
+        '`INVALID_BODY`. A value that begins with `webdav-folder:` is the ' +
+        'platform’s own — the key of a project that Projects from folders ' +
+        'keeps for a folder of a NAS — and is a 400 ' +
+        '`PROJECT_EXTERNAL_ITEM_ID_INVALID`. `key` (the task-identifier ' +
+        'prefix) is derived from ' +
         'the name when omitted — omitted, not blank: a key that is blank ' +
         'once trimmed is the same 400 `INVALID_BODY` a blank `name` is; a ' +
         'derived key that is already taken gets a ' +
@@ -3485,7 +3489,9 @@ export function buildSpec(): Json {
             minLength: 1,
             maxLength: 256,
             description:
-              'Stored and compared after NFC normalization and trimming',
+              'Stored and compared after NFC normalization and trimming; ' +
+              'never one that begins with `webdav-folder:`, which the ' +
+              'platform keeps for its own projects',
           },
           key: {
             type: 'string',
@@ -3592,8 +3598,10 @@ export function buildSpec(): Json {
         '`PROJECT_ARCHIVED`. `name` is trimmed and never blank; ' +
         '`description: null` clears it; `externalItemId` is stored ' +
         'canonical (NFC, trimmed), must be free within the organization ' +
-        '(409 `PROJECT_DUPLICATE_EXTERNAL_ID`, the key in `data`), and ' +
-        '`null` releases it. An invisible or absent project answers the ' +
+        '(409 `PROJECT_DUPLICATE_EXTERNAL_ID`, the key in `data`), may not ' +
+        'be a new value that begins with `webdav-folder:` (400 ' +
+        '`PROJECT_EXTERNAL_ITEM_ID_INVALID`), and `null` releases it. An ' +
+        'invisible or absent project answers the ' +
         'opaque 404. Answers the project as it now stands.',
       operationId: 'setProjectArchived',
       security: sec,
@@ -3625,7 +3633,8 @@ export function buildSpec(): Json {
             maxLength: 256,
             description:
               'The caller-owned key, stored NFC-normalized and trimmed, ' +
-              'unique per organization; `null` releases it',
+              'unique per organization, never a new one that begins with ' +
+              '`webdav-folder:`; `null` releases it',
           },
           teamIds: {
             type: 'array',

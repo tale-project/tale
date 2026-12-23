@@ -16,7 +16,8 @@
  * What it proves, in order: the first run makes a project for each folder
  * (named after it, keyed by the folder's key, open to the team, made by the
  * platform alone) with one project-scoped sync each, and a second writes
- * nothing; each folder's documents sit only in its own project; a folder
+ * nothing; no member can make a project under a folder's key by hand; each
+ * folder's documents sit only in its own project; a folder
  * renamed on the server renames its project, and the project's sync follows
  * the folder by the id the server gives it, with the same documents under the
  * same ids and nothing read twice; a folder that is gone is reported,
@@ -616,6 +617,33 @@ async function prove(
       configsAfter.map((config) => config.id).join() ===
         configsBefore.map((config) => config.id).join(),
     `${describePass(second)}, projects unchanged=${JSON.stringify(rowsAfter) === JSON.stringify(rowsBefore)}, audit rows ${auditBefore} → ${auditAfter} (want equal), syncs ${configsBefore.length} → ${configsAfter.length}`,
+  );
+
+  // The key a folder's project will carry is the platform's own: an editor
+  // who reads the scope of a key, which every reader of a project does, cannot
+  // make a project under the key of a folder the NAS does not hold yet, for
+  // the pass to find and hand the folder's files to.
+  const squatName = `Squat ${suffix}`;
+  const squatKey = keyOf(mia.userId, listed.parentRemoteId, 'oc-fileid:98765');
+  const squat = await api(mia.cookie, owner.orgId, 'POST', '/projects', {
+    name: squatName,
+    externalItemId: squatKey,
+  });
+  const squatted = Number(
+    (
+      await sql<{ n: string }[]>`
+        SELECT count(*)::text AS n FROM app.projects
+        WHERE org_id = ${owner.orgId}
+          AND (name = ${squatName} OR external_item_id = ${squatKey})
+      `
+    )[0]?.n ?? '1',
+  );
+  record(
+    'folder projects: a member cannot make a project under the key a folder’s project will carry — only the pass does',
+    squat.status === 400 &&
+      refusalOf(squat.body).error === 'PROJECT_EXTERNAL_ITEM_ID_INVALID' &&
+      squatted === 0,
+    `an editor creating a project under a folder key → ${squat.status} (${refusalOf(squat.body).error ?? 'no code'}, want 400 PROJECT_EXTERNAL_ITEM_ID_INVALID), projects made by it=${squatted} (want 0)`,
   );
 
   // ------------------------------------------------ 3. only their own files

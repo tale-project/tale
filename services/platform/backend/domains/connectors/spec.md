@@ -439,7 +439,8 @@ A folder's project is found by a key built from the member, the id the server gi
 folder and the folder's own id (WDSRC-R33), so renaming the folder or the base folder keeps it the
 same project, and so does reaching a server that gives the base folder an id at another address.
 A folder moved into another base folder has another key there. The key holds no address, path or
-name: everyone who may open a project reads it with the project. A listing whose ids cannot all be
+name: everyone who may open a project reads it with the project, and no other door makes a project
+under one (`PROJ-R31`), so a project found by a folder's key is the pass's own. A listing whose ids cannot all be
 used is refused (`FOLDER_PROJECTS_NO_FOLDER_IDS`) and nothing is written, in the words of why: the
 server gives its folders no id, gave some folders one and others none, or gave two folders the same
 one. The preview still lists the folders and says so. A listing that claims ids and still lacks one
@@ -456,6 +457,9 @@ project by, in a sentence of its own.
   first ran and reaches it by its host name now → the pass finds the project of "Acme AG" by its
   key and makes none again. Noah reads the same folders with his own connection → his projects are
   his own.
+- **Example**: Noah, an editor, reads the key of "Acme AG" and tries to make a project under the key
+  its server's next folder will have → refused (`PROJ-R31`), and when the folder appears the pass
+  makes its project, open to the teams the step names.
 
 ### CONN-R37 · A folder's project is made when missing, and named after the folder
 
@@ -682,10 +686,6 @@ row for each folder.
   the new member's projects can be made (`CONN-R48`) and every pass fails until the first projects
   are gone; the other reading leaves the member out of the key, so the projects follow the folders
   whichever member's connection reads them.
-- **Undecided: should a project somebody made by hand with a folder's key be adopted?** Today it is
-  found by its key and treated as the folder's own (renamed, given a sync), which is how a pass
-  that was cut after the project and before its sync is repaired; the other reading refuses a
-  project no pass of the step made.
 - **Undecided: should a sync made for an existing project count as work?** Today a folder's count
   says what happened to its project's name (made, renamed, left as it was), so a pass that only made
   the syncs of projects whose syncs failed before reports them as left as they were.

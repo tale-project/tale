@@ -17,6 +17,14 @@ export function canonicalExternalKey(raw: string): string {
 }
 
 /**
+ * What the key of a project that follows one folder of a server begins with
+ * (`webdav-folder:<scope>#<id>`, built by the WebDAV file source). Such a key
+ * is the platform's own: only the pass of Projects from folders makes a
+ * project under one, and no other door writes one.
+ */
+export const FOLDER_KEY_PREFIX = 'webdav-folder:';
+
+/**
  * The body/query field of a caller-owned key: the canonical form is what
  * the schema answers, and a key that is blank once canonicalized is refused
  * by name (`must not be blank`) — whitespace-only used to store as an

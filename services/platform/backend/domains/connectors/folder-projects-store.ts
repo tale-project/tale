@@ -422,14 +422,21 @@ function runOf(
       for (let attempt = 1; attempt <= KEY_ATTEMPTS; attempt += 1) {
         try {
           const projectId = await transactSerializable(sql, (tx) =>
-            createProject(tx, auth, {
-              name,
-              externalItemId,
-              teamIds: [...teamIds],
-              // Many folders of one NAS begin alike: a taken task prefix
-              // gets a suffix, as it does for a project made over REST.
-              deriveKeyOnCollision: true,
-            }),
+            createProject(
+              tx,
+              auth,
+              {
+                name,
+                externalItemId,
+                teamIds: [...teamIds],
+                // Many folders of one NAS begin alike: a taken task prefix
+                // gets a suffix, as it does for a project made over REST.
+                deriveKeyOnCollision: true,
+              },
+              // The key of a folder's project is the platform's own: no other
+              // door may write one, so a project found by it is the pass's.
+              { reservedExternalItemId: true },
+            ),
           );
           return { ok: true, projectId };
         } catch (error) {
