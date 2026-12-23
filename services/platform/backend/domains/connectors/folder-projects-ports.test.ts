@@ -280,6 +280,15 @@ describe('a door’s answer is read the way the store reads it [CONN-R38]', () =
       SYNCED_ONCE_SENTENCE,
     ],
     [
+      'a folder that the server no longer gives the id the call names',
+      new SyncConfigError(
+        'SYNC_REMOTE_ID_MISMATCH',
+        'The server does not give the folder at that path the id it was asked to follow.',
+        409,
+      ),
+      'The server does not give the folder at that path the id it was asked to follow.',
+    ],
+    [
       'a parent that is not the folder’s own',
       new SyncConfigError(
         'SYNC_PARENT_MISMATCH',
@@ -411,5 +420,16 @@ describe('a sync that holds a folder is answered with the door’s sentence [CON
     // what is at, inside or above it.
     await ports.findHeldSync(SQL, ask);
     expect(findOverlappingWebdavSync).toHaveBeenLastCalledWith(SQL, ask);
+  });
+
+  it('tells the read the id the server gives the folder, as the door does, so a folder made again under a gone folder’s name is not held by that one’s sync [CONN-R48]', async () => {
+    vi.mocked(findOverlappingWebdavSync).mockResolvedValue(null);
+    const folder = {
+      ...ask,
+      remotePath: '/clients/Beta GmbH',
+      remoteId: 'oc-fileid:1002',
+    };
+    await ports.findHeldSync(SQL, folder);
+    expect(findOverlappingWebdavSync).toHaveBeenLastCalledWith(SQL, folder);
   });
 });

@@ -1994,7 +1994,7 @@ describe('a folder whose own sync would be refused gets no project [CONN-R48]', 
     expect(h.runFor().ensureSync).toHaveBeenCalledTimes(2);
   });
 
-  it('asks before the project is made, with the server read and the folder’s path [CONN-R48]', async () => {
+  it('asks before the project is made, with the server read, the folder’s path and the id the server gives it [CONN-R48]', async () => {
     const order: string[] = [];
     const h = harness(newWorld({ folders: [ACME] }));
     const run = h.runFor();
@@ -2011,6 +2011,7 @@ describe('a folder whose own sync would be refused gets no project [CONN-R48]', 
     expect(run.checkFolder).toHaveBeenCalledWith({
       baseUrl: SERVER,
       path: ACME.path,
+      remoteId: ACME.remoteId,
     });
   });
 
@@ -2034,6 +2035,7 @@ describe('a folder whose own sync would be refused gets no project [CONN-R48]', 
     expect(h.runFor().checkFolder).toHaveBeenCalledWith({
       baseUrl: SERVER,
       path: BETA.path,
+      remoteId: BETA.remoteId,
     });
   });
 

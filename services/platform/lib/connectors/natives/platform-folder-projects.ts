@@ -231,10 +231,13 @@ export interface FolderProjectsRun {
   /** Whether a sync of the library, or of a project, already holds this
    * folder, a folder inside it or one above it: the sync of this folder is
    * refused then, and a project made for it would stay without its files.
-   * Asked before the project of a folder that has none is made. */
+   * Asked before the project of a folder that has none is made, with the id
+   * the server gives the folder: a folder made again under the name of a gone
+   * one is not held by the sync of the folder that was there. */
   checkFolder(args: {
     baseUrl: string;
     path: string;
+    remoteId: string;
   }): Promise<FolderProjectsSyncCheck>;
   /** The projects of the organization that carry these keys. */
   findProjects(
@@ -783,6 +786,7 @@ async function syncFolder(
       const held = await pass.run.checkFolder({
         baseUrl: pass.baseUrl,
         path: folder.path,
+        remoteId,
       });
       if (!held.ok) return failed(held.detail);
       const made = await pass.run.createProject({
