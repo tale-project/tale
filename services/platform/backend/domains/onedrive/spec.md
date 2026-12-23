@@ -215,7 +215,9 @@ a failed run. The sync stays on, brings in every other file, and tries again at 
 nobody is notified, since nothing has to be reconnected. A reader of a project's sync is told that it
 left files out, which is not that it is healthy: how many, and the first few by name with their
 reason, until a run brings in every file. A sync that waits for an archived project says it is paused
-instead (ODRIVE-R12), and one that stopped working is a failed sync before it is this.
+instead (ODRIVE-R12), and one that stopped working is a failed sync before it is this. The drives'
+syncs say no more than they did: their rows keep how many files were left out, and neither a name,
+a vendor's answer nor a `partial` listing.
 
 - **Example**: Alpha's sync of the NAS folder `Clients` brings in `Offer.pdf` and finds `Annex A.txt`
   already a document of the library → `Offer.pdf` arrives, Alpha's **Files** tab says one file of the
@@ -227,10 +229,11 @@ instead (ODRIVE-R12), and one that stopped working is a failed sync before it is
 
 ## Not yet
 
-- **A library sync that left files out is not marked**: the listings tell its folder row `partial`, as
-  they tell a project's sync, but only a project's **Files** tab marks it. **Undecided: should the
-  library mark a synced folder whose last run left files out?** A file that can never be brought in,
-  such as one that is too large, would keep the mark for as long as it stays in the folder.
+- **A library sync that left files out is not marked**: the listings tell the folder row of a WebDAV
+  library sync `partial`, as they tell a project's sync, but only a project's **Files** tab marks it.
+  **Undecided: should the library mark a synced folder whose last run left files out?** A file that
+  can never be brought in, such as one that is too large, would keep the mark for as long as it stays
+  in the folder. A drive's folder is not told at all (ODRIVE-R19).
 - **A run in flight hides what the last one left out**: a run's claim stamps the row `running` until
   it ends, so for the seconds or minutes a run takes, a sync that left files out reads as kept in step
   again, and says so again once the run ends. A failure is told by the row's status and keeps showing.

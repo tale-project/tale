@@ -338,12 +338,16 @@ export const PROJECT_SCOPED_CONFIG_TABLES: readonly string[] = [
 function toSyncHealthView(
   row: SyncHealthRow,
   provider: SyncHealthView['provider'],
+  table: string,
 ): SyncHealthView {
   const ownerName = row.ownerName ?? row.ownerEmail ?? undefined;
   // A sync that stopped working is failed, whatever it stamped before: the
-  // files it left out are the lesser news.
+  // files it left out are the lesser news. Only a source that can hold a
+  // project's sync tells them; a drive's listing reads as it always did.
   const filesFailed =
-    row.status === 'error' ? null : filesFailedOf(row.lastSyncStatus);
+    row.status === 'error' || !PROJECT_SCOPED_CONFIG_TABLES.includes(table)
+      ? null
+      : filesFailedOf(row.lastSyncStatus);
   return {
     configId: row.id,
     provider,
@@ -389,7 +393,7 @@ export async function loadSyncHealthIndex(
         ${sql.unsafe(PROJECT_SCOPED_CONFIG_TABLES.includes(table) ? 'AND cfg.project_id IS NULL' : '')}
     `;
     for (const row of rows) {
-      const view = toSyncHealthView(row, provider);
+      const view = toSyncHealthView(row, provider, table);
       byConfigId.set(row.id, view);
       if (row.itemPath !== null && row.itemPath !== '') {
         byPath.set(row.itemPath, view);
@@ -423,7 +427,7 @@ export async function loadProjectSyncHealth(
       LIMIT 1
     `;
     const row = rows[0];
-    if (row !== undefined) return toSyncHealthView(row, provider);
+    if (row !== undefined) return toSyncHealthView(row, provider, table);
   }
   return null;
 }

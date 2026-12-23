@@ -882,6 +882,55 @@ describe('the run of a project’s sync', () => {
       ]);
     });
 
+    it('keeps no name or word of a drive’s run that left a file out: only how many, as it always did [ODRIVE-R19]', async () => {
+      // The names and the vendor's answer are for a source whose listing says
+      // which files it left out; a drive's folder is read by everyone who can
+      // open it, and its row held no such text before.
+      const { adapter } = trackedAdapter({
+        displayName: 'Google Drive',
+        sourceProvider: 'google_drive',
+        configTable: 'app.google_drive_sync_configs',
+        configJobName: 'google_drive.sync_config',
+        singletonPrefix: 'google-drive-sync-',
+        projectScoped: false,
+        runImport: vi.fn<SyncProviderAdapter['runImport']>(() =>
+          Promise.resolve({
+            success: false,
+            successCount: 0,
+            failedCount: 1,
+            skippedCount: 0,
+            results: [
+              {
+                fileId: 'f-2',
+                fileName: 'Annex A.txt',
+                status: 'error',
+                error:
+                  'Failed to download file: 403 {"reason":"cannotDownload"}',
+              },
+            ],
+          }),
+        ),
+      });
+      const { sql, statements } = jobSql(LIBRARY_CONFIG);
+
+      await runSyncConfigJobWith(sql, adapter, {
+        organizationId: 'org-1',
+        configId: 'cfg-1',
+      });
+
+      const stamp = statements.find(
+        named('UPDATE app.google_drive_sync_configs SET status ='),
+      );
+      expect(stamp?.values.slice(0, 6)).toEqual([
+        'active',
+        expect.any(Number),
+        'partial: 1 file(s) failed',
+        null,
+        null,
+        null,
+      ]);
+    });
+
     it('names the first three files and counts the rest [ODRIVE-R19]', async () => {
       const { adapter } = leavesOut(
         ['a', 'b', 'c', 'd'].map((name) => ({
