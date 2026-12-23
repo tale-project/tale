@@ -267,6 +267,10 @@ export interface ImportFilesArgs {
   destinationFolderId?: string;
   token: string;
   userId: string;
+  /** A run told to stop (a sync reached its queue's time limit, or the worker
+   *  is shutting down): the file in hand is finished and no other begins, so
+   *  the run ends cleanly with what it did and the next one goes on. */
+  signal?: AbortSignal;
 }
 
 export async function importFilesFrom<P extends string>(
@@ -508,6 +512,7 @@ export async function importFilesFrom<P extends string>(
 
   const grant = new ImportGrant(args.token, deps.resolveToken);
   for (const item of args.items) {
+    if (args.signal?.aborted === true) break;
     // The grant again before each file, the check each listing makes: a
     // grant revoked or expired since the last file stops the import here.
     if (!(await grant.beforeFile())) break;

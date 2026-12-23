@@ -1507,14 +1507,20 @@ export function createTaskList(deps: TaskDeps): BackendTaskList {
     'webdav.sync_scan': async () => {
       await runWebdavSyncScan(deps.sql);
     },
-    'webdav.sync_config': async (payload) => {
+    'webdav.sync_config': async (payload, context) => {
       const input = z
         .object({
           organizationId: z.string().min(1),
           configId: z.string().min(1),
         })
         .parse(payload);
-      await runWebdavSyncConfigJob(deps.sql, input);
+      // pg-boss aborts the signal at the queue's time limit: the run stops
+      // starting files and goes on at the next scan.
+      await runWebdavSyncConfigJob(
+        deps.sql,
+        input,
+        context === undefined ? {} : { signal: context.signal },
+      );
     },
     'websites.scan_due': async () => {
       await runWebsitesScanDue(deps.sql);

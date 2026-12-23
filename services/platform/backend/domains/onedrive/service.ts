@@ -267,6 +267,14 @@ export interface SyncProviderAdapter {
     response: Response;
     release: () => Promise<void>;
   }>;
+  /**
+   * The run is over, whatever it did: a source that kept something for the
+   * length of a run, under the run's own mark in its token (a WebDAV listing
+   * its files are read from), lets go of it here. Called once with the token
+   * the run opened, after the last file and the outcome; never for a run that
+   * opened none. Absent, a source keeps nothing.
+   */
+  releaseRun?: (token: string) => void;
   /** Run the provider's REUSED 0.4 import pipeline with pg deps. */
   runImport(
     sql: Sql,
@@ -280,6 +288,8 @@ export interface SyncProviderAdapter {
       projectId?: string;
       token: string;
       userId: string;
+      /** The run is told to stop: no file begins once it fires. */
+      signal?: AbortSignal;
     },
   ): Promise<SyncImportOutcome>;
 }
@@ -1602,6 +1612,10 @@ async function listProviderDocumentRefs(
   return refs;
 }
 
+/** What a run says when it was told to stop before it had read every file. */
+const RUN_STOPPED_SENTENCE =
+  'The run was stopped before it had read every file, at its time limit or because Tale was restarting. What it read is kept, and the next run goes on with the rest.';
+
 /** Sync a folder config: shared import pipeline + prune of departed files. */
 async function reconcileFolderWith(
   sql: Sql,
@@ -1617,6 +1631,8 @@ async function reconcileFolderWith(
     projectId?: string;
     files: FileItem[];
     token: string;
+    /** The run is told to stop: no file begins once it fires. */
+    signal?: AbortSignal;
   },
 ): Promise<ReconcileResult> {
   const items = buildSyncImportItems(
@@ -1638,6 +1654,7 @@ async function reconcileFolderWith(
     ...(args.projectId !== undefined ? { projectId: args.projectId } : {}),
     token: args.token,
     userId: args.userId,
+    ...(args.signal !== undefined ? { signal: args.signal } : {}),
   });
 
   const deleted = await pruneDepartedFolderDocuments(sql, adapter, {
@@ -1648,6 +1665,11 @@ async function reconcileFolderWith(
     ...(args.projectId !== undefined ? { projectId: args.projectId } : {}),
     currentItemIds: new Set(args.files.map((f) => f.id)),
   });
+
+  // A run told to stop did not read every file. What it read is kept, and
+  // what left the folder was pruned above as ever; the run says it stopped
+  // instead of stamping a success, and the next one goes on.
+  if (args.signal?.aborted === true) throw new Error(RUN_STOPPED_SENTENCE);
 
   const failedFiles = summarizeFailedFiles(importResult.results);
   return {
@@ -1849,6 +1871,10 @@ export async function syncOneConfigWith(
   sql: Sql,
   adapter: SyncProviderAdapter,
   config: SyncConfigRow,
+  options: {
+    /** The run is told to stop: no file begins once it fires. */
+    signal?: AbortSignal;
+  } = {},
 ): Promise<ReconcileResult> {
   // A project's sync reads its server with one member's connection and files
   // what it reads as that member, for the project's readers. Whether they may
@@ -1875,11 +1901,26 @@ export async function syncOneConfigWith(
       ? new SyncAuthError(message)
       : new Error(message);
   }
+  try {
+    return await syncWithToken(sql, adapter, config, token.token, options);
+  } finally {
+    // The run is over, whatever it did: what the source kept for it goes.
+    adapter.releaseRun?.(token.token);
+  }
+}
 
+/** A run's reading and filing, once its token is open ({@link syncOneConfigWith}). */
+async function syncWithToken(
+  sql: Sql,
+  adapter: SyncProviderAdapter,
+  config: SyncConfigRow,
+  openedToken: string,
+  options: { signal?: AbortSignal },
+): Promise<ReconcileResult> {
   // Where the synced folder is now, for a source that finds it by an id: the
   // token the run carries from here may name its place. A folder it cannot
   // find fails the run here, before anything is listed, and removes nothing.
-  let runToken = token.token;
+  let runToken = openedToken;
   if (adapter.resolveRoot !== undefined) {
     const root = await adapter.resolveRoot(sql, config, runToken);
     if (!root.success) throw new Error(root.error);
@@ -1958,6 +1999,7 @@ export async function syncOneConfigWith(
       ...(projectId !== undefined ? { projectId } : {}),
       files,
       token: runToken,
+      ...(options.signal !== undefined ? { signal: options.signal } : {}),
     });
   }
 
@@ -2093,7 +2135,12 @@ export async function runSyncConfigJobWith(
   sql: Sql,
   adapter: SyncProviderAdapter,
   payload: { organizationId: string; configId: string },
-  opts: { heartbeatMs?: number } = {},
+  opts: {
+    heartbeatMs?: number;
+    /** The job's own signal: pg-boss aborts it at the queue's time limit, and
+     * the run stops starting files. */
+    signal?: AbortSignal;
+  } = {},
 ): Promise<void> {
   // Claim fence: a second job for the same config no-ops while a fresh run
   // is in flight; a stale 'running' stamp (crashed worker) is reclaimable.
@@ -2160,7 +2207,12 @@ export async function runSyncConfigJobWith(
   // again — a re-import that reactivated the row kept it open on purpose.
   const recovering = config.errorSince !== null || config.status === 'error';
   try {
-    const result = await syncOneConfigWith(sql, adapter, config);
+    const result = await syncOneConfigWith(
+      sql,
+      adapter,
+      config,
+      opts.signal !== undefined ? { signal: opts.signal } : {},
+    );
     const contentChanged = result.created > 0 || result.deleted > 0;
     if (result.sourceDeleted === true) {
       await updateSyncConfigStatusRow(sql, adapter.configTable, {

@@ -242,6 +242,23 @@ runs as it did.
   run fails with the sentence that the member is no longer active, the NAS is not asked, no file
   is removed, and Mia is told nothing. Her seat comes back → the next run reads the folder again.
 
+### ODRIVE-R21 · A WebDAV sync runs in a slot of its own and within a time limit
+
+A sync of the WebDAV source reads a server somebody else runs, so it takes one slot of a worker for
+itself, and a slow one holds no other. An organization runs at most four at once across every
+worker, so a first fill of forty projects, or a server that is away for each of them, leaves slots
+for the other organizations: the rest wait their turn in the queue. A run has six hours. When it
+reaches them, or its worker is shutting down, it finishes the file in hand and begins no other. It
+fails with the sentence that says it was stopped, keeps what it read, removes only what left the
+folder, and the next scan's run goes on with the rest. A run whose worker was killed stops counting
+against its organization within about two minutes. At the end of a run, whatever it did, the source
+lets go of what it kept for it. The drives' syncs run as they did.
+
+- **Example**: Ada's organization syncs forty projects for the first time → four run at once and the
+  others wait; another organization's sync starts at once in a free slot.
+- **Example**: A share of 20,000 files takes more than six hours to read → the run stops after the
+  file in hand and says it was stopped, and the next scan's run goes on with the files not read.
+
 ## Not yet
 
 - **A library sync outlives its member's seat**: a sync of the library is not asked whether its

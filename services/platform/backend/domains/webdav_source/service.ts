@@ -456,11 +456,15 @@ interface ListedFile {
  * its walk has just been told them. One more request per file is what a share
  * of thousands cannot afford every fifteen minutes (a TLS handshake each), so
  * a run answers from its own listing and only asks the server about a file the
- * listing did not name. Kept under the run's own mark (its token carries it),
- * for a little longer than a run may last, and for a few runs at a time.
+ * listing did not name. Kept under the run's own mark (its token carries it)
+ * until the engine says the run is over ({@link WEBDAV_SYNC_ADAPTER}
+ * `releaseRun`), however long the run takes and however many run at once: a
+ * run that outlasted the listing would ask the server about every file left,
+ * on a connection of its own each. The time-out is the net for a run nobody
+ * ended, and counts from the listing's last use, so only a run that has gone
+ * quiet loses it.
  */
 const LISTED_TTL_MS = 35 * 60 * 1000;
-const LISTED_MAX_RUNS = 8;
 const listedByRun = new Map<
   string,
   { until: number; files: Map<string, ListedFile> }
@@ -491,13 +495,7 @@ function rememberListed(
         : {}),
     });
   }
-  // Newest last, so that the oldest run is the one that makes room.
-  listedByRun.delete(session.runId);
   listedByRun.set(session.runId, run);
-  for (const oldest of listedByRun.keys()) {
-    if (listedByRun.size <= LISTED_MAX_RUNS) break;
-    listedByRun.delete(oldest);
-  }
 }
 
 function listedFile(
@@ -506,9 +504,25 @@ function listedFile(
 ): ListedFile | undefined {
   if (session.runId === undefined) return undefined;
   const run = listedByRun.get(session.runId);
-  return run !== undefined && run.until >= Date.now()
-    ? run.files.get(path)
-    : undefined;
+  const now = Date.now();
+  if (run === undefined || run.until < now) return undefined;
+  run.until = now + LISTED_TTL_MS;
+  return run.files.get(path);
+}
+
+/** The run behind this token is over: its listing is not needed any more. */
+function releaseListed(token: string): void {
+  let runId: string | undefined;
+  try {
+    runId = decodeSession(token).runId;
+  } catch (error) {
+    console.warn(
+      '[webdav-source] a run ended with a token that cannot be read:',
+      error instanceof Error ? error.message : error,
+    );
+    return;
+  }
+  if (runId !== undefined) listedByRun.delete(runId);
 }
 
 /** What a missing synced folder or file means to a person. */
@@ -534,6 +548,7 @@ export const WEBDAV_SYNC_ADAPTER: SyncProviderAdapter = {
   // each run asks whether they still may sync into the project (ODRIVE-R20).
   ownerRefusal: (sql, args) => projectSyncOwnerRefusal(sql, args),
   resolveToken: (sql, args) => resolveWebdavTokenForRun(sql, args),
+  releaseRun: (token) => releaseListed(token),
   // A project's sync is known by its folder's key: where the folder is now is
   // found at the start of the run, by the id the server gave it.
   resolveRoot: (sql, config, token) => resolveFolderRoot(sql, config, token),
@@ -694,6 +709,12 @@ export async function runWebdavSyncScan(sql: Sql): Promise<number> {
 export async function runWebdavSyncConfigJob(
   sql: Sql,
   payload: { organizationId: string; configId: string },
+  options: { signal?: AbortSignal } = {},
 ): Promise<void> {
-  await runSyncConfigJobWith(sql, WEBDAV_SYNC_ADAPTER, payload);
+  await runSyncConfigJobWith(
+    sql,
+    WEBDAV_SYNC_ADAPTER,
+    payload,
+    options.signal !== undefined ? { signal: options.signal } : {},
+  );
 }

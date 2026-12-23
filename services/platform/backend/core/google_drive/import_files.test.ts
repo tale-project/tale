@@ -695,6 +695,39 @@ describe('google_drive importFiles when the grant ends part-way', () => {
     vi.mocked(console.error).mockRestore();
   });
 
+  it('stops starting files once the run is told to stop, and keeps the ones it brought in', async () => {
+    // A run is told to stop (its queue's time limit): the file in hand is
+    // finished and no other begins, so the run ends cleanly with what it did.
+    const controller = new AbortController();
+    const downloadToStorage = vi.fn(async () => {
+      controller.abort();
+      return {
+        success: true,
+        storageId: 's3:org-1/blob' as never,
+        mimeType: 'text/plain',
+        size: 10,
+      };
+    });
+
+    const result = await importFiles(
+      {
+        ...baseArgs,
+        items: files(3),
+        importType: 'sync',
+        signal: controller.signal,
+      },
+      makeDeps({ downloadToStorage }),
+    );
+
+    expect(downloadToStorage).toHaveBeenCalledOnce();
+    expect(result).toMatchObject({
+      successCount: 1,
+      failedCount: 0,
+      totalFiles: 3,
+    });
+    expect(result.results).toHaveLength(1);
+  });
+
   it('says on one line which file failed and why, whatever the source called it', async () => {
     // A file of a synced NAS share is named by whoever may write to the share,
     // and a server's answer is its own text: neither may make lines of its
