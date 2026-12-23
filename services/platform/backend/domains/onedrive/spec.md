@@ -181,6 +181,21 @@ and its reason and way back are read.
   opens Alpha's **Files** tab, where the failed sync is marked; Noah's failing library sync still
   opens the Documents list that holds it.
 
+### ODRIVE-R18 · A run first asks where its synced folder is, when its source can say
+
+A source that knows its folder by an id that outlives the folder's name (a project's WebDAV sync) is
+asked at the start of every run where the folder is now. The run then lists, files and removes by what
+it finds there, so a folder that was renamed is the same folder and none of its documents is touched.
+When the source cannot find the folder, the run fails before it lists anything, with the source's own
+sentence, and removes nothing; the failure is told like any other, and the first run that finds the
+folder again ends it. A source that cannot find a folder by an id is not asked and runs as it always did.
+
+- **Example**: Ada's project Alpha syncs a NAS folder that Noah renames overnight → the next run finds
+  the folder under its new name, brings in what changed and keeps every document it had.
+- **Example**: Noah moves the folder out of the one it sat in → the run fails and says the folder is no
+  longer there, nothing is removed, and Alpha's **Files** tab marks the sync as failed until the folder
+  is found again.
+
 ## Not yet
 
 - **Connecting a Microsoft account, and renewing its access**: see the cloud import spec.
