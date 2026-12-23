@@ -328,17 +328,18 @@ const APP_ONLY_CODES: ReadonlySet<string> = new Set<string>([
   // the configuration door's (`POST /api/app/tasks/{taskId}/configuration/
   // instructions`); every REST door stores such a token as plain text.
   'TASK_MENTION_INVALID',
-  // Projects: the door validates the name (`nonBlank`), description and
-  // external key (`externalKeySchema`) at the domain's own caps before the
-  // create or the PATCH reaches the cores, and the agent name and
-  // instructions the same way (`projectAgentInputSchema`), and its commit
-  // identity (`projectAgentGitIdentitySchema`); instructions and sharing
-  // are the app's settings dialogs — no REST body carries them.
+  // Projects: the door validates the name (`nonBlank`) and description at the
+  // domain's own caps before the create or the PATCH reaches the cores, and
+  // the agent name and instructions the same way (`projectAgentInputSchema`),
+  // and its commit identity (`projectAgentGitIdentitySchema`); instructions
+  // and sharing are the app's settings dialogs — no REST body carries them.
+  // The external key is validated at the door too (`externalKeySchema`), but
+  // a key of the platform's own (PROJ-R31) passes it and is refused by the
+  // domain, so that code is registered.
   'PROJECT_AGENT_GIT_IDENTITY_INVALID',
   'PROJECT_AGENT_INSTRUCTIONS_TOO_LONG',
   'PROJECT_AGENT_NAME_INVALID',
   'PROJECT_DESCRIPTION_INVALID',
-  'PROJECT_EXTERNAL_ITEM_ID_INVALID',
   'PROJECT_INSTRUCTIONS_TOO_LONG',
   'PROJECT_NAME_INVALID',
   'PROJECT_SHARING_INVALID',
