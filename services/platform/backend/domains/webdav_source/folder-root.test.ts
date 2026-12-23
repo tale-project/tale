@@ -423,10 +423,52 @@ describe('a project’s sync that cannot find its folder fails and removes nothi
 
     const { error, statements } = await failed(CONFIG, s.provider);
 
-    expect(error).toContain('holds more subfolders than one listing carries');
+    expect(error).toContain('more than one listing carries');
+    expect(error).toContain('looked up in "/Projects"');
     expect(error).toContain('Nothing was removed');
     expect(statements).toEqual([]);
   });
+
+  it.each([
+    [
+      'the listing of the parent',
+      'The server answered with more than a listing can hold. Select a subfolder instead.',
+      'resolveById',
+    ],
+    [
+      'the items of a parent that holds too many',
+      'The folder holds more items than a listing can carry. Select a subfolder instead.',
+      'resolveById',
+    ],
+    [
+      'the request for the folder itself',
+      'The server answered with more than a listing can hold. Select a subfolder instead.',
+      'readFolderId',
+    ],
+  ] as const)(
+    'gives the owner of a sync a sentence of its own, not the advice to select a subfolder, when %s is too large [WDSRC-R37]',
+    async (_which, message, request) => {
+      const tooLarge = () =>
+        Promise.reject(new WebdavSourceError('LISTING_TOO_LARGE', message));
+      const s = server(
+        request === 'readFolderId'
+          ? { readFolderId: tooLarge }
+          : {
+              readFolderId: () => Promise.reject(notFound()),
+              resolveById: tooLarge,
+            },
+      );
+
+      const { error, statements } = await failed(CONFIG, s.provider);
+
+      expect(error).not.toContain('Select a subfolder');
+      expect(error).toContain('more than one listing carries');
+      expect(error).toContain('looked up in "/Projects"');
+      expect(error).toContain('Nothing was removed');
+      expect(error).toContain('the next run looks again');
+      expect(statements).toEqual([]);
+    },
+  );
 
   it.each([
     ['UNREACHABLE', 'The server did not answer in time.'],
