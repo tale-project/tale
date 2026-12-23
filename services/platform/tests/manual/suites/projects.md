@@ -1,6 +1,6 @@
 # Projects & tasks
 
-> **Prefix** `PROJ-` · **Reset** none · **Cost** 121 boxes
+> **Prefix** `PROJ-` · **Reset** none · **Cost** 122 boxes
 
 Exercise projects (identity edit, sharing/visibility), their tabs (files,
 threads, agents, instructions, secrets, metrics, automations), the task
@@ -489,6 +489,13 @@ projects-list row ⋯ menu.
   rests, and no project of the organization is deleted. Move the folder back
   and run again → the project is found by the folder's id and, archived, is
   skipped, not made again.
+- [ ] `PROJ-F93` · **Delete the project `Beta GmbH` with its content while its
+  folder is still on the NAS, run the automation, and open Projects** → the
+  run makes `Beta GmbH` again as a new project (`action: created`) with its
+  own sync; that sync reports its files as failed until the retention policy
+  has removed the deleted project's documents, and then fills the project.
+  Archive a project instead of deleting it → the next run skips it and nothing
+  is made again.
 - [ ] `PROJ-F94` · **Swap the names of `Acme AG` and `Beta GmbH` on the NAS, run
   the automation, then each project's sync** → the project that holds
   `Offer 2026.txt` is named `Beta GmbH` now and the one that holds `Annex A.txt`
