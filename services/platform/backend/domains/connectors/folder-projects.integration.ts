@@ -29,7 +29,10 @@
  * another project's, stops the run before a project is made, and one that
  * holds a folder keeps only that folder's project from being made; another
  * organization reading the same folders with the same member makes projects
- * of its own and never touches these.
+ * of its own and never touches these; a refused password renames nothing, and
+ * the rename it held back arrives with the password; and a listing the
+ * server cuts reaches the pass as cut, over the real client and the real
+ * store.
  *
  * It signs up the organizations and people it needs, and plants the shipped
  * template's pack in a builtin catalog of its own (the run's has none), so it
@@ -61,6 +64,7 @@ import { getRun } from '../automations/store.ts';
 import { scanScheduledTriggers } from '../automations/triggers.ts';
 import { createProject } from '../projects/service.ts';
 import { runWebdavSyncConfigJob } from '../webdav_source/service.ts';
+import { pgFolderProjectsStore } from './folder-projects-store.ts';
 
 const HOUR = 60 * 60_000;
 
@@ -1212,5 +1216,90 @@ async function prove(
       ) &&
       otherConfigs.length === otherProjects.length,
     `connected=${otherConnected}, template → ${otherCreated.status}, ${describePass(otherRun)}, keys shared with the first organization=${sharedKeys.length}, shared project ids=${otherProjects.filter((project) => ownIds.has(project.id)).length} (want 0), first organization's projects unchanged=${JSON.stringify(firstAfter) === JSON.stringify(firstSnapshot)}, its syncs ${firstConfigs.length} → ${firstConfigsAfter.length} (want equal), the other's syncs=${otherConfigs.length} for ${otherProjects.length} projects`,
+  );
+
+  // ------------- 10. a refused password renames nothing, and the rename it
+  //                   held back arrives with the password
+  const nameList = async (): Promise<string[]> =>
+    (await projectsOf(owner.orgId))
+      .map((project) => `${project.id}:${project.name}`)
+      .sort(byText);
+  const epsilonProject = (await projectsOf(owner.orgId)).find(
+    (project) => project.name === 'Epsilon',
+  );
+  const renamedOnNas = (
+    await dav('/Clients/Epsilon', {
+      method: 'MOVE',
+      destination: '/Clients/Epsilon Renamed',
+    })
+  ).status;
+  const namesBeforeRefusal = await nameList();
+  await sql`
+    UPDATE app.webdav_app_passwords SET revoked_at_ms = ${Date.now()}
+    WHERE org_id = ${remote.orgId} AND revoked_at_ms IS NULL
+  `;
+  const refusedAgain = await fire(owner.orgId, automation);
+  const namesAfterRefusal = await nameList();
+  await sql`
+    UPDATE app.webdav_app_passwords SET revoked_at_ms = NULL
+    WHERE org_id = ${remote.orgId}
+  `;
+  const connectedForRename = await connect(owner.orgId, mia.cookie);
+  const arrived = await fire(owner.orgId, automation);
+  const epsilonNow = (await projectsOf(owner.orgId)).find(
+    (project) => project.id === epsilonProject?.id,
+  );
+  record(
+    'folder projects: a password the NAS refuses renames nothing — a folder renamed on the NAS keeps its old project name until the password is back, and then the project follows',
+    epsilonProject !== undefined &&
+      renamedOnNas < 300 &&
+      refusedAgain.status !== 'success' &&
+      refusedAgain.failure.includes('FOLDER_PROJECTS_NO_CONNECTION') &&
+      namesAfterRefusal.join() === namesBeforeRefusal.join() &&
+      connectedForRename &&
+      arrived.status === 'success' &&
+      epsilonNow?.name === 'Epsilon Renamed',
+    `MOVE on the NAS → ${renamedOnNas}; refused: ${describePass(refusedAgain)}, names the connection=${refusedAgain.failure.includes('FOLDER_PROJECTS_NO_CONNECTION')}, project names unchanged=${namesAfterRefusal.join() === namesBeforeRefusal.join()}; reconnected=${connectedForRename}, then ${describePass(arrived)}, the project is now ${epsilonNow?.name ?? 'missing'} (want Epsilon Renamed)`,
+  );
+
+  // ------------- 11. a listing the server cuts reaches the pass as cut
+  // A folder the server holds more than a thousand entries of answers a cut
+  // listing and says so; the real client, the real store and the platform
+  // carry that on, and the pass reads nothing as gone from a cut. The store
+  // is asked as the run of the first pass is, with no project made.
+  const manyFolders = Array.from(
+    { length: 1001 },
+    (_, index) => `/Many/f${String(index).padStart(4, '0')}`,
+  );
+  const manyBase = await mkcol('/Many');
+  const manyMade: number[] = [];
+  for (let at = 0; at < manyFolders.length; at += 20) {
+    manyMade.push(
+      ...(await Promise.all(
+        manyFolders.slice(at, at + 20).map((folder) => mkcol(folder)),
+      )),
+    );
+  }
+  const opened = await pgFolderProjectsStore(sql).forRun({
+    organizationId: owner.orgId,
+    runId: first.runId ?? '',
+    writes: false,
+  });
+  const cut = opened.ok
+    ? await opened.run.listFolders({
+        member: mia.userId,
+        baseFolder: '/Many',
+      })
+    : null;
+  record(
+    'folder projects: a listing the server cuts reaches the pass as cut, over the real client and store, so nothing could be read as gone from it',
+    manyBase === 201 &&
+      manyMade.every((status) => status === 201) &&
+      cut !== null &&
+      cut.ok &&
+      cut.truncated &&
+      cut.folders.length > 0 &&
+      cut.folders.length <= 1000,
+    `made ${manyMade.filter((status) => status === 201).length}/${manyFolders.length} folders under /Many; the store opened=${opened.ok}, listing ok=${cut?.ok ?? 'n/a'}, truncated=${cut?.ok === true ? cut.truncated : 'n/a'} (want true), folders=${cut?.ok === true ? cut.folders.length : 'n/a'} (want 1000, the server's cap)`,
   );
 }
