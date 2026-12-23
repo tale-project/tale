@@ -135,7 +135,7 @@ To see what a server answers for a base folder, add the **Preview projects from 
 
 ## When the NAS is down, or a run fails {#failures}
 
-A run fails only when the base folder cannot be listed or every folder failed, so a bad folder never stops the rest. The run's page says why in these words, and a folder's own failure is in its row.
+A run fails only when the base folder cannot be listed or every folder failed, so a bad folder never stops the rest. The run's page says why in these words, and a folder's own failure is in its row. Apart from a server that does not answer, each of these failures counts toward the [pause of a schedule](/platform/automations/triggers#when-a-schedule-pauses-itself): five in a row switch the schedule off. Once you have fixed the cause, turn the trigger back on and save it.
 
 | The run says | What to do |
 | --- | --- |
