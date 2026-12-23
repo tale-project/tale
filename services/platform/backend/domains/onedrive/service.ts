@@ -1886,11 +1886,12 @@ export async function syncOneConfigWith(
         if (held > 0) {
           // How the files are said to be gone for good: a library sync is
           // stopped or its folder deleted; a project's sync has no folder of
-          // its own, and is stopped.
+          // its own and no screen that stops it, and an archived project's
+          // sync rests.
           const gone =
             projectId === undefined
               ? 'stop syncing the folder or delete its sync folder'
-              : 'the sync of the project has to be stopped';
+              : 'archive the project to stop the sync trying';
           throw new Error(
             `The folder lists no files on the ${adapter.displayName} server, so its ${held} synced ${held === 1 ? 'document was' : 'documents were'} kept. If the files are gone for good, ${gone}. If the server or its share is only away, the next run finds them again.`,
           );

@@ -485,7 +485,10 @@ projects-list row ⋯ menu.
   reads `gone: 1` and the project stays unarchived with its files, and its sync,
   run again, is marked as failed in the project's Files tab with a message that
   begins `No folder inside "/Clients" has the id of the folder this project
-  syncs`; the second run archives it: it shows **Archived** (`projects.archived.badge`), its sync
+  syncs` and ends by saying to archive the project if the folder is gone for
+  good, and its dialog says Tale tries again while the project is not archived
+  (`documents.syncHealth.dialog.failedDescriptionProject`); the second run archives it: it
+  shows **Archived** (`projects.archived.badge`), its sync
   rests, and no project of the organization is deleted. Move the folder back
   and run again → the project is found by the folder's id and, archived, is
   skipped, not made again.

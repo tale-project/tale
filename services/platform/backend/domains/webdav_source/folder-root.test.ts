@@ -357,7 +357,10 @@ describe('a project’s sync that cannot find its folder fails and removes nothi
     expect(error).toContain('No folder inside "/Projects" has the id');
     expect(error).toContain('moved out of "/Projects" or deleted');
     expect(error).toContain('Nothing was removed');
-    expect(error).toContain('has to be stopped');
+    // No screen stops a project's sync: the way to end it is to archive the
+    // project, which a run answers by resting.
+    expect(error).toContain('archive the project to stop the sync trying');
+    expect(error).not.toContain('stopped');
     expect(statements).toEqual([]);
   });
 

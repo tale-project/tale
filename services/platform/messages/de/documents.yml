@@ -635,6 +635,10 @@ syncHealth:
       Die letzte Synchronisierung von „{name}“ ist fehlgeschlagen. Tale
       versucht es etwa alle 15 Minuten erneut und entfernt diesen Hinweis,
       sobald ein Durchlauf gelingt.
+    failedDescriptionProject: >-
+      Die letzte Synchronisierung von „{name}“ ist fehlgeschlagen. Tale
+      versucht es etwa alle 15 Minuten erneut, solange das Projekt nicht
+      archiviert ist. Die Details unten nennen, woran es liegt.
     needsReauthTitle: Zugriff auf {provider} abgelaufen
     needsReauthTitleWebdav: Zugriff auf den WebDAV-Server abgelaufen
     needsReauthDescription: >-

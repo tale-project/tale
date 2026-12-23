@@ -60,7 +60,7 @@ function lookupFailure(error: WebdavSourceError, parentPath: string): string {
 /** The sentence for a folder no listing of its parent holds: a folder that
  * is gone from there cannot be told from a server that stopped saying ids. */
 function notInParent(parentPath: string): string {
-  return `No folder inside "${parentPath}" has the id of the folder this project syncs: it was moved out of "${parentPath}" or deleted, or the server no longer gives folders an id. Nothing was removed, and the next run looks again; if the folder is gone for good, the sync of the project has to be stopped.`;
+  return `No folder inside "${parentPath}" has the id of the folder this project syncs: it was moved out of "${parentPath}" or deleted, or the server no longer gives folders an id. Nothing was removed. Each run looks again and goes on once the folder is found; if it is gone for good, archive the project to stop the sync trying.`;
 }
 
 /** Remember the name the folder has now: what notices call the sync, and half
