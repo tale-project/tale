@@ -64,9 +64,9 @@ export interface FolderIdentityProvider {
     parentPath: string,
   ): Promise<FolderListing>;
   /** The subfolder of `parentPath` that carries `remoteId`, wherever its name
-   * is now; null when the listing is not keyed by id or no folder has it.
-   * Throws (`LISTING_TOO_LARGE`) when the listing was cut and the id is not in
-   * what it holds: the folder may be beyond the cut, and that is not null. */
+   * is now; null when no folder, or more than one, carries it. Throws
+   * (`LISTING_TOO_LARGE`) when the listing was cut and the id is not in what
+   * it holds: the folder may be beyond the cut, and that is not null. */
   resolveById(
     session: WebdavSession,
     parentPath: string,
@@ -159,26 +159,38 @@ export async function readFolderId(
   return entry.fileId ?? null;
 }
 
-/** The subfolder of `parentPath` that carries `remoteId`. Null — never a
- * guess by name — unless every folder of the parent has its own id, so that a
- * match cannot be a coincidence of a server that repeats ids. A listing that
- * was cut and does not hold the id fails instead of answering null, because
- * null says the folder is not there and a folder beyond the cut may be. */
+/**
+ * The subfolder of `parentPath` that carries `remoteId`. Never a guess by
+ * name: the folder is the one holder of that id, and a server that gives two
+ * folders the id, or none, answers null. Where the listing is whole, the
+ * other folders may carry no id at all, since one id found once among them
+ * says nothing a folder without one could contradict; `listSubfolders` stays
+ * strict about the same listing, because a key is made of every folder's id.
+ *
+ * A listing that was cut holds only what lies before the cut, so it must be
+ * keyed by id throughout to be believed, and then fails instead of answering
+ * null when the id is not in it: null says the folder is not there, and a
+ * folder beyond the cut may be.
+ */
 export async function resolveById(
   session: WebdavSession,
   parentPath: string,
   remoteId: string,
 ): Promise<RemoteFolder | null> {
   const listing = await listSubfolders(session, parentPath);
-  if (listing.idSupport !== 'provided') return null;
-  const found = listing.folders.find((folder) => folder.remoteId === remoteId);
-  if (found === undefined && listing.truncated) {
-    throw new WebdavSourceError(
-      'LISTING_TOO_LARGE',
-      `The folder "${parentPath}" holds more subfolders than one listing carries, so whether the folder with that id is still in it cannot be told.`,
-    );
+  const holders = listing.folders.filter(
+    (folder) => folder.remoteId === remoteId,
+  );
+  if (listing.truncated) {
+    if (listing.idSupport !== 'provided') return null;
+    if (holders.length === 0) {
+      throw new WebdavSourceError(
+        'LISTING_TOO_LARGE',
+        `The folder "${parentPath}" holds more subfolders than one listing carries, so whether the folder with that id is still in it cannot be told.`,
+      );
+    }
   }
-  return found ?? null;
+  return holders.length === 1 ? (holders[0] ?? null) : null;
 }
 
 /** Reads ids the way a WebDAV server serves them: as properties of the

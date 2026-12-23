@@ -369,12 +369,15 @@ cut list is not known to be gone.
 ### WDSRC-R32 · A folder is found again by its id, never by its name
 
 Asked which subfolder of a folder carries a given id, Tale answers the one that does, under whatever
-name it has now. It answers nothing when no folder has the id and when the listing is not keyed by id
-(WDSRC-R30); it never falls back to a name. When the listing was cut (WDSRC-R31) and the id is not in
-what was listed, it fails instead of answering nothing, because the folder may be beyond the cut.
+name it has now. The other folders may carry no id, or one of their own that two share: what counts is
+that exactly one folder carries the id asked for. It answers nothing when no folder has it and when two
+do, and it never falls back to a name. A listing that was cut (WDSRC-R31) is believed only when every
+folder it holds has an id (WDSRC-R30), and when the id is not in what was listed it fails instead of
+answering nothing, because the folder may be beyond the cut.
 
 - **Example**: Ada renamed `Alpha` to `Alpha 2027` on her Nextcloud → asking `Projects` for
-  `oc-fileid:1234` finds `Alpha 2027`; on a NAS that serves no ids it finds nothing.
+  `oc-fileid:1234` finds `Alpha 2027`, though another folder of `Projects` has no id; on a NAS that
+  serves no ids it finds nothing.
 - **Example**: Noah's `Projects` holds 12,000 folders and the one asked for is not among the first
   10,000 → the lookup fails and says the list was cut; it does not answer that the folder is gone.
 
@@ -426,8 +429,8 @@ it gave none carries no `remoteId`. The item's `id` (its server and path) is unc
 - **Undecided: may a listing in which only some folders have an id still key those that do?**
   WDSRC-R30 reads such a listing as `none` (`missing`) as a whole, the reading that never keys a
   folder from a listing that cannot be trusted; a caller that wants to key the folders that have an id
-  must decide what that means for the others, and whether the lookup by id (WDSRC-R32), which finds
-  nothing in such a listing, may find the folder that has one.
+  must decide what that means for the others. The lookup of one folder by its id is decided
+  (WDSRC-R32): it finds the folder that has the id when exactly one does, whatever the others have.
 - **Undecided: is a folder with no subfolders `provided` or `none`?** WDSRC-R30 reads it as
   `provided` when the server serves an id for the folder itself and as `unsupported` when it does not,
   the only thing there is to observe. A caller that wants an empty base folder to mean "nothing to

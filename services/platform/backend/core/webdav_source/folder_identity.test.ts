@@ -458,7 +458,7 @@ describe('resolveById', () => {
     }
   });
 
-  it('finds nothing when the server serves no ids, or repeats one [WDSRC-R32]', async () => {
+  it('finds nothing when the server serves no ids, or gives two folders the id asked for [WDSRC-R32]', async () => {
     server(listing([{ name: 'Alpha' }, { name: 'Beta' }]));
     expect(await resolveById(session, '/Projects', 'oc-fileid:1')).toBeNull();
     server(
@@ -468,8 +468,39 @@ describe('resolveById', () => {
       ]),
     );
     expect(await resolveById(session, '/Projects', 'oc-fileid:1')).toBeNull();
-    server(listing([{ name: 'Alpha', id: fileid(1) }, { name: 'Beta' }]));
+    // Two folders share the id asked for, though a third has one of its own.
+    server(
+      listing([
+        { name: 'Alpha', id: fileid(1) },
+        { name: 'Beta', id: fileid(1) },
+        { name: 'Gamma', id: fileid(2) },
+      ]),
+    );
     expect(await resolveById(session, '/Projects', 'oc-fileid:1')).toBeNull();
+  });
+
+  it('finds the one folder that carries the id, though others carry none or repeat their own [WDSRC-R32]', async () => {
+    server(listing([{ name: 'Alpha', id: fileid(1) }, { name: 'Beta' }]));
+    expect(await resolveById(session, '/Projects', 'oc-fileid:1')).toEqual({
+      name: 'Alpha',
+      path: '/Projects/Alpha',
+      remoteId: 'oc-fileid:1',
+    });
+    server(
+      listing([
+        { name: 'Alpha', id: fileid(1) },
+        { name: 'Beta', id: fileid(1) },
+        { name: 'Gamma', id: fileid(2) },
+      ]),
+    );
+    expect(
+      await resolveById(session, '/Projects', 'oc-fileid:2'),
+    ).toMatchObject({ name: 'Gamma' });
+    // The listing as a whole is still no key: the verdict stays strict.
+    server(listing([{ name: 'Alpha', id: fileid(1) }, { name: 'Beta' }]));
+    expect(
+      await webdavPropertiesProvider.listSubfolders(session, '/Projects'),
+    ).toMatchObject({ idSupport: 'none', reason: 'missing' });
   });
 
   it('does not take an id of another source for the same value [WDSRC-R32]', async () => {
@@ -526,6 +557,20 @@ describe('resolveById', () => {
         listing(
           Array.from({ length: 10_001 }, (_, index) => ({
             name: `p${String(index).padStart(5, '0')}`,
+          })),
+        ),
+      );
+      expect(await resolveById(session, '/Projects', 'oc-fileid:1')).toBeNull();
+    });
+
+    it('does not believe an id in a cut listing where some folders have none [WDSRC-R32]', async () => {
+      // A listing that was whole would answer the one folder with the id; a
+      // cut one is believed only when every folder it holds has an id.
+      server(
+        listing(
+          Array.from({ length: 10_001 }, (_, index) => ({
+            name: `p${String(index).padStart(5, '0')}`,
+            ...(index === 0 ? { id: fileid(1) } : {}),
           })),
         ),
       );
