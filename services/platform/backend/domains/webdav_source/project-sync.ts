@@ -266,18 +266,28 @@ const KEYED_LAST_SEEN_PATH = `(CASE WHEN parent_path = '/' THEN '' ELSE parent_p
 /**
  * A sync of the organization, of any status, whose server folder is the one
  * given, a folder above it or anything below it — what a second sync of the
- * folder would meet in the other place. A file is one document of the
- * organization's knowledge, and a library sync of a folder that a project
- * keeps would bring its files in again, for everyone who can read the library:
- * a project's folder is the project's alone. A stopped sync counts: its
- * documents are where they were. `projectsOnly` reads the syncs of projects
- * alone, which is all the library's own registration has to keep out of.
+ * folder would meet in the other place. The files of a sync known by a path
+ * are one document each of the organization's knowledge, and a library sync of
+ * a folder that a project keeps would bring its files in again, for everyone
+ * who can read the library: a project's folder is the project's alone. A
+ * stopped sync counts: its documents are where they were. `projectsOnly` reads
+ * the syncs of projects alone, which is all the library's own registration has
+ * to keep out of.
  *
  * A sync known by a path holds server and path in its item id, and is compared
  * on that server. A project's sync known by its folder's key holds no address,
  * so it is compared by the path its folder was last seen at, whichever server
  * the path is on: a conservative reading, since two servers that both hold the
  * folder `/Projects/Alpha` refuse each other.
+ *
+ * That path is the one thing about a keyed sync that can be out of date: a
+ * folder that was deleted or renamed leaves its last place to whatever the
+ * server puts there next. A call that names the id the server gives the folder
+ * it asks for (`remoteId`, which the door then has the server confirm) is
+ * therefore no overlap with a keyed sync whose own folder has another id, at
+ * the very path that sync last saw it: the folder there now is not that sync's,
+ * and takes a sync of its own. The same id, a folder above or below the held
+ * path, a sync that kept no id and a call that names none stay held.
  */
 export async function findOverlappingWebdavSync(
   db: Sql | TransactionSql,
@@ -286,6 +296,10 @@ export async function findOverlappingWebdavSync(
     /** The normalized address of the server the folder is on. */
     baseUrl: string;
     remotePath: string;
+    /** The id the server gives the folder asked for, when the caller has it
+     * confirmed: what tells that folder from the one a keyed sync held at the
+     * same path. */
+    remoteId?: string;
     projectsOnly?: boolean;
     /** A project whose own sync is no overlap: the door answers that sync
      * itself, as `existing` or `other_folder`. */
@@ -293,8 +307,10 @@ export async function findOverlappingWebdavSync(
   },
 ): Promise<OverlappingWebdavSync | null> {
   const remotePath = normalizeRemotePath(args.remotePath);
-  const heldPaths = [remotePath, ...foldersAbove(remotePath)];
-  const heldIds = heldPaths.map((path) => webdavItemId(args.baseUrl, path));
+  const above = foldersAbove(remotePath);
+  const heldIds = [remotePath, ...above].map((path) =>
+    webdavItemId(args.baseUrl, path),
+  );
   // `/` under itself is `/`, with no second slash before what lies below it.
   const below = `${webdavItemId(args.baseUrl, remotePath).replace(/\/$/, '')}/`;
   const belowPath = remotePath === '/' ? '/' : `${remotePath}/`;
@@ -308,7 +324,12 @@ export async function findOverlappingWebdavSync(
           project_id IS NOT NULL AND parent_path IS NOT NULL
           AND starts_with(item_id, ${FOLDER_KEY_PREFIX})
           AND (
-            ${db.unsafe(KEYED_LAST_SEEN_PATH)} = ANY(${heldPaths})
+            (
+              ${db.unsafe(KEYED_LAST_SEEN_PATH)} = ${remotePath}
+              AND (remote_id IS NULL
+                   OR remote_id = COALESCE(${args.remoteId ?? null}::text, remote_id))
+            )
+            OR ${db.unsafe(KEYED_LAST_SEEN_PATH)} = ANY(${above})
             OR starts_with(${db.unsafe(KEYED_LAST_SEEN_PATH)}, ${belowPath})
           )
         )
@@ -467,7 +488,9 @@ const ID_MISMATCH_SENTENCE =
  * when another sync — the library's or another project's — already holds the
  * server folder or a folder at, inside or above it, `SYNC_ROOT_NOT_A_FOLDER`,
  * `SYNC_ROOT_INVALID`, `SYNC_PARENT_MISMATCH`, `SYNC_REMOTE_ID_INVALID`,
- * `SYNC_REMOTE_ID_MISMATCH`).
+ * `SYNC_REMOTE_ID_MISMATCH`). A keyed sync that can no longer find its folder
+ * keeps the name it last saw it under, and a folder that has another id and
+ * took that name is not what it holds: it gets a sync of its own.
  */
 export async function createWebdavProjectSyncConfig(
   sql: Sql,
@@ -515,12 +538,20 @@ export async function createWebdavProjectSyncConfig(
     );
   }
   const { session } = resolved;
+  // Known by the folder's key when both the id and the parent are given; the
+  // server is then asked for the folder's own id, and for the parent's, which
+  // is what the key is built on.
+  const keyed = remoteId !== null && parentPath !== null;
   // A folder at, inside or above one that is synced already is refused before
   // the server is asked anything: its files would be met in the other place.
+  // The id is told to the check only for a folder that the server is asked to
+  // confirm below, and only then may it tell a folder that took the name of a
+  // gone one from the folder the other sync holds.
   const overlapping = await findOverlappingWebdavSync(sql, {
     organizationId: args.organizationId,
     baseUrl: session.baseUrl,
     remotePath,
+    ...(keyed ? { remoteId } : {}),
     exceptProjectId: args.projectId,
   });
   if (overlapping !== null) {
@@ -538,10 +569,6 @@ export async function createWebdavProjectSyncConfig(
     }
     throw error;
   }
-  // Known by the folder's key when both the id and the parent are given; the
-  // server is then asked for the folder's own id, and for the parent's, which
-  // is what the key is built on.
-  const keyed = remoteId !== null && parentPath !== null;
   let entry: Awaited<ReturnType<typeof statEntry>>;
   let parentRemoteId: string | null = null;
   try {

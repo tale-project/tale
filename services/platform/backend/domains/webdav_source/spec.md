@@ -261,17 +261,25 @@ server folder's name is only what notices call it.
 ### WDSRC-R23 · A server folder is synced once per organization
 
 A server folder that the library or another project already syncs is refused
-(`SYNC_CONFIG_CONFLICT`), and nothing is changed: a file is one document of the organization, so it
-cannot be kept up to date in two places. So is a folder inside a synced one and a folder that holds
-one, a stopped sync included, whichever of the two is registered second: a project's sync is
-refused before the server is dialled, and the library's sync import before anything is registered.
-Another organization's server and path are its own. A project's sync made with its folder's id names
-no server, so it holds the path its folder was last seen at, and a path of any server meets it.
+(`SYNC_CONFIG_CONFLICT`), and nothing is changed. The files of a sync known by a path are one
+document each of the organization, which cannot be kept up to date in two places, and a project's
+folder is the project's alone, which a library sync of it would show to everyone who reads the
+library. So is a folder inside a synced one and a folder that holds one, a stopped sync included,
+whichever of the two is registered second: a project's sync is refused before the server is dialled,
+and the library's sync import before anything is registered. Another organization's server and path
+are its own. A project's sync made with its folder's id names no server, so it holds the path its
+folder was last seen at, and a path of any server meets it. A folder that the server gives another id
+than the sync's own, at the very path the sync last saw its folder, is not that folder: it took the
+name of one that was renamed or deleted, and it gets a sync of its own. A folder above or inside the
+held one stays held whatever its id.
 
 - **Example**: Noah's library sync holds `/Projects/Beta`. The connector registers a project for
   the same folder → refused, and Noah's sync is as it was.
 - **Example**: Alpha's project syncs `/Projects/Alpha`. Noah picks `/Projects` for a library sync →
   refused, nothing is registered, and Alpha's sync is as it was.
+- **Example**: Mia deletes `/Projects/Alpha` and makes another folder of that name, to which the
+  server gives another id. The connector registers a project's sync for the new folder → it is
+  registered, and Alpha's sync, which cannot find its folder any more, is as it was.
 
 ### WDSRC-R24 · A sync made with its folder's id and parent is known by the folder's key
 
@@ -580,7 +588,10 @@ documents it has. A library sync is made for one address and fails when the conn
 - **A project's folder meets a library sync of another server's path**: a sync known by its folder's
   key names no server, so WDSRC-R23 holds it by the path its folder was last seen at, on any server,
   and a library sync of `/Projects` on a second server is refused beside it. The path is as old as the
-  last run or call that wrote it, so a folder renamed on the server is held by its old name until then.
+  last run or call that wrote it, so a folder renamed on the server is held by its old name until then,
+  and a sync that cannot find its folder holds its last place against a library sync, which names no
+  id, until it finds its folder again or its project is deleted. A project's sync for a folder of
+  another id at that place is not refused (WDSRC-R23).
 - **No screen registers a project's sync**; the connector does, through the door above.
 - **A project's sync registered during a rolling release**: an instance still on the previous image
   knows no project, would pick the sync's job up and run it as a library sync. Nothing prevents the
