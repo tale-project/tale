@@ -26,7 +26,7 @@ beforeAll(() => {
 
 describe('connector registry', () => {
   it('registers every shipped action as a node type', () => {
-    expect(loaded.connectors).toHaveLength(25);
+    expect(loaded.connectors).toHaveLength(26);
     const actionCount = loaded.connectors.reduce(
       (n, c) => n + c.actions.length,
       0,
@@ -41,6 +41,9 @@ describe('connector registry', () => {
     expect(loaded.nodeTypes).toContain('knowledge.search');
     // A message to members, sent as the run.
     expect(loaded.nodeTypes).toContain('notify.member');
+    // Projects that follow the folders of a NAS, kept in step as the run.
+    expect(loaded.nodeTypes).toContain('folder-projects.preview');
+    expect(loaded.nodeTypes).toContain('folder-projects.sync');
     // Platform capabilities are connectors too — the mail packs call this one.
     expect(loaded.nodeTypes).toContain('conversation.sync_mailbox');
     expect(loaded.nodeTypes).toContain('conversation.list_mailbox_messages');
@@ -94,6 +97,7 @@ describe('connector registry', () => {
     // A platform capability acts as the organization, with nothing to sign in.
     expect(fields('knowledge', 'search')).toEqual(['input']);
     expect(fields('notify', 'member')).toEqual(['input']);
+    expect(fields('folder-projects', 'sync')).toEqual(['input']);
     expect(fields('task', 'get')).toEqual(['input']);
     const { errors } = await validate({
       version: 1,

@@ -16,6 +16,10 @@
  */
 
 import { registerNativeImpl } from '../dispatcher';
+import {
+  folderProjectsNatives,
+  type WorkflowFolderProjectsStore,
+} from './folder-projects';
 import { httpNatives, type HttpNativeDeps } from './http';
 import {
   imapSmtpNatives,
@@ -102,6 +106,19 @@ export {
   type WorkflowKnowledgeSearch,
 } from './platform-knowledge';
 export {
+  type FolderProject,
+  type FolderProjectArchived,
+  type FolderProjectBound,
+  type FolderProjectCreated,
+  type FolderProjectRenamed,
+  type FolderProjectsFolder,
+  type FolderProjectsListing,
+  type FolderProjectsRefusal,
+  type FolderProjectsRun,
+  type FolderProjectSynced,
+  type WorkflowFolderProjectsStore,
+} from './folder-projects';
+export {
   type NotifiedMember,
   type NotifyRefusal,
   type SkippedRecipient,
@@ -130,6 +147,10 @@ export interface NativeConnectorDeps {
   /** The knowledge domain's search, as an automation run — same rationale:
    * what a run reads and whose spend it is come from the run itself. */
   readonly knowledge: WorkflowKnowledgeSearch;
+  /** The projects, their syncs and the members' WebDAV connections, as the
+   * run acting — same rationale: whose rights a write uses and which
+   * connection reads the folders are decided by the platform. */
+  readonly folderProjects: WorkflowFolderProjectsStore;
   /** The notification domain's writer, as an automation run — same
    * rationale: who a message reaches and what its run may still send are
    * decided by the platform, from the run and the organization. */
@@ -162,6 +183,8 @@ export const NATIVE_IMPL_IDS = [
   'conversation.sync_mailbox',
   'document.create',
   'document.list',
+  'folder-projects.preview',
+  'folder-projects.sync',
   'forgejo.get_import_issue',
   'forgejo.list_import_issues',
   'forgejo.refresh_import_issues',
@@ -215,6 +238,7 @@ export function registerNativeConnectors(
     ...issueImportNatives(),
     ...forgejoIssueNatives(),
     ...securityAlertNatives(),
+    ...folderProjectsNatives(deps.folderProjects),
     ...httpNatives(deps.http ?? {}),
     ...imapSmtpNatives({
       transport: deps.mailTransport ?? nodeMailTransport(),

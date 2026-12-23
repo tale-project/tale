@@ -1,0 +1,179 @@
+# Platform capability — projects that follow the folders of a WebDAV server
+# (a Synology NAS): one project per DIRECT subfolder of one base folder,
+# named after the folder, matched by the id the server gives the folder and
+# never by its path, so a rename on the server renames the project and never
+# the other way round. Native-backed, AS THE RUN: whose rights the writes use
+# (the person who started the run, or the automation alone for a schedule) comes
+# from the run; the folders are read through the WebDAV connection of the
+# member the step names, whose own sync config each project then carries. The
+# whole pass is ONE step with bounded work inside it, never a loop with a step
+# per folder. `platform` auth — nothing to connect. The mocks are deterministic.
+name: folder-projects
+displayName: Projects from folders
+i18n:
+  de:
+    displayName: Projekte aus Ordnern
+  fr:
+    displayName: Projets issus de dossiers
+description: >-
+  Keep the organization's projects in step with the folders of a WebDAV server,
+  such as a Synology NAS: one project for each direct subfolder of a base
+  folder, named after it, filled with that folder's files.
+tags:
+  - Platform
+auth:
+  - method: platform
+actions:
+  - name: preview
+    title: Preview projects from folders
+    i18n:
+      de:
+        title: Projekte aus Ordnern vorschauen
+      fr:
+        title: Prévisualiser les projets issus de dossiers
+    description: >-
+      List the direct subfolders of a base folder on the WebDAV server of the
+      member the step names, each with the id the server gives it and the
+      project it already has, if any. Says whether the server gives folders ids
+      at all (idSupport) — without ids no project can follow a folder, and
+      sync refuses. Lists at most 500 folders and says truncated when there are
+      more. It changes nothing.
+    effects: read
+    input:
+      type: object
+      required: [member, baseFolder]
+      additionalProperties: false
+      properties:
+        member:
+          {
+            type: string,
+            minLength: 1,
+            maxLength: 200,
+            description: 'The user id of the member whose WebDAV connection reads the folders. They must be an active member of the organization.',
+          }
+        baseFolder:
+          {
+            type: string,
+            minLength: 1,
+            maxLength: 1024,
+            description: 'The folder whose direct subfolders count, as a path below the connection''s address, such as /Clients.',
+          }
+    output: '{ idSupport: "provided" | "none", truncated: boolean, folders: Array<{ name: string, path: string, remoteId: string | null, projectId: string | null, projectName: string | null }> }'
+    mock: |
+      const base = input.baseFolder.replace(/\/+$/, '');
+      return {
+        idSupport: 'provided',
+        truncated: false,
+        folders: [
+          {
+            name: 'Acme AG',
+            path: `${base}/Acme AG`,
+            remoteId: '1001',
+            projectId: null,
+            projectName: null,
+          },
+          {
+            name: 'Beta GmbH',
+            path: `${base}/Beta GmbH`,
+            remoteId: '1002',
+            projectId: 'proj_mock_2',
+            projectName: 'Beta GmbH',
+          },
+        ],
+      };
+    backend:
+      kind: native
+      impl: folder-projects.preview
+    exampleInput: { member: 'user_mock_1', baseFolder: '/Clients' }
+  - name: sync
+    title: Sync projects from folders
+    i18n:
+      de:
+        title: Projekte aus Ordnern abgleichen
+      fr:
+        title: Synchroniser les projets issus de dossiers
+    description: >-
+      Bring the organization's projects in step with the direct subfolders of a
+      base folder on the WebDAV server of the member the step names. A folder
+      without a project gets one, named after the folder and open to every
+      member, or to the teams named; a project whose folder was renamed on the
+      server is renamed to match, and a name changed by hand is reset at the
+      next pass; each project gets one sync of its own folder. A folder is
+      known by the id the server gives it, never by its path, so a server that
+      gives none is refused and nothing is written. A project whose folder is
+      gone is only reported, or archived when onFolderGone says archive; no
+      project is ever deleted. One folder that fails never stops the others:
+      the step fails only when the folder list cannot be read or every folder
+      failed. At most 500 folders are handled. Safe to run again: it makes
+      nothing twice.
+    effects: write
+    # Everything is keyed by the folder's id and the project's key, so a pass
+    # that was cut and runs again finds what the first one made and writes
+    # nothing twice — the unattended run need not park for a person.
+    idempotent: true
+    input:
+      type: object
+      required: [member, baseFolder]
+      additionalProperties: false
+      properties:
+        member:
+          {
+            type: string,
+            minLength: 1,
+            maxLength: 200,
+            description: 'The user id of the member whose WebDAV connection reads the folders and syncs them. They must be an active member of the organization.',
+          }
+        baseFolder:
+          {
+            type: string,
+            minLength: 1,
+            maxLength: 1024,
+            description: 'The folder whose direct subfolders become projects, as a path below the connection''s address, such as /Clients.',
+          }
+        teamIds:
+          {
+            type: array,
+            maxItems: 21,
+            items: { type: string, minLength: 1, maxLength: 200 },
+            description: 'The teams a NEW project is open to; none means every member. Set when a project is created and never changed afterwards.',
+          }
+        onFolderGone:
+          {
+            type: string,
+            enum: [leave, archive],
+            default: leave,
+            description: 'What to do with the project of a folder that is no longer in the base folder: leave it and report it (the default), or archive it.',
+          }
+    output: '{ created: number, renamed: number, unchanged: number, skipped: number, failed: number, gone: number, truncated: boolean, folders: Array<{ name: string, path: string, remoteId: string | null, projectId: string | null, action: "created" | "renamed" | "unchanged" | "skipped" | "failed" | "gone", error?: string }> }'
+    mock: |
+      const base = input.baseFolder.replace(/\/+$/, '');
+      return {
+        created: 1,
+        renamed: 0,
+        unchanged: 1,
+        skipped: 0,
+        failed: 0,
+        gone: 0,
+        truncated: false,
+        folders: [
+          {
+            name: 'Acme AG',
+            path: `${base}/Acme AG`,
+            remoteId: '1001',
+            projectId: 'proj_mock_1',
+            action: 'created',
+          },
+          {
+            name: 'Beta GmbH',
+            path: `${base}/Beta GmbH`,
+            remoteId: '1002',
+            projectId: 'proj_mock_2',
+            action: 'unchanged',
+          },
+        ],
+      };
+    backend:
+      kind: native
+      impl: folder-projects.sync
+    exampleInput:
+      { member: 'user_mock_1', baseFolder: '/Clients', onFolderGone: leave }

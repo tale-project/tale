@@ -20,6 +20,7 @@ import {
   type WebdavStore,
   type WorkflowConversationStore,
   type WorkflowDocumentStore,
+  type WorkflowFolderProjectsStore,
   type WorkflowKnowledgeSearch,
   type WorkflowNotifyStore,
   type WorkflowTaskStore,
@@ -268,6 +269,18 @@ const NATIVE_ACTIONS: Array<{
     action: 'member',
     input: { to: ['ada@example.com'], title: 'Weekly report ready' },
   },
+  {
+    impl: 'folder-projects.preview',
+    connector: 'folder-projects',
+    action: 'preview',
+    input: { member: 'user_ada', baseFolder: '/Clients' },
+  },
+  {
+    impl: 'folder-projects.sync',
+    connector: 'folder-projects',
+    action: 'sync',
+    input: { member: 'user_ada', baseFolder: '/Clients' },
+  },
 ];
 
 /** The store double: enough shape for the actions, no Convex. */
@@ -506,6 +519,53 @@ const notifyStore: WorkflowNotifyStore = {
     }),
 };
 
+/** The folder-projects store: two folders under /Clients, Beta's project
+ * already there and Acme's not, so a pass has something to make and
+ * something to leave. */
+const folderProjectsStore: WorkflowFolderProjectsStore = {
+  forRun: () =>
+    Promise.resolve({
+      ok: true,
+      run: {
+        listFolders: () =>
+          Promise.resolve({
+            ok: true,
+            parentPath: '/Clients',
+            idSupport: 'provided',
+            folders: [
+              {
+                name: 'Beta GmbH',
+                path: '/Clients/Beta GmbH',
+                remoteId: '1002',
+                externalItemId: 'webdav-folder:https://nas.example.com#1002',
+              },
+              {
+                name: 'Acme AG',
+                path: '/Clients/Acme AG',
+                remoteId: '1001',
+                externalItemId: 'webdav-folder:https://nas.example.com#1001',
+              },
+            ],
+          }),
+        findProjects: () =>
+          Promise.resolve(
+            new Map([
+              [
+                'webdav-folder:https://nas.example.com#1002',
+                { id: 'proj_beta', name: 'Beta GmbH', archived: false },
+              ],
+            ]),
+          ),
+        createProject: () =>
+          Promise.resolve({ ok: true, projectId: 'proj_new' }),
+        renameProject: () => Promise.resolve({ ok: true }),
+        ensureSync: () => Promise.resolve({ ok: true, status: 'created' }),
+        boundProjects: () => Promise.resolve([]),
+        archiveProject: () => Promise.resolve({ ok: true }),
+      },
+    }),
+};
+
 /** The position store: nothing saved yet, and every save lands, as the
  * mocks answer. */
 const automationPositions: WorkflowAutomationPositions = {
@@ -635,6 +695,7 @@ beforeEach(() => {
     documents: documentStore,
     conversations: conversationStore,
     knowledge: knowledgeStore,
+    folderProjects: folderProjectsStore,
     notify: notifyStore,
     automationPositions,
     mailAttachments,
@@ -683,6 +744,7 @@ describe('registration', () => {
       documents: documentStore,
       conversations: conversationStore,
       knowledge: knowledgeStore,
+      folderProjects: folderProjectsStore,
       notify: notifyStore,
       automationPositions,
       mailAttachments,
@@ -738,6 +800,7 @@ describe('dispatching the shipped native actions', () => {
       documents: documentStore,
       conversations: conversationStore,
       knowledge: knowledgeStore,
+      folderProjects: folderProjectsStore,
       notify: notifyStore,
       automationPositions,
       mailAttachments,
@@ -779,6 +842,7 @@ describe('dispatching the shipped native actions', () => {
         documents: documentStore,
         conversations: conversationStore,
         knowledge: knowledgeStore,
+        folderProjects: folderProjectsStore,
         notify: notifyStore,
         automationPositions,
         mailAttachments,

@@ -37,6 +37,7 @@ const EXPECTED_SLUGS = [
   'conversation',
   'discord',
   'document',
+  'folder-projects',
   'forgejo',
   'github',
   'glitchtip',

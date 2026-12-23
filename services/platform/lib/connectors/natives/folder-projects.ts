@@ -1,0 +1,805 @@
+/**
+ * Native backend for the `folder-projects` platform connector — projects
+ * that follow the folders of a WebDAV server (a Synology NAS): one project
+ * for each DIRECT subfolder of one base folder, named after it, matched by
+ * the id the server gives the folder and never by its path, so a rename on
+ * the server renames the project and never the other way round.
+ *
+ * The whole pass is one step with bounded work inside it (four folders at a
+ * time, five hundred folders, five minutes), because a loop with a step per
+ * folder would spend its hundred-execution cap on about fifty of them. It is
+ * safe to run again: a project is found by its key before one is made, a
+ * name already right is not written, and a folder's sync is made once.
+ *
+ * It acts AS THE RUN. Whose rights the writes use (the person who started
+ * the run, or the automation alone when a trigger did) comes from the run
+ * (`caller.runId`), and the organization from the call, never from the
+ * step's input. The folders are read through the WebDAV connection of the
+ * member the step names; the store owns everything past the rim — the
+ * connection, the listing, the projects and their syncs — so this module
+ * holds only the rules.
+ */
+
+import { PROJECT_NAME_MAX } from '@tale/shared/schemas/projects';
+import PQueue from 'p-queue';
+import { z } from 'zod';
+
+import type { FailureCause } from '../../engine/core/record/failure';
+import { cutText, storableText } from '../../shared/utils/storable-text';
+import type {
+  NativeConnectorContext,
+  NativeConnectorImpl,
+} from '../dispatcher';
+import { ConnectorError, type ConnectorErrorCode } from '../errors';
+
+/** The most folders one call handles; the rest is reported as `truncated`. */
+export const FOLDER_PROJECTS_MAX_FOLDERS = 500;
+
+/** How many folders are handled at once. */
+export const FOLDER_PROJECTS_CONCURRENCY = 4;
+
+/** How long a call may keep starting folders; a folder not started by then
+ * is reported failed and the next run carries on. */
+export const FOLDER_PROJECTS_BUDGET_MS = 5 * 60 * 1000;
+
+/** The longest sentence a folder's row keeps. */
+const ROW_ERROR_MAX = 300;
+
+// ------------------------------------------------------------ the store
+
+/** One direct subfolder of the base folder, as the server listed it. */
+export interface FolderProjectsFolder {
+  readonly name: string;
+  /** The folder's path on the server, which the sync reads it by. */
+  readonly path: string;
+  /** The id the server gives the folder; null when it gave this one none. */
+  readonly remoteId: string | null;
+  /** The key its project carries (built from the server and the id); null
+   * exactly when `remoteId` is. */
+  readonly externalItemId: string | null;
+}
+
+/** A project the platform already has for a folder's key. */
+export interface FolderProject {
+  readonly id: string;
+  readonly name: string;
+  readonly archived: boolean;
+}
+
+/** A project bound to the base folder by a sync of its own. */
+export interface FolderProjectBound {
+  readonly projectId: string;
+  readonly projectName: string;
+  readonly archived: boolean;
+  /** The id its folder had when it was bound; null for a sync made without
+   * one, which can never be told gone. */
+  readonly remoteId: string | null;
+  /** The folder's path as the sync last knew it. */
+  readonly remotePath: string;
+}
+
+/** Why a call could not start, or the base folder could not be read. */
+export type FolderProjectsRefusal =
+  /** The member named is no active member of the organization. */
+  | { kind: 'member_unknown'; member: string }
+  /** No WebDAV connection, a password the server refused, or a host this
+   * deployment does not admit; `detail` is the sentence to show. */
+  | { kind: 'no_connection'; detail: string }
+  /** The server did not answer, or not in time. */
+  | { kind: 'server_away'; detail: string }
+  /** The server answered, but the base folder cannot be listed. */
+  | { kind: 'listing_failed'; detail: string }
+  /** The base folder leads outside the connection (`..`). */
+  | { kind: 'base_folder_invalid'; detail: string }
+  /** The person who started the run may not create or change projects. */
+  | { kind: 'not_allowed' }
+  /** The run is gone, or answers to nobody. */
+  | { kind: 'no_run' };
+
+export type FolderProjectsListing =
+  | {
+      readonly ok: true;
+      /** The base folder in the one form the later calls name it by. */
+      readonly parentPath: string;
+      readonly idSupport: 'provided' | 'none';
+      readonly folders: readonly FolderProjectsFolder[];
+    }
+  | { readonly ok: false; readonly refusal: FolderProjectsRefusal };
+
+export type FolderProjectCreated =
+  | { readonly ok: true; readonly projectId: string }
+  /** A project already has this key: another run made it a moment ago, or
+   * the lookup could not see it. */
+  | { readonly ok: false; readonly kind: 'key_taken' }
+  | { readonly ok: false; readonly kind: 'refused'; readonly detail: string };
+
+export type FolderProjectRenamed =
+  /** Renamed, or already named so — nothing is written then. */
+  | { readonly ok: true }
+  | { readonly ok: false; readonly kind: 'archived' }
+  | { readonly ok: false; readonly kind: 'refused'; readonly detail: string };
+
+export type FolderProjectSynced =
+  | { readonly ok: true; readonly status: 'created' | 'existing' }
+  /** The project's sync points at another folder than the one listed; the
+   * store did not move it. */
+  | {
+      readonly ok: true;
+      readonly status: 'repoint_needed';
+      readonly pointsAt: string;
+    }
+  | { readonly ok: false; readonly kind: 'archived' }
+  | { readonly ok: false; readonly kind: 'refused'; readonly detail: string };
+
+export type FolderProjectArchived =
+  | { readonly ok: true }
+  | { readonly ok: false; readonly detail: string };
+
+/** What the rim needs from the platform for ONE run: its principal and its
+ * organization are fixed by whoever opened it, never named by a call. */
+export interface FolderProjectsRun {
+  /** The direct subfolders of `baseFolder` on the server of the member's
+   * connection, each with the id the server gives it. A failed listing is a
+   * refusal, never a short list. */
+  listFolders(args: {
+    member: string;
+    baseFolder: string;
+  }): Promise<FolderProjectsListing>;
+  /** The projects of the organization that carry these keys. */
+  findProjects(
+    externalItemIds: readonly string[],
+  ): Promise<ReadonlyMap<string, FolderProject>>;
+  createProject(args: {
+    externalItemId: string;
+    name: string;
+    teamIds: readonly string[];
+  }): Promise<FolderProjectCreated>;
+  renameProject(args: {
+    projectId: string;
+    name: string;
+  }): Promise<FolderProjectRenamed>;
+  /** One sync for the project's folder, made once: a project that has one
+   * answers `existing`. */
+  ensureSync(args: {
+    member: string;
+    projectId: string;
+    folder: { path: string; remoteId: string };
+    parentPath: string;
+  }): Promise<FolderProjectSynced>;
+  /** The projects bound to this base folder by a sync. */
+  boundProjects(args: {
+    parentPath: string;
+  }): Promise<readonly FolderProjectBound[]>;
+  archiveProject(args: { projectId: string }): Promise<FolderProjectArchived>;
+}
+
+/** What the rim needs from the platform's projects, syncs and WebDAV
+ * connections. */
+export interface WorkflowFolderProjectsStore {
+  /** Open the run's work: who it acts as (a person's rights, or the
+   * automation's own for a schedule) and in which organization. `writes`
+   * says the call will create or change projects. */
+  forRun(args: {
+    organizationId: string;
+    runId: string;
+    writes: boolean;
+  }): Promise<
+    | { readonly ok: true; readonly run: FolderProjectsRun }
+    | { readonly ok: false; readonly refusal: FolderProjectsRefusal }
+  >;
+}
+
+export interface FolderProjectsOptions {
+  /** The clock, for the time budget. */
+  now?: () => number;
+  /** How long the call may keep starting folders. */
+  budgetMs?: number;
+}
+
+// ------------------------------------------------------------ the answer
+
+export type FolderProjectAction =
+  | 'created'
+  | 'renamed'
+  | 'unchanged'
+  | 'skipped'
+  | 'failed'
+  | 'gone';
+
+export interface FolderProjectRow {
+  name: string;
+  path: string;
+  remoteId: string | null;
+  projectId: string | null;
+  action: FolderProjectAction;
+  error?: string;
+}
+
+// ------------------------------------------------------------ the rules
+
+/**
+ * The project name a folder name makes: composed (NFC), trimmed, a control
+ * character read as a space, and at most as long as a project's name may be
+ * — counted the way the project counts it, in UTF-16 units — with an
+ * ellipsis where it was cut. Null for a name that is nothing once cleaned.
+ */
+export function projectNameFromFolder(folderName: string): string | null {
+  const name = folderName
+    .normalize('NFC')
+    .toWellFormed()
+    .replaceAll(/\p{Cc}/gu, ' ')
+    .trim();
+  if (name === '') return null;
+  if (name.length <= PROJECT_NAME_MAX) return name;
+  let kept = '';
+  for (const point of name) {
+    if (kept.length + point.length > PROJECT_NAME_MAX - 1) break;
+    kept += point;
+  }
+  return `${kept.trimEnd()}…`;
+}
+
+function byPath(a: FolderProjectsFolder, b: FolderProjectsFolder): number {
+  if (a.path < b.path) return -1;
+  return a.path > b.path ? 1 : 0;
+}
+
+function sentence(text: string): string {
+  return cutText(storableText(text), ROW_ERROR_MAX);
+}
+
+const BUDGET_SPENT =
+  'The run ran out of time before this folder was reached. The next run carries on.';
+const NO_FOLDER_ID =
+  'The server gave this folder no id, so no project can follow it. Nothing was changed.';
+const SAME_FOLDER_ID =
+  'The server gave this folder the same id as another folder, so a project cannot tell them apart. Nothing was changed.';
+const NO_FOLDER_NAME =
+  'The folder has no name a project can take. Nothing was changed.';
+const KEY_TAKEN =
+  "A project already has this folder's key but could not be matched to it. Nothing was changed.";
+const UNEXPECTED =
+  'Something went wrong while this folder was handled. The server log has the details; the next run tries again.';
+
+// ------------------------------------------------------------ the failures
+
+type ActionName = 'preview' | 'sync';
+
+/** A refusal that knows its cause in the run record's words. */
+class FolderProjectsFailure extends ConnectorError {
+  readonly failure: FailureCause;
+
+  constructor(
+    action: ActionName,
+    code: ConnectorErrorCode,
+    message: string,
+    failure: FailureCause,
+    hint: string,
+  ) {
+    super(code, message, { connector: 'folder-projects', action, hint });
+    this.failure = failure;
+  }
+}
+
+function refused(
+  action: ActionName,
+  refusal: FolderProjectsRefusal,
+): ConnectorError {
+  const at = `folder-projects.${action}`;
+  switch (refusal.kind) {
+    case 'member_unknown':
+      return new FolderProjectsFailure(
+        action,
+        'LIVE_BODY_FAILED',
+        `${at} reads the folders with the WebDAV connection of the member it names, and "${refusal.member}" is not an active member of this organization`,
+        {
+          reason: 'FOLDER_PROJECTS_MEMBER_UNKNOWN',
+          params: { member: refusal.member },
+        },
+        'name an active member of the organization by their user id',
+      );
+    case 'no_connection':
+      return new FolderProjectsFailure(
+        action,
+        'LIVE_BODY_FAILED',
+        `${at} could not open the member's WebDAV connection: ${refusal.detail}`,
+        {
+          reason: 'FOLDER_PROJECTS_NO_CONNECTION',
+          params: { detail: refusal.detail },
+        },
+        'the member connects the WebDAV server again from Documents',
+      );
+    case 'server_away':
+      return new FolderProjectsFailure(
+        action,
+        'LIVE_BODY_FAILED',
+        `${at} could not reach the WebDAV server: ${refusal.detail}`,
+        {
+          reason: 'FOLDER_PROJECTS_SERVER_AWAY',
+          params: { detail: refusal.detail },
+        },
+        'run again once the server answers',
+      );
+    case 'listing_failed':
+      return new FolderProjectsFailure(
+        action,
+        'LIVE_BODY_FAILED',
+        `${at} could not list the base folder: ${refusal.detail}`,
+        {
+          reason: 'FOLDER_PROJECTS_LISTING_FAILED',
+          params: { detail: refusal.detail },
+        },
+        'check the base folder and that the connection may read it',
+      );
+    case 'base_folder_invalid':
+      // The engine's own words for an input that does not fit its action.
+      return new FolderProjectsFailure(
+        action,
+        'INPUT_INVALID',
+        `${at} input is invalid: baseFolder: ${refusal.detail}`,
+        {
+          reason: 'CONNECTOR_INPUT_REFUSED',
+          params: {
+            connector: 'folder-projects',
+            action: at,
+            keyword: 'pattern',
+            property: '/baseFolder',
+            detail: refusal.detail,
+          },
+        },
+        'name a folder below the connection address, such as /Clients',
+      );
+    case 'not_allowed':
+      return new FolderProjectsFailure(
+        action,
+        'LIVE_BODY_FAILED',
+        `${at} changes projects with the rights of the person who started the run, and that person may not create or change projects`,
+        { reason: 'FOLDER_PROJECTS_NOT_ALLOWED', params: {} },
+        'have an editor or an administrator run it, or let a schedule run it',
+      );
+    case 'no_run':
+      return new ConnectorError(
+        'LIVE_BODY_FAILED',
+        'The run no longer exists, or answers to nobody, so there is nothing to act as',
+        { connector: 'folder-projects', action },
+      );
+    default: {
+      const unknown: never = refusal;
+      throw new Error(`unknown refusal ${JSON.stringify(unknown)}`);
+    }
+  }
+}
+
+function noFolderIds(): ConnectorError {
+  return new FolderProjectsFailure(
+    'sync',
+    'LIVE_BODY_FAILED',
+    'folder-projects.sync changed nothing: the server gives its folders no id, so a project could not follow a folder through a rename',
+    { reason: 'FOLDER_PROJECTS_NO_FOLDER_IDS', params: {} },
+    'use a server that gives folders an id, such as Nextcloud, or run preview to see what the server answers',
+  );
+}
+
+function allFailed(count: number, first: string): ConnectorError {
+  const detail = sentence(`All ${count} folders failed. The first: ${first}`);
+  return new FolderProjectsFailure(
+    'sync',
+    'LIVE_BODY_FAILED',
+    `folder-projects.sync: ${detail}`,
+    { reason: 'FOLDER_PROJECTS_ALL_FAILED', params: { detail } },
+    'fix what the first folder says, then run again',
+  );
+}
+
+function interrupted(): ConnectorError {
+  return new ConnectorError(
+    'INTERRUPTED',
+    'folder-projects.sync was interrupted because its server is shutting down',
+    { connector: 'folder-projects', action: 'sync' },
+  );
+}
+
+// ------------------------------------------------------------ the input
+
+const memberField = z.string().trim().min(1).max(200);
+const baseFolderField = z.string().trim().min(1).max(1024);
+
+const previewInput = z
+  .object({ member: memberField, baseFolder: baseFolderField })
+  .strict();
+
+const syncInput = z
+  .object({
+    member: memberField,
+    baseFolder: baseFolderField,
+    teamIds: z.array(z.string().trim().min(1).max(200)).max(21).optional(),
+    onFolderGone: z.enum(['leave', 'archive']).default('leave'),
+  })
+  .strict();
+
+function parseInput<Shape extends z.ZodType>(
+  action: ActionName,
+  schema: Shape,
+  raw: unknown,
+): z.infer<Shape> {
+  const parsed = schema.safeParse(raw);
+  if (parsed.success) return parsed.data;
+  throw new ConnectorError(
+    'INPUT_INVALID',
+    `folder-projects.${action} input is invalid: ${parsed.error.issues
+      .map((issue) => `${issue.path.join('.') || 'input'}: ${issue.message}`)
+      .join('; ')}`,
+    { connector: 'folder-projects', action },
+  );
+}
+
+/** The run a call acts as: only an automation run's step has one. */
+function runIdOf(ctx: NativeConnectorContext, action: ActionName): string {
+  if (ctx.caller?.kind !== 'workflow') {
+    throw new ConnectorError(
+      'CALLER_UNKNOWN',
+      `folder-projects.${action} acts as an automation run, and this call is not a step of one`,
+      { connector: 'folder-projects', action },
+    );
+  }
+  return ctx.caller.runId;
+}
+
+async function openRun(
+  store: WorkflowFolderProjectsStore,
+  ctx: NativeConnectorContext,
+  action: ActionName,
+  writes: boolean,
+): Promise<FolderProjectsRun> {
+  const opened = await store.forRun({
+    organizationId: ctx.organizationId,
+    runId: runIdOf(ctx, action),
+    writes,
+  });
+  if (!opened.ok) throw refused(action, opened.refusal);
+  return opened.run;
+}
+
+/** The base folder's folders in a stable order, cut at the cap. */
+async function readListing(
+  run: FolderProjectsRun,
+  action: ActionName,
+  input: { member: string; baseFolder: string },
+): Promise<{
+  parentPath: string;
+  idSupport: 'provided' | 'none';
+  all: readonly FolderProjectsFolder[];
+  shown: readonly FolderProjectsFolder[];
+  truncated: boolean;
+}> {
+  const listing = await run.listFolders({
+    member: input.member,
+    baseFolder: input.baseFolder,
+  });
+  if (!listing.ok) throw refused(action, listing.refusal);
+  const all = [...listing.folders].sort(byPath);
+  return {
+    parentPath: listing.parentPath,
+    idSupport: listing.idSupport,
+    all,
+    shown: all.slice(0, FOLDER_PROJECTS_MAX_FOLDERS),
+    truncated: all.length > FOLDER_PROJECTS_MAX_FOLDERS,
+  };
+}
+
+function keysOf(folders: readonly FolderProjectsFolder[]): string[] {
+  return folders.flatMap((folder) =>
+    folder.externalItemId === null ? [] : [folder.externalItemId],
+  );
+}
+
+// ------------------------------------------------------------ preview
+
+async function preview(
+  store: WorkflowFolderProjectsStore,
+  raw: unknown,
+  ctx: NativeConnectorContext,
+) {
+  const input = parseInput('preview', previewInput, raw);
+  const run = await openRun(store, ctx, 'preview', false);
+  const listing = await readListing(run, 'preview', input);
+  // A server that gives no ids matches no project: nothing to look up.
+  const keys = listing.idSupport === 'none' ? [] : keysOf(listing.shown);
+  const projects =
+    keys.length === 0
+      ? new Map<string, FolderProject>()
+      : await run.findProjects(keys);
+  return {
+    idSupport: listing.idSupport,
+    truncated: listing.truncated,
+    folders: listing.shown.map((folder) => {
+      const project =
+        folder.externalItemId === null
+          ? undefined
+          : projects.get(folder.externalItemId);
+      return {
+        name: storableText(folder.name),
+        path: storableText(folder.path),
+        remoteId: listing.idSupport === 'none' ? null : folder.remoteId,
+        projectId: project?.id ?? null,
+        projectName: project?.name ?? null,
+      };
+    }),
+  };
+}
+
+// ------------------------------------------------------------ sync
+
+interface SyncPass {
+  readonly run: FolderProjectsRun;
+  readonly member: string;
+  readonly parentPath: string;
+  readonly teamIds: readonly string[];
+  readonly known: ReadonlyMap<string, FolderProject>;
+  /** Keys the server gave to more than one folder. */
+  readonly ambiguous: ReadonlySet<string>;
+  readonly spent: () => boolean;
+  readonly stopped: () => boolean;
+}
+
+/** The folders that share a key with another folder of the listing. */
+function sharedKeys(keys: readonly string[]): Set<string> {
+  const seen = new Set<string>();
+  const shared = new Set<string>();
+  for (const key of keys) {
+    if (seen.has(key)) shared.add(key);
+    seen.add(key);
+  }
+  return shared;
+}
+
+/** One folder's pass: find or create its project, rename it when the name
+ * differs, and make its sync. Never throws but for an interrupted call: a
+ * failure is the folder's row. */
+async function syncFolder(
+  pass: SyncPass,
+  folder: FolderProjectsFolder,
+): Promise<FolderProjectRow> {
+  const head = {
+    name: storableText(folder.name),
+    path: storableText(folder.path),
+    remoteId: folder.remoteId,
+  };
+  const failed = (
+    error: string,
+    projectId: string | null = null,
+  ): FolderProjectRow => ({
+    ...head,
+    projectId,
+    action: 'failed',
+    error: sentence(error),
+  });
+  if (pass.stopped()) throw interrupted();
+  if (pass.spent()) return failed(BUDGET_SPENT);
+  const { externalItemId: key, remoteId } = folder;
+  if (key === null || remoteId === null) return failed(NO_FOLDER_ID);
+  if (pass.ambiguous.has(key)) return failed(SAME_FOLDER_ID);
+  const name = projectNameFromFolder(folder.name);
+  if (name === null) return failed(NO_FOLDER_NAME);
+
+  try {
+    let project = pass.known.get(key);
+    let action: 'created' | 'renamed' | 'unchanged' = 'unchanged';
+    if (project === undefined) {
+      const made = await pass.run.createProject({
+        externalItemId: key,
+        name,
+        teamIds: pass.teamIds,
+      });
+      if (made.ok) {
+        project = { id: made.projectId, name, archived: false };
+        action = 'created';
+      } else if (made.kind === 'refused') {
+        return failed(made.detail);
+      } else {
+        // Another run made it between the lookup and the insert.
+        project = (await pass.run.findProjects([key])).get(key);
+        if (project === undefined) return failed(KEY_TAKEN);
+      }
+    }
+    // An archived project is read-only: not renamed, not synced.
+    if (project.archived) {
+      return { ...head, projectId: project.id, action: 'skipped' };
+    }
+    if (action !== 'created' && project.name !== name) {
+      const renamed = await pass.run.renameProject({
+        projectId: project.id,
+        name,
+      });
+      if (!renamed.ok) {
+        return renamed.kind === 'archived'
+          ? { ...head, projectId: project.id, action: 'skipped' }
+          : failed(renamed.detail, project.id);
+      }
+      action = 'renamed';
+    }
+    const synced = await pass.run.ensureSync({
+      member: pass.member,
+      projectId: project.id,
+      folder: { path: folder.path, remoteId },
+      parentPath: pass.parentPath,
+    });
+    if (!synced.ok) {
+      return synced.kind === 'archived'
+        ? { ...head, projectId: project.id, action: 'skipped' }
+        : failed(synced.detail, project.id);
+    }
+    if (synced.status === 'repoint_needed') {
+      // Reported, never forced: moving a sync is a person's decision.
+      return failed(
+        `The sync of this project still points at "${synced.pointsAt}", not at this folder. It was left as it is.`,
+        project.id,
+      );
+    }
+    return { ...head, projectId: project.id, action };
+  } catch (error) {
+    console.warn(
+      `[folder-projects] folder "${folder.path}" failed:`,
+      error instanceof Error ? error.message : String(error),
+    );
+    return failed(UNEXPECTED);
+  }
+}
+
+/** Run every folder, four at a time, and give each one's row in order. */
+async function syncFolders(
+  pass: SyncPass,
+  folders: readonly FolderProjectsFolder[],
+): Promise<FolderProjectRow[]> {
+  const queue = new PQueue({ concurrency: FOLDER_PROJECTS_CONCURRENCY });
+  try {
+    const rows = await Promise.all(
+      folders.map((folder) => queue.add(() => syncFolder(pass, folder))),
+    );
+    return rows.filter((row): row is FolderProjectRow => row !== undefined);
+  } finally {
+    queue.clear();
+  }
+}
+
+/** The projects whose folder the server no longer lists in the base folder,
+ * as rows: reported, and archived only when asked. */
+async function goneFolders(
+  pass: SyncPass,
+  listedIds: ReadonlySet<string>,
+  onFolderGone: 'leave' | 'archive',
+): Promise<FolderProjectRow[]> {
+  let bound: readonly FolderProjectBound[];
+  try {
+    bound = await pass.run.boundProjects({ parentPath: pass.parentPath });
+  } catch (error) {
+    // The folders were handled; what is gone is found again by the next run.
+    console.warn(
+      '[folder-projects] the projects bound to the base folder could not be read:',
+      error instanceof Error ? error.message : String(error),
+    );
+    return [];
+  }
+  const gone = bound
+    .filter(
+      (entry) =>
+        !entry.archived &&
+        entry.remoteId !== null &&
+        !listedIds.has(entry.remoteId),
+    )
+    .sort(
+      (a, b) =>
+        a.projectName.localeCompare(b.projectName) ||
+        a.projectId.localeCompare(b.projectId),
+    );
+  const rows: FolderProjectRow[] = [];
+  for (const entry of gone) {
+    const row: FolderProjectRow = {
+      name: storableText(entry.projectName),
+      path: storableText(entry.remotePath),
+      remoteId: entry.remoteId,
+      projectId: entry.projectId,
+      action: 'gone',
+    };
+    if (onFolderGone === 'leave') {
+      rows.push(row);
+      continue;
+    }
+    if (pass.stopped()) throw interrupted();
+    try {
+      const archived = await pass.run.archiveProject({
+        projectId: entry.projectId,
+      });
+      rows.push(
+        archived.ok
+          ? row
+          : { ...row, action: 'failed', error: sentence(archived.detail) },
+      );
+    } catch (error) {
+      console.warn(
+        `[folder-projects] project ${entry.projectId} could not be archived:`,
+        error instanceof Error ? error.message : String(error),
+      );
+      rows.push({ ...row, action: 'failed', error: UNEXPECTED });
+    }
+  }
+  return rows;
+}
+
+async function sync(
+  store: WorkflowFolderProjectsStore,
+  options: FolderProjectsOptions,
+  raw: unknown,
+  ctx: NativeConnectorContext,
+) {
+  const input = parseInput('sync', syncInput, raw);
+  const run = await openRun(store, ctx, 'sync', true);
+  const listing = await readListing(run, 'sync', input);
+  // Without ids a folder could only be matched by its path, and a rename
+  // would read as one folder gone and another new.
+  if (listing.idSupport === 'none') throw noFolderIds();
+
+  const now = options.now ?? Date.now;
+  const deadline = now() + (options.budgetMs ?? FOLDER_PROJECTS_BUDGET_MS);
+  const keys = keysOf(listing.shown);
+  const pass: SyncPass = {
+    run,
+    member: input.member,
+    parentPath: listing.parentPath,
+    teamIds: [...new Set(input.teamIds ?? [])],
+    known: keys.length === 0 ? new Map() : await run.findProjects(keys),
+    // The whole listing, not only the folders handled: a twin beyond the
+    // cap still makes the key ambiguous.
+    ambiguous: sharedKeys(keysOf(listing.all)),
+    spent: () => now() >= deadline,
+    stopped: () => ctx.signal?.aborted === true,
+  };
+
+  const handled = await syncFolders(pass, listing.shown);
+  const failures = handled.filter((row) => row.action === 'failed');
+  if (handled.length > 0 && failures.length === handled.length) {
+    throw allFailed(handled.length, failures[0]?.error ?? UNEXPECTED);
+  }
+
+  // A listing that is cut, empty, or lacks an id for a folder it lists says
+  // nothing about what is gone: a share that is away reads like an empty
+  // folder, and nothing may be archived on it.
+  const complete =
+    !listing.truncated &&
+    listing.all.length > 0 &&
+    listing.all.every((folder) => folder.remoteId !== null);
+  const gone = complete
+    ? await goneFolders(
+        pass,
+        new Set(listing.all.flatMap((folder) => folder.remoteId ?? [])),
+        input.onFolderGone,
+      )
+    : [];
+
+  const folders = [...handled, ...gone];
+  const count = (action: FolderProjectAction) =>
+    folders.filter((row) => row.action === action).length;
+  return {
+    created: count('created'),
+    renamed: count('renamed'),
+    unchanged: count('unchanged'),
+    skipped: count('skipped'),
+    failed: count('failed'),
+    gone: count('gone'),
+    truncated: listing.truncated,
+    folders,
+  };
+}
+
+export function folderProjectsNatives(
+  store: WorkflowFolderProjectsStore,
+  options: FolderProjectsOptions = {},
+): Record<
+  'folder-projects.preview' | 'folder-projects.sync',
+  NativeConnectorImpl
+> {
+  return {
+    'folder-projects.preview': (raw, ctx) => preview(store, raw, ctx),
+    'folder-projects.sync': (raw, ctx) => sync(store, options, raw, ctx),
+  };
+}
