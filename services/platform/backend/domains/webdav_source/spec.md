@@ -168,6 +168,19 @@ The connection stays usable.
 - **Example**: The NAS restarts for an update → one run fails as unreachable, the next succeeds,
   and Ada is never asked to reconnect.
 
+### WDSRC-R39 · A refused certificate is said by its cause, never by the names it holds
+
+A server whose certificate Tale does not trust fails with a sentence that gives the cause code
+(`ERR_TLS_CERT_ALTNAME_INVALID`, `CERT_HAS_EXPIRED`, `DEPTH_ZERO_SELF_SIGNED_CERT`) and what to do
+about it, and nothing of the address that was asked for or of the names the certificate holds. The
+sentence is kept with the sync and read by everyone who can open its project, who are not the member
+who connected the server.
+
+- **Example**: Ada reaches her NAS by its IP address and its certificate names `nas.example.com` →
+  the run fails and says the certificate is not trusted, with the code for a name that does not
+  match; neither the address nor the name is in it, so a project open to every member shows nothing of
+  her network.
+
 ## Starting an import
 
 ### WDSRC-R15 · A sync import registers the sync and reads the files in the background
@@ -584,6 +597,14 @@ documents it has. A library sync is made for one address and fails when the conn
 - **One failed request for ids reads as a server with none**: a server that fails the request for ids
   once (a 503 while it is busy) and then answers the ordinary one is read, for that listing, as a
   server with no ids (WDSRC-R28); the next listing asks again and reads it right.
+- **Undecided: should the sentence of a failing project sync name the NAS path to everyone who can open
+  the project?** The failure is kept with the sync and read in the project's Files tab by everyone who
+  can open the project, not only by the member whose connection it runs under, and its sentences name
+  the path they concern: the base folder when the folder of the project cannot be looked for in it
+  (WDSRC-R37), and the path of a request the server refused or did not find. A library sync's failure
+  is worded the same way for the readers of the library. The other reading words a project's failure
+  without the path, which takes from the member who has to find the folder the one thing that tells
+  it from the others. A refused certificate is already said by its cause alone (WDSRC-R39).
 - **A server that gives a deleted folder's id to a new one**: a project's sync takes the folder at its
   last place that carries the id it holds as its own folder (WDSRC-R36), and believes the id
   completely. On a server whose ids are recycled numbers, the sync of a deleted folder's project

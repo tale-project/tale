@@ -170,6 +170,37 @@ describe('probeConnection', () => {
     });
   });
 
+  it('says a refused certificate by its cause code alone, and never the host, the address or the names the certificate holds [WDSRC-R39]', async () => {
+    // Node's own text for a certificate made for another host names the host
+    // that was asked for and every name the certificate holds. The sentence is
+    // kept in the sync's row and read by everyone who can open its project.
+    vi.spyOn(globalThis, 'fetch').mockRejectedValue(
+      Object.assign(new TypeError('fetch failed'), {
+        cause: Object.assign(
+          new Error(
+            "Hostname/IP does not match certificate's altnames: Host: 192.168.1.20. is not in the cert's altnames: DNS:nas.corp.example, DNS:files.corp.example",
+          ),
+          { code: 'ERR_TLS_CERT_ALTNAME_INVALID' },
+        ),
+      }),
+    );
+    const error = await probeConnection(session).catch(
+      (caught: unknown) => caught,
+    );
+    expect(error).toMatchObject({ code: 'TLS_ERROR' });
+    const sentence = String(error);
+    expect(sentence).toContain('ERR_TLS_CERT_ALTNAME_INVALID');
+    expect(sentence).toContain('not trusted');
+    for (const secret of [
+      '192.168.1.20',
+      'nas.corp.example',
+      'files.corp.example',
+      'altnames:',
+    ]) {
+      expect(sentence).not.toContain(secret);
+    }
+  });
+
   it('names a server nothing answers for as unreachable', async () => {
     vi.spyOn(globalThis, 'fetch').mockRejectedValue(
       Object.assign(new TypeError('fetch failed'), {
