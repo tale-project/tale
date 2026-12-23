@@ -232,7 +232,8 @@ connected folder are refused, and nothing is registered.
 
 The project is the key. When it already has a sync, that sync is the answer, as it was, and the
 server is not asked: `existing` for the same folder, `other_folder` for another — pointing a
-project's sync at another folder is not done here. A stopped sync is answered as stopped, not
+project's sync at another folder is not done here. A folder is a server and a path, so the same
+path on another address than the one the member's saved connection names is another folder. A stopped sync is answered as stopped, not
 woken. A new sync queues its first run and makes no folder: its files will sit at the project's
 root, so it has no library path (`item_path` is empty) and the server folder's name is only what
 notices call it.
@@ -241,6 +242,9 @@ notices call it.
   the second answer says it already existed.
 - **Example**: The NAS folder was renamed to `/Projects/Alpha 2027` and the connector asks again
   → the answer is the first sync, unchanged, and says it kept the other folder.
+- **Example**: Ada connected the NAS again under a new address, and the connector asks for
+  `/Projects/Alpha` once more → the answer is the first sync, unchanged, and says it is another
+  folder: that sync was made for the old address and fails until it is connected again.
 
 ### WDSRC-R23 · A server folder is synced once per organization
 

@@ -29,7 +29,11 @@ import {
   createWebdavProjectSyncConfig,
   listWebdavProjectSyncConfigs,
 } from './project-sync.ts';
-import { markWebdavNeedsReauth, resolveWebdavSession } from './service.ts';
+import {
+  markWebdavNeedsReauth,
+  readWebdavConnection,
+  resolveWebdavSession,
+} from './service.ts';
 
 vi.mock('../../auth/membership.ts', () => ({
   findOrganizationMember: vi.fn(),
@@ -53,6 +57,7 @@ vi.mock('../projects/service.ts', async (importOriginal) => ({
 vi.mock('./service.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./service.ts')>()),
   resolveWebdavSession: vi.fn(),
+  readWebdavConnection: vi.fn(),
   markWebdavNeedsReauth: vi.fn(),
 }));
 
@@ -262,6 +267,13 @@ const ASK = {
 };
 
 function connected() {
+  // What the member's saved connection names, read without dialling.
+  vi.mocked(readWebdavConnection).mockResolvedValue({
+    connected: true,
+    status: 'active',
+    baseUrl: BASE,
+    username: 'ada',
+  });
   vi.mocked(resolveWebdavSession).mockResolvedValue({
     success: true,
     session: {
@@ -540,6 +552,60 @@ describe('a project has one sync', () => {
     expect(resolveWebdavSession).not.toHaveBeenCalled();
     expect(probeConnection).not.toHaveBeenCalled();
     expect(addJobInTx).not.toHaveBeenCalled();
+  });
+
+  describe('when the server the connection names is not the one the sync was made for', () => {
+    const synced = {
+      id: 'cfg-1',
+      orgId: 'org-1',
+      userId: 'ada',
+      itemId: idOf('/Projects/Alpha'),
+      itemName: 'Alpha',
+      itemPath: null,
+      projectId: 'proj-1',
+      remoteId: null,
+      parentPath: null,
+      status: 'active' as const,
+    };
+
+    it('answers another folder, for the same path on another address, and dials nothing [WDSRC-R22]', async () => {
+      // The NAS was connected again under another address: the sync fails on
+      // every run, and a connector that asks for the same path must not read
+      // that as the folder it already syncs.
+      vi.mocked(readWebdavConnection).mockResolvedValue({
+        connected: true,
+        status: 'active',
+        baseUrl: 'https://nas.example/webdav',
+      });
+      const { sql, rows, statements } = configTable([synced]);
+
+      const result = await createWebdavProjectSyncConfig(sql, ASK);
+
+      expect(result.outcome).toBe('other_folder');
+      expect(result.config.configId).toBe('cfg-1');
+      expect(result.config.itemId).toBe(idOf('/Projects/Alpha'));
+      expect(rows).toEqual([synced]);
+      expect(resolveWebdavSession).not.toHaveBeenCalled();
+      expect(probeConnection).not.toHaveBeenCalled();
+      expect(statements.some((s) => s.text.startsWith('UPDATE'))).toBe(false);
+    });
+
+    it('still answers the same folder when the connection names the same address [WDSRC-R22]', async () => {
+      const { sql } = configTable([synced]);
+
+      expect((await createWebdavProjectSyncConfig(sql, ASK)).outcome).toBe(
+        'existing',
+      );
+    });
+
+    it('answers the same folder when there is no saved connection to compare with [WDSRC-R22]', async () => {
+      vi.mocked(readWebdavConnection).mockResolvedValue({ connected: false });
+      const { sql } = configTable([synced]);
+
+      expect((await createWebdavProjectSyncConfig(sql, ASK)).outcome).toBe(
+        'existing',
+      );
+    });
   });
 
   it('keeps the sync as it was when asked for another folder, and says so [WDSRC-R22]', async () => {
