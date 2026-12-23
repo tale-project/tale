@@ -35,6 +35,8 @@ import { chargeOrgRateLimit } from '../../lib/rate-limit-response.ts';
 import { resolveImportAudience } from '../cloud_import/import-audience.ts';
 import { buildHubFolderPath } from '../folders/paths.ts';
 import { SyncConfigError } from '../onedrive/service.ts';
+import { getProjectAuthContext, ProjectError } from '../projects/service.ts';
+import { assertMayStopWebdavSync } from './project-sync.ts';
 import {
   WEBDAV_RECONNECT_SENTENCE,
   WEBDAV_SOURCE,
@@ -73,7 +75,7 @@ function handleError<E extends OrgEnv>(
   c: Context<E>,
   error: unknown,
 ): Response {
-  if (error instanceof SyncConfigError) {
+  if (error instanceof SyncConfigError || error instanceof ProjectError) {
     return c.json({ error: error.code, message: error.message }, error.status);
   }
   throw error;
@@ -579,9 +581,23 @@ export function createWebdavSourceRoutes(deps: {
     return c.json(result);
   });
 
-  /** Stop a sync; already-imported documents stay. */
+  /** Stop a sync; already-imported documents stay. A project's sync is a
+   * change to that project, so it takes the right to change it. */
   app.post('/sync-configs/:id/cancel', async (c) => {
     try {
+      await assertMayStopWebdavSync(
+        deps.sql,
+        await getProjectAuthContext(
+          deps.sql,
+          {
+            organizationId: c.get('orgId'),
+            userId: c.get('sessionBundle').user.id,
+            role: c.get('orgMember').role,
+          },
+          c.get('sessionBundle').user.email,
+        ),
+        c.req.param('id'),
+      );
       await cancelSyncConfig(deps.sql, c.get('orgId'), c.req.param('id'));
       return c.json({ ok: true });
     } catch (error) {

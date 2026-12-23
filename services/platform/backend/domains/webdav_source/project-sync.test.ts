@@ -1,0 +1,913 @@
+// @vitest-environment node
+
+/**
+ * The door that registers a PROJECT's WebDAV sync and the read a connector
+ * makes of one parent folder's projects. The config table is stood in for by
+ * a small in-memory one that keeps its two unique keys (the server folder per
+ * organization, the project per organization), so what is idempotent here is
+ * what the database would let be.
+ */
+
+import type { Sql } from 'postgres';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { findOrganizationMember } from '../../auth/membership.ts';
+import { probeConnection, statEntry } from '../../core/webdav_source/client.ts';
+import { WebdavSourceError } from '../../core/webdav_source/connection.ts';
+import { addJobInTx } from '../../jobs/enqueue.ts';
+import { emitHintInTx } from '../../realtime/outbox.ts';
+import { getOrCreateProjectFolderPath } from '../folders/paths.ts';
+import { SyncConfigError } from '../onedrive/service.ts';
+import {
+  getProjectAuthContext,
+  loadProjectOrThrow,
+  ProjectError,
+  type ProjectAuthContext,
+  type ProjectRow,
+} from '../projects/service.ts';
+import {
+  assertMayStopWebdavSync,
+  createWebdavProjectSyncConfig,
+  listWebdavProjectSyncConfigs,
+} from './project-sync.ts';
+import { markWebdavNeedsReauth, resolveWebdavSession } from './service.ts';
+
+vi.mock('../../auth/membership.ts', () => ({
+  findOrganizationMember: vi.fn(),
+}));
+vi.mock('../../jobs/enqueue.ts', () => ({ addJobInTx: vi.fn() }));
+vi.mock('../../realtime/outbox.ts', () => ({ emitHintInTx: vi.fn() }));
+vi.mock('../../core/webdav_source/client.ts', async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import('../../core/webdav_source/client.ts')
+  >()),
+  probeConnection: vi.fn(),
+  statEntry: vi.fn(),
+}));
+vi.mock('../folders/paths.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../folders/paths.ts')>()),
+  getOrCreateProjectFolderPath: vi.fn(),
+}));
+// The project reads are the projects domain's own; its gates (`assertWritable`,
+// `assertProjectActive`) run for real on the rows given here.
+vi.mock('../projects/service.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../projects/service.ts')>()),
+  getProjectAuthContext: vi.fn(),
+  loadProjectOrThrow: vi.fn(),
+}));
+vi.mock('./service.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./service.ts')>()),
+  resolveWebdavSession: vi.fn(),
+  markWebdavNeedsReauth: vi.fn(),
+}));
+
+const BASE = 'https://nas.example/dav';
+const idOf = (path: string): string => `webdav:${BASE}#${path}`;
+
+interface Row {
+  id: string;
+  orgId: string;
+  userId: string;
+  itemId: string;
+  itemName: string;
+  itemPath: string;
+  projectId: string | null;
+  remoteId: string | null;
+  parentPath: string | null;
+  status: 'active' | 'inactive' | 'error';
+}
+
+interface Statement {
+  text: string;
+  values: unknown[];
+}
+
+/** The config table, with its keys: `(org, item_id)` for every sync and
+ * `(org, project_id)` for a project's. */
+function configTable(
+  initial: Row[] = [],
+  /** A sync another door commits between the first look at the project and
+   * the insert: the first look finds nothing, the insert loses to it. */
+  racing?: Row,
+) {
+  const rows = [...initial];
+  let raced = false;
+  const statements: Statement[] = [];
+  let nextId = rows.length;
+  const view = (row: Row) => ({
+    configId: row.id,
+    organizationId: row.orgId,
+    projectId: row.projectId,
+    userId: row.userId,
+    itemId: row.itemId,
+    itemName: row.itemName,
+    itemPath: row.itemPath,
+    remoteId: row.remoteId,
+    parentPath: row.parentPath,
+    status: row.status,
+    lastSyncStatus: null,
+  });
+  const tag = (strings: TemplateStringsArray, ...values: unknown[]) => {
+    let text = '';
+    const params: unknown[] = [];
+    strings.forEach((part, index) => {
+      text += part;
+      if (index >= values.length) return;
+      const value = values[index];
+      if (typeof value === 'object' && value !== null && '__unsafe' in value) {
+        text += String(value.__unsafe);
+      } else {
+        text += '$';
+        params.push(value);
+      }
+    });
+    const statement = {
+      text: text.replace(/\s+/g, ' ').trim(),
+      values: params,
+    };
+    statements.push(statement);
+
+    if (statement.text.startsWith('INSERT INTO app.webdav_sync_configs')) {
+      const [
+        orgId,
+        userId,
+        itemId,
+        itemName,
+        itemPath,
+        ,
+        projectId,
+        remoteId,
+        parentPath,
+      ] = params as [
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string | null,
+        string | null,
+      ];
+      const taken = rows.some(
+        (row) =>
+          row.orgId === orgId &&
+          (row.itemId === itemId || row.projectId === projectId),
+      );
+      if (taken) return Promise.resolve([]);
+      nextId += 1;
+      rows.push({
+        id: `cfg-${nextId}`,
+        orgId,
+        userId,
+        itemId,
+        itemName,
+        itemPath,
+        projectId,
+        remoteId,
+        parentPath,
+        status: 'active',
+      });
+      return Promise.resolve([{ id: `cfg-${nextId}` }]);
+    }
+    if (
+      statement.text.includes('WHERE org_id = $ AND project_id = $') &&
+      !statement.text.startsWith('INSERT')
+    ) {
+      const [orgId, projectId] = params;
+      if (racing !== undefined && !raced) {
+        raced = true;
+        rows.push(racing);
+        return Promise.resolve([]);
+      }
+      return Promise.resolve(
+        rows
+          .filter((row) => row.orgId === orgId && row.projectId === projectId)
+          .map(view),
+      );
+    }
+    if (statement.text.includes('AND parent_path = $')) {
+      const [orgId, parent] = params;
+      return Promise.resolve(
+        rows
+          .filter(
+            (row) =>
+              row.orgId === orgId &&
+              row.projectId !== null &&
+              row.parentPath === parent,
+          )
+          .sort((a, b) => a.itemName.localeCompare(b.itemName))
+          .map(view),
+      );
+    }
+    if (statement.text.startsWith('SELECT project_id AS "projectId"')) {
+      const [configId, orgId] = params;
+      return Promise.resolve(
+        rows
+          .filter((row) => row.id === configId && row.orgId === orgId)
+          .map((row) => ({ projectId: row.projectId })),
+      );
+    }
+    return Promise.resolve([]);
+  };
+  const sql = Object.assign(tag, {
+    unsafe: (fragment: string) => ({ __unsafe: fragment }),
+    begin: (fn: (tx: unknown) => Promise<unknown>) => fn(tag),
+  });
+  return {
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- test double
+    sql: sql as unknown as Sql,
+    rows,
+    statements,
+  };
+}
+
+const project = (overrides: Partial<ProjectRow> = {}): ProjectRow =>
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- only the fields the gates read
+  ({
+    id: 'proj-1',
+    organizationId: 'org-1',
+    name: 'Alpha',
+    teamIds: [],
+    teamId: null,
+    sharedWithTeamIds: [],
+    archivedAt: null,
+    ...overrides,
+  }) as ProjectRow;
+
+const as = (role: string, teamIds: string[] = []): ProjectAuthContext => ({
+  organizationId: 'org-1',
+  userId: 'ada',
+  role,
+  teamIds,
+});
+
+const ASK = {
+  organizationId: 'org-1',
+  userId: 'ada',
+  projectId: 'proj-1',
+  remotePath: '/Projects/Alpha',
+};
+
+function connected() {
+  vi.mocked(resolveWebdavSession).mockResolvedValue({
+    success: true,
+    session: {
+      baseUrl: BASE,
+      authorization: 'Basic x',
+      operatorAllowed: true,
+    },
+  });
+  vi.mocked(probeConnection).mockResolvedValue(undefined);
+  vi.mocked(statEntry).mockResolvedValue({
+    path: '/Projects/Alpha',
+    name: 'Alpha',
+    size: 0,
+    isCollection: true,
+  });
+}
+
+/** Who asks: a member of the organization with this role, in these teams. */
+function asking(role: string, teamIds: string[] = []) {
+  vi.mocked(findOrganizationMember).mockResolvedValue({
+    id: 'm-1',
+    organizationId: 'org-1',
+    userId: 'ada',
+    role,
+  });
+  vi.mocked(getProjectAuthContext).mockResolvedValue(as(role, teamIds));
+}
+
+async function refusal(promise: Promise<unknown>): Promise<unknown> {
+  try {
+    await promise;
+  } catch (error) {
+    return error;
+  }
+  throw new Error('expected a refusal');
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  asking('editor');
+  vi.mocked(loadProjectOrThrow).mockResolvedValue(project());
+  connected();
+});
+
+describe('registering a project’s sync: who may', () => {
+  it('registers it for an editor who can change the project [WDSRC-R20]', async () => {
+    const { sql, rows } = configTable();
+
+    const result = await createWebdavProjectSyncConfig(sql, ASK);
+
+    expect(result.outcome).toBe('created');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      orgId: 'org-1',
+      userId: 'ada',
+      projectId: 'proj-1',
+      itemId: idOf('/Projects/Alpha'),
+      status: 'active',
+    });
+  });
+
+  it.each([
+    ['a plain member', 'member'],
+    ['a disabled seat', 'disabled'],
+  ])(
+    'refuses %s before the server is dialled [WDSRC-R20]',
+    async (_who, role) => {
+      asking(role);
+      const { sql, rows } = configTable();
+
+      const error = await refusal(createWebdavProjectSyncConfig(sql, ASK));
+
+      expect(error).toBeInstanceOf(SyncConfigError);
+      expect(error).toMatchObject({ code: 'RBAC_FORBIDDEN', status: 403 });
+      expect(resolveWebdavSession).not.toHaveBeenCalled();
+      expect(rows).toHaveLength(0);
+    },
+  );
+
+  it('refuses someone who is no member of the organization [WDSRC-R20]', async () => {
+    vi.mocked(findOrganizationMember).mockResolvedValue(null);
+    const { sql, rows } = configTable();
+
+    expect(
+      await refusal(createWebdavProjectSyncConfig(sql, ASK)),
+    ).toMatchObject({ code: 'RBAC_FORBIDDEN' });
+    expect(rows).toHaveLength(0);
+  });
+
+  it('answers a project of another organization as not found [WDSRC-R20]', async () => {
+    vi.mocked(loadProjectOrThrow).mockResolvedValue(
+      project({ organizationId: 'org-2' }),
+    );
+    const { sql, rows } = configTable();
+
+    const error = await refusal(createWebdavProjectSyncConfig(sql, ASK));
+
+    expect(error).toBeInstanceOf(ProjectError);
+    expect(error).toMatchObject({ code: 'PROJECT_NOT_FOUND', status: 404 });
+    expect(resolveWebdavSession).not.toHaveBeenCalled();
+    expect(rows).toHaveLength(0);
+  });
+
+  it('refuses an editor outside the teams the project is restricted to [WDSRC-R20]', async () => {
+    asking('editor', ['team-b']);
+    vi.mocked(loadProjectOrThrow).mockResolvedValue(
+      project({ teamIds: ['team-a'] }),
+    );
+    const { sql, rows } = configTable();
+
+    expect(
+      await refusal(createWebdavProjectSyncConfig(sql, ASK)),
+    ).toMatchObject({ code: 'PROJECT_FORBIDDEN' });
+    expect(rows).toHaveLength(0);
+  });
+
+  it('refuses an archived project, whoever asks [WDSRC-R20]', async () => {
+    asking('owner');
+    vi.mocked(loadProjectOrThrow).mockResolvedValue(
+      project({ archivedAt: 1_700_000_000_000 }),
+    );
+    const { sql, rows } = configTable();
+
+    expect(
+      await refusal(createWebdavProjectSyncConfig(sql, ASK)),
+    ).toMatchObject({ code: 'PROJECT_ARCHIVED' });
+    expect(resolveWebdavSession).not.toHaveBeenCalled();
+    expect(rows).toHaveLength(0);
+  });
+});
+
+describe('registering a project’s sync: the folder and the connection', () => {
+  it('registers nothing without a saved connection, and says to connect [WDSRC-R21]', async () => {
+    vi.mocked(resolveWebdavSession).mockResolvedValue({
+      success: false,
+      error: 'Connect it again from Documents.',
+      needsReauth: true,
+    });
+    const { sql, rows } = configTable();
+
+    const error = await refusal(createWebdavProjectSyncConfig(sql, ASK));
+
+    expect(error).toBeInstanceOf(WebdavSourceError);
+    expect(error).toMatchObject({ code: 'UNAUTHORIZED' });
+    expect(rows).toHaveLength(0);
+  });
+
+  it('says so when the deployment no longer admits the host [WDSRC-R21]', async () => {
+    vi.mocked(resolveWebdavSession).mockResolvedValue({
+      success: false,
+      error: 'That host is not allowed.',
+    });
+    const { sql } = configTable();
+
+    expect(
+      await refusal(createWebdavProjectSyncConfig(sql, ASK)),
+    ).toMatchObject({ code: 'HOST_REFUSED' });
+  });
+
+  it('marks the connection when the server refuses its password at the top folder [WDSRC-R21]', async () => {
+    vi.mocked(probeConnection).mockRejectedValue(
+      new WebdavSourceError('UNAUTHORIZED', 'Wrong password.'),
+    );
+    const { sql, rows } = configTable();
+
+    expect(
+      await refusal(createWebdavProjectSyncConfig(sql, ASK)),
+    ).toMatchObject({ code: 'UNAUTHORIZED' });
+    expect(markWebdavNeedsReauth).toHaveBeenCalledWith(sql, {
+      organizationId: 'org-1',
+      userId: 'ada',
+    });
+    expect(rows).toHaveLength(0);
+  });
+
+  it('reads a refusal below the top folder as the folder’s permission, not the password [WDSRC-R21]', async () => {
+    vi.mocked(statEntry).mockRejectedValue(
+      new WebdavSourceError('UNAUTHORIZED', 'Refused.'),
+    );
+    const { sql, rows } = configTable();
+
+    expect(
+      await refusal(createWebdavProjectSyncConfig(sql, ASK)),
+    ).toMatchObject({ code: 'FORBIDDEN' });
+    expect(markWebdavNeedsReauth).not.toHaveBeenCalled();
+    expect(rows).toHaveLength(0);
+  });
+
+  it('registers nothing for a folder the account cannot see [WDSRC-R21]', async () => {
+    vi.mocked(statEntry).mockRejectedValue(
+      new WebdavSourceError('NOT_FOUND', 'Not found.'),
+    );
+    const { sql, rows } = configTable();
+
+    expect(
+      await refusal(createWebdavProjectSyncConfig(sql, ASK)),
+    ).toMatchObject({ code: 'NOT_FOUND' });
+    expect(rows).toHaveLength(0);
+  });
+
+  it('refuses a path that is a file [WDSRC-R21]', async () => {
+    vi.mocked(statEntry).mockResolvedValue({
+      path: '/Projects/Alpha',
+      name: 'Alpha',
+      size: 10,
+      isCollection: false,
+    });
+    const { sql, rows } = configTable();
+
+    expect(
+      await refusal(createWebdavProjectSyncConfig(sql, ASK)),
+    ).toMatchObject({ code: 'SYNC_ROOT_NOT_A_FOLDER' });
+    expect(rows).toHaveLength(0);
+  });
+
+  it('refuses the whole server and a name no folder can have before dialling [WDSRC-R21]', async () => {
+    const { sql } = configTable();
+
+    expect(
+      await refusal(
+        createWebdavProjectSyncConfig(sql, { ...ASK, remotePath: '/' }),
+      ),
+    ).toMatchObject({ code: 'SYNC_ROOT_INVALID' });
+    expect(
+      await refusal(
+        createWebdavProjectSyncConfig(sql, {
+          ...ASK,
+          remotePath: `/Projects/${'x'.repeat(129)}`,
+        }),
+      ),
+    ).toMatchObject({ code: 'SYNC_ROOT_NAME_INVALID' });
+    expect(
+      await refusal(
+        createWebdavProjectSyncConfig(sql, {
+          ...ASK,
+          remotePath: '/Projects/../Secret',
+        }),
+      ),
+    ).toMatchObject({ code: 'INVALID_URL' });
+    expect(resolveWebdavSession).not.toHaveBeenCalled();
+  });
+});
+
+describe('a project has one sync', () => {
+  it('makes the sync, its root folder in the project, and queues the first run [WDSRC-R22]', async () => {
+    const { sql, rows } = configTable();
+
+    const { outcome, config } = await createWebdavProjectSyncConfig(sql, ASK);
+
+    expect(outcome).toBe('created');
+    expect(config).toMatchObject({
+      projectId: 'proj-1',
+      itemName: 'Alpha',
+      itemPath: 'Alpha',
+      remotePath: '/Projects/Alpha',
+      status: 'active',
+    });
+    // The folder it fills exists from this moment, in the project.
+    expect(getOrCreateProjectFolderPath).toHaveBeenCalledWith(
+      expect.anything(),
+      {
+        organizationId: 'org-1',
+        projectId: 'proj-1',
+        pathSegments: ['Alpha'],
+        createdBy: 'ada',
+      },
+    );
+    expect(addJobInTx).toHaveBeenCalledWith(
+      expect.anything(),
+      'webdav.sync_config',
+      { organizationId: 'org-1', configId: rows[0]?.id },
+      { singletonKey: `webdav-sync-${rows[0]?.id}` },
+    );
+    expect(emitHintInTx).toHaveBeenCalledOnce();
+  });
+
+  it('answers the sync it has when asked again, and asks nothing of the server [WDSRC-R22]', async () => {
+    const { sql, rows } = configTable();
+    const first = await createWebdavProjectSyncConfig(sql, ASK);
+    vi.clearAllMocks();
+    asking('editor');
+    vi.mocked(loadProjectOrThrow).mockResolvedValue(project());
+
+    const again = await createWebdavProjectSyncConfig(sql, ASK);
+
+    expect(again.outcome).toBe('existing');
+    expect(again.config).toEqual(first.config);
+    expect(rows).toHaveLength(1);
+    expect(resolveWebdavSession).not.toHaveBeenCalled();
+    expect(probeConnection).not.toHaveBeenCalled();
+    expect(addJobInTx).not.toHaveBeenCalled();
+    expect(getOrCreateProjectFolderPath).not.toHaveBeenCalled();
+  });
+
+  it('keeps the sync as it was when asked for another folder, and says so [WDSRC-R22]', async () => {
+    const { sql, rows } = configTable();
+    const first = await createWebdavProjectSyncConfig(sql, {
+      ...ASK,
+      remoteId: '8841',
+      parentPath: '/Projects',
+    });
+    vi.clearAllMocks();
+    asking('editor');
+    vi.mocked(loadProjectOrThrow).mockResolvedValue(project());
+
+    const other = await createWebdavProjectSyncConfig(sql, {
+      ...ASK,
+      remotePath: '/Projects/Alpha 2027',
+      remoteId: '9999',
+      parentPath: '/Projects',
+    });
+
+    expect(other.outcome).toBe('other_folder');
+    // Unchanged: the folder, the id and the owner are the first sync's.
+    expect(other.config).toEqual(first.config);
+    expect(other.config.remotePath).toBe('/Projects/Alpha');
+    expect(other.config.remoteId).toBe('8841');
+    expect(rows).toHaveLength(1);
+    expect(resolveWebdavSession).not.toHaveBeenCalled();
+  });
+
+  it('does not wake a sync that was stopped [WDSRC-R22]', async () => {
+    const { sql, statements } = configTable([
+      {
+        id: 'cfg-1',
+        orgId: 'org-1',
+        userId: 'ada',
+        itemId: idOf('/Projects/Alpha'),
+        itemName: 'Alpha',
+        itemPath: 'Alpha',
+        projectId: 'proj-1',
+        remoteId: null,
+        parentPath: null,
+        status: 'inactive',
+      },
+    ]);
+
+    const result = await createWebdavProjectSyncConfig(sql, ASK);
+
+    expect(result.outcome).toBe('existing');
+    expect(result.config.status).toBe('inactive');
+    expect(statements.some((s) => s.text.startsWith('UPDATE'))).toBe(false);
+    expect(addJobInTx).not.toHaveBeenCalled();
+  });
+
+  it('answers the winner when a second door for the same project loses the insert [WDSRC-R22]', async () => {
+    const { sql, rows } = configTable([], {
+      id: 'cfg-winner',
+      orgId: 'org-1',
+      userId: 'noah',
+      itemId: idOf('/Projects/Alpha'),
+      itemName: 'Alpha',
+      itemPath: 'Alpha',
+      projectId: 'proj-1',
+      remoteId: null,
+      parentPath: null,
+      status: 'active',
+    });
+
+    const result = await createWebdavProjectSyncConfig(sql, ASK);
+
+    expect(result.outcome).toBe('existing');
+    expect(result.config.configId).toBe('cfg-winner');
+    expect(rows).toHaveLength(1);
+    expect(getOrCreateProjectFolderPath).not.toHaveBeenCalled();
+    expect(addJobInTx).not.toHaveBeenCalled();
+  });
+});
+
+describe('a server folder is synced once', () => {
+  const library = {
+    id: 'cfg-lib',
+    orgId: 'org-1',
+    userId: 'noah',
+    itemId: idOf('/Projects/Alpha'),
+    itemName: 'Alpha',
+    itemPath: 'Library/Alpha',
+    projectId: null,
+    remoteId: null,
+    parentPath: null,
+    status: 'active' as const,
+  };
+
+  it('refuses a folder the library already syncs, and changes nothing [WDSRC-R23]', async () => {
+    const { sql, rows } = configTable([library]);
+
+    const error = await refusal(createWebdavProjectSyncConfig(sql, ASK));
+
+    expect(error).toBeInstanceOf(SyncConfigError);
+    expect(error).toMatchObject({ code: 'SYNC_CONFIG_CONFLICT', status: 409 });
+    expect(rows).toEqual([library]);
+    expect(getOrCreateProjectFolderPath).not.toHaveBeenCalled();
+    expect(addJobInTx).not.toHaveBeenCalled();
+  });
+
+  it('refuses a folder another project already syncs [WDSRC-R23]', async () => {
+    const { sql, rows } = configTable([
+      { ...library, id: 'cfg-beta', projectId: 'proj-2', itemPath: 'Alpha' },
+    ]);
+
+    expect(
+      await refusal(createWebdavProjectSyncConfig(sql, ASK)),
+    ).toMatchObject({ code: 'SYNC_CONFIG_CONFLICT' });
+    expect(rows).toHaveLength(1);
+  });
+
+  it('lets another organization sync the same path of its own server [WDSRC-R23]', async () => {
+    const { sql, rows } = configTable([{ ...library, orgId: 'org-2' }]);
+
+    const result = await createWebdavProjectSyncConfig(sql, ASK);
+
+    expect(result.outcome).toBe('created');
+    expect(rows).toHaveLength(2);
+  });
+});
+
+describe('what a sync remembers of its root', () => {
+  it('keeps the server’s id of the folder and the folder it sits under, and gives them back [WDSRC-R24]', async () => {
+    const { sql, statements } = configTable();
+
+    const { config } = await createWebdavProjectSyncConfig(sql, {
+      ...ASK,
+      remoteId: '  8841  ',
+      parentPath: '/Projects/',
+    });
+
+    expect(config.remoteId).toBe('8841');
+    expect(config.parentPath).toBe('/Projects');
+    const insert = statements.find((s) =>
+      s.text.startsWith('INSERT INTO app.webdav_sync_configs'),
+    );
+    expect(insert?.values).toContain('8841');
+    expect(insert?.values).toContain('/Projects');
+  });
+
+  it('keeps nothing for an id or a parent that was not given [WDSRC-R24]', async () => {
+    const { sql } = configTable();
+
+    const { config } = await createWebdavProjectSyncConfig(sql, {
+      ...ASK,
+      remoteId: '   ',
+    });
+
+    expect(config.remoteId).toBeNull();
+    expect(config.parentPath).toBeNull();
+  });
+
+  it('refuses a parent the root does not sit directly under, before dialling [WDSRC-R24]', async () => {
+    const { sql, rows } = configTable();
+
+    for (const parentPath of ['/Archive', '/', '/Projects/Alpha']) {
+      expect(
+        await refusal(
+          createWebdavProjectSyncConfig(sql, { ...ASK, parentPath }),
+        ),
+      ).toMatchObject({ code: 'SYNC_PARENT_MISMATCH' });
+    }
+    expect(resolveWebdavSession).not.toHaveBeenCalled();
+    expect(rows).toHaveLength(0);
+  });
+
+  it('refuses an id longer than a config keeps [WDSRC-R24]', async () => {
+    const { sql } = configTable();
+
+    expect(
+      await refusal(
+        createWebdavProjectSyncConfig(sql, {
+          ...ASK,
+          remoteId: 'x'.repeat(513),
+        }),
+      ),
+    ).toMatchObject({ code: 'SYNC_REMOTE_ID_INVALID' });
+  });
+
+  it('is not what the sync’s item id says: the id keeps its meaning [WDSRC-R24]', async () => {
+    const { sql } = configTable();
+
+    const { config } = await createWebdavProjectSyncConfig(sql, {
+      ...ASK,
+      remoteId: '8841',
+      parentPath: '/Projects',
+    });
+
+    expect(config.itemId).toBe(idOf('/Projects/Alpha'));
+  });
+});
+
+describe('the projects under one parent folder', () => {
+  const row = (overrides: Partial<Row>): Row => ({
+    id: 'cfg-x',
+    orgId: 'org-1',
+    userId: 'ada',
+    itemId: idOf('/Projects/X'),
+    itemName: 'X',
+    itemPath: 'X',
+    projectId: 'proj-x',
+    remoteId: null,
+    parentPath: '/Projects',
+    status: 'active',
+    ...overrides,
+  });
+
+  it('lists the syncs recorded under that folder, of every status, in folder order [WDSRC-R25]', async () => {
+    const { sql } = configTable([
+      row({
+        id: 'c-b',
+        itemName: 'Beta',
+        projectId: 'p-b',
+        remoteId: '2',
+        status: 'error',
+      }),
+      row({
+        id: 'c-a',
+        itemName: 'Alpha',
+        itemPath: 'Alpha',
+        projectId: 'p-a',
+        remoteId: '1',
+      }),
+      row({
+        id: 'c-s',
+        itemName: 'Stopped',
+        projectId: 'p-s',
+        status: 'inactive',
+      }),
+      row({
+        id: 'c-g',
+        itemName: 'Gamma',
+        projectId: 'p-g',
+        parentPath: '/Archive',
+      }),
+    ]);
+
+    const listed = await listWebdavProjectSyncConfigs(sql, {
+      organizationId: 'org-1',
+      parentPath: '/Projects',
+    });
+
+    expect(
+      listed.map((c) => [c.itemName, c.projectId, c.remoteId, c.status]),
+    ).toEqual([
+      ['Alpha', 'p-a', '1', 'active'],
+      ['Beta', 'p-b', '2', 'error'],
+      ['Stopped', 'p-s', null, 'inactive'],
+    ]);
+    expect(listed[0]).toMatchObject({
+      itemPath: 'Alpha',
+      parentPath: '/Projects',
+    });
+  });
+
+  it('never reads another organization’s syncs, nor the library’s [WDSRC-R25]', async () => {
+    const { sql, statements } = configTable([
+      row({ id: 'c-mine', itemName: 'Mine', projectId: 'p-1' }),
+      row({
+        id: 'c-theirs',
+        orgId: 'org-2',
+        itemName: 'Theirs',
+        projectId: 'p-2',
+      }),
+      row({ id: 'c-lib', itemName: 'Library', projectId: null }),
+    ]);
+
+    const listed = await listWebdavProjectSyncConfigs(sql, {
+      organizationId: 'org-1',
+      parentPath: '/Projects',
+    });
+
+    expect(listed.map((c) => c.itemName)).toEqual(['Mine']);
+    const read = statements.at(-1);
+    expect(read?.text).toContain('org_id = $');
+    expect(read?.text).toContain('project_id IS NOT NULL');
+  });
+
+  it('finds the folder by its path however it is written [WDSRC-R25]', async () => {
+    const { sql } = configTable([row({ itemName: 'Alpha', projectId: 'p-a' })]);
+
+    for (const spelling of [
+      '/Projects',
+      '/Projects/',
+      'Projects',
+      '//Projects//',
+    ]) {
+      const listed = await listWebdavProjectSyncConfigs(sql, {
+        organizationId: 'org-1',
+        parentPath: spelling,
+      });
+      expect(listed).toHaveLength(1);
+    }
+  });
+});
+
+describe('stopping a project’s sync', () => {
+  const mine = (projectId: string | null) => ({
+    id: 'cfg-1',
+    orgId: 'org-1',
+    userId: 'ada',
+    itemId: idOf('/Projects/Alpha'),
+    itemName: 'Alpha',
+    itemPath: 'Alpha',
+    projectId,
+    remoteId: null,
+    parentPath: null,
+    status: 'active' as const,
+  });
+
+  it('is left to whoever may stop the library’s syncs when it files into the library [WDSRC-R26]', async () => {
+    const { sql } = configTable([mine(null)]);
+
+    await expect(
+      assertMayStopWebdavSync(sql, as('editor'), 'cfg-1'),
+    ).resolves.toBeUndefined();
+    expect(loadProjectOrThrow).not.toHaveBeenCalled();
+  });
+
+  it('takes the right to change the project it files into [WDSRC-R26]', async () => {
+    const { sql } = configTable([mine('proj-1')]);
+
+    await expect(
+      assertMayStopWebdavSync(sql, as('editor'), 'cfg-1'),
+    ).resolves.toBeUndefined();
+    expect(
+      await refusal(assertMayStopWebdavSync(sql, as('member'), 'cfg-1')),
+    ).toMatchObject({ code: 'RBAC_FORBIDDEN' });
+  });
+
+  it('refuses someone who cannot reach the project at all [WDSRC-R26]', async () => {
+    vi.mocked(loadProjectOrThrow).mockResolvedValue(
+      project({ teamIds: ['team-a'] }),
+    );
+    const { sql } = configTable([mine('proj-1')]);
+
+    expect(
+      await refusal(
+        assertMayStopWebdavSync(sql, as('editor', ['team-b']), 'cfg-1'),
+      ),
+    ).toMatchObject({ code: 'PROJECT_FORBIDDEN' });
+  });
+
+  it('waits for the project to be restored while it is archived [WDSRC-R26]', async () => {
+    vi.mocked(loadProjectOrThrow).mockResolvedValue(
+      project({ archivedAt: 1_700_000_000_000 }),
+    );
+    const { sql } = configTable([mine('proj-1')]);
+
+    expect(
+      await refusal(assertMayStopWebdavSync(sql, as('owner'), 'cfg-1')),
+    ).toMatchObject({ code: 'PROJECT_ARCHIVED' });
+  });
+
+  it('leaves a sync that is not this organization’s, or not there, to the stop itself [WDSRC-R26]', async () => {
+    const { sql } = configTable([{ ...mine('proj-1'), orgId: 'org-2' }]);
+
+    await expect(
+      assertMayStopWebdavSync(sql, as('member'), 'cfg-1'),
+    ).resolves.toBeUndefined();
+    await expect(
+      assertMayStopWebdavSync(sql, as('member'), 'nope'),
+    ).resolves.toBeUndefined();
+    expect(loadProjectOrThrow).not.toHaveBeenCalled();
+  });
+});
