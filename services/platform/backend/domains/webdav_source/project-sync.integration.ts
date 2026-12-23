@@ -41,6 +41,7 @@ const documentsAnswer = z.looseObject({
     z.looseObject({
       name: z.string().optional(),
       title: z.string().optional(),
+      projectId: z.string().nullable().optional(),
     }),
   ),
 });
@@ -363,7 +364,11 @@ export async function checkWebdavProjectSync(
     );
 
     // 5. Who can see them: the project's reader, not the project next door,
-    //    not the library, not a member outside Alpha's team.
+    //    not the library, not a member outside Alpha's team. The document
+    //    search by name is "every document the caller may open" — the library's
+    //    and the files of every project they may open — so its hit for the
+    //    owner is Alpha's file, named as Alpha's, and a member outside Alpha's
+    //    team finds nothing.
     const asOwner = await titlesFrom(
       `/documents/by-project/${alpha}`,
       owner.cookie,
@@ -376,10 +381,21 @@ export async function checkWebdavProjectSync(
       `/documents/by-project/${alpha}`,
       outsider.cookie,
     );
-    const hubSearch = await titlesFrom(
-      '/documents/search-hub?q=offer',
-      owner.cookie,
-    );
+    const searchAs = async (
+      cookie: string,
+    ): Promise<{ title: string; projectId: string | null }[] | number> => {
+      const res = await get('/documents/search-hub?q=offer', cookie);
+      if (!res.ok) return res.status;
+      const parsed = documentsAnswer.safeParse(await res.json());
+      return parsed.success
+        ? parsed.data.documents.map((hit) => ({
+            title: hit.title ?? hit.name ?? '',
+            projectId: hit.projectId ?? null,
+          }))
+        : -1;
+    };
+    const ownerSearch = await searchAs(owner.cookie);
+    const outsiderSearch = await searchAs(outsider.cookie);
     const hubRoot = await titlesFrom('/documents', owner.cookie);
     const anyId = alphaDocs[0]?.id ?? '';
     const outsiderGet = await get(`/documents/${anyId}`, outsider.cookie);
@@ -387,18 +403,22 @@ export async function checkWebdavProjectSync(
       await outsiderGet.json().catch(() => ({})),
     );
     record(
-      'webdav project sync: its documents are Alpha’s alone — not Beta’s list, not the library’s, not a member outside Alpha’s team',
+      'webdav project sync: its documents are Alpha’s alone — not in Beta’s list or the library’s, named as Alpha’s by the owner’s search, found by nobody outside Alpha’s team',
       Array.isArray(asOwner) &&
         asOwner.join('|') === 'offer.txt|plan.txt' &&
         Array.isArray(asOwnerBeta) &&
         asOwnerBeta.length === 0 &&
-        Array.isArray(hubSearch) &&
-        hubSearch.length === 0 &&
+        Array.isArray(ownerSearch) &&
+        ownerSearch.length === 1 &&
+        ownerSearch[0]?.title === 'offer.txt' &&
+        ownerSearch[0].projectId === alpha &&
+        Array.isArray(outsiderSearch) &&
+        outsiderSearch.length === 0 &&
         Array.isArray(hubRoot) &&
         !hubRoot.includes('offer.txt') &&
         (typeof asOutsider === 'number' || asOutsider.length === 0) &&
         !outsiderBody.includes('offer.txt'),
-      `alpha=${JSON.stringify(asOwner)}, beta=${JSON.stringify(asOwnerBeta)}, library search=${JSON.stringify(hubSearch)}, library root has it=${Array.isArray(hubRoot) && hubRoot.includes('offer.txt')}, outsider list=${JSON.stringify(asOutsider)}, outsider read leaks name=${outsiderBody.includes('offer.txt')}`,
+      `alpha=${JSON.stringify(asOwner)}, beta=${JSON.stringify(asOwnerBeta)}, owner search=${JSON.stringify(ownerSearch)}, outsider search=${JSON.stringify(outsiderSearch)}, library root has it=${Array.isArray(hubRoot) && hubRoot.includes('offer.txt')}, outsider list=${JSON.stringify(asOutsider)}, outsider read leaks name=${outsiderBody.includes('offer.txt')}`,
     );
 
     // 6. An archived project pauses its sync; restoring it resumes it.

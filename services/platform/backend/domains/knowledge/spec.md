@@ -92,6 +92,10 @@ project files out. A search of one project covers that project's files only, and
 caller cannot read the project it is answered as if the project did not exist. A request that
 names a project in its body is refused.
 
+The search by name in the app is another search: it finds a document by its title among the
+library's and the files of every project the person may open, and names a project's file as that
+project's. For someone who cannot open a project its files are not in it either.
+
 - **Example**: A travel policy is restricted to the Finance team. Noah is in Finance, Mia is
   not, and Ada is an admin in no team. All three search for "travel budget" → Noah and Ada get
   passages from the policy, Mia gets none of it.
