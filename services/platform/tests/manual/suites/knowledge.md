@@ -1,6 +1,6 @@
 # Knowledge
 
-> **Prefix** `KNOW-` · **Reset** none · **Cost** 81 boxes
+> **Prefix** `KNOW-` · **Reset** none · **Cost** 90 boxes
 
 Exercise the knowledge surfaces — documents (upload + RAG indexing + preview +
 controlled revisions), manual knowledge entries, and the structured catalogs
@@ -1104,8 +1104,8 @@ records and delete them after.
 
 - [ ] `KNOW-A10` · **The WebDAV dialog from the keyboard** — Open **From a
   WebDAV server** with the keyboard (KNOW-F42): focus lands in the dialog, on
-  **Server address**; Tab moves to **Username**, **Password**, **Connect**
-  and stops there. Submit a wrong password → the refusal sentence is announced
+  **Server address**; Tab moves to **Username**, **Password**, **Cancel** and
+  **Connect**, and stops there. Submit a wrong password → the refusal sentence is announced
   once (an alert) and is tied to the field it blames, which keeps focus
   reachable; the password field is `type=password` and offers no autofill of a
   stored login. Connected, Tab reaches each folder's name as a control that

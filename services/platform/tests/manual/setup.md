@@ -254,8 +254,8 @@ dashboard URL (`/dashboard/AbCd…/chat`).
   the by-hand fallback.
 - **A WebDAV server for the file source** — knowledge F42–F45, B32–B33 and
   A10 import from a WebDAV server. A Synology NAS with its WebDAV Server
-  package does it; so does this throwaway Apache `mod_dav` in a container (what
-  a DSM WebDAV Server is built on), with a Synology-style tree (`@eaDir`,
+  package does it; so does this throwaway Apache `mod_dav` in a container (a
+  stand-in for the DSM WebDAV Server, which is probably built on it), with a Synology-style tree (`@eaDir`,
   `#recycle`, an Office lock file) and one user, `nasuser` / `naspw`:
 
   ```sh
