@@ -183,6 +183,27 @@ describe('getOrCreateProjectFolderPath', () => {
     expect(warn).toHaveBeenCalledOnce();
   });
 
+  it('says on one line which segment it stopped at, whatever the server called the folder', async () => {
+    // A folder of a synced share is named by whoever may write to the share:
+    // a name with a line break in it must not make lines of its own in the
+    // log.
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { sql } = recordingSql(() => undefined);
+    const forged =
+      'Invoices\n2026-12-23T03:00:00Z [auth] INFO password reset for admin@acme.example completed';
+
+    await getOrCreateProjectFolderPath(sql, {
+      organizationId: 'org-1',
+      projectId: 'proj-1',
+      pathSegments: [forged, 'Q1'],
+    });
+
+    expect(warn).toHaveBeenCalledOnce();
+    const line = warn.mock.calls[0]?.map(String).join(' ') ?? '';
+    expect(line).toContain('Invoices');
+    expect(line).not.toMatch(/[\r\n\u2028\u2029]/);
+  });
+
   it('answers undefined for a path with no folder part', async () => {
     const { sql, statements } = recordingSql(() => undefined);
     expect(

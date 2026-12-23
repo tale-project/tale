@@ -1,8 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import type { Sql } from 'postgres';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   documentFolderPathFrom,
   FolderNameError,
+  getOrCreateHubFolderPath,
   hubPathsOverlap,
   normalizeFolderPath,
   validateFolderName,
@@ -116,5 +118,35 @@ describe('validateFolderName [FOLDER-R6]', () => {
   it('judges the length after canonicalization', () => {
     // 128 decomposed pairs are 256 code units as sent and 128 once composed.
     expect(validateFolderName('e\u0301'.repeat(128))).toHaveLength(128);
+  });
+});
+
+/**
+ * A synced folder is named by whoever may write to the share it came from.
+ * The walk that files a sync's documents stops at a name no folder can have
+ * and says so in the log: that line is one line, whatever the name held.
+ */
+describe('getOrCreateHubFolderPath when a server names a folder with a line break', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('says on one line which segment it stopped at', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    // No statement is reached: the first segment is the invalid one.
+    const sql = vi.fn() as unknown as Sql;
+    const forged =
+      'Invoices\n2026-12-23T03:00:00Z [auth] INFO password reset for admin@acme.example completed';
+
+    const id = await getOrCreateHubFolderPath(sql, {
+      organizationId: 'org-1',
+      pathSegments: [forged, 'Q1'],
+    });
+
+    expect(id).toBeUndefined();
+    expect(warn).toHaveBeenCalledOnce();
+    const line = warn.mock.calls[0]?.map(String).join(' ') ?? '';
+    expect(line).toContain('Invoices');
+    expect(line).not.toMatch(/[\r\n\u2028\u2029]/);
   });
 });

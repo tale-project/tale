@@ -1,5 +1,6 @@
 import type { Sql, TransactionSql } from 'postgres';
 
+import { sanitizeUntrustedField } from '../../../lib/shared/sanitize-untrusted-field.ts';
 import { canonicalExternalKey } from '../../../lib/shared/utils/external-key.ts';
 import {
   FOLDER_NAME_MAX,
@@ -25,6 +26,24 @@ import { audienceMirror, normalizeTeamIds } from '../../core/lib/audience.ts';
  */
 
 export const MAX_FOLDER_DEPTH = 20;
+
+/** The most a log line says of a folder name, and of a whole path. */
+const LOG_NAME_CHARS = 200;
+const LOG_PATH_CHARS = 400;
+
+/**
+ * The line a walk logs when it stops at a segment no folder can be named:
+ * the names are a server's text (a synced folder is named by whoever may
+ * write to the share), so the segment and the path are one short line
+ * whatever they held, and cannot make lines of their own in the log.
+ */
+function invalidSegmentLine(
+  walk: string,
+  segment: string,
+  pathSegments: readonly string[],
+): string {
+  return `[folders] ${walk} stopped at invalid segment "${sanitizeUntrustedField(segment, LOG_NAME_CHARS)}" in path [${sanitizeUntrustedField(pathSegments.join('/'), LOG_PATH_CHARS)}]`;
+}
 
 /** Why a folder name was refused — each reason has the one sentence a
  * refusal shows a person, so `FOLDER_NAME_INVALID` says what to fix. */
@@ -168,7 +187,11 @@ export async function getOrCreateHubFolderPath(
     } catch (error) {
       if (!(error instanceof FolderNameError)) throw error;
       console.warn(
-        `[folders] getOrCreateHubFolderPath stopped at invalid segment "${segment}" in path [${args.pathSegments.join('/')}]`,
+        invalidSegmentLine(
+          'getOrCreateHubFolderPath',
+          segment,
+          args.pathSegments,
+        ),
       );
       break;
     }
@@ -293,7 +316,11 @@ export async function getOrCreateProjectFolderPath(
     } catch (error) {
       if (!(error instanceof FolderNameError)) throw error;
       console.warn(
-        `[folders] getOrCreateProjectFolderPath stopped at invalid segment "${segment}" in path [${args.pathSegments.join('/')}]`,
+        invalidSegmentLine(
+          'getOrCreateProjectFolderPath',
+          segment,
+          args.pathSegments,
+        ),
       );
       break;
     }
