@@ -1,6 +1,6 @@
 # Automations
 
-> **Prefix** `AUTO-` · **Reset** none · **Cost** 246 boxes
+> **Prefix** `AUTO-` · **Reset** none · **Cost** 255 boxes
 
 Exercise the draft→deploy→version automation surface: each automation is one
 workflow document under a name, with an append-only version history, at most
@@ -1987,6 +1987,72 @@ output:
       succeeded with one of its three items failed, its output holds null in
       that item's place, and the steps after it ran. **Make every item fail**
       → the run fails at that step.
+- [ ] `AUTO-F246` · **Open Create automation › From a template
+      (`automations.createMenu.template`), pick the Tasks tab
+      (`automations.templates.categories.tasks`), open Projects from folders'
+      preview, then select Use this template (`automations.templates.use`)**
+      → its card shows the folder-sync glyph, the name **Projects from
+      folders**, when it runs (every hour) and one line, and never
+      `automations.templates.connectFirst`. The preview numbers seven steps
+      under `automations.templates.preview.howItWorks`;
+      `automations.templates.preview.whatItChanges` has six lines, the last
+      three the promises of what it never does;
+      `automations.templates.preview.whenItRuns` names the hourly schedule in
+      your time zone; `automations.templates.preview.whatItNeeds` reads
+      `automations.templates.preview.needsNothing` (BL-9); the workflow draws
+      one step. The questions are five: the member whose NAS connection reads
+      the folders, **Base folder** with `"/Clients"` as the example in its empty
+      input, **Open to these teams** taking one ID a line
+      (`automations.templates.onePerLine`), **When a folder is gone** on
+      **Keep the project and report it**, and **When**, every hour. Name a
+      member and leave Base folder and the teams empty → Create stays enabled.
+- [ ] `AUTO-F247` · **Use Projects from folders naming yourself as the
+      member, leaving Base folder empty, with Start it now
+      (`automations.templates.startNow`) on, then select Run now
+      (`automations.trigger.runNow.label`) and Start run
+      (`automations.trigger.runNow.confirm`)** → one create opens the
+      automation with version 1 live and its schedule on, every hour in your
+      time zone. On the General tab, Fixed input
+      (`automations.trigger.fixedInput.label`) holds `member` with your user
+      id, `baseFolder` as `""`, `teamIds` as `[]` and `onFolderGone` as
+      `"leave"`, and This run receives says version 1 accepts it. The run
+      succeeds: its output reads `configured: false`, a `note` that starts
+      `Not set up yet: no base folder is named`, zero for every count and an
+      empty `folders`; Projects lists nothing new.
+- [ ] `AUTO-F248` · **In the fixed input of AUTO-F247's automation set
+      `baseFolder` to `"/Clients"` while the member has connected no WebDAV
+      server, save the trigger and select Run now, then set the schedule to
+      every minute (Custom interval) and wait ten minutes** → Versions still
+      lists version 1 alone: naming the folder made no version. The run
+      succeeds and its `note` starts `Not set up yet: the member has not
+      connected a WebDAV server`; no project is made. After ten minutes every
+      run the schedule started succeeded and the trigger never shows
+      `automations.trigger.failures.pausedTitle`.
+- [ ] `AUTO-F249` · **With the stand-in NAS that gives folders an id
+      ([setup.md](../setup.md): a second organization's WebDAV server, or a
+      Nextcloud) holding `Clients/Acme AG` with `Offer 2026.txt` and
+      `Clients/Beta GmbH` with `Annex A.txt`, connect the member of
+      AUTO-F247 to it (KNOW-F42) and select Run now twice** → the first run
+      succeeds with `configured: true`, `created: 2`, `renamed: 0`,
+      `unchanged: 0`, `failed: 0`, `gone: 0` and `truncated: false`, and
+      `folders` holds one row for each folder with its `path`, `remoteId`, a
+      `projectId` and `action: created`. The second run reads `created: 0`,
+      `unchanged: 2` with the same two `projectId`s, and Settings › Logs shows
+      no project entry for it.
+- [ ] `AUTO-F250` · **Save the trigger with `teamIds` holding a team's ID in
+      its fixed input, add a folder `Gamma AG` on the NAS and select Run
+      now** → `Gamma AG` is made with that team under Audience
+      (`projects.settings.audience`), and a member outside the team does not
+      see it in Projects; `Acme AG` and `Beta GmbH`, made before, stay open to
+      everyone: the teams are set when a project is made and never changed by
+      a later run.
+- [ ] `AUTO-F251` · **Rename the folder `Acme AG` to `Acme Holding AG` on the
+      NAS and select Run now, rename the project to something else by hand
+      and select Run now again, then select Run now once more** → the first
+      run reads `renamed: 1` with a row `action: renamed` carrying the same
+      `projectId` as before; the second sets the name back to `Acme Holding
+      AG` (`renamed: 1`); the third reads `unchanged: 2`. At no point is a
+      folder on the NAS renamed.
 
 ## Boundary & error tests
 
@@ -2293,6 +2359,33 @@ output:
       field the sender never sends, and post two different bodies, then the
       first again** → two tasks: the bodies are told apart by their whole
       content, and the repeated one updates its task.
+- [ ] `AUTO-B49` · **Change the NAS user's password on the stand-in, select
+      Run now, then set the schedule to every minute and wait six minutes** →
+      the run fails at its step with the failure card
+      `automationRuns.runtime.codes.FOLDER_PROJECTS_NO_CONNECTION.title`, its
+      fix telling the member to connect again from Documents, and no project
+      changed; the member's Documents dialog asks to reconnect. After the fifth
+      failed run the trigger reads `automations.trigger.failures.pausedTitle`;
+      reconnect, turn Enabled back on and save → the next run succeeds.
+- [ ] `AUTO-B50` · **Stop the stand-in NAS, select Run now, then set the
+      schedule to every minute and wait ten minutes** → the run fails with
+      `automationRuns.runtime.codes.FOLDER_PROJECTS_SERVER_AWAY.title` and
+      every project still holds its files; after ten failed runs the trigger
+      never reads `automations.trigger.failures.pausedTitle`, and the first
+      run after the NAS is back succeeds.
+- [ ] `AUTO-B51` · **Connect the member to the Apache stand-in of
+      [setup.md](../setup.md), which gives folders no id, set `baseFolder` to
+      `"/Shared"` and select Run now** → the run fails with
+      `automationRuns.runtime.codes.FOLDER_PROJECTS_NO_FOLDER_IDS.title` and
+      makes no project, however many folders it lists.
+- [ ] `AUTO-B52` · **Set `baseFolder` to `"/Nope"`, a folder the NAS does not
+      have, and select Run now** → the run fails with
+      `automationRuns.runtime.codes.FOLDER_PROJECTS_LISTING_FAILED.title`, and
+      no project changes.
+- [ ] `AUTO-B53` · **Set `member` in the fixed input to an id that belongs to
+      no member of the organization, and select Run now** → the run fails with
+      `automationRuns.runtime.codes.FOLDER_PROJECTS_MEMBER_UNKNOWN.title`,
+      naming the id, and no server is asked.
 
 ## Run liveness — chaos recovery (backend, scripted)
 

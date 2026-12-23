@@ -1,6 +1,6 @@
 # Projects & tasks
 
-> **Prefix** `PROJ-` · **Reset** none · **Cost** 113 boxes
+> **Prefix** `PROJ-` · **Reset** none · **Cost** 117 boxes
 
 Exercise projects (identity edit, sharing/visibility), their tabs (files,
 threads, agents, instructions, secrets, metrics, automations), the task
@@ -461,6 +461,29 @@ projects-list row ⋯ menu.
   `zzz` → **Nothing matches your search.** (`chat.skills.searchEmpty`) → clear
   the field, press Arrow Down → focus moves to the first row; Escape closes the
   menu, and reopening shows every row again.
+- [ ] `PROJ-F90` · **After AUTO-F249's first run, open Projects and each new
+  project's Files** (`projects.navigation.files`) → two projects named exactly
+  `Acme AG` and `Beta GmbH`, open to every member (Audience empty). Each Files
+  tab holds only its own folder's files at the top level (`Offer 2026.txt` in
+  one, `Annex A.txt` in the other), with no folder named after the NAS
+  folder, each row without **Delete**; the other project's file is in
+  neither, and Knowledge › Documents lists none of them. With a real model
+  (mode B of [setup.md](../setup.md); the mock model's reply says nothing of
+  files) and the files indexed, ask the chat of `Acme AG` what `Offer 2026.txt`
+  says → the answer quotes it; ask the chat of `Beta GmbH` the same → it finds
+  nothing of it.
+- [ ] `PROJ-F91` · **Rename `Acme AG` on the NAS, run the automation, and open
+  the project** → the same project (same address) carries the new name; its
+  files and tasks are untouched and the next sync run needs no re-import. In
+  the NAS folder nothing changed because of the project.
+- [ ] `PROJ-F92` · **Move the folder `Beta GmbH` out of `Clients` on the NAS
+  and run the automation with the default choice, then set `onFolderGone` to
+  `archive` in the trigger's fixed input and run it again** → the first run
+  reads `gone: 1` and the project stays unarchived with its files; the second
+  run archives it: it shows **Archived** (`projects.archived.badge`), its sync
+  rests, and no project of the organization is deleted. Move the folder back
+  and run again → the project is found by the folder's id and, archived, is
+  skipped, not made again.
 
 ## Boundary & error tests
 
@@ -709,6 +732,11 @@ projects-list row ⋯ menu.
   `@agent`, `@agent-02`, `@buero-agent`, and a handle of at most 48 characters
   with no trailing hyphen; mentioning each from a task comment shows its full
   name in the field and in the chip, never an id.
+- [ ] `PROJ-B45` · **Archive `Acme AG` by hand, rename its folder on the NAS
+  and run the automation** → the row for it reads `action: skipped`, the
+  project keeps its name and receives no sync run; **Restore**
+  (`projects.rowActions.restore`) it and run again → it is renamed to the
+  folder's name and its files follow.
 
 ## Performance
 
