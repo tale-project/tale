@@ -59,6 +59,14 @@ Ein erneuter Upload unter demselben Namen erstellt ein separates Dokument. Ein g
 
 Das gelenkte Dokument startet als Entwurf. **Datei ersetzen** aktualisiert einen Entwurf oder öffnet aus einer genehmigten Version den nächsten Entwurf, ohne die genehmigte Version zu verändern. **Zum Review einreichen** friert den Entwurf für den benannten Reviewer ein. [Gelenkte Dokumente](/de/platform/knowledge/documents) erklärt den gesamten Ablauf und die Regeln für Reviewer.
 
+## Wenn ein Serverordner das Projekt füllt
+
+Ein Projekt kann die Dokumente eines Ordners auf einem WebDAV-Server enthalten, etwa auf einem Synology NAS. Die Dateien des Ordners liegen oben im Tab **Wissen**, seine Unterordner direkt darunter, ohne einen Ordner, der nach dem Serverordner benannt ist; Tale liest den Server etwa alle 15 Minuten. [So arbeitet eine Synchronisierung](/de/platform/knowledge/webdav-import#so-arbeitet-eine-synchronisierung) erklärt die Durchläufe.
+
+Eine Zeile über den Dateien sagt, wie die Synchronisierung läuft: **Wird mit einem Ordner auf einem Server synchronisiert**, **Die Synchronisierung mit dem Serverordner ist fehlgeschlagen**, **Die Verbindung zum Server muss erneuert werden, damit die Synchronisierung weiterläuft** oder **Pausiert, solange das Projekt archiviert ist**. Ist eine Synchronisierung fehlgeschlagen, öffnet das Server-Symbol neben der Zeile die Ursache. Das Mitglied, über dessen Verbindung die Synchronisierung läuft, kann den Server dort erneut verbinden, alle anderen lesen, wen sie fragen können; ein neuer Synchronisierungsimport desselben Ordners übernimmt die Synchronisierung eines Projekts nicht.
+
+Die Ordner, die die Synchronisierung füllt, lassen sich nicht umbenennen oder löschen, solange sie aktiv ist, weil der nächste Durchlauf sie neu aufbauen würde; beim Löschen meldet Tale, dass der Ordner mit einem Server synchronisiert wird. Was du selbst anlegst, bleibt deins: Dateien oben oder in einem Ordner und Ordner, in denen keine Datei der Synchronisierung liegt. Ein Durchlauf ändert oder entfernt sie nie, und eine Datei von dir mit dem Namen einer Serverdatei bleibt neben ihr bestehen.
+
 ## In die Wissensbibliothek verschieben oder löschen
 
 **Aus Projekt entfernen** verschiebt die Datei in die Wissensbibliothek der Organisation. Die Datei wird dabei nicht gelöscht.
@@ -71,6 +79,6 @@ Durch das Entfernen aus dem Projekt wird die Datei für alle Personen der Organi
 
 Soll die Datei vollständig entfernt werden, nutze **Löschen** im Zeilenmenü und lies die Bestätigung. Das Löschen eines Ordners entfernt auch seine Dateien, Unterordner und Sucheinträge. Über den Dateibaum lassen sich diese Aktionen nicht rückgängig machen. Ein Legal Hold oder geschützte gelenkte Dokumente können das Löschen verhindern.
 
-**Löschen** steht für hochgeladene Dateien und für Dateien bereit, die ein Agent im Projekt angelegt hat, etwa Lesungen oder erzeugte Berichte. Eine über einen Connector synchronisierte Datei bietet im Projekt kein Löschen an, weil die nächste Synchronisierung sie wiederherstellen würde; entferne sie stattdessen an ihrer Quelle.
+**Löschen** steht für hochgeladene Dateien und für Dateien bereit, die ein Agent im Projekt angelegt hat, etwa Lesungen oder erzeugte Berichte. Eine über einen Connector synchronisierte Datei bietet im Projekt kein Löschen an, weil die nächste Synchronisierung sie wiederherstellen würde; entferne sie stattdessen an ihrer Quelle. Eine Datei, die die WebDAV-Synchronisierung eines Projekts hält, bietet auch **Aus Projekt entfernen** nicht an: Sie käme beim nächsten Durchlauf ins Projekt zurück und ließe die Synchronisierung scheitern, solange sie in der Bibliothek liegt.
 
 Wird eine Datei in mehreren unabhängigen Projekten gebraucht, eignet sich möglicherweise eine passend freigegebene Kopie in der [Wissensbibliothek](/de/platform/knowledge/documents). Vermeide mehrere widersprüchliche Fassungen derselben Richtlinie.

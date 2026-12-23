@@ -91,6 +91,7 @@ If the connection ends during an import, for example because the password change
 - A reply that does not name the folder asked for, such as a login page from a firewall, is an error and never an empty folder.
 - Tale skips what servers and editors keep beside documents: Synology's `@eaDir`, `#recycle` and `#snapshot` folders, system files such as `.DS_Store`, `Thumbs.db` and `desktop.ini`, and editors' lock and temporary files such as `~$` files, `.tmp` files and `.part` files.
 - A file above Tale's upload limit is not brought in, as with the other imports.
+- A server folder is synced once. **Sync import** refuses a folder that a project already syncs, a folder inside it and a folder that holds it, says that the folder overlaps a folder a project syncs, and registers nothing. A file is one document of the organization, so it cannot be kept in step in two places.
 
 A folder too large to list fails the run, and nothing is removed because of it: choose smaller folders instead. The limits:
 
@@ -109,7 +110,7 @@ In the **Source** column, a file from a server carries a server icon, with circl
 
 To keep the files and end a sync, choose **Stop syncing** in the row menu of the synced file or folder: the imported files stay in your workspace. Deleting the synced item in Tale also stops its sync. Neither changes anything on the server. Tale never writes there, so a file you delete in Tale stays on the NAS.
 
-If another member starts a sync import of the same folder on the same server, the sync moves to them and runs under their connection.
+If another member starts a sync import of the same folder on the same server, the sync moves to them and runs under their connection. A folder that a project syncs is the exception: it belongs to the project, and a sync import of it is refused.
 
 ## Change or end the connection
 
@@ -121,7 +122,7 @@ If another member starts a sync import of the same folder on the same server, th
 
 When a run cannot read the server, the folder row's **Source** cell replaces the circling arrows with a red warning sign that reads **Sync failed**, or with a red unplugged plug that reads **Reconnect needed**. Select the icon to read the cause, when the failures began and whose connection the sync uses. The files synced so far stay in place.
 
-- **Reconnect needed** means the server refused the saved password, or the connection was disconnected. The member the connection belongs to sees **Reconnect WebDAV server** in that dialog: the address and username are filled in, you enter the password, and the sync resumes at its next run, within about 15 minutes. Other members read whom to ask, or start a new sync import of the same item to take the sync over under their own connection.
+- **Reconnect needed** means the server refused the saved password, or the connection was disconnected. The member the connection belongs to sees **Reconnect WebDAV server** in that dialog: the address and username are filled in, you enter the password, and the sync resumes at its next run, within about 15 minutes. Other members read whom to ask, or start a new sync import of the same item to take the sync over under their own connection. A project's sync cannot be taken over this way: its dialog, in the project's **Knowledge** tab, only names whom to ask.
 - **Sync failed** covers what may pass by itself: Tale retries about every 15 minutes and clears the notice as soon as a run succeeds. The error details name the cause: a server that is off or unreachable, an expired certificate, a folder too large to list, a synced folder that was renamed, moved or whose share is not mounted, a folder that lists no files while Tale holds files from it, a server your administrator no longer allows (the message names the host; nobody is asked to reconnect, and the documents stay), or a sync made for an address you have since replaced.
 
 A server that is only away is never blamed on the password: a timeout, a refused connection or a server error fails one run, and the next run tries again.
