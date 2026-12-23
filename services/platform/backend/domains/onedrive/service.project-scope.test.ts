@@ -1018,10 +1018,18 @@ describe('the folder a project’s sync fills, filed by the import pipeline', ()
    * project's sibling index does). */
   async function fileThem(
     files: { id: string; name: string; relativePath: string }[],
+    /** Documents a person already put in the project: a read of the documents
+     * that does not ask for a source id finds every one of them. */
+    people: { id: string; title: string; externalItemId: null }[] = [],
   ) {
     const folders: { id: string; name: string; parent: unknown }[] = [];
     let documents = 0;
     const { sql, statements } = recordingSql((s) => {
+      if (s.text.includes('FROM app.documents')) {
+        // The source id is the sync's only key: a person's document carries
+        // none, so the lookup by id finds nothing of theirs.
+        return s.text.includes('external_item_id = $') ? [] : people;
+      }
       if (s.text.startsWith('INSERT INTO app.folders')) {
         const [, name, parent] = s.values;
         const folder = {
@@ -1139,22 +1147,40 @@ describe('the folder a project’s sync fills, filed by the import pipeline', ()
     // finds its own files by their server id and never by name: it files
     // its `offer.txt` beside the person's, and writes to no existing document
     // or folder.
-    const { statements } = await fileThem(FILES);
+    const person = {
+      id: 'doc-person',
+      title: 'offer.txt',
+      externalItemId: null,
+    };
+    const { result, statements } = await fileThem(FILES, [person]);
 
-    const lookup = statements.find(
-      (s) =>
-        s.text.includes('FROM app.documents') &&
-        s.text.includes('external_item_id = $'),
+    // Three documents of its own, the first the same name as the person's.
+    expect(result).toMatchObject({ successCount: 3, failedCount: 0 });
+    expect(
+      statements
+        .filter(named('INSERT INTO app.documents'))
+        .map((s) => s.values[TITLE]),
+    ).toEqual(['offer.txt', 'plan.txt', 'q1.txt']);
+    // It asked for each file by its source id, and no read of the documents
+    // went by a name.
+    const reads = statements.filter((s) =>
+      s.text.includes('FROM app.documents'),
     );
-    expect(lookup?.text).not.toContain('title');
-    // The file rows it links to its own new documents are its own; no
-    // document or folder is changed or removed.
+    expect(
+      reads.filter((s) => s.text.includes('external_item_id = $')),
+    ).toHaveLength(FILES.length);
+    for (const read of reads) expect(read.text).not.toContain('title');
+    // The person's document is in no statement: not read, written or removed;
+    // and no document or folder was changed or removed at all.
+    expect(
+      statements.filter((s) => JSON.stringify(s.values).includes(person.id)),
+    ).toEqual([]);
     expect(
       statements.filter((s) =>
         /^(UPDATE app\.(documents|folders)|DELETE FROM app\.(documents|folders))/.test(
           s.text,
         ),
-      ).length,
-    ).toBe(0);
+      ),
+    ).toEqual([]);
   });
 });

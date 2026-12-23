@@ -162,10 +162,11 @@ including the folder at the top.
 
 ### ODRIVE-R16 · A project's sync leaves what a person put in the project alone
 
-A run removes only the documents it made, which carry its own id, and only a folder it emptied. A
-file a person uploaded to the project, at the root or in a folder, and a folder a person made are
-never removed, replaced or renamed by a run, whatever the server folder does. A person's file with
-the name of a server file stays beside it.
+A run removes only the documents it made, which carry its own id, and the folders those leave empty.
+A file a person uploaded to the project, at the root or in a folder, is never removed, replaced or
+renamed by a run, whatever the server folder does, and a person's file with the name of a server
+file stays beside it. A folder that still holds a person's file or folder is kept, and so is a
+person's folder that holds nothing of the sync's.
 
 - **Example**: Mia uploads `Notes.docx` to the root of Alpha. The NAS folder loses `Offer.pdf` → the
   next run removes the offer, and `Notes.docx` is still at the root.
@@ -193,6 +194,8 @@ and its reason and way back are read.
   starts, and the run does not look again between files.
 - **A single file synced into a project**: only a folder can be registered for a project today, and
   nothing in the engine gives a project's file sync a rule of its own.
-- **A person's folder with the name of a server subfolder** is taken for that subfolder (a folder name
-  is one per place, without regard to case): the sync files into it, it is then the sync's
-  (FOLDER-R9), and it is removed once it holds nothing.
+- **A person's folder that holds a mirror** is taken for the sync's, and is removed once it holds
+  nothing, though a person made it: a folder with the name of a server subfolder (a folder name is one
+  per place, without regard to case) that the sync files into, and a folder a person moved a mirror
+  into. It is then the sync's (FOLDER-R9). **Undecided: should a folder a person made be kept when
+  the last mirror leaves it?**
