@@ -110,6 +110,7 @@ describe('listSubfolders', () => {
     expect(found).toEqual({
       idSupport: 'provided',
       truncated: false,
+      parentRemoteId: 'oc-fileid:100',
       folders: [
         { name: 'alpha', path: '/Projects/alpha', remoteId: 'oc-fileid:1' },
         { name: 'Beta', path: '/Projects/Beta', remoteId: 'oc-fileid:2' },
@@ -117,6 +118,45 @@ describe('listSubfolders', () => {
       ],
     });
     expect(found).not.toHaveProperty('reason');
+  });
+
+  it('says the id the server gives the folder itself, with its source, whatever it gives the folders in it [WDSRC-R30]', async () => {
+    server(
+      listing(
+        [{ name: 'A', id: fileid(1) }],
+        '<d:resource-id><d:href>urn:uuid:7</d:href></d:resource-id>',
+      ),
+      listing([{ name: 'A' }, { name: 'B' }], fileid(100)),
+      listing([], fileid(100)),
+    );
+    expect(await listSubfolders(session, '/Projects')).toMatchObject({
+      idSupport: 'provided',
+      parentRemoteId: 'resource-id:urn:uuid:7',
+    });
+    expect(await listSubfolders(session, '/Projects')).toMatchObject({
+      idSupport: 'none',
+      reason: 'missing',
+      parentRemoteId: 'oc-fileid:100',
+    });
+    expect(await listSubfolders(session, '/Projects')).toMatchObject({
+      idSupport: 'provided',
+      parentRemoteId: 'oc-fileid:100',
+      folders: [],
+    });
+  });
+
+  it('says the folder itself has no id when the server gives it none, or refused to be asked [WDSRC-R30]', async () => {
+    server(
+      listing([{ name: 'A', id: fileid(1) }]),
+      new Response('', { status: 400 }),
+      listing([{ name: 'A' }]),
+    );
+    const folderOnly = await listSubfolders(session, '/Projects');
+    expect(folderOnly).toMatchObject({ idSupport: 'provided' });
+    expect(folderOnly.parentRemoteId).toBeNull();
+    const refused = await listSubfolders(session, '/Projects');
+    expect(refused).toMatchObject({ idSupport: 'none', reason: 'unsupported' });
+    expect(refused.parentRemoteId).toBeNull();
   });
 
   it('asks for the parent at Depth 1 with the id request, and for nothing but a listing [WDSRC-R31]', async () => {
@@ -240,6 +280,7 @@ describe('listSubfolders', () => {
         idSupport: 'none',
         reason: 'unsupported',
         truncated: false,
+        parentRemoteId: null,
         folders: [
           { name: 'A', path: '/Projects/A', remoteId: null },
           { name: 'B', path: '/Projects/B', remoteId: null },

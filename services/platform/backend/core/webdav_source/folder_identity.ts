@@ -42,6 +42,14 @@ export interface FolderListing {
   /** The parent holds more than one listing carries: `folders` is a cut of
    * them, and a folder missing from it is not known to be gone. */
   truncated: boolean;
+  /** The id the server gives the parent folder itself, as `<source>:<value>`;
+   * null when the answer carried none: a server that gives none, or one that
+   * refused the request that asks for ids. It names the place the folders are
+   * listed in by something that outlives the parent's name and the server's
+   * address, so a folder's key can be built on it. It says nothing of the
+   * folders' own ids: a server may give the parent one and its folders none,
+   * or the folders one and the parent none. */
+  parentRemoteId: string | null;
   /** The parent's direct folders by name, the server's housekeeping folders
    * and an editor's leftovers left out. */
   folders: RemoteFolder[];
@@ -108,7 +116,8 @@ function judge(
  * properties. The listing is the walk's own (whole, bounded, from the named
  * host, litter left out) with the id properties added to the request; a
  * parent past the listing bound is cut and says so, never refused, because a
- * read that removes nothing can use what it got.
+ * read that removes nothing can use what it got. The id the server gives the
+ * parent itself comes from the same answer, with no request of its own.
  */
 export async function listSubfolders(
   session: WebdavSession,
@@ -132,6 +141,7 @@ export async function listSubfolders(
       parentHasId: read.self.fileId !== undefined,
     }),
     truncated: read.truncated,
+    parentRemoteId: read.self.fileId ?? null,
     folders,
   };
 }

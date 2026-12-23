@@ -335,14 +335,18 @@ syncs as it always did.
 
 ### WDSRC-R30 · A listing says whether its folders have ids, and never fails for want of them
 
-The subfolders of a folder come back with the id of each and one verdict: `provided` only when
-every folder has an id and no two share one. Otherwise it is `none`, with the reason: the server
-serves no ids (`unsupported`), only some folders have one (`missing`) or two share one
-(`duplicate`). A folder with no subfolders is `provided` when the server serves an id for the folder
-itself, and `unsupported` when it does not. An id is a key only under `provided`.
+The subfolders of a folder come back with the id of each, the id the server gives the folder itself
+(none when it gives none, whatever it gives its folders) and one verdict: `provided` only when every
+folder has an id and no two share one. Otherwise it is `none`, with the reason: the server serves no
+ids (`unsupported`), only some folders have one (`missing`) or two share one (`duplicate`). A folder
+with no subfolders is `provided` when the server serves an id for the folder itself, and
+`unsupported` when it does not. An id is a key only under `provided`.
 
 - **Example**: Noah's NAS serves no ids → the listing names his folders and reads `none`,
   `unsupported`; Mia's server gives `Alpha` and `Beta` the same id → `none`, `duplicate`.
+- **Example**: Ada's Nextcloud gives `Projects` the id `oc-fileid:100` and its folders ids of their
+  own → the listing carries `oc-fileid:100` for `Projects` beside them; a server that gives only the
+  folders an id carries none for `Projects`.
 
 ### WDSRC-R31 · Subfolders are listed by name, without litter, and a cut list says so
 
