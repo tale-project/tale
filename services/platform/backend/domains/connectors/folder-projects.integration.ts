@@ -7,7 +7,7 @@
  * `oc:fileid`, reached through the real hardened client as a NAS would be:
  * `/Clients` holds `Alpha` and `Beta`, a file in each, and an `@eaDir` litter
  * folder a Synology keeps in every share. The syncing organization has an
- * admin, a developer, an editor who connects the NAS, a member outside the
+ * admin, a developer, two editors who connect the NAS, a member outside the
  * team the projects are open to, and the automation is made from the shipped
  * template through the app's own door and run by the schedule's own scan, so
  * what is proved is what a person gets: the automation, the native it calls,
@@ -17,28 +17,25 @@
  * (named after it, keyed by the folder's key, open to the team, made by the
  * platform alone) with one project-scoped sync each, and a second writes
  * nothing; each folder's documents sit only in its own project; a folder
- * renamed on the server renames its project and the sync follows it with the
- * same documents (the follow needs the sync that resolves a renamed root by
- * its id, the unit that lands beside this one); a folder that is gone is
- * reported, archived only when asked and never deleted; an empty or an
- * unreadable base folder archives nothing; a refused password and a
- * disconnected member are said in words and make nothing; a person's own
- * connection is used only by an automation that person, or an admin, set up
- * (at the template, at the trigger's save, and at run time, whatever the order
- * in which versions were saved and put live); a sync that
- * holds the base folder, the library's or another project's, stops the run
- * before a project is made, and one that holds a folder keeps only that
- * folder's project from being made; and another organization reading the same
- * folders with the same member makes projects of its own and never touches
- * these.
+ * renamed on the server renames its project, and the project's sync follows
+ * the folder by the id the server gives it, with the same documents under the
+ * same ids and nothing read twice; a folder that is gone is reported,
+ * archived only when asked and never deleted; an empty or an unreadable base
+ * folder archives nothing; a refused password and a disconnected member are
+ * said in words and make nothing; a person's own connection is used only by
+ * an automation that person, or an admin, set up (at the template, at the
+ * trigger's save, and at run time, whatever the order in which versions were
+ * saved and put live); a sync that holds the base folder, the library's or
+ * another project's, stops the run before a project is made, and one that
+ * holds a folder keeps only that folder's project from being made; another
+ * organization reading the same folders with the same member makes projects
+ * of its own and never touches these.
  *
  * It signs up the organizations and people it needs, and plants the shipped
  * template's pack in a builtin catalog of its own (the run's has none), so it
  * runs alone: `ITEST_LANES=checkProjectsFromFolders`. Run it beside the file
  * source's own lanes (`checkWebdavSourceSync`, `checkWebdavProjectSync`) to
- * see them unchanged. Its rename step proves the sync that follows a renamed
- * folder by its id, which lands apart from this lane: until it has, that one
- * check reads red and says why.
+ * see them unchanged.
  */
 import { randomUUID } from 'node:crypto';
 import { join as joinPath, resolve as resolvePath } from 'node:path';
@@ -673,9 +670,9 @@ async function prove(
       (renamed.pass?.renamed ?? 0) + (renamed.pass?.failed ?? 0) >= 1,
     `MOVE → ${moved}, the NAS gives the folder the id it had=${renamedListing.folders.some((folder) => folder.remoteId === alphaIdBefore)}, ${describePass(renamed)}, project ${alphaAfter?.name ?? 'missing'} (want Alpha Renamed), same key=${alphaAfter?.key === alpha?.key}, projects=${afterRename.length}/2`,
   );
-  // The sync follows the folder by its id, so its documents stay where they
-  // are: the same rows, the same ids, nothing read again. This is the proof of
-  // the sync that resolves a renamed root by its id.
+  // The sync follows the folder by the id the server gives it, so its
+  // documents stay where they are: the same rows, the same ids, nothing read
+  // again.
   const alphaConfig = (await configsOf(owner.orgId)).find(
     (config) => config.projectId === alpha?.id,
   );
@@ -691,7 +688,7 @@ async function prove(
       alphaConfigAfter?.lastSyncStatus === 'success' &&
       alphaDocsAfter.map((doc) => doc.id).join() === alphaDocIds.join() &&
       alphaDocsAfter.length === alphaDocIds.length,
-    `the pass renamed ${renamed.pass?.renamed ?? 'n/a'} and failed ${renamed.pass?.failed ?? 'n/a'} (want 1 and 0), the sync says ${alphaConfigAfter?.lastSyncStatus ?? 'none'} (want success), documents ${alphaDocIds.length} → ${alphaDocsAfter.length} with the same ids=${alphaDocsAfter.map((doc) => doc.id).join() === alphaDocIds.join()}`,
+    `a sync that resolves its renamed root by the folder's id: the pass renamed ${renamed.pass?.renamed ?? 'n/a'} and failed ${renamed.pass?.failed ?? 'n/a'} (want 1 and 0), the sync says ${alphaConfigAfter?.lastSyncStatus ?? 'none'} (want success), documents ${alphaDocIds.length} → ${alphaDocsAfter.length} with the same ids=${alphaDocsAfter.map((doc) => doc.id).join() === alphaDocIds.join()}`,
   );
 
   // ------------------------------------ 5. a folder that is gone, then none
