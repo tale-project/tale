@@ -22,7 +22,11 @@ import {
   loadProjectOrThrow,
   type ProjectAuthContext,
 } from '../projects/service.ts';
-import { markWebdavNeedsReauth, resolveWebdavSession } from './service.ts';
+import {
+  markWebdavNeedsReauth,
+  readWebdavConnection,
+  resolveWebdavSession,
+} from './service.ts';
 
 /**
  * A PROJECT's WebDAV sync: the door that registers it, and the read a
@@ -330,15 +334,26 @@ export async function createWebdavProjectSyncConfig(
   const remoteId = cleanRemoteId(args.remoteId);
   const parentPath = cleanParentPath(args.parentPath, remotePath);
 
-  const answerExisting = (
+  // A folder is a server and a path. The same path on another address is
+  // another folder: the member's connection was made again for a new address,
+  // and the sync — made for the old one — fails on every run. The address the
+  // saved connection names is read without dialling anything; with none saved
+  // there is nothing to compare with, and the path alone answers.
+  const answerExisting = async (
     row: ConfigRow,
-  ): CreateWebdavProjectSyncConfigResult => {
-    const syncedPath = parseWebdavItemId(row.itemId)?.path;
+  ): Promise<CreateWebdavProjectSyncConfigResult> => {
+    const synced = parseWebdavItemId(row.itemId);
+    let sameFolder = synced !== null && sameRemotePath(synced.path, remotePath);
+    if (sameFolder && synced !== null) {
+      const saved = await readWebdavConnection(sql, {
+        organizationId: args.organizationId,
+        userId: args.userId,
+      });
+      sameFolder =
+        saved.baseUrl === undefined || saved.baseUrl === synced.baseUrl;
+    }
     return {
-      outcome:
-        syncedPath !== undefined && sameRemotePath(syncedPath, remotePath)
-          ? 'existing'
-          : 'other_folder',
+      outcome: sameFolder ? 'existing' : 'other_folder',
       config: toConfig(row),
     };
   };
@@ -347,7 +362,7 @@ export async function createWebdavProjectSyncConfig(
     args.organizationId,
     args.projectId,
   );
-  if (existing !== null) return answerExisting(existing);
+  if (existing !== null) return await answerExisting(existing);
 
   const ref = { organizationId: args.organizationId, userId: args.userId };
   const resolved = await resolveWebdavSession(sql, ref);
@@ -446,7 +461,7 @@ export async function createWebdavProjectSyncConfig(
       args.organizationId,
       args.projectId,
     );
-    if (winner !== null) return answerExisting(winner);
+    if (winner !== null) return await answerExisting(winner);
     throw new SyncConfigError(
       'SYNC_CONFIG_CONFLICT',
       SYNCED_ONCE_SENTENCE,
