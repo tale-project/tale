@@ -2055,11 +2055,14 @@ output:
       folder on the NAS renamed.
 - [ ] `AUTO-F252` · **As a Developer (a role that is neither Owner nor Admin),
       use Projects from folders and pick another member in the first
-      question, then select Create automation** → nothing is created and the
-      question is marked with `automations.templates.errors.notAllowedMember`:
-      a person's own NAS connection is used only by automations that person,
-      or an admin, has set up. Pick yourself → it is created. As an Admin,
-      pick the other member → it is created.
+      question, then select Create automation** → nothing is created, the
+      focus is on the member question, which is marked invalid, and under it,
+      in the error colour, reads
+      `automations.templates.errors.notAllowedMember`: a person's own NAS
+      connection is used only by automations that person, or an admin, has set
+      up. With a screen reader the refusal is announced as an alert. Pick
+      yourself → the refusal goes and it is created. As an Admin, pick the
+      other member → it is created.
 - [ ] `AUTO-F253` · **As that Developer, open the General tab of the Admin's
       Projects from folders automation, change `member` in Fixed input
       (`automations.trigger.fixedInput.label`) to another member and select

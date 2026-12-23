@@ -223,6 +223,22 @@ export const WithFooter: Story = {
   },
 };
 
+export const WithError: Story = {
+  args: {
+    options: sampleOptions,
+    label: 'Favorite fruit',
+    description: 'Choose the fruit you enjoy the most.',
+    placeholder: 'Select a fruit...',
+    errorMessage: 'Choose an option.',
+  },
+  render: function Render(args) {
+    const [value, setValue] = useState<string | null>(null);
+    return (
+      <SearchableSelect {...args} value={value} onValueChange={setValue} />
+    );
+  },
+};
+
 export const ManyOptions: Story = {
   args: {
     options: manyOptions,

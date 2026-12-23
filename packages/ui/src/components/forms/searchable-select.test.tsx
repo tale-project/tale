@@ -537,6 +537,78 @@ describe('SearchableSelect', () => {
     });
   });
 
+  describe('an invalid field', () => {
+    function renderField(
+      overrides: Partial<React.ComponentProps<typeof SearchableSelect>> = {},
+    ) {
+      return render(
+        <SearchableSelect
+          value={null}
+          onValueChange={vi.fn()}
+          options={options}
+          label="Member"
+          placeholder="Choose a member"
+          description="Who the automation runs as."
+          {...overrides}
+        />,
+      );
+    }
+
+    it('says nothing of an error while there is none', () => {
+      renderField();
+
+      const trigger = screen.getByRole('button', { name: /Member/ });
+      expect(trigger).not.toHaveAttribute('aria-invalid');
+      expect(trigger).toHaveAccessibleDescription(
+        'Who the automation runs as.',
+      );
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    it('marks the trigger invalid, with the error ring, for `error`, as its description says', () => {
+      renderField({ error: true });
+
+      const trigger = screen.getByRole('button', { name: /Member/ });
+      expect(trigger).toHaveAttribute('aria-invalid', 'true');
+      expect(trigger).toHaveClass('border-destructive');
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    it('shows an errorMessage under the control as an alert in the error colour, described by the trigger', () => {
+      renderField({ errorMessage: 'You can only name yourself.' });
+
+      const trigger = screen.getByRole('button', { name: /Member/ });
+      const alert = screen.getByRole('alert');
+      expect(alert).toHaveTextContent('You can only name yourself.');
+      expect(alert).toHaveClass('text-destructive');
+      expect(trigger).toHaveAttribute('aria-invalid', 'true');
+      expect(trigger).toHaveClass('border-destructive');
+      // The help stays: the error is told beside it, not in its place.
+      expect(trigger).toHaveAccessibleDescription(
+        'Who the automation runs as. You can only name yourself.',
+      );
+    });
+
+    it('shows an errorMessage on a field with neither label nor description', () => {
+      renderField({
+        label: undefined,
+        description: undefined,
+        'aria-label': 'Member',
+        errorMessage: 'Choose someone.',
+      });
+
+      expect(screen.getByRole('alert')).toHaveTextContent('Choose someone.');
+    });
+
+    it('passes the accessibility audit with an error shown', async () => {
+      const { container } = renderField({
+        errorMessage: 'You can only name yourself.',
+      });
+
+      await checkAccessibility(container);
+    });
+  });
+
   describe('accessibility', () => {
     it.each(['Project', 'Competence'])(
       'names the open picker from its %s label without a search placeholder',

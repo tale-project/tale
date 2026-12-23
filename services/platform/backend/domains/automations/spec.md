@@ -856,8 +856,10 @@ that member's own NAS connection to every run. A person who uses the template ma
 only themselves, unless they are an owner or admin of the organization, who may name any member.
 Any other answer is refused against that question before anything is written, in the words of the
 rule (a person's own NAS connection is used only by automations that person, or an admin, has set
-up), and no automation is made. Another template's member question lends nothing and takes any
-member of the organization.
+up), and no automation is made. The form tells it as an alert under that question, in the error
+colour, marks the question invalid and takes the focus there, so a person who cannot see the colour
+is told too. Another template's member question lends nothing and takes any member of the
+organization.
 
 - **Example**: Noah, a Developer, uses Projects from folders and names Mia → it is refused against
   the member question and no automation exists. He names himself → it is made. Lena, an Admin, names
