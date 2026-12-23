@@ -287,7 +287,7 @@ curl -k --user "$DSM_USER" -X PROPFIND \
   'https://nas.lan:5006/Projects/Acme/'
 ```
 
-A property that comes back under `200 OK` with a value is an id the NAS gives; one under `404 Not Found` is not offered. Rename the folder in DSM, ask again with its new address and compare: an id that stays the same is one Tale can follow. When every property is missing, or the value changes with the name, the automation refuses the NAS with **The server gives its folders no id** and changes nothing.
+A property that comes back under `200 OK` with a value is an id the NAS gives; one under `404 Not Found` is not offered. Rename the folder in DSM, ask again with its new address and compare: an id that stays the same is one Tale can follow. When every property is missing, the automation refuses the NAS with **The server gives its folders no id** and changes nothing. It cannot tell an id that changes with the folder's name from one that stays: if the value changed after the rename, do not use this NAS for the automation, because Tale would make a second project for the renamed folder and, if you chose that, archive the first.
 
 ### Push instead: Cloud Sync into Tale's WebDAV server {#push-route}
 
