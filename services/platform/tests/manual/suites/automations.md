@@ -2392,14 +2392,15 @@ output:
       `automationRuns.runtime.codes.FOLDER_PROJECTS_MEMBER_UNKNOWN.title`,
       naming that spelling, though the member exists; set it back to the bare
       id → the next run succeeds.
-- [ ] `AUTO-B55` · **Name a member whose role is Editor and who belongs to no
-      team in `teamIds`, with one team named, and select Run now** → the run
-      fails at its step with
+- [ ] `AUTO-B55` · **Set `teamIds` in the fixed input to one team, set
+      `member` to an Editor who belongs to no team, and select Run now** → the
+      run fails at its step with
       `automationRuns.runtime.codes.FOLDER_PROJECTS_MEMBER_CANNOT_SYNC.title`,
-      its cause saying the member belongs to none of the teams, and no project
-      is made (Projects lists nothing new). Name a Member-role account instead
-      → the cause says the role may not add files to the knowledge base. Name
-      an Admin, or an Editor of the team → every folder gets its project.
+      its cause saying the member belongs to none of the teams the new
+      projects are open to, and no project is made (Projects lists nothing
+      new). Name a Member-role account instead → the cause says the role may
+      not add files to the knowledge base. Name an Admin, or an Editor of the
+      team → every folder gets its project.
 - [ ] `AUTO-B56` · **In the Apache stand-in of [setup.md](../setup.md), make
       the folder `Shared/Private`, add `<Directory "/dav/Shared/Private">
       Require user nobody </Directory>` to its conf and restart it (Apache
