@@ -11,21 +11,26 @@
 --                it (ON DELETE CASCADE); the documents follow the project's
 --                own delete rules (released to the hub, or expired).
 --   remote_id    the server's stable id of the sync root folder, when its
---                client could read one. Storage only: nothing reads it yet.
+--                client could read one. With `parent_path`, it is what a run
+--                finds the folder by when the folder was renamed.
 --   parent_path  the server folder whose direct subfolder the root is — where
---                the root is looked up again when its path vanishes. Storage
---                only: nothing reads it yet, apart from the list a connector
---                makes of one parent's projects.
+--                a run looks the id up when the root's name has changed, and
+--                what the list a connector makes of one parent's projects
+--                reads.
 --
 -- A project IS its server folder: its files sit at the project's root, with no
 -- folder named for the server's. So `item_path`, the library path a sync files
--- under, stays NULL for a project's sync, and `item_name` is only what notices
--- call the server folder.
+-- under, stays NULL for a project's sync, and `item_name` is the server
+-- folder's name as last seen: what notices call it and, with `parent_path`,
+-- where a run looks for the folder first.
 --
--- `item_id` keeps its meaning (`webdav:<base URL>#<path>`), still unique per
--- organization: one server folder is one sync, and a document's external item
--- id is unique per organization too (0073), so one file is never mirrored into
--- the hub AND a project, or into two projects.
+-- `item_id` is `webdav:<base URL>#<path>` for a sync made without the folder's
+-- id and its parent, and the folder's KEY, `webdav-folder:<scope>#<id>`, for
+-- one made with both: unique per organization either way, so one server folder
+-- is one sync. A key holds no address, path or name, and the id of a file of
+-- such a sync is the key and the path below the folder, so a renamed folder,
+-- a renamed parent and a server reached at a new address change no document
+-- id. A document's external item id is unique per organization too (0073).
 --
 -- A sync files into a project OR carries a team for the hub, never both: a
 -- project decides who sees its documents. One project has at most one sync.
