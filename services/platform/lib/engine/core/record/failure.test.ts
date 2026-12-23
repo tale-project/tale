@@ -255,6 +255,10 @@ describe('reasonFamily', () => {
     ['FOLDER_PROJECTS_MEMBER_UNKNOWN', undefined],
     ['FOLDER_PROJECTS_MEMBER_CANNOT_SYNC', undefined],
     ['FOLDER_PROJECTS_NOT_ALLOWED', undefined],
+    // A connection nobody vouched for, and a base folder another sync holds,
+    // stay so until a person saves the automation again or stops that sync.
+    ['FOLDER_PROJECTS_CONNECTION_NOT_THEIRS', undefined],
+    ['FOLDER_PROJECTS_BASE_FOLDER_SYNCED', undefined],
     ['FOLDER_PROJECTS_NO_FOLDER_IDS', undefined],
     ['FOLDER_PROJECTS_ALL_FAILED', undefined],
     // A refused account or credential repeats at the next occurrence.

@@ -349,6 +349,16 @@ runtime:
       explanation: Jedes Projekt bekommt die Synchronisierung seines eigenen Ordners, die mit der WebDAV-Verbindung und den Rechten des Mitglieds läuft. Das Mitglied muss die Projekte bearbeiten dürfen, die dieser Schritt anlegt; deshalb wurde nichts angelegt.
       cause: "{why, select, teams {{member} gehört zu keinem der Teams, für die die neuen Projekte offen sind.} other {Die Rolle von {member} darf der Wissensdatenbank keine Dateien hinzufügen.}}"
       fix: "{why, select, teams {Nenne ein Mitglied eines der Teams oder einen Admin, oder lass die Teams leer, damit die Projekte für alle Mitglieder offen sind.} other {Nenne ein Mitglied mit der Rolle Redakteur oder einer höheren.}}"
+    FOLDER_PROJECTS_CONNECTION_NOT_THEIRS:
+      title: Diese Automatisierung darf die Verbindung dieses Mitglieds nicht nutzen
+      explanation: Die NAS-Verbindung einer Person nutzen nur Automatisierungen, die diese Person oder ein Admin eingerichtet hat. Diese Automatisierung wurde zuletzt von jemand anderem gespeichert, oder jemand anderes hat diesen Lauf gestartet; deshalb wurde die Verbindung nicht geöffnet und nichts geändert.
+      cause: "Die eigene Verbindung von {member} ist hier nicht nutzbar: Weder {member} noch ein Inhaber oder Admin hat diese Automatisierung eingerichtet."
+      fix: Bitte {member} oder einen Inhaber oder Admin, die Automatisierung aus der Vorlage neu anzulegen oder eine neue Version zu speichern, und führe den Lauf dann erneut aus.
+    FOLDER_PROJECTS_BASE_FOLDER_SYNCED:
+      title: Eine Synchronisierung belegt schon den Basisordner
+      explanation: Jedes Projekt bekommt die Synchronisierung seines eigenen Ordners, und ein Ordner wird für die ganze Organisation nur einmal synchronisiert. Eine Synchronisierung der Bibliothek oder eines anderen Projekts belegt den Basisordner oder einen Ordner darüber, deshalb kann keiner der Ordner darin eine eigene bekommen, und es wurde nichts angelegt.
+      cause: Eine Synchronisierung der Bibliothek oder eines anderen Projekts deckt den Basisordner oder einen Ordner darüber ab. Die technischen Details nennen den Grund.
+      fix: Beende diese Synchronisierung oder nenne einen anderen Basisordner und führe den Lauf dann erneut aus.
     FOLDER_PROJECTS_NOT_ALLOWED:
       title: Dieser Lauf darf keine Projekte ändern
       explanation: Ein Lauf, den eine Person gestartet hat, ändert Projekte mit den Rechten dieser Person, ein Lauf, den ein Zeitplan gestartet hat, als die Automatisierung selbst.

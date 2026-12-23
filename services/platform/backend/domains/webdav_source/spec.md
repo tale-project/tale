@@ -290,7 +290,7 @@ nothing is registered (`SYNC_REMOTE_ID_MISMATCH`): the list the call was made fr
 server. Every run then finds the folder by the id (WDSRC-R36). Given one of them, or neither, the
 sync is what a library sync is, known by `webdav:<server>#<path>`, and follows nothing.
 
-- **Example**: The connector registers `/Projects/Alpha` with the id the server gives it and the
+- **Example**: The connector registers `/Projects/Alpha` with the server's id `oc-fileid:8841` and the
   parent `/Projects` → both are kept and read back, and the sync is known by the key of that id. It
   names `/Archive` as the parent → refused.
 - **Example**: Noah deleted `Alpha` and made another folder of that name after the connector listed

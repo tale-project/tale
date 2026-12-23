@@ -237,7 +237,7 @@ function cleanRemoteId(remoteId: string | undefined): string | null {
 
 /** The sentence of a refusal for a server folder another sync already holds,
  * identical, above or below. */
-const SYNCED_ONCE_SENTENCE =
+export const SYNCED_ONCE_SENTENCE =
   'That folder of the server, or a folder at, inside or above it, is already synced into the library or into a project. A file is mirrored once per organization, so a server folder is synced once.';
 
 /** `/Projects/Alpha/2026` is under `/`, `/Projects` and `/Projects/Alpha`. */
@@ -337,6 +337,38 @@ export async function findOverlappingWebdavSync(
       AND (${args.exceptProjectId ?? null}::text IS NULL
            OR project_id IS DISTINCT FROM ${args.exceptProjectId ?? null})
       ${db.unsafe(args.projectsOnly === true ? 'AND project_id IS NOT NULL' : '')}
+    LIMIT 1
+  `;
+  return rows[0] ?? null;
+}
+
+/**
+ * A sync of the organization, of any status, whose server folder is the one
+ * given or a folder ABOVE it on the same server — what every folder directly
+ * inside the one given would meet. The syncs below it are not asked: they are
+ * the projects' own, the ones a pass over the folder makes. A connector that
+ * makes one project and one sync for each folder of a base folder asks it once
+ * before anything is made, so that a base folder the library syncs, or a
+ * parent such as `/`, is one refusal and not a project made for every folder
+ * and then refused its sync.
+ */
+export async function findEnclosingWebdavSync(
+  db: Sql | TransactionSql,
+  args: {
+    organizationId: string;
+    /** The normalized address of the server the folder is on. */
+    baseUrl: string;
+    remotePath: string;
+  },
+): Promise<OverlappingWebdavSync | null> {
+  const remotePath = normalizeRemotePath(args.remotePath);
+  const heldIds = [remotePath, ...foldersAbove(remotePath)].map((path) =>
+    webdavItemId(args.baseUrl, path),
+  );
+  const rows = await db<OverlappingWebdavSync[]>`
+    SELECT id AS "configId", project_id AS "projectId", item_id AS "itemId"
+    FROM ${db.unsafe(TABLE)}
+    WHERE org_id = ${args.organizationId} AND item_id = ANY(${heldIds})
     LIMIT 1
   `;
   return rows[0] ?? null;

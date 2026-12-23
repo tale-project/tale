@@ -532,29 +532,33 @@ const folderProjectsStore: WorkflowFolderProjectsStore = {
             ok: true,
             parentPath: '/Clients',
             baseUrl: 'https://nas.example.com',
+            scope: '8d8127cc143d8dca',
             idSupport: 'provided',
             truncated: false,
             folders: [
               {
                 name: 'Beta GmbH',
                 path: '/Clients/Beta GmbH',
-                remoteId: '1002',
-                externalItemId: 'webdav-folder:8d8127cc143d8dca#1002',
+                remoteId: 'oc-fileid:1002',
+                externalItemId:
+                  'webdav-folder:8d8127cc143d8dca#oc-fileid%3A1002',
               },
               {
                 name: 'Acme AG',
                 path: '/Clients/Acme AG',
-                remoteId: '1001',
-                externalItemId: 'webdav-folder:8d8127cc143d8dca#1001',
+                remoteId: 'oc-fileid:1001',
+                externalItemId:
+                  'webdav-folder:8d8127cc143d8dca#oc-fileid%3A1001',
               },
             ],
           }),
         mayMemberSync: () => Promise.resolve({ ok: true }),
+        checkBaseFolder: () => Promise.resolve({ ok: true }),
         findProjects: () =>
           Promise.resolve(
             new Map([
               [
-                'webdav-folder:8d8127cc143d8dca#1002',
+                'webdav-folder:8d8127cc143d8dca#oc-fileid%3A1002',
                 { id: 'proj_beta', name: 'Beta GmbH', archived: false },
               ],
             ]),

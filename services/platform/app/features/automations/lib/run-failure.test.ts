@@ -283,6 +283,44 @@ describe('the folder-projects failures that say why', () => {
     );
   });
 
+  it('says a connection nobody vouched for as the rule and names the member, in every language [CONN-R46]', () => {
+    for (const locale of LOCALES) {
+      const cause = causeOf(
+        'FOLDER_PROJECTS_CONNECTION_NOT_THEIRS',
+        { member: 'usr_mia' },
+        locale,
+      );
+      expect(cause, locale).toContain('usr_mia');
+      expect(cause, locale).not.toMatch(/codes\.|\{[a-zA-Z]+\}/);
+    }
+    expect(
+      causeOf(
+        'FOLDER_PROJECTS_CONNECTION_NOT_THEIRS',
+        { member: 'usr_mia' },
+        'en',
+      ),
+    ).toBe(
+      "The own connection of usr_mia can't be used here: neither usr_mia nor an owner or admin set this automation up.",
+    );
+  });
+
+  it('says a base folder another sync holds in every language, with the sync’s own sentence in the technical details [CONN-R47]', () => {
+    for (const locale of LOCALES) {
+      const text = stepFailureText(
+        {
+          code: codeOf('FOLDER_PROJECTS_BASE_FOLDER_SYNCED'),
+          reason: 'FOLDER_PROJECTS_BASE_FOLDER_SYNCED',
+          params: { detail: 'That folder of the server is already synced.' },
+          message: 'ENGINE ENGLISH',
+        },
+        context(locale),
+      );
+      expect(text.title, locale).not.toBe('');
+      expect(text.cause, locale).not.toMatch(/codes\.|\{[a-zA-Z]+\}/);
+      expect(text.fix, locale).not.toMatch(/codes\.|\{[a-zA-Z]+\}/);
+    }
+  });
+
   it('words a member who cannot sync by what they lack, naming them, in every language [CONN-R45]', () => {
     for (const locale of LOCALES) {
       const teams = causeOf(

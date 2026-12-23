@@ -94,8 +94,9 @@ interface WorldSync {
   organizationId: string;
   projectId: string;
   member: string;
-  /** The server the sync reads. */
-  baseUrl?: string;
+  /** The scope of the key its project carries: which member's and which base
+   * folder's keys those are. The listing's own, unless a test says another. */
+  scope?: string;
   path: string;
   remoteId: string;
   parentPath: string;
@@ -113,6 +114,9 @@ interface World {
   truncated: boolean;
   /** The server the listing is read from. */
   baseUrl: string;
+  /** The scope of the keys of the listing; the listing hands it back only
+   * when the server gives ids. */
+  scope: string;
   parentPath: string;
   projects: WorldProject[];
   syncs: WorldSync[];
@@ -124,6 +128,7 @@ function newWorld(overrides: Partial<World> = {}): World {
     idSupport: 'provided',
     truncated: false,
     baseUrl: SERVER,
+    scope: SCOPE,
     parentPath: '/Clients',
     projects: [],
     syncs: [],
@@ -154,6 +159,7 @@ function storeOver(world: World) {
           ok: true,
           parentPath: world.parentPath,
           baseUrl: world.baseUrl,
+          scope: world.idSupport === 'provided' ? world.scope : null,
           idSupport: world.idSupport,
           ...(world.reason === undefined ? {} : { reason: world.reason }),
           truncated: world.truncated,
@@ -161,6 +167,9 @@ function storeOver(world: World) {
         }),
       ),
       mayMemberSync: vi.fn<FolderProjectsRun['mayMemberSync']>(() =>
+        Promise.resolve({ ok: true }),
+      ),
+      checkBaseFolder: vi.fn<FolderProjectsRun['checkBaseFolder']>(() =>
         Promise.resolve({ ok: true }),
       ),
       findProjects: vi.fn<FolderProjectsRun['findProjects']>((keys) =>
@@ -212,7 +221,7 @@ function storeOver(world: World) {
               organizationId,
               projectId,
               member,
-              baseUrl: world.baseUrl,
+              scope: world.scope,
               path: folder.path,
               remoteId: folder.remoteId,
               parentPath,
@@ -225,7 +234,7 @@ function storeOver(world: World) {
         },
       ),
       boundProjects: vi.fn<FolderProjectsRun['boundProjects']>(
-        ({ member, baseUrl, parentPath }) =>
+        ({ member, scope, parentPath }) =>
           Promise.resolve(
             world.syncs
               .filter(
@@ -233,7 +242,7 @@ function storeOver(world: World) {
                   s.organizationId === organizationId &&
                   s.parentPath === parentPath &&
                   s.member === member &&
-                  (s.baseUrl ?? world.baseUrl) === baseUrl,
+                  (s.scope ?? world.scope) === scope,
               )
               .flatMap((s) => {
                 const project = mine().find((p) => p.id === s.projectId);
@@ -595,7 +604,7 @@ describe('the base folder is a path inside the connection [CONN-R35]', () => {
     expect(run.ensureSync.mock.calls[0]?.[0].parentPath).toBe('/Clients');
     expect(run.boundProjects).toHaveBeenCalledWith({
       member: 'user_ada',
-      baseUrl: SERVER,
+      scope: SCOPE,
       parentPath: '/Clients',
     });
   });
@@ -989,7 +998,7 @@ describe('each project gets one sync of its folder [CONN-R38]', () => {
         organizationId: 'org_1',
         projectId: acme?.id,
         member: 'user_ada',
-        baseUrl: SERVER,
+        scope: SCOPE,
         path: '/Clients/Acme AG',
         remoteId: '1001',
         parentPath: '/Clients',
@@ -998,7 +1007,7 @@ describe('each project gets one sync of its folder [CONN-R38]', () => {
         organizationId: 'org_1',
         projectId: beta?.id,
         member: 'user_ada',
-        baseUrl: SERVER,
+        scope: SCOPE,
         path: '/Clients/Beta GmbH',
         remoteId: '1002',
         parentPath: '/Clients',
@@ -1195,16 +1204,13 @@ describe('a project whose folder is gone is reported, and archived only when ask
     );
   });
 
-  it('asks for the syncs of the member’s own connection under the base folder, on the server it read [CONN-R39]', async () => {
-    const world = newWorld({
-      folders: [ACME],
-      baseUrl: 'https://nas.example.com:5006',
-    });
+  it('asks for the syncs of the member’s own connection under the base folder, with the scope of the keys it read [CONN-R39]', async () => {
+    const world = newWorld({ folders: [ACME], scope: '0123456789abcdef' });
     const h = harness(world);
     await h.sync();
     expect(h.runFor().boundProjects).toHaveBeenCalledWith({
       member: 'user_ada',
-      baseUrl: 'https://nas.example.com:5006',
+      scope: '0123456789abcdef',
       parentPath: '/Clients',
     });
   });
@@ -1220,7 +1226,7 @@ describe('a project whose folder is gone is reported, and archived only when ask
         organizationId: 'org_1',
         projectId: 'proj_geneva',
         member: 'user_ada',
-        baseUrl: 'https://geneva.example.com',
+        scope: 'fedcba9876543210',
         path: '/Clients/Geneva Ltd',
         remoteId: '9001',
         parentPath: '/Clients',
@@ -1229,7 +1235,7 @@ describe('a project whose folder is gone is reported, and archived only when ask
         organizationId: 'org_1',
         projectId: 'proj_lena',
         member: 'user_lena',
-        baseUrl: SERVER,
+        scope: SCOPE,
         path: '/Clients/Lena AG',
         remoteId: '9002',
         parentPath: '/Clients',
@@ -1838,6 +1844,154 @@ describe('a preview names each folder’s project and changes nothing [CONN-R37]
     expect(answer.folders[0]).toMatchObject({
       name: 'Acme Holding AG',
       projectName: 'Acme AG',
+    });
+  });
+});
+
+describe('a person’s own connection is used only by an automation they, or an admin, set up [CONN-R46]', () => {
+  const refusal: FolderProjectsRefusal = {
+    kind: 'member_not_theirs',
+    member: 'user_mia',
+  };
+
+  it('fails a sync and a preview with a cause that names the member, and makes nothing [CONN-R46]', async () => {
+    const world = newWorld({ folders: [ACME, BETA] });
+    const h = harness(world);
+    for (const call of [h.sync, h.preview]) {
+      h.runFor().listFolders.mockResolvedValueOnce({ ok: false, refusal });
+      const error = await refusalOf(call({ member: 'user_mia' }));
+      expect(error.code).toBe('LIVE_BODY_FAILED');
+      expect(causeOf(error)).toMatchObject({
+        reason: 'FOLDER_PROJECTS_CONNECTION_NOT_THEIRS',
+        params: { member: 'user_mia' },
+      });
+    }
+    const run = h.runFor();
+    expect(run.createProject).not.toHaveBeenCalled();
+    expect(run.ensureSync).not.toHaveBeenCalled();
+    expect(world.projects).toEqual([]);
+  });
+
+  it('is a failure the schedule counts, never a step that waits to be set up [CONN-R46]', async () => {
+    const h = harness(newWorld({ folders: [ACME] }));
+    h.runFor().listFolders.mockResolvedValueOnce({ ok: false, refusal });
+    // A step that waits answers `configured: false` and succeeds; this one
+    // throws, so an hourly schedule that names a member nobody vouched for
+    // pauses after five runs instead of looking healthy.
+    await refusalOf(h.sync({ member: 'user_mia' }));
+    expect(reasonFamily('FOLDER_PROJECTS_CONNECTION_NOT_THEIRS')).toBe(
+      'connector_error',
+    );
+  });
+});
+
+describe('a sync that holds the base folder stops the pass before anything is made [CONN-R47]', () => {
+  const HELD =
+    'That folder of the server, or a folder at, inside or above it, is already synced into the library or into a project.';
+
+  it('refuses the whole pass in the sync door’s own sentence, before a project is looked up or made [CONN-R47]', async () => {
+    const world = newWorld({ folders: [ACME, BETA] });
+    const h = harness(world);
+    const run = h.runFor();
+    run.checkBaseFolder.mockResolvedValueOnce({ ok: false, detail: HELD });
+    const error = await refusalOf(h.sync());
+    expect(error.code).toBe('LIVE_BODY_FAILED');
+    expect(error.message).toContain(HELD);
+    expect(causeOf(error)).toMatchObject({
+      reason: 'FOLDER_PROJECTS_BASE_FOLDER_SYNCED',
+      params: { detail: HELD },
+    });
+    expect(run.checkBaseFolder).toHaveBeenCalledWith({
+      baseUrl: SERVER,
+      parentPath: '/Clients',
+    });
+    expect(run.findProjects).not.toHaveBeenCalled();
+    expect(run.createProject).not.toHaveBeenCalled();
+    expect(run.ensureSync).not.toHaveBeenCalled();
+    expect(run.boundProjects).not.toHaveBeenCalled();
+    expect(world.projects).toEqual([]);
+    expect(reasonFamily('FOLDER_PROJECTS_BASE_FOLDER_SYNCED')).toBe(
+      'connector_error',
+    );
+  });
+
+  it('asks once for the whole pass, after the member’s rights are known [CONN-R47]', async () => {
+    const order: string[] = [];
+    const h = harness(newWorld({ folders: [ACME, BETA, CHARLIE] }));
+    const run = h.runFor();
+    run.mayMemberSync.mockImplementation(() => {
+      order.push('rights');
+      return Promise.resolve({ ok: true });
+    });
+    run.checkBaseFolder.mockImplementation(() => {
+      order.push('base folder');
+      return Promise.resolve({ ok: true });
+    });
+    run.findProjects.mockImplementation(() => {
+      order.push('lookup');
+      return Promise.resolve(new Map());
+    });
+    await h.sync();
+    expect(run.checkBaseFolder).toHaveBeenCalledTimes(1);
+    expect(order.slice(0, 3)).toEqual(['rights', 'base folder', 'lookup']);
+  });
+
+  it('asks nothing for a preview, a base folder without folders, or a server that gives no ids [CONN-R47]', async () => {
+    const empty = harness(newWorld({ folders: [] }));
+    await empty.sync();
+    expect(empty.runFor().checkBaseFolder).not.toHaveBeenCalled();
+
+    const preview = harness(newWorld({ folders: [ACME] }));
+    await preview.preview();
+    expect(preview.runFor().checkBaseFolder).not.toHaveBeenCalled();
+
+    const noIds = harness(
+      newWorld({
+        folders: [folderOf('Acme AG', null)],
+        idSupport: 'none',
+        reason: 'unsupported',
+      }),
+    );
+    await refusalOf(noIds.sync());
+    expect(noIds.runFor().checkBaseFolder).not.toHaveBeenCalled();
+  });
+
+  it('goes on to make the projects when nothing holds the folder [CONN-R47]', async () => {
+    const world = newWorld({ folders: [ACME, BETA] });
+    const answer = await harness(world).sync();
+    expect(answer).toMatchObject({ created: 2, failed: 0 });
+  });
+});
+
+describe('a folder whose id cannot name a project fails alone [CONN-R36]', () => {
+  const SENTENCE =
+    'The server gave this folder an id that cannot name a project: it is too long or not plain text. Nothing was changed.';
+  const ZED: FolderProjectsFolder = {
+    name: 'Zed Ltd',
+    path: '/Clients/Zed Ltd',
+    remoteId: `oc-fileid:${'9'.repeat(300)}`,
+    externalItemId: null,
+    keyError: SENTENCE,
+  };
+
+  it('says why on its row, makes nothing for it and handles the others [CONN-R36]', async () => {
+    const world = newWorld({ folders: [ACME, ZED] });
+    const answer = await harness(world).sync();
+    expect(answer).toMatchObject({ created: 1, failed: 1 });
+    expect(answer.folders.find((row) => row.name === 'Zed Ltd')).toMatchObject({
+      action: 'failed',
+      projectId: null,
+      error: SENTENCE,
+    });
+    expect(world.projects).toHaveLength(1);
+    expect(world.syncs).toHaveLength(1);
+  });
+
+  it('lists it in a preview without a project [CONN-R36]', async () => {
+    const answer = await harness(newWorld({ folders: [ACME, ZED] })).preview();
+    expect(answer.folders.find((row) => row.name === 'Zed Ltd')).toMatchObject({
+      projectId: null,
+      projectName: null,
     });
   });
 });

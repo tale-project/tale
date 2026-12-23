@@ -378,9 +378,10 @@ The Projects from folders connector (`folder-projects`) lets one automation step
 organization's projects in step with the direct subfolders of one base folder on a WebDAV server
 that gives its folders an id: `preview` lists the folders and the project each already has, and
 `sync` makes and renames projects and gives each one the sync of its own folder. It reads the
-folders with the WebDAV connection of the member the step names, and acts as the run it is a step
-of. A `sync` that has nothing to read yet, because no base folder is named or its member has
-connected no server, waits and succeeds instead of failing.
+folders with the WebDAV connection of the member the step names, which only that member, or an
+owner or admin, may have an automation use (`CONN-R46`), and acts as the run it is a step of. A
+`sync` that has nothing to read yet, because no base folder is named or its member has connected no
+server, waits and succeeds instead of failing.
 
 ### CONN-R33 · A projects-from-folders step acts as its run, and only as one
 
@@ -419,8 +420,11 @@ the server cannot list with `FOLDER_PROJECTS_LISTING_FAILED`. A failed listing c
 
 ### CONN-R35 · Only the direct subfolders of a base folder inside the connection count
 
-The base folder is read below the connection's address and spelled the way the server spells it.
-A path that leaves the connection (`..`, `.`, a backslash), and a path that names nothing in a
+The base folder is read below the connection's address and spelled the way the server spells it:
+every later call names it as the folders the server listed write their parent, which differs from
+what a member typed when the server writes names in another Unicode form, so a folder's sync is
+found again under the base folder it was made for. A path that leaves the connection (`..`, `.`, a
+backslash), and a path that names nothing in a
 `preview`, are refused as an input that does not fit, before anything is asked. A `sync` given no
 path waits to be set up (`CONN-R44`). Only the folders directly in it count, never the folders
 inside them.
@@ -439,12 +443,15 @@ name: everyone who may open a project reads it with the project. A listing whose
 used is refused (`FOLDER_PROJECTS_NO_FOLDER_IDS`) and nothing is written, in the words of why: the
 server gives its folders no id, gave some folders one and others none, or gave two folders the same
 one. The preview still lists the folders and says so. A listing that claims ids and still lacks one
-for a folder, or repeats one, fails those folders alone, so a folder is never keyed by its path.
+for a folder, or repeats one, fails those folders alone, so a folder is never keyed by its path; so
+does a folder whose id the server did give but that is too long, or not plain text, to name a
+project by, in a sentence of its own.
 
 - **Example**: Ada's NAS gives its folders no id → `sync` changes nothing and says the server tells
   folders apart by their path alone, while `preview` still lists "Acme AG", without an id. Eli's
   server gives every folder an id but two folders the same one → `sync` changes nothing and says
-  two folders share an id.
+  two folders share an id. Mia's server gives "Zed Ltd" an id of three hundred digits → that folder
+  is reported failed and says its id cannot name a project, and the other folders are made.
 - **Example**: Ada's NAS gives `/Clients` an id, and she reached it by its IP address when the pass
   first ran and reaches it by its host name now → the pass finds the project of "Acme AG" by its
   key and makes none again. Noah reads the same folders with his own connection → his projects are
@@ -480,9 +487,10 @@ decision.
 A project bound to the base folder whose folder id the listing no longer holds is reported as gone.
 It is archived only when the step says `archive`, and no project is ever deleted. A listing that
 failed, came back empty, was cut at 500 folders or by the server, or lacks an id for a folder it
-lists says nothing about what is gone, so nothing is. Only the syncs of this member's connection
-to this server count as bound to the base folder: a base folder's path is a path on some server,
-and what another account sees of it is its own.
+lists says nothing about what is gone, so nothing is. Only a project with a sync of this member's
+own connection under the base folder, and the key this listing gives the folder of that sync, counts
+as bound to it: a base folder's path is a path on some server, and what another account sees of it
+is its own.
 
 - **Example**: Noah's step archives gone folders, and a NAS share is unmounted for an hour → the
   listing is empty and no project is archived. Later "Beta GmbH" is deleted for good → its project
@@ -506,8 +514,10 @@ Projects, keys and syncs are looked up and changed only in the call's organizati
 organizations whose servers give a folder the same id keep separate projects. A key that a project
 holds but the lookup cannot match to the folder fails that folder, not the pass.
 
-- **Example**: Ada's NAS and Eli's NAS both give a folder the id 1001 → each organization's pass
-  finds and renames only its own project for it.
+- **Example**: Ada's NAS and Eli's NAS both give a folder the id `oc-fileid:1001` → each
+  organization's pass finds and renames only its own project for it.
+- **Example**: Mia belongs to two organizations and connects the same NAS in both → each pass makes
+  the projects of its own organization under the same keys, and neither touches the other's.
 
 ### CONN-R42 · An archived project is neither renamed nor synced
 
@@ -557,6 +567,38 @@ reach the projects it would make, for the teams it names, and fails if they do n
   Sales → the step fails before a project is made and says Lena belongs to none of the teams.
   Noah names himself, an Admin → every project is made.
 
+### CONN-R46 · A member's own connection is used only by a run that member, or an admin, set up
+
+A person's own NAS connection is used only by automations that person, or an admin, has set up.
+Before a step opens a member's WebDAV connection the run must be one the member, or an owner or
+admin, set up: the version that runs was saved by one of them, and a person who started the run,
+which chooses its input, is one of them too. A run a schedule started has its member from the
+trigger, whose save answered for it (`AUTO-R81`). A version nobody can be named for (a platform's
+write, a person who left the organization or whose seat is disabled), a run the project's dispatch
+started and a run with no starter lend nothing. The step fails
+(`FOLDER_PROJECTS_CONNECTION_NOT_THEIRS`) before the connection is read, a `preview` as well as a
+`sync`, so no server is asked and nothing is made.
+
+- **Example**: Lena, an Admin, set up the hourly pass for Mia → the runs read Mia's NAS. Noah, a
+  Developer, saves a new version of it → the next run fails and says Mia's connection is used only
+  by an automation Mia or an admin set up, and nothing is made, until Lena or Mia saves a version.
+  Noah starts the automation by hand and names Mia → it fails the same way.
+
+### CONN-R47 · A sync that holds the base folder stops the pass before anything is made
+
+The sync of a project's folder is refused for a server folder at, inside or above one the library
+or another project already syncs (`WDSRC-R23`). Before the first project is made, a `sync` asks once
+whether a sync of the organization holds the base folder or a folder above it on the server it read.
+When one does, the whole pass fails in the sync door's own sentence
+(`FOLDER_PROJECTS_BASE_FOLDER_SYNCED`) and says to stop that sync or name another base folder, instead
+of making a project for every folder and leaving each without its files. The syncs below the base
+folder, the projects' own, do not count. A base folder with no folder in it, a `preview` and a server
+that gives no ids ask nothing.
+
+- **Example**: Noah syncs `/` into the library, and Mia's pass names `/Clients` → the pass fails at
+  once, saying a folder above is already synced, and makes no project. Noah stops the library sync →
+  the next pass makes the projects.
+
 ## Not yet
 
 - **The catalog of connectors**, what each can do, and which need an approval before they
@@ -569,18 +611,21 @@ reach the projects it would make, for the teams it names, and fails if they do n
 - **The size of the limit** in `CONN-R6`.
 - **Projects from folders: the files a project holds.** What fills a project from its folder
   (reading, mirroring, pruning, a renamed folder followed by its id) is the WebDAV file source's.
-- **Projects from folders: the unique key and the transactions** the store relies on are not yet
-  proved against real Postgres: the integration lane for them (`checkProjectsFromFolders`) is still
-  to be written, and the rules above are held by tests over doubles of the platform's services.
-- **Undecided: may a step use the WebDAV connection of a member other than the one who set the
-  automation up?** Today any active member named by user id is used, as the template's member
-  question puts it. Whoever may create an automation can therefore name a member who never agreed:
-  every run then reads that member's NAS with their credentials, and the files of the folders it
-  syncs become readable by every member of the projects it makes, in the member's name. The other
-  reading is that only the one who set it up, or an administrator, may name them, checked when the
-  automation or its trigger is saved and again when a run starts; a connection the member allows
-  automations to use is a third. Until it is decided the docs tell whoever sets the automation up
-  to name only a member who agrees.
+- **Projects from folders: what only a real database shows** (a project's unique key, the
+  transactions of a create and a rename, the sync made for a project) is held by the integration
+  lane `checkProjectsFromFolders`; the tests of the rules above run over doubles of the platform's
+  services.
+- **Undecided: should an admin who changes the member of a developer's automation be enough?**
+  Today the run asks who saved the version that runs (`CONN-R46`) and the trigger's save asks who
+  edits the trigger (`AUTO-R81`), so an admin who names Mia in a trigger of an automation a developer
+  saved finds its runs refused until an admin saves a version of it too. The other reading records who
+  last saved the trigger and lets that person answer for the member it names.
+- **Undecided: should the save of a version that names a member in a step refuse it at once?** Today
+  a version that writes a member into its step is refused only when it runs (`CONN-R46`); the other
+  reading refuses it at the save, as the trigger's save does.
+- **Undecided: should a member be able to allow automations to use their connection?** Today only the
+  member, or an owner or admin, may have an automation use it; the other reading is a switch on the
+  connection that lets whoever creates an automation name the member.
 - **Undecided: should a step that names another member keep the projects the first one made?** A
   project's key holds the member, so naming another member (the first one left, or the automation
   went to someone else) makes a new project for every folder, while the first member's projects stay

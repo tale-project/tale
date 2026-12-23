@@ -33,6 +33,7 @@ import {
 import PQueue from 'p-queue';
 import { z } from 'zod';
 
+import type { FolderIdReason } from '../../../backend/core/webdav_source/folder_identity';
 import type { FailureCause } from '../../engine/core/record/failure';
 import { sanitizeUntrustedField } from '../../shared/sanitize-untrusted-field';
 import { cutText, storableText } from '../../shared/utils/storable-text';
@@ -42,6 +43,11 @@ import type {
   NativeConnectorImpl,
 } from '../dispatcher';
 import { ConnectorError, type ConnectorErrorCode } from '../errors';
+
+/** Why a listing cannot be keyed by id: the file source's own reading of it
+ * (`backend/core/webdav_source/folder_identity.ts`), read here and not
+ * defined again. */
+export type { FolderIdReason };
 
 /** The most folders one call handles; the rest is reported as `truncated`. */
 export const FOLDER_PROJECTS_MAX_FOLDERS = 500;
@@ -66,9 +72,13 @@ export interface FolderProjectsFolder {
   /** The id the server gives the folder; null when it gave this one none. */
   readonly remoteId: string | null;
   /** The key its project carries: a digest of the member and the base folder
-   * with this folder's id, so it shows no address, path or name; null exactly
-   * when `remoteId` is. */
+   * with this folder's id, so it shows no address, path or name; null when
+   * `remoteId` is, and when the id cannot make a key (`keyError`). */
   readonly externalItemId: string | null;
+  /** Why this folder's id, which the server did give, cannot name a project
+   * (too long, or not plain text), as a sentence for its row. The folder
+   * fails alone; the others go on. */
+  readonly keyError?: string;
 }
 
 /** A project the platform already has for a folder's key. */
@@ -94,6 +104,10 @@ export interface FolderProjectBound {
 export type FolderProjectsRefusal =
   /** The member named is no active member of the organization. */
   | { kind: 'member_unknown'; member: string }
+  /** The member named is active, but neither they nor an owner or admin set
+   * this automation up (or started this run): a person's own connection is
+   * used only by an automation that person, or an admin, has set up. */
+  | { kind: 'member_not_theirs'; member: string }
   /** The member named is active, but their rights do not reach the projects
    * the call would make: `role` says their role may not add files to the
    * knowledge base, `teams` that they cannot open a project the named teams
@@ -113,24 +127,28 @@ export type FolderProjectsRefusal =
   | { kind: 'listing_failed'; detail: string }
   /** The base folder leads outside the connection (`..`). */
   | { kind: 'base_folder_invalid'; detail: string }
+  /** A sync of the library, or of a project that is not one of these, holds
+   * the base folder or a folder above it, so the sync of every folder in it
+   * is refused; `detail` is the sentence the sync's own door refuses with. */
+  | { kind: 'base_folder_synced'; detail: string }
   /** The person who started the run may not create or change projects. */
   | { kind: 'not_allowed' }
   /** The run is gone, or answers to nobody. */
   | { kind: 'no_run' };
-
-/** Why a listing cannot be keyed by id: the server gives its folders no id
- * (or refused the request that asks for them), gave some folders one and not
- * others, or gave two folders the same one. */
-export type FolderIdReason = 'unsupported' | 'missing' | 'duplicate';
 
 export type FolderProjectsListing =
   | {
       readonly ok: true;
       /** The base folder in the one form the later calls name it by. */
       readonly parentPath: string;
-      /** The address of the connection the folders were read from, which
-       * with the member says whose syncs these folders' projects hold. */
+      /** The address of the connection the folders were read from: the
+       * server a sync that holds the base folder would be on. */
       readonly baseUrl: string;
+      /** The part of every folder's key that names the member and the base
+       * folder, which says whose projects these folders' are and under which
+       * folder; null when the listing has no keys (`idSupport` is `none`). It
+       * is the store's own: the native only hands it back. */
+      readonly scope: string | null;
       /** `provided` only when every folder has an id and no two share one. */
       readonly idSupport: 'provided' | 'none';
       /** Why `idSupport` is `none`; absent when the source did not say. */
@@ -146,6 +164,12 @@ export type FolderProjectsListing =
 export type FolderProjectsMemberCheck =
   | { readonly ok: true }
   | { readonly ok: false; readonly why: 'role' | 'teams' };
+
+/** Whether the base folder is free of every sync that would refuse the sync
+ * of the folders inside it. */
+export type FolderProjectsBaseFolderCheck =
+  | { readonly ok: true }
+  | { readonly ok: false; readonly detail: string };
 
 export type FolderProjectCreated =
   | { readonly ok: true; readonly projectId: string }
@@ -194,6 +218,15 @@ export interface FolderProjectsRun {
     member: string;
     teamIds: readonly string[];
   }): Promise<FolderProjectsMemberCheck>;
+  /** Whether a sync of the library, or of a project, already holds the base
+   * folder or a folder above it on this server: the sync of each folder
+   * inside it is refused then, and a pass that made a project for each would
+   * leave them all without their files. Asked once, before anything is
+   * made. */
+  checkBaseFolder(args: {
+    baseUrl: string;
+    parentPath: string;
+  }): Promise<FolderProjectsBaseFolderCheck>;
   /** The projects of the organization that carry these keys. */
   findProjects(
     externalItemIds: readonly string[],
@@ -216,11 +249,11 @@ export interface FolderProjectsRun {
     parentPath: string;
   }): Promise<FolderProjectSynced>;
   /** The projects bound to this base folder by a sync of this member's
-   * connection to this server: the parent path alone says neither whose
-   * connection nor which server it is under. */
+   * connection and carrying a key of this listing's `scope`: the parent path
+   * alone says neither whose connection nor which server it is under. */
   boundProjects(args: {
     member: string;
-    baseUrl: string;
+    scope: string;
     parentPath: string;
   }): Promise<readonly FolderProjectBound[]>;
   archiveProject(args: { projectId: string }): Promise<FolderProjectArchived>;
@@ -364,6 +397,28 @@ function refused(
           params: { member: refusal.member },
         },
         'name an active member of the organization by their user id',
+      );
+    case 'member_not_theirs':
+      return new FolderProjectsFailure(
+        action,
+        'LIVE_BODY_FAILED',
+        `${at} reads the folders with the WebDAV connection of "${refusal.member}", and a person's own connection is used only by an automation that person, or an owner or admin, has set up`,
+        {
+          reason: 'FOLDER_PROJECTS_CONNECTION_NOT_THEIRS',
+          params: { member: refusal.member },
+        },
+        'have that member, or an owner or admin, set the automation up again, or save a new version of it',
+      );
+    case 'base_folder_synced':
+      return new FolderProjectsFailure(
+        action,
+        'LIVE_BODY_FAILED',
+        `${at} changed nothing: ${refusal.detail}`,
+        {
+          reason: 'FOLDER_PROJECTS_BASE_FOLDER_SYNCED',
+          params: { detail: refusal.detail },
+        },
+        'stop the sync that holds the base folder, or name another base folder',
       );
     case 'no_connection':
     case 'not_connected':
@@ -565,6 +620,7 @@ async function openRun(
 interface CutListing {
   parentPath: string;
   baseUrl: string;
+  scope: string | null;
   idSupport: 'provided' | 'none';
   reason: FolderIdReason;
   all: readonly FolderProjectsFolder[];
@@ -582,6 +638,7 @@ function cutListing(
   return {
     parentPath: listing.parentPath,
     baseUrl: listing.baseUrl,
+    scope: listing.scope,
     idSupport: listing.idSupport,
     reason: listing.reason ?? 'unsupported',
     all,
@@ -649,7 +706,10 @@ async function preview(
 interface SyncPass {
   readonly run: FolderProjectsRun;
   readonly member: string;
-  readonly baseUrl: string;
+  /** The part of every key of this listing that names the member and the
+   * base folder; null only for a listing with no keys, which never gets
+   * here. */
+  readonly scope: string | null;
   readonly parentPath: string;
   readonly teamIds: readonly string[];
   readonly known: ReadonlyMap<string, FolderProject>;
@@ -694,6 +754,9 @@ async function syncFolder(
   if (pass.stopped()) throw interrupted();
   if (pass.spent()) return failed(BUDGET_SPENT);
   const { externalItemId: key, remoteId } = folder;
+  // An id the server did give, which cannot name a project: this folder
+  // alone fails, and says why.
+  if (folder.keyError !== undefined) return failed(folder.keyError);
   if (key === null || remoteId === null) return failed(NO_FOLDER_ID);
   if (pass.ambiguous.has(key)) return failed(SAME_FOLDER_ID);
   const name = projectNameFromFolder(folder.name);
@@ -787,11 +850,13 @@ async function goneFolders(
   listedIds: ReadonlySet<string>,
   onFolderGone: 'leave' | 'archive',
 ): Promise<FolderProjectRow[]> {
+  // A listing with no keys binds no project to it: nothing is gone from it.
+  if (pass.scope === null) return [];
   let bound: readonly FolderProjectBound[];
   try {
     bound = await pass.run.boundProjects({
       member: pass.member,
-      baseUrl: pass.baseUrl,
+      scope: pass.scope,
       parentPath: pass.parentPath,
     });
   } catch (error) {
@@ -910,13 +975,30 @@ async function sync(
     });
   }
 
+  // A sync that holds the base folder, or a folder above it, refuses the sync
+  // of every folder inside: asked once, before the first project is made, so
+  // that the refusal is one sentence and no project is left without its
+  // files.
+  if (listing.shown.length > 0) {
+    const free = await run.checkBaseFolder({
+      baseUrl: listing.baseUrl,
+      parentPath: listing.parentPath,
+    });
+    if (!free.ok) {
+      throw refused('sync', {
+        kind: 'base_folder_synced',
+        detail: free.detail,
+      });
+    }
+  }
+
   const now = options.now ?? Date.now;
   const deadline = now() + (options.budgetMs ?? FOLDER_PROJECTS_BUDGET_MS);
   const keys = keysOf(listing.shown);
   const pass: SyncPass = {
     run,
     member: input.member,
-    baseUrl: listing.baseUrl,
+    scope: listing.scope,
     parentPath: listing.parentPath,
     teamIds,
     known: keys.length === 0 ? new Map() : await run.findProjects(keys),

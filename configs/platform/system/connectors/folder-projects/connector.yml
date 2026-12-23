@@ -68,14 +68,14 @@ actions:
           {
             name: 'Acme AG',
             path: `${base}/Acme AG`,
-            remoteId: '1001',
+            remoteId: 'oc-fileid:1001',
             projectId: null,
             projectName: null,
           },
           {
             name: 'Beta GmbH',
             path: `${base}/Beta GmbH`,
-            remoteId: '1002',
+            remoteId: 'oc-fileid:1002',
             projectId: 'proj_mock_2',
             projectName: 'Beta GmbH',
           },
@@ -180,14 +180,14 @@ actions:
           {
             name: 'Acme AG',
             path: `${base}/Acme AG`,
-            remoteId: '1001',
+            remoteId: 'oc-fileid:1001',
             projectId: 'proj_mock_1',
             action: 'created',
           },
           {
             name: 'Beta GmbH',
             path: `${base}/Beta GmbH`,
-            remoteId: '1002',
+            remoteId: 'oc-fileid:1002',
             projectId: 'proj_mock_2',
             action: 'unchanged',
           },
