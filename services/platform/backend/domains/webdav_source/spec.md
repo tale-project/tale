@@ -481,9 +481,12 @@ keeps knowing its folder by its path (WDSRC-R19).
 
 A folder that was moved out of the folder it sat in or deleted, a name that another folder took while
 none inside the parent has the id, a server that no longer gives the folder an id, a parent that is
-gone itself, a parent with more folders than one listing carries and the id not among them, and a
-server that cannot answer: the run fails before it reads anything, with a sentence that says which.
-No document is removed, no folder is taken for the sync's by its name, and the next run looks again.
+gone itself, a parent that holds more than one listing carries and shows the id in none of it, and a
+server that cannot answer: the run fails before it reads anything, with a sentence that names the
+cause, or the causes the server's answer cannot tell apart: a folder that no folder of the parent
+has the id of reads alike when it was moved out, deleted or given no id any more. A parent too large
+to list is said to be so in the words of a sync, never with the advice to select a subfolder. No
+document is removed, no folder is taken for the sync's by its name, and the next run looks again.
 The sync stays until its owner stops it. When the parent was renamed, the sentence says to name its
 new path as the base folder of the automation, after which the sync goes on with the documents it has.
 
@@ -534,6 +537,10 @@ documents it has. A library sync is made for one address and fails when the conn
   belongs to its folder: a swap of two names would otherwise bring one folder's files into the other's
   project and remove the project's own. A server that gives ids at first and none later is read as a
   fault of the server: the owner is told after an hour, and the sync goes on when the ids return.
+- **Undecided: should a run say that the parent's list was cut, when it was and a folder in it has no
+  id?** WDSRC-R32 believes a cut list only when every folder in it has an id, and otherwise answers
+  that no folder has the id, so the sentence of WDSRC-R37 reads like a folder that is gone, and does
+  not say that the list was cut. Nothing is removed, and the next run looks again.
 - **A run does not say that it followed a rename**: the sync writes the folder's new name and nothing
   else, and no notice or count tells a person. The connector sees the new name in the folder list it
   reads, and the notices that name a sync read it from the sync.

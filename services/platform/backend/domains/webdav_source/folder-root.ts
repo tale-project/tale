@@ -47,7 +47,9 @@ function lookupFailure(error: WebdavSourceError, parentPath: string): string {
     case 'NOT_FOUND':
       return `The folder "${parentPath}", which the folder of this project sits in, was not found on the server, so it cannot be looked for there. If "${parentPath}" was renamed or moved, name its new path as the base folder of the automation. Nothing was removed, and the next run looks again.`;
     case 'LISTING_TOO_LARGE':
-      return `${error.message} Nothing was removed, and the next run looks again.`;
+      // The client's own sentence tells a person importing to select a
+      // subfolder, which a sync has no way to do.
+      return `The server answered with more than one listing carries while the folder of this project was looked up in "${parentPath}", so whether it is still there cannot be told. Nothing was removed, and the next run looks again.`;
     case 'UNAUTHORIZED':
       return 'The server refused access to this folder. The account may lack permission for it.';
     default:
