@@ -227,6 +227,9 @@ instead (ODRIVE-R12), and one that stopped working is a failed sync before it is
   they tell a project's sync, but only a project's **Files** tab marks it. **Undecided: should the
   library mark a synced folder whose last run left files out?** A file that can never be brought in,
   such as one that is too large, would keep the mark for as long as it stays in the folder.
+- **A run in flight hides what the last one left out**: a run's claim stamps the row `running` until
+  it ends, so for the seconds or minutes a run takes, a sync that left files out reads as kept in step
+  again, and says so again once the run ends. A failure is told by the row's status and keeps showing.
 - **Connecting a Microsoft account, and renewing its access**: see the cloud import spec.
 - **Browsing OneDrive and SharePoint**, the limits of a listing, and the request allowance
   per organization (`routes.ts`, `core/onedrive/list_files.ts`).
