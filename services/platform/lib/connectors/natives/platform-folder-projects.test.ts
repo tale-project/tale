@@ -41,8 +41,13 @@ const RUN_STEP = {
   nodeId: 'sync',
 } as const;
 
+/** The scope of the keys of the folders under `/Clients` for one member: a
+ * digest of the member and the base folder, with no address in it. */
+const SCOPE = '8d8127cc143d8dca';
+
 /** The key a folder's project carries, as the store builds it. */
-const keyOf = (id: string) => `webdav-folder:${SERVER}#${id}`;
+const keyOf = (id: string) =>
+  `webdav-folder:${SCOPE}#${encodeURIComponent(id)}`;
 
 function folderOf(
   name: string,

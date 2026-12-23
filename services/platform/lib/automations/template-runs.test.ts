@@ -728,7 +728,7 @@ function platformOfTwoFolders(options: { connected?: boolean } = {}) {
       name,
       path: `/Clients/${name}`,
       remoteId: String(1001 + at),
-      externalItemId: `webdav-folder:${baseUrl}#${1001 + at}`,
+      externalItemId: `webdav-folder:8d8127cc143d8dca#${1001 + at}`,
     }),
   );
   const projects = new Map<

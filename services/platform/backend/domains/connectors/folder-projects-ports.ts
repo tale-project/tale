@@ -5,6 +5,7 @@ import {
   probeConnection,
   type WebdavSession,
 } from '../../core/webdav_source/client.ts';
+import { folderKey, folderScope } from '../../core/webdav_source/connection.ts';
 import {
   markWebdavNeedsReauth,
   readWebdavConnection,
@@ -37,6 +38,10 @@ export interface FolderIdentityListing {
   /** The folder holds more than one listing carries: `folders` is a cut of
    * them, and a folder missing from it is not known to be gone. */
   readonly truncated: boolean;
+  /** The id the server gives the folder these are listed in; null when it
+   * gives it none. A folder's key is built on it, in place of the address of
+   * the server. */
+  readonly parentRemoteId: string | null;
   readonly folders: ReadonlyArray<{
     readonly name: string;
     /** The folder's path on the server. */
@@ -104,8 +109,18 @@ export interface FolderProjectsPorts {
     session: WebdavSession,
     parentPath: string,
   ): Promise<FolderIdentityListing>;
-  /** The key a folder's project carries: the server and the folder's id. */
-  folderKey(baseUrl: string, remoteId: string): string;
+  /** The part of every key under one base folder that names the member and
+   * the base folder: made of the member and the id the server gives the base
+   * folder, and, only for a server that gives it none, of the connection's
+   * canonical address. */
+  folderScope(args: {
+    memberId: string;
+    parentRemoteId: string | null;
+    normalizedBase: string;
+  }): string;
+  /** The key a folder's project carries: the scope and the folder's id. It
+   * holds no address, path or name. */
+  folderKey(scope: string, remoteId: string): string;
   /** One sync for a project's folder, made once for the project. */
   ensureProjectSync(args: {
     organizationId: string;
@@ -140,14 +155,14 @@ function notJoined(what: string): () => Promise<never> {
  * The ports as the platform runs them.
  *
  * INTEGRATOR: this is the one place the units built beside the store are
- * joined. The WebDAV connection is the file source's own; the other four
- * are not in this build, and each stops the connector with a sentence that
- * says so, rather than guessing:
+ * joined. The WebDAV connection and the key of a folder (`folderScope` and
+ * `folderKey`) are the file source's own; the other three are not in this
+ * build, and each stops the connector with a sentence that says so, rather
+ * than guessing:
  *
- *  - `listSubfolders` and `folderKey`: the folder-id reading of the WebDAV
- *    client (`listSubfolders(session, parentPath)` answering
- *    `{ idSupport, folders: [{ name, path, remoteId }] }`, and
- *    `folderKey(baseUrl, remoteId)`);
+ *  - `listSubfolders`: the folder-id reading of the WebDAV client
+ *    (`listSubfolders(session, parentPath)` answering
+ *    `{ idSupport, parentRemoteId, folders: [{ name, path, remoteId }] }`);
  *  - `ensureProjectSync` and `listProjectSyncs`: the project-scoped sync of
  *    the WebDAV source (`createWebdavProjectSyncConfig` and
  *    `listWebdavProjectSyncConfigs`), their answers shaped into
@@ -169,9 +184,8 @@ export function liveFolderProjectsPorts(): FolderProjectsPorts {
     probeConnection,
     readConnection: readWebdavConnection,
     listSubfolders: notJoined('the listing of folders with their ids'),
-    folderKey: () => {
-      throw new SourceNotJoined('the key of a folder');
-    },
+    folderScope,
+    folderKey,
     ensureProjectSync: notJoined('the sync of a project folder'),
     listProjectSyncs: notJoined('the list of project syncs'),
   };

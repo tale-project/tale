@@ -13,6 +13,8 @@ import type { Sql } from 'postgres';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  folderKey,
+  folderScope,
   WebdavSourceError,
   type WebdavSourceErrorCode,
 } from '../../core/webdav_source/connection.ts';
@@ -67,6 +69,11 @@ const SESSION = {
   authorization: 'Basic x',
   operatorAllowed: true,
 };
+/** The id the server gives `/clients`, the base folder of these listings. */
+const CLIENTS_ID = 'oc-fileid:100';
+/** The scope of Ada's keys for the folders of `/clients`: a digest of her user
+ * id and the base folder's id, and of no address. */
+const ADA_SCOPE = '8d8127cc143d8dca';
 
 /** `sql` as a tagged template that answers what a test queued and records
  * what it was asked and with which values. */
@@ -99,14 +106,15 @@ function portsDouble() {
       Promise.resolve({
         idSupport: 'provided',
         truncated: false,
+        parentRemoteId: CLIENTS_ID,
         folders: [
           { name: 'Acme AG', path: '/clients/Acme AG', remoteId: '1001' },
         ],
       }),
     ),
-    folderKey: vi.fn<FolderProjectsPorts['folderKey']>(
-      (baseUrl, remoteId) => `webdav-folder:${baseUrl}#${remoteId}`,
-    ),
+    // The file source's own: a key made here is the key made in production.
+    folderScope: vi.fn<FolderProjectsPorts['folderScope']>(folderScope),
+    folderKey: vi.fn<FolderProjectsPorts['folderKey']>(folderKey),
     ensureProjectSync: vi.fn<FolderProjectsPorts['ensureProjectSync']>(() =>
       Promise.resolve({ status: 'created' }),
     ),
@@ -700,20 +708,23 @@ describe('the base folder is a path inside the connection [CONN-R35]', () => {
 });
 
 describe('a folder is matched by the id its server gives it [CONN-R36]', () => {
-  it('builds each folder’s key from the server of the connection and the folder’s id [CONN-R36]', async () => {
+  const ask = (ports: FolderProjectsPorts, member = 'user_ada') =>
+    open({ ports }).then((run) =>
+      run.listFolders({ member, baseFolder: '/clients' }),
+    );
+
+  it('builds each folder’s key from the member, the id of the base folder and the folder’s id [CONN-R36]', async () => {
     const ports = portsDouble();
     ports.listSubfolders.mockResolvedValue({
       idSupport: 'provided',
       truncated: false,
+      parentRemoteId: CLIENTS_ID,
       folders: [
         { name: 'Acme AG', path: '/clients/Acme AG', remoteId: '1001' },
         { name: 'Odd', path: '/clients/Odd', remoteId: null },
       ],
     });
-    const run = await open({ ports });
-    await expect(
-      run.listFolders({ member: 'user_ada', baseFolder: '/clients' }),
-    ).resolves.toEqual({
+    await expect(ask(ports)).resolves.toEqual({
       ok: true,
       parentPath: '/clients',
       baseUrl: 'https://nas.example.com:5006',
@@ -724,7 +735,7 @@ describe('a folder is matched by the id its server gives it [CONN-R36]', () => {
           name: 'Acme AG',
           path: '/clients/Acme AG',
           remoteId: '1001',
-          externalItemId: 'webdav-folder:https://nas.example.com:5006#1001',
+          externalItemId: `webdav-folder:${ADA_SCOPE}#1001`,
         },
         {
           name: 'Odd',
@@ -734,7 +745,129 @@ describe('a folder is matched by the id its server gives it [CONN-R36]', () => {
         },
       ],
     });
+    // One scope for the listing, and one key for the folder that has an id.
+    expect(ports.folderScope).toHaveBeenCalledTimes(1);
+    expect(ports.folderScope).toHaveBeenCalledWith({
+      memberId: 'user_ada',
+      parentRemoteId: CLIENTS_ID,
+      normalizedBase: 'https://nas.example.com:5006',
+    });
     expect(ports.folderKey).toHaveBeenCalledTimes(1);
+    expect(ports.folderKey).toHaveBeenCalledWith(ADA_SCOPE, '1001');
+  });
+
+  it('shows no address, path or name in a key [CONN-R36]', async () => {
+    const answer = await ask(portsDouble());
+    const key = answer.ok ? answer.folders[0]?.externalItemId : undefined;
+    expect(key).toMatch(/^webdav-folder:[0-9a-f]{16}#1001$/);
+    for (const shown of [
+      'nas',
+      'example',
+      '5006',
+      'clients',
+      'Acme',
+      'user_ada',
+    ]) {
+      expect(key).not.toContain(shown);
+    }
+  });
+
+  it('passes no base folder id on when the server gives none, so that the scope turns to the address [CONN-R36]', async () => {
+    const ports = portsDouble();
+    ports.listSubfolders.mockResolvedValue({
+      idSupport: 'provided',
+      truncated: false,
+      parentRemoteId: null,
+      folders: [
+        { name: 'Acme AG', path: '/clients/Acme AG', remoteId: '1001' },
+      ],
+    });
+    await ask(ports);
+    expect(ports.folderScope).toHaveBeenCalledWith({
+      memberId: 'user_ada',
+      parentRemoteId: null,
+      normalizedBase: 'https://nas.example.com:5006',
+    });
+  });
+
+  it('keeps a folder’s key when the folder, the base folder or the server’s address is renamed, and changes it for another member [CONN-R36]', async () => {
+    const ports = portsDouble();
+    const folder = (path: string, name: string) => ({
+      idSupport: 'provided' as const,
+      truncated: false,
+      parentRemoteId: CLIENTS_ID,
+      folders: [{ name, path, remoteId: 'oc-fileid:1001' }],
+    });
+    ports.listSubfolders
+      .mockResolvedValueOnce(folder('/clients/Acme AG', 'Acme AG'))
+      // The folder and its base folder were renamed on the server.
+      .mockResolvedValueOnce(
+        folder('/customers/Acme Holding AG', 'Acme Holding AG'),
+      )
+      .mockResolvedValueOnce(folder('/clients/Acme AG', 'Acme AG'));
+    // The second listing reaches the NAS by its IP address, the first and the
+    // third by its host name.
+    ports.resolveSession
+      .mockResolvedValueOnce({ success: true, session: SESSION })
+      .mockResolvedValueOnce({
+        success: true,
+        session: { ...SESSION, baseUrl: 'https://192.168.1.20:5006' },
+      })
+      .mockResolvedValueOnce({ success: true, session: SESSION });
+    const run = await open({ ports });
+    const keyOf = (answer: Awaited<ReturnType<typeof run.listFolders>>) =>
+      answer.ok ? answer.folders[0]?.externalItemId : undefined;
+    const before = await run.listFolders({
+      member: 'user_ada',
+      baseFolder: '/clients',
+    });
+    const after = await run.listFolders({
+      member: 'user_ada',
+      baseFolder: '/customers',
+    });
+    expect(keyOf(before)).toBe(`webdav-folder:${ADA_SCOPE}#oc-fileid%3A1001`);
+    expect(keyOf(after)).toBe(keyOf(before));
+    // Lena reads the same folder with her own connection: her projects are
+    // her own.
+    vi.mocked(authorizeActorRun).mockResolvedValue({
+      ...ADA,
+      userId: 'user_lena',
+    } as never);
+    const lena = await run.listFolders({
+      member: 'user_lena',
+      baseFolder: '/clients',
+    });
+    expect(keyOf(lena)).toMatch(
+      /^webdav-folder:[0-9a-f]{16}#oc-fileid%3A1001$/,
+    );
+    expect(keyOf(lena)).not.toBe(keyOf(before));
+  });
+
+  it('gives the same folder another key under another base folder [CONN-R36]', async () => {
+    const ports = portsDouble();
+    const under = (parentRemoteId: string) => ({
+      idSupport: 'provided' as const,
+      truncated: false,
+      parentRemoteId,
+      folders: [
+        { name: 'Acme AG', path: '/clients/Acme AG', remoteId: 'oc-fileid:7' },
+      ],
+    });
+    ports.listSubfolders
+      .mockResolvedValueOnce(under(CLIENTS_ID))
+      .mockResolvedValueOnce(under('oc-fileid:101'));
+    const run = await open({ ports });
+    const keyOf = (answer: Awaited<ReturnType<typeof run.listFolders>>) =>
+      answer.ok ? answer.folders[0]?.externalItemId : undefined;
+    const first = keyOf(
+      await run.listFolders({ member: 'user_ada', baseFolder: '/clients' }),
+    );
+    const second = keyOf(
+      await run.listFolders({ member: 'user_ada', baseFolder: '/clients' }),
+    );
+    expect(first).toMatch(/^webdav-folder:[0-9a-f]{16}#oc-fileid%3A7$/);
+    expect(second).toMatch(/^webdav-folder:[0-9a-f]{16}#oc-fileid%3A7$/);
+    expect(second).not.toBe(first);
   });
 
   it('gives no folder an id when the server gives none, whatever it listed [CONN-R36]', async () => {
@@ -742,20 +875,18 @@ describe('a folder is matched by the id its server gives it [CONN-R36]', () => {
     ports.listSubfolders.mockResolvedValue({
       idSupport: 'none',
       truncated: false,
+      parentRemoteId: null,
       folders: [
         { name: 'Acme AG', path: '/clients/Acme AG', remoteId: '1001' },
       ],
     });
-    const run = await open({ ports });
-    const answer = await run.listFolders({
-      member: 'user_ada',
-      baseFolder: '/clients',
-    });
+    const answer = await ask(ports);
     expect(answer).toMatchObject({
       ok: true,
       idSupport: 'none',
       folders: [{ remoteId: null, externalItemId: null }],
     });
+    expect(ports.folderScope).not.toHaveBeenCalled();
     expect(ports.folderKey).not.toHaveBeenCalled();
   });
 });
@@ -769,6 +900,7 @@ describe('what the server said of a listing is passed on [CONN-R36]', () => {
         idSupport: 'none',
         reason,
         truncated: false,
+        parentRemoteId: null,
         folders: [],
       });
       const run = await open({ ports });
@@ -809,6 +941,7 @@ describe('what the server said of a listing is passed on [CONN-R36]', () => {
     ports.listSubfolders.mockResolvedValue({
       idSupport: 'provided',
       truncated: true,
+      parentRemoteId: CLIENTS_ID,
       folders: [
         { name: 'Acme AG', path: '/clients/Acme AG', remoteId: '1001' },
       ],
@@ -822,7 +955,7 @@ describe('what the server said of a listing is passed on [CONN-R36]', () => {
 
 describe('a folder’s project is found, made and renamed [CONN-R37]', () => {
   it('finds projects by their canonical keys in this organization only, answering under the keys asked [CONN-R37]', async () => {
-    const decomposed = 'webdav-folder:https://nas#Z\u0075\u0308rich';
+    const decomposed = `webdav-folder:${ADA_SCOPE}#Z\u0075\u0308rich`;
     const composed = decomposed.normalize('NFC');
     const { sql, queries } = recordingSql([
       {
@@ -832,7 +965,7 @@ describe('a folder’s project is found, made and renamed [CONN-R37]', () => {
         archivedAt: null,
       },
       {
-        externalItemId: 'webdav-folder:https://nas#2',
+        externalItemId: `webdav-folder:${ADA_SCOPE}#2`,
         id: 'proj_2',
         name: 'Old',
         archivedAt: 1_700_000_000_000,
@@ -842,12 +975,12 @@ describe('a folder’s project is found, made and renamed [CONN-R37]', () => {
     queries.length = 0;
     const found = await run.findProjects([
       decomposed,
-      'webdav-folder:https://nas#2',
+      `webdav-folder:${ADA_SCOPE}#2`,
     ]);
     expect(queries).toHaveLength(1);
     expect(queries[0]?.values).toEqual([
       'org_9',
-      [composed, 'webdav-folder:https://nas#2'],
+      [composed, `webdav-folder:${ADA_SCOPE}#2`],
     ]);
     expect(queries[0]?.text).toContain('org_id =');
     expect(found.get(decomposed)).toEqual({
@@ -855,7 +988,7 @@ describe('a folder’s project is found, made and renamed [CONN-R37]', () => {
       name: 'Zürich',
       archived: false,
     });
-    expect(found.get('webdav-folder:https://nas#2')).toMatchObject({
+    expect(found.get(`webdav-folder:${ADA_SCOPE}#2`)).toMatchObject({
       archived: true,
     });
   });
@@ -873,14 +1006,14 @@ describe('a folder’s project is found, made and renamed [CONN-R37]', () => {
     const run = await open();
     await expect(
       run.createProject({
-        externalItemId: 'webdav-folder:https://nas#1001',
+        externalItemId: `webdav-folder:${ADA_SCOPE}#1001`,
         name: 'Acme AG',
         teamIds: ['team_sales'],
       }),
     ).resolves.toEqual({ ok: true, projectId: 'proj_new' });
     expect(createProject).toHaveBeenCalledWith(expect.anything(), SYSTEM, {
       name: 'Acme AG',
-      externalItemId: 'webdav-folder:https://nas#1001',
+      externalItemId: `webdav-folder:${ADA_SCOPE}#1001`,
       teamIds: ['team_sales'],
       deriveKeyOnCollision: true,
     });
