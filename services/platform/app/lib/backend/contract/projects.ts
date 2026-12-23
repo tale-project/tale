@@ -337,14 +337,18 @@ export interface ProjectsContract {
       _id: string;
       name: string;
       parentId: undefined | string;
-      /** Set on the folder the project's sync fills: the sync and how it is
-       * doing. */
-      syncConfigId?: string;
-      sync?: DocumentSyncHealth;
-      /** At, inside or above the folder the sync fills: the sync's to keep,
-       * so the row offers no delete. */
+      /** A folder the project's sync fills: the sync's to keep, so the row
+       * offers no delete. */
       inSyncedTree?: boolean;
     }>;
+  };
+  /** How the project's sync is doing, for anyone who can read the project;
+   * `null` when it has none that is syncing. The project's, not a folder's:
+   * its files sit at the project's root with no folder of their own. */
+  'projects/queries:getProjectSync': {
+    kind: 'query';
+    args: { organizationId: string; projectId: string };
+    returns: DocumentSyncHealth | null;
   };
   'projects/queries:listProjects': {
     kind: 'query';
