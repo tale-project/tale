@@ -342,9 +342,18 @@ describe('the id of a file of a project’s sync [WDSRC-R35]', () => {
     for (const named of ['nas.example.com', 'Projects', 'Alpha', 'https']) {
       expect(id).not.toContain(named);
     }
-    // Another path above the same folder, or another address, makes the same
-    // id: only the key and what is below the folder are in it.
-    expect(folderItemId(key, ['plan.pdf'])).toBe(id);
+    // The same folder reached at another address has the same key where the
+    // server gives its parent an id, so the file has the same id: only the key
+    // and what is below the folder are in it.
+    const atAnotherAddress = folderKey(
+      folderScope({
+        memberId: 'user_ada',
+        parentRemoteId: 'oc-fileid:100',
+        normalizedBase: 'https://nas.example.org',
+      }),
+      'oc-fileid:1234',
+    );
+    expect(folderItemId(atAnotherAddress, ['plan.pdf'])).toBe(id);
   });
 
   it('reads back the key and the segments it was made of, whatever they hold [WDSRC-R35]', () => {
