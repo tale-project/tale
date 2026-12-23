@@ -312,10 +312,11 @@ dashboard URL (`/dashboard/AbCd…/chat`).
   `NODE_EXTRA_CA_CERTS` (or `TALE_EXTRA_CA_CERTS_B64`) as well. Remove the
   container with `docker rm -f qa-nas` afterwards.
 - **A WebDAV server that gives its folders an id** — automations F246–F251
-  and B49–B53 and projects F90–F92 and B45 turn the folders of one server
+  and B49–B56 and projects F90–F92 and B45 turn the folders of one server
   folder into projects, and a folder is followed through a rename by the id
   its server gives it. The Apache `mod_dav` above gives none: a run against it
-  fails with **The server gives its folders no id** (AUTO-B51). A second
+  fails with **The server gives its folders no id** (AUTO-B51). A folder the
+  account may not read answers 401 there (AUTO-B56). A second
   organization of the same Tale does: as an owner of it, create the folders
   `Clients/Acme AG` (holding `Offer 2026.txt`) and `Clients/Beta GmbH`
   (holding `Annex A.txt`) under Knowledge › Documents, generate a WebDAV app

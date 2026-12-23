@@ -462,9 +462,9 @@ projects-list row ⋯ menu.
   the field, press Arrow Down → focus moves to the first row; Escape closes the
   menu, and reopening shows every row again.
 - [ ] `PROJ-F90` · **After AUTO-F249's first run, open Projects and each new
-  project's Files** (`projects.navigation.files`) → two projects named exactly
-  `Acme AG` and `Beta GmbH`, open to every member (Audience empty). Each Files
-  tab holds only its own folder's files at the top level (`Offer 2026.txt` in
+  project's Knowledge tab** (`projects.navigation.files`) → two projects named
+  exactly `Acme AG` and `Beta GmbH`, open to every member (Audience empty). Each
+  Knowledge tab holds only its own folder's files at the top level (`Offer 2026.txt` in
   one, `Annex A.txt` in the other), with no folder named after the NAS
   folder, each row without **Delete**; the other project's file is in
   neither, and Knowledge › Documents lists none of them. With a real model

@@ -1,6 +1,6 @@
 # Automations
 
-> **Prefix** `AUTO-` · **Reset** none · **Cost** 255 boxes
+> **Prefix** `AUTO-` · **Reset** none · **Cost** 258 boxes
 
 Exercise the draft→deploy→version automation surface: each automation is one
 workflow document under a name, with an append-only version history, at most
@@ -2386,6 +2386,30 @@ output:
       no member of the organization, and select Run now** → the run fails with
       `automationRuns.runtime.codes.FOLDER_PROJECTS_MEMBER_UNKNOWN.title`,
       naming the id, and no server is asked.
+- [ ] `AUTO-B54` · **Set `member` in the fixed input to `user:` followed by the
+      id of the member who connected the NAS, and select Run now** → the run
+      fails with
+      `automationRuns.runtime.codes.FOLDER_PROJECTS_MEMBER_UNKNOWN.title`,
+      naming that spelling, though the member exists; set it back to the bare
+      id → the next run succeeds.
+- [ ] `AUTO-B55` · **Name a member whose role is Editor and who belongs to no
+      team in `teamIds`, with one team named, and select Run now** → the run
+      fails at its step with
+      `automationRuns.runtime.codes.FOLDER_PROJECTS_MEMBER_CANNOT_SYNC.title`,
+      its cause saying the member belongs to none of the teams, and no project
+      is made (Projects lists nothing new). Name a Member-role account instead
+      → the cause says the role may not add files to the knowledge base. Name
+      an Admin, or an Editor of the team → every folder gets its project.
+- [ ] `AUTO-B56` · **In the Apache stand-in of [setup.md](../setup.md), make
+      the folder `Shared/Private`, add `<Directory "/dav/Shared/Private">
+      Require user nobody </Directory>` to its conf and restart it (Apache
+      answers `nasuser` there with 401, not 403), set `baseFolder` to
+      `"/Shared/Private"` and select Run now** → the run fails with
+      `automationRuns.runtime.codes.FOLDER_PROJECTS_LISTING_FAILED.title`, its
+      technical details saying the account may lack permission for the folder,
+      and the member's Documents dialog does not ask to reconnect
+      (`documents.syncHealth.badge.needsReauth` is not shown) and their other
+      syncs go on.
 
 ## Run liveness — chaos recovery (backend, scripted)
 
