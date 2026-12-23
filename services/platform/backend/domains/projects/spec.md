@@ -360,3 +360,9 @@ model, instructions and tools for their own declarations. The standard agent is 
 - **The secrets an agent is granted**: names that are not stored are dropped from a save, or
   refused when the caller asks for that (`PROJECT_AGENT_SECRET_UNKNOWN`).
 - **Projects over the REST API** (`rest/v1-projects.ts`).
+- **What a deleted project's sync leaves behind** (PROJ-R30): the sync row goes with the project's row
+  by a foreign key, which the migration's own test and the real-Postgres check of a project's WebDAV
+  sync hold (that check deletes the project row directly; no test runs the delete service over a
+  real database). The files kept in the library keep their server identity and binding, so a new
+  project of the same server folder meets them as documents outside the project until they are
+  removed.

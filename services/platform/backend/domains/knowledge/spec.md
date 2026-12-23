@@ -92,10 +92,6 @@ project files out. A search of one project covers that project's files only, and
 caller cannot read the project it is answered as if the project did not exist. A request that
 names a project in its body is refused.
 
-The search by name in the app is another search: it finds a document by its title among the
-library's and the files of every project the person may open, and names a project's file as that
-project's. For someone who cannot open a project its files are not in it either.
-
 - **Example**: A travel policy is restricted to the Finance team. Noah is in Finance, Mia is
   not, and Ada is an admin in no team. All three search for "travel budget" → Noah and Ada get
   passages from the policy, Mia gets none of it.
@@ -434,6 +430,11 @@ exception: it is opened on every scan. **Scan now** asks the same way as a sched
   of this, which the guard does not read.
 - **Moving a document** between teams, projects and folders, and the folder filter of a
   search (`service.ts`).
+- **The search by name in the app** is another search than the one above: it finds a document by its
+  title among the library's and the files of every project the person may open, names a project's
+  file as that project's, and leaves it out for someone who cannot open the project
+  (`documents/routes.ts`). Only the real-Postgres check of a project's WebDAV sync holds it; no test
+  of this workspace's own does.
 - **Emails in the index**: which emails are indexed, and when (`message-index.ts`).
 - **Reading a document's text**: paging (`core/knowledge/fetch.ts`,
   `core/knowledge/document_text.ts`). Reading a file whose index is not ready is chat's
