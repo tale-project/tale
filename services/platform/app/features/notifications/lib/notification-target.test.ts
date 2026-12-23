@@ -135,6 +135,21 @@ describe('personalNotificationTarget', () => {
     });
   });
 
+  // A project's sync has no row in the library: the project's Files tab is
+  // where it is marked as broken.
+  it('routes the failure row of a project’s sync to the project’s Files tab [NOTIF-R3]', () => {
+    expect(
+      personalNotificationTarget({
+        organizationId: ORG,
+        taskId: undefined,
+        params: { syncConfigId: 'cfg_1', projectId: 'proj_xyz' },
+      }),
+    ).toEqual({
+      to: '/dashboard/$id/projects/$projectId/files',
+      params: { id: ORG, projectId: 'proj_xyz' },
+    });
+  });
+
   it('routes a root-level cloud-sync failure row to the documents root', () => {
     expect(
       personalNotificationTarget({

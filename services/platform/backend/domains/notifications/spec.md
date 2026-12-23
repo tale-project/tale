@@ -38,6 +38,7 @@ Both the HTML part and the plain-text part carry it.
 | a conversation | the conversation, in the list its status puts it in |
 | a document in a project | the project's **Files** tab, in the document's folder |
 | a document in the library | the organization's document list |
+| a failing sync of a project | the project's **Files** tab, where the sync is marked |
 | a request for credits | the budget rules |
 | a run with no task, in a project or not | the run |
 | nothing in particular | the organization's dashboard |

@@ -125,7 +125,9 @@ export const PERSONAL_LINK_CASES: Record<
   },
   // The Documents listing that holds the synced item's row — its parent
   // folder, so the failure badge is in view; a root-level sync omits
-  // `hubFolderId` and lands on the root listing.
+  // `hubFolderId` and lands on the root listing. A project's sync names its
+  // `projectId` instead and opens the project's Files tab: pinned beside each
+  // builder (`personal_notification_url.test.ts`, `notification-target.test.ts`).
   cloud_sync_failed: {
     row: {
       params: {

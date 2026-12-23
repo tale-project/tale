@@ -78,8 +78,13 @@ export function buildPersonalNotificationUrl(args: {
     return `${base}/dashboard/${args.organizationId}/documents?${docSearch}`;
   }
   // A cloud-sync failure row opens the listing that shows the synced item
-  // (its folder, or the root) — parity with `personalNotificationTarget`.
+  // (its folder, or the root) — parity with `personalNotificationTarget`. A
+  // project's sync has no row in the library: the project's Files tab marks
+  // it, and is where the row opens.
   if (typeof args.params?.syncConfigId === 'string') {
+    if (typeof projectId === 'string') {
+      return `${base}/dashboard/${args.organizationId}/projects/${encodeURIComponent(projectId)}/files`;
+    }
     const hubFolderId = args.params.hubFolderId;
     const folderSearch =
       typeof hubFolderId === 'string'

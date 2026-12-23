@@ -932,7 +932,7 @@ describe('the run of a project’s sync', () => {
     expect(reapEmptyAncestorFolders).toHaveBeenCalledTimes(1);
   });
 
-  it('tells its owner of a failure without a library folder to open [ODRIVE-R14]', async () => {
+  it('tells its owner of a failure with the project to open, and no library folder [ODRIVE-R17]', async () => {
     const adapter = adapterFor({
       resolveToken: vi.fn(() =>
         Promise.resolve({
@@ -952,6 +952,12 @@ describe('the run of a project’s sync', () => {
     expect(notifyUser).toHaveBeenCalledOnce();
     const notice = vi.mocked(notifyUser).mock.calls[0]?.[1];
     expect(notice?.params).not.toHaveProperty('hubFolderId');
+    // The project is where the broken sync is marked: the bell and the email
+    // open its Files tab.
+    expect(notice?.params).toMatchObject({
+      syncConfigId: 'cfg-1',
+      projectId: 'proj-1',
+    });
     // The listing folder is a library concept: nothing looked one up.
     expect(findHubFolderByPath).not.toHaveBeenCalled();
   });
