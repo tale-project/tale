@@ -248,6 +248,7 @@ function runOf(
         return {
           ok: true,
           parentPath,
+          baseUrl: resolved.session.baseUrl,
           idSupport: listing.idSupport,
           ...(listing.reason === undefined ? {} : { reason: listing.reason }),
           truncated: listing.truncated,
@@ -413,12 +414,16 @@ function runOf(
     },
 
     async boundProjects({
+      member,
+      baseUrl,
       parentPath,
     }): Promise<readonly FolderProjectBound[]> {
-      const syncs = await ports.listProjectSyncs({
-        organizationId,
-        parentPath,
-      });
+      // A parent path is a path on SOME server, and what a member's account
+      // sees of it is theirs: only the syncs of this member's connection to
+      // this server say which projects this listing could have held.
+      const syncs = (
+        await ports.listProjectSyncs({ organizationId, parentPath })
+      ).filter((entry) => entry.userId === member && entry.baseUrl === baseUrl);
       if (syncs.length === 0) return [];
       const rows = await sql<
         { id: string; name: string; archivedAt: number | null }[]

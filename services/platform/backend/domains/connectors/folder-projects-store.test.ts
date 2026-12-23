@@ -653,6 +653,7 @@ describe('a folder is matched by the id its server gives it [CONN-R36]', () => {
     ).resolves.toEqual({
       ok: true,
       parentPath: '/clients',
+      baseUrl: 'https://nas.example.com:5006',
       idSupport: 'provided',
       truncated: false,
       folders: [
@@ -723,6 +724,21 @@ describe('what the server said of a listing is passed on [CONN-R36]', () => {
     });
     expect(answer).toMatchObject({ ok: true, idSupport: 'provided' });
     expect(answer).not.toHaveProperty('reason');
+  });
+
+  it('says which server the folders were read from, so their syncs can be told from another server’s [CONN-R39]', async () => {
+    const ports = portsDouble();
+    ports.resolveSession.mockResolvedValue({
+      success: true,
+      session: { ...SESSION, baseUrl: 'https://geneva.example.com' },
+    });
+    const run = await open({ ports });
+    await expect(
+      run.listFolders({ member: 'user_ada', baseFolder: '/clients' }),
+    ).resolves.toMatchObject({
+      ok: true,
+      baseUrl: 'https://geneva.example.com',
+    });
   });
 
   it('says a listing the server cut is cut, however few folders it holds [CONN-R39]', async () => {
@@ -996,13 +1012,44 @@ describe('a project gets one sync of its folder [CONN-R38]', () => {
   });
 });
 
+/** The connection a pass reads the base folder with. */
+const ADA_BOUND = {
+  member: 'user_ada',
+  baseUrl: SESSION.baseUrl,
+  parentPath: '/clients',
+};
+
+/** One sync of a project, as the sync domain lists it. */
+const ADA_SYNC = {
+  projectId: 'proj_1',
+  userId: 'user_ada',
+  baseUrl: SESSION.baseUrl as string | null,
+  remoteId: '1001' as string | null,
+  remotePath: '/clients/Acme AG',
+};
+
 describe('a project whose folder is gone is found among the syncs of the base folder [CONN-R39]', () => {
   it('joins the syncs of the base folder with this organization’s projects, and drops one whose project is not here [CONN-R39]', async () => {
     const ports = portsDouble();
     ports.listProjectSyncs.mockResolvedValue([
-      { projectId: 'proj_1', remoteId: '1001', remotePath: '/clients/Acme AG' },
-      { projectId: 'proj_2', remoteId: null, remotePath: '/clients/Old' },
-      { projectId: 'proj_other', remoteId: '9', remotePath: '/clients/Zed' },
+      {
+        ...ADA_SYNC,
+        projectId: 'proj_1',
+        remoteId: '1001',
+        remotePath: '/clients/Acme AG',
+      },
+      {
+        ...ADA_SYNC,
+        projectId: 'proj_2',
+        remoteId: null,
+        remotePath: '/clients/Old',
+      },
+      {
+        ...ADA_SYNC,
+        projectId: 'proj_other',
+        remoteId: '9',
+        remotePath: '/clients/Zed',
+      },
     ]);
     const { sql, queries } = recordingSql([
       { id: 'proj_1', name: 'Acme AG', archivedAt: null },
@@ -1010,7 +1057,7 @@ describe('a project whose folder is gone is found among the syncs of the base fo
     ]);
     const run = await open({ sql, ports, organizationId: 'org_9' });
     queries.length = 0;
-    const bound = await run.boundProjects({ parentPath: '/clients' });
+    const bound = await run.boundProjects(ADA_BOUND);
     expect(ports.listProjectSyncs).toHaveBeenCalledWith({
       organizationId: 'org_9',
       parentPath: '/clients',
@@ -1041,9 +1088,56 @@ describe('a project whose folder is gone is found among the syncs of the base fo
     const { sql, queries } = recordingSql();
     const run = await open({ sql });
     queries.length = 0;
-    await expect(
-      run.boundProjects({ parentPath: '/clients' }),
-    ).resolves.toEqual([]);
+    await expect(run.boundProjects(ADA_BOUND)).resolves.toEqual([]);
+    expect(queries).toEqual([]);
+  });
+
+  it('keeps only the syncs of this member’s connection to this server, whatever the parent path says [CONN-R39]', async () => {
+    // The parent path is a path on SOME server: two NAS with a share called
+    // /clients, and two members who see different folders of one NAS, are
+    // four sets of syncs under one path, and only one is this pass's to
+    // call gone.
+    const ports = portsDouble();
+    ports.listProjectSyncs.mockResolvedValue([
+      { ...ADA_SYNC, projectId: 'proj_mine', remoteId: '1' },
+      {
+        ...ADA_SYNC,
+        projectId: 'proj_geneva',
+        remoteId: '2',
+        baseUrl: 'https://geneva.example.com',
+      },
+      {
+        ...ADA_SYNC,
+        projectId: 'proj_lena',
+        remoteId: '3',
+        userId: 'user_lena',
+      },
+      { ...ADA_SYNC, projectId: 'proj_unread', remoteId: '4', baseUrl: null },
+    ]);
+    const { sql, queries } = recordingSql([
+      { id: 'proj_mine', name: 'Mine', archivedAt: null },
+    ]);
+    const run = await open({ sql, ports });
+    queries.length = 0;
+    const bound = await run.boundProjects(ADA_BOUND);
+    expect(bound.map((entry) => entry.projectId)).toEqual(['proj_mine']);
+    // Nothing of the others is read, not even their projects.
+    expect(queries[0]?.values).toEqual(['org_1', ['proj_mine']]);
+  });
+
+  it('asks no project when every sync under the base folder is another connection’s [CONN-R39]', async () => {
+    const ports = portsDouble();
+    ports.listProjectSyncs.mockResolvedValue([
+      {
+        ...ADA_SYNC,
+        projectId: 'proj_geneva',
+        baseUrl: 'https://geneva.example.com',
+      },
+    ]);
+    const { sql, queries } = recordingSql();
+    const run = await open({ sql, ports });
+    queries.length = 0;
+    await expect(run.boundProjects(ADA_BOUND)).resolves.toEqual([]);
     expect(queries).toEqual([]);
   });
 

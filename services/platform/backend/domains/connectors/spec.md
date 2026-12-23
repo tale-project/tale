@@ -465,11 +465,14 @@ decision.
 A project bound to the base folder whose folder id the listing no longer holds is reported as gone.
 It is archived only when the step says `archive`, and no project is ever deleted. A listing that
 failed, came back empty, was cut at 500 folders or by the server, or lacks an id for a folder it
-lists says nothing about what is gone, so nothing is.
+lists says nothing about what is gone, so nothing is. Only the syncs of this member's connection
+to this server count as bound to the base folder: a base folder's path is a path on some server,
+and what another account sees of it is its own.
 
 - **Example**: Noah's step archives gone folders, and a NAS share is unmounted for an hour → the
   listing is empty and no project is archived. Later "Beta GmbH" is deleted for good → its project
-  is archived at the next pass.
+  is archived at the next pass. The Geneva NAS has a `/Clients` share too, and its projects are
+  not archived when the Zurich NAS's step runs.
 
 ### CONN-R40 · One folder's failure never stops the others
 

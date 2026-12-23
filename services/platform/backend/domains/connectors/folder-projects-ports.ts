@@ -49,6 +49,12 @@ export interface FolderIdentityListing {
 /** A project's sync, as the store needs to read it. */
 export interface ProjectSyncConfig {
   readonly projectId: string;
+  /** The member whose connection the sync runs under. */
+  readonly userId: string;
+  /** The address of the server the sync reads, as its connection names it;
+   * null for a sync whose folder id is of a shape this build does not
+   * read. A parent folder's path alone does not say which server it is on. */
+  readonly baseUrl: string | null;
   /** The id the folder had when the sync was made; null for one made
    * without. */
   readonly remoteId: string | null;
@@ -150,7 +156,11 @@ function notJoined(what: string): () => Promise<never> {
  *    passes that same string to both, so a sync is found under the folder
  *    it was made for. A sync with the folder's own id answers `existing`
  *    whatever path it holds. A refusal of the project's own, that it is
- *    archived, answers `archived`.
+ *    archived, answers `archived`. A config's `userId` is its member, and
+ *    its `baseUrl` is the server of its item id
+ *    (`parseWebdavItemId(itemId)?.baseUrl ?? null`): the parent path of a
+ *    sync does not hold the server, so the store keeps only the syncs of
+ *    the connection it is reading.
  */
 export function liveFolderProjectsPorts(): FolderProjectsPorts {
   return {

@@ -531,6 +531,7 @@ const folderProjectsStore: WorkflowFolderProjectsStore = {
           Promise.resolve({
             ok: true,
             parentPath: '/Clients',
+            baseUrl: 'https://nas.example.com',
             idSupport: 'provided',
             truncated: false,
             folders: [

@@ -89,6 +89,8 @@ interface WorldSync {
   organizationId: string;
   projectId: string;
   member: string;
+  /** The server the sync reads. */
+  baseUrl?: string;
   path: string;
   remoteId: string;
   parentPath: string;
@@ -104,6 +106,8 @@ interface World {
   reason?: FolderIdReason;
   /** The server cut the listing, whatever its size. */
   truncated: boolean;
+  /** The server the listing is read from. */
+  baseUrl: string;
   parentPath: string;
   projects: WorldProject[];
   syncs: WorldSync[];
@@ -114,6 +118,7 @@ function newWorld(overrides: Partial<World> = {}): World {
     folders: [],
     idSupport: 'provided',
     truncated: false,
+    baseUrl: SERVER,
     parentPath: '/Clients',
     projects: [],
     syncs: [],
@@ -143,6 +148,7 @@ function storeOver(world: World) {
         Promise.resolve({
           ok: true,
           parentPath: world.parentPath,
+          baseUrl: world.baseUrl,
           idSupport: world.idSupport,
           ...(world.reason === undefined ? {} : { reason: world.reason }),
           truncated: world.truncated,
@@ -198,6 +204,7 @@ function storeOver(world: World) {
               organizationId,
               projectId,
               member,
+              baseUrl: world.baseUrl,
               path: folder.path,
               remoteId: folder.remoteId,
               parentPath,
@@ -210,13 +217,15 @@ function storeOver(world: World) {
         },
       ),
       boundProjects: vi.fn<FolderProjectsRun['boundProjects']>(
-        ({ parentPath }) =>
+        ({ member, baseUrl, parentPath }) =>
           Promise.resolve(
             world.syncs
               .filter(
                 (s) =>
                   s.organizationId === organizationId &&
-                  s.parentPath === parentPath,
+                  s.parentPath === parentPath &&
+                  s.member === member &&
+                  (s.baseUrl ?? world.baseUrl) === baseUrl,
               )
               .flatMap((s) => {
                 const project = mine().find((p) => p.id === s.projectId);
@@ -531,7 +540,11 @@ describe('the base folder is a path inside the connection [CONN-R35]', () => {
     });
     // The server's own spelling of the folder, as the store normalised it.
     expect(run.ensureSync.mock.calls[0]?.[0].parentPath).toBe('/Clients');
-    expect(run.boundProjects).toHaveBeenCalledWith({ parentPath: '/Clients' });
+    expect(run.boundProjects).toHaveBeenCalledWith({
+      member: 'user_ada',
+      baseUrl: SERVER,
+      parentPath: '/Clients',
+    });
   });
 
   it('handles exactly the folders the listing gives, in path order, with no deeper walk [CONN-R35]', async () => {
@@ -923,6 +936,7 @@ describe('each project gets one sync of its folder [CONN-R38]', () => {
         organizationId: 'org_1',
         projectId: acme?.id,
         member: 'user_ada',
+        baseUrl: SERVER,
         path: '/Clients/Acme AG',
         remoteId: '1001',
         parentPath: '/Clients',
@@ -931,6 +945,7 @@ describe('each project gets one sync of its folder [CONN-R38]', () => {
         organizationId: 'org_1',
         projectId: beta?.id,
         member: 'user_ada',
+        baseUrl: SERVER,
         path: '/Clients/Beta GmbH',
         remoteId: '1002',
         parentPath: '/Clients',
@@ -1125,6 +1140,61 @@ describe('a project whose folder is gone is reported, and archived only when ask
     expect(answer.folders.filter((row) => row.action === 'gone')).toHaveLength(
       1,
     );
+  });
+
+  it('asks for the syncs of the member’s own connection under the base folder, on the server it read [CONN-R39]', async () => {
+    const world = newWorld({
+      folders: [ACME],
+      baseUrl: 'https://nas.example.com:5006',
+    });
+    const h = harness(world);
+    await h.sync();
+    expect(h.runFor().boundProjects).toHaveBeenCalledWith({
+      member: 'user_ada',
+      baseUrl: 'https://nas.example.com:5006',
+      parentPath: '/Clients',
+    });
+  });
+
+  it('keeps another server’s and another member’s projects out of this one’s gone list [CONN-R39]', async () => {
+    const world = newWorld({ folders: [ACME, BETA] });
+    const h = harness(world);
+    await h.sync();
+    // The same parent path on a second server, and on the same server for a
+    // second member: neither is this connection's to call gone.
+    world.syncs.push(
+      {
+        organizationId: 'org_1',
+        projectId: 'proj_geneva',
+        member: 'user_ada',
+        baseUrl: 'https://geneva.example.com',
+        path: '/Clients/Geneva Ltd',
+        remoteId: '9001',
+        parentPath: '/Clients',
+      },
+      {
+        organizationId: 'org_1',
+        projectId: 'proj_lena',
+        member: 'user_lena',
+        baseUrl: SERVER,
+        path: '/Clients/Lena AG',
+        remoteId: '9002',
+        parentPath: '/Clients',
+      },
+    );
+    world.projects.push(
+      ...['proj_geneva', 'proj_lena'].map((id) => ({
+        id,
+        organizationId: 'org_1',
+        key: id,
+        name: id,
+        archived: false,
+        teamIds: [],
+      })),
+    );
+    const answer = await h.sync({ onFolderGone: 'archive' });
+    expect(answer.gone).toBe(0);
+    expect(world.projects.filter((p) => p.archived)).toEqual([]);
   });
 
   it('keeps another base folder’s projects out of this one’s gone list [CONN-R39]', async () => {
