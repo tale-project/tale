@@ -361,10 +361,13 @@ refused all the same. A folder missing from a cut list is not known to be gone.
 
 Asked which subfolder of a folder carries a given id, Tale answers the one that does, under whatever
 name it has now. It answers nothing when no folder has the id and when the listing is not keyed by id
-(WDSRC-R30); it never falls back to a name.
+(WDSRC-R30); it never falls back to a name. When the listing was cut (WDSRC-R31) and the id is not in
+what was listed, it fails instead of answering nothing, because the folder may be beyond the cut.
 
 - **Example**: Ada renamed `Alpha` to `Alpha 2027` on her Nextcloud → asking `Projects` for
   `oc-fileid:1234` finds `Alpha 2027`; on a NAS that serves no ids it finds nothing.
+- **Example**: Noah's `Projects` holds 12,000 folders and the one asked for is not among the first
+  10,000 → the lookup fails and says the list was cut; it does not answer that the folder is gone.
 
 ### WDSRC-R33 · A folder's key is its server's address and its id, never its path
 
