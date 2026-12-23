@@ -145,10 +145,14 @@ export async function triggerMemberRefusal(
  * whose live versions has a step that acts with a member's connection, so it
  * cannot be the only place that answers, and the run asks later whether the
  * namer may name them (`mayRunUseConnectionOf`). The same member saved again
- * leaves the namer as recorded, so that a developer who edits the base folder
- * answers for nothing, unless the person saving is the member or an owner or
- * admin, who take the naming over: that is how a refused automation is made
- * lendable again. A trigger that names no member has no namer.
+ * leaves the namer as recorded while that person may still name them, so that
+ * a developer who edits the base folder answers for nothing and an admin who
+ * moves the schedule of the member's own pass does not become the one the
+ * member's connection depends on. When the one recorded can no longer name
+ * them (nobody was recorded, a person who may not, one who left), the member
+ * or an owner or admin who saves it takes the naming over: that is how a
+ * refused automation is made lendable again. A trigger that names no member
+ * has no namer.
  */
 export async function triggerMemberNamer(
   db: Sql | TransactionSql,
@@ -164,6 +168,16 @@ export async function triggerMemberNamer(
   const member = memberNamedBy(args.next);
   if (member === null) return null;
   if (member !== memberNamedBy(args.previous)) return args.actor;
+  if (
+    args.recorded !== null &&
+    (await mayNameMember(db, {
+      organizationId: args.organizationId,
+      actor: args.recorded,
+      member,
+    }))
+  ) {
+    return args.recorded;
+  }
   const mayTakeOver = await mayNameMember(db, {
     organizationId: args.organizationId,
     actor: args.actor,
