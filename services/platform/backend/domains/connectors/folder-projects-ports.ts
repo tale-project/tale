@@ -18,7 +18,7 @@ import { SyncConfigError } from '../onedrive/service.ts';
 import { ProjectError } from '../projects/service.ts';
 import {
   createWebdavProjectSyncConfig,
-  findEnclosingWebdavSync,
+  findOverlappingWebdavSync,
   listWebdavProjectSyncConfigs,
   SYNCED_ONCE_SENTENCE,
 } from '../webdav_source/project-sync.ts';
@@ -130,12 +130,19 @@ export interface FolderProjectsPorts {
     args: { organizationId: string; parentPath: string },
   ): Promise<readonly ProjectSyncConfig[]>;
   /** A sync of the organization that holds `remotePath` on the server at
-   * `baseUrl`, or a folder above it: the sync of every folder inside it is
-   * refused for it. Null when none does; else the sentence the file source's
-   * own door refuses with. */
-  findEnclosingSync(
+   * `baseUrl`, which the sync door of a folder there would refuse for: a sync
+   * of that folder, of one inside it or of one above it. With `enclosingOnly`
+   * only the folder itself and the folders above it count, which is what the
+   * sync of every folder directly inside it would meet. Null when none holds
+   * it; else the sentence the file source's own door refuses with. */
+  findHeldSync(
     sql: Sql,
-    args: { organizationId: string; baseUrl: string; remotePath: string },
+    args: {
+      organizationId: string;
+      baseUrl: string;
+      remotePath: string;
+      enclosingOnly?: boolean;
+    },
   ): Promise<{ readonly detail: string } | null>;
 }
 
@@ -196,11 +203,11 @@ async function listProjectSyncs(
   }));
 }
 
-async function findEnclosingSync(
+async function findHeldSync(
   sql: Sql,
-  args: { organizationId: string; baseUrl: string; remotePath: string },
+  args: Parameters<FolderProjectsPorts['findHeldSync']>[1],
 ): Promise<{ readonly detail: string } | null> {
-  const held = await findEnclosingWebdavSync(sql, args);
+  const held = await findOverlappingWebdavSync(sql, args);
   return held === null ? null : { detail: SYNCED_ONCE_SENTENCE };
 }
 
@@ -224,6 +231,6 @@ export function liveFolderProjectsPorts(
     folderKey,
     ensureProjectSync,
     listProjectSyncs,
-    findEnclosingSync,
+    findHeldSync,
   };
 }

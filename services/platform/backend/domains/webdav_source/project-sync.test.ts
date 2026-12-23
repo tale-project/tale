@@ -214,29 +214,34 @@ function configTable(
     if (statement.text.includes('starts_with(item_id')) {
       // The syncs of the organization at, above or below one folder: by item
       // id for a sync known by a path (the folder and each folder above it,
-      // and anything whose id starts with the folder's own followed by a
-      // slash), and by the path it was last seen at for a project's sync known
-      // by its folder's key, which holds no path in its id: the folder's own
-      // path unless the call names an id that the sync's folder does not
-      // have, the folders above it and anything below it.
+      // and, unless only what holds the folder is asked, anything whose id
+      // starts with the folder's own followed by a slash), and by the path it
+      // was last seen at for a project's sync known by its folder's key,
+      // which holds no path in its id: the folder's own path unless the call
+      // names an id that the sync's folder does not have, the folders above
+      // it and, unless only what holds the folder is asked, anything below it.
       const [
         orgId,
         ids,
+        enclosingOnly,
         below,
         keyPrefix,
         exactPath,
         askedId,
         abovePaths,
+        enclosingOnlyKeyed,
         belowPath,
         except,
       ] = params as [
         string,
         string[],
+        boolean,
         string,
         string,
         string,
         string | null,
         string[],
+        boolean,
         string,
         string | null,
       ];
@@ -248,7 +253,7 @@ function configTable(
             (row) =>
               row.orgId === orgId &&
               (ids.includes(row.itemId) ||
-                row.itemId.startsWith(below) ||
+                (!enclosingOnly && row.itemId.startsWith(below)) ||
                 (row.projectId !== null &&
                   row.parentPath !== null &&
                   row.itemId.startsWith(keyPrefix) &&
@@ -257,7 +262,8 @@ function configTable(
                       askedId === null ||
                       row.remoteId === askedId)) ||
                     abovePaths.includes(seenAt(row)) ||
-                    seenAt(row).startsWith(belowPath)))) &&
+                    (!enclosingOnlyKeyed &&
+                      seenAt(row).startsWith(belowPath))))) &&
               (except === null || row.projectId !== except) &&
               (!statement.text.includes('AND project_id IS NOT NULL') ||
                 row.projectId !== null),
@@ -1130,6 +1136,80 @@ describe('a project’s sync known by its folder’s key holds its folder as a p
       configId: 'cfg-beta',
     });
     expect(await asksFor(sql, '/Beta2', true)).toBeNull();
+  });
+});
+
+describe('what holds a folder, asked apart from what lies below it', () => {
+  const held = (itemPath: string, overrides: Partial<Row> = {}): Row => ({
+    id: `cfg-${itemPath}`,
+    orgId: 'org-1',
+    userId: 'noah',
+    itemId: idOf(itemPath),
+    itemName: 'held',
+    itemPath: null,
+    projectId: null,
+    remoteId: null,
+    parentPath: null,
+    status: 'active',
+    ...overrides,
+  });
+  const ask = (
+    rows: Row[],
+    args: { enclosingOnly?: boolean; baseUrl?: string } = {},
+  ) =>
+    findOverlappingWebdavSync(configTable(rows).sql, {
+      organizationId: 'org-1',
+      baseUrl: args.baseUrl ?? BASE,
+      remotePath: '/Clients',
+      ...(args.enclosingOnly === undefined
+        ? {}
+        : { enclosingOnly: args.enclosingOnly }),
+    });
+
+  it('counts the folder itself and each folder above it, the whole server included [WDSRC-R23]', async () => {
+    for (const path of ['/Clients', '/', '/Clients/']) {
+      const found = await ask([held(path === '/Clients/' ? '/' : path)], {
+        enclosingOnly: true,
+      });
+      expect(found, path).toMatchObject({
+        itemId: idOf(path === '/Clients/' ? '/' : path),
+      });
+    }
+  });
+
+  it('counts a stopped sync and a project’s sync as it counts a library one [WDSRC-R23]', async () => {
+    await expect(
+      ask([held('/Clients', { status: 'inactive' })], { enclosingOnly: true }),
+    ).resolves.not.toBeNull();
+    await expect(
+      ask([held('/', { projectId: 'proj-9' })], { enclosingOnly: true }),
+    ).resolves.toMatchObject({ projectId: 'proj-9' });
+  });
+
+  it('leaves out what lies below the folder, which a pass over the folder makes itself [WDSRC-R23]', async () => {
+    // Each folder directly inside `/Clients` has a project and a sync of its
+    // own, and a sync deeper still is below it as well: none of them holds
+    // `/Clients`, though every one of them overlaps it.
+    const below = [
+      held('/Clients/Acme AG', { projectId: 'proj-1' }),
+      held('/Clients/Acme AG/2026'),
+    ];
+    await expect(ask(below, { enclosingOnly: true })).resolves.toBeNull();
+    await expect(ask(below)).resolves.not.toBeNull();
+    await expect(ask(below, { enclosingOnly: false })).resolves.not.toBeNull();
+  });
+
+  it('leaves out a sibling, a name that only starts like the folder, another server and another organization [WDSRC-R23]', async () => {
+    const elsewhere = [
+      held('/Archive'),
+      held('/Clients2'),
+      held('/Clients', {
+        id: 'cfg-other-server',
+        itemId: 'webdav:https://other.example/dav#/Clients',
+      }),
+      held('/Clients', { id: 'cfg-other-org', orgId: 'org-2' }),
+    ];
+    await expect(ask(elsewhere, { enclosingOnly: true })).resolves.toBeNull();
   });
 });
 

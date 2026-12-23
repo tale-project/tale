@@ -581,10 +581,13 @@ function runOf(
       baseUrl,
       parentPath,
     }): Promise<FolderProjectsBaseFolderCheck> {
-      const held = await ports.findEnclosingSync(sql, {
+      // What every folder directly inside would meet: a sync of the base
+      // folder or of one above it. The syncs below it are the pass's own.
+      const held = await ports.findHeldSync(sql, {
         organizationId,
         baseUrl,
         remotePath: parentPath,
+        enclosingOnly: true,
       });
       return held === null ? { ok: true } : { ok: false, detail: held.detail };
     },
