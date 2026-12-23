@@ -629,6 +629,14 @@ documents it has. A library sync is made for one address and fails when the conn
   sentence that says so and removes nothing (ODRIVE-R20), and nothing hands the sync to another
   member: the way out is to delete the project and let the automation make it again under another
   member's connection, which reads the files again.
+- **Undecided: should a project's sync drop its files when its folder, found by its id, lists
+  empty?** A tree that lists empty fails the run and removes nothing (WDSRC-R19), because a share that
+  is not mounted lists empty too. For a project's sync that found its folder by the folder's id, so
+  the folder is there, a person who moved every file out for good has no way to say so in the app: the
+  run fails at every scan, the files stay, and the only exits are archiving the project, which also
+  stops every later update, and deleting it. The other readings are to prune after a number of empty
+  runs in a row, which a share that stays unmounted for hours would reach, or to let the owner confirm
+  that the folder is empty for good.
 - **Undecided: what should erasing a project sync's owner leave?** Erasing a member deletes every
   sync that runs under their connection, a project's included, and removes every document they
   created, which is every file that sync mirrored: the project loses its whole server folder at
