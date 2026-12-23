@@ -375,7 +375,7 @@ blanks names none.
 ## Keeping projects in step with the folders of a NAS
 
 The Projects from folders connector (`folder-projects`) lets one automation step keep the
-organization's projects in step with the direct subfolders of one base folder on a WebDAV server,
+organization's projects in step with the direct subfolders of one base folder on a WebDAV server
 that gives its folders an id: `preview` lists the folders and the project each already has, and
 `sync` makes and renames projects and gives each one the sync of its own folder. It reads the
 folders with the WebDAV connection of the member the step names, and acts as the run it is a step
@@ -448,10 +448,11 @@ folder, or repeats one, fails those folders alone, so a folder is never keyed by
 A folder without a project gets one named after the folder (composed, trimmed, cut at 80
 characters with an ellipsis, and without the marks that redraw the text beside them, so a name
 cannot pass for another one in a list), open to every member or to the teams the step names, made
-by the run's principal. A folder whose name draws nothing once cleaned fails alone. The teams are set when a project is made and never changed by a later pass. A
-project named otherwise is renamed to the folder's name at the next pass, so a name changed by hand
-is reset and a rename on the server is followed; a name already right writes nothing. Running the
-step again changes nothing more.
+by the run's principal. A folder whose name draws nothing once cleaned fails alone. The teams are
+set when a project is made and never changed by a later pass. A project named otherwise is renamed
+to the folder's name at the next pass, so a name changed by hand is reset and a rename on the
+server is followed; a name already right writes nothing. Running the step again changes nothing
+more.
 
 - **Example**: Ada renames the NAS folder "Acme AG" to "Acme Holding AG" → at the next pass the
   project "Acme AG" is renamed, not made again. A colleague who renamed the project by hand finds
@@ -485,9 +486,9 @@ and what another account sees of it is its own.
 
 Folders are handled four at a time, at most 500 for a step (the rest are reported as cut, and so
 is a listing the server itself cut), and for at most five minutes, after which each folder not yet
-reached is reported failed. A folder that
-fails is reported with a sentence and the pass goes on. The step fails only when the listing fails
-or every folder failed (`FOLDER_PROJECTS_ALL_FAILED`).
+reached is reported failed. A folder that fails is reported with a sentence and the pass goes on.
+The step fails only when the listing fails or every folder failed
+(`FOLDER_PROJECTS_ALL_FAILED`).
 
 - **Example**: One of Mia's 40 folders names a team that no longer exists → that folder is reported
   failed with the reason, the other 39 are made, and the step succeeds.
