@@ -951,6 +951,48 @@ describe('the run of a project’s sync', () => {
     expect(read?.text).not.toContain('project_id = $');
   });
 
+  it('reads the library’s documents alone when its source can hold a project’s sync [ODRIVE-R13]', async () => {
+    // A library run can only ever prune what carries its own config id, and
+    // a project's documents never do: paging every project's mirrors of the
+    // organization on each run would be a cost for nothing.
+    const { adapter } = trackedAdapter();
+    const { sql, statements } = jobSql(LIBRARY_CONFIG);
+
+    await runSyncConfigJobWith(sql, adapter, {
+      organizationId: 'org-1',
+      configId: 'cfg-1',
+    });
+
+    const read = statements.find(
+      (s) =>
+        s.text.includes('FROM app.documents') &&
+        s.text.includes('source_provider = $'),
+    );
+    expect(read?.text).toContain('project_id IS NULL');
+    expect(read?.text).not.toContain('project_id = $');
+  });
+
+  it('reads what it always read when its source holds no project’s sync [ODRIVE-R13]', async () => {
+    // The drives' tables have no project column to hold a sync: their reads
+    // are the organization's documents of the provider, as they were.
+    const { adapter } = trackedAdapter({ projectScoped: false });
+    const { sql, statements } = jobSql(LIBRARY_CONFIG);
+
+    await runSyncConfigJobWith(sql, adapter, {
+      organizationId: 'org-1',
+      configId: 'cfg-1',
+    });
+
+    const read = statements.find(
+      (s) =>
+        s.text.includes('FROM app.documents') &&
+        s.text.includes('source_provider = $'),
+    );
+    expect(read).toBeDefined();
+    expect(read?.text).not.toContain('project_id IS NULL');
+    expect(read?.text).not.toContain('project_id = $');
+  });
+
   it('hands the engine the folder’s files rooted at the project, with no folder of their own [ODRIVE-R15]', async () => {
     const { adapter, runImport } = trackedAdapter({
       listFolderContents: vi.fn(() =>

@@ -1520,7 +1520,11 @@ function metadataRecord(value: unknown): Record<string, unknown> {
  * reads only the mirrors of its own project — with one sync per project, the
  * organization-wide read would make every run cost the documents of every
  * project (syncs × organization documents on each scan), and it can only ever
- * prune what carries its own config id, which sits in its own project.
+ * prune what carries its own config id, which sits in its own project. The hub
+ * sync of a source whose table can hold a project's sync (`projectScoped`)
+ * reads the library's documents alone, for the same reason the other way
+ * round: a project's documents never carry its config id, and it never adopts
+ * one.
  */
 async function listProviderDocumentRefs(
   sql: Sql,
@@ -1529,6 +1533,9 @@ async function listProviderDocumentRefs(
   projectId?: string,
 ): Promise<SyncedDocumentRef[]> {
   const refs: SyncedDocumentRef[] = [];
+  const libraryOnly = sql.unsafe(
+    adapter.projectScoped === true ? 'AND project_id IS NULL' : '',
+  );
   let after = '';
   for (;;) {
     const rows =
@@ -1537,6 +1544,7 @@ async function listProviderDocumentRefs(
       SELECT ${sql.unsafe(DOC_SYNC_COLUMNS)} FROM app.documents
       WHERE org_id = ${organizationId}
         AND source_provider = ${adapter.sourceProvider}
+        ${libraryOnly}
         AND id > ${after}
       ORDER BY id ASC
       LIMIT 200
