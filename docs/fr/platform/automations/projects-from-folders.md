@@ -135,7 +135,7 @@ Pour voir ce qu’un serveur répond pour un dossier de base, ajoute l’étape 
 
 ## Quand le NAS est arrêté ou qu’une exécution échoue {#failures}
 
-Une exécution n’échoue que si le dossier de base ne peut pas être listé ou si chaque dossier a échoué ; un mauvais dossier n’arrête donc jamais le reste. La page de l’exécution donne la raison dans ces mots, et l’échec d’un dossier seul figure dans sa ligne.
+Une exécution n’échoue que si le dossier de base ne peut pas être listé ou si chaque dossier a échoué ; un mauvais dossier n’arrête donc jamais le reste. La page de l’exécution donne la raison dans ces mots, et l’échec d’un dossier seul figure dans sa ligne. Hormis un serveur qui ne répond pas, chacun de ces échecs compte pour la [mise en pause d’une planification](/fr/platform/automations/triggers#quand-une-planification-se-met-en-pause) : cinq d’affilée désactivent la planification. Une fois la cause corrigée, réactive le déclencheur et enregistre-le.
 
 | L’exécution dit | Que faire |
 | --- | --- |

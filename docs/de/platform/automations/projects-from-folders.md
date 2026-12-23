@@ -135,7 +135,7 @@ Um zu sehen, was ein Server für einen Basisordner antwortet, füge einer eigene
 
 ## Wenn das NAS ausfällt oder ein Lauf scheitert {#failures}
 
-Ein Lauf scheitert nur, wenn sich der Basisordner nicht auflisten lässt oder jeder Ordner gescheitert ist; ein schlechter Ordner hält den Rest also nie auf. Die Seite des Laufs nennt den Grund in diesen Worten, und das Scheitern eines einzelnen Ordners steht in seiner Zeile.
+Ein Lauf scheitert nur, wenn sich der Basisordner nicht auflisten lässt oder jeder Ordner gescheitert ist; ein schlechter Ordner hält den Rest also nie auf. Die Seite des Laufs nennt den Grund in diesen Worten, und das Scheitern eines einzelnen Ordners steht in seiner Zeile. Bis auf einen Server, der nicht antwortet, zählt jeder dieser Fehler für die [Pause eines Zeitplans](/de/platform/automations/triggers#wenn-sich-ein-zeitplan-selbst-pausiert): Fünf hintereinander schalten den Zeitplan aus. Hast du die Ursache behoben, schalte den Trigger wieder ein und speichere ihn.
 
 | Der Lauf sagt | Was zu tun ist |
 | --- | --- |
