@@ -358,7 +358,7 @@ runtime:
       title: Une synchronisation occupe déjà le dossier de base
       explanation: Chaque projet reçoit la synchronisation de son propre dossier, et un dossier n’est synchronisé qu’une fois pour toute l’organisation. Une synchronisation de la bibliothèque ou d’un autre projet occupe le dossier de base, ou un dossier au-dessus, si bien qu’aucun des dossiers qu’il contient ne peut avoir la sienne, et rien n’a été créé.
       cause: Une synchronisation de la bibliothèque ou d’un autre projet couvre le dossier de base ou un dossier au-dessus. Les détails techniques donnent la raison.
-      fix: Arrête cette synchronisation ou indique un autre dossier de base, puis relance.
+      fix: Arrête cette synchronisation si c’est celle de la bibliothèque, ou indique un autre dossier de base, puis relance. La synchronisation d’un projet occupe son dossier aussi longtemps que le projet existe.
     FOLDER_PROJECTS_NOT_ALLOWED:
       title: Cette exécution ne peut pas modifier de projets
       explanation: Une exécution lancée par une personne modifie les projets avec les droits de cette personne, et une exécution lancée par une planification les modifie au nom de l’automatisation elle-même.

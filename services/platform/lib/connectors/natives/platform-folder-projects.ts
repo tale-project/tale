@@ -223,21 +223,26 @@ export interface FolderProjectsRun {
    * folder or a folder above it on this server: the sync of each folder
    * inside it is refused then, and a pass that made a project for each would
    * leave them all without their files. Asked once, before anything is
-   * made. */
+   * made, for the syncs `member`'s connection would run: a library sync that
+   * was stopped holds nothing, and one the member made for another address of
+   * the server still does. */
   checkBaseFolder(args: {
     baseUrl: string;
     parentPath: string;
+    member: string;
   }): Promise<FolderProjectsSyncCheck>;
   /** Whether a sync of the library, or of a project, already holds this
    * folder, a folder inside it or one above it: the sync of this folder is
    * refused then, and a project made for it would stay without its files.
    * Asked before the project of a folder that has none is made, with the id
    * the server gives the folder: a folder made again under the name of a gone
-   * one is not held by the sync of the folder that was there. */
+   * one is not held by the sync of the folder that was there. Read as
+   * {@link checkBaseFolder} reads, for the syncs of `member`. */
   checkFolder(args: {
     baseUrl: string;
     path: string;
     remoteId: string;
+    member: string;
   }): Promise<FolderProjectsSyncCheck>;
   /** The projects of the organization that carry these keys. */
   findProjects(
@@ -430,7 +435,7 @@ function refused(
           reason: 'FOLDER_PROJECTS_BASE_FOLDER_SYNCED',
           params: { detail: refusal.detail },
         },
-        'stop the sync that holds the base folder, or name another base folder',
+        'stop that sync if it belongs to the library, or name another base folder',
       );
     case 'no_connection':
     case 'not_connected':
@@ -787,6 +792,7 @@ async function syncFolder(
         baseUrl: pass.baseUrl,
         path: folder.path,
         remoteId,
+        member: pass.member,
       });
       if (!held.ok) return failed(held.detail);
       const made = await pass.run.createProject({
@@ -1006,6 +1012,7 @@ async function sync(
     const free = await run.checkBaseFolder({
       baseUrl: listing.baseUrl,
       parentPath: listing.parentPath,
+      member: input.member,
     });
     if (!free.ok) {
       throw refused('sync', {

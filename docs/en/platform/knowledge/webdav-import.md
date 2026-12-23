@@ -91,7 +91,7 @@ If the connection ends during an import, for example because the password change
 - A reply that does not name the folder asked for, such as a login page from a firewall, is an error and never an empty folder.
 - Tale skips what servers and editors keep beside documents: Synology's `@eaDir`, `#recycle` and `#snapshot` folders, system files such as `.DS_Store`, `Thumbs.db` and `desktop.ini`, and editors' lock and temporary files such as `~$` files, `.tmp` files and `.part` files.
 - A file above Tale's upload limit is not brought in, as with the other imports.
-- A server folder is synced once. **Sync import** refuses a folder that a project already syncs, a folder inside it and a folder that holds it, says that the folder overlaps a folder a project syncs, and registers nothing. The files of a project's folder are the project's alone, so the library does not mirror them as well.
+- A server folder is synced once. **Sync import** refuses a folder that a project already syncs, a folder inside it and a folder that holds it, says that the folder overlaps a folder a project syncs, and registers nothing. The files of a project's folder are the project's alone, so the library does not mirror them as well. A sync you stop holds no folder any more, so an automation can then make a project for it; the files the sync brought in stay in the library.
 
 A folder too large to list fails the run, and nothing is removed because of it: choose smaller folders instead. The limits:
 

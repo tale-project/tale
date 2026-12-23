@@ -376,6 +376,79 @@ export async function checkWebdavProjectSync(
       WHERE org_id = ${owner.orgId} AND item_id = ${libraryId}
     `;
 
+    // 3b. A sync known by its folder's key is read as one: its files are named
+    //     by the key and never meet a library document, so a library sync that
+    //     was stopped releases the folder and one that runs or fails holds it;
+    //     the member's own library sync made for another address of the server
+    //     holds it too, being the one that would mirror the whole tree the
+    //     moment that address is connected again, and another member's does not.
+    //     Asked as the door asks, with no sync made.
+    const oldAddressId = webdavItemId(
+      'https://old-nas.example/dav',
+      '/Projects',
+    );
+    const holdsBeta = async (
+      itemId: string,
+      status: string,
+      userId: string,
+    ): Promise<{ keyed: boolean; unkeyed: boolean }> => {
+      await sql`
+        INSERT INTO app.webdav_sync_configs (
+          org_id, user_id, item_type, item_id, item_name, item_path,
+          target_bucket, status, created_at_ms, updated_at_ms
+        ) VALUES (
+          ${owner.orgId}, ${userId}, 'folder', ${itemId}, 'Beta', 'Beta',
+          'documents', ${status}, ${now}, ${now}
+        )
+      `;
+      try {
+        const ask = {
+          organizationId: owner.orgId,
+          baseUrl,
+          remotePath: '/Projects/Beta',
+        };
+        return {
+          keyed:
+            (await findOverlappingWebdavSync(sql, {
+              ...ask,
+              keyedFor: owner.userId,
+            })) !== null,
+          unkeyed: (await findOverlappingWebdavSync(sql, ask)) !== null,
+        };
+      } finally {
+        await sql`
+          DELETE FROM app.webdav_sync_configs
+          WHERE org_id = ${owner.orgId} AND item_id = ${itemId}
+        `;
+      }
+    };
+    const stoppedHere = await holdsBeta(libraryId, 'inactive', owner.userId);
+    const runningHere = await holdsBeta(libraryId, 'active', owner.userId);
+    const failingHere = await holdsBeta(libraryId, 'error', owner.userId);
+    const oldAddress = await holdsBeta(oldAddressId, 'active', owner.userId);
+    const oldAddressStopped = await holdsBeta(
+      oldAddressId,
+      'inactive',
+      owner.userId,
+    );
+    const oldAddressOfAnother = await holdsBeta(
+      oldAddressId,
+      'active',
+      outsider.userId,
+    );
+    record(
+      'webdav project sync: for a sync known by its folder’s key a stopped library sync releases the folder, one that runs or fails holds it, and so does the member’s own library sync made for another address, which another member’s does not',
+      !stoppedHere.keyed &&
+        stoppedHere.unkeyed &&
+        runningHere.keyed &&
+        failingHere.keyed &&
+        oldAddress.keyed &&
+        !oldAddress.unkeyed &&
+        !oldAddressStopped.keyed &&
+        !oldAddressOfAnother.keyed,
+      `stopped: held=${stoppedHere.keyed} (want false; a sync with no key still held=${stoppedHere.unkeyed}), running=${runningHere.keyed}, failing=${failingHere.keyed}, the member's for another address=${oldAddress.keyed} (a read for no key=${oldAddress.unkeyed}, want false), the same stopped=${oldAddressStopped.keyed} (want false), another member's=${oldAddressOfAnother.keyed} (want false)`,
+    );
+
     // 4. A run files the server folder AT THE PROJECT'S ROOT: documents carry
     //    the project and no team; a top-level file has no folder; a subfolder
     //    is a folder at the top level; no folder is named for the server's;

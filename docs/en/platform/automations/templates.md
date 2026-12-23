@@ -191,7 +191,7 @@ When a task is created in the project you pick and its title ends with a questio
 
 ### Projects from folders {#folder-projects-sync-projects}
 
-Keeps one project for each folder directly inside a folder of your NAS, every hour to start with. A new folder gets a project named after it, a folder renamed on the NAS renames its project at the next run, and each project is filled with the files of its own folder and no other. It needs no connector, but a member must have connected the NAS under **Knowledge > Documents**, and the NAS's WebDAV server must give its folders an id. Nothing is written to the NAS, and no project is ever deleted. A project you delete while its folder is still on the NAS is made again at the next run, so archive it instead. A sync of the library or of another project that holds the base folder, or a folder above it, stops the run before it makes anything: stop that sync first.
+Keeps one project for each folder directly inside a folder of your NAS, every hour to start with. A new folder gets a project named after it, a folder renamed on the NAS renames its project at the next run, and each project is filled with the files of its own folder and no other. It needs no connector, but a member must have connected the NAS under **Knowledge > Documents**, and the NAS's WebDAV server must give its folders an id. Nothing is written to the NAS, and no project is ever deleted. A project you delete while its folder is still on the NAS is made again at the next run, so archive it instead. A sync of the library or of another project that holds the base folder, or a folder above it, stops the run before it makes anything: stop the library's sync first, or name another base folder.
 
 | Question | What it decides |
 | --- | --- |

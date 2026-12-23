@@ -580,14 +580,18 @@ function runOf(
     async checkBaseFolder({
       baseUrl,
       parentPath,
+      member,
     }): Promise<FolderProjectsSyncCheck> {
       // What every folder directly inside would meet: a sync of the base
-      // folder or of one above it. The syncs below it are the pass's own.
+      // folder or of one above it. The syncs below it are the pass's own. The
+      // syncs the pass makes are known by their folders' keys and run under
+      // this member's connection, which is how the door reads the folder.
       const held = await ports.findHeldSync(sql, {
         organizationId,
         baseUrl,
         remotePath: parentPath,
         enclosingOnly: true,
+        keyedFor: member,
       });
       return held === null ? { ok: true } : { ok: false, detail: held.detail };
     },
@@ -596,6 +600,7 @@ function runOf(
       baseUrl,
       path,
       remoteId,
+      member,
     }): Promise<FolderProjectsSyncCheck> {
       // The whole read the sync door makes for a folder of its own, with the
       // id the listing gave the folder, as the door asks it: a folder made
@@ -605,6 +610,7 @@ function runOf(
         baseUrl,
         remotePath: path,
         remoteId,
+        keyedFor: member,
       });
       return held === null ? { ok: true } : { ok: false, detail: held.detail };
     },

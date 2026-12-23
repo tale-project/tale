@@ -599,14 +599,19 @@ The sync of a project's folder is refused for a server folder at, inside or abov
 or another project already syncs (`WDSRC-R23`). Before the first project is made, a `sync` asks once
 whether a sync of the organization holds the base folder or a folder above it on the server it read.
 When one does, the whole pass fails in the sync door's own sentence
-(`FOLDER_PROJECTS_BASE_FOLDER_SYNCED`) and says to stop that sync or name another base folder, instead
-of making a project for every folder and leaving each without its files. The syncs below the base
-folder, the projects' own, do not count. A base folder with no folder in it, a `preview` and a server
-that gives no ids ask nothing.
+(`FOLDER_PROJECTS_BASE_FOLDER_SYNCED`) and says to stop that sync, if it is the library's, or to name
+another base folder, instead of making a project for every folder and leaving each without its
+files. The syncs below the base folder, the projects' own, do not count, and neither does a library
+sync that was stopped; a library sync the member made for another address of the server does
+(`WDSRC-R23`). A base folder with no folder in it, a `preview` and a server that gives no ids ask
+nothing.
 
 - **Example**: Noah syncs `/` into the library, and Mia's pass names `/Clients` → the pass fails at
   once, saying a folder above is already synced, and makes no project. Noah stops the library sync →
-  the next pass makes the projects.
+  the next pass makes the projects, and the files his sync brought in stay in the library.
+- **Example**: Mia's library sync of `/Clients` was made for the NAS's LAN address and fails since she
+  connected it under its host name; her pass names `/Clients` → the pass fails at once and makes no
+  project, until she stops that sync.
 
 ### CONN-R48 · A folder whose own sync would be refused gets no project
 

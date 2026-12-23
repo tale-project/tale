@@ -1702,13 +1702,20 @@ describe('a sync that holds the base folder is looked for once, before anything 
     const { sql } = recordingSql();
     const run = await open({ sql, ports, organizationId: 'org_9' });
     await expect(
-      run.checkBaseFolder({ baseUrl: SESSION.baseUrl, parentPath: '/clients' }),
+      run.checkBaseFolder({
+        baseUrl: SESSION.baseUrl,
+        parentPath: '/clients',
+        member: 'user_ada',
+      }),
     ).resolves.toEqual({ ok: true });
+    // The syncs the pass makes are known by their folders' keys and run under
+    // this member's connection: the read is made for that sync.
     expect(ports.findHeldSync).toHaveBeenCalledWith(sql, {
       organizationId: 'org_9',
       baseUrl: SESSION.baseUrl,
       remotePath: '/clients',
       enclosingOnly: true,
+      keyedFor: 'user_ada',
     });
   });
 
@@ -1719,7 +1726,11 @@ describe('a sync that holds the base folder is looked for once, before anything 
     });
     const run = await open({ ports });
     await expect(
-      run.checkBaseFolder({ baseUrl: SESSION.baseUrl, parentPath: '/' }),
+      run.checkBaseFolder({
+        baseUrl: SESSION.baseUrl,
+        parentPath: '/',
+        member: 'user_ada',
+      }),
     ).resolves.toEqual({
       ok: false,
       detail: 'That folder of the server is already synced.',
@@ -1731,7 +1742,11 @@ describe('a sync that holds the base folder is looked for once, before anything 
     ports.findHeldSync.mockRejectedValue(new Error('database down'));
     const run = await open({ ports });
     await expect(
-      run.checkBaseFolder({ baseUrl: SESSION.baseUrl, parentPath: '/clients' }),
+      run.checkBaseFolder({
+        baseUrl: SESSION.baseUrl,
+        parentPath: '/clients',
+        member: 'user_ada',
+      }),
     ).rejects.toThrow('database down');
   });
 });
@@ -1748,16 +1763,19 @@ describe('a sync that holds a folder is looked for before its project is made [C
         baseUrl: SESSION.baseUrl,
         path: FOLDER,
         remoteId: 'oc-fileid:1001',
+        member: 'user_ada',
       }),
     ).resolves.toEqual({ ok: true });
     // The whole read the sync door makes for a folder of its own: no flag
-    // narrows it to what lies above, and the id is what tells the folder from
-    // one that took the name of a gone folder.
+    // narrows it to what lies above, the id is what tells the folder from one
+    // that took the name of a gone folder, and the member is the one whose
+    // connection the folder's sync would run under.
     expect(ports.findHeldSync).toHaveBeenCalledWith(sql, {
       organizationId: 'org_9',
       baseUrl: SESSION.baseUrl,
       remotePath: FOLDER,
       remoteId: 'oc-fileid:1001',
+      keyedFor: 'user_ada',
     });
   });
 
@@ -1772,6 +1790,7 @@ describe('a sync that holds a folder is looked for before its project is made [C
         baseUrl: SESSION.baseUrl,
         path: FOLDER,
         remoteId: 'oc-fileid:1001',
+        member: 'user_ada',
       }),
     ).resolves.toEqual({
       ok: false,
@@ -1788,6 +1807,7 @@ describe('a sync that holds a folder is looked for before its project is made [C
         baseUrl: SESSION.baseUrl,
         path: FOLDER,
         remoteId: 'oc-fileid:1001',
+        member: 'user_ada',
       }),
     ).rejects.toThrow('database down');
   });

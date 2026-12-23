@@ -5,6 +5,7 @@ import { findOrganizationMember } from '../../auth/membership.ts';
 import { probeConnection, statEntry } from '../../core/webdav_source/client.ts';
 import {
   FOLDER_KEY_PREFIX,
+  ITEM_ID_PREFIX,
   WebdavSourceError,
   baseName,
   childPath,
@@ -263,16 +264,32 @@ export interface OverlappingWebdavSync {
  * path of its own. */
 const KEYED_LAST_SEEN_PATH = `(CASE WHEN parent_path = '/' THEN '' ELSE parent_path END || '/' || item_name)`;
 
+/** The path a sync known by a path holds, which its item id carries after the
+ * first `#`: a server's address holds none, a path may. */
+const ITEM_ID_PATH = `substring(item_id from position('#' in item_id) + 1)`;
+
 /**
- * A sync of the organization, of any status, whose server folder is the one
- * given, a folder above it or anything below it — what a second sync of the
- * folder would meet in the other place. The files of a sync known by a path
- * are one document each of the organization's knowledge, and a library sync of
- * a folder that a project keeps would bring its files in again, for everyone
- * who can read the library: a project's folder is the project's alone. A
- * stopped sync counts: its documents are where they were. `projectsOnly` reads
- * the syncs of projects alone, which is all the library's own registration has
- * to keep out of.
+ * A sync of the organization whose server folder is the one given, a folder
+ * above it or anything below it — what a second sync of the folder would meet
+ * in the other place. The files of a sync known by a path are one document each
+ * of the organization's knowledge, and a library sync of a folder that a
+ * project keeps would bring its files in again, for everyone who can read the
+ * library: a project's folder is the project's alone. A sync of any status
+ * counts, a stopped one included, because its documents are where they were.
+ * `projectsOnly` reads the syncs of projects alone, which is all the library's
+ * own registration has to keep out of.
+ *
+ * `keyedFor` says the sync to be made is known by its folder's key and runs
+ * under that member's connection, which changes two things. Its files are
+ * named by the folder's key (WDSRC-R35), so they never meet the documents of a
+ * library sync: a library sync that was stopped no longer holds anything, the
+ * documents it brought in staying in the library as the person who stopped it
+ * left them. And a library sync of the SAME member that was made for another
+ * address of the server holds the folder under this one: a connection that
+ * moved to a new address leaves the syncs of the old one failing, and each runs
+ * again, mirroring its whole tree into the library, the moment the old address
+ * is connected again. A project's sync, stopped or not, holds its folder
+ * either way: it is the project's alone.
  *
  * `enclosingOnly` asks what HOLDS the folder: a sync of it or of a folder above
  * it, not what lies below. Every folder directly inside the one given would
@@ -315,17 +332,20 @@ export async function findOverlappingWebdavSync(
     exceptProjectId?: string;
     /** Read only the folder itself and the folders above it. */
     enclosingOnly?: boolean;
+    /** The member whose connection a sync known by its folder's key would run
+     * under, when that is the sync the caller is about to make. */
+    keyedFor?: string;
   },
 ): Promise<OverlappingWebdavSync | null> {
   const remotePath = normalizeRemotePath(args.remotePath);
   const above = foldersAbove(remotePath);
-  const heldIds = [remotePath, ...above].map((path) =>
-    webdavItemId(args.baseUrl, path),
-  );
+  const heldPaths = [remotePath, ...above];
+  const heldIds = heldPaths.map((path) => webdavItemId(args.baseUrl, path));
   // `/` under itself is `/`, with no second slash before what lies below it.
   const below = `${webdavItemId(args.baseUrl, remotePath).replace(/\/$/, '')}/`;
   const belowPath = remotePath === '/' ? '/' : `${remotePath}/`;
   const enclosingOnly = args.enclosingOnly === true;
+  const keyedFor = args.keyedFor ?? null;
   const rows = await db<OverlappingWebdavSync[]>`
     SELECT id AS "configId", project_id AS "projectId", item_id AS "itemId"
     FROM ${db.unsafe(TABLE)}
@@ -347,9 +367,20 @@ export async function findOverlappingWebdavSync(
                 AND starts_with(${db.unsafe(KEYED_LAST_SEEN_PATH)}, ${belowPath}))
           )
         )
+        OR (
+          ${keyedFor}::text IS NOT NULL AND user_id = ${keyedFor}::text
+          AND starts_with(item_id, ${ITEM_ID_PREFIX})
+          AND (
+            ${db.unsafe(ITEM_ID_PATH)} = ANY(${heldPaths})
+            OR (NOT ${enclosingOnly}::boolean
+                AND starts_with(${db.unsafe(ITEM_ID_PATH)}, ${belowPath}))
+          )
+        )
       )
       AND (${args.exceptProjectId ?? null}::text IS NULL
            OR project_id IS DISTINCT FROM ${args.exceptProjectId ?? null})
+      AND (project_id IS NOT NULL OR status <> 'inactive'
+           OR ${keyedFor}::text IS NULL)
       ${db.unsafe(args.projectsOnly === true ? 'AND project_id IS NOT NULL' : '')}
     LIMIT 1
   `;
@@ -560,12 +591,14 @@ export async function createWebdavProjectSyncConfig(
   // the server is asked anything: its files would be met in the other place.
   // The id is told to the check only for a folder that the server is asked to
   // confirm below, and only then may it tell a folder that took the name of a
-  // gone one from the folder the other sync holds.
+  // gone one from the folder the other sync holds. A sync known by the
+  // folder's key is read as one: a stopped library sync releases the folder,
+  // and the member's library syncs for another address hold it.
   const overlapping = await findOverlappingWebdavSync(sql, {
     organizationId: args.organizationId,
     baseUrl: session.baseUrl,
     remotePath,
-    ...(keyed ? { remoteId } : {}),
+    ...(keyed ? { remoteId, keyedFor: args.userId } : {}),
     exceptProjectId: args.projectId,
   });
   if (overlapping !== null) {

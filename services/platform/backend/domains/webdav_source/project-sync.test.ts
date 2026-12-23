@@ -220,6 +220,9 @@ function configTable(
       // which holds no path in its id: the folder's own path unless the call
       // names an id that the sync's folder does not have, the folders above
       // it and, unless only what holds the folder is asked, anything below it.
+      // A call made for a keyed sync of a member also holds that member's
+      // syncs known by a path for ANY address, and lets a stopped library sync
+      // go.
       const [
         orgId,
         ids,
@@ -231,7 +234,15 @@ function configTable(
         abovePaths,
         enclosingOnlyKeyed,
         belowPath,
+        keyedFor,
+        keyedForUser,
+        itemPrefix,
+        heldPaths,
+        enclosingOnlyPaths,
+        belowPathOfPaths,
         except,
+        ,
+        keyedForRelease,
       ] = params as [
         string,
         string[],
@@ -244,9 +255,19 @@ function configTable(
         boolean,
         string,
         string | null,
+        string | null,
+        string,
+        string[],
+        boolean,
+        string,
+        string | null,
+        string | null,
+        string | null,
       ];
       const seenAt = (row: Row): string =>
         `${row.parentPath === '/' ? '' : row.parentPath}/${row.itemName}`;
+      const pathOf = (itemId: string): string =>
+        itemId.slice(itemId.indexOf('#') + 1);
       return Promise.resolve(
         rows
           .filter(
@@ -263,8 +284,17 @@ function configTable(
                       row.remoteId === askedId)) ||
                     abovePaths.includes(seenAt(row)) ||
                     (!enclosingOnlyKeyed &&
-                      seenAt(row).startsWith(belowPath))))) &&
+                      seenAt(row).startsWith(belowPath)))) ||
+                (keyedFor !== null &&
+                  row.userId === keyedForUser &&
+                  row.itemId.startsWith(itemPrefix) &&
+                  (heldPaths.includes(pathOf(row.itemId)) ||
+                    (!enclosingOnlyPaths &&
+                      pathOf(row.itemId).startsWith(belowPathOfPaths))))) &&
               (except === null || row.projectId !== except) &&
+              (row.projectId !== null ||
+                row.status !== 'inactive' ||
+                keyedForRelease === null) &&
               (!statement.text.includes('AND project_id IS NOT NULL') ||
                 row.projectId !== null),
           )
@@ -1241,6 +1271,173 @@ describe('what holds a folder, asked apart from what lies below it', () => {
       held('/Clients', { id: 'cfg-other-org', orgId: 'org-2' }),
     ];
     await expect(ask(elsewhere, { enclosingOnly: true })).resolves.toBeNull();
+  });
+});
+
+describe('what holds a folder for a sync known by its folder’s key', () => {
+  // A project's sync that is known by its folder's key names its files by that
+  // key, so they never meet the documents of a library sync (WDSRC-R35), and a
+  // library sync that was stopped holds nothing of the server any more. A
+  // library sync of the same member that was made for another address of the
+  // server still holds it: it fails now, and mirrors the whole tree again the
+  // moment that address is connected again.
+  const OLD_ADDRESS = 'https://old.example/dav';
+  const libraryAt = (
+    path: string,
+    overrides: Partial<Row> = {},
+    base = BASE,
+  ): Row => ({
+    id: `cfg-${base}-${path}-${overrides.status ?? 'active'}`,
+    orgId: 'org-1',
+    userId: 'ada',
+    itemId: `webdav:${base}#${path}`,
+    itemName: 'held',
+    itemPath: 'Library/held',
+    projectId: null,
+    remoteId: null,
+    parentPath: null,
+    status: 'active',
+    ...overrides,
+  });
+  const holds = (
+    rows: Row[],
+    remotePath: string,
+    args: { keyedFor?: string; enclosingOnly?: boolean } = {},
+  ) =>
+    findOverlappingWebdavSync(configTable(rows).sql, {
+      organizationId: 'org-1',
+      baseUrl: BASE,
+      remotePath,
+      ...args,
+    });
+
+  it('lets a stopped library sync release its folder, the folders above it and the folders below it [WDSRC-R23]', async () => {
+    for (const held of [
+      '/Projects/Alpha',
+      '/Projects',
+      '/',
+      '/Projects/Alpha/2026',
+    ]) {
+      const stopped = libraryAt(held, { status: 'inactive' });
+      expect(
+        await holds([stopped], '/Projects/Alpha', { keyedFor: 'ada' }),
+        held,
+      ).toBeNull();
+      // Asked for no keyed sync, it is held as before: a file known by a path
+      // would meet the stopped sync's document.
+      expect(await holds([stopped], '/Projects/Alpha'), held).toMatchObject({
+        configId: stopped.id,
+      });
+    }
+  });
+
+  it('still holds the folder for a library sync that runs or fails, and for a project’s sync stopped or not [WDSRC-R23]', async () => {
+    const holdingRows = [
+      libraryAt('/Projects/Alpha', { status: 'active' }),
+      libraryAt('/Projects/Alpha', { status: 'error' }),
+      libraryAt('/Projects/Alpha', {
+        status: 'inactive',
+        projectId: 'proj-2',
+        itemPath: null,
+      }),
+    ];
+    for (const row of holdingRows) {
+      expect(
+        await holds([row], '/Projects/Alpha', { keyedFor: 'ada' }),
+        `${row.status}/${row.projectId ?? 'library'}`,
+      ).toMatchObject({ configId: row.id });
+    }
+  });
+
+  it('frees a folder in the door once its library sync is stopped, and refuses it while it runs [WDSRC-R23]', async () => {
+    serverGivesIds();
+    const running = libraryAt('/Projects/Alpha');
+    const refused = configTable([running]);
+    expect(
+      await refusal(createWebdavProjectSyncConfig(refused.sql, WITH_ID)),
+    ).toMatchObject({ code: 'SYNC_CONFIG_CONFLICT', status: 409 });
+
+    const stopped = configTable([{ ...running, status: 'inactive' }]);
+    const made = await createWebdavProjectSyncConfig(stopped.sql, WITH_ID);
+
+    expect(made.outcome).toBe('created');
+    expect(stopped.rows).toHaveLength(2);
+  });
+
+  it('holds a folder for the same member’s library sync made for another address of the server [WDSRC-R23]', async () => {
+    for (const held of [
+      '/Projects/Alpha',
+      '/Projects',
+      '/',
+      '/Projects/Alpha/2026',
+    ]) {
+      const old = libraryAt(held, {}, OLD_ADDRESS);
+      expect(
+        await holds([old], '/Projects/Alpha', { keyedFor: 'ada' }),
+        held,
+      ).toMatchObject({ configId: old.id });
+    }
+  });
+
+  it('holds only what encloses the folder for the same read of the base folder, and never what lies below it [WDSRC-R23]', async () => {
+    const above = libraryAt('/Projects', {}, OLD_ADDRESS);
+    const below = libraryAt('/Projects/Alpha/2026', {}, OLD_ADDRESS);
+
+    expect(
+      await holds([above], '/Projects/Alpha', {
+        keyedFor: 'ada',
+        enclosingOnly: true,
+      }),
+    ).toMatchObject({ configId: above.id });
+    expect(
+      await holds([below], '/Projects/Alpha', {
+        keyedFor: 'ada',
+        enclosingOnly: true,
+      }),
+    ).toBeNull();
+  });
+
+  it('leaves out another member’s library sync for another address, a sibling path, a stopped one and any ask that names no member [WDSRC-R23]', async () => {
+    const elsewhere = [
+      libraryAt('/Projects/Alpha', { userId: 'noah' }, OLD_ADDRESS),
+      libraryAt('/Projects/Beta', {}, OLD_ADDRESS),
+      libraryAt('/Projects/Alpha2', {}, OLD_ADDRESS),
+      libraryAt('/Projects/Alpha', { status: 'inactive' }, OLD_ADDRESS),
+    ];
+    expect(
+      await holds(elsewhere, '/Projects/Alpha', { keyedFor: 'ada' }),
+    ).toBeNull();
+    // A sync of this member for another address is held only for an ask that
+    // is made for that member: another call keeps reading one address.
+    expect(
+      await holds(
+        [libraryAt('/Projects/Alpha', {}, OLD_ADDRESS)],
+        '/Projects/Alpha',
+      ),
+    ).toBeNull();
+  });
+
+  it('reads a path that holds a `#` as the whole path, whatever the address is [WDSRC-R23]', async () => {
+    const odd = libraryAt('/Projects/Alpha#1', {}, OLD_ADDRESS);
+
+    expect(
+      await holds([odd], '/Projects/Alpha#1', { keyedFor: 'ada' }),
+    ).toMatchObject({ configId: odd.id });
+    expect(
+      await holds([odd], '/Projects/Alpha', { keyedFor: 'ada' }),
+    ).toBeNull();
+  });
+
+  it('refuses the door’s sync for a folder the same member’s library sync holds under another address [WDSRC-R23]', async () => {
+    serverGivesIds();
+    const old = libraryAt('/Projects', {}, OLD_ADDRESS);
+    const { sql, rows } = configTable([old]);
+
+    const error = await refusal(createWebdavProjectSyncConfig(sql, WITH_ID));
+
+    expect(error).toMatchObject({ code: 'SYNC_CONFIG_CONFLICT', status: 409 });
+    expect(rows).toEqual([old]);
+    expect(probeConnection).not.toHaveBeenCalled();
   });
 });
 
