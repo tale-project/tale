@@ -278,9 +278,10 @@ Eine Automatisierung kann die Ordner in einem NAS-Ordner zu Projekten machen und
 
 ### Prüfen, ob das NAS Ordnern eine ID gibt {#folder-id-check}
 
-Tale sucht in der Antwort auf ein `PROPFIND` nach `oc:fileid`, `DAV:resource-id` oder `oc:id`. Synology dokumentiert keines davon für WebDAV Server, und wir hatten kein Synology-Gerät, das wir fragen konnten. Um zu sehen, was deines antwortet, frage es mit `curl` nach einem Ordner. `--user` ohne Passwort lässt `curl` danach fragen, sodass das Passwort nicht in deinem Shell-Verlauf landet, und `-k` überspringt die Zertifikatsprüfung nur für diesen Test:
+Tale sucht in der Antwort auf ein `PROPFIND` nach `oc:fileid`, `DAV:resource-id` oder `oc:id`. Synology dokumentiert keines davon für WebDAV Server, und wir hatten kein Synology-Gerät, das wir fragen konnten. Um zu sehen, was deines antwortet, frage es mit `curl` nach einem Ordner, nachdem du `DSM_USER` auf den Namen des DSM-Benutzers gesetzt hast. `--user` ohne Passwort lässt `curl` danach fragen, sodass das Passwort nicht in deinem Shell-Verlauf landet, und `-k` überspringt die Zertifikatsprüfung nur für diesen Test:
 
 ```bash
+DSM_USER=tale-reader
 curl -k --user "$DSM_USER" -X PROPFIND \
   -H 'Depth: 0' -H 'Content-Type: application/xml' \
   --data '<d:propfind xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns"><d:prop><d:resource-id/><oc:fileid/><oc:id/></d:prop></d:propfind>' \
