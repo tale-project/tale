@@ -350,13 +350,17 @@ describe('a step acts as its automation run, and only as one [CONN-R33]', () => 
 
   it('refuses a call that is not a step of a run, before anything is opened [CONN-R33]', async () => {
     const h = harness(newWorld({ folders: [ACME] }));
-    for (const caller of [
-      null,
-      { kind: 'system', reason: 'maintenance' } as const,
-      { kind: 'user', userId: 'user_ada' } as const,
-    ]) {
-      const error = await refusalOf(h.sync({}, stepOf({ caller })));
-      expect(error.code).toBe('CALLER_UNKNOWN');
+    // A preview is the one action an agent's bridge would dispatch, as a
+    // user, were its connector ever offered: it is refused like the write.
+    for (const call of [h.sync, h.preview]) {
+      for (const caller of [
+        null,
+        { kind: 'system', reason: 'maintenance' } as const,
+        { kind: 'user', userId: 'user_ada' } as const,
+      ]) {
+        const error = await refusalOf(call({}, stepOf({ caller })));
+        expect(error.code).toBe('CALLER_UNKNOWN');
+      }
     }
     expect(h.store.forRun).not.toHaveBeenCalled();
   });
@@ -617,18 +621,27 @@ describe('a folder is matched by the id its server gives it [CONN-R36]', () => {
   });
 
   it('counts a twin beyond the cap too [CONN-R36]', async () => {
+    // Exactly 500 folders are handled, each with an id of its own, and the
+    // 501st shares the id of the first: only the whole listing shows it.
     const world = newWorld({
       folders: [
-        ...Array.from({ length: FOLDER_PROJECTS_MAX_FOLDERS - 1 }, (_, at) =>
+        ...Array.from({ length: FOLDER_PROJECTS_MAX_FOLDERS }, (_, at) =>
           folderOf(`Client ${String(at).padStart(4, '0')}`, `${5000 + at}`),
         ),
-        folderOf('Twin A', '5000'),
-        folderOf('Twin B', '5000'),
+        folderOf('Twin beyond the cap', '5000'),
       ],
     });
     const answer = await harness(world).sync();
-    const twin = answer.folders.find((row) => row.name === 'Client 0000');
-    expect(twin).toMatchObject({ action: 'failed' });
+    expect(answer.truncated).toBe(true);
+    expect(answer.folders).toHaveLength(FOLDER_PROJECTS_MAX_FOLDERS);
+    expect(answer.folders[0]).toMatchObject({
+      name: 'Client 0000',
+      action: 'failed',
+    });
+    expect(world.projects.map((project) => project.key)).not.toContain(
+      keyOf('5000'),
+    );
+    expect(answer.created).toBe(FOLDER_PROJECTS_MAX_FOLDERS - 1);
   });
 });
 
