@@ -978,14 +978,14 @@ describe('the folder a project’s sync fills, filed by the import pipeline', ()
         folders.push(folder);
         return [{ id: folder.id }];
       }
-      if (s.text.startsWith('SELECT id FROM app.folders')) {
+      if (s.text.startsWith('SELECT id, name FROM app.folders')) {
         const [, , parent, lowered] = s.values;
         return folders
           .filter(
             (folder) =>
               folder.parent === parent && folder.name.toLowerCase() === lowered,
           )
-          .map((folder) => ({ id: folder.id }));
+          .map((folder) => ({ id: folder.id, name: folder.name }));
       }
       if (s.text.startsWith('INSERT INTO app.documents')) {
         documents += 1;
