@@ -17,11 +17,15 @@
  * (named after it, keyed by the folder's key, open to the team, made by the
  * platform alone) with one project-scoped sync each, and a second writes
  * nothing; no member can make a project under a folder's key by hand; each
- * folder's documents sit only in its own project; a folder
+ * folder's documents sit only in its own project; the same NAS connected
+ * under another address keeps its projects, where `localhost` reaches this
+ * backend; a folder
  * renamed on the server renames its project, and the project's sync follows
  * the folder by the id the server gives it, with the same documents under the
  * same ids and nothing read twice; a folder that is gone is reported,
- * archived only when asked and never deleted; an empty or an unreadable base
+ * archived only when asked and never deleted, a folder made again under its
+ * name gets a project of its own, and an archived project is skipped; an
+ * empty or an unreadable base
  * folder archives nothing; a refused password and a disconnected member are
  * said in words and make nothing; a person's own connection is used only by
  * an automation that person, or an admin, set up (at the template, at the
@@ -195,7 +199,9 @@ export async function checkProjectsFromFolders(
 ): Promise<void> {
   const suffix = randomUUID().slice(0, 8);
   const priorHosts = process.env.TALE_WEBDAV_SOURCE_HOSTS;
-  process.env.TALE_WEBDAV_SOURCE_HOSTS = new URL(base).hostname;
+  // The backend's own host, and `localhost` beside it, which the step that
+  // reaches the same NAS under another address connects to.
+  process.env.TALE_WEBDAV_SOURCE_HOSTS = `${new URL(base).hostname},localhost`;
   try {
     await withBuiltinCatalog(folderProjectsPack(), () =>
       prove(sql, base, record, suffix),
@@ -347,11 +353,15 @@ async function prove(
       body: await response.json().catch(() => null),
     };
   };
-  const connect = async (orgId: string, cookie: string): Promise<boolean> => {
+  const connect = async (
+    orgId: string,
+    cookie: string,
+    address: string = remoteBase,
+  ): Promise<boolean> => {
     const answer = z.object({ success: z.boolean() }).safeParse(
       (
         await api(cookie, orgId, 'PUT', '/webdav-source/connection', {
-          baseUrl: remoteBase,
+          baseUrl: address,
           username: 'fpnas',
           password: remotePassword,
         })
@@ -502,6 +512,27 @@ async function prove(
         AND project_id IS NOT DISTINCT FROM ${projectId}
       ORDER BY title
     `;
+  /** What a mirror is, and what reading it again would change: its id, the
+   * blob it holds and the older versions of it. A file read again leaves a new
+   * blob and a history file behind. */
+  const mirrorStates = async (
+    orgId: string,
+    projectId: string | null,
+  ): Promise<{ states: string[]; history: number }> => {
+    const rows = await sql<
+      { id: string; fileRef: string | null; historyFiles: string[] }[]
+    >`
+      SELECT id, file_ref AS "fileRef", history_files AS "historyFiles"
+      FROM app.documents
+      WHERE org_id = ${orgId} AND source_provider = 'webdav_remote'
+        AND project_id IS NOT DISTINCT FROM ${projectId}
+      ORDER BY title
+    `;
+    return {
+      states: rows.map((row) => `${row.id}@${row.fileRef ?? 'none'}`),
+      history: rows.reduce((sum, row) => sum + row.historyFiles.length, 0),
+    };
+  };
   const titlesFrom = async (
     cookie: string,
     orgId: string,
@@ -711,8 +742,55 @@ async function prove(
     `alpha=${JSON.stringify(alphaList)}, beta=${JSON.stringify(betaList)}, library rows=${libraryDocs.length} (want 0), library list has them=${Array.isArray(libraryList) && (libraryList.includes('offer.txt') || libraryList.includes('budget.txt'))}, outsider sees=${JSON.stringify(outsiderList)}`,
   );
 
+  // ---------------------- 3b. the same NAS reached under another address
+  // The member connects the NAS again by its other name. The base folder has
+  // an id of its own, so the keys hold no address: the pass finds the same
+  // projects and makes none, and each sync goes on through the new address
+  // with the documents it has. Run only where `localhost` reaches this very
+  // backend, which a machine that resolves it to another family may not.
+  const otherAddress = remoteBase.replace(new URL(base).hostname, 'localhost');
+  const otherReachable = await fetch(`${otherAddress}/`, {
+    method: 'OPTIONS',
+    headers: { authorization: `Basic ${basic}` },
+  }).then(
+    (response) => response.status < 500,
+    () => false,
+  );
+  if (otherAddress !== remoteBase && otherReachable) {
+    const projectsAtFirst = await projectsOf(owner.orgId);
+    const documentsAtFirst = await mirrorStates(owner.orgId, alpha?.id ?? null);
+    const connectedElsewhere = await connect(
+      owner.orgId,
+      mia.cookie,
+      otherAddress,
+    );
+    const atOtherAddress = await fire(owner.orgId, automation);
+    const alphaSync = (await configsOf(owner.orgId)).find(
+      (config) => config.projectId === alpha?.id,
+    );
+    if (alphaSync !== undefined) await runSync(owner.orgId, alphaSync.id);
+    const alphaSyncAfter = (await configsOf(owner.orgId)).find(
+      (config) => config.projectId === alpha?.id,
+    );
+    const projectsAtOther = await projectsOf(owner.orgId);
+    const documentsAtOther = await mirrorStates(owner.orgId, alpha?.id ?? null);
+    const connectedBack = await connect(owner.orgId, mia.cookie);
+    record(
+      'folder projects: the same NAS connected under another address keeps its projects — the pass finds them by key and makes none, and each sync goes on with the documents it has',
+      connectedElsewhere &&
+        atOtherAddress.status === 'success' &&
+        atOtherAddress.pass?.created === 0 &&
+        atOtherAddress.pass.failed === 0 &&
+        JSON.stringify(projectsAtOther) === JSON.stringify(projectsAtFirst) &&
+        alphaSyncAfter?.lastSyncStatus === 'success' &&
+        documentsAtOther.states.join() === documentsAtFirst.states.join() &&
+        connectedBack,
+      `connected as ${otherAddress.replace(/\/dav\/.*/, '')}=${connectedElsewhere}, ${describePass(atOtherAddress)}, projects unchanged=${JSON.stringify(projectsAtOther) === JSON.stringify(projectsAtFirst)}, Alpha's sync says ${alphaSyncAfter?.lastSyncStatus ?? 'none'} (want success), its documents the same=${documentsAtOther.states.join() === documentsAtFirst.states.join()}, connected back=${connectedBack}`,
+    );
+  }
+
   // ------------------------------------------ 4. a rename on the NAS
-  const alphaDocIds = alphaDocs.map((doc) => doc.id);
+  const alphaBefore = await mirrorStates(owner.orgId, alpha?.id ?? null);
   const alphaIdBefore = idOf('Alpha');
   const moved = (
     await dav('/Clients/Alpha', {
@@ -721,6 +799,18 @@ async function prove(
     })
   ).status;
   const renamedListing = await served();
+  // The sync runs first, before the pass has written the folder's new name
+  // into it: the place it last saw the folder is stale, so the engine finds
+  // the folder by the id the server gives it, and the documents stay as they
+  // are — the same ids, the same blobs, no older version of a file.
+  const alphaConfig = (await configsOf(owner.orgId)).find(
+    (config) => config.projectId === alpha?.id,
+  );
+  if (alphaConfig !== undefined) await runSync(owner.orgId, alphaConfig.id);
+  const alphaConfigAfter = (await configsOf(owner.orgId)).find(
+    (config) => config.projectId === alpha?.id,
+  );
+  const alphaAfterSync = await mirrorStates(owner.orgId, alpha?.id ?? null);
   const renamed = await fire(owner.orgId, automation);
   const afterRename = await projectsOf(owner.orgId);
   const alphaAfter = afterRename.find((project) => project.id === alpha?.id);
@@ -735,28 +825,18 @@ async function prove(
       alphaAfter?.name === 'Alpha Renamed' &&
       alphaAfter.key === alpha?.key &&
       afterRename.length === 2 &&
-      (renamed.pass?.renamed ?? 0) + (renamed.pass?.failed ?? 0) >= 1,
+      renamed.pass?.renamed === 1 &&
+      renamed.pass.failed === 0,
     `MOVE → ${moved}, the NAS gives the folder the id it had=${renamedListing.folders.some((folder) => folder.remoteId === alphaIdBefore)}, ${describePass(renamed)}, project ${alphaAfter?.name ?? 'missing'} (want Alpha Renamed), same key=${alphaAfter?.key === alpha?.key}, projects=${afterRename.length}/2`,
   );
-  // The sync follows the folder by the id the server gives it, so its
-  // documents stay where they are: the same rows, the same ids, nothing read
-  // again.
-  const alphaConfig = (await configsOf(owner.orgId)).find(
-    (config) => config.projectId === alpha?.id,
-  );
-  if (alphaConfig !== undefined) await runSync(owner.orgId, alphaConfig.id);
-  const alphaConfigAfter = (await configsOf(owner.orgId)).find(
-    (config) => config.projectId === alpha?.id,
-  );
-  const alphaDocsAfter = await mirrors(owner.orgId, alpha?.id ?? null);
   record(
-    'folder projects: the sync follows a renamed folder — the same documents under the same ids, nothing read twice, the run succeeds',
-    renamed.pass?.renamed === 1 &&
-      renamed.pass.failed === 0 &&
+    'folder projects: the sync follows a renamed folder by its id before the pass has said so — the same documents under the same ids and blobs, nothing read twice, the run succeeds',
+    alphaBefore.states.length > 0 &&
       alphaConfigAfter?.lastSyncStatus === 'success' &&
-      alphaDocsAfter.map((doc) => doc.id).join() === alphaDocIds.join() &&
-      alphaDocsAfter.length === alphaDocIds.length,
-    `a sync that resolves its renamed root by the folder's id: the pass renamed ${renamed.pass?.renamed ?? 'n/a'} and failed ${renamed.pass?.failed ?? 'n/a'} (want 1 and 0), the sync says ${alphaConfigAfter?.lastSyncStatus ?? 'none'} (want success), documents ${alphaDocIds.length} → ${alphaDocsAfter.length} with the same ids=${alphaDocsAfter.map((doc) => doc.id).join() === alphaDocIds.join()}`,
+      alphaAfterSync.states.join() === alphaBefore.states.join() &&
+      alphaAfterSync.history === 0 &&
+      alphaBefore.history === 0,
+    `a sync that finds its renamed root by the folder's id: it says ${alphaConfigAfter?.lastSyncStatus ?? 'none'} (want success), documents ${alphaBefore.states.length} → ${alphaAfterSync.states.length}, each the same id and blob=${alphaAfterSync.states.join() === alphaBefore.states.join()}, older versions of files ${alphaBefore.history} → ${alphaAfterSync.history} (want 0)`,
   );
 
   // ------------------------------------ 5. a folder that is gone, then none
@@ -1397,6 +1477,88 @@ async function prove(
       arrived.status === 'success' &&
       epsilonNow?.name === 'Epsilon Renamed',
     `MOVE on the NAS → ${renamedOnNas}; refused: ${describePass(refusedAgain)}, names the connection=${refusedAgain.failure.includes('FOLDER_PROJECTS_NO_CONNECTION')}, project names unchanged=${namesAfterRefusal.join() === namesBeforeRefusal.join()}; reconnected=${connectedForRename}, then ${describePass(arrived)}, the project is now ${epsilonNow?.name ?? 'missing'} (want Epsilon Renamed)`,
+  );
+
+  // ------------- 10b. a folder made again under the name of a deleted one, and
+  //                    an archived project
+  // A folder deleted and made again under its name is another folder: the
+  // server gives it another id, the sync of the old project does not hold it,
+  // and the pass makes it a project and a sync of its own and reports the old
+  // project gone (archived, as the pass is told to since step 5).
+  const thetaMade = [
+    await mkcol('/Clients/Theta'),
+    await put('/Clients/Theta/first.txt', 'one'),
+  ];
+  const thetaFirst = await fire(owner.orgId, automation);
+  const thetaOld = (await projectsOf(owner.orgId)).find(
+    (project) => project.name === 'Theta',
+  );
+  const thetaDeleted = (await dav('/Clients/Theta', { method: 'DELETE' }))
+    .status;
+  const thetaAgain = [
+    await mkcol('/Clients/Theta'),
+    await put('/Clients/Theta/second.txt', 'two'),
+  ];
+  const configsBeforeTheta = (await configsOf(owner.orgId)).length;
+  const thetaSecond = await fire(owner.orgId, automation);
+  const thetas = (await projectsOf(owner.orgId)).filter(
+    (project) => project.name === 'Theta',
+  );
+  const thetaNew = thetas.find((project) => project.id !== thetaOld?.id);
+  const configsAfterTheta = await configsOf(owner.orgId);
+  record(
+    'folder projects: a folder made again under the name of a deleted one gets a project and a sync of its own, and the old project is reported gone — never taken for it',
+    thetaMade.join() === '201,201' &&
+      thetaFirst.status === 'success' &&
+      thetaFirst.pass?.created === 1 &&
+      thetaOld !== undefined &&
+      thetaDeleted < 300 &&
+      thetaAgain.join() === '201,201' &&
+      thetaSecond.status === 'success' &&
+      thetaSecond.pass?.created === 1 &&
+      thetaSecond.pass.gone === 1 &&
+      thetas.length === 2 &&
+      thetaNew !== undefined &&
+      thetaNew.key !== thetaOld.key &&
+      thetaOld.archivedAt === null &&
+      (await projectsOf(owner.orgId)).find(
+        (project) => project.id === thetaOld.id,
+      )?.archivedAt !== null &&
+      configsAfterTheta.length === configsBeforeTheta + 1 &&
+      configsAfterTheta.some((config) => config.projectId === thetaNew.id),
+    `first: ${describePass(thetaFirst)}; DELETE → ${thetaDeleted}, made again → ${thetaAgain.join('/')}; second: ${describePass(thetaSecond)}, projects named Theta=${thetas.length} (want 2), a key of its own=${thetaNew !== undefined && thetaNew.key !== thetaOld?.key}, syncs ${configsBeforeTheta} → ${configsAfterTheta.length} (want +1)`,
+  );
+  // An archived project is neither renamed nor synced, whatever its folder
+  // became: the pass skips it and says so.
+  if (thetaNew !== undefined) {
+    await sql`
+      UPDATE app.projects SET archived_at_ms = ${Date.now()}
+      WHERE id = ${thetaNew.id} AND org_id = ${owner.orgId}
+    `;
+  }
+  const thetaMoved = (
+    await dav('/Clients/Theta', {
+      method: 'MOVE',
+      destination: '/Clients/Theta Two',
+    })
+  ).status;
+  const thetaSkipped = await fire(owner.orgId, automation);
+  const thetaRow = thetaSkipped.pass?.folders.find(
+    (row) => row.projectId === thetaNew?.id,
+  );
+  const thetaKept = (await projectsOf(owner.orgId)).find(
+    (project) => project.id === thetaNew?.id,
+  );
+  record(
+    'folder projects: an archived project is skipped — not renamed to its folder’s new name and given no sync — until a person restores it',
+    thetaNew !== undefined &&
+      thetaMoved < 300 &&
+      thetaSkipped.status === 'success' &&
+      thetaRow?.action === 'skipped' &&
+      thetaSkipped.pass?.skipped === 1 &&
+      thetaKept?.name === 'Theta' &&
+      thetaKept.archivedAt !== null,
+    `MOVE → ${thetaMoved}; ${describePass(thetaSkipped)}, the row says ${thetaRow?.action ?? 'missing'} (want skipped), the project is still ${thetaKept?.name ?? 'missing'} (want Theta) and archived=${thetaKept?.archivedAt !== null}`,
   );
 
   // ------------- 11. a listing the server cuts reaches the pass as cut
