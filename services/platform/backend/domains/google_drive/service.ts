@@ -53,7 +53,7 @@ export async function resolveDriveTokenForUser(
   };
 }
 
-const GOOGLE_DRIVE_SYNC_ADAPTER: SyncProviderAdapter = {
+export const GOOGLE_DRIVE_SYNC_ADAPTER: SyncProviderAdapter = {
   displayName: 'Google Drive',
   sourceProvider: 'google_drive',
   configTable: GOOGLE_DRIVE_CONFIG_TABLE,
