@@ -14,7 +14,13 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { loadConnectorDefinitions } from '../connectors/catalog';
+import type { NativeConnectorContext } from '../connectors/dispatcher';
 import { inProcessLiveRunner } from '../connectors/in-process-live';
+import {
+  folderProjectsNatives,
+  type FolderProjectsFolder,
+  type FolderProjectsRun,
+} from '../connectors/natives/folder-projects';
 import { loadConnectors } from '../connectors/registry';
 import { execute } from '../engine/core/execute';
 import { setCodeRunner } from '../engine/core/runner';
@@ -705,6 +711,125 @@ describe('issue triage scores an issue again only once it changed [AUTO-R77]', (
 
 const FOLDER_PROJECTS = 'folder-projects/sync-projects';
 
+/**
+ * The platform's side of a pass over two NAS folders, held in memory: what
+ * its projects and syncs are as the passes so far made them. The step is
+ * answered by the native that answers it in production, over this platform,
+ * so the counts of a run are the native's and no stand-in's: what is held
+ * here is that the template's document asks the native the right thing, and
+ * that what it asks is idempotent (the native's own rules are `CONN-R37`).
+ */
+function platformOfTwoFolders(options: { connected?: boolean } = {}) {
+  const baseUrl = 'https://nas.example.com';
+  const folders: FolderProjectsFolder[] = ['Acme AG', 'Beta GmbH'].map(
+    (name, at) => ({
+      name,
+      path: `/Clients/${name}`,
+      remoteId: String(1001 + at),
+      externalItemId: `webdav-folder:${baseUrl}#${1001 + at}`,
+    }),
+  );
+  const projects = new Map<
+    string,
+    { id: string; name: string; teamIds: readonly string[] }
+  >();
+  const syncs = new Map<
+    string,
+    { member: string; path: string; remoteId: string; parentPath: string }
+  >();
+  const run: FolderProjectsRun = {
+    listFolders: () =>
+      Promise.resolve(
+        options.connected === false
+          ? {
+              ok: false,
+              refusal: {
+                kind: 'not_connected',
+                detail: 'The member has not connected a WebDAV server.',
+              },
+            }
+          : {
+              ok: true,
+              parentPath: '/Clients',
+              baseUrl,
+              idSupport: 'provided',
+              truncated: false,
+              folders,
+            },
+      ),
+    mayMemberSync: () => Promise.resolve({ ok: true }),
+    findProjects: (keys) =>
+      Promise.resolve(
+        new Map(
+          keys.flatMap((key) => {
+            const project = projects.get(key);
+            return project === undefined
+              ? []
+              : [[key, { ...project, archived: false }] as const];
+          }),
+        ),
+      ),
+    createProject: ({ externalItemId, name, teamIds }) => {
+      const id = `proj_${projects.size + 1}`;
+      projects.set(externalItemId, { id, name, teamIds });
+      return Promise.resolve({ ok: true, projectId: id });
+    },
+    renameProject: ({ projectId, name }) => {
+      for (const project of projects.values()) {
+        if (project.id === projectId) project.name = name;
+      }
+      return Promise.resolve({ ok: true });
+    },
+    ensureSync: ({ member, projectId, folder, parentPath }) => {
+      const status = syncs.has(projectId) ? 'existing' : 'created';
+      if (status === 'created') {
+        syncs.set(projectId, { member, ...folder, parentPath });
+      }
+      return Promise.resolve({ ok: true, status });
+    },
+    boundProjects: ({ member, parentPath }) =>
+      Promise.resolve(
+        [...syncs.entries()]
+          .filter(
+            ([, sync]) =>
+              sync.member === member && sync.parentPath === parentPath,
+          )
+          .flatMap(([projectId, sync]) => {
+            const project = [...projects.values()].find(
+              (entry) => entry.id === projectId,
+            );
+            return project === undefined
+              ? []
+              : [
+                  {
+                    projectId,
+                    projectName: project.name,
+                    archived: false,
+                    remoteId: sync.remoteId,
+                    remotePath: sync.path,
+                  },
+                ];
+          }),
+      ),
+    archiveProject: () => Promise.resolve({ ok: true }),
+  };
+  const natives = folderProjectsNatives({
+    forRun: () => Promise.resolve({ ok: true, run }),
+  });
+  const step = {
+    organizationId: 'org_1',
+    credentialId: 'platform',
+    authMethod: 'platform',
+    idempotencyKey: 'run_1/sync/0/0',
+    caller: { kind: 'workflow', runId: 'run_1', nodeId: 'sync' },
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the parts of a native call this native reads
+  } as NativeConnectorContext;
+  standIn('folder-projects.sync', (input) =>
+    natives['folder-projects.sync'](input, step),
+  );
+  return { projects, syncs };
+}
+
 /** What a schedule sends: its wrapper over the trigger's fixed input. */
 function scheduledInput(instance: ReturnType<typeof instantiateTemplate>) {
   return { trigger: 'schedule', firedAt: FIRED, ...instance.trigger?.input };
@@ -761,18 +886,8 @@ describe('projects from folders is made with what is known, and waits for the re
   });
 
   it('succeeds for a member who has connected no server, whatever the base folder', async () => {
-    standIn('folder-projects.sync', () => ({
-      configured: false,
-      note: 'Not set up yet: the member has not connected a WebDAV server.',
-      created: 0,
-      renamed: 0,
-      unchanged: 0,
-      skipped: 0,
-      failed: 0,
-      gone: 0,
-      truncated: false,
-      folders: [],
-    }));
+    // The native finds out that Mia connected nothing, as it does in a run.
+    const { projects } = platformOfTwoFolders({ connected: false });
     const instance = instantiateTemplate(templateOf(FOLDER_PROJECTS), {
       name: 'nas-projects',
       answers: { member: 'user_mia', baseFolder: '/Clients' },
@@ -781,7 +896,13 @@ describe('projects from folders is made with what is known, and waits for the re
       input: scheduledInput(instance),
     });
     expect(result.status, result.error?.message).toBe('success');
-    expect(result.output).toMatchObject({ configured: false, failed: 0 });
+    expect(result.output).toMatchObject({
+      configured: false,
+      failed: 0,
+      created: 0,
+    });
+    expect(JSON.stringify(result.output)).toContain('has not connected');
+    expect(projects.size).toBe(0);
   });
 
   it('fails the run when the pass cannot read the base folder, which the schedule does count', async () => {
@@ -810,40 +931,8 @@ describe('projects from folders asks the same at every run [AUTO-R79]', () => {
     onFolderGone: 'archive',
   };
 
-  /** The platform's side of a pass over two folders: it makes what is
-   * missing and finds what the pass before made. */
-  function nasOfTwoFolders() {
-    const known = new Set<string>();
-    standIn('folder-projects.sync', () => {
-      const rows = ['Acme AG', 'Beta GmbH'].map((name, at) => {
-        const action = known.has(name) ? 'unchanged' : 'created';
-        known.add(name);
-        return {
-          name,
-          path: `/Clients/${name}`,
-          remoteId: String(1001 + at),
-          projectId: `proj_${at + 1}`,
-          action,
-        };
-      });
-      const count = (action: string) =>
-        rows.filter((row) => row.action === action).length;
-      return {
-        configured: true,
-        created: count('created'),
-        renamed: 0,
-        unchanged: count('unchanged'),
-        skipped: 0,
-        failed: 0,
-        gone: 0,
-        truncated: false,
-        folders: rows,
-      };
-    });
-  }
-
   it('makes the projects the first time and changes nothing the second, asking for the same pass twice', async () => {
-    nasOfTwoFolders();
+    const { projects, syncs } = platformOfTwoFolders();
     const instance = instantiateTemplate(templateOf(FOLDER_PROJECTS), {
       name: 'nas-projects',
       answers,
@@ -856,8 +945,27 @@ describe('projects from folders asks the same at every run [AUTO-R79]', () => {
     });
     expect(first.status, first.error?.message).toBe('success');
     expect(second.status, second.error?.message).toBe('success');
-    expect(first.output).toMatchObject({ created: 2, unchanged: 0 });
-    expect(second.output).toMatchObject({ created: 0, unchanged: 2 });
+    // What the native answers over the platform, not what a stand-in says.
+    expect(first.output).toMatchObject({ created: 2, unchanged: 0, failed: 0 });
+    expect(second.output).toMatchObject({
+      created: 0,
+      renamed: 0,
+      unchanged: 2,
+      failed: 0,
+    });
+    // The answers of the template reach the projects the native makes.
+    expect([...projects.values()].map((project) => project.name)).toEqual([
+      'Acme AG',
+      'Beta GmbH',
+    ]);
+    expect([...projects.values()].map((project) => project.teamIds)).toEqual([
+      ['team_sales'],
+      ['team_sales'],
+    ]);
+    expect([...syncs.values()].map((sync) => sync.member)).toEqual([
+      'user_noah',
+      'user_noah',
+    ]);
     const asked = effectsOf(first, 'folder-projects.sync');
     expect(asked).toEqual(effectsOf(second, 'folder-projects.sync'));
     expect(asked).toEqual([
@@ -871,7 +979,7 @@ describe('projects from folders asks the same at every run [AUTO-R79]', () => {
   });
 
   it('reads another base folder at the next run from the same version, once the trigger is saved', async () => {
-    nasOfTwoFolders();
+    platformOfTwoFolders();
     const instance = instantiateTemplate(templateOf(FOLDER_PROJECTS), {
       name: 'nas-projects',
       answers,
