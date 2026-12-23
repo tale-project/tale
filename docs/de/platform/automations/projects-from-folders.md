@@ -37,6 +37,8 @@ Das Mitglied öffnet **Wissen > Dokumente**, wählt **Dokumente hochladen > Von 
 | **Wenn ein Ordner verschwunden ist** | **Projekt behalten und melden** oder **Projekt archivieren**. |
 | **Wann** | Wie oft sie läuft, anfangs jede Stunde. |
 
+![Die Fragen von Projects from folders: ihr Name, das Mitglied, dessen NAS-Verbindung die Ordner liest, der Basisordner /Clients, die leeren Teams, Keep the project and report it für einen verschwundenen Ordner, der stündliche Zeitplan und Start it now angehakt, über Create automation.](/images/platform/automation-template-folder-projects-setup.webp)
+
 </Step>
 
 <Step title="Anlegen">

@@ -37,6 +37,8 @@ Ouvre **Automatisations** et choisis **Créer une automatisation** › **À part
 | **Quand un dossier a disparu** | **Garder le projet et le signaler**, ou **Archiver le projet**. |
 | **Quand** | À quelle fréquence il s’exécute, toutes les heures pour commencer. |
 
+![Les questions de Projects from folders : son nom, le membre dont la connexion NAS lit les dossiers, le dossier de base /Clients, les équipes laissées vides, Keep the project and report it pour un dossier disparu, la planification toutes les heures et Start it now coché, au-dessus de Create automation.](/images/platform/automation-template-folder-projects-setup.webp)
+
 </Step>
 
 <Step title="Créer l’automatisation">

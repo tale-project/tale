@@ -437,6 +437,19 @@
       "locale": "en"
     },
     {
+      "file": "images/platform/automation-template-folder-projects-setup.webp",
+      "shot": "automation-template-folder-projects-setup",
+      "route": "/dashboard/:orgId/automations",
+      "viewport": {
+        "width": 1440,
+        "height": 1620
+      },
+      "dpr": 2,
+      "width": 2200,
+      "height": 2756,
+      "locale": "en"
+    },
+    {
       "file": "images/platform/automation-template-preview.webp",
       "shot": "automation-template-preview",
       "route": "/dashboard/:orgId/automations",

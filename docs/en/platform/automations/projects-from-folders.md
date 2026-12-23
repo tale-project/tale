@@ -37,6 +37,8 @@ Open **Automations** and select **Create automation** › **From a template**. I
 | **When a folder is gone** | **Keep the project and report it**, or **Archive the project**. |
 | **When** | How often it runs, every hour to start with. |
 
+![The questions of Projects from folders: its name, the member whose NAS connection reads the folders, the base folder /Clients, the teams left empty, Keep the project and report it for a folder that is gone, the schedule every hour, and Start it now checked, above Create automation.](/images/platform/automation-template-folder-projects-setup.webp)
+
 </Step>
 
 <Step title="Create it">
