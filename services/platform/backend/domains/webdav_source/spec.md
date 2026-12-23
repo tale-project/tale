@@ -325,6 +325,37 @@ syncs as it always did.
 - **Example**: Noah's NAS refuses any request that names a property it does not know → his sync
   lists and mirrors his folder as before.
 
+### WDSRC-R30 · A listing says whether its folders have ids, and never fails for want of them
+
+The subfolders of a folder come back with the id of each and one verdict: `provided` only when
+every folder has an id and no two share one. Otherwise it is `none`, with the reason: the server
+serves no ids (`unsupported`), only some folders have one (`missing`) or two share one
+(`duplicate`). A folder with no subfolders is `provided` when the server serves an id for the folder
+itself, and `unsupported` when it does not. An id is a key only under `provided`.
+
+- **Example**: Noah's NAS serves no ids → the listing names his folders and reads `none`,
+  `unsupported`; Mia's server gives `Alpha` and `Beta` the same id → `none`, `duplicate`.
+
+### WDSRC-R31 · Subfolders are listed by name, without litter, and a cut list says so
+
+Only the direct folders are listed, not files and not the housekeeping folders and leftovers a sync
+skips (WDSRC-R8), by name. The answer is read as whole, bounded and from the named host as a sync's
+listing is (WDSRC-R3, WDSRC-R6, WDSRC-R7), except that a folder of more than 10,000 entries is cut at
+10,000 and marked `truncated` instead of refused, because reading removes nothing. A folder missing
+from a cut list is not known to be gone.
+
+- **Example**: Noah's `Projects` holds `Beta`, `Alpha`, `@eaDir` and `notes.txt` → the listing names
+  `Alpha` and `Beta`, in that order; a share of 12,000 entries answers 10,000 and says it was cut.
+
+### WDSRC-R32 · A folder is found again by its id, never by its name
+
+Asked which subfolder of a folder carries a given id, Tale answers the one that does, under whatever
+name it has now. It answers nothing when no folder has the id and when the listing is not keyed by id
+(WDSRC-R30); it never falls back to a name.
+
+- **Example**: Ada renamed `Alpha` to `Alpha 2027` on her Nextcloud → asking `Projects` for
+  `oc-fileid:1234` finds `Alpha 2027`; on a NAS that serves no ids it finds nothing.
+
 ## Not yet
 
 - **How a folder sync is scheduled, claimed, reported and removed** (the 15-minute scan, the
@@ -340,9 +371,14 @@ syncs as it always did.
 - **Writing back to the server**: the source is read-only; nothing Tale does changes the NAS.
 - **Renames and moves**: a file or folder is known by its path, so a file renamed on the server is a
   removal and a new document, and a renamed synced folder fails its sync until it is stopped and
-  started again for the new name.
+  started again for the new name. A folder's stable id can be read where a server serves one
+  (WDSRC-R27 to WDSRC-R32), but no sync follows it yet.
 - **A Synology's own ids**: no Synology has been tried, so whether its WebDAV server serves any of the
   properties in WDSRC-R27 is not known; a server that serves none is read as any other that serves none.
+- **Undecided: may a listing in which only some folders have an id still key those that do?**
+  WDSRC-R30 reads such a listing as `none` (`missing`) as a whole, the reading that never keys a
+  folder from a listing that cannot be trusted; a caller that wants to key the folders that have an id
+  must decide what that means for the others.
 - **One request per folder, on a new connection each time**: the guarded client dials afresh for
   every request, so a share of thousands of folders costs a handshake for each.
 - **Undecided: should registering a project's sync again start one a person stopped?** It answers
