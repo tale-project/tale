@@ -126,6 +126,8 @@ interface ConfigRow {
   id: string;
   projectId: string | null;
   userId: string;
+  /** What the sync is known by: its folder's key. */
+  itemId: string;
   remoteId: string | null;
   parentPath: string | null;
   lastSyncStatus: string | null;
@@ -387,7 +389,8 @@ async function prove(
   const configsOf = (orgId: string) =>
     sql<ConfigRow[]>`
       SELECT id, project_id AS "projectId", user_id AS "userId",
-             remote_id AS "remoteId", parent_path AS "parentPath",
+             item_id AS "itemId", remote_id AS "remoteId",
+             parent_path AS "parentPath",
              last_sync_status AS "lastSyncStatus"
       FROM app.webdav_sync_configs
       WHERE org_id = ${orgId} AND project_id IS NOT NULL
@@ -562,7 +565,7 @@ async function prove(
     `connected=${miaConnected}, template → ${created.status} (deployed=${String(createdBody.deployed)}), ${describePass(first)}, projects=${projects.map((project) => project.name).join('+')} (want Alpha+Beta, no @eaDir)`,
   );
   record(
-    'folder projects: each project carries its folder’s key, is open to the team, is made by the platform alone, and has one sync of its own folder under the member’s connection',
+    'folder projects: each project carries its folder’s key, is open to the team, is made by the platform alone, and has one sync of its own folder under the member’s connection, known by that same key',
     alpha?.key === alphaKey &&
       beta?.key === betaKey &&
       !(alpha?.key ?? '').includes('Alpha') &&
@@ -584,8 +587,13 @@ async function prove(
           .map((project) => project.id)
           .sort(byText)
           .join() &&
+      configs.every(
+        (config) =>
+          config.itemId ===
+          projects.find((project) => project.id === config.projectId)?.key,
+      ) &&
       new Set(configs.map((config) => config.remoteId)).size === 2,
-    `keys=${projects.map((project) => (project.key ?? '').replace(/#.*/, '#…')).join(' ')}, as built=${alpha?.key === alphaKey && beta?.key === betaKey}, team=${projects.map((project) => project.teamIds.join()).join(' ')} (want ${teamId}), created by=${projects.map((project) => project.createdBy).join(' ')} (want system), syncs=${configs.length}/2 for ${configs.map((config) => config.userId === mia.userId).join('/')}, parent=${configs.map((config) => config.parentPath).join(' ')}`,
+    `keys=${projects.map((project) => (project.key ?? '').replace(/#.*/, '#…')).join(' ')}, as built=${alpha?.key === alphaKey && beta?.key === betaKey}, team=${projects.map((project) => project.teamIds.join()).join(' ')} (want ${teamId}), created by=${projects.map((project) => project.createdBy).join(' ')} (want system), syncs=${configs.length}/2 for ${configs.map((config) => config.userId === mia.userId).join('/')}, parent=${configs.map((config) => config.parentPath).join(' ')}, each sync known by its project's key=${configs.every((config) => config.itemId === projects.find((project) => project.id === config.projectId)?.key)}`,
   );
 
   // ----------------------------------------- 2. the second pass writes nothing
