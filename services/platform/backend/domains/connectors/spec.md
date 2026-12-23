@@ -443,16 +443,18 @@ name: everyone who may open a project reads it with the project, and no other do
 under one (`PROJ-R31`), so a project found by a folder's key is the pass's own. A listing whose ids cannot all be
 used is refused (`FOLDER_PROJECTS_NO_FOLDER_IDS`) and nothing is written, in the words of why: the
 server gives its folders no id, gave some folders one and others none, or gave two folders the same
-one. The preview still lists the folders and says so. A listing that claims ids and still lacks one
-for a folder, or repeats one, fails those folders alone, so a folder is never keyed by its path; so
-does a folder whose id the server did give but that is too long, or not plain text, to name a
-project by, in a sentence of its own.
+one. An id that is too long, or not plain text, to name a project by is read as none (`WDSRC-R27`),
+so a server that gives one folder such an id is one that gave some folders an id and others none.
+The preview still lists the folders and says so. Should a source of ids claim ids for a listing and
+still lack one for a folder, repeat one, or give one no key can be made of, that folder alone fails,
+in a sentence of its own, so a folder is never keyed by its path.
 
 - **Example**: Ada's NAS gives its folders no id → `sync` changes nothing and says the server tells
   folders apart by their path alone, while `preview` still lists "Acme AG", without an id. Eli's
   server gives every folder an id but two folders the same one → `sync` changes nothing and says
-  two folders share an id. Mia's server gives "Zed Ltd" an id of three hundred digits → that folder
-  is reported failed and says its id cannot name a project, and the other folders are made.
+  two folders share an id. Mia's server gives "Zed Ltd" an id of three hundred digits → it is read
+  as no id, so `sync` changes nothing and says the server gave some folders an id and others none,
+  while `preview` lists "Zed Ltd" without one.
 - **Example**: Ada's NAS gives `/Clients` an id, and she reached it by its IP address when the pass
   first ran and reaches it by its host name now → the pass finds the project of "Acme AG" by its
   key and makes none again. Noah reads the same folders with his own connection → his projects are

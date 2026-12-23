@@ -204,6 +204,15 @@ describe('listSubfolders', () => {
       { idSupport: 'none', reason: 'missing' },
     ],
     [
+      'one folder has an id of three hundred digits, which counts as none',
+      [
+        { name: 'A', id: fileid(1) },
+        { name: 'B', id: `<oc:fileid>${'9'.repeat(300)}</oc:fileid>` },
+      ],
+      undefined,
+      { idSupport: 'none', reason: 'missing' },
+    ],
+    [
       'two folders share an id',
       [
         { name: 'A', id: fileid(1) },
