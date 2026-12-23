@@ -39,8 +39,11 @@ const PROVIDER_LABEL: Record<DocumentSyncHealth['provider'], string> = {
  * wrong and tipped with what to do. A dead grant names the member whose
  * account the sync runs under — the one person who can reconnect it — and
  * hands that member the reconnect button; everyone else learns whom to ask,
- * or that a fresh sync import takes the sync over. Renders nothing for a
- * healthy sync (the plain source mark stands).
+ * or that a fresh sync import takes the sync over. A project's sync that went
+ * through but left some files out is marked too, and its dialog says how many
+ * and why: nothing to reconnect, and the rest of the files are in. Renders
+ * nothing for a healthy sync (the plain source mark stands), nor for a
+ * library sync that left files out, which the library does not mark.
  */
 export function SyncHealthButton({
   health,
@@ -53,38 +56,55 @@ export function SyncHealthButton({
   const { data: currentUser } = useCurrentUser();
   const [open, setOpen] = useState(false);
 
-  if (health.status !== 'failed') return null;
+  if (health.status === 'healthy') return null;
+  const leftOut = health.status === 'partial';
+  if (leftOut && !ofProject) return null;
 
   const provider = PROVIDER_LABEL[health.provider];
   // A WebDAV server is a noun phrase, not a name like the drives: its
   // sentences name the connection themselves, so each language can decline it.
   const isWebdav = health.provider === 'webdav_remote';
   const isOwner = currentUser?.userId === health.ownerUserId;
-  const label = health.needsReauth
-    ? t('syncHealth.badge.needsReauth')
-    : t('syncHealth.badge.failed');
-  const title = health.needsReauth
-    ? isWebdav
-      ? t('syncHealth.dialog.needsReauthTitleWebdav')
-      : t('syncHealth.dialog.needsReauthTitle', { provider })
-    : t('syncHealth.dialog.failedTitle');
-  const description = health.needsReauth
-    ? isWebdav
-      ? t('syncHealth.dialog.needsReauthDescriptionWebdav', {
+  const words = leftOut
+    ? {
+        label: t('syncHealth.badge.partial'),
+        title: t('syncHealth.dialog.partialTitle'),
+        description: t('syncHealth.dialog.partialDescription', {
           name: itemName,
-        })
-      : t('syncHealth.dialog.needsReauthDescription', {
-          provider,
-          name: itemName,
-        })
-    : // A project's sync has no screen that stops it and its folder may be gone
-      // for good, so its notice never promises to clear itself.
-      t(
-        ofProject
-          ? 'syncHealth.dialog.failedDescriptionProject'
-          : 'syncHealth.dialog.failedDescription',
-        { name: itemName },
-      );
+          count: health.filesFailed ?? 0,
+        }),
+        details: t('syncHealth.dialog.partialDetails'),
+      }
+    : health.needsReauth
+      ? {
+          label: t('syncHealth.badge.needsReauth'),
+          title: isWebdav
+            ? t('syncHealth.dialog.needsReauthTitleWebdav')
+            : t('syncHealth.dialog.needsReauthTitle', { provider }),
+          description: isWebdav
+            ? t('syncHealth.dialog.needsReauthDescriptionWebdav', {
+                name: itemName,
+              })
+            : t('syncHealth.dialog.needsReauthDescription', {
+                provider,
+                name: itemName,
+              }),
+          details: t('syncHealth.dialog.errorDetails'),
+        }
+      : {
+          label: t('syncHealth.badge.failed'),
+          title: t('syncHealth.dialog.failedTitle'),
+          // A project's sync has no screen that stops it and its folder may be
+          // gone for good, so its notice never promises to clear itself.
+          description: t(
+            ofProject
+              ? 'syncHealth.dialog.failedDescriptionProject'
+              : 'syncHealth.dialog.failedDescription',
+            { name: itemName },
+          ),
+          details: t('syncHealth.dialog.errorDetails'),
+        };
+  const { label, title, description } = words;
 
   return (
     <>
@@ -160,7 +180,7 @@ export function SyncHealthButton({
             health.errorMessage !== undefined && (
               <div>
                 <Text variant="label" className="mb-2">
-                  {t('syncHealth.dialog.errorDetails')}
+                  {words.details}
                 </Text>
                 <pre className="bg-muted max-h-[200px] overflow-auto rounded-md p-3 text-xs whitespace-pre-wrap">
                   {health.errorMessage}

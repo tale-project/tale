@@ -11,7 +11,7 @@ import { useDocumentSource } from '../hooks/use-document-source';
 import { SyncHealthButton } from './sync-health-button';
 
 /** What the small glyph beside the vendor mark says about the sync. */
-type SyncState = 'synced' | 'notSynced' | 'failed' | 'needsReauth';
+type SyncState = 'synced' | 'notSynced' | 'failed' | 'needsReauth' | 'partial';
 
 const SYNC_GLYPH: Record<
   SyncState,
@@ -22,6 +22,12 @@ const SYNC_GLYPH: Record<
   failed: { Icon: TriangleAlert, className: 'text-destructive' },
   // A dead grant is a pulled plug: only reconnecting the account resumes it.
   needsReauth: { Icon: Unplug, className: 'text-destructive' },
+  // The sync works and left some files out: the same sign, in the colour of a
+  // warning (the amber that keeps its contrast as text) and not of a failure.
+  partial: {
+    Icon: TriangleAlert,
+    className: 'text-amber-700 dark:text-amber-500',
+  },
 };
 
 /** What the source itself says, before a broken sync overrides it. */
@@ -67,12 +73,14 @@ export function DocumentSourceMark({
 interface DocumentSourceIconProps {
   sourceProvider: DocumentItem['sourceProvider'];
   sourceMode: DocumentItem['sourceMode'];
-  /** Set on a synced row; a failed sync replaces the sync glyph. */
+  /** Set on a synced row; a failed sync replaces the sync glyph, and so does
+   * a project's sync that left some files out. */
   syncHealth?: DocumentItem['syncHealth'];
   /** The synced item's name, for the failure dialog's sentences. */
   itemName?: string;
   /** The sync is a project's: its failure dialog offers no import to take it
-   * over. */
+   * over, and a run that left files out is marked, which the library does not
+   * mark. */
   ofProject?: boolean;
 }
 
@@ -100,12 +108,15 @@ export function DocumentSourceIcon({
       ? syncHealth.needsReauth
         ? 'needsReauth'
         : 'failed'
-      : undefined;
+      : syncHealth?.status === 'partial' && ofProject
+        ? 'partial'
+        : undefined;
   const mark = <DocumentSourceMark source={source} state={failure} />;
 
   // A sync that stopped working outranks the source label: the mark says so
-  // in the failure colour and opens the reason + the way back.
-  if (syncHealth?.status === 'failed') {
+  // in the failure colour and opens the reason + the way back. A project's
+  // sync that left files out is marked the same way, in a warning's colour.
+  if (syncHealth !== undefined && failure !== undefined) {
     return (
       <SyncHealthButton
         health={syncHealth}

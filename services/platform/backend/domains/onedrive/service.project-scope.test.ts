@@ -348,6 +348,28 @@ describe('the deps of a sync that files into a project', () => {
       },
     );
 
+    it('says where the other document may be: the library, another project, or what a deleted project left [ODRIVE-R11]', async () => {
+      // A project deleted with its content leaves each document expired and
+      // in no project, which the file's next sync meets as the library's.
+      const { sql } = found(null);
+      const error = await projectDeps(sql)
+        .findDocumentByExternalId({
+          organizationId: 'org-1',
+          externalItemId: 'x',
+        })
+        .catch((thrown: unknown) => thrown);
+
+      expect(error).toBeInstanceOf(SyncScopeConflictError);
+      const message = error instanceof Error ? error.message : '';
+      expect(message).toMatch(/already a document outside this project/);
+      expect(message).toMatch(/library/);
+      expect(message).toMatch(/another project/);
+      expect(message).toMatch(/deleted project/);
+      expect(message).toMatch(/retention/);
+      // It names no place it cannot know the document is in.
+      expect(message).not.toMatch(/in the library or in another project\./);
+    });
+
     it('is the project’s own when it carries the project [ODRIVE-R11]', async () => {
       const { sql } = found('proj-1');
       const doc = await projectDeps(sql).findDocumentByExternalId({
@@ -760,6 +782,123 @@ describe('the run of a project’s sync', () => {
     });
 
     expect(runImport).not.toHaveBeenCalled();
+  });
+
+  describe('a run that leaves a file out [ODRIVE-R19]', () => {
+    const MET_ANOTHER_DOCUMENT = new SyncScopeConflictError('outside-project')
+      .message;
+    const leavesOut = (
+      results: Array<{
+        fileId: string;
+        fileName: string;
+        status: 'success' | 'skipped' | 'error';
+        error?: string;
+      }>,
+    ) =>
+      trackedAdapter({
+        runImport: vi.fn<SyncProviderAdapter['runImport']>(() =>
+          Promise.resolve({
+            success: false,
+            successCount: results.filter((r) => r.status === 'success').length,
+            failedCount: results.filter((r) => r.status === 'error').length,
+            skippedCount: 0,
+            results,
+          }),
+        ),
+      });
+    const stampOf = async (
+      adapter: SyncProviderAdapter,
+      config: SyncConfigRow = PROJECT_CONFIG,
+    ) => {
+      const { sql, statements } = jobSql(config);
+      await runSyncConfigJobWith(sql, adapter, {
+        organizationId: 'org-1',
+        configId: 'cfg-1',
+      });
+      return outcomeStamp(statements)?.values;
+    };
+
+    it('keeps the sync on, says how many files it left out and the first one’s reason, and tells nobody [ODRIVE-R19]', async () => {
+      const { adapter } = leavesOut([
+        { fileId: 'f-1', fileName: 'Offer.txt', status: 'success' },
+        {
+          fileId: 'f-2',
+          fileName: 'Annex A.txt',
+          status: 'error',
+          error: MET_ANOTHER_DOCUMENT,
+        },
+      ]);
+
+      const values = await stampOf(adapter);
+
+      // status, last run, outcome, reason, episode start, told at.
+      expect(values?.slice(0, 6)).toEqual([
+        'active',
+        expect.any(Number),
+        'partial: 1 file(s) failed',
+        `Annex A.txt: ${MET_ANOTHER_DOCUMENT}`,
+        null,
+        null,
+      ]);
+      expect(notifyUser).not.toHaveBeenCalled();
+    });
+
+    it('is no failure episode: the owner is not told and nothing waits for an hour [ODRIVE-R19]', async () => {
+      const { adapter } = leavesOut([
+        {
+          fileId: 'f-2',
+          fileName: 'Annex A.txt',
+          status: 'error',
+          error: MET_ANOTHER_DOCUMENT,
+        },
+      ]);
+
+      const values = await stampOf(adapter, {
+        ...PROJECT_CONFIG,
+        lastSyncStatus: 'partial: 1 file(s) failed',
+      });
+
+      expect(values?.[0]).toBe('active');
+      expect(values?.[4]).toBeNull();
+      expect(notifyUser).not.toHaveBeenCalled();
+    });
+
+    it('clears the reason once a run brings in every file [ODRIVE-R19]', async () => {
+      const { adapter } = trackedAdapter();
+
+      const values = await stampOf(adapter, {
+        ...PROJECT_CONFIG,
+        lastSyncStatus: 'partial: 1 file(s) failed',
+        errorMessage: `Annex A.txt: ${MET_ANOTHER_DOCUMENT}`,
+      });
+
+      expect(values?.slice(0, 6)).toEqual([
+        'active',
+        expect.any(Number),
+        'success',
+        null,
+        null,
+        null,
+      ]);
+    });
+
+    it('names the first three files and counts the rest [ODRIVE-R19]', async () => {
+      const { adapter } = leavesOut(
+        ['a', 'b', 'c', 'd'].map((name) => ({
+          fileId: name,
+          fileName: `${name}.txt`,
+          status: 'error' as const,
+          error: 'Refused.',
+        })),
+      );
+
+      const values = await stampOf(adapter);
+
+      expect(values?.[2]).toBe('partial: 4 file(s) failed');
+      expect(values?.[3]).toBe(
+        'a.txt: Refused.\nb.txt: Refused.\nc.txt: Refused.\nand 1 more file',
+      );
+    });
   });
 
   it('hands the engine the project, and reads only that project’s documents to decide what left [ODRIVE-R13]', async () => {

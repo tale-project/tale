@@ -603,6 +603,7 @@ syncHealth:
   badge:
     failed: Sync failed
     needsReauth: Reconnect needed
+    partial: Files left out
   dialog:
     failedTitle: Sync failed
     failedDescription: >-
@@ -612,6 +613,13 @@ syncHealth:
       The last sync of "{name}" did not go through. Tale tries again about
       every 15 minutes while the project is not archived. The details below
       say what keeps it from going through.
+    partialTitle: Some files could not be synced
+    partialDetails: Files left out
+    partialDescription: >-
+      {count, plural, one {# file} other {# files}} of "{name}" could not be
+      synced at the last run. The sync itself works and brings in the rest.
+      Tale tries again about every 15 minutes while the project is not
+      archived.
     needsReauthTitle: '{provider} access expired'
     needsReauthTitleWebdav: Access to the WebDAV server expired
     needsReauthDescription: >-

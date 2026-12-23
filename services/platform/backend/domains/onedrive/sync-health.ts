@@ -1,5 +1,6 @@
 import type { Sql, TransactionSql } from 'postgres';
 
+import { sanitizeUntrustedField } from '../../../lib/shared/sanitize-untrusted-field.ts';
 import { emitHintInTx } from '../../realtime/outbox.ts';
 import {
   dismissCloudSyncFailureNotifications,
@@ -38,6 +39,67 @@ const CLOUD_SYNC_FAILED_NOTIFICATION_TYPE = 'cloud_sync_failed';
 
 /** `last_sync_status` values a failed run stamps. */
 export type SyncFailureKind = 'error' | 'needs-reauth';
+
+/**
+ * The `last_sync_status` of a run that reached its source and brought in what
+ * it could, but left some files out: not a failed run (the sync stays on, no
+ * failure episode opens and nobody is notified), and no longer a healthy one
+ * to a reader, who is told how many files were left out.
+ */
+export function partialSyncStatus(filesFailed: number): string {
+  return `partial: ${filesFailed} file(s) failed`;
+}
+
+const PARTIAL_STATUS = /^partial: (\d+) file\(s\) failed$/;
+
+/** How many files a stamp says were left out; null for any other stamp, and
+ * for a count of none. */
+export function filesFailedOf(lastSyncStatus: string | null): number | null {
+  const match = PARTIAL_STATUS.exec(lastSyncStatus ?? '');
+  const count = match === null ? 0 : Number(match[1]);
+  return count > 0 ? count : null;
+}
+
+/** How many files a summary names before it counts the rest. */
+const FAILED_FILES_NAMED = 3;
+/** The longest a file's name, and its reason, may run in a summary. */
+const FAILED_FILE_NAME_CHARS = 120;
+const FAILED_FILE_REASON_CHARS = 300;
+
+/** What one file of an import said of itself, as far as a summary reads it. */
+interface ImportedFile {
+  fileId?: string;
+  fileName: string;
+  status: 'success' | 'skipped' | 'error';
+  error?: string;
+  /** A refusal Tale wrote for people, which a provider's answer is not. */
+  reason?: { message: string };
+}
+
+/**
+ * What a reader of a sync that left files out is told of them: the first few
+ * by name, each with its reason — the words Tale wrote for people when it
+ * wrote any, else what failed — and how many more there are. Names and
+ * reasons come from the server, so they are cut to a line and stripped of the
+ * marks that redraw the text beside them. Null when no file failed.
+ */
+export function summarizeFailedFiles(
+  results: readonly ImportedFile[],
+): string | null {
+  const failed = results.filter((file) => file.status === 'error');
+  if (failed.length === 0) return null;
+  const lines = failed.slice(0, FAILED_FILES_NAMED).map((file) => {
+    const name = sanitizeUntrustedField(file.fileName, FAILED_FILE_NAME_CHARS);
+    const why = sanitizeUntrustedField(
+      file.reason?.message ?? file.error ?? 'Unknown error',
+      FAILED_FILE_REASON_CHARS,
+    );
+    return `${name}: ${why}`;
+  });
+  const more = failed.length - lines.length;
+  if (more > 0) lines.push(`and ${more} more ${more === 1 ? 'file' : 'files'}`);
+  return lines.join('\n');
+}
 
 export interface FailureEpisodeBefore {
   /** First failed run of the open episode, or null when healthy. */
@@ -204,10 +266,16 @@ export interface SyncHealthView {
   /** `app.documents.source_provider` value of the engine — what the Source
    * column labels the row with. */
   provider: 'onedrive' | 'google_drive' | 'webdav_remote';
-  status: 'healthy' | 'failed';
+  /** `failed`: the last run did not reach the source. `partial`: it did, and
+   * left some files out ({@link partialSyncStatus}); `errorMessage` says
+   * which and why. `healthy`: it brought in everything. */
+  status: 'healthy' | 'partial' | 'failed';
   /** The owner's grant is dead: only reconnecting (or a re-import under
    * another account) resumes the sync. */
   needsReauth: boolean;
+  /** How many files the last run left out; present when `status` is
+   * `partial`. */
+  filesFailed?: number;
   /** Last run, successful or not. */
   lastSyncAt?: number;
   /** First failed run of the open episode. */
@@ -272,11 +340,21 @@ function toSyncHealthView(
   provider: SyncHealthView['provider'],
 ): SyncHealthView {
   const ownerName = row.ownerName ?? row.ownerEmail ?? undefined;
+  // A sync that stopped working is failed, whatever it stamped before: the
+  // files it left out are the lesser news.
+  const filesFailed =
+    row.status === 'error' ? null : filesFailedOf(row.lastSyncStatus);
   return {
     configId: row.id,
     provider,
-    status: row.status === 'error' ? 'failed' : 'healthy',
+    status:
+      row.status === 'error'
+        ? 'failed'
+        : filesFailed === null
+          ? 'healthy'
+          : 'partial',
     needsReauth: row.lastSyncStatus === 'needs-reauth',
+    ...(filesFailed !== null ? { filesFailed } : {}),
     ...(row.lastSyncAt !== null ? { lastSyncAt: row.lastSyncAt } : {}),
     ...(row.errorSince !== null ? { errorSince: row.errorSince } : {}),
     ...(row.errorMessage !== null ? { errorMessage: row.errorMessage } : {}),

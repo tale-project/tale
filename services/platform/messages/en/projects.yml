@@ -201,6 +201,7 @@ files:
   syncedFromServer: Kept in step with a folder on a server
   syncPaused: Paused while this project is archived
   syncFailed: The sync with the server folder failed
+  syncPartial: "{count, plural, one {# file of the server folder could not be synced} other {# files of the server folder could not be synced}}"
   syncNeedsReconnect: The server connection has to be made again for the sync to resume
   syncLoadFailed: "Couldn't load how this project's sync is doing."
   syncRefreshFailed: "Couldn't refresh how this project's sync is doing. What's shown may be out of date."

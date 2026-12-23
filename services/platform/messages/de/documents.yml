@@ -629,6 +629,7 @@ syncHealth:
   badge:
     failed: Sync-Fehler
     needsReauth: Neu verbinden
+    partial: Dateien ausgelassen
   dialog:
     failedTitle: Synchronisierung fehlgeschlagen
     failedDescription: >-
@@ -639,6 +640,14 @@ syncHealth:
       Die letzte Synchronisierung von „{name}“ ist fehlgeschlagen. Tale
       versucht es etwa alle 15 Minuten erneut, solange das Projekt nicht
       archiviert ist. Die Details unten nennen, woran es liegt.
+    partialTitle: Einige Dateien konnten nicht synchronisiert werden
+    partialDetails: Ausgelassene Dateien
+    partialDescription: >-
+      {count, plural, one {# Datei} other {# Dateien}} von „{name}“ {count,
+      plural, one {konnte} other {konnten}} beim letzten Durchlauf nicht
+      synchronisiert werden. Die Synchronisierung selbst funktioniert und
+      übernimmt den Rest. Tale versucht es etwa alle 15 Minuten erneut, solange
+      das Projekt nicht archiviert ist.
     needsReauthTitle: Zugriff auf {provider} abgelaufen
     needsReauthTitleWebdav: Zugriff auf den WebDAV-Server abgelaufen
     needsReauthDescription: >-

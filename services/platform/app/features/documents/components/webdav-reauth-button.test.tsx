@@ -12,6 +12,7 @@ import { forgetSavedLocale, saveLocale } from '@/tests/utils/lapsed-session';
 import { cleanup, render, screen, waitFor, within } from '@/tests/utils/render';
 import type { DocumentSyncHealth } from '@/types/documents';
 
+import { DocumentSourceIcon } from './document-source-icon';
 import { SyncHealthButton } from './sync-health-button';
 
 vi.mock('@tale/ui/use-toast', async (importOriginal) => {
@@ -388,5 +389,131 @@ describe('the mark of a project’s sync that failed [FOLDER-R11]', () => {
     );
 
     expect(await screen.findByRole('dialog')).toHaveTextContent(words);
+  });
+});
+
+// A project's sync that went through but left some files out is neither
+// healthy nor failed: its mark says how many files stayed out, and its dialog
+// the reasons.
+describe('the mark of a project’s sync that left files out [FOLDER-R11]', () => {
+  const leftOut = (patch: Partial<DocumentSyncHealth> = {}) =>
+    webdavHealth({
+      status: 'partial',
+      needsReauth: false,
+      filesFailed: 2,
+      errorSince: undefined,
+      errorMessage:
+        'Annex A.txt: This file is already a document outside this project.\nand 1 more file',
+      ...patch,
+    });
+
+  it('opens the files that stayed out and why, from a mark named for them [FOLDER-R11]', async () => {
+    const { user } = await renderCell(leftOut(), { ofProject: true });
+
+    await user.click(
+      screen.getByRole('button', {
+        name: documents('syncHealth.dialog.partialTitle'),
+      }),
+    );
+
+    const dialog = await screen.findByRole('dialog', {
+      name: documents('syncHealth.dialog.partialTitle'),
+    });
+    expect(dialog).toHaveAccessibleDescription(
+      documents('syncHealth.dialog.partialDescription', {
+        name: 'Reports',
+        count: 2,
+      }),
+    );
+    expect(dialog).toHaveTextContent(
+      '2 files of "Reports" could not be synced',
+    );
+    expect(dialog).toHaveTextContent('Annex A.txt: This file is already');
+    expect(dialog).toHaveTextContent('and 1 more file');
+    expect(dialog).toHaveTextContent(
+      documents('syncHealth.dialog.syncedBy', { ownerName: 'Dana' }),
+    );
+    // Not a failure: no failing-since line, nothing to reconnect.
+    expect(dialog).not.toHaveTextContent('Failing since');
+    expect(
+      within(dialog).queryByRole('button', {
+        name: documents('webdavSource.reconnect'),
+      }),
+    ).toBeNull();
+    await checkAccessibility(dialog);
+  });
+
+  it('says one file in the singular [FOLDER-R11]', async () => {
+    const { user } = await renderCell(leftOut({ filesFailed: 1 }), {
+      ofProject: true,
+    });
+
+    await user.click(
+      screen.getByRole('button', {
+        name: documents('syncHealth.dialog.partialTitle'),
+      }),
+    );
+
+    expect(await screen.findByRole('dialog')).toHaveTextContent(
+      '1 file of "Reports" could not be synced',
+    );
+  });
+
+  it('leaves a library sync’s plain mark as it was, which this change does not mark [FOLDER-R11]', async () => {
+    saveLocale('en');
+    await i18n.changeLanguage('en');
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <DocumentSourceIcon
+          sourceProvider="webdav_remote"
+          sourceMode="auto"
+          syncHealth={leftOut()}
+          itemName="Reports"
+        />
+      </QueryClientProvider>,
+    );
+
+    expect(
+      screen.getByRole('img', { name: 'WebDAV server (synced)' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', {
+        name: documents('syncHealth.dialog.partialTitle'),
+      }),
+    ).toBeNull();
+  });
+
+  it('puts a warning beside the project’s server mark, not the failure’s [FOLDER-R11]', async () => {
+    saveLocale('en');
+    await i18n.changeLanguage('en');
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <DocumentSourceIcon
+          sourceProvider="webdav_remote"
+          sourceMode="auto"
+          syncHealth={leftOut()}
+          itemName="Reports"
+          ofProject
+        />
+      </QueryClientProvider>,
+    );
+
+    const mark = screen.getByRole('button', {
+      name: documents('syncHealth.dialog.partialTitle'),
+    });
+    const glyph = mark.querySelector('svg.lucide-triangle-alert');
+    expect(glyph).not.toBeNull();
+    expect(glyph?.getAttribute('class')).not.toContain('text-destructive');
+  });
+
+  it.each([
+    ['de', 'Einige Dateien konnten nicht synchronisiert werden'],
+    ['fr', 'Certains fichiers n’ont pas pu être synchronisés'],
+  ] as const)('speaks %s [FOLDER-R11]', async (locale, title) => {
+    const { user } = await renderCell(leftOut(), { ofProject: true, locale });
+
+    await user.click(await screen.findByRole('button', { name: title }));
+
+    expect(await screen.findByRole('dialog', { name: title })).toBeVisible();
   });
 });

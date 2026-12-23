@@ -1259,8 +1259,9 @@ export function ProjectFilesTab({
           ? t('files.foldersLoadFailed')
           : t('files.refreshFailed');
   // What the project's sync line says: the failure first (it is what the
-  // mark beside it is), then the pause an archive puts it in, else that it is
-  // kept in step.
+  // mark beside it is), then the files a run that went through left out (the
+  // mark beside it says why), then the pause an archive puts it in, else that
+  // it is kept in step.
   const syncLine =
     sync === null
       ? null
@@ -1268,9 +1269,11 @@ export function ProjectFilesTab({
         ? sync.needsReauth
           ? t('files.syncNeedsReconnect')
           : t('files.syncFailed')
-        : project?.archivedAt !== undefined
-          ? t('files.syncPaused')
-          : t('files.syncedFromServer');
+        : sync.status === 'partial'
+          ? t('files.syncPartial', { count: sync.filesFailed ?? 0 })
+          : project?.archivedAt !== undefined
+            ? t('files.syncPaused')
+            : t('files.syncedFromServer');
   const retryTree = () => {
     // Onto the tree first: the alert that held focus goes once the reads
     // answer.
@@ -1298,9 +1301,9 @@ export function ProjectFilesTab({
         {/* The project IS its server folder, so how the sync is doing is the
             project's: a broken one opens its reason and the way back, as in
             the library. The line says what is true of the sync now — kept in
-            step, failing, waiting to be reconnected, or paused while the
-            project is archived — in a live region, so a run that changes it
-            is announced. A read that failed is named, never a line that is
+            step, failing, waiting to be reconnected, leaving files out, or
+            paused while the project is archived — in a live region, so a run
+            that changes it is announced. A read that failed is named, never a line that is
             quietly missing. */}
         {sync !== null ? (
           <div role="status">

@@ -205,6 +205,7 @@ files:
   syncedFromServer: Wird mit einem Ordner auf einem Server synchronisiert
   syncPaused: Pausiert, solange das Projekt archiviert ist
   syncFailed: Die Synchronisierung mit dem Serverordner ist fehlgeschlagen
+  syncPartial: "{count, plural, one {# Datei des Serverordners konnte nicht synchronisiert werden} other {# Dateien des Serverordners konnten nicht synchronisiert werden}}"
   syncNeedsReconnect: Die Verbindung zum Server muss erneuert werden, damit die Synchronisierung weiterläuft
   syncLoadFailed: Der Stand der Synchronisierung dieses Projekts konnte nicht geladen werden.
   syncRefreshFailed: Der Stand der Synchronisierung dieses Projekts konnte nicht aktualisiert werden. Die Anzeige ist womöglich veraltet.
