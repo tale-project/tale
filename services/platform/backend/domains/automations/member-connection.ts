@@ -14,10 +14,11 @@ import { findOrganizationMember, isAdminRole } from '../../auth/membership.ts';
  * secret that was given to Tale for that member, not for whoever may author an
  * automation. A step that reads a server with a named member's connection
  * therefore runs only when that member, or an owner or admin, set the
- * automation up. This module is the one place that says so: which steps
- * borrow a member's connection, who may name whom, and the sentence a refusal
- * carries. The doors that decide (the template's create, the trigger's save,
- * and the step itself at run time) each ask it.
+ * automation up: saved the version that runs, and named the member in the
+ * trigger that starts it. This module is the one place that says so: which
+ * steps borrow a member's connection, who may name whom, and the sentence a
+ * refusal carries. The doors that decide (the template's create, the
+ * trigger's save, and the step itself at run time) each ask it.
  */
 
 /** The steps that act with a named member's OWN connection. Every action of
@@ -135,6 +136,42 @@ export async function triggerMemberRefusal(
     : `${OWN_CONNECTION_SENTENCE} Only that member, or an owner or admin, can name them in this trigger.`;
 }
 
+/**
+ * Who answers for the member a trigger's fixed input names once a save is
+ * written, which the row keeps (`member_named_by`) for the run to ask.
+ *
+ * The person who saves a member the trigger did not name is that member's
+ * namer, whoever they are: the save asks nothing of an automation none of
+ * whose live versions has a step that acts with a member's connection, so it
+ * cannot be the only place that answers, and the run asks later whether the
+ * namer may name them (`mayRunUseConnectionOf`). The same member saved again
+ * leaves the namer as recorded, so that a developer who edits the base folder
+ * answers for nothing, unless the person saving is the member or an owner or
+ * admin, who take the naming over: that is how a refused automation is made
+ * lendable again. A trigger that names no member has no namer.
+ */
+export async function triggerMemberNamer(
+  db: Sql | TransactionSql,
+  args: {
+    organizationId: string;
+    actor: string;
+    next: unknown;
+    previous: unknown;
+    /** The namer the row has now; null when it has none. */
+    recorded: string | null;
+  },
+): Promise<string | null> {
+  const member = memberNamedBy(args.next);
+  if (member === null) return null;
+  if (member !== memberNamedBy(args.previous)) return args.actor;
+  const mayTakeOver = await mayNameMember(db, {
+    organizationId: args.organizationId,
+    actor: args.actor,
+    member,
+  });
+  return mayTakeOver ? args.actor : args.recorded;
+}
+
 /** Who saved one version of an automation, as the version records it
  * (`created_by`: a user id, `api-key:<id>` or `system:<what>`); null when
  * there is no such version. */
@@ -150,15 +187,43 @@ async function versionAuthor(
   return rows[0]?.createdBy ?? null;
 }
 
+/** Whether the trigger that started a run may lend `member`'s connection.
+ * When its fixed input names that member, the person who last named them
+ * answers: the member, or an owner or admin. A member the trigger does not
+ * name came from the version's own document, which its author vouched for. A
+ * trigger nobody was recorded for, or one that is gone, lends nothing. */
+async function triggerMayLend(
+  db: Sql | TransactionSql,
+  args: { organizationId: string; triggerId: string; member: string },
+): Promise<boolean> {
+  const rows = await db<{ input: unknown; namedBy: string | null }[]>`
+    SELECT run_input AS input, member_named_by AS "namedBy"
+    FROM app.automation_triggers
+    WHERE org_id = ${args.organizationId} AND id = ${args.triggerId}
+  `;
+  const trigger = rows[0];
+  if (trigger === undefined) return false;
+  if (memberNamedBy(trigger.input) !== args.member) return true;
+  return (
+    trigger.namedBy !== null &&
+    (await mayNameMember(db, {
+      organizationId: args.organizationId,
+      actor: trigger.namedBy,
+      member: args.member,
+    }))
+  );
+}
+
 /**
  * Whether a run may use `member`'s own connection: the run is a version that
  * the member, or an owner or admin, saved, and — when a person started it,
  * which chooses its input — that person is the member or an owner or admin.
- * A run a trigger started has its member from the trigger's fixed input,
- * which the trigger's save answered for; one the project's dispatch started,
- * or that names no starter, is nobody's to lend with. A version nobody can be
- * named for (a platform write, a deleted account) lends nothing: the answer is
- * never "allowed" for want of an author.
+ * A run a trigger started has its member from the trigger's fixed input, so
+ * the person who named the member there answers too, whatever the order in
+ * which versions were saved and put live. One the project's dispatch started,
+ * or that names no starter, is nobody's to lend with. A version or a namer
+ * nobody can be named for (a platform write, a deleted account) lends
+ * nothing: the answer is never "allowed" for want of a person.
  */
 export async function mayRunUseConnectionOf(
   db: Sql | TransactionSql,
@@ -188,8 +253,17 @@ export async function mayRunUseConnectionOf(
     name: run.name,
     version: run.version,
   });
-  return (
-    author !== null &&
-    (await mayNameMember(db, { organizationId, actor: author, member }))
-  );
+  if (
+    author === null ||
+    !(await mayNameMember(db, { organizationId, actor: author, member }))
+  ) {
+    return false;
+  }
+  return starter.kind === 'trigger'
+    ? triggerMayLend(db, {
+        organizationId,
+        triggerId: starter.triggerId,
+        member,
+      })
+    : true;
 }
