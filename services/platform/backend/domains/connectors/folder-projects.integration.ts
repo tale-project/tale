@@ -26,9 +26,11 @@
  * connection is used only by an automation that person, or an admin, set up
  * (at the template, at the trigger's save, and at run time, whatever the order
  * in which versions were saved and put live); a sync that
- * holds the base folder stops the run before a project is made; and another
- * organization reading the same folders with the same member makes projects of
- * its own and never touches these.
+ * holds the base folder, the library's or another project's, stops the run
+ * before a project is made, and one that holds a folder keeps only that
+ * folder's project from being made; and another organization reading the same
+ * folders with the same member makes projects of its own and never touches
+ * these.
  *
  * It signs up the organizations and people it needs, and plants the shipped
  * template's pack in a builtin catalog of its own (the run's has none), so it
@@ -60,6 +62,7 @@ import {
 } from '../../integration-lane-helpers.ts';
 import { getRun } from '../automations/store.ts';
 import { scanScheduledTriggers } from '../automations/triggers.ts';
+import { createProject } from '../projects/service.ts';
 import { runWebdavSyncConfigJob } from '../webdav_source/service.ts';
 
 const HOUR = 60 * 60_000;
@@ -1064,21 +1067,28 @@ async function prove(
     `admin names Mia → ${lenaNamesMia.status}; ${describePass(afterNamedAgain)}, projects ${countBeforeOrder} → ${await projectCount(owner.orgId)} (want equal: Mia's projects are the ones there already)`,
   );
 
-  // ------------- 8. a sync that holds the base folder stops the whole run
+  // ------------- 8. a sync that holds the base folder stops the whole run,
+  //                  one that holds a folder only that folder's project
   const epsilon = [
     await mkcol('/Clients/Epsilon'),
     await put('/Clients/Epsilon/notes.txt', 'epsilon'),
   ];
   const countBeforeHeld = await projectCount(owner.orgId);
-  const holdBy = async (path: string): Promise<Fired> => {
+  /** A sync of the organization on `path`, the library's or, with a project,
+   * another project's, for the length of one run. */
+  const holdBy = async (
+    path: string,
+    projectId: string | null = null,
+  ): Promise<Fired> => {
     const itemId = webdavItemId(baseUrl, path);
     const inserted = await sql<{ id: string }[]>`
       INSERT INTO app.webdav_sync_configs (
         org_id, user_id, item_type, item_id, item_name, item_path,
-        target_bucket, status, created_at_ms, updated_at_ms
+        target_bucket, status, created_at_ms, updated_at_ms, project_id
       ) VALUES (
-        ${owner.orgId}, ${lena.userId}, 'folder', ${itemId}, 'held', 'held',
-        'documents', 'inactive', ${Date.now()}, ${Date.now()}
+        ${owner.orgId}, ${lena.userId}, 'folder', ${itemId}, 'held',
+        ${projectId === null ? 'held' : null},
+        'documents', 'inactive', ${Date.now()}, ${Date.now()}, ${projectId}
       )
       RETURNING id
     `;
@@ -1093,20 +1103,66 @@ async function prove(
   };
   const heldBase = await holdBy('/Clients');
   const heldRoot = await holdBy('/');
+  // The sync of another project holds the base folder just the same.
+  const holder = await sql.begin((tx) =>
+    createProject(
+      tx,
+      {
+        organizationId: owner.orgId,
+        userId: owner.userId,
+        role: 'owner',
+        teamIds: [],
+      },
+      { name: `Holder ${suffix}`, deriveKeyOnCollision: true },
+    ),
+  );
+  const heldByProject = await holdBy('/Clients', holder);
   const countAfterHeld = await projectCount(owner.orgId);
   const freed = await fire(owner.orgId, automation);
   record(
-    'folder projects: a sync of the base folder, or of a folder above it, stops the whole run before a project is made, in the sync’s own sentence; the next run, once it is stopped, goes on',
+    'folder projects: a sync of the base folder, or of a folder above it, the library’s or another project’s, stops the whole run before a project is made, in the sync’s own sentence; the next run, once it is stopped, goes on',
     epsilon.join() === '201,201' &&
       heldBase.status !== 'success' &&
       heldBase.failure.includes('FOLDER_PROJECTS_BASE_FOLDER_SYNCED') &&
       heldRoot.status !== 'success' &&
       heldRoot.failure.includes('FOLDER_PROJECTS_BASE_FOLDER_SYNCED') &&
+      heldByProject.status !== 'success' &&
+      heldByProject.failure.includes('FOLDER_PROJECTS_BASE_FOLDER_SYNCED') &&
       countAfterHeld === countBeforeHeld &&
       freed.status === 'success' &&
       freed.pass?.created === 1 &&
       (await projectCount(owner.orgId)) === countBeforeHeld + 1,
-    `library sync of /Clients: ${describePass(heldBase)}; of /: ${describePass(heldRoot)}; projects ${countBeforeHeld} → ${countAfterHeld} (want equal); once stopped: ${describePass(freed)}`,
+    `library sync of /Clients: ${describePass(heldBase)}; of /: ${describePass(heldRoot)}; another project's sync of /Clients: ${describePass(heldByProject)}; projects ${countBeforeHeld} → ${countAfterHeld} (want equal); once stopped: ${describePass(freed)}`,
+  );
+
+  // A sync that holds one folder, not the base folder, fails that folder alone
+  // and makes no project for it: its sync would be refused, and the project
+  // would stay without its files. The others go on, and the syncs of the
+  // projects below the base folder do not stop the pass.
+  const zeta = [
+    await mkcol('/Clients/Zeta'),
+    await put('/Clients/Zeta/plan.txt', 'zeta'),
+  ];
+  const countBeforeZeta = await projectCount(owner.orgId);
+  const heldFolder = await holdBy('/Clients/Zeta');
+  const zetaRow = heldFolder.pass?.folders.find((row) => row.name === 'Zeta');
+  const afterHeldFolder = await projectsOf(owner.orgId);
+  const released = await fire(owner.orgId, automation);
+  record(
+    'folder projects: a folder a sync holds fails alone in the sync’s own sentence and gets no project, while the others go on; once the sync is stopped the next run makes it',
+    zeta.join() === '201,201' &&
+      heldFolder.status === 'success' &&
+      heldFolder.pass?.created === 0 &&
+      heldFolder.pass.failed === 1 &&
+      zetaRow?.action === 'failed' &&
+      zetaRow.projectId === null &&
+      (zetaRow.error ?? '').includes('already synced') &&
+      afterHeldFolder.length === countBeforeZeta &&
+      !afterHeldFolder.some((project) => project.name === 'Zeta') &&
+      released.status === 'success' &&
+      released.pass?.created === 1 &&
+      (await projectCount(owner.orgId)) === countBeforeZeta + 1,
+    `held: ${describePass(heldFolder)}, Zeta row ${zetaRow?.action ?? 'missing'} (want failed) with project ${String(zetaRow?.projectId ?? null)} (want null), says synced=${(zetaRow?.error ?? '').includes('already synced')}, projects ${countBeforeZeta} → ${afterHeldFolder.length} (want equal); once stopped: ${describePass(released)}`,
   );
 
   // ------------- 9. another organization reads the same folders, the same
