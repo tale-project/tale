@@ -93,6 +93,12 @@ export interface FolderProjectBound {
 export type FolderProjectsRefusal =
   /** The member named is no active member of the organization. */
   | { kind: 'member_unknown'; member: string }
+  /** The member named is active, but their rights do not reach the projects
+   * the call would make: `role` says their role may not add files to the
+   * knowledge base, `teams` that they cannot open a project the named teams
+   * hold. The sync of each project runs under their connection and with
+   * their rights. */
+  | { kind: 'member_cannot_sync'; member: string; why: 'role' | 'teams' }
   /** A password the server refused, or a host this deployment does not
    * admit; `detail` is the sentence to show. */
   | { kind: 'no_connection'; detail: string }
@@ -135,6 +141,11 @@ export type FolderProjectsListing =
     }
   | { readonly ok: false; readonly refusal: FolderProjectsRefusal };
 
+/** Whether a member's rights reach the projects a call would make. */
+export type FolderProjectsMemberCheck =
+  | { readonly ok: true }
+  | { readonly ok: false; readonly why: 'role' | 'teams' };
+
 export type FolderProjectCreated =
   | { readonly ok: true; readonly projectId: string }
   /** A project already has this key: another run made it a moment ago, or
@@ -174,6 +185,14 @@ export interface FolderProjectsRun {
     member: string;
     baseFolder: string;
   }): Promise<FolderProjectsListing>;
+  /** Whether the member's rights reach the projects the call would make,
+   * each open to `teamIds` (every member when none): the sync of each runs
+   * under their connection, and it is refused unless they may edit the
+   * project. Asked before anything is made. */
+  mayMemberSync(args: {
+    member: string;
+    teamIds: readonly string[];
+  }): Promise<FolderProjectsMemberCheck>;
   /** The projects of the organization that carry these keys. */
   findProjects(
     externalItemIds: readonly string[],
@@ -396,6 +415,21 @@ function refused(
           },
         },
         'name a folder below the connection address, such as /Clients',
+      );
+    case 'member_cannot_sync':
+      return new FolderProjectsFailure(
+        action,
+        'LIVE_BODY_FAILED',
+        refusal.why === 'teams'
+          ? `${at} gives each project the sync of its folder under the connection of "${refusal.member}", who cannot open the projects the teams it names hold, and nothing was changed`
+          : `${at} gives each project the sync of its folder under the connection of "${refusal.member}", whose role may not add files to the knowledge base, and nothing was changed`,
+        {
+          reason: 'FOLDER_PROJECTS_MEMBER_CANNOT_SYNC',
+          params: { member: refusal.member, why: refusal.why },
+        },
+        refusal.why === 'teams'
+          ? 'name a member of one of the teams, or an administrator, or leave the teams empty'
+          : 'name a member with the Editor role or higher',
       );
     case 'not_allowed':
       return new FolderProjectsFailure(
@@ -862,6 +896,19 @@ async function sync(
   // would read as one folder gone and another new.
   if (listing.idSupport === 'none') throw noFolderIds(listing.reason);
 
+  // Each project's sync runs with the member's rights, which the first
+  // project made would find out too late: a project made and then refused
+  // its sync stays behind, and every later run only makes it worse.
+  const teamIds = [...new Set(input.teamIds ?? [])];
+  const may = await run.mayMemberSync({ member: input.member, teamIds });
+  if (!may.ok) {
+    throw refused('sync', {
+      kind: 'member_cannot_sync',
+      member: input.member,
+      why: may.why,
+    });
+  }
+
   const now = options.now ?? Date.now;
   const deadline = now() + (options.budgetMs ?? FOLDER_PROJECTS_BUDGET_MS);
   const keys = keysOf(listing.shown);
@@ -870,7 +917,7 @@ async function sync(
     member: input.member,
     baseUrl: listing.baseUrl,
     parentPath: listing.parentPath,
-    teamIds: [...new Set(input.teamIds ?? [])],
+    teamIds,
     known: keys.length === 0 ? new Map() : await run.findProjects(keys),
     // The whole listing, not only the folders handled: a twin beyond the
     // cap still makes the key ambiguous.

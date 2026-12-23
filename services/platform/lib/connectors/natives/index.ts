@@ -114,6 +114,7 @@ export {
   type FolderProjectRenamed,
   type FolderProjectsFolder,
   type FolderProjectsListing,
+  type FolderProjectsMemberCheck,
   type FolderProjectsRefusal,
   type FolderProjectsRun,
   type FolderProjectSynced,

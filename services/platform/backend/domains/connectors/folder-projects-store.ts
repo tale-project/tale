@@ -8,13 +8,16 @@ import type {
   FolderProjectCreated,
   FolderProjectRenamed,
   FolderProjectsListing,
+  FolderProjectsMemberCheck,
   FolderProjectsRefusal,
   FolderProjectsRun,
   FolderProjectSynced,
   WorkflowFolderProjectsStore,
 } from '../../../lib/connectors/natives/index.ts';
+import { defineAbilityFor } from '../../../lib/permissions/ability.ts';
 import { parseRunStarter } from '../../../lib/shared/run-starter.ts';
 import { canonicalExternalKey } from '../../../lib/shared/utils/external-key.ts';
+import { checkProjectAccess } from '../../core/projects/access.ts';
 import type { WebdavSession } from '../../core/webdav_source/client.ts';
 import {
   normalizeRemotePath,
@@ -276,6 +279,25 @@ function runOf(
           refusal: await refusedBelowTheTop(error, resolved.session, ref),
         };
       }
+    },
+
+    async mayMemberSync({
+      member,
+      teamIds,
+    }): Promise<FolderProjectsMemberCheck> {
+      const named = await memberOf(member);
+      // A member who is none was refused when the folders were listed.
+      if (
+        named === null ||
+        defineAbilityFor(named.role).cannot('write', 'knowledgeWrite')
+      ) {
+        return { ok: false, why: 'role' };
+      }
+      // The projects are made as the automation; each one's sync is made
+      // with this member's rights, which edit a project they can open.
+      const access = checkProjectAccess({ teamIds }, named.teamIds, named.role);
+      if (access.canEdit) return { ok: true };
+      return { ok: false, why: access.canRead ? 'role' : 'teams' };
     },
 
     async findProjects(externalItemIds) {
