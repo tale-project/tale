@@ -277,6 +277,50 @@ describe('what one listing may weigh', () => {
   });
 });
 
+describe('the most entries one folder may hold', () => {
+  /** `/Shared` holding `count` files. */
+  const crowded = (count: number) =>
+    multistatus(
+      '/Shared',
+      Array.from({ length: count }, (_, index) => ({
+        path: `/Shared/f${index}.txt`,
+      })),
+    );
+
+  it('fails a folder of more than 10,000 entries in every read a sync makes, never answering the first 10,000 as the whole [WDSRC-R7]', async () => {
+    server(crowded(10_001), crowded(10_001), crowded(10_001), crowded(10_001));
+    await expect(readFolder(session, '/Shared')).rejects.toMatchObject({
+      code: 'LISTING_TOO_LARGE',
+    });
+    await expect(listFolder(session, '/Shared')).rejects.toMatchObject({
+      code: 'LISTING_TOO_LARGE',
+    });
+    await expect(
+      listFolder(session, '/Shared', { ids: true }),
+    ).rejects.toMatchObject({ code: 'LISTING_TOO_LARGE' });
+    await expect(walkTree(session, '/Shared')).rejects.toMatchObject({
+      code: 'LISTING_TOO_LARGE',
+    });
+  });
+
+  it('cuts such a folder at 10,000 and says so only for a read that asks to be cut [WDSRC-R7 WDSRC-R31]', async () => {
+    server(crowded(10_001));
+    const cut = await readFolder(session, '/Shared', { truncate: true });
+    expect(cut.truncated).toBe(true);
+    expect(cut.children).toHaveLength(10_000);
+    expect(cut.children[0]?.name).toBe('f0.txt');
+    expect(cut.children[9_999]?.name).toBe('f9999.txt');
+  });
+
+  it('reads a folder of exactly 10,000 entries whole, cut or not [WDSRC-R7]', async () => {
+    server(crowded(10_000), crowded(10_000));
+    const whole = await readFolder(session, '/Shared', { truncate: true });
+    expect(whole.truncated).toBe(false);
+    expect(whole.children).toHaveLength(10_000);
+    expect(await listFolder(session, '/Shared')).toHaveLength(10_000);
+  });
+});
+
 describe('listFolder and statEntry', () => {
   it('lists a folder one level down, with its trailing slash and an encoded path', async () => {
     const seen = server(
