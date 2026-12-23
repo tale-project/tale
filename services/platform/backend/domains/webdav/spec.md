@@ -71,6 +71,14 @@ is neither listed nor found, so no id is told for it: the id adds nothing to wha
 - **Example**: Noah is not in the legal team → asking for `Legal/` answers 404 and no listing names
   its id; a member of the team is told it.
 
+### WEBDAV-R8 · An item's id cannot be set or removed
+
+The id is the server's own, so a request to set or remove it is refused as for every property the
+server computes (403, `cannot-modify-protected-property`), and no answer says it was written.
+
+- **Example**: Noah's sync client tries to give `Contracts/` the id `forged-1` → it is refused for
+  `oc:fileid`, and the folder keeps the id it had.
+
 ## Not yet
 
 - **Other id properties**: only `oc:fileid` is served; `DAV:resource-id` (RFC 5842) and `oc:id` are

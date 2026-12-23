@@ -79,9 +79,10 @@ function isLiveProp(name: string): name is LiveProp {
 }
 
 // A PROPFIND body is read with its namespace prefixes stripped, so the id is
-// asked for by its local name; it is answered in its own namespace.
-const FILEID_PROP = 'fileid';
-const OC_NAMESPACE = 'http://owncloud.org/ns';
+// asked for by its local name; it is answered in its own namespace. PROPPATCH
+// names it too, to refuse a write to it.
+export const FILEID_PROP = 'fileid';
+export const OC_NAMESPACE = 'http://owncloud.org/ns';
 
 export function buildMultiStatus(
   resources: ResourceProps[],

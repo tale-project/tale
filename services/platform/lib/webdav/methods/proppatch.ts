@@ -11,6 +11,7 @@ import {
 } from '../types';
 import { escapeXml } from '../xml/escape';
 import { createWebdavXmlParser, isRecord, pick } from '../xml/parse';
+import { FILEID_PROP, OC_NAMESPACE } from '../xml/propfind-response';
 import { READ_ONLY_COLLECTION_METHODS } from './options';
 
 // v1 dead-prop policy: store nothing, but echo a per-prop 200 OK for
@@ -33,7 +34,19 @@ const LIVE_PROPS = new Set<string>([
   'creationdate',
   'lockdiscovery',
   'supportedlock',
+  // The row's own id, which PROPFIND serves under this name for a request that
+  // asks for it (`oc:fileid`): computed, so as protected as the rest.
+  FILEID_PROP,
 ]);
+
+// A property as the multistatus names it. The request is read with its
+// prefixes stripped, so a name is all there is to go by: the id is named in
+// its own namespace, every other property in `DAV:`.
+function propElement(name: string): string {
+  return name.toLowerCase() === FILEID_PROP
+    ? `<oc:${FILEID_PROP} xmlns:oc="${OC_NAMESPACE}"/>`
+    : `<D:${escapeXml(name)}/>`;
+}
 
 const proppatchParser = createWebdavXmlParser();
 
@@ -127,7 +140,7 @@ export async function handleProppatch(
     // rather than scraping the freeform description.
     propstats.push(
       `    <D:propstat>
-      <D:prop>${liveProps.map((p) => `<D:${escapeXml(p)}/>`).join('')}</D:prop>
+      <D:prop>${liveProps.map(propElement).join('')}</D:prop>
       <D:status>HTTP/1.1 403 Forbidden</D:status>
       <D:error><D:cannot-modify-protected-property/></D:error>
     </D:propstat>`,
