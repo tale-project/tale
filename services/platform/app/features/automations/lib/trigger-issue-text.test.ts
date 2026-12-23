@@ -156,13 +156,13 @@ describe('triggerRefusalText', () => {
       ],
     });
     expect(triggerRefusalText(error, context('en'))).toBe(
-      "A person's own NAS connection is used only by automations that person, or an admin, has set up. Only that member, or an owner or admin, can name them in this trigger.",
+      "A person's own NAS connection is used only by automations that person, or an admin, has set up. Only that member, or an owner or admin, can change the fixed input of this trigger.",
     );
     expect(triggerRefusalText(error, context('de'))).toBe(
-      'Die NAS-Verbindung einer Person nutzen nur Automatisierungen, die diese Person oder ein Admin eingerichtet hat. Nur dieses Mitglied, ein Inhaber oder ein Admin kann es in diesem Trigger nennen.',
+      'Die NAS-Verbindung einer Person nutzen nur Automatisierungen, die diese Person oder ein Admin eingerichtet hat. Nur dieses Mitglied, ein Inhaber oder ein Admin kann die feste Eingabe dieses Triggers ändern.',
     );
     expect(triggerRefusalText(error, context('fr'))).toBe(
-      'La connexion NAS d’une personne n’est utilisée que par les automatisations que cette personne, ou un admin, a mises en place. Seul ce membre, un propriétaire ou un admin peut le désigner dans ce déclencheur.',
+      'La connexion NAS d’une personne n’est utilisée que par les automatisations que cette personne, ou un admin, a mises en place. Seul ce membre, un propriétaire ou un admin peut modifier l’entrée fixe de ce déclencheur.',
     );
     expect(triggerRefusalText(error, context('de-CH'))).toBe(
       triggerRefusalText(error, context('de')),

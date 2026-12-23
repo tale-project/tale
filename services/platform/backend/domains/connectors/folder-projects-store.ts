@@ -206,7 +206,7 @@ function runOf(
   ports: FolderProjectsPorts,
   organizationId: string,
   auth: ProjectAuthContext,
-  run: Pick<RunRow, 'name' | 'version' | 'startedBy'>,
+  run: Pick<RunRow, 'name' | 'version' | 'startedBy' | 'input'>,
   /** The subautomations the step sits inside, outermost first. */
   documents: ReadonlyArray<{ name: string; version: number }>,
 ): FolderProjectsRun {

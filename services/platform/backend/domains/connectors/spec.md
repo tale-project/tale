@@ -579,10 +579,14 @@ admin, set up: the version that runs was saved by one of them, and a person who 
 which chooses its input, is one of them too. A step that sits in a subautomation, a document the
 version that runs calls by name, answers for that document as well, and for each one between: every
 version the run walked to the step was saved by one of them, since the document that holds the step
-and the one that names the member are not always the one that runs. A run a trigger started has its
-member from the trigger's fixed input, so the person the trigger remembers as having named that member (`AUTO-R81`)
-must be one of them as well, whatever order the versions were saved and put live in; a member the
-trigger does not name came from the version's own document, which its author answers for. A
+and the one that names the member are not always the one that runs. A run a trigger started with a
+member in its input has that member from the trigger's fixed input, so the person the trigger
+remembers as having named that member (`AUTO-R81`) must be one of them as well, whatever order the
+versions were saved and put live in, and the trigger must still hold the input they named the member
+with: a base folder, teams or member changed since by someone else, or by a write that remembers
+nothing, lend nothing, and neither does a trigger that now names another member than the run was
+started with. A member the run's input does not name came from the version's own document, which its
+author answers for. A
 version, or a person remembered, nobody can be named for (a platform's write, a person who left the
 organization or whose seat is disabled, a trigger saved before anyone was remembered, a trigger that
 is gone), a run the project's dispatch started and a run with no starter lend nothing. The step
@@ -592,8 +596,9 @@ as a `sync`, so no server is asked and nothing is made.
 - **Example**: Lena, an Admin, set up the hourly pass for Mia → the runs read Mia's NAS. Noah, a
   Developer, saves a new version of it → the next run fails and says Mia's connection is used only
   by an automation Mia or an admin set up, and nothing is made, until Lena or Mia saves a version.
-  Noah starts the automation by hand and names Mia → it fails the same way. He changes only the
-  base folder in its trigger → the runs still read Mia's NAS, since Lena named her.
+  Noah starts the automation by hand and names Mia → it fails the same way. He tries to change only
+  the base folder in its trigger → the save is refused, and the runs still read the folder Lena
+  named.
 - **Example**: Lena, an Admin, set up the hourly "nightly" for Mia, and it calls "shared-sync", which
   holds the step. Noah, a Developer, saves a new version of "shared-sync" and puts it live → the next
   run of "nightly" fails and says Mia's connection is used only by an automation Mia or an admin set
@@ -669,11 +674,6 @@ row for each folder.
   (`CONN-R46`), so an admin who names Mia in the trigger of an automation a developer saved finds
   its runs refused until an admin saves a version of it too. The other reading lets the person who
   named the member answer for it alone.
-- **Undecided: may a developer change what a member's lent connection reads?** Only the member is
-  guarded (`AUTO-R81`): a Developer who changes the base folder, the teams or the choice for a gone
-  folder in the trigger of an automation that names another member is taken, and the next run reads
-  that folder with that member's connection and opens its projects to those teams. The other reading
-  asks of every change to the fixed input what naming the member asks, at the save or at the run.
 - **Undecided: should the guard follow a member named some other way?** It reads the trigger input's
   `member`, the key the template uses, and a step of Projects from folders in a document's own
   nodes. A run is asked at its step all the same, so an automation that calls such an automation

@@ -34,6 +34,7 @@ function fakeBind(
   existing: {
     input: Record<string, unknown> | null;
     memberNamedBy?: string | null;
+    memberNamedInput?: string | null;
   } | null,
 ) {
   const statements: string[] = [];
@@ -112,7 +113,7 @@ beforeEach(() => {
   vi.mocked(triggerMemberRefusal).mockReset();
   vi.mocked(triggerMemberRefusal).mockResolvedValue(null);
   vi.mocked(triggerMemberNamer).mockReset();
-  vi.mocked(triggerMemberNamer).mockResolvedValue(null);
+  vi.mocked(triggerMemberNamer).mockResolvedValue({ by: null, input: null });
 });
 
 describe('a trigger save that names a member [AUTO-R81]', () => {
@@ -154,7 +155,7 @@ describe('a trigger save that names a member [AUTO-R81]', () => {
 
   it('codes the refusal under data.issues like every other rule of the trigger, so the app words it in the reader’s language [AUTO-R10] [AUTO-R81]', async () => {
     const sentence =
-      "A person's own NAS connection is used only by automations that person, or an admin, has set up. Only that member, or an owner or admin, can name them in this trigger.";
+      "A person's own NAS connection is used only by automations that person, or an admin, has set up. Only that member, or an owner or admin, can change the fixed input of this trigger.";
     vi.mocked(triggerMemberRefusal).mockResolvedValue(sentence);
     await expect(
       bind(fakeBind(null).sql, { member: 'user_mia' }),
@@ -190,10 +191,11 @@ describe('a trigger save that names a member [AUTO-R81]', () => {
 });
 
 describe('the one who named the member stays on the trigger [AUTO-R81]', () => {
-  it('asks who answers for the member with the writer, the row as it is and the new input [AUTO-R81]', async () => {
+  it('asks who answers for the member with the writer, the row as it is, the input it vouched for and the new input [AUTO-R81]', async () => {
     const fake = fakeBind({
       input: { member: 'user_lena' },
       memberNamedBy: 'user_lena',
+      memberNamedInput: 'digest-of-lenas-input',
     });
     await bind(fake.sql, { member: 'user_mia', baseFolder: '/Clients' });
     expect(triggerMemberNamer).toHaveBeenCalledTimes(1);
@@ -202,33 +204,48 @@ describe('the one who named the member stays on the trigger [AUTO-R81]', () => {
       actor: 'user_noah',
       next: { member: 'user_mia', baseFolder: '/Clients' },
       previous: { member: 'user_lena' },
-      recorded: 'user_lena',
+      recorded: { by: 'user_lena', input: 'digest-of-lenas-input' },
     });
   });
 
-  it('reads the namer the row has with the row it replaces [AUTO-R81]', async () => {
+  it('reads the namer the row has, and what they vouched for, with the row it replaces [AUTO-R81]', async () => {
     const fake = fakeBind({ input: null });
     await bind(fake.sql, { member: 'user_mia' });
     expect(fake.reads().join(' ')).toContain('member_named_by');
+    expect(fake.reads().join(' ')).toContain('member_named_input');
+    // A row that has neither is read as nobody having vouched for anything.
+    expect(triggerMemberNamer).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ recorded: { by: null, input: null } }),
+    );
   });
 
-  it('writes the namer it was told, on a first save and on a replace alike [AUTO-R81]', async () => {
-    vi.mocked(triggerMemberNamer).mockResolvedValue('user_noah');
+  it('writes the naming it was told, namer and input together, on a first save and on a replace alike [AUTO-R81]', async () => {
+    vi.mocked(triggerMemberNamer).mockResolvedValue({
+      by: 'user_noah',
+      input: 'digest-of-noahs-input',
+    });
     const first = fakeBind(null);
     await bind(first.sql, { member: 'user_noah' });
     expect(first.writes().join(' ')).toContain('member_named_by');
     expect(first.writes().join(' ')).toContain(
       'member_named_by = EXCLUDED.member_named_by',
     );
+    expect(first.writes().join(' ')).toContain(
+      'member_named_input = EXCLUDED.member_named_input',
+    );
     expect(first.values()).toContain('user_noah');
+    expect(first.values()).toContain('digest-of-noahs-input');
 
-    vi.mocked(triggerMemberNamer).mockResolvedValue(null);
+    vi.mocked(triggerMemberNamer).mockResolvedValue({ by: null, input: null });
     const none = fakeBind({
       input: { member: 'user_mia' },
       memberNamedBy: 'user_lena',
+      memberNamedInput: 'digest-of-lenas-input',
     });
     await bind(none.sql, undefined);
     expect(none.values()).toContain(null);
+    expect(none.values()).not.toContain('digest-of-lenas-input');
   });
 
   it('asks nothing of the namer when the save is refused [AUTO-R81]', async () => {

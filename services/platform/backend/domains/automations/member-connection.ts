@@ -1,3 +1,4 @@
+import { configurationHash } from '@tale/shared/utils/configuration-hash';
 import type { Sql, TransactionSql } from 'postgres';
 
 import type { Automation } from '../../../lib/engine/core/types.ts';
@@ -79,6 +80,20 @@ export function memberNamedBy(input: unknown): string | null {
   return member === '' ? null : member;
 }
 
+/**
+ * The digest of a trigger's fixed input: the whole of it, whatever order its
+ * keys are written in, as it is stored (a value JSON cannot hold is left out
+ * the way the database leaves it out). What a person who names a member
+ * vouches for is this input, not the member alone: the base folder, the teams
+ * and the choice for a gone folder decide what the member's connection reads
+ * and for whom, as much as who the member is.
+ */
+export function fixedInputDigest(input: unknown): string {
+  const stored: unknown =
+    input === undefined ? null : JSON.parse(JSON.stringify(input));
+  return configurationHash(stored);
+}
+
 /** The documents an automation's trigger may start: its newest version and
  * its deployed one. */
 async function liveDocuments(
@@ -105,11 +120,13 @@ async function liveDocuments(
 
 /**
  * The sentence that refuses a trigger save, or null when it is allowed: the
- * save names a member in the trigger's fixed input that the stored trigger did
- * not name, the automation has a step that acts with that member's own
- * connection, and the person saving is neither the member nor an owner or
- * admin. A save that leaves the member as it was, or names none, changes whose
- * connection runs nothing and is never asked. The write origin is not a
+ * save names a member in the trigger's fixed input and changes that input from
+ * what is stored (another member, another base folder, other teams, another
+ * choice for a gone folder), the automation has a step that acts with that
+ * member's own connection, and the person saving is neither the member nor an
+ * owner or admin. A save that leaves the input as it was (a new schedule, the
+ * trigger switched off or on) or names no member changes what a member's
+ * connection reads for nobody and is never asked. The write origin is not a
  * person for a platform write, which therefore cannot name anyone.
  */
 export async function triggerMemberRefusal(
@@ -123,7 +140,12 @@ export async function triggerMemberRefusal(
   },
 ): Promise<string | null> {
   const member = memberNamedBy(args.next);
-  if (member === null || member === memberNamedBy(args.previous)) return null;
+  if (
+    member === null ||
+    fixedInputDigest(args.next) === fixedInputDigest(args.previous)
+  ) {
+    return null;
+  }
   const documents = await liveDocuments(db, args.organizationId, args.name);
   if (!documents.some(usesMemberConnection)) return null;
   const allowed = await mayNameMember(db, {
@@ -133,26 +155,44 @@ export async function triggerMemberRefusal(
   });
   return allowed
     ? null
-    : `${OWN_CONNECTION_SENTENCE} Only that member, or an owner or admin, can name them in this trigger.`;
+    : `${OWN_CONNECTION_SENTENCE} Only that member, or an owner or admin, can change the fixed input of this trigger.`;
+}
+
+/** Who vouched for a trigger's member, and for which input. */
+export interface MemberNaming {
+  /** The person who named the member, as an actor writes itself (a user id,
+   * `user:<id>`, `api-key:<id>`); null when nobody did. */
+  by: string | null;
+  /** The digest of the fixed input they vouched for ({@link fixedInputDigest});
+   * null when nobody did. */
+  input: string | null;
 }
 
 /**
- * Who answers for the member a trigger's fixed input names once a save is
- * written, which the row keeps (`member_named_by`) for the run to ask.
+ * Who answers for the member a trigger's fixed input names, and for which
+ * input, once a save is written: the row keeps both (`member_named_by` and
+ * `member_named_input`) for the run to ask.
  *
- * The person who saves a member the trigger did not name is that member's
- * namer, whoever they are: the save asks nothing of an automation none of
- * whose live versions has a step that acts with a member's connection, so it
- * cannot be the only place that answers, and the run asks later whether the
- * namer may name them (`mayRunUseConnectionOf`). The same member saved again
- * leaves the namer as recorded while that person may still name them, so that
- * a developer who edits the base folder answers for nothing and an admin who
- * moves the schedule of the member's own pass does not become the one the
- * member's connection depends on. When the one recorded can no longer name
- * them (nobody was recorded, a person who may not, one who left), the member
- * or an owner or admin who saves it takes the naming over: that is how a
- * refused automation is made lendable again. A trigger that names no member
- * has no namer.
+ * What a person who names a member vouches for is the whole fixed input,
+ * since the base folder, the teams and the choice for a gone folder decide
+ * what the member's connection reads and for whom. The person who saves an
+ * input that is not the one vouched for (another member, another folder,
+ * other teams, or nothing was vouched for yet) answers for it from then on,
+ * whoever they are: the save asks nothing of an automation none of whose live
+ * versions has a step that acts with a member's connection, so it cannot be
+ * the only place that answers, and the run asks later whether the namer may
+ * name the member (`mayRunUseConnectionOf`). A developer who edits the base
+ * folder of an admin's pass therefore takes the naming from the admin, and the
+ * pass stops until the member or an admin saves the trigger again. The same
+ * input saved again (a new schedule, the trigger switched on) leaves the
+ * naming as it was while the one who made it may still name the member, so
+ * that an admin who moves the schedule of the member's own pass does not
+ * become the one the member's connection depends on. When the one recorded can
+ * no longer name them (a person who may not, one who left), or what is
+ * recorded is not what is stored (a write that did not keep it), the member or
+ * an owner or admin who saves the trigger takes the naming over: that is how a
+ * refused automation is made lendable again. Nobody else is recorded for an
+ * input that did not change. A trigger that names no member has no namer.
  */
 export async function triggerMemberNamer(
   db: Sql | TransactionSql,
@@ -161,29 +201,38 @@ export async function triggerMemberNamer(
     actor: string;
     next: unknown;
     previous: unknown;
-    /** The namer the row has now; null when it has none. */
-    recorded: string | null;
+    /** The naming the row has now. */
+    recorded: MemberNaming;
   },
-): Promise<string | null> {
+): Promise<MemberNaming> {
   const member = memberNamedBy(args.next);
-  if (member === null) return null;
-  if (member !== memberNamedBy(args.previous)) return args.actor;
+  if (member === null) return { by: null, input: null };
+  const input = fixedInputDigest(args.next);
+  const { recorded } = args;
   if (
-    args.recorded !== null &&
+    recorded.by !== null &&
+    recorded.input === input &&
     (await mayNameMember(db, {
       organizationId: args.organizationId,
-      actor: args.recorded,
+      actor: recorded.by,
       member,
     }))
   ) {
-    return args.recorded;
+    return { by: recorded.by, input };
   }
+  // The input is not the one a person who may still name the member vouched
+  // for. Whoever changes what is stored answers for it.
+  if (fixedInputDigest(args.previous) !== input) {
+    return { by: args.actor, input };
+  }
+  // The same input as stored, with nobody to answer for it: the member or an
+  // owner or admin who saves it takes it over; anyone else leaves it as it is.
   const mayTakeOver = await mayNameMember(db, {
     organizationId: args.organizationId,
     actor: args.actor,
     member,
   });
-  return mayTakeOver ? args.actor : args.recorded;
+  return mayTakeOver ? { by: args.actor, input } : recorded;
 }
 
 /** Who saved one version of an automation, as the version records it
@@ -202,30 +251,46 @@ async function versionAuthor(
 }
 
 /** Whether the trigger that started a run may lend `member`'s connection.
- * When its fixed input names that member, the person who last named them
- * answers: the member, or an owner or admin. A member the trigger does not
- * name came from the version's own document, which its author vouched for. A
+ * When the run's own input names that member, it came from the trigger's fixed
+ * input, so the trigger must name them still, with the very input the person
+ * who named them vouched for, and that person must still be the member or an
+ * owner or admin: a trigger saved since by someone else, or by a write that
+ * kept no namer, lends nothing, and neither does one a run was started from
+ * and that now names another member. A member the run's input does not name
+ * came from the version's own document, which its author vouched for. A
  * trigger nobody was recorded for, or one that is gone, lends nothing. */
 async function triggerMayLend(
   db: Sql | TransactionSql,
-  args: { organizationId: string; triggerId: string; member: string },
+  args: {
+    organizationId: string;
+    triggerId: string;
+    member: string;
+    runInput: unknown;
+  },
 ): Promise<boolean> {
-  const rows = await db<{ input: unknown; namedBy: string | null }[]>`
-    SELECT run_input AS input, member_named_by AS "namedBy"
+  if (memberNamedBy(args.runInput) !== args.member) return true;
+  const rows = await db<
+    { input: unknown; namedBy: string | null; namedInput: string | null }[]
+  >`
+    SELECT run_input AS input, member_named_by AS "namedBy",
+           member_named_input AS "namedInput"
     FROM app.automation_triggers
     WHERE org_id = ${args.organizationId} AND id = ${args.triggerId}
   `;
   const trigger = rows[0];
-  if (trigger === undefined) return false;
-  if (memberNamedBy(trigger.input) !== args.member) return true;
-  return (
-    trigger.namedBy !== null &&
-    (await mayNameMember(db, {
-      organizationId: args.organizationId,
-      actor: trigger.namedBy,
-      member: args.member,
-    }))
-  );
+  if (
+    trigger === undefined ||
+    memberNamedBy(trigger.input) !== args.member ||
+    trigger.namedBy === null ||
+    trigger.namedInput !== fixedInputDigest(trigger.input)
+  ) {
+    return false;
+  }
+  return await mayNameMember(db, {
+    organizationId: args.organizationId,
+    actor: trigger.namedBy,
+    member: args.member,
+  });
 }
 
 /**
@@ -238,8 +303,9 @@ async function triggerMayLend(
  * been saved by one of them as well: the version that runs vouches for what it
  * says, not for a document somebody else may save under the name it calls.
  * A run a trigger started has its member from the trigger's fixed input, so
- * the person who named the member there answers too, whatever the order in
- * which versions were saved and put live. One the project's dispatch started,
+ * the person who named the member there answers too, for the whole input the
+ * trigger holds, whatever the order in which versions were saved and put
+ * live. One the project's dispatch started,
  * or that names no starter, is nobody's to lend with. A version or a namer
  * nobody can be named for (a platform write, a deleted account) lends
  * nothing: the answer is never "allowed" for want of a person.
@@ -248,7 +314,14 @@ export async function mayRunUseConnectionOf(
   db: Sql | TransactionSql,
   args: {
     organizationId: string;
-    run: { name: string; version: number; startedBy: string };
+    run: {
+      name: string;
+      version: number;
+      startedBy: string;
+      /** What the run was started with, which a trigger's fixed input is
+       * part of. */
+      input?: unknown;
+    };
     /** The subautomations between the run's own document and the step. */
     documents?: ReadonlyArray<{ name: string; version: number }>;
     member: string;
@@ -290,6 +363,7 @@ export async function mayRunUseConnectionOf(
         organizationId,
         triggerId: starter.triggerId,
         member,
+        runInput: run.input,
       })
     : true;
 }

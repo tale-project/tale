@@ -2107,6 +2107,7 @@ export async function setTriggerInTx(
         catchUp: 'latest' | 'skip' | null;
         input: Record<string, unknown> | null;
         memberNamedBy: string | null;
+        memberNamedInput: string | null;
         event: string | null;
         enabled: boolean;
         nextDueAt: number | null;
@@ -2116,6 +2117,7 @@ export async function setTriggerInTx(
       SELECT id, kind, token_hash AS "tokenHash", cron, timezone, event,
              enabled, schedule_rule AS "scheduleRule", catch_up AS "catchUp",
              run_input AS "input", member_named_by AS "memberNamedBy",
+             member_named_input AS "memberNamedInput",
              next_due_at_ms::float8 AS "nextDueAt",
              last_skip_reason AS "lastSkipReason",
              wake_on_slot_freed AS "wakeOnSlotFreed"
@@ -2127,7 +2129,7 @@ export async function setTriggerInTx(
     // A member named in the fixed input lends their own connection to every
     // run this trigger starts, and editing the input makes no new version, so
     // the version's author never answers for it: this save does. Asked only
-    // when the save names a member the trigger did not.
+    // when the save names a member and changes the input it stores.
     const memberRefusal = await triggerMemberRefusal(tx, {
       organizationId: args.organizationId,
       name: args.name,
@@ -2144,15 +2146,18 @@ export async function setTriggerInTx(
         },
       ]);
     }
-    // Who answers for that member from now on, kept on the row: a run asks it
-    // when the step opens the connection, whatever the order in which
-    // versions were saved and put live since.
-    const memberNamer = await triggerMemberNamer(tx, {
+    // Who answers for that member, and for which input, from now on, kept on
+    // the row: a run asks it when the step opens the connection, whatever the
+    // order in which versions were saved and put live since.
+    const memberNaming = await triggerMemberNamer(tx, {
       organizationId: args.organizationId,
       actor: args.origin.actor,
       next: trigger.input,
       previous: before?.input ?? null,
-      recorded: before?.memberNamedBy ?? null,
+      recorded: {
+        by: before?.memberNamedBy ?? null,
+        input: before?.memberNamedInput ?? null,
+      },
     });
     // When the schedule is next due. A save that leaves what the schedule
     // IS unchanged, on a schedule that was and stays on, keeps the instant
@@ -2258,14 +2263,15 @@ export async function setTriggerInTx(
         org_id, name, kind, cron, timezone, event, token_hash, enabled,
         created_by, created_at_ms, updated_at_ms,
         schedule_rule, catch_up, next_due_at_ms, run_input, wake_on_slot_freed,
-        member_named_by
+        member_named_by, member_named_input
       ) VALUES (
         ${args.organizationId}, ${args.name}, ${trigger.kind},
         ${trigger.cron}, ${trigger.timezone},
         ${trigger.event}, ${mintedHash}, ${trigger.enabled},
         ${args.origin.actor}, ${now}, ${now},
         ${jsonParam(tx, trigger.scheduleRule)}, ${trigger.catchUp}, ${nextDue},
-        ${jsonParam(tx, trigger.input)}, ${wakes}, ${memberNamer}
+        ${jsonParam(tx, trigger.input)}, ${wakes}, ${memberNaming.by},
+        ${memberNaming.input}
       )
       ON CONFLICT (org_id, name) DO UPDATE SET
         kind = EXCLUDED.kind,
@@ -2276,6 +2282,7 @@ export async function setTriggerInTx(
         next_due_at_ms = EXCLUDED.next_due_at_ms,
         run_input = EXCLUDED.run_input,
         member_named_by = EXCLUDED.member_named_by,
+        member_named_input = EXCLUDED.member_named_input,
         event = EXCLUDED.event,
         token_hash = CASE
           WHEN EXCLUDED.kind <> 'webhook' THEN NULL

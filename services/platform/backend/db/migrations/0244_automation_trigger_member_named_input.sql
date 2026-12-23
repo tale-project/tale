@@ -1,0 +1,32 @@
+-- What the person who named a trigger's member vouched for.
+--
+-- 0243 keeps WHO named the member a trigger's fixed input carries. That is not
+-- enough: the base folder, the teams and the choice for a gone folder in the
+-- same input decide what the member's own connection reads and for whom, and a
+-- save by a developer who may not name the member can change them without
+-- touching the member. A write by the previous image can change the whole
+-- input without touching the namer too. So the row keeps WHAT the namer
+-- vouched for as well, and a run asks that the input it holds now is that one.
+--
+--   member_named_input   the digest of the fixed input (`run_input`) the person
+--                        in `member_named_by` vouched for: the SHA-256 of its
+--                        key-sorted JSON, the digest every configuration value
+--                        uses. It moves with `member_named_by`, in the same
+--                        write: the person who saves an input that is not the
+--                        one vouched for is recorded with that input; the same
+--                        input saved again leaves both as they were while that
+--                        person may still name the member.
+--                        NULL when the input names no member, and for a trigger
+--                        saved before this column: a run refuses to lend a
+--                        member's connection for it until the member, or an
+--                        owner or admin, saves the trigger.
+--
+-- Rolling deploy: the previous image neither reads nor writes the column, and
+-- its upsert leaves it as it was, so an input it changes no longer matches
+-- what was vouched for and lends nothing. There is no backfill: nothing says
+-- what the person who named the member of a trigger saved before vouched for,
+-- and a connection that is lent is refused for want of a person, never
+-- allowed.
+
+ALTER TABLE app.automation_triggers
+  ADD COLUMN IF NOT EXISTS member_named_input text;
