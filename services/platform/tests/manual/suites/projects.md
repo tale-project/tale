@@ -1,6 +1,6 @@
 # Projects & tasks
 
-> **Prefix** `PROJ-` · **Reset** none · **Cost** 117 boxes
+> **Prefix** `PROJ-` · **Reset** none · **Cost** 120 boxes
 
 Exercise projects (identity edit, sharing/visibility), their tabs (files,
 threads, agents, instructions, secrets, metrics, automations), the task
@@ -472,18 +472,37 @@ projects-list row ⋯ menu.
   files) and the files indexed, ask the chat of `Acme AG` what `Offer 2026.txt`
   says → the answer quotes it; ask the chat of `Beta GmbH` the same → it finds
   nothing of it.
-- [ ] `PROJ-F91` · **Rename `Acme AG` on the NAS, run the automation, and open
-  the project** → the same project (same address) carries the new name; its
-  files and tasks are untouched and the next sync run needs no re-import. In
-  the NAS folder nothing changed because of the project.
+- [ ] `PROJ-F91` · **Rename `Acme AG` on the NAS to `Acme AG 2027`, run the
+  automation, then the project's sync (or wait for its next scan), and open the
+  project** → the same project (same address) carries the new name; its
+  Knowledge tab holds the same files as before, `Offer 2026.txt` and the folder
+  with `Annex A.txt`, each the same document (opening one shows no second
+  version in its history), and the sync is not marked as failed. Its tasks are
+  untouched. In the NAS folder nothing changed because of the project.
 - [ ] `PROJ-F92` · **Move the folder `Beta GmbH` out of `Clients` on the NAS
   and run the automation with the default choice, then set `onFolderGone` to
   `archive` in the trigger's fixed input and run it again** → the first run
-  reads `gone: 1` and the project stays unarchived with its files; the second
-  run archives it: it shows **Archived** (`projects.archived.badge`), its sync
+  reads `gone: 1` and the project stays unarchived with its files, and its sync,
+  run again, is marked as failed in the project's Files tab with a message that
+  begins `No folder inside "/Clients" has the id of the folder this project
+  syncs`; the second run archives it: it shows **Archived** (`projects.archived.badge`), its sync
   rests, and no project of the organization is deleted. Move the folder back
   and run again → the project is found by the folder's id and, archived, is
   skipped, not made again.
+- [ ] `PROJ-F93` · **Swap the names of `Acme AG` and `Beta GmbH` on the NAS, run
+  the automation, then each project's sync** → the project that holds
+  `Offer 2026.txt` is named `Beta GmbH` now and the one that holds `Annex A.txt`
+  `Acme AG` (the NAS decides the names); each keeps its own files, none is read
+  again, and neither sync is marked as failed. Knowledge › Documents lists none
+  of them.
+- [ ] `PROJ-F94` · **Connect the member to the same server again under another
+  address that the deployment admits (the second organization's address with
+  `localhost` for `127.0.0.1`, both named in `TALE_WEBDAV_SOURCE_HOSTS`), run
+  the automation, then each project's sync** → the run reads `unchanged` for
+  every project and `gone: 0`, no project is made again, and the syncs read the
+  same documents through the new address and file nothing twice. A library sync
+  of the same server made for the old address fails with a message that names
+  another server address, and its documents stay.
 
 ## Boundary & error tests
 
@@ -736,7 +755,15 @@ projects-list row ⋯ menu.
   and run the automation** → the row for it reads `action: skipped`, the
   project keeps its name and receives no sync run; **Restore**
   (`projects.rowActions.restore`) it and run again → it is renamed to the
-  folder's name and its files follow.
+  folder's name, its sync finds the folder under its new name by the id, and the
+  files it had are the same documents, not read again.
+- [ ] `PROJ-B46` · **Rename `Clients` to `Customers` on the NAS and run the
+  automation, then name `Customers` as the `baseFolder` of the trigger's fixed
+  input and run it again** → the first run fails with **The base folder couldn't
+  be read**, each project's sync is marked as failed with a message that says
+  the folder `Clients` was not found and to name its new path as the base
+  folder of the automation, and every file stays. The second run reads `unchanged` for both projects, makes none again, and the
+  next sync run clears the failure and keeps the same documents.
 
 ## Performance
 
