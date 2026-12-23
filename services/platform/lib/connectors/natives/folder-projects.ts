@@ -121,6 +121,9 @@ export type FolderProjectsListing =
       readonly ok: true;
       /** The base folder in the one form the later calls name it by. */
       readonly parentPath: string;
+      /** The address of the connection the folders were read from, which
+       * with the member says whose syncs these folders' projects hold. */
+      readonly baseUrl: string;
       /** `provided` only when every folder has an id and no two share one. */
       readonly idSupport: 'provided' | 'none';
       /** Why `idSupport` is `none`; absent when the source did not say. */
@@ -192,8 +195,12 @@ export interface FolderProjectsRun {
     folder: { path: string; remoteId: string };
     parentPath: string;
   }): Promise<FolderProjectSynced>;
-  /** The projects bound to this base folder by a sync. */
+  /** The projects bound to this base folder by a sync of this member's
+   * connection to this server: the parent path alone says neither whose
+   * connection nor which server it is under. */
   boundProjects(args: {
+    member: string;
+    baseUrl: string;
     parentPath: string;
   }): Promise<readonly FolderProjectBound[]>;
   archiveProject(args: { projectId: string }): Promise<FolderProjectArchived>;
@@ -522,6 +529,7 @@ async function openRun(
 /** The base folder's folders in a stable order, cut at the cap. */
 interface CutListing {
   parentPath: string;
+  baseUrl: string;
   idSupport: 'provided' | 'none';
   reason: FolderIdReason;
   all: readonly FolderProjectsFolder[];
@@ -538,6 +546,7 @@ function cutListing(
   const all = [...listing.folders].sort(byPath);
   return {
     parentPath: listing.parentPath,
+    baseUrl: listing.baseUrl,
     idSupport: listing.idSupport,
     reason: listing.reason ?? 'unsupported',
     all,
@@ -605,6 +614,7 @@ async function preview(
 interface SyncPass {
   readonly run: FolderProjectsRun;
   readonly member: string;
+  readonly baseUrl: string;
   readonly parentPath: string;
   readonly teamIds: readonly string[];
   readonly known: ReadonlyMap<string, FolderProject>;
@@ -744,7 +754,11 @@ async function goneFolders(
 ): Promise<FolderProjectRow[]> {
   let bound: readonly FolderProjectBound[];
   try {
-    bound = await pass.run.boundProjects({ parentPath: pass.parentPath });
+    bound = await pass.run.boundProjects({
+      member: pass.member,
+      baseUrl: pass.baseUrl,
+      parentPath: pass.parentPath,
+    });
   } catch (error) {
     // The folders were handled; what is gone is found again by the next run.
     console.warn(
@@ -854,6 +868,7 @@ async function sync(
   const pass: SyncPass = {
     run,
     member: input.member,
+    baseUrl: listing.baseUrl,
     parentPath: listing.parentPath,
     teamIds: [...new Set(input.teamIds ?? [])],
     known: keys.length === 0 ? new Map() : await run.findProjects(keys),
