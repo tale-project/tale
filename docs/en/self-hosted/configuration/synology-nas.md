@@ -278,9 +278,10 @@ An automation can turn the folders inside one NAS folder into projects and keep 
 
 ### Check whether the NAS gives folders an id {#folder-id-check}
 
-Tale looks for `oc:fileid`, `DAV:resource-id` or `oc:id` in the answer to a `PROPFIND`. Synology documents none of them for WebDAV Server, and we have had no Synology device to ask. To see what yours answers, ask it about one folder with `curl`. `--user` without a password makes `curl` ask for it, so the password stays out of your shell history, and `-k` skips the certificate check for this test only:
+Tale looks for `oc:fileid`, `DAV:resource-id` or `oc:id` in the answer to a `PROPFIND`. Synology documents none of them for WebDAV Server, and we have had no Synology device to ask. To see what yours answers, ask it about one folder with `curl`, after setting `DSM_USER` to the name of the DSM user. `--user` without a password makes `curl` ask for it, so the password stays out of your shell history, and `-k` skips the certificate check for this test only:
 
 ```bash
+DSM_USER=tale-reader
 curl -k --user "$DSM_USER" -X PROPFIND \
   -H 'Depth: 0' -H 'Content-Type: application/xml' \
   --data '<d:propfind xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns"><d:prop><d:resource-id/><oc:fileid/><oc:id/></d:prop></d:propfind>' \

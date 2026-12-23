@@ -278,9 +278,10 @@ Une automatisation peut transformer les dossiers d’un dossier du NAS en projet
 
 ### Vérifier si le NAS donne un identifiant aux dossiers {#folder-id-check}
 
-Tale cherche `oc:fileid`, `DAV:resource-id` ou `oc:id` dans la réponse à un `PROPFIND`. Synology n’en documente aucun pour WebDAV Server, et nous n’avons pas eu d’appareil Synology à interroger. Pour voir ce que répond le tien, interroge-le avec `curl` sur un dossier. `--user` sans mot de passe fait demander le mot de passe par `curl`, qui reste ainsi hors de l’historique de ton shell, et `-k` saute la vérification du certificat pour ce test seulement :
+Tale cherche `oc:fileid`, `DAV:resource-id` ou `oc:id` dans la réponse à un `PROPFIND`. Synology n’en documente aucun pour WebDAV Server, et nous n’avons pas eu d’appareil Synology à interroger. Pour voir ce que répond le tien, interroge-le avec `curl` sur un dossier, après avoir donné à `DSM_USER` le nom de l’utilisateur DSM. `--user` sans mot de passe fait demander le mot de passe par `curl`, qui reste ainsi hors de l’historique de ton shell, et `-k` saute la vérification du certificat pour ce test seulement :
 
 ```bash
+DSM_USER=tale-reader
 curl -k --user "$DSM_USER" -X PROPFIND \
   -H 'Depth: 0' -H 'Content-Type: application/xml' \
   --data '<d:propfind xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns"><d:prop><d:resource-id/><oc:fileid/><oc:id/></d:prop></d:propfind>' \
