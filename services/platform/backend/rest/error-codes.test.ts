@@ -345,10 +345,12 @@ const APP_ONLY_CODES: ReadonlySet<string> = new Set<string>([
   // domain's catch-all never fires from REST.
   'PRODUCT_FIELDS_INVALID',
   // Project folders: the REST get-or-create pre-checks the parent (org and
-  // project) and answers the opaque `FOLDER_NOT_FOUND`; the scope, team,
-  // parent-access and synced-tree rename refusals are the hub folder tree's,
-  // which no REST body reaches (a project folder carries no team and never
-  // syncs).
+  // project) and answers the opaque `FOLDER_NOT_FOUND`; the scope, team and
+  // parent-access refusals are the hub folder tree's, which no REST body
+  // reaches (a project folder carries no team). The synced-tree refusal is
+  // the app's: a project's synced folder is renamed and deleted only through
+  // the app's doors, REST has no rename, and its delete does not ask for the
+  // rule (`deleteFolderCascade`'s `refuseSyncedProjectTree`).
   'FOLDER_ACCESS_DENIED',
   'FOLDER_PARENT_NOT_ACCESSIBLE',
   'FOLDER_PARENT_NOT_FOUND',
