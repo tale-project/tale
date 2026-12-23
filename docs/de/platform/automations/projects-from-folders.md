@@ -12,7 +12,8 @@ Tale kann für jeden Ordner innerhalb eines Ordners deines NAS ein Projekt führ
 - Der Server gibt jedem Ordner eine ID. [Welche Server Ordnern eine ID geben](#folder-ids) sagt, welche das tun.
 - Ein Mitglied verbindet das NAS. Die Automatisierung liest die Ordner mit der Verbindung dieses Mitglieds, und auch die Synchronisierung jedes Projekts läuft darüber. Wähle jemanden, der bleibt, mit einem Konto, das die Ordner lesen darf und sonst nichts.
 - Dieses Mitglied hat die Rolle Redakteur oder eine höhere. Öffnest du die Projekte für Teams, gehört es außerdem zu einem dieser Teams, es sei denn, es ist Inhaber oder Admin. Die Synchronisierung jedes Projekts läuft mit seinen Rechten; ein Mitglied, das die Projekte nicht bearbeiten darf, hält den Lauf an, bevor er eines anlegt.
-- Nenne nur ein Mitglied, das einverstanden ist. Jeder Lauf liest das NAS mit der Verbindung dieses Mitglieds, und nichts prüft, wer es genannt hat: Wer Automatisierungen anlegen darf, kann jedes Mitglied nennen. Die Dateien der NAS-Ordner werden für alle lesbar, die die Projekte öffnen können.
+- Keine Synchronisierung der Bibliothek oder eines anderen Projekts belegt den Basisordner oder einen Ordner darüber, etwa das ganze NAS. Ein Serverordner wird nur einmal synchronisiert, deshalb würde jedem Ordner im Basisordner seine eigene Synchronisierung verweigert: Der Lauf hält an, bevor er ein Projekt anlegt, und sagt das. Beende diese Synchronisierung oder wähle einen anderen Basisordner.
+- Die NAS-Verbindung einer Person nutzen nur Automatisierungen, die diese Person oder ein Admin eingerichtet hat. Bist du weder Inhaber noch Admin, kannst du nur dich selbst nennen: Die Vorlage lehnt ein anderes Mitglied ab, ein Trigger, den du mit einem anderen Mitglied speicherst, ebenfalls, und ein Lauf wird abgelehnt, wenn jemand anderes die Version gespeichert hat, die läuft ([Wenn das NAS ausfällt oder ein Lauf scheitert](#failures)). Die Dateien der NAS-Ordner werden für alle lesbar, die die Projekte öffnen können; wähle das Mitglied und den Ordner mit diesem Wissen.
 
 ## Einrichten {#set-up}
 
@@ -30,8 +31,8 @@ Das Mitglied öffnet **Wissen > Dokumente**, wählt **Dokumente hochladen > Von 
 
 | Frage | Was sie entscheidet |
 | --- | --- |
-| **Mitglied, dessen NAS-Verbindung die Ordner liest** | Das Mitglied aus dem ersten Schritt. Du kannst es nennen, bevor es das NAS verbunden hat. |
-| **Basisordner** | Der NAS-Ordner, dessen direkte Unterordner zu Projekten werden, als Pfad unterhalb der Adresse der Verbindung, etwa `/Kunden`. Die Ordner in diesen Unterordnern zählen nicht. Lass ihn leer, um ihn später anzugeben. |
+| **Mitglied, dessen NAS-Verbindung die Ordner liest** | Das Mitglied aus dem ersten Schritt. Du kannst es nennen, bevor es das NAS verbunden hat. Bist du weder Inhaber noch Admin, kannst du nur dich selbst nennen. |
+| **Basisordner** | Der NAS-Ordner, dessen direkte Unterordner zu Projekten werden, als Pfad unterhalb der Adresse der Verbindung, etwa `/Kunden`. Die Ordner in diesen Unterordnern zählen nicht. Keine Synchronisierung der Bibliothek oder eines anderen Projekts darf ihn oder einen Ordner darüber belegen. Lass ihn leer, um ihn später anzugeben. |
 | **Offen für diese Teams** | Wer die angelegten Projekte öffnen kann. Leer öffnet jedes neue Projekt für alle Mitglieder. Um neue Projekte einzuschränken, nenne Teams mit ihrer ID, eine pro Zeile, so wie `GET /api/v1/teams` sie auflistet, und achte darauf, dass das Mitglied oben zu einem davon gehört. Die Teams eines Projekts werden beim Anlegen festgelegt, und kein späterer Lauf ändert sie. |
 | **Wenn ein Ordner verschwunden ist** | **Projekt behalten und melden** oder **Projekt archivieren**. |
 | **Wann** | Wie oft sie läuft, anfangs jede Stunde. |
@@ -57,7 +58,7 @@ Hast du **Basisordner** leer gelassen, öffne den Tab **Allgemein** der Automati
 }
 ```
 
-Nenne das Mitglied allein mit seiner Benutzer-ID, wie oben. Ein `user:` oder `api-key:` davor nennt niemanden, und der Lauf scheitert mit **Das Mitglied ist in dieser Organisation nicht aktiv**.
+Nenne das Mitglied allein mit seiner Benutzer-ID, wie oben. Ein `user:` oder `api-key:` davor nennt niemanden, und der Lauf scheitert mit **Das Mitglied ist in dieser Organisation nicht aktiv**. Ein anderes Mitglied zu nennen setzt voraus, dass du dieses Mitglied bist oder Inhaber oder Admin: Ein Trigger, den du mit einem anderen Mitglied speicherst, wird abgelehnt.
 
 </Step>
 
@@ -76,7 +77,8 @@ Ein Lauf liest die Ordner, die direkt im Basisordner liegen, in der Reihenfolge 
 - **Er findet das Projekt eines Ordners über die ID, die der Server dem Ordner gibt**, nie über Name oder Pfad. Ein Ordner ohne Projekt bekommt eines, benannt nach dem Ordner. Der Name wird zuvor von überzähligem Leerraum befreit und bei 80 Zeichen mit Auslassungspunkten gekürzt, weil ein Projektname nicht länger sein darf. Zeichen, die den Text daneben umordnen, etwa eine Rechts-nach-links-Überschreibung, werden entfernt, und ein Ordner, dessen Name nichts darstellt, scheitert für sich allein. Ein geplanter Lauf legt das Projekt als die Automatisierung selbst an, nicht als Person.
 - **Er benennt das Projekt um, wenn der Name des Ordners abweicht.** Das NAS entscheidet, und nur in eine Richtung: Eine Umbenennung auf dem NAS erreicht das Projekt beim nächsten Lauf, ein von Hand in Tale geänderter Name wird beim nächsten Lauf zurückgesetzt, und nichts in Tale benennt je einen Ordner um. Stimmt der Name schon, wird nichts geschrieben. Das Projekt behält seine Dateien: Seine Synchronisierung findet den Ordner über seine ID unter dem neuen Namen wieder, es wird also keine Datei erneut gelesen. [Was eine Umbenennung, eine Verschiebung oder eine neue Adresse bewirkt](#follows) listet die Fälle auf.
 - **Er gibt dem Projekt eine Synchronisierung seines eigenen Ordners.** Die Dateien dieses Ordners erscheinen direkt im Tab **Wissen** des Projekts, ohne einen Ordner mit dem Namen des NAS-Ordners, und nur dort: In die Bibliothek kommen sie nicht. Im Projekt lassen sie sich nicht löschen; entferne sie auf dem NAS. [So arbeitet eine Synchronisierung](/de/platform/knowledge/webdav-import#so-arbeitet-eine-synchronisierung) sagt, wann sie ankommen.
-- **Er lässt ein archiviertes Projekt in Ruhe.** Es wird weder umbenannt noch synchronisiert, und sein Ordner wird als übersprungen gemeldet. Stelle das Projekt wieder her, damit der nächste Lauf nachzieht. Archiviere ein Projekt, das du nicht mehr brauchst, statt es zu löschen: Solange sein Ordner auf dem NAS liegt, würde der nächste Lauf wieder ein Projekt dafür anlegen.
+- **Er lässt ein archiviertes Projekt in Ruhe.** Es wird weder umbenannt noch synchronisiert, und sein Ordner wird als übersprungen gemeldet. Stelle das Projekt wieder her, damit der nächste Lauf nachzieht.
+- **Er legt ein Projekt, das du löschst, neu an.** Ein Projekt, das du löschst, solange sein Ordner auf dem NAS liegt, wird beim nächsten Lauf neu angelegt, und seine Dateien lassen sich nicht synchronisieren, bis die Dokumente des gelöschten Projekts weg sind: Die Aufbewahrungsrichtlinie entfernt sie, oder du, wenn du sie in der Bibliothek behalten hast. Archiviere ein Projekt, das du nicht mehr brauchst, statt es zu löschen.
 
 Die Ausgabe des Laufs hält das Ergebnis fest:
 
@@ -138,6 +140,8 @@ Ein Lauf scheitert nur, wenn sich der Basisordner nicht auflisten lässt oder je
 | --- | --- |
 | **Das Mitglied ist in dieser Organisation nicht aktiv** | Nenne in der festen Eingabe des Triggers ein aktives Mitglied der Organisation. |
 | **Das Mitglied kann diese Projekte nicht synchronisieren** | Die Rolle des Mitglieds darf der Wissensdatenbank keine Dateien hinzufügen, oder es gehört zu keinem der Teams, die du genannt hast. Nenne ein Mitglied mit der Rolle Redakteur oder höher, das zu einem der Teams gehört, oder einen Admin, oder lass die Teams leer. Es wurde nichts angelegt. |
+| **Diese Automatisierung darf die Verbindung dieses Mitglieds nicht nutzen** | Die NAS-Verbindung einer Person nutzen nur Automatisierungen, die diese Person oder ein Admin eingerichtet hat. Die laufende Version wurde zuletzt von jemand anderem gespeichert, oder jemand anderes hat diesen Lauf von Hand gestartet und dieses Mitglied genannt. Bitte das Mitglied oder einen Inhaber oder Admin, eine neue Version der Automatisierung zu speichern oder sie aus der Vorlage neu anzulegen. Die Verbindung wurde nicht geöffnet, und es wurde nichts angelegt. |
+| **Eine Synchronisierung belegt schon den Basisordner** | Eine Synchronisierung der Bibliothek oder eines anderen Projekts deckt den Basisordner oder einen Ordner darüber ab. Beende diese Synchronisierung oder nenne einen anderen Basisordner. Es wurde nichts angelegt. |
 | **Dieser Lauf darf keine Projekte ändern** | Ein Lauf, den du mit **Jetzt ausführen** gestartet hast, ändert Projekte mit deinen Rechten: Starte ihn als Redakteur oder mit einer höheren Rolle, oder lass den Zeitplan ihn ausführen. |
 | **Die WebDAV-Verbindung ist nicht nutzbar** | Das Mitglied verbindet das NAS unter **Wissen > Dokumente** erneut; womöglich muss deine Administration die Adresse zuerst freigeben. |
 | **Der WebDAV-Server hat nicht geantwortet** | Prüfe, ob das NAS eingeschaltet und von Tale aus erreichbar ist. Der nächste geplante Lauf versucht es erneut, und dieser Fehler zählt nie für die Pause. |
