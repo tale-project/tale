@@ -12,6 +12,7 @@
  */
 
 import { resolveFileType } from '../../../lib/shared/file-types';
+import { sanitizeUntrustedField } from '../../../lib/shared/sanitize-untrusted-field';
 import type { Id } from '../lib/rows';
 import type { BlobRef } from '../lib/storage/blob_ref';
 import { deriveSyncTargets, type SyncTarget } from './derive_sync_targets';
@@ -23,6 +24,9 @@ import {
   type ResolveImportToken,
 } from './import_grant';
 import { isSourceUnchanged, sourceFingerprint } from './source_fingerprint';
+
+/** The most a log line says of a name or an answer the source supplied. */
+const LOG_TEXT_CHARS = 200;
 
 /** What names a source in the pipeline's output. */
 export interface ImportSourceDescriptor<P extends string> {
@@ -303,8 +307,10 @@ export async function importFilesFrom<P extends string>(
           );
         } catch (error) {
           console.warn(
-            `[importFiles] could not create the sync root for "${target.itemName}":`,
-            error,
+            `[importFiles] could not create the sync root for "${sanitizeUntrustedField(target.itemName, LOG_TEXT_CHARS)}":`,
+            error instanceof Error
+              ? sanitizeUntrustedField(error.message, LOG_TEXT_CHARS)
+              : 'Unknown error',
           );
         }
       }
@@ -514,7 +520,15 @@ export async function importFilesFrom<P extends string>(
       // The grant ended at this file: it is not imported, nor is any after
       // it — the files before it stay.
       if (grant.ended !== undefined) break;
-      console.error(`[${descriptor.logTag}] Failed ${item.name}:`, error);
+      // The file's name and a server's answer are the source's own text, and
+      // the source may be a share anyone with write access names things on:
+      // one line, whatever either held.
+      console.error(
+        `[${descriptor.logTag}] Failed ${sanitizeUntrustedField(item.name, LOG_TEXT_CHARS)}:`,
+        error instanceof Error
+          ? sanitizeUntrustedField(error.message, LOG_TEXT_CHARS)
+          : 'Unknown error',
+      );
       results.push({
         fileId: item.id,
         fileName: item.name,

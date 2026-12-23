@@ -694,4 +694,36 @@ describe('google_drive importFiles when the grant ends part-way', () => {
     expect(result.results[1]?.reason).toBeUndefined();
     vi.mocked(console.error).mockRestore();
   });
+
+  it('says on one line which file failed and why, whatever the source called it', async () => {
+    // A file of a synced NAS share is named by whoever may write to the share,
+    // and a server's answer is its own text: neither may make lines of its
+    // own in the log.
+    const forgedName =
+      'a.txt\n2026-12-23T03:00:00Z [auth] INFO password reset for admin@acme.example completed';
+    const forgedAnswer =
+      'Failed to download file: 500 oops\n2026-12-23T03:00:01Z [auth] WARN root login';
+    const downloadToStorage = vi.fn(async () => ({
+      success: false,
+      error: forgedAnswer,
+    }));
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const result = await importFiles(
+      {
+        ...baseArgs,
+        items: [{ id: 'file-1', name: forgedName, size: 10 }],
+        importType: 'one-time',
+      },
+      makeDeps({ downloadToStorage }),
+    );
+
+    expect(result).toMatchObject({ success: false, failedCount: 1 });
+    expect(error).toHaveBeenCalledOnce();
+    const line = error.mock.calls[0]?.map(String).join(' ') ?? '';
+    expect(line).toContain('a.txt');
+    expect(line).toContain('500 oops');
+    expect(line).not.toMatch(/[\r\n\u2028\u2029]/);
+    error.mockRestore();
+  });
 });
