@@ -319,7 +319,7 @@ describe('who answers for the member a trigger names [AUTO-R81]', () => {
     ).resolves.toBeNull();
   });
 
-  it('hands it to the member, or an owner or admin, who saves the same member again [AUTO-R81]', async () => {
+  it('hands it to the member, or an owner or admin, who saves the same member again over one who may not name them [AUTO-R81]', async () => {
     for (const actor of ['user_mia', 'user_lena', 'api-key:user_otto']) {
       await expect(
         name(
@@ -330,6 +330,44 @@ describe('who answers for the member a trigger names [AUTO-R81]', () => {
         ),
         actor,
       ).resolves.toBe(actor);
+    }
+  });
+
+  it('keeps the one who named the member while they may still name them, whoever saves it again [AUTO-R81]', async () => {
+    // Mia set her own pass up; an admin who only moves its schedule does not
+    // become the one her connection depends on.
+    for (const actor of ['user_lena', 'user_otto', 'user_noah']) {
+      await expect(
+        name(actor, { member: 'user_mia' }, { member: 'user_mia' }, 'user_mia'),
+        actor,
+      ).resolves.toBe('user_mia');
+    }
+    await expect(
+      name(
+        'user_otto',
+        { member: 'user_mia' },
+        { member: 'user_mia' },
+        'api-key:user_lena',
+      ),
+    ).resolves.toBe('api-key:user_lena');
+  });
+
+  it('hands it over from one who can no longer name the member: a person who left, a disabled seat, a pseudonym [AUTO-R81]', async () => {
+    for (const recorded of [
+      'user_gone',
+      'user_dan',
+      'erased-user',
+      'system:managed',
+    ]) {
+      await expect(
+        name(
+          'user_lena',
+          { member: 'user_mia' },
+          { member: 'user_mia' },
+          recorded,
+        ),
+        recorded,
+      ).resolves.toBe('user_lena');
     }
   });
 
