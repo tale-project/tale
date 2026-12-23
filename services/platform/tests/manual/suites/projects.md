@@ -475,10 +475,10 @@ projects-list row ⋯ menu.
 - [ ] `PROJ-F91` · **Rename `Acme AG` on the NAS to `Acme AG 2027`, run the
   automation, then the project's sync (or wait for its next scan), and open the
   project** → the same project (same address) carries the new name; its
-  Knowledge tab holds the same files as before, `Offer 2026.txt` and the folder
-  with `Annex A.txt`, each the same document (opening one shows no second
-  version in its history), and the sync is not marked as failed. Its tasks are
-  untouched. In the NAS folder nothing changed because of the project.
+  Knowledge tab holds the same file as before, `Offer 2026.txt`, the same
+  document (opening it shows no second version in its history), and the sync is
+  not marked as failed. Its tasks are untouched. In the NAS folder nothing
+  changed because of the project.
 - [ ] `PROJ-F92` · **Move the folder `Beta GmbH` out of `Clients` on the NAS
   and run the automation with the default choice, then set `onFolderGone` to
   `archive` in the trigger's fixed input and run it again** → the first run
@@ -495,14 +495,16 @@ projects-list row ⋯ menu.
   `Acme AG` (the NAS decides the names); each keeps its own files, none is read
   again, and neither sync is marked as failed. Knowledge › Documents lists none
   of them.
-- [ ] `PROJ-F94` · **Connect the member to the same server again under another
-  address that the deployment admits (the second organization's address with
-  `localhost` for `127.0.0.1`, both named in `TALE_WEBDAV_SOURCE_HOSTS`), run
-  the automation, then each project's sync** → the run reads `unchanged` for
-  every project and `gone: 0`, no project is made again, and the syncs read the
-  same documents through the new address and file nothing twice. A library sync
-  of the same server made for the old address fails with a message that names
-  another server address, and its documents stay.
+- [ ] `PROJ-F94` · **With a library sync of another folder of the same server
+  in place (a folder `Shared` made beside `Clients` and synced as in KNOW-F43),
+  connect the member to the server again under another address that the
+  deployment admits (the second organization's address with `localhost` for
+  `127.0.0.1`, both named in `TALE_WEBDAV_SOURCE_HOSTS`), run the automation,
+  then each project's sync** → the run reads `unchanged` for every project and
+  `gone: 0`, no project is made again, and the project syncs read the same
+  documents through the new address and file nothing twice. The library sync,
+  made for the old address, fails with a message that names another server
+  address, and its documents stay.
 
 ## Boundary & error tests
 
@@ -754,16 +756,19 @@ projects-list row ⋯ menu.
 - [ ] `PROJ-B45` · **Archive `Acme AG` by hand, rename its folder on the NAS
   and run the automation** → the row for it reads `action: skipped`, the
   project keeps its name and receives no sync run; **Restore**
-  (`projects.rowActions.restore`) it and run again → it is renamed to the
+  (`projects.rowActions.restore`) it, run the automation again, then its sync
+  (or wait for its next scan, 15 minutes at most) → it is renamed to the
   folder's name, its sync finds the folder under its new name by the id, and the
   files it had are the same documents, not read again.
-- [ ] `PROJ-B46` · **Rename `Clients` to `Customers` on the NAS and run the
-  automation, then name `Customers` as the `baseFolder` of the trigger's fixed
-  input and run it again** → the first run fails with **The base folder couldn't
-  be read**, each project's sync is marked as failed with a message that says
-  the folder `Clients` was not found and to name its new path as the base
-  folder of the automation, and every file stays. The second run reads `unchanged` for both projects, makes none again, and the
-  next sync run clears the failure and keeps the same documents.
+- [ ] `PROJ-B46` · **Rename `Clients` to `Customers` on the NAS, run the
+  automation, then wait for each project's sync (15 minutes at most)** → the
+  run fails with **The base folder couldn't be read**, each project's sync is
+  marked as failed with a message that says the folder `Clients` was not found
+  and to name its new path as the base folder of the automation, and every file
+  stays. **Name `Customers` as the `baseFolder` of the trigger's fixed input,
+  run the automation again, then wait for each project's sync** → the run reads
+  `unchanged` for both projects and makes none again, and the syncs' next runs
+  clear the failure and keep the same documents.
 
 ## Performance
 
@@ -1084,7 +1089,12 @@ under them, with no folder named for the server's, and only the people who can
 read the project find what is in it. No screen registers such a sync yet: the
 boxes below start from a project whose sync was made through its backend door
 (`createWebdavProjectSyncConfig`, as `backend:integration` does) or by the
-connector that uses it. Use the server from [setup.md](../setup.md) with
+connector that uses it. A sync registered with the folder's id and the folder
+it sits in (what the connector does, on a server that gives its folders an id)
+is known by that id and follows a rename of the folder (PROJ-F91); one
+registered without them, as on the stand-in server that gives no id, is known
+by its path, and the boxes say where the two differ. Use the server from
+[setup.md](../setup.md) with
 `Projects/Alpha` (`Offer.txt`, and `2026` holding `Plan.txt`) and
 `Projects/Beta` (`Budget.txt`), its host named by an administrator and the
 editor connected as in KNOW-F42; give the project **Alpha** an audience of one
@@ -1107,8 +1117,10 @@ team and the project **Beta** none.
   As a member of Alpha's team, the same chat search finds the offer, the
   Documents search names it as Alpha's file, and the usage the answer cost is
   booked to Alpha (Settings › Governance usage). Rename `Projects/Alpha` on the
-  server → nothing in Alpha moves or is renamed (its next run fails, saying the
-  folder was not found, and every file stays).
+  server → nothing in Alpha moves or is renamed. For a sync registered without
+  the folder's id, its next run fails, saying the folder was not found, and
+  every file stays; for one registered with the id, the sync finds the folder
+  under its new name and goes on (PROJ-F91).
 - [ ] `PROJ-F84` · **The folders the sync fills are its to keep, and the
   project says how the sync is doing** — In Alpha's **Files** tab, the `2026`
   row offers **New folder inside** (`projects.files.newSubfolderAction`) and no
@@ -1186,8 +1198,11 @@ team and the project **Beta** none.
   Alpha's files are untouched. Choose `Projects/Alpha` itself, or its folder
   `2026`, → the same toast. Choose `Projects/Beta` → it is registered and
   mirrored into the library. A **One-time import** of the file
-  `Projects/Alpha/Offer.txt` → that file fails alone, and Alpha's `Offer.txt`
-  stays in Alpha's files and in none of the library's. Delete Alpha, then
+  `Projects/Alpha/Offer.txt` → for a sync registered without the folder's id,
+  that file fails alone, and Alpha's `Offer.txt` stays in Alpha's files and in
+  none of the library's; for one registered with the id, the import succeeds
+  and the library holds a copy of its own, while Alpha's `Offer.txt` stays in
+  Alpha's files (the project's file has an id of its own). Delete Alpha, then
   register a library sync of `Projects` and register a project's sync for
   `Projects/Gamma` through the door → the door refuses it
   (`SYNC_CONFIG_CONFLICT`), no sync is made, and the library's files are as
