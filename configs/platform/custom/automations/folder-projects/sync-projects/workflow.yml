@@ -13,8 +13,10 @@
 # base folder named, or for a member who has connected no NAS, succeeds and
 # says what is missing: an automation installed before its NAS is connected is
 # never counted as failing. A NAS that refuses the password, a base folder
-# the server cannot list and a server that gives its folders no id fail the
-# run, so the schedule counts them.
+# the server cannot list, a server whose folder ids cannot all be used and a
+# member whose rights do not reach the projects (the Editor role or higher,
+# and a team of theirs when teams are listed) fail the run, so the schedule
+# counts them.
 version: 1
 name: folder-projects-sync-projects
 description: Keep one project for each folder directly inside a NAS folder, named after it, each with a sync of its own folder.
