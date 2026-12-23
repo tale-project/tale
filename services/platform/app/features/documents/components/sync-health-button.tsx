@@ -19,6 +19,9 @@ interface SyncHealthButtonProps {
   health: DocumentSyncHealth;
   /** The synced item's display name (the folder, or the picked file). */
   itemName: string;
+  /** The sync is a project's (the Files tab says how it is doing): a new sync
+   * import cannot take it over, so no sentence offers one. */
+  ofProject?: boolean;
   /** The Source cell's mark — the vendor logo plus the failure glyph. */
   children: ReactNode;
 }
@@ -42,6 +45,7 @@ const PROVIDER_LABEL: Record<DocumentSyncHealth['provider'], string> = {
 export function SyncHealthButton({
   health,
   itemName,
+  ofProject = false,
   children,
 }: SyncHealthButtonProps) {
   const { t } = useT('documents');
@@ -132,10 +136,17 @@ export function SyncHealthButton({
             ) : (
               <Text>
                 {health.ownerName !== undefined
-                  ? t('syncHealth.dialog.otherNextStep', {
-                      ownerName: health.ownerName,
-                    })
-                  : t('syncHealth.dialog.otherNextStepUnknown')}
+                  ? t(
+                      ofProject
+                        ? 'syncHealth.dialog.otherNextStepProject'
+                        : 'syncHealth.dialog.otherNextStep',
+                      { ownerName: health.ownerName },
+                    )
+                  : t(
+                      ofProject
+                        ? 'syncHealth.dialog.otherNextStepProjectUnknown'
+                        : 'syncHealth.dialog.otherNextStepUnknown',
+                    )}
               </Text>
             )
           ) : (

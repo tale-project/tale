@@ -1070,10 +1070,16 @@ team and the project **Beta** none.
   **Sync failed**/**Reconnect needed** (`documents.syncHealth.badge.failed`,
   `documents.syncHealth.badge.needsReauth`) naming the project, with the
   reconnect button; as another member it names the owner to ask, and nobody
-  can rename `2026` through any door while the sync runs. Stop the sync (the
-  stop door) → the line and its mark disappear and `2026` offers its delete
-  again. By keyboard alone the mark is reached with Tab and opened with Enter,
-  and its dialog closes with Escape.
+  can rename `2026` through any door while the sync runs; asked of the failed
+  dialog, a member who is not its owner reads to ask the owner and is offered no
+  new sync import to take the sync over
+  (`documents.syncHealth.dialog.otherNextStepProject`). No screen stops a
+  project's sync: stop it with `POST /api/app/webdav-source/sync-configs/<id>/cancel`
+  from the console, `<id>` being the `configId` that
+  `GET /api/app/folders/project-sync?projectId=…` answers → the line and its
+  mark disappear and `2026` offers its delete again. By keyboard alone the mark
+  is reached with Tab and opened with Enter, and its dialog closes with
+  Escape.
 - [ ] `PROJ-B39` · **An archived project waits, a restored one catches up** —
   With Alpha synced (PROJ-F83), **Archive project**
   (`projects.settings.archiveButton`), then add `Late.txt` to the server's

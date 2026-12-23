@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { FILE_LINK_LIFETIME_SEC } from '@/lib/shared/constants/file-links';
 
@@ -122,6 +122,11 @@ describe('the batch of file links', () => {
  * keeps only the mark that a folder is the sync's.
  */
 describe('the reads of a project that is filled from a server folder', () => {
+  // The spies are restored after each test, never after its expectations: one
+  // that fails must not leave `window.fetch` answering for the next.
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
   const answer = (body: unknown, status = 200) =>
     vi.spyOn(window, 'fetch').mockResolvedValue(
       new Response(JSON.stringify(body), {
@@ -169,21 +174,18 @@ describe('the reads of a project that is filled from a server folder', () => {
       'project-sync',
       'proj-1',
     ]);
-    fetchSpy.mockRestore();
   });
 
   it('reads a project with no sync, or one the caller cannot read, as having none [FOLDER-R11]', async () => {
-    const none = answer({ sync: null });
+    answer({ sync: null });
     expect(await read('projects/queries:getProjectSync')).toBeNull();
-    none.mockRestore();
 
-    const refused = answer({ error: 'PROJECT_FORBIDDEN' }, 403);
+    answer({ error: 'PROJECT_FORBIDDEN' }, 403);
     expect(await read('projects/queries:getProjectSync')).toBeNull();
-    refused.mockRestore();
   });
 
   it('lists a project’s folders with the mark of the ones its sync fills, and nothing else of the sync [FOLDER-R10]', async () => {
-    const fetchSpy = answer({
+    answer({
       folders: [
         {
           id: 'f-1',
@@ -220,6 +222,5 @@ describe('the reads of a project that is filled from a server folder', () => {
       { _id: 'f-1', name: '2026', inSyncedTree: true },
       { _id: 'f-2', name: 'Notes' },
     ]);
-    fetchSpy.mockRestore();
   });
 });

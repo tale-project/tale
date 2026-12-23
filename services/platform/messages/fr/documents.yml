@@ -681,6 +681,13 @@ syncHealth:
       Lance une nouvelle importation synchronisée de cet élément pour
       reprendre la synchronisation : le compte sous lequel elle tournait
       n’existe plus.
+    otherNextStepProject: >-
+      Demande à {ownerName} de reconnecter son compte. La synchronisation d’un
+      projet ne peut pas être reprise par une nouvelle importation synchronisée.
+    otherNextStepProjectUnknown: >-
+      Le compte sous lequel cette synchronisation tournait n’existe plus :
+      elle ne peut pas reprendre. La synchronisation d’un projet ne peut pas
+      être reprise par une nouvelle importation synchronisée.
 comparison:
   statsSummary: Résumé des changements
   statsAdded: '{count} ajouté(s)'

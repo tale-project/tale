@@ -196,7 +196,7 @@ files:
   folderDeleteProtected:
     A controlled file in this folder has an approved version, which is a
     retained record — move it out first.
-  folderDeleteSyncManaged: This folder is kept in step with a server — stop the sync before deleting it.
+  folderDeleteSyncManaged: This folder is kept in step with a server, so it can't be deleted while its sync is active.
   syncedFromServer: Kept in step with a folder on a server
   folderDeleteAction: Delete folder
   folderDeleteConfirm:

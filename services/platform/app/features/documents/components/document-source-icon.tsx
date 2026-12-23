@@ -71,6 +71,9 @@ interface DocumentSourceIconProps {
   syncHealth?: DocumentItem['syncHealth'];
   /** The synced item's name, for the failure dialog's sentences. */
   itemName?: string;
+  /** The sync is a project's: its failure dialog offers no import to take it
+   * over. */
+  ofProject?: boolean;
 }
 
 /**
@@ -87,6 +90,7 @@ export function DocumentSourceIcon({
   sourceMode,
   syncHealth,
   itemName,
+  ofProject = false,
 }: DocumentSourceIconProps) {
   const source = useDocumentSource(sourceProvider, sourceMode);
   if (!source) return null;
@@ -103,7 +107,11 @@ export function DocumentSourceIcon({
   // in the failure colour and opens the reason + the way back.
   if (syncHealth?.status === 'failed') {
     return (
-      <SyncHealthButton health={syncHealth} itemName={itemName ?? ''}>
+      <SyncHealthButton
+        health={syncHealth}
+        itemName={itemName ?? ''}
+        ofProject={ofProject}
+      >
         {mark}
       </SyncHealthButton>
     );

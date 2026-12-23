@@ -634,6 +634,12 @@ syncHealth:
     otherNextStepUnknown: >-
       Start a new sync import of this item to take the sync over — the
       account it ran under is gone.
+    otherNextStepProject: >-
+      Ask {ownerName} to reconnect. A new sync import cannot take over a
+      project's sync.
+    otherNextStepProjectUnknown: >-
+      The account this sync ran under is gone, so it cannot resume. A new sync
+      import cannot take over a project's sync.
 comparison:
   statsSummary: Change summary
   statsAdded: '{count} added'

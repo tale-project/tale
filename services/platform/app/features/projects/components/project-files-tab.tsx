@@ -1280,6 +1280,7 @@ export function ProjectFilesTab({
               sourceMode="auto"
               syncHealth={sync}
               itemName={project?.name ?? ''}
+              ofProject
             />
             <Text as="span" variant="muted">
               {t('files.syncedFromServer')}

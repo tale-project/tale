@@ -461,7 +461,7 @@ function listedFile(
 
 /** What a missing synced folder or file means to a person. */
 const NOT_THERE_SENTENCE =
-  'was not found on the server. It may have been renamed or moved, or its share is not mounted right now. Nothing was removed, and the next run looks again; if it is gone for good, stop syncing it.';
+  'was not found on the server. It may have been renamed or moved, or its share is not mounted right now. Nothing was removed, and the next run looks again; if it is gone for good, the sync has to be stopped.';
 
 export const WEBDAV_SYNC_ADAPTER: SyncProviderAdapter = {
   // Named as the protocol: the notice that names a failing sync carries it

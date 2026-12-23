@@ -849,6 +849,16 @@ describe('the run of a project’s sync', () => {
 
   /** A mirror whose file left the server, and a file a person put at the
    * root of the project. */
+  const MIRROR_OF_THE_PROJECT_SYNC = {
+    id: 'doc-mirror',
+    externalItemId: 'webdav:https://nas.example#/Projects/Alpha/offer.txt',
+    fileRef: 'blob-mirror',
+    folderId: null,
+    projectId: 'proj-1',
+    historyFiles: [],
+    contentHash: null,
+    metadata: { sourceMode: 'auto', syncConfigId: 'cfg-1' },
+  };
   const MIRROR = {
     id: 'doc-gone',
     externalItemId: 'left',
@@ -930,6 +940,44 @@ describe('the run of a project’s sync', () => {
         .length,
     ).toBe(0);
     expect(reapEmptyAncestorFolders).toHaveBeenCalledTimes(1);
+  });
+
+  it('says a folder that lists empty kept its mirrors, without pointing at a stop or a sync folder a project does not have [WDSRC-R19]', async () => {
+    // A server that knows items by their path cannot tell a share that is
+    // away from files that are gone: the run fails and removes nothing. The
+    // sentence says how the owner ends the sync — and a project has neither a
+    // folder of its own to delete nor, in the app, a screen to stop it from.
+    const { adapter } = trackedAdapter({
+      pathIdentity: true,
+      listFolderContents: vi.fn(() =>
+        Promise.resolve({ success: true, files: [] }),
+      ),
+    });
+    const { sql, statements } = jobSql(PROJECT_CONFIG, (s) => {
+      if (
+        s.text.includes('FROM app.documents') &&
+        s.text.includes('source_provider = $')
+      ) {
+        return [MIRROR_OF_THE_PROJECT_SYNC];
+      }
+      return undefined;
+    });
+
+    await runSyncConfigJobWith(sql, adapter, {
+      organizationId: 'org-1',
+      configId: 'cfg-1',
+    });
+
+    const message = String(
+      outcomeStamp(statements)?.values.find(
+        (value) =>
+          typeof value === 'string' && value.includes('lists no files'),
+      ),
+    );
+    expect(message).toMatch(/so its 1 synced document was kept/);
+    expect(message).toMatch(/the sync of the project has to be stopped/);
+    expect(message).not.toMatch(/sync folder/);
+    expect(purgeDocument).not.toHaveBeenCalled();
   });
 
   it('tells its owner of a failure with the project to open, and no library folder [ODRIVE-R17]', async () => {

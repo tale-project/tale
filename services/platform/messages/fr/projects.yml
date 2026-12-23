@@ -197,7 +197,7 @@ files:
   folderDeleteProtected:
     Un fichier contrôlé de ce dossier a une version approuvée, donc un
     enregistrement conservé — déplace-le d'abord.
-  folderDeleteSyncManaged: Ce dossier est tenu à jour avec un serveur — arrête d'abord la synchronisation avant de le supprimer.
+  folderDeleteSyncManaged: Ce dossier est synchronisé avec un serveur et ne peut pas être supprimé tant que la synchronisation est active.
   syncedFromServer: Tenu à jour avec un dossier d'un serveur
   folderDeleteAction: Supprimer le dossier
   folderDeleteConfirm:

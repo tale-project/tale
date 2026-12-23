@@ -663,6 +663,15 @@ syncHealth:
     otherNextStepUnknown: >-
       Übernimm die Synchronisierung mit einem neuen Synchronisierungsimport
       dieses Elements — das Konto, unter dem sie lief, gibt es nicht mehr.
+    otherNextStepProject: >-
+      Bitte {ownerName}, das Konto erneut zu verbinden. Die Synchronisierung
+      eines Projekts lässt sich nicht mit einem neuen Synchronisierungsimport
+      übernehmen.
+    otherNextStepProjectUnknown: >-
+      Das Konto, unter dem diese Synchronisierung lief, gibt es nicht mehr,
+      sie kann also nicht fortgesetzt werden. Die Synchronisierung eines
+      Projekts lässt sich nicht mit einem neuen Synchronisierungsimport
+      übernehmen.
 comparison:
   statsSummary: Änderungsübersicht
   statsAdded: '{count} hinzugefügt'
