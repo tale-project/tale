@@ -151,6 +151,13 @@ const adapterFor = (
   overrides: Partial<SyncProviderAdapter> = {},
 ): SyncProviderAdapter => trackedAdapter(overrides).adapter;
 
+/** The WebDAV source's own descriptor, as its real import pipeline runs it. */
+const SOURCE: ImportSourceDescriptor<'webdav_remote'> = {
+  sourceProvider: 'webdav_remote',
+  itemIdMetadataKey: 'webdavItemId',
+  logTag: 'test.importFiles',
+};
+
 const PROJECT_CONFIG: SyncConfigRow = {
   id: 'cfg-1',
   organizationId: 'org-1',
@@ -350,9 +357,9 @@ describe('the deps of a sync that files into a project', () => {
       expect(doc).toMatchObject({ folderId: null });
     });
 
-    it('is still the library sync’s to find [ODRIVE-R11]', async () => {
-      // A sync with no project reads what it always read, whatever the row's
-      // project: the library's own behaviour is not this change's to make.
+    it('is still the library sync’s to find when it is the library’s own [ODRIVE-R11]', async () => {
+      // A sync with no project reads what it always read of the library's own
+      // documents: the library's behaviour is not this change's to make.
       const { sql } = found(null);
       const doc = await hubDeps(sql).findDocumentByExternalId({
         organizationId: 'org-1',
@@ -482,6 +489,165 @@ describe('the deps of a sync that files into a project', () => {
       );
       expect(statements[0]?.text).toContain('WHERE cfg.project_id IS NULL');
     });
+  });
+});
+
+describe('a document of a project, met by a sync with no project', () => {
+  const hubDeps = (sql: Sql, overrides: Partial<SyncProviderAdapter> = {}) =>
+    createSyncImportDeps(sql, adapterFor(overrides), 'org-1');
+  /** Alpha's mirror of `offer.txt`, as the database holds it: bound to Alpha's
+   * sync, and unchanged since the file's last stamp. */
+  const MIRROR_OF_ALPHA = {
+    id: 'doc-1',
+    contentHash: null,
+    metadata: {
+      sourceMode: 'auto',
+      syncConfigId: 'cfg-alpha',
+      sourceFingerprint: '3:1',
+    },
+    folderId: null,
+    projectId: 'proj-1',
+    historyFiles: [],
+  };
+  const findsAlphasMirror = (s: Statement) =>
+    s.text.includes('FROM app.documents') &&
+    s.text.includes('external_item_id = $')
+      ? [MIRROR_OF_ALPHA]
+      : undefined;
+  const lookup = {
+    organizationId: 'org-1',
+    externalItemId: 'webdav:https://nas.example#/Projects/Alpha/offer.txt',
+  };
+
+  it('is not the library’s to adopt, move or refresh [ODRIVE-R11]', async () => {
+    const { sql } = recordingSql(findsAlphasMirror);
+
+    const found = hubDeps(sql).findDocumentByExternalId(lookup);
+
+    await expect(found).rejects.toBeInstanceOf(SyncScopeConflictError);
+    await expect(found).rejects.toThrow(/already a document of a project/);
+  });
+
+  it('is refused a refresh by the library, and nothing is written [ODRIVE-R11]', async () => {
+    const { sql, statements } = recordingSql((s) =>
+      s.text.includes('FROM app.documents WHERE id = $')
+        ? [{ ...MIRROR_OF_ALPHA, externalItemId: 'x', fileRef: 'blob-old' }]
+        : [],
+    );
+
+    await expect(
+      hubDeps(sql).updateDocument({
+        documentId: 'doc-1',
+        title: 'offer.txt',
+        fileId: 'blob-new',
+        sourceProvider: 'webdav_remote',
+        externalItemId: 'x',
+        folderId: 'library-folder',
+      }),
+    ).rejects.toBeInstanceOf(SyncScopeConflictError);
+    expect(statements.some(named('UPDATE app.documents'))).toBe(false);
+  });
+
+  it('is not refreshed by a library create that lost the insert to it either [ODRIVE-R11]', async () => {
+    const { sql, statements } = recordingSql((s) => {
+      // The unique key answers no row: the file is a document already…
+      if (s.text.startsWith('INSERT INTO app.documents')) return [];
+      // …held by a project.
+      if (s.text.startsWith('SELECT id FROM app.documents')) {
+        return [{ id: 'doc-1' }];
+      }
+      if (s.text.includes('FROM app.documents WHERE id = $')) {
+        return [
+          { ...MIRROR_OF_ALPHA, externalItemId: 'x', fileRef: 'blob-old' },
+        ];
+      }
+      return [];
+    });
+
+    await expect(
+      hubDeps(sql).createDocument({
+        organizationId: 'org-1',
+        title: 'offer.txt',
+        fileId: 'blob-new',
+        sourceProvider: 'webdav_remote',
+        externalItemId: lookup.externalItemId,
+        createdBy: 'noah-1',
+      }),
+    ).rejects.toBeInstanceOf(SyncScopeConflictError);
+    expect(statements.some(named('UPDATE app.documents'))).toBe(false);
+  });
+
+  it('is left exactly as it is by a library run over the folder that holds it, which counts the file as failed [ODRIVE-R11]', async () => {
+    // Noah syncs the whole share while Alpha already mirrors a folder of it:
+    // the file is unchanged, so the pipeline would adopt it into the library's
+    // sync and file it in a library folder.
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { sql, statements } = recordingSql((s) => {
+      if (s.text.startsWith('INSERT INTO app.webdav_sync_configs')) {
+        return [{ id: 'cfg-library' }];
+      }
+      return findsAlphasMirror(s);
+    });
+    const deps = {
+      ...hubDeps(sql),
+      getFileMetadata: () =>
+        Promise.resolve({ success: true, data: { size: 3, modifiedAt: 1 } }),
+    };
+
+    const result = await importFilesFrom(
+      SOURCE,
+      {
+        items: buildSyncImportItems(
+          {
+            configId: 'cfg-library',
+            itemId: 'webdav:https://nas.example#/Projects',
+            itemName: 'Projects',
+            itemPath: 'Projects',
+          },
+          [
+            {
+              id: lookup.externalItemId,
+              name: 'offer.txt',
+              size: 3,
+              relativePath: 'Alpha/offer.txt',
+            },
+          ],
+        ),
+        organizationId: 'org-1',
+        importType: 'sync',
+        token: 'tok',
+        userId: 'noah-1',
+      },
+      deps,
+    );
+
+    expect(result).toMatchObject({
+      successCount: 0,
+      skippedCount: 0,
+      failedCount: 1,
+    });
+    expect(result.results[0]?.error).toMatch(/already a document of a project/);
+    // Not bound to the library's sync, not re-filed, not refreshed: nothing
+    // of the project's document is written.
+    expect(
+      statements.filter((s) =>
+        /^(UPDATE app\.(documents|file_metadata)|DELETE FROM app\.documents)/.test(
+          s.text,
+        ),
+      ),
+    ).toEqual([]);
+  });
+
+  it('is still found by a sync of a table that holds no project’s sync, as ever [ODRIVE-R11]', async () => {
+    // The drives' tables have no project column: their syncs read what they
+    // always read, and this change gives them no new refusal.
+    const { sql } = recordingSql(findsAlphasMirror);
+
+    const doc = await hubDeps(sql, {
+      projectScoped: false,
+    }).findDocumentByExternalId(lookup);
+
+    expect(doc).not.toBeNull();
   });
 });
 
@@ -739,9 +905,12 @@ describe('the run of a project’s sync', () => {
 
     expect(purgeDocument).toHaveBeenCalledOnce();
     expect(findHubFolderByPath).not.toHaveBeenCalled();
+    // …and in the project's own tree alone: it names the project, so a folder
+    // that is not the project's is never reaped.
     expect(reapEmptyAncestorFolders).toHaveBeenCalledWith(sql, {
       organizationId: 'org-1',
       startFolderId: 'sub-1',
+      projectId: 'proj-1',
     });
   });
 
@@ -789,12 +958,6 @@ describe('the run of a project’s sync', () => {
 });
 
 describe('the folder a project’s sync fills, filed by the import pipeline', () => {
-  const SOURCE: ImportSourceDescriptor<'webdav_remote'> = {
-    sourceProvider: 'webdav_remote',
-    itemIdMetadataKey: 'webdavItemId',
-    logTag: 'test.importFiles',
-  };
-
   /** A run's filing, start to end: the engine's own items for a project, the
    * real import pipeline, the project's deps, and a database that remembers
    * the folders made (it answers a lookup by name, case-folded, as the

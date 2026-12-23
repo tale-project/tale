@@ -197,13 +197,25 @@ describe('reapEmptyAncestorFolders in a project, which has no sync root to stop 
   function tree(options: {
     children?: readonly string[];
     documents?: readonly string[];
+    /** The project a folder belongs to, `null` for a library folder; every
+     * folder is `proj-1`'s unless it says otherwise. */
+    projects?: Readonly<Record<string, string | null>>;
   }) {
     const parents: Record<string, string | null> = { a: null, b: 'a', c: 'b' };
     const { sql, statements } = recordingSql((s) => {
       const id = String(s.values.at(-1));
       if (s.text.startsWith('SELECT org_id AS "organizationId"')) {
         return id in parents
-          ? [{ organizationId: 'org-1', parentId: parents[id] }]
+          ? [
+              {
+                organizationId: 'org-1',
+                parentId: parents[id],
+                projectId:
+                  options.projects !== undefined && id in options.projects
+                    ? options.projects[id]
+                    : 'proj-1',
+              },
+            ]
           : [];
       }
       if (
@@ -275,6 +287,29 @@ describe('reapEmptyAncestorFolders in a project, which has no sync root to stop 
     });
     expect(missed.deleted()).toEqual(['c', 'b']);
     expect(warn).toHaveBeenCalledOnce();
+    warn.mockRestore();
+  });
+
+  it('never climbs out of the project into a folder of the library or of another project [ODRIVE-R16]', async () => {
+    // The folder above the project's `b` is the library's: a project's sync
+    // reaps what it emptied in its own tree and no folder beyond it.
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const library = tree({ projects: { a: null } });
+    await reapEmptyAncestorFolders(library.sql, {
+      organizationId: 'org-1',
+      startFolderId: 'c',
+      projectId: 'proj-1',
+    });
+    expect(library.deleted()).toEqual(['c', 'b']);
+
+    const other = tree({ projects: { b: 'proj-2', a: 'proj-2' } });
+    await reapEmptyAncestorFolders(other.sql, {
+      organizationId: 'org-1',
+      startFolderId: 'c',
+      projectId: 'proj-1',
+    });
+    expect(other.deleted()).toEqual(['c']);
+    expect(warn).toHaveBeenCalledTimes(2);
     warn.mockRestore();
   });
 });
