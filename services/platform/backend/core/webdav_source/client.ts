@@ -19,6 +19,7 @@ import {
   safeFetch,
   safeFetchStream,
   type SafeFetchOptions,
+  type SafeFetchResponse,
   type SafeFetchStreamResponse,
 } from '../../../lib/net/safe-fetch.ts';
 import {
@@ -30,6 +31,7 @@ import {
 } from './connection.ts';
 import {
   PROPFIND_BODY,
+  PROPFIND_IDS_BODY,
   readMultistatus,
   type DavEntry,
   type MultistatusRead,
@@ -183,19 +185,23 @@ function statusFailure(status: number, what: string): WebdavSourceError {
   );
 }
 
-async function propfind(
+/** The answers to the id request that say the server will not take THAT
+ * request (a property or a namespace it does not know, a body it does not
+ * parse) rather than that the folder cannot be read: the same listing is then
+ * asked for once more without the ids. Anything else (401, 404, a 5xx) would
+ * be the same answer to the plain request, and is the failure itself. */
+const ID_BODY_REFUSED_STATUSES: ReadonlySet<number> = new Set([
+  400, 403, 415, 422, 501,
+]);
+
+async function exchange(
   session: WebdavSession,
-  path: string,
+  url: string,
   depth: 0 | 1,
-  options: { collection: boolean },
-): Promise<MultistatusRead> {
-  const requestPath = normalizeRemotePath(path);
-  const url = remoteUrl(session.baseUrl, requestPath, {
-    collection: options.collection,
-  });
-  let response;
+  body: string,
+): Promise<SafeFetchResponse> {
   try {
-    response = await safeFetch(url, {
+    return await safeFetch(url, {
       method: 'PROPFIND',
       headers: {
         Authorization: session.authorization,
@@ -203,7 +209,7 @@ async function propfind(
         'Content-Type': 'application/xml; charset=utf-8',
         Accept: 'application/xml, text/xml',
       },
-      body: PROPFIND_BODY,
+      body,
       timeoutMs: PROPFIND_TIMEOUT_MS,
       maxResponseBytes: PROPFIND_MAX_BYTES,
       ...transport(session),
@@ -212,6 +218,35 @@ async function propfind(
     if (error instanceof SafeFetchError) throw refusalOf(error);
     throw error;
   }
+}
+
+/**
+ * One PROPFIND, read whole. With `ids` the request also names the properties a
+ * server may serve a stable id under, and a server that refuses that request
+ * is asked once more with the plain one (`idsRefused` says it happened). A
+ * request without `ids` is the plain one, exactly as the sync always sent it.
+ * `truncate` lets a read-only caller take a folder past the listing bound as
+ * a cut list instead of a failure.
+ */
+async function propfind(
+  session: WebdavSession,
+  path: string,
+  depth: 0 | 1,
+  options: { collection: boolean; ids?: boolean; truncate?: boolean },
+): Promise<MultistatusRead & { idsRefused: boolean }> {
+  const requestPath = normalizeRemotePath(path);
+  const url = remoteUrl(session.baseUrl, requestPath, {
+    collection: options.collection,
+  });
+  let response = await exchange(
+    session,
+    url,
+    depth,
+    options.ids === true ? PROPFIND_IDS_BODY : PROPFIND_BODY,
+  );
+  const idsRefused =
+    options.ids === true && ID_BODY_REFUSED_STATUSES.has(response.status);
+  if (idsRefused) response = await exchange(session, url, depth, PROPFIND_BODY);
   if (response.status !== 207) {
     // A 200 is a web page where a WebDAV server should be.
     if (response.status === 200) {
@@ -225,11 +260,15 @@ async function propfind(
       requestPath === '/' ? 'the server' : `"${requestPath}"`,
     );
   }
-  return readMultistatus(response.body, {
-    basePath: basePathOf(session.baseUrl),
-    requestPath,
-    maxChildren: WEBDAV_LIST_MAX_ITEMS,
-  });
+  return {
+    ...readMultistatus(response.body, {
+      basePath: basePathOf(session.baseUrl),
+      requestPath,
+      maxChildren: WEBDAV_LIST_MAX_ITEMS,
+      ...(options.truncate === true ? { truncate: true } : {}),
+    }),
+    idsRefused,
+  };
 }
 
 /** Whether the credentials and address reach a WebDAV server: a listing of
@@ -238,24 +277,65 @@ export async function probeConnection(session: WebdavSession): Promise<void> {
   await propfind(session, '/', 0, { collection: true });
 }
 
-/** The direct children of a folder — folders and files, litter left out. */
-export async function listFolder(
+/** A folder read whole: itself and its direct children, litter left out. */
+export interface FolderRead {
+  self: DavEntry;
+  children: DavEntry[];
+  /** The server would not take the request that names the id properties, so
+   * no entry carries an id (`ids` reads only). */
+  idsRefused: boolean;
+  /** The folder holds more than a listing carries and `children` is a cut of
+   * it (`truncate` reads only). */
+  truncated: boolean;
+}
+
+/**
+ * A folder and its direct children, with each entry's stable id when asked
+ * for (`ids`: see {@link propfind}) and, for a read that removes nothing, the
+ * children cut at the listing bound instead of refused (`truncate`).
+ * `NOT_FOUND` when the path is gone or is no folder.
+ */
+export async function readFolder(
   session: WebdavSession,
   path: string,
-): Promise<DavEntry[]> {
-  const read = await propfind(session, path, 1, { collection: true });
+  options: { ids?: boolean; truncate?: boolean } = {},
+): Promise<FolderRead> {
+  const read = await propfind(session, path, 1, {
+    collection: true,
+    ...options,
+  });
   if (!read.self.isCollection) {
     throw new WebdavSourceError('NOT_FOUND', `"${path}" is not a folder.`);
   }
-  return read.children;
+  return {
+    self: read.self,
+    children: read.children,
+    idsRefused: read.idsRefused,
+    truncated: read.truncated === true,
+  };
 }
 
-/** One file or folder's properties; `NOT_FOUND` when it is gone. */
+/** The direct children of a folder — folders and files, litter left out. With
+ * `ids`, each entry carries the stable id its server gave it, when it gave one. */
+export async function listFolder(
+  session: WebdavSession,
+  path: string,
+  options: { ids?: boolean } = {},
+): Promise<DavEntry[]> {
+  return (await readFolder(session, path, options)).children;
+}
+
+/** One file or folder's properties; `NOT_FOUND` when it is gone. With `ids`,
+ * the entry carries the stable id its server gave it, when it gave one. */
 export async function statEntry(
   session: WebdavSession,
   path: string,
+  options: { ids?: boolean } = {},
 ): Promise<DavEntry> {
-  const read = await propfind(session, path, 0, { collection: false });
+  const read = await propfind(session, path, 0, {
+    collection: false,
+    ...options,
+  });
   return read.self;
 }
 
