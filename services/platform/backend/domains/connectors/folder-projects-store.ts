@@ -15,6 +15,7 @@ import type {
 } from '../../../lib/connectors/natives/index.ts';
 import { parseRunStarter } from '../../../lib/shared/run-starter.ts';
 import { canonicalExternalKey } from '../../../lib/shared/utils/external-key.ts';
+import type { WebdavSession } from '../../core/webdav_source/client.ts';
 import {
   normalizeRemotePath,
   WebdavSourceError,
@@ -70,6 +71,11 @@ const KEY_ATTEMPTS = 3;
 /** What a member who has connected no WebDAV server is told. */
 const NOT_CONNECTED =
   'The member has not connected a WebDAV server. They connect it from Documents.';
+
+/** What a refused base folder says when the server's top folder took the
+ * password: the account lacks that folder's permission. */
+const FOLDER_FORBIDDEN =
+  'The server refused access to the base folder. The account may lack permission for it.';
 
 /** What a server's refusal means for a call: the connection, the server's
  * answer, or the base folder. */
@@ -170,6 +176,29 @@ function runOf(
   const isActiveMember = async (member: string): Promise<boolean> =>
     (await memberOf(member)) !== null;
 
+  /** What a refused password met on the base folder means. Apache answers
+   * 401, not 403, to an account it knows that lacks a folder's permission,
+   * so the server's top folder is asked before a member who only named a
+   * closed folder is sent to type a password that was right: the file
+   * source's own doors ask it the same way. */
+  const refusedBelowTheTop = async (
+    refusal: WebdavSourceError,
+    session: WebdavSession,
+    ref: { organizationId: string; userId: string },
+  ): Promise<FolderProjectsRefusal> => {
+    try {
+      await ports.probeConnection(session);
+    } catch (error) {
+      if (!(error instanceof WebdavSourceError)) throw error;
+      if (error.code !== 'UNAUTHORIZED') return serverRefusal(error);
+      // The top folder refuses it too: the saved password is the refused
+      // one, and the member is told at once, as a sync run tells it.
+      await ports.markNeedsReauth(sql, ref);
+      return serverRefusal(refusal);
+    }
+    return { kind: 'listing_failed', detail: FOLDER_FORBIDDEN };
+  };
+
   return {
     async listFolders({ member, baseFolder }): Promise<FolderProjectsListing> {
       // The path first, before anything is read: a path that leaves the
@@ -236,12 +265,13 @@ function runOf(
         };
       } catch (error) {
         if (!(error instanceof WebdavSourceError)) throw error;
-        // A refused password is told to the member at once, as a sync run
-        // tells it: their connection asks to be made again.
-        if (error.code === 'UNAUTHORIZED') {
-          await ports.markNeedsReauth(sql, ref);
+        if (error.code !== 'UNAUTHORIZED') {
+          return { ok: false, refusal: serverRefusal(error) };
         }
-        return { ok: false, refusal: serverRefusal(error) };
+        return {
+          ok: false,
+          refusal: await refusedBelowTheTop(error, resolved.session, ref),
+        };
       }
     },
 

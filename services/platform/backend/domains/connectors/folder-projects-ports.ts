@@ -1,6 +1,9 @@
 import type { Sql } from 'postgres';
 
-import type { WebdavSession } from '../../core/webdav_source/client.ts';
+import {
+  probeConnection,
+  type WebdavSession,
+} from '../../core/webdav_source/client.ts';
 import {
   markWebdavNeedsReauth,
   readWebdavConnection,
@@ -71,6 +74,9 @@ export interface FolderProjectsPorts {
   ): Promise<ResolveSessionResult>;
   /** The server refused the member's password: ask them to connect again. */
   markNeedsReauth(sql: Sql, ref: WebdavConnectionRef): Promise<void>;
+  /** Whether the server's top folder accepts the connection's password.
+   * Throws a `WebdavSourceError` for what the server says if it does not. */
+  probeConnection(session: WebdavSession): Promise<void>;
   /** What the member's connection is: `connected: false` with no `status`
    * says none was ever made, or it was disconnected on purpose; a `status`
    * says one exists that the server refused or nobody can read. */
@@ -142,6 +148,7 @@ export function liveFolderProjectsPorts(): FolderProjectsPorts {
   return {
     resolveSession: resolveWebdavSession,
     markNeedsReauth: markWebdavNeedsReauth,
+    probeConnection,
     readConnection: readWebdavConnection,
     listSubfolders: notJoined('the listing of folders with their ids'),
     folderKey: () => {

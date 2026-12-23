@@ -89,6 +89,9 @@ function portsDouble() {
     markNeedsReauth: vi.fn<FolderProjectsPorts['markNeedsReauth']>(() =>
       Promise.resolve(),
     ),
+    probeConnection: vi.fn<FolderProjectsPorts['probeConnection']>(() =>
+      Promise.resolve(),
+    ),
     readConnection: vi.fn<FolderProjectsPorts['readConnection']>(() =>
       Promise.resolve({ connected: true, status: 'active' }),
     ),
@@ -351,12 +354,6 @@ describe('the member and the connection a listing needs [CONN-R34]', () => {
 
   it.each<[WebdavSourceErrorCode, string, Record<string, unknown>, boolean]>([
     [
-      'UNAUTHORIZED',
-      'The server refused the user name or password.',
-      { kind: 'no_connection', detail: 'Connect the WebDAV server again.' },
-      true,
-    ],
-    [
       'HOST_REFUSED',
       'This deployment does not allow connecting to that address.',
       {
@@ -419,6 +416,84 @@ describe('the member and the connection a listing needs [CONN-R34]', () => {
       }
     },
   );
+
+  describe('a refused password met below the top folder', () => {
+    const refused = serverRefusal(
+      'UNAUTHORIZED',
+      'The server refused the user name or password.',
+    );
+    const ask = (ports: FolderProjectsPorts) =>
+      open({ ports }).then((run) =>
+        run.listFolders({ member: 'user_ada', baseFolder: '/Finance' }),
+      );
+
+    it('is the folder’s own permission when the top folder takes the password, and the connection is left alone [CONN-R34]', async () => {
+      // Apache answers 401, not 403, to an account it knows that may not
+      // read a folder: Mia's password is right and her Documents page must
+      // not ask her to type it again.
+      const ports = portsDouble();
+      ports.listSubfolders.mockRejectedValue(refused);
+      await expect(ask(ports)).resolves.toEqual({
+        ok: false,
+        refusal: {
+          kind: 'listing_failed',
+          detail: expect.stringContaining('may lack permission'),
+        },
+      });
+      expect(ports.probeConnection).toHaveBeenCalledWith(SESSION);
+      expect(ports.markNeedsReauth).not.toHaveBeenCalled();
+    });
+
+    it('is a refused password when the top folder refuses it too, and asks the member to connect again [CONN-R34]', async () => {
+      const ports = portsDouble();
+      ports.listSubfolders.mockRejectedValue(refused);
+      ports.probeConnection.mockRejectedValue(refused);
+      await expect(ask(ports)).resolves.toEqual({
+        ok: false,
+        refusal: {
+          kind: 'no_connection',
+          detail: 'Connect the WebDAV server again.',
+        },
+      });
+      expect(ports.markNeedsReauth).toHaveBeenCalledTimes(1);
+      expect(ports.markNeedsReauth).toHaveBeenCalledWith(expect.anything(), {
+        organizationId: 'org_1',
+        userId: 'user_ada',
+      });
+    });
+
+    it('says what the top folder says when it answers otherwise, and marks nothing [CONN-R34]', async () => {
+      const ports = portsDouble();
+      ports.listSubfolders.mockRejectedValue(refused);
+      ports.probeConnection.mockRejectedValue(
+        serverRefusal('UNREACHABLE', 'The server did not answer in time.'),
+      );
+      await expect(ask(ports)).resolves.toEqual({
+        ok: false,
+        refusal: {
+          kind: 'server_away',
+          detail: 'The server did not answer in time.',
+        },
+      });
+      expect(ports.markNeedsReauth).not.toHaveBeenCalled();
+    });
+
+    it('asks the top folder nothing for any other refusal [CONN-R34]', async () => {
+      const ports = portsDouble();
+      ports.listSubfolders.mockRejectedValue(
+        serverRefusal('NOT_FOUND', '"/Finance" was not found.'),
+      );
+      await ask(ports);
+      expect(ports.probeConnection).not.toHaveBeenCalled();
+    });
+
+    it('does not take a fault of the platform for an answer of the top folder [CONN-R34]', async () => {
+      const ports = portsDouble();
+      ports.listSubfolders.mockRejectedValue(refused);
+      ports.probeConnection.mockRejectedValue(new TypeError('x is undefined'));
+      await expect(ask(ports)).rejects.toThrow(TypeError);
+    });
+  });
 
   it('does not take a fault of the platform for a refusal of the server [CONN-R34]', async () => {
     const ports = portsDouble();
