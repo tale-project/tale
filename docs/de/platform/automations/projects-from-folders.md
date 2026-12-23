@@ -57,7 +57,7 @@ Hast du **Basisordner** leer gelassen, öffne den Tab **Allgemein** der Automati
 }
 ```
 
-Das Mitglied ist allein die Benutzer-ID, wie oben. Ein `user:` oder `api-key:` davor nennt niemanden, und der Lauf scheitert mit **Das Mitglied ist in dieser Organisation nicht aktiv**.
+Nenne das Mitglied allein mit seiner Benutzer-ID, wie oben. Ein `user:` oder `api-key:` davor nennt niemanden, und der Lauf scheitert mit **Das Mitglied ist in dieser Organisation nicht aktiv**.
 
 </Step>
 

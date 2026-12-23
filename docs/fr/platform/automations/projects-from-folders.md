@@ -57,7 +57,7 @@ Si tu as laissé **Dossier de base** vide, ouvre l’onglet **Général** de l�
 }
 ```
 
-Le membre est l’identifiant d’utilisateur seul, comme ci-dessus. Un `user:` ou un `api-key:` devant lui ne désigne personne, et l’exécution échoue avec **Le membre n’est pas actif dans cette organisation**.
+Désigne le membre par son seul identifiant d’utilisateur, comme ci-dessus. Un `user:` ou un `api-key:` devant lui ne désigne personne, et l’exécution échoue avec **Le membre n’est pas actif dans cette organisation**.
 
 </Step>
 
