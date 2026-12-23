@@ -108,9 +108,10 @@ with no sync, or a stopped one, lists as it did.
 ### FOLDER-R11 · A project says how its sync is doing, to anyone who can read it
 
 A failing sync is told too, with whether it needs reconnecting and since when: the project's files
-have no folder of their own to say it. Someone who cannot read the project is refused with the
-project's own answer (`PROJECT_FORBIDDEN`, `PROJECT_NOT_FOUND`). A project with no sync that is
-syncing has nothing to say.
+have no folder of their own to say it. The **Files** tab words it as kept in step, failed, needing
+its connection again, or paused while the project is archived, and names a read that failed. Someone
+who cannot read the project is refused with the project's own answer (`PROJECT_FORBIDDEN`,
+`PROJECT_NOT_FOUND`). A project with no sync that is syncing has nothing to say.
 
 - **Example**: The NAS password changed, and Alpha's sync is failing → anyone who can read Alpha sees
   it in Alpha's files; Mia, who is outside Alpha's team, is refused.

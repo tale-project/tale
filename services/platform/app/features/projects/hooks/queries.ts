@@ -300,14 +300,20 @@ export function useProjectFolders(projectId: string | undefined) {
 
 /** How the project's sync is doing: its files have no folder of their own to
  * say it, so the Files tab asks the project. `null` while the read is not
- * answered and for a project with no sync that is syncing. */
+ * answered and for a project with no sync that is syncing; a read that
+ * failed is the tab's to name and retry (`readStateOf`), never a line that
+ * is quietly missing. */
 export function useProjectSync(projectId: string | undefined) {
   const organizationId = useOrganizationId();
   const query = useBackendQuery(
     'projects/queries:getProjectSync',
     projectId && organizationId ? { projectId, organizationId } : 'skip',
   );
-  return { sync: query.data ?? null };
+  const { refetch } = query;
+  const retry = useCallback(() => {
+    void refetch();
+  }, [refetch]);
+  return { sync: query.data ?? null, ...readStateOf(query), retry };
 }
 
 /** The Chats tab's data: the caller's own conversations in the project and

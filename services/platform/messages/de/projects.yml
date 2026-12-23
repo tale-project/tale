@@ -201,7 +201,12 @@ files:
     Eine kontrollierte Datei in diesem Ordner hat eine freigegebene Version
     und ist damit ein aufbewahrter Datensatz — verschiebe sie zuerst.
   folderDeleteSyncManaged: Dieser Ordner wird mit einem Server synchronisiert und kann nicht gelöscht werden, solange die Synchronisierung aktiv ist.
-  syncedFromServer: Wird mit einem Ordner auf einem Server abgeglichen
+  syncedFromServer: Wird mit einem Ordner auf einem Server synchronisiert
+  syncPaused: Pausiert, solange das Projekt archiviert ist
+  syncFailed: Die Synchronisierung mit dem Serverordner ist fehlgeschlagen
+  syncNeedsReconnect: Die Verbindung zum Server muss erneuert werden, damit die Synchronisierung weiterläuft
+  syncLoadFailed: Der Stand der Synchronisierung dieses Projekts konnte nicht geladen werden.
+  syncRefreshFailed: Der Stand der Synchronisierung dieses Projekts konnte nicht aktualisiert werden. Die Anzeige ist womöglich veraltet.
   folderDeleteAction: Ordner löschen
   folderDeleteConfirm:
     „{folder}“ mitsamt Inhalt löschen? Die Dateien werden aus
