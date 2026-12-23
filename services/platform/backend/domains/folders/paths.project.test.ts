@@ -8,7 +8,7 @@
  */
 
 import type { Sql } from 'postgres';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   getOrCreateProjectFolderPath,
@@ -37,6 +37,12 @@ function recordingSql(
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- test double
   return { sql: tag as unknown as Sql, statements };
 }
+
+// A spy lasts one test: it is restored after it, never after its expectations,
+// so a failing one cannot leave the console silenced for the next.
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 const isFind = (s: Statement): boolean =>
   s.text.startsWith('SELECT id, name FROM app.folders') &&
@@ -175,7 +181,6 @@ describe('getOrCreateProjectFolderPath', () => {
 
     expect(id).toBe('f1');
     expect(warn).toHaveBeenCalledOnce();
-    warn.mockRestore();
   });
 
   it('answers undefined for a path with no folder part', async () => {
@@ -287,7 +292,6 @@ describe('reapEmptyAncestorFolders in a project, which has no sync root to stop 
     });
     expect(missed.deleted()).toEqual(['c', 'b']);
     expect(warn).toHaveBeenCalledOnce();
-    warn.mockRestore();
   });
 
   it('never climbs out of the project into a folder of the library or of another project [ODRIVE-R16]', async () => {
@@ -310,6 +314,5 @@ describe('reapEmptyAncestorFolders in a project, which has no sync root to stop 
     });
     expect(other.deleted()).toEqual(['c']);
     expect(warn).toHaveBeenCalledTimes(2);
-    warn.mockRestore();
   });
 });
