@@ -112,8 +112,9 @@ export async function resolveSyncItemListingFolderId(
 /**
  * Tell the config OWNER — the member whose grant the sync runs under, the
  * only person who can reconnect it — that the sync stopped working. The row
- * carries the listing folder so both the bell and the email open the page
- * with the broken row in view.
+ * carries where the broken sync is marked so both the bell and the email open
+ * the page with it in view: the library listing folder that holds the synced
+ * item, or the project whose Files tab marks a project's sync.
  */
 export async function notifyOwnerOfSyncFailure(
   sql: Sql,
@@ -127,6 +128,8 @@ export async function notifyOwnerOfSyncFailure(
     needsReauth: boolean;
     errorMessage: string | null;
     hubFolderId: string | null;
+    /** The project a project's sync files into; null for a library sync. */
+    projectId?: string | null;
   },
 ): Promise<void> {
   await notifyUser(sql, {
@@ -143,6 +146,7 @@ export async function notifyOwnerOfSyncFailure(
       reason: failureReason(args.errorMessage),
       syncConfigId: args.configId,
       ...(args.hubFolderId !== null ? { hubFolderId: args.hubFolderId } : {}),
+      ...(args.projectId != null ? { projectId: args.projectId } : {}),
     },
     resourceType: 'sync_config',
     resourceId: args.configId,

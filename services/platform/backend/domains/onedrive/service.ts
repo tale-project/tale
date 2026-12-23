@@ -2132,8 +2132,8 @@ export async function runSyncConfigJobWith(
           itemName: config.itemName,
           needsReauth,
           errorMessage,
-          // A project's sync root is a folder of the project, not a library
-          // folder: there is no library listing to open for it.
+          // A project's sync is the project: it has no row in the library to
+          // open, and its Files tab is where it is marked as broken.
           hubFolderId:
             typeof config.projectId === 'string'
               ? null
@@ -2142,6 +2142,9 @@ export async function runSyncConfigJobWith(
                   itemPath: config.itemPath,
                   itemName: config.itemName,
                 }),
+          ...(typeof config.projectId === 'string'
+            ? { projectId: config.projectId }
+            : {}),
         });
       } catch (notifyError) {
         console.error(

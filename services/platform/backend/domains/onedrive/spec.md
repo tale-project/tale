@@ -170,6 +170,16 @@ the name of a server file stays beside it.
 - **Example**: Mia uploads `Notes.docx` to the root of Alpha. The NAS folder loses `Offer.pdf` → the
   next run removes the offer, and `Notes.docx` is still at the root.
 
+### ODRIVE-R17 · The notice of a failing project sync opens that project's Files tab
+
+A project's sync has no row in the library, so the library's listing shows nothing wrong. The
+notification and the e-mail open the project's **Files** tab, where the sync is marked as failed
+and its reason and way back are read.
+
+- **Example**: Alpha's sync has failed for an hour, and Ada's account runs it → her notification
+  opens Alpha's **Files** tab, where the failed sync is marked; Noah's failing library sync still
+  opens the Documents list that holds it.
+
 ## Not yet
 
 - **Connecting a Microsoft account, and renewing its access**: see the cloud import spec.
