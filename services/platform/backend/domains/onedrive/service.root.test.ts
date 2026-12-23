@@ -322,6 +322,22 @@ describe('a run asks its source where the synced folder is [ODRIVE-R18]', () => 
     expect(notifyUser).not.toHaveBeenCalled();
   });
 
+  it('leaves a run that did not win the claim alone, so one sync is never looked for twice at once [ODRIVE-R18]', async () => {
+    const s = source();
+    // Another run holds the claim: the fence hands this job no row.
+    const { sql, statements } = recordingSql();
+
+    await runSyncConfigJobWith(sql, s.adapter, {
+      organizationId: 'org-1',
+      configId: 'cfg-1',
+    });
+
+    expect(s.resolveToken).not.toHaveBeenCalled();
+    expect(s.resolveRoot).not.toHaveBeenCalled();
+    expect(s.listFolderContents).not.toHaveBeenCalled();
+    expect(outcomeStamp(statements)).toBeUndefined();
+  });
+
   it('reads the id and the parent folder the row holds, and hands them to the source [ODRIVE-R18]', async () => {
     const s = source();
     const { sql, statements } = jobSql(CONFIG);
