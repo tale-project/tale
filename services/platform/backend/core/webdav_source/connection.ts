@@ -213,7 +213,10 @@ export function parseWebdavItemId(
 
 const FOLDER_KEY_PREFIX = 'webdav-folder:';
 
-/** The longest outside identity a project takes (its `external_item_id`). */
+/** The longest outside identity a project takes (its `external_item_id`): the
+ * projects domain's `PROJECT_EXTERNAL_ITEM_ID_MAX`. A core module does not
+ * import a domain, so the number is repeated here and the test of `folderKey`
+ * fails when the two differ. */
 const FOLDER_KEY_MAX_LENGTH = 256;
 
 /**
