@@ -512,6 +512,29 @@ describe('TemplateCatalogDialog', { timeout: 30_000 }, () => {
     expect(navigate).not.toHaveBeenCalled();
   });
 
+  it('says a member whose own connection the creator may not lend in the rule’s words, not as an answer that cannot be used [AUTO-R80]', async () => {
+    create.mockRejectedValue(
+      Object.assign(new Error('refused'), {
+        data: {
+          code: 'TEMPLATE_ANSWERS_INVALID',
+          message: 'Some answers cannot be used.',
+          fields: [{ field: 'reviewer', code: 'not_allowed', message: 'x' }],
+        },
+      }),
+    );
+    const { user } = renderCatalog('proj-7');
+    await useTemplate(user, /Tell the reviewer/);
+    await user.click(screen.getByRole('button', { name: /^Reviewer/ }));
+    await user.click(screen.getByRole('option', { name: /Ada Lovelace/ }));
+    await user.click(screen.getByRole('button', { name: 'Create automation' }));
+    expect(
+      await screen.findByText(
+        "You can only name yourself here. A person's own NAS connection is used only by automations that person, or an admin, has set up.",
+      ),
+    ).toBeVisible();
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
   it('shows a webhook template its address once, then opens the automation', async () => {
     create.mockResolvedValue({
       name: 'create-tasks-from-a-webhook',

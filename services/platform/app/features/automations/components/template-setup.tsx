@@ -301,6 +301,10 @@ export function useTemplateSetup({
         return t('templates.errors.unknownCredential');
       }
     }
+    // A member whose own connection the creator may not lend.
+    if (code === 'not_allowed' && field.kind === 'member') {
+      return t('templates.errors.notAllowedMember');
+    }
     switch (field.kind) {
       case 'schedule':
         return t('templates.errors.schedule');
