@@ -227,8 +227,27 @@ a vendor's answer nor a `partial` listing.
   was still on the NAS → the new project's sync says that `Annex A.txt` is a document a deleted
   project left behind, until the retention policy removes it, and then fills the project.
 
+### ODRIVE-R20 · A project's sync stops while its member may not sync into the project
+
+A project's sync reads the server with one member's connection and files what it reads as that
+member, for everyone who can open the project, so each run asks again what registering the sync
+asked (WDSRC-R20): that the member has a seat that is not disabled, a role that adds files to the
+knowledge base, and a place in the project's teams. When they have not, the run fails before the
+server is asked anything, with the sentence that says which and that nothing was removed, and
+removes nothing. The sync goes on by itself at the first run after they may again. The notice of
+that failure goes only to a member who can still open the project. A library sync is not asked: it
+runs as it did.
+
+- **Example**: Mia leaves the organization, and Alpha's sync runs under her connection → Alpha's next
+  run fails with the sentence that the member is no longer active, the NAS is not asked, no file
+  is removed, and Mia is told nothing. Her seat comes back → the next run reads the folder again.
+
 ## Not yet
 
+- **A library sync outlives its member's seat**: a sync of the library is not asked whether its
+  member is still a member (ODRIVE-R20), so a drive's sync, or a WebDAV sync of the library, whose
+  member left goes on under the grant they saved and files as them. **Undecided: should a library
+  sync stop when its member may no longer add files to the library?**
 - **A library sync that left files out is not marked**: the listings tell the folder row of a WebDAV
   library sync `partial`, as they tell a project's sync, but only a project's **Files** tab marks it.
   **Undecided: should the library mark a synced folder whose last run left files out?** A file that

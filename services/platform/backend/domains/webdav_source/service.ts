@@ -49,6 +49,7 @@ import {
   type SyncProviderAdapter,
 } from '../onedrive/service.ts';
 import { resolveFolderRoot } from './folder-root.ts';
+import { projectSyncOwnerRefusal } from './project-owner.ts';
 
 /**
  * The WebDAV file source — Knowledge sync from a remote WebDAV server (a
@@ -529,6 +530,9 @@ export const WEBDAV_SYNC_ADAPTER: SyncProviderAdapter = {
   configJobName: 'webdav.sync_config',
   singletonPrefix: 'webdav-sync-',
   metadataItemIdKeys: [WEBDAV_SOURCE.itemIdMetadataKey],
+  // A project's sync reads with its member's connection and files as them:
+  // each run asks whether they still may sync into the project (ODRIVE-R20).
+  ownerRefusal: (sql, args) => projectSyncOwnerRefusal(sql, args),
   resolveToken: (sql, args) => resolveWebdavTokenForRun(sql, args),
   // A project's sync is known by its folder's key: where the folder is now is
   // found at the start of the run, by the id the server gave it.

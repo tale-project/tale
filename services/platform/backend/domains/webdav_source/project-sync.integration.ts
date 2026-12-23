@@ -13,8 +13,9 @@
  * person put in the project through a prune and a run, an archived project that
  * pauses and resumes, the folders the sync fills and how the project says it is
  * doing, a folder named with a letter that Postgres and JavaScript fold
- * differently, the sync that goes with a deleted project (the foreign key), and
- * a run that cannot make a sync of its own. The synced content sits at the
+ * differently, a member who may no longer add files, whose sync stops until
+ * they may again, the sync that goes with a deleted project (the foreign key),
+ * and a run that cannot make a sync of its own. The synced content sits at the
  * project's root: no folder is named for the server's.
  */
 import { randomUUID } from 'node:crypto';
@@ -815,7 +816,61 @@ export async function checkWebdavProjectSync(
       `calls 1 to 3 give one folder: ${folds.join('; ')}`,
     );
 
-    // 10. Deleting the project deletes its sync (the foreign key), not the
+    // 10. A member who may no longer add files stops the sync of their
+    //     project: the run fails before the server is asked, with the sentence
+    //     that says so, and removes nothing; with the role back, the next run
+    //     goes on by itself.
+    const syncState = async () =>
+      (
+        await sql<
+          {
+            status: string;
+            lastSyncStatus: string | null;
+            errorMessage: string | null;
+          }[]
+        >`
+          SELECT status, last_sync_status AS "lastSyncStatus",
+                 error_message AS "errorMessage"
+          FROM app.webdav_sync_configs WHERE id = ${created.config.configId}
+        `
+      )[0];
+    const roleBefore = (
+      await sql<{ role: string }[]>`
+        SELECT "role" FROM "member"
+        WHERE "organizationId" = ${owner.orgId} AND "userId" = ${owner.userId}
+      `
+    )[0]?.role;
+    const mirroredBefore = (await mirrors(alpha)).length;
+    let whileDemoted: Awaited<ReturnType<typeof syncState>>;
+    try {
+      await sql`
+        UPDATE "member" SET "role" = 'member'
+        WHERE "organizationId" = ${owner.orgId} AND "userId" = ${owner.userId}
+      `;
+      await run(created.config.configId);
+      whileDemoted = await syncState();
+    } finally {
+      await sql`
+        UPDATE "member" SET "role" = ${roleBefore ?? 'owner'}
+        WHERE "organizationId" = ${owner.orgId} AND "userId" = ${owner.userId}
+      `;
+    }
+    const mirroredWhileDemoted = (await mirrors(alpha)).length;
+    await run(created.config.configId);
+    const afterRoleBack = await syncState();
+    record(
+      'webdav project sync: a member who may no longer add files stops their project’s sync without removing a file, and the sync goes on once the role is back',
+      mirroredBefore > 0 &&
+        whileDemoted?.status === 'error' &&
+        whileDemoted.errorMessage?.includes('no longer adds files') === true &&
+        mirroredWhileDemoted === mirroredBefore &&
+        afterRoleBack?.status === 'active' &&
+        afterRoleBack.lastSyncStatus === 'success' &&
+        afterRoleBack.errorMessage === null,
+      `while demoted: status=${whileDemoted?.status} (want error), message=${whileDemoted?.errorMessage?.slice(0, 60) ?? 'none'}; mirrors ${mirroredBefore} -> ${mirroredWhileDemoted}; role back: status=${afterRoleBack?.status}/active, last=${afterRoleBack?.lastSyncStatus}/success, message=${afterRoleBack?.errorMessage ?? 'none'}`,
+    );
+
+    // 11. Deleting the project deletes its sync (the foreign key), not the
     //     server's files; a second project's sync is untouched.
     const betaSync = await createWebdavProjectSyncConfig(sql, {
       organizationId: owner.orgId,
@@ -835,7 +890,7 @@ export async function checkWebdavProjectSync(
       `syncs left=${left.length}/1 (project ${left[0]?.projectId === beta ? 'Beta' : 'other'}), server file=${stillOnTheServer.status}/200`,
     );
 
-    // 11. A run whose sync is gone brings none back: a run of a deleted
+    // 12. A run whose sync is gone brings none back: a run of a deleted
     //     project's sync stops, and no library sync takes its place.
     const before = await configs();
     let gone = '';

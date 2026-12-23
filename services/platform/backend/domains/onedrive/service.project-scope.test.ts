@@ -17,7 +17,7 @@ import {
 } from '../../core/cloud_import/import_files.ts';
 import { buildSyncImportItems } from '../../core/onedrive/reconcile_folder_sync.ts';
 import { emitHintInTx } from '../../realtime/outbox.ts';
-import { notifyUser } from '../collab/service.ts';
+import { notifyUser, projectReadersAmong } from '../collab/service.ts';
 import {
   findHubFolderByPath,
   reapEmptyAncestorFolders,
@@ -42,6 +42,10 @@ vi.mock('../../lib/org-config.ts', () => ({
 vi.mock('../collab/service.ts', () => ({
   notifyUser: vi.fn(),
   dismissCloudSyncFailureNotifications: vi.fn(),
+  // Everyone asked about can read the project, unless a test says otherwise.
+  projectReadersAmong: vi.fn((_db: unknown, args: { userIds: string[] }) =>
+    Promise.resolve(args.userIds),
+  ),
 }));
 vi.mock('../legal_holds/service.ts', () => ({
   assertNotHeld: vi.fn().mockResolvedValue(undefined),
@@ -1239,6 +1243,127 @@ describe('the run of a project’s sync', () => {
     });
     // The listing folder is a library concept: nothing looked one up.
     expect(findHubFolderByPath).not.toHaveBeenCalled();
+  });
+});
+
+describe('the run of a project’s sync whose member may no longer sync into it [ODRIVE-R20]', () => {
+  const REFUSAL =
+    'The member whose connection this sync runs under is no longer a member of this organization, so the sync does not run. Nothing was removed.';
+  const refusing = (answer: string | null) => {
+    const ownerRefusal = vi.fn<
+      NonNullable<SyncProviderAdapter['ownerRefusal']>
+    >(() => Promise.resolve(answer));
+    return { ...trackedAdapter({ ownerRefusal }), ownerRefusal };
+  };
+  const run = (adapter: SyncProviderAdapter, config: SyncConfigRow) => {
+    const fake = jobSql(config);
+    return runSyncConfigJobWith(fake.sql, adapter, {
+      organizationId: 'org-1',
+      configId: 'cfg-1',
+    }).then(() => fake);
+  };
+
+  it('stops before it asks the server for anything, says why, and removes nothing', async () => {
+    const {
+      adapter,
+      ownerRefusal,
+      resolveToken,
+      listFolderContents,
+      runImport,
+    } = refusing(REFUSAL);
+
+    const { sql, statements } = await run(adapter, PROJECT_CONFIG);
+
+    expect(ownerRefusal).toHaveBeenCalledWith(sql, {
+      organizationId: 'org-1',
+      userId: 'owner-1',
+      projectId: 'proj-1',
+    });
+    expect(resolveToken).not.toHaveBeenCalled();
+    expect(listFolderContents).not.toHaveBeenCalled();
+    expect(runImport).not.toHaveBeenCalled();
+    expect(outcomeStamp(statements)?.values.slice(0, 4)).toEqual([
+      'error',
+      expect.any(Number),
+      'error',
+      REFUSAL,
+    ]);
+    expect(
+      statements.filter((s) =>
+        /^(UPDATE app\.(documents|file_metadata)|DELETE FROM app\.documents)/.test(
+          s.text,
+        ),
+      ),
+    ).toEqual([]);
+  });
+
+  it('goes on as it did when its member may still sync into the project', async () => {
+    const { adapter, ownerRefusal, resolveToken, runImport } = refusing(null);
+
+    await run(adapter, PROJECT_CONFIG);
+
+    expect(ownerRefusal).toHaveBeenCalledOnce();
+    expect(resolveToken).toHaveBeenCalledOnce();
+    expect(runImport).toHaveBeenCalledOnce();
+  });
+
+  it('asks about a project’s sync only: a sync of the library never meets it', async () => {
+    const { adapter, ownerRefusal, resolveToken } = refusing(REFUSAL);
+
+    await run(adapter, LIBRARY_CONFIG);
+
+    expect(ownerRefusal).not.toHaveBeenCalled();
+    expect(resolveToken).toHaveBeenCalledOnce();
+  });
+
+  it('asks nothing while the project is archived: the sync rests, as it did [ODRIVE-R12]', async () => {
+    const { adapter, ownerRefusal } = refusing(REFUSAL);
+
+    const { statements } = await run(adapter, {
+      ...PROJECT_CONFIG,
+      projectArchivedAt: 1_700_000_000_000,
+    });
+
+    expect(ownerRefusal).not.toHaveBeenCalled();
+    expect(outcomeStamp(statements)?.values).toContain('paused');
+  });
+
+  it('tells its member nothing once they can no longer open the project', async () => {
+    // The failure is an hour old, which is when the owner is told: not
+    // someone who cannot read about the project any more.
+    const failing = {
+      ...PROJECT_CONFIG,
+      status: 'error' as const,
+      lastSyncStatus: 'error',
+      errorSince: Date.now() - 2 * 60 * 60 * 1000,
+    };
+    vi.mocked(projectReadersAmong).mockResolvedValueOnce([]);
+    const { adapter } = refusing(REFUSAL);
+
+    const { statements } = await run(adapter, failing);
+
+    expect(projectReadersAmong).toHaveBeenCalledWith(expect.anything(), {
+      organizationId: 'org-1',
+      projectId: 'proj-1',
+      userIds: ['owner-1'],
+    });
+    expect(notifyUser).not.toHaveBeenCalled();
+    // The failure itself is stamped and shown on the project's Files tab.
+    expect(outcomeStamp(statements)?.values[3]).toBe(REFUSAL);
+  });
+
+  it('tells a member who still reads the project, as it did', async () => {
+    const failing = {
+      ...PROJECT_CONFIG,
+      status: 'error' as const,
+      lastSyncStatus: 'error',
+      errorSince: Date.now() - 2 * 60 * 60 * 1000,
+    };
+    const { adapter } = refusing(REFUSAL);
+
+    await run(adapter, failing);
+
+    expect(notifyUser).toHaveBeenCalledOnce();
   });
 });
 
