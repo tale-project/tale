@@ -27,6 +27,7 @@ import {
 } from '../projects/service.ts';
 import {
   buildHubFolderPath,
+  findProjectChild,
   FolderNameError,
   hubPathsOverlap,
   MAX_FOLDER_DEPTH,
@@ -705,19 +706,14 @@ export async function getOrCreateProjectFolder(
       throw new FolderError('FOLDER_NOT_FOUND', 'Folder not found', 404);
     }
   }
-  const findSibling = async (): Promise<
-    { id: string; name: string } | undefined
-  > => {
-    const rows = await tx<{ id: string; name: string }[]>`
-      SELECT id, name FROM app.folders
-      WHERE org_id = ${auth.organizationId}
-        AND project_id = ${args.projectId}
-        AND parent_id IS NOT DISTINCT FROM ${args.parentId ?? null}
-        AND lower(name) = ${name.toLowerCase()}
-      LIMIT 1
-    `;
-    return rows[0];
-  };
+  const findSibling = () =>
+    findProjectChild(
+      tx,
+      auth.organizationId,
+      args.projectId,
+      args.parentId,
+      name,
+    );
   const found = await findSibling();
   if (found !== undefined) {
     return { folderId: found.id, name: found.name, created: false };

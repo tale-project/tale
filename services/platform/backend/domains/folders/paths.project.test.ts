@@ -39,7 +39,7 @@ function recordingSql(
 }
 
 const isFind = (s: Statement): boolean =>
-  s.text.startsWith('SELECT id FROM app.folders') &&
+  s.text.startsWith('SELECT id, name FROM app.folders') &&
   s.text.includes('lower(name)');
 const isInsert = (s: Statement): boolean =>
   s.text.startsWith('INSERT INTO app.folders');

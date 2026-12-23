@@ -231,26 +231,28 @@ export async function findHubFolderByPath(
 }
 
 /**
- * A direct child of a PROJECT folder (or of the project's root) by name. A
- * project's sibling names are unique case-folded, in the schema
- * (`folders_project_sibling_name`), so the match folds too: `Invoices` is the
- * folder a sync that names `invoices` means.
+ * A direct child of a PROJECT folder (or of the project's root) by name, with
+ * the spelling it is stored under. A project's sibling names are unique
+ * case-folded, in the schema (`folders_project_sibling_name`), so the match
+ * folds too: `Invoices` is the folder a sync that names `invoices` means. The
+ * one place the rule is read: the sync's folder walk and the REST
+ * get-or-create both come here.
  */
-async function findProjectChild(
+export async function findProjectChild(
   db: Sql | TransactionSql,
   organizationId: string,
   projectId: string,
   parentId: string | undefined,
   name: string,
-): Promise<string | undefined> {
-  const rows = await db<{ id: string }[]>`
-    SELECT id FROM app.folders
+): Promise<{ id: string; name: string } | undefined> {
+  const rows = await db<{ id: string; name: string }[]>`
+    SELECT id, name FROM app.folders
     WHERE org_id = ${organizationId} AND project_id = ${projectId}
       AND parent_id IS NOT DISTINCT FROM ${parentId ?? null}
       AND lower(name) = ${name.toLowerCase()}
     LIMIT 1
   `;
-  return rows[0]?.id;
+  return rows[0];
 }
 
 /**
@@ -296,13 +298,15 @@ export async function getOrCreateProjectFolderPath(
       break;
     }
 
-    let id = await findProjectChild(
-      db,
-      args.organizationId,
-      args.projectId,
-      parentId,
-      validName,
-    );
+    let id = (
+      await findProjectChild(
+        db,
+        args.organizationId,
+        args.projectId,
+        parentId,
+        validName,
+      )
+    )?.id;
     if (id === undefined) {
       const inserted = await db<{ id: string }[]>`
         INSERT INTO app.folders (
@@ -318,13 +322,15 @@ export async function getOrCreateProjectFolderPath(
       `;
       id =
         inserted[0]?.id ??
-        (await findProjectChild(
-          db,
-          args.organizationId,
-          args.projectId,
-          parentId,
-          validName,
-        ));
+        (
+          await findProjectChild(
+            db,
+            args.organizationId,
+            args.projectId,
+            parentId,
+            validName,
+          )
+        )?.id;
     }
     if (id === undefined) throw new Error('Folder insert failed');
     parentId = id;
