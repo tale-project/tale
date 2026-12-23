@@ -227,9 +227,10 @@ afterEach(() => {
 
 describe('a run asks its source where the synced folder is [ODRIVE-R18]', () => {
   it('lists, probes and imports with the token the source answered, not the one it resolved [ODRIVE-R18]', async () => {
-    const s = source({
-      listFolderContents: vi.fn(() => Promise.resolve({ success: false })),
-    });
+    const wontList = vi.fn<SyncProviderAdapter['listFolderContents']>(() =>
+      Promise.resolve({ success: false }),
+    );
+    const s = source({ listFolderContents: wontList });
 
     await expect(
       syncOneConfigWith(recordingSql().sql, s.adapter, CONFIG),
@@ -240,7 +241,7 @@ describe('a run asks its source where the synced folder is [ODRIVE-R18]', () => 
       CONFIG,
       'tok',
     );
-    expect(s.adapter.listFolderContents).toHaveBeenCalledWith({
+    expect(wontList).toHaveBeenCalledWith({
       itemId: KEY,
       token: 'tok-rooted',
       recursive: true,
@@ -377,14 +378,9 @@ describe('a run asks its source where the synced folder is [ODRIVE-R18]', () => 
   });
 
   it('runs a source with no such question as it always did, on the token it resolved [ODRIVE-R18]', async () => {
-    const { resolveRoot: _unused, ...bare } = source().adapter;
     const s = source();
-    const adapter: SyncProviderAdapter = {
-      ...bare,
-      resolveToken: s.resolveToken,
-      listFolderContents: s.listFolderContents,
-      runImport: s.runImport,
-    };
+    const adapter: SyncProviderAdapter = { ...s.adapter };
+    delete adapter.resolveRoot;
 
     await syncOneConfigWith(recordingSql().sql, adapter, {
       ...CONFIG,

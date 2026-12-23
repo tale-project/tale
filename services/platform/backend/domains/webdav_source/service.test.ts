@@ -10,6 +10,7 @@ import {
 } from '../../core/lib/secret_box.ts';
 import {
   encodeSession,
+  listFolder,
   openFile,
   probeConnection,
   statEntry,
@@ -19,6 +20,9 @@ import {
 import {
   WebdavSourceError,
   basicAuthorization,
+  folderItemId,
+  folderKey,
+  folderScope,
   webdavItemId,
 } from '../../core/webdav_source/connection.ts';
 import {
@@ -562,6 +566,280 @@ describe('what the sync adapter reads', () => {
       }),
     ).rejects.toThrow(/another server address/);
     expect(openFile).not.toHaveBeenCalled();
+  });
+});
+
+describe('what the sync adapter reads of a project’s folder [WDSRC-R35]', () => {
+  const KEY = folderKey(
+    folderScope({
+      memberId: 'ada',
+      parentRemoteId: 'oc-fileid:100',
+      normalizedBase: BASE,
+    }),
+    'oc-fileid:1234',
+  );
+  /** A run that found the folder at `path`. */
+  const found = (path: string, address: string = BASE) =>
+    encodeSession({
+      ...session,
+      baseUrl: address,
+      runId: 'run-1',
+      root: { key: KEY, path },
+    });
+  const file = (folder: string, relativePath: string) => ({
+    relativePath,
+    entry: {
+      path: `${folder}/${relativePath}`,
+      name: relativePath.split('/').at(-1) ?? relativePath,
+      isCollection: false,
+      size: 12,
+      modifiedAt: 1_700_000_000_000,
+      contentType: 'application/pdf',
+    },
+  });
+
+  it('names each file by the folder’s key and its path below the folder, and walks the folder where the run found it [WDSRC-R35]', async () => {
+    vi.mocked(walkTree).mockResolvedValue([
+      file('/Projects/Alpha', 'plan.pdf'),
+      file('/Projects/Alpha', '2026/Q1/offer #3.pdf'),
+    ]);
+
+    const listed = await WEBDAV_SYNC_ADAPTER.listFolderContents({
+      itemId: KEY,
+      token: found('/Projects/Alpha'),
+      recursive: true,
+    });
+
+    expect(listed.files?.map((f) => f.id)).toEqual([
+      `${KEY}/plan.pdf`,
+      `${KEY}/2026/Q1/offer%20%233.pdf`,
+    ]);
+    expect(listed.files?.map((f) => f.relativePath)).toEqual([
+      'plan.pdf',
+      '2026/Q1/offer #3.pdf',
+    ]);
+    expect(walkTree).toHaveBeenCalledWith(
+      expect.objectContaining({ root: { key: KEY, path: '/Projects/Alpha' } }),
+      '/Projects/Alpha',
+    );
+  });
+
+  it('gives every file the id it had when the folder is renamed, and when the server is reached at another address [WDSRC-R35 WDSRC-R38]', async () => {
+    const ids = async (path: string, address?: string) => {
+      vi.mocked(walkTree).mockResolvedValue([
+        file(path, 'plan.pdf'),
+        file(path, '2026/offer.pdf'),
+      ]);
+      const listed = await WEBDAV_SYNC_ADAPTER.listFolderContents({
+        itemId: KEY,
+        token: found(path, address),
+        recursive: true,
+      });
+      return listed.files?.map((f) => f.id);
+    };
+
+    const before = await ids('/Projects/Alpha');
+
+    expect(before).toEqual([`${KEY}/plan.pdf`, `${KEY}/2026/offer.pdf`]);
+    expect(await ids('/Projects/Alpha 2027')).toEqual(before);
+    expect(await ids('/Archive/2027/Alpha')).toEqual(before);
+    expect(await ids('/Projects/Alpha', 'https://nas.example.org')).toEqual(
+      before,
+    );
+    // And the walk was made on the connection the run holds, at the address
+    // it holds, for a sync made when the server was somewhere else.
+    expect(walkTree).toHaveBeenLastCalledWith(
+      expect.objectContaining({ baseUrl: 'https://nas.example.org' }),
+      '/Projects/Alpha',
+    );
+  });
+
+  it('names the files of a folder listed by itself the same way, below the folder it names [WDSRC-R35]', async () => {
+    vi.mocked(listFolder).mockResolvedValue([
+      {
+        path: '/Projects/Alpha 2027/2026/a.pdf',
+        name: 'a.pdf',
+        isCollection: false,
+        size: 1,
+      },
+      {
+        path: '/Projects/Alpha 2027/2026/sub',
+        name: 'sub',
+        isCollection: true,
+        size: 0,
+      },
+    ]);
+
+    const listed = await WEBDAV_SYNC_ADAPTER.listFolderContents({
+      itemId: folderItemId(KEY, ['2026']),
+      token: found('/Projects/Alpha 2027'),
+      recursive: false,
+    });
+
+    expect(listed.files?.map((f) => f.id)).toEqual([`${KEY}/2026/a.pdf`]);
+    expect(listFolder).toHaveBeenCalledWith(
+      expect.anything(),
+      '/Projects/Alpha 2027/2026',
+    );
+  });
+
+  it('reads a file’s properties and bytes from the path below the folder the run found [WDSRC-R35]', async () => {
+    const run = found('/Projects/Alpha 2027');
+    const id = folderItemId(KEY, ['2026', 'plan #1.pdf']);
+    vi.mocked(statEntry).mockResolvedValue({
+      path: '/Projects/Alpha 2027/2026/plan #1.pdf',
+      name: 'plan #1.pdf',
+      isCollection: false,
+      size: 5,
+    });
+    const close = vi.fn(async () => {});
+    vi.mocked(openFile).mockResolvedValue({
+      status: 200,
+      statusText: 'OK',
+      headers: new Headers(),
+      body: new Response('hello').body,
+      finalUrl: BASE,
+      close,
+    });
+
+    const meta = await WEBDAV_SYNC_ADAPTER.getFileMetadata(id, run);
+    const opened = await WEBDAV_SYNC_ADAPTER.openContent?.({
+      itemId: id,
+      token: run,
+    });
+
+    expect(meta).toMatchObject({ success: true, data: { size: 5 } });
+    expect(statEntry).toHaveBeenCalledWith(
+      expect.anything(),
+      '/Projects/Alpha 2027/2026/plan #1.pdf',
+    );
+    expect(openFile).toHaveBeenCalledWith(
+      expect.anything(),
+      '/Projects/Alpha 2027/2026/plan #1.pdf',
+      expect.anything(),
+    );
+    await opened?.release();
+  });
+
+  it('answers a file from the run’s own listing under the path it listed it at [WDSRC-R35]', async () => {
+    const run = found('/Projects/Alpha 2027');
+    vi.mocked(walkTree).mockResolvedValue([
+      file('/Projects/Alpha 2027', 'plan.pdf'),
+    ]);
+    await WEBDAV_SYNC_ADAPTER.listFolderContents({
+      itemId: KEY,
+      token: run,
+      recursive: true,
+    });
+
+    const meta = await WEBDAV_SYNC_ADAPTER.getFileMetadata(
+      folderItemId(KEY, ['plan.pdf']),
+      run,
+    );
+
+    expect(meta).toMatchObject({ success: true, data: { size: 12 } });
+    expect(statEntry).not.toHaveBeenCalled();
+  });
+
+  it('reads the folder itself as a folder, never as gone, which would remove its mirrors [WDSRC-R35]', async () => {
+    vi.mocked(statEntry).mockResolvedValue({
+      path: '/Projects/Alpha',
+      name: 'Alpha',
+      isCollection: true,
+      size: 0,
+    });
+
+    const meta = await WEBDAV_SYNC_ADAPTER.getFileMetadata(
+      KEY,
+      found('/Projects/Alpha'),
+    );
+
+    expect(meta.success).toBe(false);
+    expect(meta.notFound).toBeUndefined();
+  });
+
+  it('will not read a file of a folder the run did not find, and never calls it gone [WDSRC-R35]', async () => {
+    const id = folderItemId(KEY, ['plan.pdf']);
+    const otherKey = folderKey(
+      folderScope({
+        memberId: 'ada',
+        parentRemoteId: 'oc-fileid:100',
+        normalizedBase: BASE,
+      }),
+      'oc-fileid:9999',
+    );
+    for (const run of [
+      token,
+      encodeSession({ ...session, root: { key: otherKey, path: '/Other' } }),
+    ]) {
+      const listed = await WEBDAV_SYNC_ADAPTER.listFolderContents({
+        itemId: KEY,
+        token: run,
+        recursive: true,
+      });
+      expect(listed.success).toBe(false);
+      expect(listed.error).toMatch(/not looked up for this run/);
+
+      const meta = await WEBDAV_SYNC_ADAPTER.getFileMetadata(id, run);
+      expect(meta.success).toBe(false);
+      expect(meta.notFound).toBeUndefined();
+
+      await expect(
+        WEBDAV_SYNC_ADAPTER.openContent?.({ itemId: id, token: run }),
+      ).rejects.toThrow(/not looked up for this run/);
+    }
+    expect(walkTree).not.toHaveBeenCalled();
+    expect(statEntry).not.toHaveBeenCalled();
+    expect(openFile).not.toHaveBeenCalled();
+  });
+
+  it('refuses an id that names a way out of the folder [WDSRC-R35]', async () => {
+    const run = found('/Projects/Alpha');
+    for (const id of [`${KEY}/../Beta/a.pdf`, `${KEY}/%2e%2e/a.pdf`]) {
+      const meta = await WEBDAV_SYNC_ADAPTER.getFileMetadata(id, run);
+      expect(meta.success).toBe(false);
+    }
+    expect(statEntry).not.toHaveBeenCalled();
+  });
+
+  it('leaves the path ids of a library sync as they are, even in a run that found a folder [WDSRC-R35]', async () => {
+    vi.mocked(walkTree).mockResolvedValue([file('/Shared', 'plan.pdf')]);
+
+    const listed = await WEBDAV_SYNC_ADAPTER.listFolderContents({
+      itemId: webdavItemId(BASE, '/Shared'),
+      token: found('/Projects/Alpha'),
+      recursive: true,
+    });
+
+    expect(listed.files?.map((f) => f.id)).toEqual([
+      webdavItemId(BASE, '/Shared/plan.pdf'),
+    ]);
+    expect(walkTree).toHaveBeenCalledWith(expect.anything(), '/Shared');
+  });
+
+  it('asks where the folder is at the start of a run, and leaves a sync known by its path alone [WDSRC-R36]', async () => {
+    const byPath = {
+      id: 'cfg-1',
+      organizationId: 'org-1',
+      userId: 'ada',
+      itemType: 'folder' as const,
+      itemId: webdavItemId(BASE, '/Shared'),
+      itemName: 'Shared',
+      itemPath: 'Shared',
+      targetBucket: 'documents',
+      storagePrefix: null,
+      teamId: null,
+      status: 'active' as const,
+      lastSyncAt: null,
+      lastSyncStatus: null,
+      errorMessage: null,
+      errorSince: null,
+      failureNotifiedAt: null,
+    };
+
+    expect(
+      await WEBDAV_SYNC_ADAPTER.resolveRoot?.(grantsTable().sql, byPath, token),
+    ).toEqual({ success: true, token });
   });
 });
 

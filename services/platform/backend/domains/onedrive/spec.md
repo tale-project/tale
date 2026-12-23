@@ -136,10 +136,11 @@ library's syncs read what they always read.
 
 ### ODRIVE-R14 · A project's sync is made by one door and no run or import changes it
 
-A run only reads its sync: it never makes, moves or wakes it, and a run whose project was deleted
-meanwhile stops, so no library sync of the same folder appears in its place. Choosing the same server
-folder for the library leaves the project's sync as it is (the library's import is refused,
-WDSRC-R23), and deleting a library folder whose path matches stops no project's sync.
+A run only reads its sync: it never makes, re-binds or wakes it, and the one thing it writes is the
+name its folder has now (ODRIVE-R18). A run whose project was deleted meanwhile stops, so no library
+sync of the same folder appears in its place. Choosing the same server folder for the library leaves
+the project's sync as it is (the library's import is refused, WDSRC-R23), and deleting a library
+folder whose path matches stops no project's sync.
 
 - **Example**: Noah selects Contracts for the library while Alpha already syncs it → Alpha's sync keeps
   its owner and project, and nothing new is registered.

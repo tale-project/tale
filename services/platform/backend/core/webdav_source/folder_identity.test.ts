@@ -579,7 +579,14 @@ describe('resolveById', () => {
   });
 
   it('is what a caller holds behind the provider interface [WDSRC-R32]', async () => {
-    server(renamed(), renamed());
+    server(
+      renamed(),
+      renamed(),
+      new Response(
+        `<d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns"><d:response><d:href>/Projects/Beta/</d:href><d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype>${fileid(1235)}</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>`,
+        { status: 207 },
+      ),
+    );
     const listed = await webdavPropertiesProvider.listSubfolders(
       session,
       '/Projects',
@@ -595,5 +602,8 @@ describe('resolveById', () => {
         'oc-fileid:1235',
       ),
     ).toMatchObject({ name: 'Beta' });
+    expect(
+      await webdavPropertiesProvider.readFolderId(session, '/Projects/Beta'),
+    ).toBe('oc-fileid:1235');
   });
 });

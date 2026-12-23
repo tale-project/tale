@@ -111,12 +111,14 @@ or file it says is not there remove nothing.
 
 ### WDSRC-R19 · A folder that is not found, or lists empty, fails the run and removes nothing
 
-A server knows a file by its path, so a folder that was renamed or moved, a share that is not mounted
-at the moment, and one that was deleted look alike, and so does a tree that lists empty. Such a run
-fails with a sentence that says what to do; the sync stays and the documents stay. When the folder
+A server knows a file by its path, so a synced folder that was renamed or moved, a share that is not
+mounted at the moment, and one that was deleted look alike, and so does a tree that lists empty. Such a
+run fails with a sentence that says what to do; the sync stays and the documents stay. When the folder
 is back at its path, or files return, the next run heals it. Stopping the sync (documents stay) or
 deleting its folder (documents go) is how its owner says the files are gone for good; a project's
-sync has no folder of its own, so for it the sentence names the stop alone.
+sync has no folder of its own, so for it the sentence names the stop alone. A project's sync made
+with its folder's id is not at the mercy of a rename (WDSRC-R36); a tree that lists empty fails it
+the same way.
 
 - **Example**: Ada's encrypted share is not mounted after the NAS rebooted → her sync fails with
   "not found on the server … nothing was removed"; once she unlocks the share the next run succeeds
@@ -135,14 +137,15 @@ a project syncs it: that sync stays the project's (WDSRC-R23).
 - **Example**: The Zurich NAS and the Bern NAS both hold `/Shared/plan.pdf` → Tale holds two
   documents, one per server.
 
-### WDSRC-R12 · A sync made for another address fails and removes nothing
+### WDSRC-R12 · A library sync made for another address fails and removes nothing
 
-A member's connection can move to another address. Syncs made for the old address then fail with
-a sentence that says so, and their documents stay until the member connects the old address again
-or stops them and starts new ones.
+A member's connection can move to another address. Library syncs made for the old address then fail
+with a sentence that says so, and their documents stay until the member connects the old address
+again or stops them and starts new ones. A project's sync is not made for an address and goes on
+(WDSRC-R38).
 
 - **Example**: Ada changes her connection from the NAS's LAN address to its public name → her
-  existing syncs fail with "another server address" and nothing is deleted.
+  existing library syncs fail with "another server address" and nothing is deleted.
 
 ## When the password stops working
 
@@ -328,14 +331,19 @@ server changes.
 - **Example**: A firewall in front of Noah's NAS answers the request for ids with 406 and lets the
   ordinary one through → his folders are listed without ids, and the import dialog still opens.
 
-### WDSRC-R29 · A sync never asks a server for ids
+### WDSRC-R29 · A sync asks a server for ids only to find a project's folder
 
-The requests a sync makes (the check of the connection, a listing, a stat, the walk of a tree) name
-no id property, so a server that dislikes them cannot make a sync fail, and a server without ids
-syncs as it always did.
+The requests that read the files of a sync (the check of the connection, a listing, a stat, the walk
+of a tree) name no id property, so a server that dislikes them cannot make a sync fail, and a server
+without ids syncs as it always did. The one request that names them is a project's, at the start of a
+run, for the id of its folder (WDSRC-R36); a server that refuses it is asked again without it
+(WDSRC-R28), and then the folder is looked for in its parent, which fails the run when the server
+gives no id (WDSRC-R37).
 
-- **Example**: Noah's NAS refuses any request that names a property it does not know → his sync
-  lists and mirrors his folder as before.
+- **Example**: Noah's NAS refuses any request that names a property it does not know → his library
+  sync lists and mirrors his folder as before.
+- **Example**: Ada's project syncs a folder of her Nextcloud → each run begins with one request for
+  the folder's id, and its files are read with requests that name none.
 
 ### WDSRC-R30 · A listing says whether its folders have ids, and never fails for want of them
 
@@ -432,6 +440,56 @@ file by its server and its path (WDSRC-R11).
   `webdav:https://nas.example.com:5006#/Shared/plan.pdf` → the id names the server and the path, as
   it always did.
 
+### WDSRC-R36 · A project's sync finds its folder by its id at the start of every run
+
+The run asks the server for the folder where the sync last saw it, with its id. A folder that is there
+with that id is the one, and the run goes on. Otherwise, because the folder was renamed or another
+folder took its name, the run looks for the id among the folders directly inside the folder the sync
+sits under and goes on with the one that has it, whatever its name is now. The name it has now is
+written to the sync, which is what notices call it. The run never looks for a name. Its documents
+keep their ids, their history and what people changed in them, and only what changed on the server
+is brought in again. Two folders that swapped names are each found by their own id. A library sync
+keeps knowing its folder by its path (WDSRC-R19).
+
+- **Example**: Ada's project Alpha syncs `/Projects/Alpha`, and Noah renames it `Alpha 2027` on the
+  NAS → at the next run the sync finds the folder by its id under its new name, Alpha's documents are
+  the same documents, and nothing is downloaded again.
+- **Example**: Noah swaps the names of `Alpha` and `Beta` on the NAS → each project's sync finds its
+  own folder by its own id, and each project keeps its own documents.
+
+### WDSRC-R37 · A project's sync that cannot find its folder fails and removes nothing
+
+A folder that was moved out of the folder it sat in or deleted, a name that another folder took while
+none inside the parent has the id, a server that no longer gives the folder an id, a parent that is
+gone itself, a parent with more folders than one listing carries and the id not among them, and a
+server that cannot answer: the run fails before it reads anything, with a sentence that says which.
+No document is removed, no folder is taken for the sync's by its name, and the next run looks again.
+The sync stays until its owner stops it. When the parent was renamed, the sentence says to name its
+new path as the base folder of the automation, after which the sync goes on with the documents it has.
+
+- **Example**: Noah moves `Alpha` from `Projects` into `Archive` → Alpha's sync fails and says that no
+  folder inside `/Projects` has the folder's id; every document stays, and the project's **Files** tab
+  marks the sync as failed.
+- **Example**: Mia deletes `Alpha` and makes another folder named `Alpha` → the sync does not take it
+  for the old one: it fails the same way, and the new folder's files are not brought into the project.
+- **Example**: Noah renames `/Projects` to `/Clients` → every project's sync fails and says that
+  `/Projects` was not found, and once the automation's base folder is `/Clients` the syncs go on with
+  the documents they have.
+
+### WDSRC-R38 · A project's sync keeps its documents when the server is reached elsewhere
+
+The run reads the server through the member's connection as it stands when the run starts, and nothing
+that names the sync or one of its files holds an address (WDSRC-R35). When the member connects the
+same server again under a new address, its IP address first and its host name once it has a
+certificate, the next run finds the folder by its id through the new address and goes on with the
+documents it has. A library sync is made for one address and fails when the connection moves
+(WDSRC-R12).
+
+- **Example**: Ada connected her NAS as `192.168.1.20`, and a month later, with a certificate in
+  place, connects it again as `nas.example.com` → her projects' syncs run through the new address and
+  keep every document, while a library sync made for the old address fails until she connects it
+  again.
+
 ## Not yet
 
 - **How a folder sync is scheduled, claimed, reported and removed** (the 15-minute scan, the
@@ -445,10 +503,20 @@ file by its server and its path (WDSRC-R11).
   Tale could not file them. A folder moved on the server from within the cap to below it leaves the
   sync's listing, and its mirrors go with it.
 - **Writing back to the server**: the source is read-only; nothing Tale does changes the NAS.
-- **Renames and moves**: a file or folder is known by its path, so a file renamed on the server is a
-  removal and a new document, and a renamed synced folder fails its sync until it is stopped and
-  started again for the new name. A folder's stable id can be read where a server serves one
-  (WDSRC-R27 to WDSRC-R32), but no sync follows it yet.
+- **Renames and moves inside a synced folder**: a file is known by its path below its folder, so a
+  file renamed on the server is a removal and a new document, and a renamed subfolder is the removal
+  of everything in it and the new documents of what it holds under its new name, with the history of
+  the old ones gone. A library sync's folder is known by its path too, so a renamed synced folder fails
+  its sync until it is stopped and started again for the new name. Only a project's sync follows its
+  folder by its id (WDSRC-R36).
+- **Undecided: should a project's sync keep reading the folder it finds at its last place when the
+  server stops giving ids?** It fails instead (WDSRC-R37), because it cannot tell whether the name still
+  belongs to its folder: a swap of two names would otherwise bring one folder's files into the other's
+  project and remove the project's own. A server that gives ids at first and none later is read as a
+  fault of the server: the owner is told after an hour, and the sync goes on when the ids return.
+- **A run does not say that it followed a rename**: the sync writes the folder's new name and nothing
+  else, and no notice or count tells a person. The connector sees the new name in the folder list it
+  reads, and the notices that name a sync read it from the sync.
 - **A Synology's own ids**: no Synology has been tried, so whether its WebDAV server serves any of the
   properties in WDSRC-R27 is not known; a server that serves none is read as any other that serves none.
 - **Undecided: may a listing in which only some folders have an id still key those that do?**
