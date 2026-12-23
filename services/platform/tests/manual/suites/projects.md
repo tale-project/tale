@@ -1,6 +1,6 @@
 # Projects & tasks
 
-> **Prefix** `PROJ-` · **Reset** none · **Cost** 122 boxes
+> **Prefix** `PROJ-` · **Reset** none · **Cost** 124 boxes
 
 Exercise projects (identity edit, sharing/visibility), their tabs (files,
 threads, agents, instructions, secrets, metrics, automations), the task
@@ -530,6 +530,29 @@ projects-list row ⋯ menu.
   `No folder inside "/Clients" has the id of the folder this project syncs`:
   the new folder is not taken for the old one, and neither project holds the
   other's files.
+- [ ] `PROJ-F97` · **Change the role of the member whose connection AUTO-F249's
+  automation uses to Member (Settings › Members), run a project's sync (or wait
+  for its next scan) and open the project's Files tab** → the line reads
+  `projects.files.syncFailed`, and its mark opens a dialog whose details read
+  `The role of the member whose connection this project’s sync runs under no
+  longer adds files to the knowledge base, so the sync does not run. Nothing was
+  removed.`; the project's files stay, and the next run of the automation says
+  `The member can't sync these projects`. Give the member the Editor role back
+  and run the sync again → the line reads `projects.files.syncedFromServer`
+  and no file was read twice. Set the member's seat to Disabled and run again →
+  the details read `The member whose connection this project’s sync runs under
+  is no longer an active member of this organization`, with the files still
+  there; enable the seat again and the next run goes on.
+- [ ] `PROJ-F98` · **On the NAS, move `Offer 2026.txt` out of its folder and
+  leave the folder in place, run that project's sync (or wait for its next
+  scan) and open the project's Files tab** → the line reads
+  `projects.files.syncFailed`, and the details begin `The folder lists no files
+  on the WebDAV server, so its 1 synced document was kept` and end by saying
+  that the server or its share may only be away; `Offer 2026.txt` stays in the
+  project and opens, and a second run fails the same way. Archive the project →
+  the line reads `projects.files.syncPaused` and the file is still there. Put
+  the file back and restore the project → the next run fills it again and the
+  line reads `projects.files.syncedFromServer`.
 
 ## Boundary & error tests
 
