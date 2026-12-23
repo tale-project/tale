@@ -12,9 +12,10 @@
  * what the library and another project and an outsider can then see, what a
  * person put in the project through a prune and a run, an archived project that
  * pauses and resumes, the folders the sync fills and how the project says it is
- * doing, the sync that goes with a deleted project (the foreign key), and a run
- * that cannot make a sync of its own. The synced content sits at the project's
- * root: no folder is named for the server's.
+ * doing, a folder named with a letter that Postgres and JavaScript fold
+ * differently, the sync that goes with a deleted project (the foreign key), and
+ * a run that cannot make a sync of its own. The synced content sits at the
+ * project's root: no folder is named for the server's.
  */
 import { randomUUID } from 'node:crypto';
 
@@ -33,6 +34,7 @@ import {
   signUpUser,
   type RecordCheck,
 } from '../../integration-lane-helpers.ts';
+import { getOrCreateProjectFolderPath } from '../folders/paths.ts';
 import { assertProjectFolderNotSyncManaged } from '../folders/service.ts';
 import {
   createWebdavProjectSyncConfig,
@@ -770,8 +772,51 @@ export async function checkWebdavProjectSync(
       `running: filled=${running.filled} (want FOLDER_SYNC_MANAGED), own=${running.own} (want allowed); stopped=${stopped} (want allowed); list=${marks.join(' ')} (want 2026:sync Notes:own); project-sync=${told.success ? JSON.stringify(told.data.sync?.status) : 'unparsed'}, outsider=${outsiderSyncRes.status}/403, beta=${betaTold.success ? JSON.stringify(betaTold.data.sync) : 'unparsed'}/null`,
     );
 
-    // 9. Deleting the project deletes its sync (the foreign key), not the
-    //    server's files; a second project's sync is untouched.
+    // 9. A folder a server names with a letter whose lower case Postgres and
+    //    JavaScript write differently is found again, as any folder is: the
+    //    lookup folds in SQL, as the sibling index does, so the second file of
+    //    such a folder, and every run after the first, reach the folder the
+    //    first one made instead of meeting the index and failing for good.
+    const walked = async (name: string): Promise<string> => {
+      try {
+        return (
+          (await getOrCreateProjectFolderPath(sql, {
+            organizationId: owner.orgId,
+            projectId: alpha,
+            pathSegments: [name],
+          })) ?? 'none'
+        );
+      } catch (error) {
+        return `threw: ${error instanceof Error ? error.message : String(error)}`;
+      }
+    };
+    const folds: string[] = [];
+    for (const name of ['\u00c4rzte', '\u0130stanbul', '\u0391\u03a3']) {
+      const first = await walked(name);
+      const second = await walked(name);
+      const third = await walked(name);
+      const counted = await sql<{ n: number }[]>`
+        SELECT count(*)::int AS n FROM app.folders
+        WHERE org_id = ${owner.orgId} AND project_id = ${alpha}
+          AND name = ${name}
+      `;
+      const one =
+        !first.startsWith('threw') &&
+        first === second &&
+        second === third &&
+        counted[0]?.n === 1;
+      folds.push(
+        `${name}: ${one ? 'one folder' : `${first} / ${second} / ${third}, ${counted[0]?.n} made`}`,
+      );
+    }
+    record(
+      'webdav project sync: a folder named \u0130stanbul or \u0391\u03a3 is found again, as one named \u00c4rzte is',
+      folds.every((fold) => fold.endsWith(': one folder')),
+      `calls 1 to 3 give one folder: ${folds.join('; ')}`,
+    );
+
+    // 10. Deleting the project deletes its sync (the foreign key), not the
+    //     server's files; a second project's sync is untouched.
     const betaSync = await createWebdavProjectSyncConfig(sql, {
       organizationId: owner.orgId,
       userId: owner.userId,
@@ -790,7 +835,7 @@ export async function checkWebdavProjectSync(
       `syncs left=${left.length}/1 (project ${left[0]?.projectId === beta ? 'Beta' : 'other'}), server file=${stillOnTheServer.status}/200`,
     );
 
-    // 10. A run whose sync is gone brings none back: a run of a deleted
+    // 11. A run whose sync is gone brings none back: a run of a deleted
     //     project's sync stops, and no library sync takes its place.
     const before = await configs();
     let gone = '';

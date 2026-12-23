@@ -1989,7 +1989,11 @@ describe('POST /projects/{id}/folders — the name and parent rules', () => {
       folder: { id: 'fold-cafe', name: 'Café' },
       created: false,
     });
-    const lookup = queries.find((q) => q.text.includes('lower(name) = $?'));
+    // The sibling is matched by Postgres's own fold of both sides, so the name
+    // goes to the lookup as it was given, composed and trimmed.
+    const lookup = queries.find((q) =>
+      q.text.includes('lower(name) = lower($?)'),
+    );
     expect(lookup?.values).toContain('café');
   });
 });
