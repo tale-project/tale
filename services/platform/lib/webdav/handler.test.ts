@@ -381,6 +381,36 @@ describe('PROPFIND', () => {
     expect(res.status).toBe(404);
   });
 
+  // The header is what a client that reads this door as a file source goes by
+  // (`backend/core/webdav_source/client.ts`): the XML of a cut listing is whole.
+  it('says in a Tale-Truncated header that it cut a listing at its cap, and in none that it did not', async () => {
+    const answer = async (truncated: boolean) =>
+      dispatch(
+        makeRequest({
+          method: 'PROPFIND',
+          pathname: '/dav/myorg/documents/',
+          headers: { Depth: '1' },
+          authenticated: true,
+        }),
+        makeStubCtx({
+          queries: {
+            ...baseResolveRoot,
+            'webdav/tree_queries:listCollection': () => ({
+              folders: [],
+              documents: [],
+              truncated,
+            }),
+          },
+        }),
+      );
+    const cut = await answer(true);
+    expect(cut.status).toBe(207);
+    expect(cut.headers?.['Tale-Truncated']).toBe('1');
+    const whole = await answer(false);
+    expect(whole.status).toBe(207);
+    expect(whole.headers).not.toHaveProperty('Tale-Truncated');
+  });
+
   describe('the id of a resource (oc:fileid)', () => {
     interface IdResponse {
       href: string;

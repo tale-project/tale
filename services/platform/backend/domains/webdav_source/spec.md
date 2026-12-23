@@ -72,12 +72,15 @@ fails. Only an entry the server hides (403) or says is gone (404, 410) is left o
 
 ### WDSRC-R7 · A folder too large to list in full fails the run
 
-A folder with more than 10,000 entries (an answer past 8 MiB counts as more), a tree of more than
-20,000 files or 5,000 folders, or a walk of the tree that takes more than ten minutes is refused,
-and nothing is removed because of it.
+A folder with more than 10,000 entries (an answer past 8 MiB counts as more, and so does a listing
+the server says it cut: another Tale lists at most 1,000), a tree of more than 20,000 files or 5,000
+folders, or a walk of the tree that takes more than ten minutes is refused, and nothing is removed
+because of it.
 
 - **Example**: Noah syncs a share of 30,000 files → the run fails with a sentence asking him to
   select smaller folders, and no document is removed.
+- **Example**: Mia syncs a folder of another Tale, and it grows past 1,000 files → that Tale lists
+  1,000 and says it cut the list, the run fails with the same sentence, and no document is removed.
 
 ### WDSRC-R8 · A server's housekeeping folders and an editor's leftovers are not synced
 
@@ -341,12 +344,13 @@ itself, and `unsupported` when it does not. An id is a key only under `provided`
 Only the direct folders are listed, not files and not the housekeeping folders and leftovers a sync
 skips (WDSRC-R8), by name. The answer is read as whole, bounded and from the named host as a sync's
 listing is (WDSRC-R3, WDSRC-R6, WDSRC-R7), except that a folder of more than 10,000 entries is cut at
-10,000 and marked `truncated` instead of refused, because reading removes nothing; an answer past
-8 MiB or of more than 20,000 entries is refused all the same. A folder missing from a cut list is not
-known to be gone.
+10,000, and one the server says it cut is taken as it came, each marked `truncated` instead of
+refused, because reading removes nothing; an answer past 8 MiB or of more than 20,000 entries is
+refused all the same. A folder missing from a cut list is not known to be gone.
 
 - **Example**: Noah's `Projects` holds `Beta`, `Alpha`, `@eaDir` and `notes.txt` → the listing names
-  `Alpha` and `Beta`, in that order; a share of 12,000 entries answers 10,000 and says it was cut.
+  `Alpha` and `Beta`, in that order; a share of 12,000 entries answers 10,000 and says it was cut,
+  and so does another Tale's folder of 1,200 folders, which lists its first 1,000.
 
 ### WDSRC-R32 · A folder is found again by its id, never by its name
 

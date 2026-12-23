@@ -272,6 +272,19 @@ describe('listSubfolders', () => {
     expect(found.idSupport).toBe('provided');
   });
 
+  it('says a listing is cut when the server says it cut it, as another Tale does at 1,000 entries [WDSRC-R31]', async () => {
+    const answer = listing([
+      { name: 'A', id: fileid(1) },
+      { name: 'B', id: fileid(2) },
+    ]);
+    answer.headers.set('Tale-Truncated', '1');
+    server(answer);
+    const found = await listSubfolders(session, '/Projects');
+    expect(found.truncated).toBe(true);
+    expect(found.folders.map((folder) => folder.name)).toEqual(['A', 'B']);
+    expect(found.idSupport).toBe('provided');
+  });
+
   it('still refuses an answer past 8 MiB and a flood of empty entries, which a cut cannot make small [WDSRC-R31]', async () => {
     server(
       new Response(

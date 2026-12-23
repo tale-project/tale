@@ -194,6 +194,19 @@ const ID_BODY_REFUSED_STATUSES: ReadonlySet<number> = new Set([
   400, 403, 415, 422, 501,
 ]);
 
+/** The header Tale's own WebDAV door sets on a listing it cut at its cap of
+ * 1,000 entries: the body is whole XML, and nothing in it says a folder is
+ * missing from it. */
+const SERVER_CUT_HEADER = 'Tale-Truncated';
+
+/** Whether the server says the listing it answered is a cut of the folder.
+ * Any value but `0` says so, because a cut listing taken for the whole is a
+ * sync that removes what the cut left out. */
+function cutByServer(response: SafeFetchResponse): boolean {
+  const value = response.headers.get(SERVER_CUT_HEADER);
+  return value !== null && value.trim() !== '0';
+}
+
 async function exchange(
   session: WebdavSession,
   url: string,
@@ -225,8 +238,8 @@ async function exchange(
  * server may serve a stable id under, and a server that refuses that request
  * is asked once more with the plain one (`idsRefused` says it happened). A
  * request without `ids` is the plain one, exactly as the sync always sent it.
- * `truncate` lets a read-only caller take a folder past the listing bound as
- * a cut list instead of a failure.
+ * `truncate` lets a read-only caller take a folder past the listing bound, or
+ * one the server itself says it cut, as a cut list instead of a failure.
  */
 async function propfind(
   session: WebdavSession,
@@ -260,13 +273,24 @@ async function propfind(
       requestPath === '/' ? 'the server' : `"${requestPath}"`,
     );
   }
+  const cutHere = cutByServer(response);
+  if (cutHere && options.truncate !== true) {
+    // Whole as far as its XML goes, and a sync reads what a listing does not
+    // name as deleted.
+    throw new WebdavSourceError(
+      'LISTING_TOO_LARGE',
+      `The server cut its listing of "${requestPath}": the folder holds more items than one listing carries. Select a subfolder instead.`,
+    );
+  }
+  const read = readMultistatus(response.body, {
+    basePath: basePathOf(session.baseUrl),
+    requestPath,
+    maxChildren: WEBDAV_LIST_MAX_ITEMS,
+    ...(options.truncate === true ? { truncate: true } : {}),
+  });
   return {
-    ...readMultistatus(response.body, {
-      basePath: basePathOf(session.baseUrl),
-      requestPath,
-      maxChildren: WEBDAV_LIST_MAX_ITEMS,
-      ...(options.truncate === true ? { truncate: true } : {}),
-    }),
+    ...read,
+    ...(cutHere ? { truncated: true } : {}),
     idsRefused,
   };
 }
@@ -285,7 +309,8 @@ export interface FolderRead {
    * no entry carries an id (`ids` reads only). */
   idsRefused: boolean;
   /** The folder holds more than a listing carries and `children` is a cut of
-   * it (`truncate` reads only). */
+   * it, by this client's bound or by the server's own (`truncate` reads
+   * only). */
   truncated: boolean;
 }
 

@@ -75,6 +75,9 @@ is neither listed nor found, so no id is told for it: the id adds nothing to wha
 
 - **Other id properties**: only `oc:fileid` is served; `DAV:resource-id` (RFC 5842) and `oc:id` are
   not.
+- **A folder of more than 1,000 entries is listed cut**: the door answers the first 1,000 and says so
+  in a `Tale-Truncated` header. A client that reads the header (another Tale reading this one as a
+  file source does) knows the list is not whole; one that does not takes the 1,000 for the folder.
 - **What a mounted drive can read and change**: which documents and folders it shows, and how
   a copy, a move or a delete there acts on documents (`handlers.ts`).
 - **Signing in with an app password**, and the refusal after too many wrong attempts.

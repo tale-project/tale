@@ -319,6 +319,67 @@ describe('the most entries one folder may hold', () => {
     expect(whole.children).toHaveLength(10_000);
     expect(await listFolder(session, '/Shared')).toHaveLength(10_000);
   });
+
+  describe('a listing the server itself says it cut', () => {
+    /** Tale's own WebDAV door lists at most 1,000 entries of a folder and
+     * says so in a header, whatever the answer holds. */
+    const cutByServer = (value = '1') => {
+      const answer = multistatus('/Shared', [
+        { path: '/Shared/a.txt' },
+        { path: '/Shared/b.txt' },
+      ]);
+      answer.headers.set('Tale-Truncated', value);
+      return answer;
+    };
+
+    it('fails every read a sync makes, as it fails a folder past the bound, and never answers the entries as the whole [WDSRC-R7]', async () => {
+      server(cutByServer(), cutByServer(), cutByServer(), cutByServer());
+      await expect(readFolder(session, '/Shared')).rejects.toMatchObject({
+        code: 'LISTING_TOO_LARGE',
+      });
+      await expect(listFolder(session, '/Shared')).rejects.toMatchObject({
+        code: 'LISTING_TOO_LARGE',
+      });
+      await expect(
+        listFolder(session, '/Shared', { ids: true }),
+      ).rejects.toMatchObject({ code: 'LISTING_TOO_LARGE' });
+      await expect(walkTree(session, '/Shared')).rejects.toMatchObject({
+        code: 'LISTING_TOO_LARGE',
+      });
+    });
+
+    it('hands the entries over, marked as cut, to a read that asks to be cut [WDSRC-R7 WDSRC-R31]', async () => {
+      server(cutByServer(), cutByServer());
+      for (const ids of [false, true]) {
+        const cut = await readFolder(session, '/Shared', {
+          ids,
+          truncate: true,
+        });
+        expect(cut.truncated).toBe(true);
+        expect(cut.children.map((entry) => entry.name)).toEqual([
+          'a.txt',
+          'b.txt',
+        ]);
+      }
+    });
+
+    it('reads the plain request that asks again after a refused id request just the same [WDSRC-R7 WDSRC-R28]', async () => {
+      server(new Response('', { status: 400 }), cutByServer());
+      const cut = await readFolder(session, '/Shared', {
+        ids: true,
+        truncate: true,
+      });
+      expect(cut.idsRefused).toBe(true);
+      expect(cut.truncated).toBe(true);
+    });
+
+    it('reads a listing the server says it did not cut as whole [WDSRC-R7]', async () => {
+      server(cutByServer('0'), multistatus('/Shared', [{ path: '/Shared/a' }]));
+      expect(await listFolder(session, '/Shared')).toHaveLength(2);
+      const whole = await readFolder(session, '/Shared', { truncate: true });
+      expect(whole.truncated).toBe(false);
+    });
+  });
 });
 
 describe('listFolder and statEntry', () => {
