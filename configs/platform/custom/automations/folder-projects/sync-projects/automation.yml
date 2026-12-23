@@ -7,7 +7,7 @@ description: >-
   names in step. It waits until the NAS is connected and the folder is named.
 icon: folder-sync
 category: tasks
-labels: [Synology, WebDAV]
+labels: [NAS, WebDAV]
 scope: org
 requires:
   connectors:
@@ -251,7 +251,9 @@ template:
       label: Member whose NAS connection reads the folders
       description: >-
         They connect the NAS under Documents, and each project's sync runs under the same
-        connection. Name the person who connects it, even if they have not yet.
+        connection. Name the person who connects it, even if they have not yet. They need the Editor
+        role or higher and, if you list teams below, to belong to one of them. Name only someone who
+        agrees.
       writes:
         - trigger: true
           pointer: /input/member
@@ -261,13 +263,15 @@ template:
           description: >-
             Es verbindet das NAS unter Dokumente, und die Synchronisierung jedes Projekts läuft
             unter derselben Verbindung. Nenne die Person, die es verbindet, auch wenn sie es noch
-            nicht getan hat.
+            nicht getan hat. Das Mitglied braucht die Rolle Redakteur oder höher und, wenn du unten
+            Teams nennst, eines davon. Nenne nur jemanden, der einverstanden ist.
         fr:
           label: Membre dont la connexion NAS lit les dossiers
           description: >-
             Il connecte le NAS dans Documents, et la synchronisation de chaque projet s’exécute avec
             la même connexion. Désigne la personne qui le connecte, même si elle ne l’a pas encore
-            fait.
+            fait. Le membre a le rôle Éditeur ou supérieur et, si tu cites des équipes plus bas,
+            appartient à l’une d’elles. Désigne seulement quelqu’un qui est d’accord.
     - id: baseFolder
       kind: text
       label: Base folder

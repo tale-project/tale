@@ -1,6 +1,6 @@
 /**
  * Native backend for the `folder-projects` platform connector — projects
- * that follow the folders of a WebDAV server (a Synology NAS): one project
+ * that follow the folders of a WebDAV server (a NAS): one project
  * for each DIRECT subfolder of one base folder, named after it, matched by
  * the id the server gives the folder and never by its path, so a rename on
  * the server renames the project and never the other way round.
