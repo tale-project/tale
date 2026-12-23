@@ -28,9 +28,9 @@ function issuesOf(value: unknown): Pick<TriggerIssue, 'path' | 'code'>[] {
 const daily = { frequency: 'daily', interval: 1, times: ['09:00'] };
 
 describe('TRIGGER_ISSUE_CODES', () => {
-  it('lists the twenty codes the doors answer, the schedule rule’s among them', () => {
-    expect(TRIGGER_ISSUE_CODES).toHaveLength(21);
-    expect(new Set(TRIGGER_ISSUE_CODES).size).toBe(21);
+  it('lists the twenty-two codes the doors answer, the schedule rule’s among them', () => {
+    expect(TRIGGER_ISSUE_CODES).toHaveLength(22);
+    expect(new Set(TRIGGER_ISSUE_CODES).size).toBe(22);
     for (const code of SCHEDULE_ISSUE_CODES) {
       expect(TRIGGER_ISSUE_CODES).toContain(code);
     }

@@ -152,6 +152,26 @@ describe('a trigger save that names a member [AUTO-R81]', () => {
     expect(fake.wrote()).toBe(false);
   });
 
+  it('codes the refusal under data.issues like every other rule of the trigger, so the app words it in the reader’s language [AUTO-R10] [AUTO-R81]', async () => {
+    const sentence =
+      "A person's own NAS connection is used only by automations that person, or an admin, has set up. Only that member, or an owner or admin, can name them in this trigger.";
+    vi.mocked(triggerMemberRefusal).mockResolvedValue(sentence);
+    await expect(
+      bind(fakeBind(null).sql, { member: 'user_mia' }),
+    ).rejects.toMatchObject({
+      code: 'AUTOMATION_TRIGGER_INVALID',
+      data: {
+        issues: [
+          {
+            path: 'input.member',
+            code: 'input.member_not_allowed',
+            message: sentence,
+          },
+        ],
+      },
+    });
+  });
+
   it('saves when the rule allows it [AUTO-R81]', async () => {
     const fake = fakeBind(null);
     await bind(fake.sql, { member: 'user_noah' });
