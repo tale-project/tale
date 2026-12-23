@@ -57,7 +57,7 @@ When you left **Base folder** empty, open the automation's **General** tab and c
 }
 ```
 
-The member is the user id alone, as above. A `user:` or `api-key:` in front of it names nobody, and the run fails with **The member isn't active in this organization**.
+Name the member by user id alone, as above. A `user:` or `api-key:` in front of it names nobody, and the run fails with **The member isn't active in this organization**.
 
 </Step>
 
