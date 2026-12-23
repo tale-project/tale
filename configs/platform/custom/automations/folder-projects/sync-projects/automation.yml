@@ -1,0 +1,375 @@
+# Automation manifest — everything about the pack that is not its workflow.
+# The directory path is the slug (`folder-projects/sync-projects`); `workflow.yml`
+# beside this file is the document that runs.
+name: Projects from folders
+description: >-
+  Makes a project for each folder directly inside one NAS folder, named after it, and keeps the
+  names in step. It waits until the NAS is connected and the folder is named.
+icon: folder-sync
+category: tasks
+labels: [Synology, WebDAV]
+scope: org
+requires:
+  connectors:
+    - folder-projects
+triggers:
+  # The member, the base folder, the audience and what to do with a gone folder
+  # are the trigger's fixed input: the template's questions replace these
+  # placeholders, every run receives them, and the Trigger section can change
+  # them later without a new version. The base folder stays empty until it is
+  # named, and a run with no base folder, or for a member who has connected no
+  # NAS, only says so.
+  - kind: schedule
+    enabled: false
+    repeat:
+      frequency: hourly
+      interval: 1
+      minute: 0
+    timezone: UTC
+    input:
+      member: a-member
+      baseFolder: ''
+      teamIds: []
+      onFolderGone: leave
+i18n:
+  de:
+    name: Projekte aus Ordnern
+    description: >-
+      Legt für jeden Ordner, der direkt in einem NAS-Ordner liegt, ein Projekt an, benennt es nach
+      dem Ordner und hält die Namen aktuell. Bis das NAS verbunden und der Ordner angegeben ist,
+      wartet die Automatisierung.
+  fr:
+    name: Projets issus de dossiers
+    description: >-
+      Crée un projet pour chaque dossier situé directement dans un dossier du NAS, le nomme d’après
+      lui et garde les noms à jour. L’automatisation attend que le NAS soit connecté et que le
+      dossier soit indiqué.
+template:
+  details: >-
+    Every hour to start with, the automation reads the folders directly inside one folder of your
+    NAS, the base folder you name, and sees to it that each of them has a project. A folder without
+    a project gets one, named after the folder and open to every member, or to the teams you list.
+    When a folder is renamed on the NAS, its project is renamed at the next run: the NAS decides the
+    name, and a name changed by hand in Tale is set back. Each project also gets a sync of its own
+    folder, so the files of that folder, and only those, arrive in that project. Nothing is deleted:
+    when a folder is gone, its project stays, and it is archived only if you choose that. A folder
+    is recognized by the id the NAS gives it, so the NAS must give its folders ids; a server that
+    gives none is refused and nothing is written. Until the NAS is connected and the base folder is
+    named, each run only says what is missing and changes nothing.
+  i18n:
+    de:
+      details: >-
+        Anfangs jede Stunde liest die Automatisierung die Ordner, die direkt in dem Ordner deines
+        NAS liegen, den du als Basisordner angibst, und sorgt dafür, dass jeder von ihnen ein
+        Projekt hat. Ein Ordner ohne Projekt bekommt eines, benannt nach dem Ordner und offen für
+        alle Mitglieder oder für die Teams, die du nennst. Wird ein Ordner auf dem NAS umbenannt,
+        wird sein Projekt beim nächsten Lauf umbenannt: Das NAS bestimmt den Namen, und ein von Hand
+        in Tale geänderter Name wird zurückgesetzt. Jedes Projekt bekommt außerdem eine
+        Synchronisierung seines eigenen Ordners, sodass die Dateien dieses Ordners, und nur diese,
+        in dieses Projekt kommen. Gelöscht wird nichts: Ist ein Ordner verschwunden, bleibt sein
+        Projekt bestehen und wird nur archiviert, wenn du das wählst. Ein Ordner wird an der ID
+        erkannt, die das NAS ihm gibt; das NAS muss seinen Ordnern also IDs geben, und ein Server,
+        der keine vergibt, wird abgelehnt, ohne dass etwas geschrieben wird. Solange das NAS nicht
+        verbunden und der Basisordner nicht angegeben ist, sagt jeder Lauf nur, was fehlt, und
+        ändert nichts.
+    fr:
+      details: >-
+        Toutes les heures pour commencer, l’automatisation lit les dossiers situés directement dans
+        un dossier de ton NAS, le dossier de base que tu indiques, et veille à ce que chacun d’eux
+        ait un projet. Un dossier sans projet en reçoit un, qui porte son nom et qui est ouvert à
+        tous les membres, ou aux équipes que tu cites. Quand un dossier est renommé sur le NAS, son
+        projet est renommé à l’exécution suivante : c’est le NAS qui décide du nom, et un nom
+        modifié à la main dans Tale est rétabli. Chaque projet reçoit aussi une synchronisation de
+        son propre dossier, si bien que les fichiers de ce dossier, et eux seuls, arrivent dans ce
+        projet. Rien n’est supprimé : quand un dossier a disparu, son projet reste, et il n’est
+        archivé que si tu le choisis. Un dossier est reconnu à l’identifiant que le NAS lui donne ;
+        le NAS doit donc donner un identifiant à ses dossiers, et un serveur qui n’en donne pas est
+        refusé sans que rien ne soit écrit. Tant que le NAS n’est pas connecté et que le dossier de
+        base n’est pas indiqué, chaque exécution dit seulement ce qui manque et ne modifie rien.
+  steps:
+    - title: Reads the folders inside the base folder
+      detail: >-
+        With the NAS connection of the member you name. Only the folders directly inside it count,
+        never the folders inside those.
+      i18n:
+        de:
+          title: Liest die Ordner im Basisordner
+          detail: >-
+            Mit der NAS-Verbindung des Mitglieds, das du nennst. Es zählen nur die Ordner direkt
+            darin, nie die Ordner in diesen.
+        fr:
+          title: Lit les dossiers du dossier de base
+          detail: >-
+            Avec la connexion NAS du membre que tu désignes. Seuls comptent les dossiers situés
+            directement dedans, jamais ceux qu’ils contiennent.
+    - title: Matches each folder to its project by the folder's id
+      detail: >-
+        The id comes from the server, not from the folder's name or path, so a renamed folder is
+        still the same project.
+      i18n:
+        de:
+          title: Ordnet jeden Ordner über seine ID seinem Projekt zu
+          detail: >-
+            Die ID kommt vom Server, nicht aus Name oder Pfad des Ordners, sodass ein umbenannter
+            Ordner dasselbe Projekt bleibt.
+        fr:
+          title: Associe chaque dossier à son projet par l’identifiant du dossier
+          detail: >-
+            L’identifiant vient du serveur, pas du nom ni du chemin du dossier : un dossier renommé
+            reste donc le même projet.
+    - title: Makes the projects that are missing
+      detail: Each is named after its folder and open to every member, or to the teams you list.
+      i18n:
+        de:
+          title: Legt fehlende Projekte an
+          detail: >-
+            Jedes trägt den Namen seines Ordners und ist für alle Mitglieder offen oder für die
+            Teams, die du nennst.
+        fr:
+          title: Crée les projets qui manquent
+          detail: >-
+            Chacun porte le nom de son dossier et est ouvert à tous les membres, ou aux équipes que
+            tu cites.
+    - title: Renames a project to match its folder
+      detail: >-
+        The NAS decides the name: a rename on the NAS is followed, and a name changed by hand in
+        Tale is set back.
+      i18n:
+        de:
+          title: Benennt ein Projekt passend zu seinem Ordner um
+          detail: >-
+            Das NAS bestimmt den Namen: Eine Umbenennung auf dem NAS wird übernommen, ein von Hand
+            in Tale geänderter Name wird zurückgesetzt.
+        fr:
+          title: Renomme un projet d’après son dossier
+          detail: >-
+            C’est le NAS qui décide du nom : un renommage sur le NAS est suivi, et un nom modifié à
+            la main dans Tale est rétabli.
+    - title: Gives each project a sync of its own folder
+      detail: The files of that folder go into that project and nowhere else.
+      i18n:
+        de:
+          title: Gibt jedem Projekt eine Synchronisierung seines Ordners
+          detail: Die Dateien dieses Ordners kommen in dieses Projekt und sonst nirgendwohin.
+        fr:
+          title: Donne à chaque projet la synchronisation de son dossier
+          detail: Les fichiers de ce dossier vont dans ce projet et nulle part ailleurs.
+    - title: Reports a folder that is gone
+      detail: Its project stays, or is archived when you choose that. No project is ever deleted.
+      i18n:
+        de:
+          title: Meldet einen verschwundenen Ordner
+          detail: >-
+            Sein Projekt bleibt bestehen oder wird archiviert, wenn du das wählst. Kein Projekt wird
+            je gelöscht.
+        fr:
+          title: Signale un dossier disparu
+          detail: >-
+            Son projet reste, ou il est archivé si tu le choisis. Aucun projet n’est jamais
+            supprimé.
+    - title: Says what it did
+      detail: >-
+        The run's output counts what was made, renamed, left as it was, skipped and failed, and
+        lists each folder.
+      i18n:
+        de:
+          title: Berichtet, was geschehen ist
+          detail: >-
+            Die Ausgabe des Laufs zählt, was angelegt, umbenannt, unverändert gelassen oder
+            übersprungen wurde und was fehlgeschlagen ist, und listet jeden Ordner auf.
+        fr:
+          title: Rend compte de ce qui a été fait
+          detail: >-
+            La sortie de l’exécution compte ce qui a été créé, renommé, laissé tel quel, ignoré ou
+            en échec, et liste chaque dossier.
+  outcomes:
+    - kind: creates
+      text: A project for each folder of the base folder that has none, named after the folder.
+      i18n:
+        de:
+          text: >-
+            Ein Projekt für jeden Ordner des Basisordners, der noch keines hat, benannt nach dem
+            Ordner.
+        fr:
+          text: >-
+            Un projet pour chaque dossier du dossier de base qui n’en a pas, nommé d’après le
+            dossier.
+    - kind: changes
+      text: >-
+        The name of a project whose folder was renamed on the NAS, or whose name was changed by
+        hand.
+      i18n:
+        de:
+          text: >-
+            Den Namen eines Projekts, dessen Ordner auf dem NAS umbenannt oder dessen Name von Hand
+            geändert wurde.
+        fr:
+          text: >-
+            Le nom d’un projet dont le dossier a été renommé sur le NAS, ou dont le nom a été
+            modifié à la main.
+    - kind: changes
+      text: The project of a folder that is gone, but only when you choose to archive it.
+      i18n:
+        de:
+          text: Das Projekt eines verschwundenen Ordners, aber nur, wenn du das Archivieren wählst.
+        fr:
+          text: Le projet d’un dossier disparu, mais seulement si tu choisis de l’archiver.
+    - kind: never
+      text: Never writes, renames or deletes anything on the NAS.
+      i18n:
+        de:
+          text: Schreibt, benennt oder löscht nie etwas auf dem NAS.
+        fr:
+          text: N’écrit, ne renomme et ne supprime jamais rien sur le NAS.
+    - kind: never
+      text: Never deletes a project, and never renames a folder because its project was renamed.
+      i18n:
+        de:
+          text: >-
+            Löscht nie ein Projekt und benennt nie einen Ordner um, weil sein Projekt umbenannt
+            wurde.
+        fr:
+          text: >-
+            Ne supprime jamais un projet et ne renomme jamais un dossier parce que son projet a été
+            renommé.
+    - kind: never
+      text: >-
+        Never fails because the NAS is not connected yet or no base folder is named: it waits and
+        says so.
+      i18n:
+        de:
+          text: >-
+            Schlägt nie fehl, nur weil das NAS noch nicht verbunden oder kein Basisordner angegeben
+            ist, sondern wartet und sagt das.
+        fr:
+          text: >-
+            N’échoue jamais parce que le NAS n’est pas encore connecté ou qu’aucun dossier de base
+            n’est indiqué : elle attend et le dit.
+  fields:
+    - id: member
+      kind: member
+      label: Member whose NAS connection reads the folders
+      description: >-
+        They connect the NAS under Documents, and each project's sync runs under the same
+        connection. Name the person who connects it, even if they have not yet.
+      writes:
+        - trigger: true
+          pointer: /input/member
+      i18n:
+        de:
+          label: Mitglied, dessen NAS-Verbindung die Ordner liest
+          description: >-
+            Es verbindet das NAS unter Dokumente, und die Synchronisierung jedes Projekts läuft
+            unter derselben Verbindung. Nenne die Person, die es verbindet, auch wenn sie es noch
+            nicht getan hat.
+        fr:
+          label: Membre dont la connexion NAS lit les dossiers
+          description: >-
+            Il connecte le NAS dans Documents, et la synchronisation de chaque projet s’exécute avec
+            la même connexion. Désigne la personne qui le connecte, même si elle ne l’a pas encore
+            fait.
+    - id: baseFolder
+      kind: text
+      label: Base folder
+      description: >-
+        The folder on the NAS whose subfolders become projects, as a path below the connection's
+        address, such as /Clients. Leave it empty to name it later: until then every run waits.
+      placeholder: /Clients
+      required: false
+      maxLength: 1024
+      writes:
+        - trigger: true
+          pointer: /input/baseFolder
+      i18n:
+        de:
+          label: Basisordner
+          description: >-
+            Der Ordner auf dem NAS, dessen Unterordner zu Projekten werden, als Pfad unterhalb der
+            Adresse der Verbindung, etwa /Kunden. Lass ihn leer, um ihn später anzugeben: Bis dahin
+            wartet jeder Lauf.
+          placeholder: /Kunden
+        fr:
+          label: Dossier de base
+          description: >-
+            Le dossier du NAS dont les sous-dossiers deviennent des projets, sous forme de chemin
+            sous l’adresse de la connexion, par exemple /Clients. Laisse-le vide pour l’indiquer
+            plus tard : d’ici là, chaque exécution attend.
+          placeholder: /Clients
+    - id: teamIds
+      kind: list
+      label: Open to these teams
+      description: >-
+        Leave it empty to open every new project to all members. To restrict new projects, name
+        teams by their ID, which GET /api/v1/teams lists. A project's teams are set when it is made
+        and never changed by a later run.
+      maxItems: 20
+      writes:
+        - trigger: true
+          pointer: /input/teamIds
+      i18n:
+        de:
+          label: Offen für diese Teams
+          description: >-
+            Leer lassen, damit jedes neue Projekt für alle Mitglieder offen ist. Um neue Projekte
+            einzuschränken, nenne Teams mit ihrer ID, die GET /api/v1/teams auflistet. Die Teams
+            eines Projekts werden beim Anlegen festgelegt und von keinem späteren Lauf geändert.
+        fr:
+          label: Ouvert à ces équipes
+          description: >-
+            Laisse vide pour que chaque nouveau projet soit ouvert à tous les membres. Pour
+            restreindre les nouveaux projets, indique des équipes par leur identifiant, que GET
+            /api/v1/teams liste. Les équipes d’un projet sont fixées à sa création et jamais
+            modifiées par une exécution ultérieure.
+    - id: onFolderGone
+      kind: choice
+      label: When a folder is gone
+      description: >-
+        What happens to the project of a folder that is no longer in the base folder. No project is
+        ever deleted.
+      options:
+        - value: leave
+          label: Keep the project and report it
+          i18n:
+            de:
+              label: Projekt behalten und melden
+            fr:
+              label: Garder le projet et le signaler
+        - value: archive
+          label: Archive the project
+          i18n:
+            de:
+              label: Projekt archivieren
+            fr:
+              label: Archiver le projet
+      default: leave
+      writes:
+        - trigger: true
+          pointer: /input/onFolderGone
+      i18n:
+        de:
+          label: Wenn ein Ordner verschwunden ist
+          description: >-
+            Was mit dem Projekt eines Ordners geschieht, der nicht mehr im Basisordner liegt. Kein
+            Projekt wird je gelöscht.
+        fr:
+          label: Quand un dossier a disparu
+          description: >-
+            Ce qui arrive au projet d’un dossier qui n’est plus dans le dossier de base. Aucun
+            projet n’est jamais supprimé.
+    - id: schedule
+      kind: schedule
+      label: When
+      description: >-
+        How often the base folder is read. Every hour to start with; a run that finds nothing to
+        change writes nothing.
+      i18n:
+        de:
+          label: Wann
+          description: >-
+            Wie oft der Basisordner gelesen wird. Anfangs jede Stunde; ein Lauf, der nichts zu
+            ändern findet, schreibt nichts.
+        fr:
+          label: Quand
+          description: >-
+            À quelle fréquence le dossier de base est lu. Toutes les heures pour commencer ; une
+            exécution qui n’a rien à modifier n’écrit rien.
