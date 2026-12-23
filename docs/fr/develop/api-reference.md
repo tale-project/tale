@@ -1370,7 +1370,7 @@ Un projet porte son audience dans `teamIds` : les équipes qui peuvent le voir ;
 
 Avant de stocker ou comparer la valeur, Tale retire les espaces de début et de fin et applique la normalisation Unicode NFC. Un identifiant transmis en NFD par macOS retrouve donc celui enregistré en NFC depuis un CSV. Un saut de ligne final provenant d’une variable shell ne crée pas de doublon.
 
-Un préfixe n’est pas à toi : une clé qui commence par `webdav-folder:` appartient à la plateforme, qui la donne aux projets que [Transformer chaque dossier de ton NAS en projet](/fr/platform/automations/projects-from-folders) tient pour les dossiers d’un NAS. La création d’un projet et le changement de son identifiant refusent une telle valeur avec le code 400 `PROJECT_EXTERNAL_ITEM_ID_INVALID`, si bien qu’un projet créé à la main ne prend jamais la place du projet d’un dossier.
+Un préfixe n’est pas à toi : une clé qui commence par `webdav-folder:` appartient à la plateforme, qui la donne aux projets que l’automatisation décrite dans [Transformer chaque dossier de ton NAS en projet](/fr/platform/automations/projects-from-folders) tient pour les dossiers d’un NAS. La création d’un projet et le changement de son identifiant refusent une telle valeur avec le code 400 `PROJECT_EXTERNAL_ITEM_ID_INVALID`, si bien qu’un projet créé à la main ne prend jamais la place du projet d’un dossier.
 
 Si d’anciens projets avaient des identifiants différents uniquement par leur normalisation Unicode, la migration a conservé l’identifiant du projet portant la forme canonique et effacé celui des doublons. Pour réattribuer un identifiant à l’un de ces projets, utilise `PATCH /api/v1/projects/{id}`.
 
