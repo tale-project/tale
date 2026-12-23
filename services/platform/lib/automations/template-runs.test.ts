@@ -22,7 +22,7 @@ import {
   folderProjectsNatives,
   type FolderProjectsFolder,
   type FolderProjectsRun,
-} from '../connectors/natives/folder-projects';
+} from '../connectors/natives/platform-folder-projects';
 import { loadConnectors } from '../connectors/registry';
 import { execute } from '../engine/core/execute';
 import { setCodeRunner } from '../engine/core/runner';

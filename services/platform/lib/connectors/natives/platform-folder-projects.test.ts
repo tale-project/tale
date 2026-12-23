@@ -32,7 +32,7 @@ import {
   type FolderProjectsRefusal,
   type FolderProjectsRun,
   type WorkflowFolderProjectsStore,
-} from './folder-projects';
+} from './platform-folder-projects';
 
 const SERVER = 'https://nas.example.com:5006';
 const RUN_STEP = {

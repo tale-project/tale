@@ -16,10 +16,6 @@
  */
 
 import { registerNativeImpl } from '../dispatcher';
-import {
-  folderProjectsNatives,
-  type WorkflowFolderProjectsStore,
-} from './folder-projects';
 import { httpNatives, type HttpNativeDeps } from './http';
 import {
   imapSmtpNatives,
@@ -43,6 +39,10 @@ import {
   platformDocumentNatives,
   type WorkflowDocumentStore,
 } from './platform-documents';
+import {
+  folderProjectsNatives,
+  type WorkflowFolderProjectsStore,
+} from './platform-folder-projects';
 import {
   knowledgeNatives,
   type WorkflowKnowledgeSearch,
@@ -119,7 +119,7 @@ export {
   type FolderProjectsRun,
   type FolderProjectSynced,
   type WorkflowFolderProjectsStore,
-} from './folder-projects';
+} from './platform-folder-projects';
 export {
   type NotifiedMember,
   type NotifyRefusal,
