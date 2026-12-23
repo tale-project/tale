@@ -9,9 +9,12 @@
  * this lane drives what the unit tests can only describe: the door that
  * registers a project's sync (idempotent on the project, refused for a server
  * folder the library holds), a run that files into the project's own tree,
- * what the library and another project and an outsider can then see, an
- * archived project that pauses and resumes, the sync that goes with a deleted
- * project (the foreign key), and a run that cannot make a sync of its own.
+ * what the library and another project and an outsider can then see, what a
+ * person put in the project through a prune and a run, an archived project that
+ * pauses and resumes, the folders the sync fills and how the project says it is
+ * doing, the sync that goes with a deleted project (the foreign key), and a run
+ * that cannot make a sync of its own. The synced content sits at the project's
+ * root: no folder is named for the server's.
  */
 import { randomUUID } from 'node:crypto';
 
@@ -251,13 +254,17 @@ export async function checkWebdavProjectSync(
       organizationId: owner.orgId,
       parentPath: '/Projects/',
     });
-    const alphaRoot = await sql<{ id: string }[]>`
-      SELECT id FROM app.folders
-      WHERE org_id = ${owner.orgId} AND project_id = ${alpha}
-        AND parent_id IS NULL AND name = 'Alpha'
+    // The project IS its server folder: no folder is made for it, and the
+    // sync has no library path.
+    const folderCount = await sql<{ n: number; paths: number }[]>`
+      SELECT (SELECT count(*)::int FROM app.folders
+              WHERE org_id = ${owner.orgId}
+                AND (project_id = ${alpha} OR name = 'Alpha')) AS n,
+             (SELECT count(*)::int FROM app.webdav_sync_configs
+              WHERE org_id = ${owner.orgId} AND item_path IS NOT NULL) AS paths
     `;
     record(
-      'webdav project sync: registered for the project, remembers its root, found under its parent, root folder made in the project',
+      'webdav project sync: registered for the project, remembers its root, found under its parent, with no folder made and no library path',
       made.join(',') === '201,201,201,201,201,201,201' &&
         connected.success &&
         connected.data.success &&
@@ -268,8 +275,10 @@ export async function checkWebdavProjectSync(
         created.config.itemId === webdavItemId(baseUrl, '/Projects/Alpha') &&
         listed.length === 1 &&
         listed[0]?.configId === created.config.configId &&
-        alphaRoot.length === 1,
-      `put=${made.join(',')}, connected=${connected.success ? connected.data.success : 'unparsed'}, outcome=${created.outcome}, project=${created.config.projectId === alpha}, remoteId=${created.config.remoteId}, parent=${created.config.parentPath}, listed=${listed.length}, rootFolders=${alphaRoot.length}`,
+        created.config.itemPath === null &&
+        folderCount[0]?.n === 0 &&
+        folderCount[0].paths === 0,
+      `put=${made.join(',')}, connected=${connected.success ? connected.data.success : 'unparsed'}, outcome=${created.outcome}, project=${created.config.projectId === alpha}, remoteId=${created.config.remoteId}, parent=${created.config.parentPath}, listed=${listed.length}, folders=${folderCount[0]?.n}/0, library paths=${folderCount[0]?.paths}/0`,
     );
 
     // 2. Asking again changes nothing — the same folder, or another one.
@@ -333,34 +342,46 @@ export async function checkWebdavProjectSync(
       WHERE org_id = ${owner.orgId} AND item_id = ${libraryId}
     `;
 
-    // 4. A run files into the project's own tree: documents carry the project
-    //    and no team, folders are the project's, nothing is in the library.
+    // 4. A run files the server folder AT THE PROJECT'S ROOT: documents carry
+    //    the project and no team; a top-level file has no folder; a subfolder
+    //    is a folder at the top level; no folder is named for the server's;
+    //    nothing is in the library.
     await run(created.config.configId);
     const alphaDocs = await mirrors(alpha);
     const libraryDocs = await mirrors(null);
-    const projectFolders = await sql<
-      { name: string; projectId: string | null }[]
+    const folders = await sql<
+      {
+        id: string;
+        name: string;
+        parentId: string | null;
+        projectId: string | null;
+      }[]
     >`
-      SELECT name, project_id AS "projectId" FROM app.folders
-      WHERE org_id = ${owner.orgId} AND name IN ('Alpha', '2026')
+      SELECT id, name, parent_id AS "parentId", project_id AS "projectId"
+      FROM app.folders
+      WHERE org_id = ${owner.orgId}
+        AND (project_id = ${alpha} OR name IN ('Alpha', '2026'))
       ORDER BY name
     `;
     const afterRun = (await configs())[0];
+    const offer = alphaDocs.find((d) => d.title === 'offer.txt');
+    const plan = alphaDocs.find((d) => d.title === 'plan.txt');
     record(
-      'webdav project sync: a run files into the project — project stamped, no team, folders are the project’s, none in the library',
+      'webdav project sync: a run files at the project’s root — project stamped, no team, top-level file in no folder, subfolder at the top level, no folder named for the server’s, none in the library',
       alphaDocs.map((d) => d.title).join('|') === 'offer.txt|plan.txt' &&
         alphaDocs.every(
           (d) =>
             d.projectId === alpha &&
             d.teamId === null &&
-            d.teamTags.length === 0 &&
-            d.folderId !== null,
+            d.teamTags.length === 0,
         ) &&
+        offer?.folderId === null &&
+        folders.map((f) => f.name).join('+') === '2026' &&
+        folders.every((f) => f.projectId === alpha && f.parentId === null) &&
+        plan?.folderId === folders[0]?.id &&
         libraryDocs.length === 0 &&
-        projectFolders.map((f) => f.name).join('+') === '2026+Alpha' &&
-        projectFolders.every((f) => f.projectId === alpha) &&
         afterRun?.lastSyncStatus === 'success',
-      `docs=${alphaDocs.map((d) => d.title).join('+')}, stamped=${alphaDocs.every((d) => d.projectId === alpha)}, library docs=${libraryDocs.length}/0, folders=${projectFolders.map((f) => `${f.name}@${f.projectId === alpha ? 'project' : 'library'}`).join(' ')}, status=${afterRun?.lastSyncStatus}`,
+      `docs=${alphaDocs.map((d) => `${d.title}@${d.folderId === null ? 'root' : 'folder'}`).join(' ')}, stamped=${alphaDocs.every((d) => d.projectId === alpha)}, library docs=${libraryDocs.length}/0, folders=${folders.map((f) => `${f.name}@${f.projectId === alpha ? 'project' : 'library'}/${f.parentId === null ? 'top' : 'nested'}`).join(' ')} (want 2026 at the project's top), status=${afterRun?.lastSyncStatus}`,
     );
 
     // 5. Who can see them: the project's reader, not the project next door,
@@ -421,6 +442,70 @@ export async function checkWebdavProjectSync(
       `alpha=${JSON.stringify(asOwner)}, beta=${JSON.stringify(asOwnerBeta)}, owner search=${JSON.stringify(ownerSearch)}, outsider search=${JSON.stringify(outsiderSearch)}, library root has it=${Array.isArray(hubRoot) && hubRoot.includes('offer.txt')}, outsider list=${JSON.stringify(asOutsider)}, outsider read leaks name=${outsiderBody.includes('offer.txt')}`,
     );
 
+    // 5b. What a person put in the project is theirs: a file at its root and a
+    //     folder of their own survive a prune (the server file leaves, its
+    //     emptied subfolder is reaped up to the top) and a run, and are never
+    //     written. The server file then returns and the run files it again.
+    const manualAt = now - 60_000;
+    const manual = await sql<{ id: string }[]>`
+      INSERT INTO app.documents (
+        org_id, title, source_provider, project_id, folder_id, created_by,
+        created_at_ms, updated_at_ms
+      ) VALUES (
+        ${owner.orgId}, 'Notes.txt', 'upload', ${alpha}, NULL, ${owner.userId},
+        ${manualAt}, ${manualAt}
+      ) RETURNING id
+    `;
+    const manualFolder = await sql<{ id: string }[]>`
+      INSERT INTO app.folders (
+        org_id, name, parent_id, project_id, created_by, created_at_ms
+      ) VALUES (
+        ${owner.orgId}, 'Notes', NULL, ${alpha}, ${owner.userId}, ${manualAt}
+      ) RETURNING id
+    `;
+    const planGone = await dav('/Projects/Alpha/2026/plan.txt', {
+      method: 'DELETE',
+    });
+    await run(created.config.configId);
+    const afterPrune = await mirrors(alpha);
+    const topFolders = await sql<{ id: string; name: string }[]>`
+      SELECT id, name FROM app.folders
+      WHERE org_id = ${owner.orgId} AND project_id = ${alpha}
+      ORDER BY name
+    `;
+    const manualAfter = await sql<
+      { projectId: string | null; folderId: string | null; updatedAt: number }[]
+    >`
+      SELECT project_id AS "projectId", folder_id AS "folderId",
+             updated_at_ms::float8 AS "updatedAt"
+      FROM app.documents WHERE id = ${manual[0]?.id ?? ''}
+    `;
+    const planBack = await dav('/Projects/Alpha/2026/plan.txt', {
+      method: 'PUT',
+      body: 'alpha plan',
+    });
+    await run(created.config.configId);
+    const afterRefile = await mirrors(alpha);
+    const manualAgain = await sql<{ updatedAt: number }[]>`
+      SELECT updated_at_ms::float8 AS "updatedAt" FROM app.documents
+      WHERE id = ${manual[0]?.id ?? ''}
+    `;
+    record(
+      'webdav project sync: a prune removes only what the sync made — the emptied subfolder goes, a person’s file and folder at the root stay unwritten through the prune and the next run',
+      planGone.status < 300 &&
+        planBack.status < 300 &&
+        afterPrune.map((d) => d.title).join('|') === 'offer.txt' &&
+        // `2026` was reaped; the person's `Notes` folder was not.
+        topFolders.map((f) => f.name).join('+') === 'Notes' &&
+        topFolders[0]?.id === manualFolder[0]?.id &&
+        manualAfter[0]?.projectId === alpha &&
+        manualAfter[0].folderId === null &&
+        manualAfter[0].updatedAt === manualAt &&
+        manualAgain[0]?.updatedAt === manualAt &&
+        afterRefile.map((d) => d.title).join('|') === 'offer.txt|plan.txt',
+      `after the prune: mirrors=${afterPrune.map((d) => d.title).join('+')} (want offer.txt), project folders=${topFolders.map((f) => f.name).join('+')} (want Notes), person's file=${manualAfter[0]?.projectId === alpha ? 'in the project' : 'gone'}/${manualAfter[0]?.folderId === null ? 'at the root' : 'moved'}, written=${manualAfter[0]?.updatedAt !== manualAt || manualAgain[0]?.updatedAt !== manualAt}; after the file returned: mirrors=${afterRefile.map((d) => d.title).join('+')}`,
+    );
+
     // 6. An archived project pauses its sync; restoring it resumes it.
     await sql`
       UPDATE app.projects SET archived_at_ms = ${Date.now()} WHERE id = ${alpha}
@@ -478,43 +563,97 @@ export async function checkWebdavProjectSync(
       `library document: project=${theLibrarys[0]?.projectId}, file=${theLibrarys[0]?.fileRef}, rows=${theLibrarys.length}; status=${partial?.lastSyncStatus}`,
     );
 
-    // 8. A folder at or inside the synced one is the sync's; stopping the sync
-    //    releases it. (The service rules: the app's door answers the same.)
-    const inside = await sql<{ id: string }[]>`
-      SELECT id FROM app.folders
-      WHERE org_id = ${owner.orgId} AND project_id = ${alpha} AND name = '2026'
+    // 8. The folders the sync fills are the sync's while it runs and the
+    //    person's once it is stopped; a person's own folder never is. The
+    //    folder list marks them and the project says how its sync is doing,
+    //    over the real routes, and a member outside Alpha's team is refused.
+    const filled = await sql<{ id: string; name: string }[]>`
+      SELECT id, name FROM app.folders
+      WHERE org_id = ${owner.orgId} AND project_id = ${alpha}
+      ORDER BY name
     `;
-    let managed = '';
-    try {
-      await assertProjectFolderNotSyncManaged(sql, owner.orgId, {
-        id: inside[0]?.id ?? '',
-        projectId: alpha,
-      });
-    } catch (error) {
-      managed = error instanceof Error ? Reflect.get(error, 'code') : '';
-    }
+    const folderIn = (name: string) =>
+      filled.find((f) => f.name === name)?.id ?? '';
+    const refusalOf = async (id: string): Promise<string> => {
+      try {
+        await assertProjectFolderNotSyncManaged(sql, owner.orgId, {
+          id,
+          projectId: alpha,
+        });
+        return 'allowed';
+      } catch (error) {
+        return error instanceof Error
+          ? String(Reflect.get(error, 'code'))
+          : 'error';
+      }
+    };
+    const running = {
+      filled: await refusalOf(folderIn('2026')),
+      own: await refusalOf(folderIn('Notes')),
+    };
+    const listAnswer = z.looseObject({
+      folders: z.array(
+        z.looseObject({
+          name: z.string(),
+          inSyncedTree: z.boolean().optional(),
+          sync: z.unknown().optional(),
+        }),
+      ),
+    });
+    const listRes = await get(`/folders?projectId=${alpha}`, owner.cookie);
+    const listing = listAnswer.safeParse(await listRes.json());
+    const marks = listing.success
+      ? listing.data.folders.map(
+          (f) =>
+            `${f.name}:${f.inSyncedTree === true ? 'sync' : 'own'}${f.sync === undefined ? '' : '+health'}`,
+        )
+      : [];
+    const syncAnswer = z.looseObject({
+      sync: z
+        .looseObject({
+          configId: z.string(),
+          status: z.string(),
+          provider: z.string(),
+        })
+        .nullable(),
+    });
+    const syncRes = await get(
+      `/folders/project-sync?projectId=${alpha}`,
+      owner.cookie,
+    );
+    const told = syncAnswer.safeParse(await syncRes.json());
+    const outsiderSyncRes = await get(
+      `/folders/project-sync?projectId=${alpha}`,
+      outsider.cookie,
+    );
+    const betaSyncRes = await get(
+      `/folders/project-sync?projectId=${beta}`,
+      owner.cookie,
+    );
+    const betaTold = syncAnswer.safeParse(await betaSyncRes.json());
     await sql`
       UPDATE app.webdav_sync_configs SET status = 'inactive'
       WHERE id = ${created.config.configId}
     `;
-    let released = 'refused';
-    try {
-      await assertProjectFolderNotSyncManaged(sql, owner.orgId, {
-        id: inside[0]?.id ?? '',
-        projectId: alpha,
-      });
-      released = 'allowed';
-    } catch {
-      released = 'refused';
-    }
+    const stopped = await refusalOf(folderIn('2026'));
     await sql`
       UPDATE app.webdav_sync_configs SET status = 'active'
       WHERE id = ${created.config.configId}
     `;
     record(
-      'webdav project sync: a folder inside the synced one is the sync’s while it runs, and the person’s once it is stopped',
-      managed === 'FOLDER_SYNC_MANAGED' && released === 'allowed',
-      `running=${managed} (want FOLDER_SYNC_MANAGED), stopped=${released} (want allowed)`,
+      'webdav project sync: the folders the sync fills are its while it runs and the person’s once it stops, the list marks them, and the project says how its sync is doing to a reader only',
+      running.filled === 'FOLDER_SYNC_MANAGED' &&
+        running.own === 'allowed' &&
+        stopped === 'allowed' &&
+        marks.join(' ') === '2026:sync Notes:own' &&
+        told.success &&
+        told.data.sync?.configId === created.config.configId &&
+        told.data.sync.status === 'healthy' &&
+        told.data.sync.provider === 'webdav_remote' &&
+        outsiderSyncRes.status === 403 &&
+        betaTold.success &&
+        betaTold.data.sync === null,
+      `running: filled=${running.filled} (want FOLDER_SYNC_MANAGED), own=${running.own} (want allowed); stopped=${stopped} (want allowed); list=${marks.join(' ')} (want 2026:sync Notes:own); project-sync=${told.success ? JSON.stringify(told.data.sync?.status) : 'unparsed'}, outsider=${outsiderSyncRes.status}/403, beta=${betaTold.success ? JSON.stringify(betaTold.data.sync) : 'unparsed'}/null`,
     );
 
     // 9. Deleting the project deletes its sync (the foreign key), not the
