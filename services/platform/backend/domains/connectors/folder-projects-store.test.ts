@@ -506,6 +506,69 @@ describe('the member and the connection a listing needs [CONN-R34]', () => {
   });
 });
 
+describe('the member’s rights reach the projects a sync would make [CONN-R45]', () => {
+  const member = (role: string, teamIds: string[]) =>
+    vi.mocked(authorizeActorRun).mockResolvedValue({
+      organizationId: 'org_1',
+      userId: 'user_ada',
+      role,
+      teamIds,
+    } as never);
+  const check = async (teamIds: string[]) =>
+    (await open()).mayMemberSync({ member: 'user_ada', teamIds });
+
+  it.each(['editor', 'developer'])(
+    'lets %s make projects open to everyone, and ones open to a team they belong to [CONN-R45]',
+    async (role) => {
+      member(role, ['team_sales']);
+      await expect(check([])).resolves.toEqual({ ok: true });
+      await expect(check(['team_sales', 'team_hr'])).resolves.toEqual({
+        ok: true,
+      });
+    },
+  );
+
+  it('refuses an editor outside every team the projects would be open to [CONN-R45]', async () => {
+    member('editor', ['team_support']);
+    await expect(check(['team_sales'])).resolves.toEqual({
+      ok: false,
+      why: 'teams',
+    });
+  });
+
+  it.each(['owner', 'admin'])(
+    'never holds %s to a team, as no project does [CONN-R45]',
+    async (role) => {
+      member(role, []);
+      await expect(check(['team_sales'])).resolves.toEqual({ ok: true });
+    },
+  );
+
+  it('refuses a role that may not add files to the knowledge base, whatever the teams [CONN-R45]', async () => {
+    member('member', ['team_sales']);
+    await expect(check([])).resolves.toEqual({ ok: false, why: 'role' });
+    await expect(check(['team_sales'])).resolves.toEqual({
+      ok: false,
+      why: 'role',
+    });
+  });
+
+  it('refuses a member who is none, as one whose role may not [CONN-R45]', async () => {
+    vi.mocked(authorizeActorRun).mockRejectedValue(actorRefusal());
+    await expect(check([])).resolves.toEqual({ ok: false, why: 'role' });
+  });
+
+  it('asks about the member once, whatever else the run asks of them [CONN-R45]', async () => {
+    member('editor', []);
+    const run = await open();
+    vi.mocked(authorizeActorRun).mockClear();
+    await run.mayMemberSync({ member: 'user_ada', teamIds: [] });
+    await run.mayMemberSync({ member: 'user_ada', teamIds: ['team_a'] });
+    await run.listFolders({ member: 'user_ada', baseFolder: '/clients' });
+    expect(authorizeActorRun).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('a member who connected nothing is not set up yet [CONN-R44]', () => {
   const missing = {
     success: false,

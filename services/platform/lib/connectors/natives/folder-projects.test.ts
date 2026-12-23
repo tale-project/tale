@@ -155,6 +155,9 @@ function storeOver(world: World) {
           folders: world.folders,
         }),
       ),
+      mayMemberSync: vi.fn<FolderProjectsRun['mayMemberSync']>(() =>
+        Promise.resolve({ ok: true }),
+      ),
       findProjects: vi.fn<FolderProjectsRun['findProjects']>((keys) =>
         Promise.resolve(
           new Map(
@@ -480,6 +483,51 @@ describe('the member must be active and their connection must work [CONN-R34]', 
     expect(run.renameProject).not.toHaveBeenCalled();
     expect(run.ensureSync).not.toHaveBeenCalled();
     expect(run.boundProjects).not.toHaveBeenCalled();
+  });
+
+  it('fails before anything is made when the member cannot edit the projects it would make [CONN-R45]', async () => {
+    const world = newWorld({ folders: [ACME, BETA] });
+    const h = harness(world);
+    const run = h.runFor();
+    run.mayMemberSync.mockResolvedValueOnce({ ok: false, why: 'teams' });
+    const error = await refusalOf(h.sync({ teamIds: ['team_sales'] }));
+    expect(error.code).toBe('LIVE_BODY_FAILED');
+    expect(causeOf(error)).toMatchObject({
+      reason: 'FOLDER_PROJECTS_MEMBER_CANNOT_SYNC',
+      params: { member: 'user_ada', why: 'teams' },
+    });
+    expect(run.findProjects).not.toHaveBeenCalled();
+    expect(run.createProject).not.toHaveBeenCalled();
+    expect(run.ensureSync).not.toHaveBeenCalled();
+    expect(world.projects).toEqual([]);
+    expect(reasonFamily('FOLDER_PROJECTS_MEMBER_CANNOT_SYNC')).toBe(
+      'connector_error',
+    );
+  });
+
+  it('names a member whose role may not add files to the knowledge base as such [CONN-R45]', async () => {
+    const h = harness(newWorld({ folders: [ACME] }));
+    h.runFor().mayMemberSync.mockResolvedValueOnce({ ok: false, why: 'role' });
+    const error = await refusalOf(h.sync());
+    expect(causeOf(error)).toMatchObject({
+      reason: 'FOLDER_PROJECTS_MEMBER_CANNOT_SYNC',
+      params: { member: 'user_ada', why: 'role' },
+    });
+  });
+
+  it('asks the member’s rights for the teams the projects would open to, each once [CONN-R45]', async () => {
+    const h = harness(newWorld({ folders: [ACME] }));
+    await h.sync({ teamIds: ['team_a', 'team_b', 'team_a'] });
+    expect(h.runFor().mayMemberSync).toHaveBeenCalledWith({
+      member: 'user_ada',
+      teamIds: ['team_a', 'team_b'],
+    });
+  });
+
+  it('asks nothing of the member’s rights for a preview, which writes nothing [CONN-R45]', async () => {
+    const h = harness(newWorld({ folders: [ACME] }));
+    await h.preview();
+    expect(h.runFor().mayMemberSync).not.toHaveBeenCalled();
   });
 
   it('counts a server that is away as a service that may answer next time, a refused password as one that will not [CONN-R34]', () => {

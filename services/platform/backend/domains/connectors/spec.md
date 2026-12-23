@@ -528,6 +528,20 @@ not waiting: they fail as before. A `sync` that does run says `configured: true`
   Mia connects it → the next run makes the projects. Later Mia changes her NAS password → the
   runs fail and say her connection must be made again.
 
+### CONN-R45 · The member a step names must be able to edit the projects it makes
+
+Each project's sync is made under the member's connection and with the member's rights, and the
+platform refuses it unless the member's role may add files to the knowledge base and they may edit
+the project: an owner or an admin always may, anyone else only for a project open to every member
+or to a team they belong to. Before anything is made, a `sync` asks whether the member's rights
+reach the projects it would make, for the teams it names, and fails if they do not
+(`FOLDER_PROJECTS_MEMBER_CANNOT_SYNC`), saying whether the role or the teams are the cause. A
+`preview` writes nothing and asks nothing.
+
+- **Example**: Noah opens the projects to the team Sales and names Lena, an Editor who is not in
+  Sales → the step fails before a project is made and says Lena belongs to none of the teams.
+  Noah names himself, an Admin → every project is made.
+
 ## Not yet
 
 - **The catalog of connectors**, what each can do, and which need an approval before they
