@@ -416,6 +416,9 @@ it gave none carries no `remoteId`. The item's `id` (its server and path) is unc
   the only thing there is to observe. A caller that wants an empty base folder to mean "nothing to
   key" whatever the server serves must decide it, and the rule, the verdict and its test change with
   the answer.
+- **One failed request for ids reads as a server with none**: a server that fails the request for ids
+  once (a 503 while it is busy) and then answers the ordinary one is read, for that listing, as a
+  server with no ids (WDSRC-R28); the next listing asks again and reads it right.
 - **One request per folder, on a new connection each time**: the guarded client dials afresh for
   every request, so a share of thousands of folders costs a handshake for each.
 - **Undecided: should registering a project's sync again start one a person stopped?** It answers
