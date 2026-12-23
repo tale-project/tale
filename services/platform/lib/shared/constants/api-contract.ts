@@ -951,6 +951,10 @@
  * that did not answer: like any service that may answer next time, it does
  * not count toward a schedule's pause), `FOLDER_PROJECTS_LISTING_FAILED`,
  * `FOLDER_PROJECTS_NO_FOLDER_IDS` and `FOLDER_PROJECTS_ALL_FAILED`.
- * Additive.
+ * `POST /api/v1/projects` and `PATCH /api/v1/projects/{id}` answer 400
+ * `PROJECT_EXTERNAL_ITEM_ID_INVALID` for an `externalItemId` that begins
+ * with `webdav-folder:`, a key the platform keeps for the projects that
+ * `folder-projects.sync` makes. Additive but for a caller that wrote such a
+ * key itself; no request shape changes.
  */
 export const API_CONTRACT_VERSION = '3.55.0';

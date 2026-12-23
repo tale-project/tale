@@ -26,6 +26,7 @@ import {
 } from '@tale/shared/net/private-ip';
 
 import { BLOCKED_METADATA_HOSTS } from '../../../lib/net/host-policy.ts';
+import { FOLDER_KEY_PREFIX } from '../../../lib/shared/utils/external-key.ts';
 
 /** The env var an operator lists the private-network (and plain-HTTP) WebDAV
  * hosts a member may connect to in: a NAS by name or address. */
@@ -214,8 +215,9 @@ export function parseWebdavItemId(
   return { baseUrl, path };
 }
 
-/** What every folder key, and every item id built on one, begins with. */
-export const FOLDER_KEY_PREFIX = 'webdav-folder:';
+/** What every folder key, and every item id built on one, begins with: the
+ * prefix the projects domain reserves for the platform's own keys. */
+export { FOLDER_KEY_PREFIX };
 
 /** The longest outside identity a project takes (its `external_item_id`): the
  * projects domain's `PROJECT_EXTERNAL_ITEM_ID_MAX`. A core module does not

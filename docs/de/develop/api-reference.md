@@ -1207,6 +1207,8 @@ Ein Projekt trägt sein Publikum in `teamIds` — die Teams, die es sehen dürfe
 
 `externalItemId` ist dein Schlüssel, nicht der von Tale — ein opaker String (die Datensatz-ID deines CRM), eindeutig pro Organisation, von der Plattform nie interpretiert. Gespeichert und verglichen wird er nach NFC-Normalisierung und Trimmen: Ein Schlüssel, den ein macOS-Dateisystem in NFD übergibt, findet das Projekt, das ein Worker aus einer CSV in NFC angelegt hat, und ein Zeilenumbruch am Ende einer Shell-Variable erzeugt nie ein zweites Projekt.
 
+Ein Präfix darfst du nicht verwenden: Ein Schlüssel, der mit `webdav-folder:` beginnt, gehört der Plattform, die ihn den Projekten gibt, die [Aus jedem Ordner deines NAS ein Projekt machen](/de/platform/automations/projects-from-folders) für die Ordner eines NAS führt. Ein Projekt anlegen und es umschlüsseln lehnen einen solchen Wert mit 400 `PROJECT_EXTERNAL_ITEM_ID_INVALID` ab, damit ein von Hand angelegtes Projekt nie den Platz des Projekts eines Ordners einnimmt.
+
 Eine Altzeile, deren Schlüssel sich von einem anderen nur in der Normalisierung unterschied, hat die Plattform freigegeben — ihre `externalItemId` ist leer, die Zeile mit der kanonischen Schreibweise hat den Schlüssel behalten —, gib ihr also mit `PATCH /api/v1/projects/{id}` einen neuen Schlüssel, wenn sie die gemeinte ist. Schlag ihn zuerst nach; die Suche antwortet mit höchstens einem Projekt, und ein Treffer, den der Benutzer des Schlüssels nicht sehen darf, sieht genauso aus wie keiner:
 
 ```bash

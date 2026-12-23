@@ -223,6 +223,7 @@ describe('a run acts as the person who started it, or as the automation [CONN-R3
       expect.anything(),
       ADA,
       expect.anything(),
+      { reservedExternalItemId: true },
     );
     expect(getProjectAuthContext).not.toHaveBeenCalled();
   });
@@ -1185,12 +1186,19 @@ describe('a folder’s project is found, made and renamed [CONN-R37]', () => {
         teamIds: ['team_sales'],
       }),
     ).resolves.toEqual({ ok: true, projectId: 'proj_new' });
-    expect(createProject).toHaveBeenCalledWith(expect.anything(), SYSTEM, {
-      name: 'Acme AG',
-      externalItemId: `webdav-folder:${ADA_SCOPE}#oc-fileid%3A1001`,
-      teamIds: ['team_sales'],
-      deriveKeyOnCollision: true,
-    });
+    // The one door that may make a project under a key the platform keeps for
+    // a folder: it says so.
+    expect(createProject).toHaveBeenCalledWith(
+      expect.anything(),
+      SYSTEM,
+      {
+        name: 'Acme AG',
+        externalItemId: `webdav-folder:${ADA_SCOPE}#oc-fileid%3A1001`,
+        teamIds: ['team_sales'],
+        deriveKeyOnCollision: true,
+      },
+      { reservedExternalItemId: true },
+    );
   });
 
   it('derives the task prefix again when a create beside it took the one it had [CONN-R37]', async () => {

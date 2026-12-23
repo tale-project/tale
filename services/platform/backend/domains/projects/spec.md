@@ -68,6 +68,19 @@ The key is the short code in front of its task numbers. A key another project ha
 - **Example**: A project with the key `OPS` exists. Noah creates another with the key `ops` →
   refused.
 
+### PROJ-R31 · A key that begins like a folder's key is the platform's own
+
+An external ID that begins with `webdav-folder:` is the key of a project that Projects from folders
+keeps for one folder of a server, and only that automation makes a project under one. Creating a
+project with such an ID, or re-keying a project to one, is refused
+(`PROJECT_EXTERNAL_ITEM_ID_INVALID`), and nothing is saved: everyone who can read a project reads
+its key, and the automation hands a folder's files to the project it finds by the folder's key. A
+project that holds such a key may be asked for it again, or release it.
+
+- **Example**: Noah, an editor, copies the key of the project "Acme AG" and changes its last digits
+  to those the NAS will give its next folder, then creates a project under that key → refused. When
+  the folder appears, the automation makes its project, open to the teams it was told.
+
 ### PROJ-R6 · Project instructions are held to one length limit, wherever they are written
 
 Text over the limit is refused (`PROJECT_INSTRUCTIONS_TOO_LONG`), with a message that names
