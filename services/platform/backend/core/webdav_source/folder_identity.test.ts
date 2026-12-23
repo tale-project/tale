@@ -379,8 +379,12 @@ describe('resolveById', () => {
   it('finds nothing when no folder has the id, and does not guess by name [WDSRC-R32]', async () => {
     server(renamed());
     expect(await resolveById(session, '/Projects', 'oc-fileid:99')).toBeNull();
-    server(renamed());
-    expect(await resolveById(session, '/Projects', 'Alpha')).toBeNull();
+    // The name a folder had, and the names two folders have now: each is a
+    // name that could stand in for an id, and none of them is one.
+    for (const name of ['Alpha', 'Alpha 2027', 'Beta']) {
+      server(renamed());
+      expect(await resolveById(session, '/Projects', name)).toBeNull();
+    }
   });
 
   it('finds nothing when the server serves no ids, or repeats one [WDSRC-R32]', async () => {
