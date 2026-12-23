@@ -43,6 +43,7 @@ export const TRIGGER_ISSUE_CODES = [
   'input.reserved_key',
   'input.too_large',
   'input.unstorable_text',
+  'input.member_not_allowed',
   'event.required',
   'event.unknown',
 ] as const;

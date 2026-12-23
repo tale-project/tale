@@ -2136,11 +2136,13 @@ export async function setTriggerInTx(
       previous: before?.input ?? null,
     });
     if (memberRefusal !== null) {
-      throw new AutomationError(
-        'AUTOMATION_TRIGGER_INVALID',
-        memberRefusal,
-        400,
-      );
+      throw triggerRefusal([
+        {
+          path: 'input.member',
+          code: 'input.member_not_allowed',
+          message: memberRefusal,
+        },
+      ]);
     }
     // Who answers for that member from now on, kept on the row: a run asks it
     // when the step opens the connection, whatever the order in which

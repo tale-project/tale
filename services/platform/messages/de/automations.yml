@@ -505,6 +505,7 @@ trigger:
       reservedKey: 'Entferne {keys}: Diese Felder setzt der Trigger selbst.'
       tooLarge: 'Die feste Eingabe ist größer als 16 KiB.'
       unstorableText: 'Die feste Eingabe enthält ein Zeichen, das sich nicht speichern lässt: ein NUL-Zeichen oder ein halbes Emoji.'
+      memberNotAllowed: 'Die NAS-Verbindung einer Person nutzen nur Automatisierungen, die diese Person oder ein Admin eingerichtet hat. Nur dieses Mitglied, ein Inhaber oder ein Admin kann es in diesem Trigger nennen.'
     event:
       required: 'Wähle ein Ereignis.'
       unknown: 'Dieses Ereignis löst Tale nicht aus.'

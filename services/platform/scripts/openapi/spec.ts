@@ -6170,7 +6170,9 @@ export function buildSpec(): Json {
         'unknown key (`INVALID_BODY`, named under `data.issues`). A rule the ' +
         'trigger breaks (a schedule with neither a repeat rule nor a cron, ' +
         'or both; a time not written HH:MM; a blank or unknown zone; a fixed ' +
-        'input naming a field the trigger sets) answers 400 ' +
+        'input naming a field the trigger sets, or changing `member` to ' +
+        'someone other than the caller in an automation with a Projects from ' +
+        'folders step, unless the caller is an owner or admin) answers 400 ' +
         '`AUTOMATION_TRIGGER_INVALID` with each problem under ' +
         '`data.issues` (`{path, code, message}`). The PUT is a full ' +
         'replace: send back the `startDate` and `input` `GET …/triggers` ' +
@@ -6233,7 +6235,7 @@ export function buildSpec(): Json {
         '404': errorResponse('Automation not found'),
         ...standardErrors,
         '400': errorResponse(
-          'Invalid body (`INVALID_BODY` — an unknown key, a key that belongs to another kind, each named under `data.issues`), or a trigger that breaks a rule or could never fire (`AUTOMATION_TRIGGER_INVALID`, each problem under `data.issues` as `{path, code, message}`): neither a repeat rule nor a cron, or both; a repeat rule without a time zone, with a time not written HH:MM, more than 12 times, an interval it does not offer, a day the month never has, a window whose start equals its end or in which it never runs, or a start date that is no calendar day; a cron that matches nothing (including a day no named month has, `0 0 30 2 *`); a blank time zone or one that is not an IANA zone; a fixed input that is not an object, names a field the trigger sets, or is larger than 16 KiB; an event the platform does not raise',
+          'Invalid body (`INVALID_BODY` — an unknown key, a key that belongs to another kind, each named under `data.issues`), or a trigger that breaks a rule or could never fire (`AUTOMATION_TRIGGER_INVALID`, each problem under `data.issues` as `{path, code, message}`): neither a repeat rule nor a cron, or both; a repeat rule without a time zone, with a time not written HH:MM, more than 12 times, an interval it does not offer, a day the month never has, a window whose start equals its end or in which it never runs, or a start date that is no calendar day; a cron that matches nothing (including a day no named month has, `0 0 30 2 *`); a blank time zone or one that is not an IANA zone; a fixed input that is not an object, names a field the trigger sets, or is larger than 16 KiB; a fixed input that changes `member`, in an automation with a Projects from folders step, to someone other than the caller unless the caller is an owner or admin (`input.member_not_allowed`: a person’s own NAS connection is used only by automations that person, or an admin, has set up); an event the platform does not raise',
         ),
       },
     },

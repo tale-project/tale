@@ -527,9 +527,10 @@ interval the rule does not offer, a day the named month never has, a window whos
 end or in which no start ever falls, or a start date that is not a calendar day; a repeat rule
 without a time zone; a time zone that is blank or does not exist; an event trigger without an
 event name, or with a name the platform never raises; a fixed input that is not a JSON object,
-names a field the trigger sets itself, or is larger than 16 KiB; and a field that belongs to
-another kind of trigger, such as a cron expression on a webhook. A window may run overnight,
-from 22:00 to 06:00.
+names a field the trigger sets itself, or is larger than 16 KiB; in an automation with a step that
+opens a member's own connection, a member the writer may not name (`input.member_not_allowed`,
+`AUTO-R81`); and a field that belongs to another kind of trigger, such as a cron expression on a
+webhook. A window may run overnight, from 22:00 to 06:00.
 
 - **Example**: Noah saves a schedule with the cron expression `0 0 30 2 *` → refused, with the
   message "day-of-month 30 never occurs in month 2", and the trigger he had stays.

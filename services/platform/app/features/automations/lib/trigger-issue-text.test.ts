@@ -143,6 +143,32 @@ describe('triggerRefusalText', () => {
     ).toBe("Tale doesn't raise this event. is too short");
   });
 
+  it('says the refusal of a member whose own connection the writer may not lend in the reader’s language, never in the server’s English [AUTO-R81]', () => {
+    const error = refusal({
+      code: 'AUTOMATION_TRIGGER_INVALID',
+      message: 'The server’s English sentence.',
+      issues: [
+        {
+          path: 'input.member',
+          code: 'input.member_not_allowed',
+          message: 'The server’s English sentence.',
+        },
+      ],
+    });
+    expect(triggerRefusalText(error, context('en'))).toBe(
+      "A person's own NAS connection is used only by automations that person, or an admin, has set up. Only that member, or an owner or admin, can name them in this trigger.",
+    );
+    expect(triggerRefusalText(error, context('de'))).toBe(
+      'Die NAS-Verbindung einer Person nutzen nur Automatisierungen, die diese Person oder ein Admin eingerichtet hat. Nur dieses Mitglied, ein Inhaber oder ein Admin kann es in diesem Trigger nennen.',
+    );
+    expect(triggerRefusalText(error, context('fr'))).toBe(
+      'La connexion NAS d’une personne n’est utilisée que par les automatisations que cette personne, ou un admin, a mises en place. Seul ce membre, un propriétaire ou un admin peut le désigner dans ce déclencheur.',
+    );
+    expect(triggerRefusalText(error, context('de-CH'))).toBe(
+      triggerRefusalText(error, context('de')),
+    );
+  });
+
   it('falls back to the store’s sentence for a refusal without problems', () => {
     expect(
       triggerRefusalText(
