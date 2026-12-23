@@ -14,6 +14,8 @@ import type {
 } from '@tale/shared/schemas/projects';
 import type { SetProjectTaskReviewerInput } from '@tale/shared/schemas/task-review';
 
+import type { DocumentSyncHealth } from '@/types/documents';
+
 /** One agent a project chat may answer as: one of the project's own agents,
  * never its standard agent. */
 export interface ChatAgentChoice {
@@ -331,7 +333,18 @@ export interface ProjectsContract {
   'projects/queries:listProjectFolders': {
     kind: 'query';
     args: { organizationId: string; projectId: string };
-    returns: Array<{ _id: string; name: string; parentId: undefined | string }>;
+    returns: Array<{
+      _id: string;
+      name: string;
+      parentId: undefined | string;
+      /** Set on the folder the project's sync fills: the sync and how it is
+       * doing. */
+      syncConfigId?: string;
+      sync?: DocumentSyncHealth;
+      /** At, inside or above the folder the sync fills: the sync's to keep,
+       * so the row offers no delete. */
+      inSyncedTree?: boolean;
+    }>;
   };
   'projects/queries:listProjects': {
     kind: 'query';

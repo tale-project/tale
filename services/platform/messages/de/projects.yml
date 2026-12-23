@@ -200,6 +200,7 @@ files:
   folderDeleteProtected:
     Eine kontrollierte Datei in diesem Ordner hat eine freigegebene Version
     und ist damit ein aufbewahrter Datensatz — verschiebe sie zuerst.
+  folderDeleteSyncManaged: Dieser Ordner wird mit einem Server abgeglichen — beende zuerst die Synchronisierung, bevor du ihn löschst.
   folderDeleteAction: Ordner löschen
   folderDeleteConfirm:
     „{folder}“ mitsamt Inhalt löschen? Die Dateien werden aus

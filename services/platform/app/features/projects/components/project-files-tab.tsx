@@ -46,6 +46,7 @@ import { DocumentDeleteDialog } from '@/app/features/documents/components/docume
 import { DocumentHistoryDialog } from '@/app/features/documents/components/document-history-dialog';
 import { DocumentPreviewDialog } from '@/app/features/documents/components/document-preview-dialog';
 import { DocumentRecordBadge } from '@/app/features/documents/components/document-record-badge';
+import { DocumentSourceIcon } from '@/app/features/documents/components/document-source-icon';
 import {
   useCreateFolder,
   useDeleteDocument,
@@ -929,9 +930,14 @@ export function ProjectFilesTab({
                     defaultValue:
                       'A controlled file in this folder has an approved version, which is a retained record — move it out first.',
                   })
-                : t('files.folderDeleteFailed', {
-                    defaultValue: "Couldn't delete the folder",
-                  }),
+                : code === 'FOLDER_SYNC_MANAGED'
+                  ? t('files.folderDeleteSyncManaged', {
+                      defaultValue:
+                        'This folder is kept in step with a server — stop the sync before deleting it.',
+                    })
+                  : t('files.folderDeleteFailed', {
+                      defaultValue: "Couldn't delete the folder",
+                    }),
           variant: 'destructive',
         });
       }
@@ -1183,6 +1189,17 @@ export function ProjectFilesTab({
               <span className="min-w-0 flex-1 truncate">{folder.name}</span>
             </TreeRowButton>
           </div>
+          {/* The folder the project's sync fills says so, and how the sync is
+              doing — a broken one opens its reason and the way back, as in the
+              library. */}
+          {folder.sync !== undefined ? (
+            <DocumentSourceIcon
+              sourceProvider={folder.sync.provider}
+              sourceMode="auto"
+              syncHealth={folder.sync}
+              itemName={folder.name}
+            />
+          ) : null}
           {canEdit ? (
             <>
               <IconButton
@@ -1194,15 +1211,19 @@ export function ProjectFilesTab({
                 })}
                 onClick={() => setCreateFolderParent({ parentId: folder._id })}
               />
-              <IconButton
-                icon={Trash2}
-                variant="ghost"
-                size="sm"
-                aria-label={t('files.folderDeleteAction', {
-                  defaultValue: 'Delete folder',
-                })}
-                onClick={() => setConfirmDeleteFolder(folder)}
-              />
+              {/* At, inside or above the folder the sync fills, a delete would
+                  only be redone by the next run, and the server refuses it. */}
+              {folder.inSyncedTree === true ? null : (
+                <IconButton
+                  icon={Trash2}
+                  variant="ghost"
+                  size="sm"
+                  aria-label={t('files.folderDeleteAction', {
+                    defaultValue: 'Delete folder',
+                  })}
+                  onClick={() => setConfirmDeleteFolder(folder)}
+                />
+              )}
             </>
           ) : null}
         </HStack>

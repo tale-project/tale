@@ -608,6 +608,11 @@ export const documentReadAdapters: Record<string, ReadAdapter> = {
                   _id: row.id,
                   name: row.name,
                   ...(row.parentId !== null ? { parentId: row.parentId } : {}),
+                  ...(row.syncConfigId !== undefined
+                    ? { syncConfigId: row.syncConfigId }
+                    : {}),
+                  ...(row.sync !== undefined ? { sync: row.sync } : {}),
+                  ...(row.inSyncedTree === true ? { inSyncedTree: true } : {}),
                 }) as ProjectFolderItem,
             ),
           (error: unknown) => {
