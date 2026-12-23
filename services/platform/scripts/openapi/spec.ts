@@ -6179,9 +6179,10 @@ export function buildSpec(): Json {
         'unknown key (`INVALID_BODY`, named under `data.issues`). A rule the ' +
         'trigger breaks (a schedule with neither a repeat rule nor a cron, ' +
         'or both; a time not written HH:MM; a blank or unknown zone; a fixed ' +
-        'input naming a field the trigger sets, or changing `member` to ' +
-        'someone other than the caller in an automation with a Projects from ' +
-        'folders step, unless the caller is an owner or admin) answers 400 ' +
+        'input naming a field the trigger sets, or naming a member and ' +
+        'differing from the one stored, in an automation with a Projects ' +
+        'from folders step, unless the caller is that member or an owner or ' +
+        'admin) answers 400 ' +
         '`AUTOMATION_TRIGGER_INVALID` with each problem under ' +
         '`data.issues` (`{path, code, message}`). The PUT is a full ' +
         'replace: send back the `startDate` and `input` `GET …/triggers` ' +
