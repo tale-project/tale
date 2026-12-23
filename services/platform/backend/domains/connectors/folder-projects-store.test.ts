@@ -1663,6 +1663,24 @@ describe('a member’s own connection is lent only to a run they, or an admin, s
     });
   });
 
+  it('asks with what the run was started with, which a trigger’s fixed input is part of [CONN-R46]', async () => {
+    const input = { member: 'user_ada', baseFolder: '/Clients' };
+    vi.mocked(getRun).mockResolvedValue({
+      name: 'nightly',
+      version: 3,
+      startedBy: 'trigger:trg_1',
+      input,
+    } as never);
+    const { sql } = recordingSql();
+    const run = await open({ sql });
+    await run.listFolders({ member: 'user_ada', baseFolder: '/clients' });
+    expect(mayRunUseConnectionOf).toHaveBeenCalledWith(sql, {
+      organizationId: 'org_1',
+      run: expect.objectContaining({ startedBy: 'trigger:trg_1', input }),
+      member: 'user_ada',
+    });
+  });
+
   it('asks about the subautomations the step sits in, as well as the run’s own version [CONN-R46]', async () => {
     vi.mocked(getRun).mockResolvedValue({
       name: 'nightly',

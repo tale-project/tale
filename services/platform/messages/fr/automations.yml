@@ -505,7 +505,7 @@ trigger:
       reservedKey: 'Retire {keys} : le déclencheur définit ces champs lui-même.'
       tooLarge: 'L’entrée fixe dépasse 16 Kio.'
       unstorableText: 'L’entrée fixe contient un caractère impossible à enregistrer : un caractère NUL ou la moitié d’un emoji.'
-      memberNotAllowed: 'La connexion NAS d’une personne n’est utilisée que par les automatisations que cette personne, ou un admin, a mises en place. Seul ce membre, un propriétaire ou un admin peut le désigner dans ce déclencheur.'
+      memberNotAllowed: 'La connexion NAS d’une personne n’est utilisée que par les automatisations que cette personne, ou un admin, a mises en place. Seul ce membre, un propriétaire ou un admin peut modifier l’entrée fixe de ce déclencheur.'
     event:
       required: 'Choisis un événement.'
       unknown: 'Tale ne déclenche pas cet événement.'

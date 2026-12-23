@@ -528,8 +528,8 @@ end or in which no start ever falls, or a start date that is not a calendar day;
 without a time zone; a time zone that is blank or does not exist; an event trigger without an
 event name, or with a name the platform never raises; a fixed input that is not a JSON object,
 names a field the trigger sets itself, or is larger than 16 KiB; in an automation with a step that
-opens a member's own connection, a member the writer may not name (`input.member_not_allowed`,
-`AUTO-R81`); and a field that belongs to another kind of trigger, such as a cron expression on a
+opens a member's own connection, an input that names a member and differs from the stored one when
+the writer is neither that member nor an owner or admin (`input.member_not_allowed`, `AUTO-R81`); and a field that belongs to another kind of trigger, such as a cron expression on a
 webhook. A window may run overnight, from 22:00 to 06:00.
 
 - **Example**: Noah saves a schedule with the cron expression `0 0 30 2 *` → refused, with the
@@ -861,28 +861,35 @@ member of the organization.
 
 ### AUTO-R81 · A trigger that lends a member's connection is saved only by them or an admin
 
-Editing a trigger's fixed input makes no new version, so the version's author never answers for the
-member it names; the save does. A save that names a member the stored trigger did not, for an
+Editing a trigger's fixed input makes no new version, so the version's author never answers for what
+it names; the save does. A save that names a member and changes the input the trigger stores —
+another member, another base folder, other teams, another choice for a gone folder — for an
 automation that has a step acting with a member's own connection (Projects from folders), is
 refused (`AUTOMATION_TRIGGER_INVALID`) unless the person who saves it is that member or an owner or
-admin. A save that leaves the member as it was, names none, or belongs to an automation with no such
-step is not asked, and a write that names no person, the platform's own, may name no one.
+admin. A save that leaves the input as it was (a new schedule, the trigger switched on or off),
+names no member, or belongs to an automation with no such step is not asked, and a write that names
+no person, the platform's own, may name no one.
 
 The save asks only while a version that is newest or live has such a step, and the order in which
 versions are saved and put live is anyone's to choose, so the trigger also remembers who named its
-member: whoever saves a member it did not name. The same member saved again leaves it as it was
-while the one remembered may still name them, and otherwise passes to the member or an owner or
-admin who saves it. A run asks the one remembered when its step opens the connection (`CONN-R46`).
+member and the whole input they named them with: whoever saves an input that is not the one
+remembered. The same input saved again leaves it as it was while the one remembered may still name
+the member, and otherwise passes to the member or an owner or admin who saves it. A run asks the one
+remembered, and that the input the trigger holds now is the one they named, when its step opens the
+connection (`CONN-R46`): an input changed by a write that remembers nothing lends nothing.
 
 - **Example**: Noah, a Developer, changes the member of Lena's "clients-from-the-nas" trigger to
-  Lena → the save is refused and the trigger is as it was. He changes only its base folder → it is
-  saved, and Lena is still the one who named the member. Lena changes the member to Noah → it is
-  saved.
+  Lena → the save is refused and the trigger is as it was. He changes only its base folder to the
+  root of the server → refused the same way. He saves it as it is, or moves its schedule → it is
+  saved, and Lena is still the one who named Mia. Lena changes the member to Noah → it is saved.
 - **Example**: Noah saves a version of "clients-from-the-nas" with no such step and puts it live, so
   that none of its versions that count has the step. He names Ivy in its trigger → the save is
-  taken, and the trigger remembers Noah as the one who named her. Lena saves the trigger with Ivy
-  still in it → it remembers Lena instead. Mia sets up her own pass, and Lena later moves its
-  schedule → Mia is still the one it remembers.
+  taken, and the trigger remembers Noah as the one who named her, with that input. Lena saves the
+  trigger with Ivy still in it → it remembers Lena instead. Mia sets up her own pass, and Lena later
+  moves its schedule → Mia is still the one it remembers.
+- **Example**: A server still on the previous image saves Lena's trigger with another folder and
+  forgets to say who → the trigger holds an input nobody named, and its next run fails until Lena,
+  or Mia, saves the trigger again.
 
 ## When a run ends
 

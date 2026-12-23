@@ -2067,8 +2067,10 @@ output:
       `automations.trigger.issues.input.memberNotAllowed` in the language of
       the app: a person's own NAS connection is used only by automations that
       person, or an admin, has set up. The trigger keeps the member it had.
-      Change only `baseFolder` and save → saved. As the Admin, change `member`
-      → saved.
+      Change only `baseFolder`, or `teamIds`, and save → refused the same
+      way, and the trigger keeps its folder and its teams; save it as it is,
+      or change only its schedule → saved. As the Admin, change `member` or
+      `baseFolder` → saved.
 
 ## Boundary & error tests
 

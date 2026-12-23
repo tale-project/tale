@@ -351,7 +351,7 @@ runtime:
       fix: "{why, select, teams {Indique un membre d’une des équipes ou un Admin, ou laisse les équipes vides pour que les projets soient ouverts à tous les membres.} other {Indique un membre qui a le rôle Éditeur ou un rôle supérieur.}}"
     FOLDER_PROJECTS_CONNECTION_NOT_THEIRS:
       title: Cette automatisation ne peut pas utiliser la connexion de ce membre
-      explanation: La connexion NAS d’une personne n’est utilisée que par les automatisations que cette personne, ou un admin, a mises en place. Cette automatisation, ou une qu’elle appelle, a été enregistrée en dernier par quelqu’un d’autre, ou quelqu’un d’autre a nommé le membre en dernier dans son déclencheur, ou cette exécution a été lancée par quelqu’un d’autre ; la connexion n’a donc pas été ouverte et rien n’a été modifié.
+      explanation: La connexion NAS d’une personne n’est utilisée que par les automatisations que cette personne, ou un admin, a mises en place. Cette automatisation, ou une qu’elle appelle, a été enregistrée en dernier par quelqu’un d’autre, ou quelqu’un d’autre a modifié en dernier ce que son déclencheur désigne, ou cette exécution a été lancée par quelqu’un d’autre ; la connexion n’a donc pas été ouverte et rien n’a été modifié.
       cause: "La connexion propre de {member} ne peut pas être utilisée ici : ni {member} ni un propriétaire ou un admin n’a mis en place cette automatisation."
       fix: Demande à {member}, ou à un propriétaire ou un admin, d’enregistrer une nouvelle version de l’automatisation, puis son déclencheur, ou de la recréer depuis le modèle, et relance ensuite.
     FOLDER_PROJECTS_BASE_FOLDER_SYNCED:

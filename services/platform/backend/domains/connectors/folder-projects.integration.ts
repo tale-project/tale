@@ -26,9 +26,13 @@
  * said in words and make nothing; a person's own connection is used only by
  * an automation that person, or an admin, set up (at the template, at the
  * trigger's save, and at run time, whatever the order in which versions were
- * saved and put live); a sync that holds the base folder, the library's or
- * another project's, stops the run before a project is made, and one that
- * holds a folder keeps only that folder's project from being made; another
+ * saved and put live), and so is what it reads: a developer cannot change the
+ * folder or the teams of an admin's pass, and an input changed behind the
+ * namer's back lends nothing; a sync that holds the base folder, the library's
+ * (until it is stopped, or when it was made for another address of the
+ * member's server) or another project's, stops the run before a project is
+ * made, and one that holds a folder keeps only that folder's project from
+ * being made; another
  * organization reading the same folders with the same member makes projects
  * of its own and never touches these; a refused password renames nothing, and
  * the rename it held back arrives with the password; and a listing the
@@ -537,6 +541,30 @@ async function prove(
         ...(start ? { start: true } : {}),
       },
     );
+  /** The fixed input a trigger holds, as the database keeps it. */
+  const inputOf = async (name = automation): Promise<Record<string, unknown>> =>
+    z.record(z.string(), z.unknown()).parse(
+      (
+        await sql<{ input: unknown }[]>`
+            SELECT run_input AS input FROM app.automation_triggers
+            WHERE org_id = ${owner.orgId} AND name = ${name}
+          `
+      )[0]?.input ?? {},
+    );
+  /** The trigger's save, through the app's own door: who saves it decides who
+   * answers for the member it names and for what it reads. */
+  const bindTrigger = (
+    cookie: string,
+    input: Record<string, unknown>,
+    name = automation,
+  ) =>
+    api(cookie, owner.orgId, 'POST', `/automations/${name}/trigger`, {
+      kind: 'schedule',
+      repeat: { frequency: 'hourly', interval: 1, minute: 0 },
+      timezone: 'UTC',
+      enabled: true,
+      input,
+    });
   const created = await instantiate(lena.cookie, automation, true);
   const createdBody = z
     .looseObject({
@@ -738,11 +766,12 @@ async function prove(
   const afterLeave = await projectsOf(owner.orgId);
   const betaLeft = afterLeave.find((project) => project.id === beta?.id);
   const auditAfterLeave = await auditCount(owner.orgId);
-  await sql`
-    UPDATE app.automation_triggers
-    SET run_input = jsonb_set(run_input, '{onFolderGone}', '"archive"')
-    WHERE org_id = ${owner.orgId} AND name = ${automation}
-  `;
+  // Through the trigger's own save, by the admin who set the pass up: an input
+  // changed any other way is not the one a person vouched for, and lends nothing.
+  await bindTrigger(lena.cookie, {
+    ...(await inputOf()),
+    onFolderGone: 'archive',
+  });
   const archived = await fire(owner.orgId, automation);
   const afterArchive = await projectsOf(owner.orgId);
   const betaArchived = afterArchive.find((project) => project.id === beta?.id);
@@ -888,37 +917,26 @@ async function prove(
     `admin names Mia → ${created.status}, developer names Mia → ${noahNamesMia.status} (${noahRefusal.data?.fields?.map((field) => `${field.field}:${field.code}`).join(',') ?? 'no fields'}), versions saved by the refusal=${savedByRefusal} (want 0), developer names himself → ${noahNamesHimself.status}`,
   );
 
-  const inputOf = async (name = automation): Promise<Record<string, unknown>> =>
-    z.record(z.string(), z.unknown()).parse(
-      (
-        await sql<{ input: unknown }[]>`
-            SELECT run_input AS input FROM app.automation_triggers
-            WHERE org_id = ${owner.orgId} AND name = ${name}
-          `
-      )[0]?.input ?? {},
-    );
-  const bindTrigger = (
-    cookie: string,
-    input: Record<string, unknown>,
-    name = automation,
-  ) =>
-    api(cookie, owner.orgId, 'POST', `/automations/${name}/trigger`, {
-      kind: 'schedule',
-      repeat: { frequency: 'hourly', interval: 1, minute: 0 },
-      timezone: 'UTC',
-      enabled: true,
-      input,
-    });
   const current = await inputOf();
   const noahChangesMember = await bindTrigger(noah.cookie, {
     ...current,
     member: lena.userId,
   });
   const afterRefusedBind = await inputOf();
+  // What the member's connection reads is the admin's word too: the developer
+  // cannot point it at the root of the server, nor at other teams.
   const noahChangesFolder = await bindTrigger(noah.cookie, {
     ...current,
-    baseFolder: '/Clients',
+    baseFolder: '/',
   });
+  const afterRefusedFolder = await inputOf();
+  const noahChangesTeams = await bindTrigger(noah.cookie, {
+    ...current,
+    teamIds: [],
+  });
+  const afterRefusedTeams = await inputOf();
+  // A save that leaves the input as it is changes nothing for anyone.
+  const noahSavesItAsItIs = await bindTrigger(noah.cookie, current);
   const lenaChangesMember = await bindTrigger(lena.cookie, {
     ...current,
     member: noah.userId,
@@ -926,15 +944,22 @@ async function prove(
   const afterAdminBind = await inputOf();
   await bindTrigger(lena.cookie, { ...current, member: mia.userId });
   record(
-    'folder projects: the trigger’s save refuses a developer who names another member, takes a save that leaves the member alone, and takes an admin naming anyone',
+    'folder projects: the trigger’s save refuses a developer who names another member or changes what the member’s connection reads, takes a save that leaves the input alone, and takes an admin naming anyone',
     noahChangesMember.status === 400 &&
       refusalOf(noahChangesMember.body).error ===
         'AUTOMATION_TRIGGER_INVALID' &&
       afterRefusedBind.member === mia.userId &&
-      noahChangesFolder.status === 200 &&
+      noahChangesFolder.status === 400 &&
+      refusalOf(noahChangesFolder.body).error ===
+        'AUTOMATION_TRIGGER_INVALID' &&
+      afterRefusedFolder.baseFolder === current.baseFolder &&
+      noahChangesTeams.status === 400 &&
+      JSON.stringify(afterRefusedTeams.teamIds) ===
+        JSON.stringify(current.teamIds) &&
+      noahSavesItAsItIs.status === 200 &&
       lenaChangesMember.status === 200 &&
       afterAdminBind.member === noah.userId,
-    `developer names the admin → ${noahChangesMember.status} (${refusalOf(noahChangesMember.body).error ?? 'no code'}), the member stays ${afterRefusedBind.member === mia.userId ? 'Mia' : 'changed'}; developer edits the folder only → ${noahChangesFolder.status}; admin names the developer → ${lenaChangesMember.status}, now ${afterAdminBind.member === noah.userId ? 'the developer' : 'unchanged'}`,
+    `developer names the admin → ${noahChangesMember.status} (${refusalOf(noahChangesMember.body).error ?? 'no code'}), the member stays ${afterRefusedBind.member === mia.userId ? 'Mia' : 'changed'}; developer points it at the root → ${noahChangesFolder.status}, the folder stays ${String(afterRefusedFolder.baseFolder)}; developer drops the teams → ${noahChangesTeams.status}; developer saves it as it is → ${noahSavesItAsItIs.status}; admin names the developer → ${lenaChangesMember.status}, now ${afterAdminBind.member === noah.userId ? 'the developer' : 'unchanged'}`,
   );
 
   // Run time: a developer saves a new version of the admin's automation, and
@@ -1102,6 +1127,35 @@ async function prove(
       afterNamedAgain.pass.failed === 0 &&
       (await projectCount(owner.orgId)) === countBeforeOrder,
     `admin names Mia → ${lenaNamesMia.status}; ${describePass(afterNamedAgain)}, projects ${countBeforeOrder} → ${await projectCount(owner.orgId)} (want equal: Mia's projects are the ones there already)`,
+  );
+
+  // A write that kept no namer, as the previous image's would, changes the
+  // stored input alone: the input a run then holds is not the one the admin
+  // vouched for, and lends nothing until she saves the input she means.
+  await sql`
+    UPDATE app.automation_triggers
+    SET run_input = jsonb_set(run_input, '{baseFolder}', '"/"')
+    WHERE org_id = ${owner.orgId} AND name = ${orderName}
+  `;
+  const countBeforeStale = await projectCount(owner.orgId);
+  const stale = await fire(owner.orgId, orderName);
+  const countAfterStale = await projectCount(owner.orgId);
+  const lenaRestores = await bindTrigger(
+    lena.cookie,
+    { ...orderInput, member: mia.userId },
+    orderName,
+  );
+  const afterRestored = await fire(owner.orgId, orderName);
+  record(
+    'folder projects: an input a write changed without its namer lends nothing, and the admin’s save of the input she means makes the pass run again',
+    stale.status !== 'success' &&
+      stale.failure.includes('FOLDER_PROJECTS_CONNECTION_NOT_THEIRS') &&
+      countAfterStale === countBeforeStale &&
+      lenaRestores.status === 200 &&
+      afterRestored.status === 'success' &&
+      afterRestored.pass?.failed === 0 &&
+      (await projectCount(owner.orgId)) === countBeforeStale,
+    `the stored folder changed under the namer: ${describePass(stale)}, names the rule=${stale.failure.includes('FOLDER_PROJECTS_CONNECTION_NOT_THEIRS')}, projects ${countBeforeStale} → ${countAfterStale} (want equal); the admin saves the input again → ${lenaRestores.status}, then ${describePass(afterRestored)}`,
   );
 
   // ------------- 8. a sync that holds the base folder stops the whole run,
