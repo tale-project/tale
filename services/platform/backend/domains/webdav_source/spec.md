@@ -318,9 +318,10 @@ is not archived; the refusal is the project's own. A library sync is stopped as 
 ## A folder's stable id
 
 Some servers give a folder an id that outlives its name: Nextcloud and ownCloud, another Tale's
-WebDAV door. Tale reads it where the server serves one, never asks a server for one in a sync, and
-never takes a path for an id. What a feature does with an id (naming a project after a folder,
-following a renamed synced folder) is not covered here; see Not yet.
+WebDAV door. Tale reads it where the server serves one, never asks a server for one when it reads
+the files of a sync (WDSRC-R29), and never takes a path for an id. What a feature does with an id
+(naming a project after a folder) is not covered here; a project's sync that follows its folder by
+the id is the next section's.
 
 ### WDSRC-R27 · A folder's id is read from the properties a server serves it under
 
