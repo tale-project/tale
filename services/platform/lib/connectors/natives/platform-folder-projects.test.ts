@@ -550,6 +550,27 @@ describe('the member must be active and their connection must work [CONN-R34]', 
     });
   });
 
+  it('says the member by the name the organization has for them, and by the id only when it has none [CONN-R45]', async () => {
+    const named = harness(newWorld({ folders: [ACME] }));
+    named.runFor().mayMemberSync.mockResolvedValueOnce({
+      ok: false,
+      why: 'role',
+      name: 'Ada Lovelace',
+    });
+    expect(causeOf(await refusalOf(named.sync()))).toMatchObject({
+      reason: 'FOLDER_PROJECTS_MEMBER_CANNOT_SYNC',
+      params: { member: 'Ada Lovelace', why: 'role' },
+    });
+    const unnamed = harness(newWorld({ folders: [ACME] }));
+    unnamed.runFor().mayMemberSync.mockResolvedValueOnce({
+      ok: false,
+      why: 'role',
+    });
+    expect(causeOf(await refusalOf(unnamed.sync()))).toMatchObject({
+      params: { member: 'user_ada', why: 'role' },
+    });
+  });
+
   it('asks the member’s rights for the teams the projects would open to, each once [CONN-R45]', async () => {
     const h = harness(newWorld({ folders: [ACME] }));
     await h.sync({ teamIds: ['team_a', 'team_b', 'team_a'] });
@@ -1873,6 +1894,7 @@ describe('a person’s own connection is used only by an automation they, or an 
   const refusal: FolderProjectsRefusal = {
     kind: 'member_not_theirs',
     member: 'user_mia',
+    why: 'saved',
   };
 
   it('fails a sync and a preview with a cause that names the member, and makes nothing [CONN-R46]', async () => {
@@ -1884,13 +1906,46 @@ describe('a person’s own connection is used only by an automation they, or an 
       expect(error.code).toBe('LIVE_BODY_FAILED');
       expect(causeOf(error)).toMatchObject({
         reason: 'FOLDER_PROJECTS_CONNECTION_NOT_THEIRS',
-        params: { member: 'user_mia' },
+        params: { member: 'user_mia', why: 'saved' },
       });
     }
     const run = h.runFor();
     expect(run.createProject).not.toHaveBeenCalled();
     expect(run.ensureSync).not.toHaveBeenCalled();
     expect(world.projects).toEqual([]);
+  });
+
+  it('says the member by the name the organization has for them, and by the id only when it has none [CONN-R46]', async () => {
+    const h = harness(newWorld({ folders: [ACME] }));
+    h.runFor().listFolders.mockResolvedValueOnce({
+      ok: false,
+      refusal: { ...refusal, name: 'Mia Meier' },
+    });
+    expect(
+      causeOf(await refusalOf(h.sync({ member: 'user_mia' }))),
+    ).toMatchObject({
+      params: { member: 'Mia Meier', why: 'saved' },
+    });
+  });
+
+  it('tells a run someone else started from what someone else saved, in the cause and in the remedy it hints [CONN-R46]', async () => {
+    const h = harness(newWorld({ folders: [ACME] }));
+    h.runFor().listFolders.mockResolvedValueOnce({
+      ok: false,
+      refusal: { ...refusal, why: 'started' },
+    });
+    const started = await refusalOf(h.sync({ member: 'user_mia' }));
+    expect(causeOf(started)).toMatchObject({
+      reason: 'FOLDER_PROJECTS_CONNECTION_NOT_THEIRS',
+      params: { member: 'user_mia', why: 'started' },
+    });
+    expect(started.message).toContain('started');
+    expect(started.hint).toMatch(/start the run/);
+    expect(started.hint).not.toMatch(/save and deploy/);
+
+    h.runFor().listFolders.mockResolvedValueOnce({ ok: false, refusal });
+    const saved = await refusalOf(h.sync({ member: 'user_mia' }));
+    expect(saved.hint).toMatch(/save and deploy a new version/);
   });
 
   it('follows no renamed folder for a member nobody vouched for: the project keeps its name and its sync is not written [CONN-R46]', async () => {

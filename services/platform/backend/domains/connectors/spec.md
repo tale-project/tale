@@ -593,7 +593,12 @@ version, or a person remembered, nobody can be named for (a platform's write, a 
 organization or whose seat is disabled, a trigger saved before anyone was remembered, a trigger that
 is gone), a run the project's dispatch started and a run with no starter lend nothing. The step
 fails (`FOLDER_PROJECTS_CONNECTION_NOT_THEIRS`) before the connection is read, a `preview` as well
-as a `sync`, so no server is asked and nothing is made.
+as a `sync`, so no server is asked and nothing is made. The failure names the member as the
+organization does, by name and only without one by the id the step was given, and says which of two
+causes refused it, since each has its own remedy: the run was started by someone who is neither the
+member nor an owner or admin, so the member or an admin has to start it, or a schedule; or what it
+reads was saved by someone else, so the member or an admin saves the automation, and then its
+trigger, again.
 
 - **Example**: Lena, an Admin, set up the hourly pass for Mia → the runs read Mia's NAS. Noah, a
   Developer, saves and deploys a new version of it → the next run fails and says Mia's connection is
@@ -602,6 +607,9 @@ as a `sync`, so no server is asked and nothing is made.
   the deployed one. Noah starts the automation by hand and names Mia → it fails the same way. He tries to change only
   the base folder in its trigger → the save is refused, and the runs still read the folder Lena
   named.
+- **Example**: Noah, a Developer, selects Run now on Lena's pass for Mia → the run fails and says Mia
+  Meier's connection is used only by a run Mia or an admin started, and to ask Mia or an admin to
+  start it, or to let the schedule run it; nothing is made. Mia selects Run now → it reads her NAS.
 - **Example**: Lena, an Admin, set up the hourly "nightly" for Mia, and it calls "shared-sync", which
   holds the step. Noah, a Developer, saves a new version of "shared-sync" and puts it live → the next
   run of "nightly" fails and says Mia's connection is used only by an automation Mia or an admin set

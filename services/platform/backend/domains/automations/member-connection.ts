@@ -181,7 +181,7 @@ export interface MemberNaming {
  * whoever they are: the save asks nothing of an automation none of whose live
  * versions has a step that acts with a member's connection, so it cannot be
  * the only place that answers, and the run asks later whether the namer may
- * name the member (`mayRunUseConnectionOf`). A developer who edits the base
+ * name the member (`connectionRefusalOf`). A developer who edits the base
  * folder of an admin's pass therefore takes the naming from the admin, and the
  * pass stops until the member or an admin saves the trigger again. The same
  * input saved again (a new schedule, the trigger switched on) leaves the
@@ -293,24 +293,40 @@ async function triggerMayLend(
   });
 }
 
+/** Which of the two causes refused a run the use of a member's own connection,
+ * since each has its own remedy. */
+export type ConnectionRefusal =
+  /** The run was started by a person who is neither the member nor an owner
+   * or admin, or by nobody who can lend (the project's dispatch, no starter):
+   * whoever starts a run chooses its input, so saving a new version does not
+   * help; the member or an admin has to start it, or a schedule. */
+  | 'started'
+  /** What the run reads was saved by someone else: the version that runs, a
+   * subautomation it walks through, or the input its trigger holds. The
+   * member or an admin saves the automation, and its trigger, again. */
+  | 'saved';
+
 /**
- * Whether a run may use `member`'s own connection: the run is a version that
- * the member, or an owner or admin, saved, and — when a person started it,
- * which chooses its input — that person is the member or an owner or admin.
- * A step that sits in a subautomation runs inside the run's own, whose nodes
- * its caller's input and the document it names decide, so each subautomation
- * the run walked to reach the step (`documents`, outermost first) must have
- * been saved by one of them as well: the version that runs vouches for what it
- * says, not for a document somebody else may save under the name it calls.
- * A run a trigger started has its member from the trigger's fixed input, so
- * the person who named the member there answers too, for the whole input the
- * trigger holds, whatever the order in which versions were saved and put
- * live. One the project's dispatch started,
- * or that names no starter, is nobody's to lend with. A version or a namer
- * nobody can be named for (a platform write, a deleted account) lends
- * nothing: the answer is never "allowed" for want of a person.
+ * Why a run may not use `member`'s own connection, or null when it may: the
+ * run is a version that the member, or an owner or admin, saved, and — when a
+ * person started it, which chooses its input — that person is the member or an
+ * owner or admin. A step that sits in a subautomation runs inside the run's
+ * own, whose nodes its caller's input and the document it names decide, so
+ * each subautomation the run walked to reach the step (`documents`, outermost
+ * first) must have been saved by one of them as well: the version that runs
+ * vouches for what it says, not for a document somebody else may save under
+ * the name it calls. A run a trigger started has its member from the
+ * trigger's fixed input, so the person who named the member there answers
+ * too, for the whole input the trigger holds, whatever the order in which
+ * versions were saved and put live. One the project's dispatch started, or
+ * that names no starter, is nobody's to lend with. A version or a namer nobody
+ * can be named for (a platform write, a deleted account) lends nothing: the
+ * answer is never "allowed" for want of a person.
+ *
+ * The starter is asked first, before any version is read, so a refusal for it
+ * costs no query and says `started`; every other refusal says `saved`.
  */
-export async function mayRunUseConnectionOf(
+export async function connectionRefusalOf(
   db: Sql | TransactionSql,
   args: {
     organizationId: string;
@@ -326,7 +342,7 @@ export async function mayRunUseConnectionOf(
     documents?: ReadonlyArray<{ name: string; version: number }>;
     member: string;
   },
-): Promise<boolean> {
+): Promise<ConnectionRefusal | null> {
   const { organizationId, run, member } = args;
   const starter = parseRunStarter(run.startedBy);
   if (starter.kind === 'user' || starter.kind === 'api-key') {
@@ -337,10 +353,10 @@ export async function mayRunUseConnectionOf(
         member,
       }))
     ) {
-      return false;
+      return 'started';
     }
   } else if (starter.kind !== 'trigger') {
-    return false;
+    return 'started';
   }
   for (const document of [
     { name: run.name, version: run.version },
@@ -355,15 +371,15 @@ export async function mayRunUseConnectionOf(
       author === null ||
       !(await mayNameMember(db, { organizationId, actor: author, member }))
     ) {
-      return false;
+      return 'saved';
     }
   }
-  return starter.kind === 'trigger'
-    ? triggerMayLend(db, {
-        organizationId,
-        triggerId: starter.triggerId,
-        member,
-        runInput: run.input,
-      })
-    : true;
+  if (starter.kind !== 'trigger') return null;
+  const lends = await triggerMayLend(db, {
+    organizationId,
+    triggerId: starter.triggerId,
+    member,
+    runInput: run.input,
+  });
+  return lends ? null : 'saved';
 }

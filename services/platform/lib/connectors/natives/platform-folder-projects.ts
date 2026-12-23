@@ -107,14 +107,28 @@ export type FolderProjectsRefusal =
   | { kind: 'member_unknown'; member: string }
   /** The member named is active, but neither they nor an owner or admin set
    * this automation up (or started this run): a person's own connection is
-   * used only by an automation that person, or an admin, has set up. */
-  | { kind: 'member_not_theirs'; member: string }
+   * used only by an automation that person, or an admin, has set up. `why`
+   * says which cause: `started` (the run was started by someone who may not
+   * lend it) or `saved` (what it reads was saved by someone else). `name` is
+   * how the organization names the member, which a sentence says in place of
+   * the id the step was given. */
+  | {
+      kind: 'member_not_theirs';
+      member: string;
+      why: 'started' | 'saved';
+      name?: string;
+    }
   /** The member named is active, but their rights do not reach the projects
    * the call would make: `role` says their role may not add files to the
    * knowledge base, `teams` that they cannot open a project the named teams
    * hold. The sync of each project runs under their connection and with
-   * their rights. */
-  | { kind: 'member_cannot_sync'; member: string; why: 'role' | 'teams' }
+   * their rights. `name` is as above. */
+  | {
+      kind: 'member_cannot_sync';
+      member: string;
+      why: 'role' | 'teams';
+      name?: string;
+    }
   /** A password the server refused, or a host this deployment does not
    * admit; `detail` is the sentence to show. */
   | { kind: 'no_connection'; detail: string }
@@ -161,10 +175,15 @@ export type FolderProjectsListing =
     }
   | { readonly ok: false; readonly refusal: FolderProjectsRefusal };
 
-/** Whether a member's rights reach the projects a call would make. */
+/** Whether a member's rights reach the projects a call would make; when they
+ * do not, how the organization names the member, if it does. */
 export type FolderProjectsMemberCheck =
   | { readonly ok: true }
-  | { readonly ok: false; readonly why: 'role' | 'teams' };
+  | {
+      readonly ok: false;
+      readonly why: 'role' | 'teams';
+      readonly name?: string;
+    };
 
 /** Whether a server folder is free of every sync that would refuse the sync
  * of a folder of the pass: `detail` is the sentence the sync's own door
@@ -424,12 +443,21 @@ function refused(
       return new FolderProjectsFailure(
         action,
         'LIVE_BODY_FAILED',
-        `${at} reads the folders with the WebDAV connection of "${refusal.member}", and a person's own connection is used only by an automation that person, or an owner or admin, has set up`,
+        refusal.why === 'started'
+          ? `${at} reads the folders with the WebDAV connection of "${refusal.member}", and a person's own connection is used only by a run that person, or an owner or admin, started`
+          : `${at} reads the folders with the WebDAV connection of "${refusal.member}", and a person's own connection is used only by an automation that person, or an owner or admin, has set up`,
         {
           reason: 'FOLDER_PROJECTS_CONNECTION_NOT_THEIRS',
-          params: { member: refusal.member },
+          // The member as a person is named: by the name the organization
+          // has for them, else by the id the step was given.
+          params: {
+            member: refusal.name ?? refusal.member,
+            why: refusal.why,
+          },
         },
-        'have that member, or an owner or admin, save and deploy a new version of the automation and then save its trigger, or set it up again from the template',
+        refusal.why === 'started'
+          ? 'have that member, or an owner or admin, start the run, or let a schedule run it'
+          : 'have that member, or an owner or admin, save and deploy a new version of the automation and then save its trigger, or set it up again from the template',
       );
     case 'base_folder_synced':
       return new FolderProjectsFailure(
@@ -503,7 +531,7 @@ function refused(
           : `${at} gives each project the sync of its folder under the connection of "${refusal.member}", whose role may not add files to the knowledge base, and nothing was changed`,
         {
           reason: 'FOLDER_PROJECTS_MEMBER_CANNOT_SYNC',
-          params: { member: refusal.member, why: refusal.why },
+          params: { member: refusal.name ?? refusal.member, why: refusal.why },
         },
         refusal.why === 'teams'
           ? 'name a member of one of the teams, or an administrator, or leave the teams empty'
@@ -1010,6 +1038,7 @@ async function sync(
       kind: 'member_cannot_sync',
       member: input.member,
       why: may.why,
+      ...(may.name !== undefined && { name: may.name }),
     });
   }
 

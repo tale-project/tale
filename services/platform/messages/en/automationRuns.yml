@@ -352,8 +352,8 @@ runtime:
     FOLDER_PROJECTS_CONNECTION_NOT_THEIRS:
       title: This automation can't use that member's connection
       explanation: A person's own NAS connection is used only by automations that person, or an admin, has set up. This automation, or one it calls, was last saved by someone else, someone else last changed what its trigger names, or this run was started by someone else, so the connection wasn't opened and nothing was changed.
-      cause: "The own connection of {member} can't be used here: neither {member} nor an owner or admin set this automation up."
-      fix: Ask {member}, or an owner or admin, to save and deploy a new version of the automation and then save its trigger, or to create it again from the template, then run again.
+      cause: "{why, select, started {The own connection of {member} can't be used here: this run was started by someone who is neither {member} nor an owner or admin.} other {The own connection of {member} can't be used here: neither {member} nor an owner or admin set this automation up.}}"
+      fix: "{why, select, started {Ask {member}, or an owner or admin, to start the run, or let the schedule run it.} other {Ask {member}, or an owner or admin, to save and deploy a new version of the automation and then save its trigger, or to create it again from the template, then run again.}}"
     FOLDER_PROJECTS_BASE_FOLDER_SYNCED:
       title: A sync already holds the base folder
       explanation: Each project gets a sync of its own folder, and a folder is synced once for the whole organization. A sync of the library or of another project holds the base folder, or a folder above it, so no folder inside it can get its own sync, and nothing was made.
