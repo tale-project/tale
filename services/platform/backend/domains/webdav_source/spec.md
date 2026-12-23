@@ -111,7 +111,8 @@ A server knows a file by its path, so a folder that was renamed or moved, a shar
 at the moment, and one that was deleted look alike, and so does a tree that lists empty. Such a run
 fails with a sentence that says what to do; the sync stays and the documents stay. When the folder
 is back at its path, or files return, the next run heals it. Stopping the sync (documents stay) or
-deleting its folder (documents go) is how its owner says the files are gone for good.
+deleting its folder (documents go) is how its owner says the files are gone for good; a project's
+sync has no folder of its own, so for it the sentence names the stop alone.
 
 - **Example**: Ada's encrypted share is not mounted after the NAS rebooted → her sync fails with
   "not found on the server … nothing was removed"; once she unlocks the share the next run succeeds
@@ -124,7 +125,8 @@ deleting its folder (documents go) is how its owner says the files are gone for 
 ### WDSRC-R11 · Two servers never share a document, even at the same path
 
 A synced file is known by its server and its path. Two servers holding `/Shared/plan.pdf` are two
-documents; a second member who syncs the same folder of the same server takes the sync over.
+documents; a second member who syncs the same folder of the same server takes the sync over, unless
+a project syncs it: that sync stays the project's (WDSRC-R23).
 
 - **Example**: The Zurich NAS and the Bern NAS both hold `/Shared/plan.pdf` → Tale holds two
   documents, one per server.
@@ -303,6 +305,20 @@ is not archived; the refusal is the project's own. A library sync is stopped as 
 - **Undecided: should registering a project's sync again start one a person stopped?** It answers
   the sync as stopped (WDSRC-R22), so a stopped project sync stays stopped, and nothing in the app
   starts it again.
+- **Undecided: should the project's Files tab offer to stop its sync?** Nothing in the app stops a
+  project's sync; the stop door answers a member who can change the project (WDSRC-R26). The folders
+  the sync fills stay refused for a delete (FOLDER-R9) until it is stopped, so the refusal says why
+  and names no control, and a failing sync's other members are told to ask its owner.
+- **Undecided: who takes over a project's sync when its owner's connection is gone?** Another
+  member's sync import of the folder is refused (WDSRC-R23), and registering the project again
+  answers the sync it has (WDSRC-R22), so only the owner reconnecting resumes it. If the owner has
+  left the organization, nothing does.
+- **Undecided: what should erasing a project sync's owner leave?** Erasing a member deletes every
+  sync that runs under their connection, a project's included, and removes every document they
+  created, which is every file that sync mirrored: the project loses its whole server folder at
+  once, with no notice, while the server still holds the files. A library sync's files go the same
+  way. Handing the sync to another member, or pausing it, instead of removing it would keep the
+  project's content.
 - **Undecided: who is told when the server is away, and how often?** Every project's sync is its own
   failure episode with its own notice. With one connection and N projects under it, an outage fails
   N runs on each 15-minute scan and, after the hour, tells the owner N times (one bell row per sync):

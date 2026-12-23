@@ -149,6 +149,9 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.clearAllMocks();
+  // The spies of a test (the console it silences) end with it, whatever its
+  // expectations did.
+  vi.restoreAllMocks();
 });
 
 describe('a project filled from a server folder', () => {
@@ -187,6 +190,29 @@ describe('a project filled from a server folder', () => {
     expect(
       await screen.findByText(/The last sync of "Alpha" did not go through/),
     ).toBeInTheDocument();
+  });
+
+  it('tells another member to ask the owner to reconnect, and offers no import to take the sync over [FOLDER-R11]', async () => {
+    // Noah is not the sync's owner (Ada is): a project's sync belongs to the
+    // project, and a new sync import cannot take it over.
+    syncFixture = { ...FAILED, needsReauth: true };
+    const { user } = render(
+      <ProjectFilesTab organizationId="org-1" projectId="project-a" />,
+    );
+
+    await user.click(
+      screen.getByRole('button', {
+        name: 'Access to the WebDAV server expired',
+      }),
+    );
+
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent(
+      "Ask Ada to reconnect. A new sync import cannot take over a project's sync.",
+    );
+    expect(dialog).not.toHaveTextContent(
+      /start a new sync import of this item/i,
+    );
   });
 
   it('offers no delete on the folders its sync fills, and keeps it on a person’s own [FOLDER-R10]', async () => {
@@ -234,10 +260,14 @@ describe('a project filled from a server folder', () => {
       expect(toast).toHaveBeenCalledWith(
         expect.objectContaining({
           title:
-            'This folder is kept in step with a server — stop the sync before deleting it.',
+            "This folder is kept in step with a server, so it can't be deleted while its sync is active.",
           variant: 'destructive',
         }),
       ),
+    );
+    // It says why and promises no control: the tab has no stop action to name.
+    expect(JSON.stringify(vi.mocked(toast).mock.calls)).not.toMatch(
+      /stop the sync/i,
     );
   });
 

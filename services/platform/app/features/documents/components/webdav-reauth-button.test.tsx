@@ -58,13 +58,20 @@ let requests: { method: string; route: string; body: unknown }[];
 
 async function renderCell(
   health: DocumentSyncHealth,
-  { locale = 'en' as 'en' | 'de' | 'fr' } = {},
+  {
+    locale = 'en' as 'en' | 'de' | 'fr',
+    ofProject = false,
+  }: { locale?: 'en' | 'de' | 'fr'; ofProject?: boolean } = {},
 ) {
   saveLocale(locale);
   await i18n.changeLanguage(locale);
   return render(
     <QueryClientProvider client={new QueryClient()}>
-      <SyncHealthButton health={health} itemName="Reports">
+      <SyncHealthButton
+        health={health}
+        itemName="Reports"
+        {...(ofProject ? { ofProject } : {})}
+      >
         <span data-testid="mark" />
       </SyncHealthButton>
       <Toaster />
@@ -231,6 +238,48 @@ describe('the Source cell of a WebDAV sync whose connection ended', () => {
         name: documents('webdavSource.reconnect'),
       }),
     ).toBeNull();
+  });
+
+  // A project's sync belongs to the project: a library import of the same
+  // folder is refused (WDSRC-R23), so the dialog never tells anyone to start
+  // one to take it over.
+  it('tells another member of a project’s sync to ask its owner, and offers no import to take it over [WDSRC-R23]', async () => {
+    viewer.userId = 'someone_else';
+    const { user } = await renderCell(webdavHealth(), { ofProject: true });
+
+    await user.click(
+      screen.getByRole('button', {
+        name: documents('syncHealth.dialog.needsReauthTitleWebdav'),
+      }),
+    );
+
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent(
+      documents('syncHealth.dialog.otherNextStepProject', {
+        ownerName: 'Dana',
+      }),
+    );
+    expect(dialog).not.toHaveTextContent(
+      documents('syncHealth.dialog.otherNextStep', { ownerName: 'Dana' }),
+    );
+  });
+
+  it('says a project’s sync cannot resume when the account it ran under is gone [WDSRC-R23]', async () => {
+    viewer.userId = 'someone_else';
+    const { user } = await renderCell(
+      { ...webdavHealth(), ownerName: undefined },
+      { ofProject: true },
+    );
+
+    await user.click(
+      screen.getByRole('button', {
+        name: documents('syncHealth.dialog.needsReauthTitleWebdav'),
+      }),
+    );
+
+    expect(await screen.findByRole('dialog')).toHaveTextContent(
+      documents('syncHealth.dialog.otherNextStepProjectUnknown'),
+    );
   });
 
   it.each([
