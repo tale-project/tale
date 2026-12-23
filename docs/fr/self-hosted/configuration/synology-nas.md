@@ -9,6 +9,7 @@ Un NAS Synology peut servir un déploiement Tale de deux façons, et chacune app
 | --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
 | Garder les données de Tale sur le NAS                     | Le stockage de fichiers sur du stockage iSCSI ou NFS du NAS, ou sur un service compatible S3 que tu exploites. Les bases restent sur des disques locaux ou sur un LUN iSCSI. | [Garder les données de l’instance sur le NAS](#keep-data)                     |
 | Rendre consultables les fichiers déjà présents sur le NAS | Les membres connectent le serveur WebDAV du NAS et importent des fichiers une fois ou gardent un dossier synchronisé.                                                                                                  | [Synchroniser les fichiers du NAS dans la base de connaissances](#sync-files) |
+| Transformer chaque dossier du NAS en projet | Une automatisation lit un dossier du NAS et garde un projet pour chaque dossier qu’il contient, si le NAS donne un identifiant à ses dossiers. | [Transformer chaque dossier du NAS en projet](#project-per-folder) |
 
 ## Avant de commencer
 
@@ -271,6 +272,23 @@ docker compose exec backend-api \
 
 Quand tu demandes de l’aide, indique la version de DSM, la version du paquet WebDAV Server et la phrase affichée par la boîte de dialogue. N’envoie jamais le mot de passe.
 
+### Transformer chaque dossier du NAS en projet {#project-per-folder}
+
+Une automatisation peut transformer les dossiers d’un dossier du NAS en projets et les garder en phase : un nouveau dossier reçoit un projet, un dossier renommé renomme son projet, et chaque projet reçoit seulement les fichiers de son propre dossier. [Transformer chaque dossier de ton NAS en projet](/fr/platform/automations/projects-from-folders) couvre le côté du membre. L’automatisation lit le NAS avec la connexion d’un membre ; tout ce qui précède vaut donc pour cette connexion : l’adresse dans `TALE_WEBDAV_SOURCE_HOSTS`, un certificat auquel Tale fait confiance, et un utilisateur DSM qui peut lire les dossiers. S’y ajoute que le NAS doit donner un identifiant à chaque dossier, car Tale suit un dossier à travers un renommage grâce à cet identifiant et jamais par son chemin. La synchronisation de chaque projet parcourt son dossier toutes les 15 minutes environ, comme toute synchronisation WebDAV ; avec 40 dossiers dans le dossier de base, cela fait 40 parcours à chaque fois.
+
+### Vérifier si le NAS donne un identifiant aux dossiers {#folder-id-check}
+
+Tale cherche `oc:fileid`, `DAV:resource-id` ou `oc:id` dans la réponse à un `PROPFIND`. Synology n’en documente aucun pour WebDAV Server, et nous n’avons pas eu d’appareil Synology à interroger. Pour voir ce que répond le tien, interroge-le avec `curl` sur un dossier. `--user` sans mot de passe fait demander le mot de passe par `curl`, qui reste ainsi hors de l’historique de ton shell, et `-k` saute la vérification du certificat pour ce test seulement :
+
+```bash
+curl -k --user "$DSM_USER" -X PROPFIND \
+  -H 'Depth: 0' -H 'Content-Type: application/xml' \
+  --data '<d:propfind xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns"><d:prop><d:resource-id/><oc:fileid/><oc:id/></d:prop></d:propfind>' \
+  'https://nas.lan:5006/Projects/Acme/'
+```
+
+Une propriété qui revient sous `200 OK` avec une valeur est un identifiant que le NAS donne ; une sous `404 Not Found` n’est pas proposée. Renomme le dossier dans DSM, interroge de nouveau avec sa nouvelle adresse et compare : un identifiant qui reste le même est un identifiant que Tale peut suivre. Quand toutes les propriétés manquent, ou que la valeur change avec le nom, l’automatisation refuse le NAS avec **Le serveur ne donne pas d’identifiant à ses dossiers** et ne change rien.
+
 ### Pousser plutôt : Cloud Sync vers le serveur WebDAV de Tale {#push-route}
 
 Quand Tale ne peut pas joindre le NAS, le NAS peut joindre Tale. Tale exploite son propre serveur WebDAV, et Cloud Sync de Synology prend en charge les services compatibles WebDAV comme destination. Une tâche Cloud Sync peut alors pousser un partage dans le centre de documents. Synology documente les éléments ; nous n’avons pas fait tourner cette combinaison.
@@ -310,3 +328,4 @@ Non vérifié :
 - Tale sur Container Manager.
 - Cloud Sync vers le serveur WebDAV de Tale.
 - WebDAV Server derrière le reverse proxy de DSM.
+- Si WebDAV Server de DSM donne un identifiant aux dossiers et le garde à travers un renommage. L’automatisation qui fait un projet de chaque dossier en a besoin ; [Vérifier si le NAS donne un identifiant aux dossiers](#folder-id-check) montre comment interroger.

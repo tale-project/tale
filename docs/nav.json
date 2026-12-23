@@ -155,6 +155,7 @@
             "platform/automations/knowledge-search",
             "platform/automations/add-tasks",
             "platform/automations/notify-members",
+            "platform/automations/projects-from-folders",
             "platform/automations/execution-logs",
             "platform/automations/approvals-in-workflows",
             "platform/automations/assistant"

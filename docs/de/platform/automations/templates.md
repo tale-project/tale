@@ -3,7 +3,7 @@ title: Vorlagen für Automatisierungen
 description: Sieh dir die Automatisierungen an, die Tale mitliefert, prüfe in der Vorschau, was eine tut und braucht, und mach sie mit ein paar Antworten zu deiner eigenen — als Entwurf oder gleich gestartet.
 ---
 
-Eine neue Organisation beginnt ohne Automatisierungen. Alles, was Tale mitliefert — E-Mail-Synchronisierungen, das Sichten des Posteingangs, Issue-Synchronisierungen, Code-Reviews, Übersichten und Benachrichtigungen —, ist eine Vorlage in einem gemeinsamen Katalog. Du siehst dir eine Vorlage in der Vorschau an, beantwortest ein paar Fragen, etwa für welches Projekt sie arbeitet, welches Postfach sie liest oder wann sie läuft, und Tale legt daraus deine eigene Automatisierung an, die du wie jede andere änderst. Nur die Rollen Inhaber, Admin und Entwickler legen Automatisierungen an.
+Eine neue Organisation beginnt ohne Automatisierungen. Alles, was Tale mitliefert — E-Mail-Synchronisierungen, das Sichten des Posteingangs, Issue-Synchronisierungen, Code-Reviews, Übersichten, Benachrichtigungen und Projekte aus NAS-Ordnern —, ist eine Vorlage in einem gemeinsamen Katalog. Du siehst dir eine Vorlage in der Vorschau an, beantwortest ein paar Fragen, etwa für welches Projekt sie arbeitet, welches Postfach sie liest oder wann sie läuft, und Tale legt daraus deine eigene Automatisierung an, die du wie jede andere änderst. Nur die Rollen Inhaber, Admin und Entwickler legen Automatisierungen an.
 
 ## Katalog durchsuchen
 
@@ -188,6 +188,20 @@ Jedes Mal, wenn im gewählten Projekt eine Aufgabe erstellt wird, liest ein Spra
 ### Fragen aus deinen Dokumenten beantworten {#answer-questions}
 
 Wird im gewählten Projekt eine Aufgabe erstellt, deren Titel mit einem Fragezeichen endet, durchsucht sie die Dokumente der Organisation und kommentiert eine Antwort, die nur auf dem Gefundenen beruht, mit den Quellen — oder sagt klar, dass die Dokumente die Frage nicht beantworten. Andere neue Aufgaben bleiben unberührt.
+
+### Projekte aus Ordnern {#folder-projects-sync-projects}
+
+Sorgt dafür, dass jeder Ordner, der direkt in einem Ordner deines NAS liegt, ein eigenes Projekt hat, anfangs jede Stunde. Ein neuer Ordner bekommt ein Projekt, das seinen Namen trägt, ein auf dem NAS umbenannter Ordner benennt sein Projekt beim nächsten Lauf um, und jedes Projekt wird mit den Dateien seines eigenen Ordners gefüllt und mit keinen anderen. Sie braucht keinen Connector, aber ein Mitglied muss das NAS unter **Wissen > Dokumente** verbunden haben, und der WebDAV-Server des NAS muss seinen Ordnern eine ID geben. Auf das NAS wird nichts geschrieben, und kein Projekt wird je gelöscht.
+
+| Frage | Was sie entscheidet |
+| --- | --- |
+| **Mitglied, dessen NAS-Verbindung die Ordner liest** | Das Mitglied, dessen Verbindung das NAS liest. Es kann das NAS auch verbinden, nachdem du die Automatisierung angelegt hast. |
+| **Basisordner** | Der NAS-Ordner, dessen direkte Unterordner zu Projekten werden, etwa `/Kunden`. Er darf zunächst leer bleiben. |
+| **Offen für diese Teams** | Die Teams, für die ein neues Projekt offen ist, mit ihrer ID, eine pro Zeile. Leer öffnet es für alle Mitglieder. |
+| **Wenn ein Ordner verschwunden ist** | Das Projekt behalten und melden oder es archivieren. |
+| **Wann** | Wie oft sie läuft, anfangs jede Stunde. |
+
+Solange das NAS nicht verbunden und der Basisordner nicht angegeben ist, ist jeder Lauf erfolgreich und sagt, was fehlt; du kannst die Automatisierung also im Voraus anlegen. [Aus jedem Ordner deines NAS ein Projekt machen](/de/platform/automations/projects-from-folders) erklärt jede Frage, das Ergebnis eines Laufs und was zu tun ist, wenn einer scheitert.
 
 ## Benachrichtigungen
 

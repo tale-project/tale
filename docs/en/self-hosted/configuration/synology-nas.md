@@ -9,6 +9,7 @@ A Synology NAS can serve a Tale deployment in two ways, and each has its own ans
 | -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
 | Keep Tale's data on the NAS                  | The file store on iSCSI or NFS storage from the NAS, or on an S3-compatible service you run. The databases stay on local disks or on an iSCSI LUN. | [Keep the instance's data on the NAS](#keep-data)           |
 | Make the files already on the NAS searchable | Members connect the NAS's WebDAV server and import files once or keep a folder in sync.                                                                                                | [Sync the NAS's files into the knowledge base](#sync-files) |
+| Turn every folder on the NAS into a project | An automation reads one NAS folder and keeps a project for each folder in it, if the NAS gives its folders an id. | [Turn every NAS folder into a project](#project-per-folder) |
 
 ## Before you start
 
@@ -271,6 +272,23 @@ docker compose exec backend-api \
 
 When you ask for help, give the DSM version, the WebDAV Server package version and the sentence the dialog showed. Never send the password.
 
+### Turn every NAS folder into a project {#project-per-folder}
+
+An automation can turn the folders inside one NAS folder into projects and keep them in step: a new folder gets a project, a renamed folder renames its project, and each project receives only its own folder's files. [Turn every folder of your NAS into a project](/platform/automations/projects-from-folders) covers the member's side. The automation reads the NAS with one member's connection, so everything above applies to that connection: the address in `TALE_WEBDAV_SOURCE_HOSTS`, a certificate Tale trusts, and a DSM user that may read the folders. What it adds is that the NAS must give every folder an id, because Tale follows a folder through a rename by that id and never by its path. Each project's sync scans its own folder about every 15 minutes, like any WebDAV sync, so a base folder with 40 folders means 40 scans each time.
+
+### Check whether the NAS gives folders an id {#folder-id-check}
+
+Tale looks for `oc:fileid`, `DAV:resource-id` or `oc:id` in the answer to a `PROPFIND`. Synology documents none of them for WebDAV Server, and we have had no Synology device to ask. To see what yours answers, ask it about one folder with `curl`. `--user` without a password makes `curl` ask for it, so the password stays out of your shell history, and `-k` skips the certificate check for this test only:
+
+```bash
+curl -k --user "$DSM_USER" -X PROPFIND \
+  -H 'Depth: 0' -H 'Content-Type: application/xml' \
+  --data '<d:propfind xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns"><d:prop><d:resource-id/><oc:fileid/><oc:id/></d:prop></d:propfind>' \
+  'https://nas.lan:5006/Projects/Acme/'
+```
+
+A property that comes back under `200 OK` with a value is an id the NAS gives; one under `404 Not Found` is not offered. Rename the folder in DSM, ask again with its new address and compare: an id that stays the same is one Tale can follow. When every property is missing, or the value changes with the name, the automation refuses the NAS with **The server gives its folders no id** and changes nothing.
+
 ### Push instead: Cloud Sync into Tale's WebDAV server {#push-route}
 
 When Tale cannot reach the NAS, the NAS can reach Tale. Tale runs a WebDAV server of its own, and Synology's Cloud Sync supports WebDAV-compatible services as a target. A Cloud Sync task can then push a share into the Document Hub. Synology documents the pieces; we have not run this combination.
@@ -310,3 +328,4 @@ Not verified:
 - Tale on Container Manager.
 - Cloud Sync into Tale's WebDAV server.
 - WebDAV Server behind DSM's reverse proxy.
+- Whether DSM's WebDAV Server gives folders an id, and keeps it through a rename. The automation that makes a project of every folder needs one, and [Check whether the NAS gives folders an id](#folder-id-check) shows how to ask.
