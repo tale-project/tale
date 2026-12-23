@@ -378,14 +378,23 @@ what was listed, it fails instead of answering nothing, because the folder may b
 - **Example**: Noah's `Projects` holds 12,000 folders and the one asked for is not among the first
   10,000 → the lookup fails and says the list was cut; it does not answer that the folder is gone.
 
-### WDSRC-R33 · A folder's key is its server's address and its id, never its path
+### WDSRC-R33 · A folder's key is built on its member and ids, never an address, path or name
 
-The key reads `webdav-folder:<address>#<id>`: the connection's canonical address, so two spellings of
-one server give one key, and the id with its source. A key longer than the 256 characters a project
-can store is refused, not cut.
+The key reads `webdav-folder:<scope>#<id>`. The scope is the first 16 hex digits of a digest of the
+member and of the place the folders are listed in: the id the server gives that parent folder, and
+only for a server that gives it none the connection's canonical address, so that two spellings of
+one server still give one key. The id is the folder's own with its source, percent-encoded. The
+key shows no address, path or name, because every reader of a project receives it with the
+project. It survives a rename of the folder or of its parent and, where the server gives the parent
+an id, a new address for the same server; another member, or another parent folder, gives another
+key. A key longer than the 256 characters a project can store is refused, not cut, and no id a
+server gives makes such a key (WDSRC-R27).
 
-- **Example**: Ada's NAS at `HTTPS://NAS.example.com:5006/` gives `Alpha` the id `oc-fileid:1234` →
-  its key is `webdav-folder:https://nas.example.com:5006#oc-fileid:1234`, whatever `Alpha` is called.
+- **Example**: Ada's NAS gives `Projects` the id `oc-fileid:100` and `Alpha`, inside it, the id
+  `oc-fileid:1234` → Alpha's key for Ada is `webdav-folder:8d8127cc143d8dca#oc-fileid%3A1234`,
+  whatever `Alpha` and `Projects` are called, and it is the same when she reaches the NAS by its
+  host name instead of its IP address. Noah, reading the same folder with his own connection, has
+  another key for it.
 
 ### WDSRC-R34 · The folder browser carries the id a server gave an item
 

@@ -17,6 +17,8 @@
  * container starts. Both must admit a host before a NAS on the LAN answers.
  */
 
+import { createHash } from 'node:crypto';
+
 import {
   isMetadataAddress,
   isPrivateIp,
@@ -219,26 +221,83 @@ const FOLDER_KEY_PREFIX = 'webdav-folder:';
  * fails when the two differ. */
 const FOLDER_KEY_MAX_LENGTH = 256;
 
+/** How many hex digits of a digest make a scope: 64 bits, so that two of the
+ * places a deployment lists folders in sharing one is not a case to plan for,
+ * and a key stays short. */
+const FOLDER_SCOPE_DIGITS = 16;
+
+const FOLDER_SCOPE_PATTERN = new RegExp(`^[0-9a-f]{${FOLDER_SCOPE_DIGITS}}$`);
+
 /**
- * The key a remote folder is known by across renames: the connection's
- * address and the stable id the server gave the folder, never its path — a
- * path changes with the name, which is what the key must outlive. The address
- * is canonical (`normalizeBaseUrl`), so two spellings of one server give one
- * key, and the id carries its source (`oc-fileid:1234`), so a server that
- * changes the property it serves never hands out one key for two folders.
- * Refuses, never cuts, a key past what a project can store: a cut key could
- * name two folders alike.
+ * The part of a folder's key that says whose folders they are and where they
+ * are listed: the first 16 hex digits of the SHA-256 digest of the member, a
+ * line break and the place. The place is the id the server gives the parent
+ * folder itself, which outlives the parent's name, a move of the parent and
+ * the address the server is reached at; only when the server gives the parent
+ * no id is it the connection's canonical address (`base:<address>`), the one
+ * thing left to tell one server from another, which then makes a new address
+ * a new scope. A parent id begins with the source it came from
+ * (`oc-fileid:`), never with `base:`, so the two cannot meet.
+ *
+ * A digest, not the text, because a project's key is part of what every reader
+ * of the project receives: it must show no address, no path and no name. The
+ * member is in it because each member's projects are their own: the sync of a
+ * project runs under its member's connection, so two members who read one
+ * folder of one server make two projects. `normalizedBase` is the session's
+ * own address (`normalizeBaseUrl`); where it is used, any other spelling of it
+ * is refused, because it would give one server two scopes.
  */
-export function folderKey(baseUrl: string, remoteId: string): string {
+export function folderScope(args: {
+  memberId: string;
+  parentRemoteId: string | null;
+  normalizedBase: string;
+}): string {
+  const { memberId, parentRemoteId, normalizedBase } = args;
+  if (memberId.trim() === '' || memberId.includes('\n')) {
+    throw new Error('A folder scope needs the user id of one member.');
+  }
+  if (parentRemoteId !== null && parentRemoteId.trim() === '') {
+    throw new Error(
+      "A folder scope needs the parent folder's own id, or none.",
+    );
+  }
+  if (
+    parentRemoteId === null &&
+    normalizeBaseUrl(normalizedBase) !== normalizedBase
+  ) {
+    throw new Error("A folder scope needs the connection's canonical address.");
+  }
+  const place = parentRemoteId ?? `base:${normalizedBase}`;
+  return createHash('sha256')
+    .update(`${memberId}\n${place}`, 'utf8')
+    .digest('hex')
+    .slice(0, FOLDER_SCOPE_DIGITS);
+}
+
+/**
+ * The key a remote folder is known by across renames, moves of its parent and
+ * a change of the server's address: `webdav-folder:<scope>#<id>`, the scope
+ * `folderScope` makes and the id the server gave the folder, percent-encoded
+ * with its source (`oc-fileid%3A1234`) so that a server that changes the
+ * property it serves never hands out one key for two folders. It holds no
+ * address, no path and no name. Refuses, never cuts, a key past what a project
+ * can store: a cut key could name two folders alike. The reader takes no id
+ * that long (`FILE_ID_MAX_LENGTH` counts an id as written here), so a refusal
+ * is a fault of the caller, not an answer of a server.
+ */
+export function folderKey(scope: string, remoteId: string): string {
+  if (!FOLDER_SCOPE_PATTERN.test(scope)) {
+    throw new Error('A folder key needs the scope that folderScope makes.');
+  }
   if (remoteId.trim() === '') {
     throw new Error("A folder key needs the folder's own id.");
   }
-  const key = `${FOLDER_KEY_PREFIX}${normalizeBaseUrl(baseUrl)}#${remoteId}`;
+  if (!remoteId.isWellFormed()) {
+    throw new Error('A folder key needs an id that is well-formed text.');
+  }
+  const key = `${FOLDER_KEY_PREFIX}${scope}#${encodeURIComponent(remoteId)}`;
   if (key.length > FOLDER_KEY_MAX_LENGTH) {
-    throw new WebdavSourceError(
-      'INVALID_URL',
-      'The server address is too long to name a folder by.',
-    );
+    throw new Error("The folder's id is too long to name a project by.");
   }
   return key;
 }
