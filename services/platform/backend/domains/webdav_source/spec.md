@@ -244,11 +244,15 @@ notices call it.
 
 A server folder that the library or another project already syncs is refused
 (`SYNC_CONFIG_CONFLICT`), and nothing is changed: a file is one document of the organization, so it
-cannot be kept up to date in two places. A folder must not be synced into the library and into a
-project at once. Another organization's server and path are its own.
+cannot be kept up to date in two places. So is a folder inside a synced one and a folder that holds
+one, a stopped sync included, whichever of the two is registered second: a project's sync is
+refused before the server is dialled, and the library's sync import before anything is registered.
+Another organization's server and path are its own.
 
 - **Example**: Noah's library sync holds `/Projects/Beta`. The connector registers a project for
   the same folder → refused, and Noah's sync is as it was.
+- **Example**: Alpha's project syncs `/Projects/Alpha`. Noah picks `/Projects` for a library sync →
+  refused, nothing is registered, and Alpha's sync is as it was.
 
 ### WDSRC-R24 · A sync keeps the server's id of its folder and the folder it sits under
 
@@ -306,12 +310,12 @@ is not archived; the refusal is the project's own. A library sync is stopped as 
   no episode per server.
 - **The same server folder in the library and in a project**: a folder must not be synced into the
   library and into a project at once. One file is one document of the organization
-  (`documents_org_external_unique`), so WDSRC-R23 refuses the second sync of a folder, and the files
-  of a folder inside a synced one fail in the second place (ODRIVE-R11). Mirroring a file in two
-  places needs the document's identity to include where it is filed, a key every writer of documents
-  uses.
-- **No screen registers a project's sync**; the connector does, through the door above. Choosing a
-  library sync for a folder a project already syncs registers nothing and says nothing.
+  (`documents_org_external_unique`), so WDSRC-R23 refuses the second sync of a folder, of a folder
+  inside it and of one that holds it, and a file that still meets a document in the other place (a
+  one-time import into the library of a project's file, two syncs registered at the same moment)
+  fails there and leaves that document as it is (ODRIVE-R11). Mirroring a file in two places needs
+  the document's identity to include where it is filed, a key every writer of documents uses.
+- **No screen registers a project's sync**; the connector does, through the door above.
 - **A known limitation: a project deleted with its content** leaves its documents expired until the
   retention sweep, and they still hold their source ids: a project made again for the same folder
   meets them as documents outside the project, so its files fail (ODRIVE-R11) until the sweep has

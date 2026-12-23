@@ -1,6 +1,6 @@
 # Projects & tasks
 
-> **Prefix** `PROJ-` · **Reset** none · **Cost** 112 boxes
+> **Prefix** `PROJ-` · **Reset** none · **Cost** 113 boxes
 
 Exercise projects (identity edit, sharing/visibility), their tabs (files,
 threads, agents, instructions, secrets, metrics, automations), the task
@@ -1102,3 +1102,17 @@ team and the project **Beta** none.
   `Notes` and its file are exactly as they were, and each can still be renamed,
   moved and deleted by hand. Put `Plan.txt` back on the server and wait a scan
   → `2026` and `Plan.txt` return, and your files are still untouched.
+- [ ] `PROJ-B42` · **A server folder is synced once, whichever way round** —
+  With Alpha synced (PROJ-F83), open **Import from WebDAV** in Documents,
+  choose `Projects` (the folder that holds Alpha's) and **Sync import** it →
+  one destructive toast says the folder overlaps one a project already syncs
+  (`documents.webdavSource.failure.syncConflict`), nothing is registered and
+  Alpha's files are untouched. Choose `Projects/Alpha` itself, or its folder
+  `2026`, → the same toast. Choose `Projects/Beta` → it is registered and
+  mirrored into the library. A **One-time import** of the file
+  `Projects/Alpha/Offer.txt` → that file fails alone, and Alpha's `Offer.txt`
+  stays in Alpha's files and in none of the library's. Delete Alpha, then
+  register a library sync of `Projects` and register a project's sync for
+  `Projects/Gamma` through the door → the door refuses it
+  (`SYNC_CONFIG_CONFLICT`), no sync is made, and the library's files are as
+  they were.

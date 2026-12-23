@@ -1053,6 +1053,68 @@ describe('importing once', () => {
         ).toHaveLength(1);
         expect(onSuccess).not.toHaveBeenCalled();
       });
+
+      it('words SYNC_CONFIG_CONFLICT as a folder a project already syncs, in one toast [WDSRC-R23]', async () => {
+        const backendEnglish = 'English for the log, naming "Shared".';
+        server.import = () => ({
+          results: [],
+          totalFiles: 1,
+          successCount: 0,
+          failedCount: 0,
+          skippedCount: 0,
+          success: false,
+          code: 'SYNC_CONFIG_CONFLICT',
+          error: backendEnglish,
+        });
+        const { user } = await renderDialog(locale);
+        await user.click(
+          await screen.findByRole('checkbox', {
+            name: i18n.t('aria.selectFolder', {
+              ns: 'documents',
+              lng: locale,
+              name: 'Shared',
+            }),
+          }),
+        );
+        await user.click(
+          screen.getByRole('button', {
+            name: i18n.t('webdavSource.importCount', {
+              ns: 'documents',
+              lng: locale,
+              count: 1,
+            }),
+          }),
+        );
+        await user.click(
+          screen.getByRole('button', {
+            name: i18n.t('webdavSource.importItems', {
+              ns: 'documents',
+              lng: locale,
+              count: 1,
+            }),
+          }),
+        );
+
+        await waitFor(() =>
+          expect(shownToasts()).toContainEqual({
+            variant: 'destructive',
+            title: i18n.t('webdavSource.importFailed', {
+              ns: 'documents',
+              lng: locale,
+            }),
+            description: i18n.t('webdavSource.failure.syncConflict', {
+              ns: 'documents',
+              lng: locale,
+            }),
+          }),
+        );
+        // The door's English is for the log: no toast carries it.
+        expect(JSON.stringify(shownToasts())).not.toContain(backendEnglish);
+        expect(
+          shownToasts().filter((shown) => shown.variant === 'destructive'),
+        ).toHaveLength(1);
+        expect(onSuccess).not.toHaveBeenCalled();
+      });
     },
   );
 

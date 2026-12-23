@@ -185,6 +185,33 @@ function configTable(
           .map(view),
       );
     }
+    if (statement.text.includes('starts_with(item_id')) {
+      // The syncs of the organization at, above or below one folder: the
+      // folder and each folder above it by item id, and anything whose id
+      // starts with the folder's own followed by a slash.
+      const [orgId, ids, below, except] = params as [
+        string,
+        string[],
+        string,
+        string | null,
+      ];
+      return Promise.resolve(
+        rows
+          .filter(
+            (row) =>
+              row.orgId === orgId &&
+              (ids.includes(row.itemId) || row.itemId.startsWith(below)) &&
+              (except === null || row.projectId !== except) &&
+              (!statement.text.includes('project_id IS NOT NULL') ||
+                row.projectId !== null),
+          )
+          .map((row) => ({
+            configId: row.id,
+            projectId: row.projectId,
+            itemId: row.itemId,
+          })),
+      );
+    }
     if (statement.text.startsWith('SELECT project_id AS "projectId"')) {
       const [configId, orgId] = params;
       return Promise.resolve(
@@ -632,6 +659,81 @@ describe('a server folder is synced once', () => {
 
     expect(result.outcome).toBe('created');
     expect(rows).toHaveLength(2);
+  });
+
+  describe('and so is a folder inside or above one that is synced', () => {
+    // A file is one document of the organization, so a folder at, inside or
+    // above one the library or a project syncs would meet its files in the
+    // other place on every run.
+    it.each([
+      ['a folder above it', '/Projects'],
+      ['the whole server', '/'],
+      ['a folder inside it', '/Projects/Alpha/2026'],
+      ['a single file inside it', '/Projects/Alpha/Offer.pdf'],
+    ])(
+      'refuses a folder when the library syncs %s, before the server is dialled [WDSRC-R23]',
+      async (_where, held) => {
+        const heldByTheLibrary = { ...library, itemId: idOf(held) };
+        const { sql, rows } = configTable([heldByTheLibrary]);
+
+        const error = await refusal(createWebdavProjectSyncConfig(sql, ASK));
+
+        expect(error).toBeInstanceOf(SyncConfigError);
+        expect(error).toMatchObject({
+          code: 'SYNC_CONFIG_CONFLICT',
+          status: 409,
+        });
+        expect(rows).toEqual([heldByTheLibrary]);
+        expect(probeConnection).not.toHaveBeenCalled();
+        expect(addJobInTx).not.toHaveBeenCalled();
+      },
+    );
+
+    it('refuses a folder inside or above the folder of another project [WDSRC-R23]', async () => {
+      for (const held of ['/Projects', '/Projects/Alpha/2026']) {
+        const { sql, rows } = configTable([
+          {
+            ...library,
+            id: 'cfg-beta',
+            itemId: idOf(held),
+            itemPath: null,
+            projectId: 'proj-2',
+          },
+        ]);
+
+        expect(
+          await refusal(createWebdavProjectSyncConfig(sql, ASK)),
+        ).toMatchObject({ code: 'SYNC_CONFIG_CONFLICT' });
+        expect(rows).toHaveLength(1);
+      }
+    });
+
+    it('counts a sync that was stopped, since its documents are where they were [WDSRC-R23]', async () => {
+      const { sql } = configTable([
+        { ...library, itemId: idOf('/Projects'), status: 'inactive' },
+      ]);
+
+      expect(
+        await refusal(createWebdavProjectSyncConfig(sql, ASK)),
+      ).toMatchObject({ code: 'SYNC_CONFIG_CONFLICT' });
+    });
+
+    it('lets a sibling, a name that only starts like it, and the same path of another server be [WDSRC-R23]', async () => {
+      const { sql, rows } = configTable([
+        { ...library, id: 'cfg-1', itemId: idOf('/Projects/Beta') },
+        { ...library, id: 'cfg-2', itemId: idOf('/Projects/Alpha2') },
+        {
+          ...library,
+          id: 'cfg-3',
+          itemId: 'webdav:https://other.example/dav#/Projects',
+        },
+      ]);
+
+      const result = await createWebdavProjectSyncConfig(sql, ASK);
+
+      expect(result.outcome).toBe('created');
+      expect(rows).toHaveLength(4);
+    });
   });
 });
 

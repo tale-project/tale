@@ -100,7 +100,13 @@ describe('readWebdavImportAnswer', () => {
     },
   );
 
-  it.each(['TOO_MANY_FILES', 'UNREACHABLE', 'CONNECTION_MOVED', 'TLS_ERROR'])(
+  it.each([
+    'TOO_MANY_FILES',
+    'UNREACHABLE',
+    'CONNECTION_MOVED',
+    'TLS_ERROR',
+    'SYNC_CONFIG_CONFLICT',
+  ])(
     'keeps the code of a request refused as %s, for the screen to word',
     (code) => {
       const answer: WebdavImportAnswer = {

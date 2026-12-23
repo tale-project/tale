@@ -525,6 +525,10 @@ webdavSource:
     connectionMoved: >-
       Dieses Element gehört zu einer anderen Serveradresse als deine aktuelle
       Verbindung. Beginne noch einmal auf der obersten Ebene.
+    syncConflict: >-
+      Dieser Ordner überschneidet sich mit einem Ordner, den ein Projekt
+      bereits synchronisiert. Ein Serverordner wird nur einmal synchronisiert,
+      wähle also einen anderen Ordner.
   importSettings: Importeinstellungen
   settingsDescription:
     Wähle, wie deine {count} ausgewählten {count, plural, one {Element} other

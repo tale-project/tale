@@ -36,7 +36,10 @@ import { resolveImportAudience } from '../cloud_import/import-audience.ts';
 import { buildHubFolderPath } from '../folders/paths.ts';
 import { SyncConfigError } from '../onedrive/service.ts';
 import { getProjectAuthContext, ProjectError } from '../projects/service.ts';
-import { assertMayStopWebdavSync } from './project-sync.ts';
+import {
+  assertMayStopWebdavSync,
+  findOverlappingWebdavSync,
+} from './project-sync.ts';
 import {
   WEBDAV_RECONNECT_SENTENCE,
   WEBDAV_SOURCE,
@@ -416,6 +419,27 @@ export function createWebdavSourceRoutes(deps: {
         }
       } catch (error) {
         return c.json({ ...empty, ...(await failWith(c, error, session)) });
+      }
+      // A project's sync holds its server folder and everything inside it: a
+      // file is one document of the organization, so the library neither
+      // takes the same folder nor one that holds or sits inside it — its run
+      // would meet those files in the project and leave every one failed.
+      // Refused before anything is registered.
+      for (const item of picked) {
+        const overlapping = await findOverlappingWebdavSync(deps.sql, {
+          organizationId: orgId,
+          baseUrl: session.baseUrl,
+          remotePath: item.path,
+          projectsOnly: true,
+        });
+        if (overlapping !== null) {
+          return c.json({
+            ...empty,
+            success: false,
+            code: 'SYNC_CONFIG_CONFLICT',
+            error: `"${item.name}" is, holds or sits inside a folder that a project keeps in sync. A file is mirrored once per organization, so a server folder is synced once.`,
+          });
+        }
       }
       // The sync's hub path carries the destination, so the engine, which
       // runs without one, files into the same folders the first run did.
