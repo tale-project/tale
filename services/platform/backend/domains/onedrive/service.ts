@@ -192,6 +192,20 @@ export interface SyncProviderAdapter {
   projectScoped?: boolean;
   /** Legacy metadata keys that may carry the external item id. */
   metadataItemIdKeys: readonly string[];
+  /**
+   * Whether the member a PROJECT's sync runs under may still sync into that
+   * project — asked at the start of every run of a sync that files into one,
+   * before the member's connection is opened. A sentence says why not and the
+   * run fails with it, removing nothing, so a member who left the
+   * organization, lost the role that adds files or lost the project's teams
+   * no longer reads their server for the project, nor files as themselves in
+   * it; `null` lets the run go on. Absent, no such question is asked, as for
+   * every sync of the library.
+   */
+  ownerRefusal?: (
+    sql: Sql,
+    args: { organizationId: string; userId: string; projectId: string },
+  ) => Promise<string | null>;
   resolveToken(
     sql: Sql,
     args: { organizationId: string; userId: string },
@@ -1836,6 +1850,21 @@ export async function syncOneConfigWith(
   adapter: SyncProviderAdapter,
   config: SyncConfigRow,
 ): Promise<ReconcileResult> {
+  // A project's sync reads its server with one member's connection and files
+  // what it reads as that member, for the project's readers. Whether they may
+  // is asked afresh at every run: the connection and the row outlive a seat,
+  // a role and a team, and nothing else ends a sync with them.
+  if (
+    typeof config.projectId === 'string' &&
+    adapter.ownerRefusal !== undefined
+  ) {
+    const refusal = await adapter.ownerRefusal(sql, {
+      organizationId: config.organizationId,
+      userId: config.userId,
+      projectId: config.projectId,
+    });
+    if (refusal !== null) throw new Error(refusal);
+  }
   const token = await adapter.resolveToken(sql, {
     organizationId: config.organizationId,
     userId: config.userId,

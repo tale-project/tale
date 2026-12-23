@@ -1,7 +1,5 @@
 import type { Sql, TransactionSql } from 'postgres';
 
-import { defineAbilityFor } from '../../../lib/permissions/ability.ts';
-import { findOrganizationMember } from '../../auth/membership.ts';
 import { probeConnection, statEntry } from '../../core/webdav_source/client.ts';
 import {
   FOLDER_KEY_PREFIX,
@@ -25,10 +23,10 @@ import { SyncConfigError } from '../onedrive/service.ts';
 import {
   assertProjectActive,
   assertWritable,
-  getProjectAuthContext,
   loadProjectOrThrow,
   type ProjectAuthContext,
 } from '../projects/service.ts';
+import { assertMemberMaySyncProject } from './project-owner.ts';
 import {
   markWebdavNeedsReauth,
   readWebdavConnection,
@@ -178,38 +176,15 @@ async function readProjectConfig(
   return rows[0] ?? null;
 }
 
-/** Who may register a sync into a project: a member whose role writes to the
- * knowledge base (the file source's own gate, WDSRC-R18) and who can change
- * this project — in this organization, and not archived. The refusals are
- * the project's own (`PROJECT_NOT_FOUND`, `PROJECT_FORBIDDEN`,
- * `RBAC_FORBIDDEN`, `PROJECT_ARCHIVED`). */
+/** Who may register a sync into a project: the member the run will ask for
+ * the same thing ({@link assertMemberMaySyncProject}), and the project must not
+ * be archived. The refusals are the project's own (`PROJECT_NOT_FOUND`,
+ * `PROJECT_FORBIDDEN`, `RBAC_FORBIDDEN`, `PROJECT_ARCHIVED`). */
 async function authorize(
   sql: Sql,
   args: { organizationId: string; userId: string; projectId: string },
 ): Promise<void> {
-  const member = await findOrganizationMember(
-    sql,
-    args.organizationId,
-    args.userId,
-  );
-  if (
-    member === null ||
-    defineAbilityFor(member.role).cannot('write', 'knowledgeWrite')
-  ) {
-    throw new SyncConfigError(
-      'RBAC_FORBIDDEN',
-      'Your role cannot perform this action in this organization.',
-      403,
-    );
-  }
-  const auth = await getProjectAuthContext(sql, {
-    organizationId: args.organizationId,
-    userId: args.userId,
-    role: member.role,
-  });
-  const project = await loadProjectOrThrow(sql, args.projectId);
-  assertWritable(project, auth);
-  assertProjectActive(project);
+  assertProjectActive(await assertMemberMaySyncProject(sql, args));
 }
 
 /** The server folder's own name, which notices call the sync. The server's

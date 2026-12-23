@@ -625,7 +625,10 @@ documents it has. A library sync is made for one address and fails when the conn
 - **Undecided: who takes over a project's sync when its owner's connection is gone?** Another
   member's sync import of the folder is refused (WDSRC-R23), and registering the project again
   answers the sync it has (WDSRC-R22), so only the owner reconnecting resumes it. If the owner has
-  left the organization, nothing does.
+  left the organization or lost the right to sync into the project, every run fails with the
+  sentence that says so and removes nothing (ODRIVE-R20), and nothing hands the sync to another
+  member: the way out is to delete the project and let the automation make it again under another
+  member's connection, which reads the files again.
 - **Undecided: what should erasing a project sync's owner leave?** Erasing a member deletes every
   sync that runs under their connection, a project's included, and removes every document they
   created, which is every file that sync mirrored: the project loses its whole server folder at

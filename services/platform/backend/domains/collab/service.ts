@@ -298,7 +298,7 @@ async function readersAmong(
 }
 
 /** {@link readersAmong} for a project named by its id. */
-function projectReadersAmong(
+export function projectReadersAmong(
   db: Db,
   args: { organizationId: string; projectId: string; userIds: string[] },
 ): Promise<string[]> {

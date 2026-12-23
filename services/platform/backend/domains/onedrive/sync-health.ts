@@ -5,6 +5,7 @@ import { emitHintInTx } from '../../realtime/outbox.ts';
 import {
   dismissCloudSyncFailureNotifications,
   notifyUser,
+  projectReadersAmong,
 } from '../collab/service.ts';
 import { findHubFolderByPath } from '../folders/paths.ts';
 
@@ -176,7 +177,9 @@ export async function resolveSyncItemListingFolderId(
  * only person who can reconnect it — that the sync stopped working. The row
  * carries where the broken sync is marked so both the bell and the email open
  * the page with it in view: the library listing folder that holds the synced
- * item, or the project whose Files tab marks a project's sync.
+ * item, or the project whose Files tab marks a project's sync. A project's
+ * sync outlives its member's seat, so the notice names the project and the
+ * sync's folder only to a member who can still open the project.
  */
 export async function notifyOwnerOfSyncFailure(
   sql: Sql,
@@ -194,6 +197,14 @@ export async function notifyOwnerOfSyncFailure(
     projectId?: string | null;
   },
 ): Promise<void> {
+  if (args.projectId != null) {
+    const readers = await projectReadersAmong(sql, {
+      organizationId: args.organizationId,
+      projectId: args.projectId,
+      userIds: [args.ownerUserId],
+    });
+    if (readers.length === 0) return;
+  }
   await notifyUser(sql, {
     userId: args.ownerUserId,
     organizationId: args.organizationId,
