@@ -195,7 +195,7 @@ Veille à ce que chaque dossier situé directement dans un dossier de ton NAS ai
 
 | Question | Ce qu’elle décide |
 | --- | --- |
-| **Membre dont la connexion NAS lit les dossiers** | Le membre dont la connexion lit le NAS. Il peut connecter le NAS après que tu as créé l’automatisation. |
+| **Membre dont la connexion NAS lit les dossiers** | Le membre dont la connexion lit le NAS. Il a le rôle Éditeur ou un rôle supérieur, et il appartient à une équipe que tu indiques si tu restreins les projets. Il peut connecter le NAS après que tu as créé l’automatisation. Désigne seulement un membre qui est d’accord. |
 | **Dossier de base** | Le dossier du NAS dont les sous-dossiers directs deviennent des projets, par exemple `/Clients`. Il peut rester vide au début. |
 | **Ouvert à ces équipes** | Les équipes auxquelles un nouveau projet est ouvert, par identifiant, une par ligne. Vide, il est ouvert à tous les membres. |
 | **Quand un dossier a disparu** | Garder le projet et le signaler, ou l’archiver. |

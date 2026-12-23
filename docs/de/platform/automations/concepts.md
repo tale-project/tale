@@ -89,6 +89,8 @@ Vier Typen sind eingebaut, und jede Connector-Aktion sowie jede Plattformfunktio
 
 **`folder-projects.sync`** hält Projekte im Gleichschritt mit den Ordnern eines WebDAV-Servers, etwa eines NAS: ein Projekt für jeden Ordner direkt in einem Basisordner, benannt nach ihm, mit einer Synchronisierung seines eigenen Ordners. Er arbeitet mit der NAS-Verbindung eines Mitglieds. Siehe [Aus jedem Ordner deines NAS ein Projekt machen](/de/platform/automations/projects-from-folders).
 
+**`folder-projects.preview`** listet dieselben Ordner mit der ID, die der Server jedem gibt, und dem Projekt, das jeder schon hat, und ändert nichts. Füge ihn einer eigenen Automatisierung hinzu, um zu sehen, was ein Server antwortet, bevor du dich auf ihn verlässt.
+
 ### Strukturierte und unstrukturierte Ausgabe
 
 Eine **strukturierte** Ausgabe hat benannte Felder, die du über `nodes.<id>.output.<field>` referenzierst. Eine **unstrukturierte** Ausgabe enthält freien Text. Verwende dafür `nodes.<id>.output.text` in einem Textausdruck; behandle die Ausgabe nicht wie ein Objekt mit weiteren Feldern.

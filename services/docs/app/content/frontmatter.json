@@ -561,7 +561,7 @@
     "locale": "de",
     "frontmatter": {
       "title": "Aus jedem Ordner deines NAS ein Projekt machen",
-      "description": "Lege für jeden Ordner eines NAS-Ordners ein Projekt an, das seinen Namen trägt und nur seine eigenen Dateien enthält, mit einer Automatisierung, die Umbenennungen folgt und wartet, bis das NAS verbunden ist."
+      "description": "Lege für jeden Ordner in einem NAS-Ordner ein Projekt an, das seinen Namen trägt und nur seine eigenen Dateien enthält, mit einer Automatisierung, die Umbenennungen folgt und wartet, bis das NAS verbunden ist."
     }
   },
   "de:platform/automations/templates": {

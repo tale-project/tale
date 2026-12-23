@@ -195,7 +195,7 @@ Sorgt dafür, dass jeder Ordner, der direkt in einem Ordner deines NAS liegt, ei
 
 | Frage | Was sie entscheidet |
 | --- | --- |
-| **Mitglied, dessen NAS-Verbindung die Ordner liest** | Das Mitglied, dessen Verbindung das NAS liest. Es kann das NAS auch verbinden, nachdem du die Automatisierung angelegt hast. |
+| **Mitglied, dessen NAS-Verbindung die Ordner liest** | Das Mitglied, dessen Verbindung das NAS liest. Es hat die Rolle Redakteur oder eine höhere und gehört zu einem Team, das du nennst, wenn du die Projekte einschränkst. Es kann das NAS auch verbinden, nachdem du die Automatisierung angelegt hast. Nenne nur ein Mitglied, das einverstanden ist. |
 | **Basisordner** | Der NAS-Ordner, dessen direkte Unterordner zu Projekten werden, etwa `/Kunden`. Er darf zunächst leer bleiben. |
 | **Offen für diese Teams** | Die Teams, für die ein neues Projekt offen ist, mit ihrer ID, eine pro Zeile. Leer öffnet es für alle Mitglieder. |
 | **Wenn ein Ordner verschwunden ist** | Das Projekt behalten und melden oder es archivieren. |

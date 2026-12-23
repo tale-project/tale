@@ -3,7 +3,7 @@ title: Transformer chaque dossier de ton NAS en projet
 description: Crée un projet pour chaque dossier d’un dossier du NAS, qui porte son nom et ne contient que ses propres fichiers, grâce à une automatisation qui suit les renommages et attend que le NAS soit connecté.
 ---
 
-Tale peut tenir un projet pour chaque dossier situé dans un dossier de ton NAS, à condition que son serveur WebDAV donne un identifiant à chaque dossier. Un nouveau dossier devient un projet qui porte son nom, un dossier renommé renomme son projet, et chaque projet reçoit les fichiers de son propre dossier, et aucun autre. Le [modèle](/fr/platform/automations/templates#folder-projects-sync-projects) **Projets issus de dossiers** s’en charge selon une planification, toutes les heures pour commencer. Il ne fait que lire le NAS : c’est le NAS qui décide des noms, et rien de ce que tu fais à un projet dans Tale ne modifie un dossier.
+Tale peut créer et tenir à jour un projet pour chaque dossier situé dans un dossier de ton NAS, à condition que son serveur WebDAV donne un identifiant à chaque dossier. Un nouveau dossier devient un projet qui porte son nom, un dossier renommé renomme son projet, et chaque projet reçoit les fichiers de son propre dossier, et aucun autre. Le [modèle](/fr/platform/automations/templates#folder-projects-sync-projects) **Projets issus de dossiers** s’en charge selon une planification, toutes les heures pour commencer. Il ne fait que lire le NAS : c’est le NAS qui décide des noms, et rien de ce que tu fais à un projet dans Tale ne modifie un dossier.
 
 ## Avant de commencer {#before-you-start}
 
@@ -11,6 +11,8 @@ Tale peut tenir un projet pour chaque dossier situé dans un dossier de ton NAS,
 - Tale joint le serveur WebDAV du NAS. [Importer depuis un serveur WebDAV ou un NAS Synology](/fr/platform/knowledge/webdav-import) couvre le compte et l’adresse, et [Utiliser un NAS Synology avec Tale](/fr/self-hosted/configuration/synology-nas) ce que ton administration met d’abord en place.
 - Le serveur donne un identifiant à chaque dossier. [Quels serveurs donnent un identifiant aux dossiers](#folder-ids) dit lesquels le font.
 - Un membre connecte le NAS. L’automatisation lit les dossiers avec la connexion de ce membre, et la synchronisation de chaque projet s’exécute elle aussi avec elle. Choisis quelqu’un qui reste, avec un compte qui peut lire les dossiers et rien d’autre.
+- Ce membre a le rôle Éditeur ou un rôle supérieur. Quand tu ouvres les projets à des équipes, il appartient aussi à l’une d’elles, sauf s’il est Propriétaire ou Admin. La synchronisation de chaque projet s’exécute avec ses droits : un membre qui n’a pas le droit de modifier les projets arrête l’exécution avant qu’elle en crée un.
+- Désigne seulement un membre qui est d’accord. Chaque exécution lit le NAS avec la connexion de ce membre, et rien ne vérifie qui l’a désigné : quiconque peut créer des automatisations peut désigner n’importe quel membre. Les fichiers des dossiers du NAS deviennent lisibles par tous ceux qui peuvent ouvrir les projets.
 
 ## Mettre en place {#set-up}
 
@@ -30,7 +32,7 @@ Ouvre **Automatisations** et choisis **Créer une automatisation** › **À part
 | --- | --- |
 | **Membre dont la connexion NAS lit les dossiers** | Le membre de la première étape. Tu peux le désigner avant qu’il ait connecté le NAS. |
 | **Dossier de base** | Le dossier du NAS dont les sous-dossiers directs deviennent des projets, sous forme de chemin sous l’adresse de la connexion, par exemple `/Clients`. Les dossiers à l’intérieur de ces sous-dossiers ne comptent pas. Laisse-le vide pour l’indiquer plus tard. |
-| **Ouvert à ces équipes** | Qui peut ouvrir les projets créés. Vide, chaque nouveau projet est ouvert à tous les membres. Pour restreindre les nouveaux projets, indique des équipes par leur identifiant, un par ligne, tel que `GET /api/v1/teams` les liste. Les équipes d’un projet sont fixées à sa création, et aucune exécution ultérieure ne les change. |
+| **Ouvert à ces équipes** | Qui peut ouvrir les projets créés. Vide, chaque nouveau projet est ouvert à tous les membres. Pour restreindre les nouveaux projets, indique des équipes par leur identifiant, un par ligne, tel que `GET /api/v1/teams` les liste, et vérifie que le membre ci-dessus appartient à l’une d’elles. Les équipes d’un projet sont fixées à sa création, et aucune exécution ultérieure ne les change. |
 | **Quand un dossier a disparu** | **Garder le projet et le signaler**, ou **Archiver le projet**. |
 | **Quand** | À quelle fréquence il s’exécute, toutes les heures pour commencer. |
 
@@ -38,7 +40,7 @@ Ouvre **Automatisations** et choisis **Créer une automatisation** › **À part
 
 <Step title="Créer l’automatisation">
 
-Laisse **Démarrer maintenant** coché pour mettre la version 1 en service et activer la planification, ou décoche-le pour garder un brouillon que tu mets en service depuis l’[éditeur](/fr/platform/automations/editor). Choisis **Créer l’automatisation**. Une automatisation démarrée qui n’est pas encore en place indique seulement ce qu’elle attend ; [Tant qu’elle n’est pas en place](#not-set-up) le décrit.
+Laisse **Démarrer maintenant** coché pour mettre la version 1 en service et activer la planification, ou décoche-le pour garder un brouillon que tu mets en service depuis l’[éditeur](/fr/platform/automations/editor). Choisis **Créer l’automatisation**. Une automatisation démarrée qui n’est pas encore configurée indique seulement ce qu’elle attend ; [Tant que l’automatisation n’est pas configurée](#not-set-up) le décrit.
 
 </Step>
 
@@ -55,6 +57,8 @@ Si tu as laissé **Dossier de base** vide, ouvre l’onglet **Général** de l�
 }
 ```
 
+Le membre est l’identifiant d’utilisateur seul, comme ci-dessus. Un `user:` ou un `api-key:` devant lui ne désigne personne, et l’exécution échoue avec **Le membre n’est pas actif dans cette organisation**.
+
 </Step>
 
 <Step title="Vérifier la première exécution">
@@ -69,38 +73,38 @@ Choisis **Exécuter maintenant** dans la section **Déclencheur** et confirme av
 
 Une exécution lit les dossiers situés directement dans le dossier de base, dans l’ordre de leurs chemins, 500 au plus, quatre à la fois et pendant cinq minutes au plus. Pour chaque dossier, elle fait ce qui suit, et un dossier qui échoue n’arrête jamais les autres.
 
-- **Elle retrouve le projet d’un dossier grâce à l’identifiant que le serveur donne au dossier**, jamais par son nom ni son chemin. Un dossier sans projet en reçoit un, nommé d’après le dossier. Le nom est d’abord débarrassé de ses espaces superflus et coupé à 80 caractères avec des points de suspension, car un nom de projet n’en contient pas plus. Une exécution planifiée crée le projet en tant qu’automatisation elle-même, pas en tant que personne.
+- **Elle retrouve le projet d’un dossier grâce à l’identifiant que le serveur donne au dossier**, jamais par son nom ni son chemin. Un dossier sans projet en reçoit un, nommé d’après le dossier. Le nom est d’abord débarrassé de ses espaces superflus et coupé à 80 caractères avec des points de suspension, car un nom de projet n’en contient pas plus. Les caractères qui réorganisent le texte voisin, comme un forçage de droite à gauche, sont retirés, et un dossier dont le nom n’affiche rien échoue seul. Une exécution planifiée crée le projet au nom de l’automatisation elle-même, et non d’une personne.
 - **Elle renomme le projet quand le nom du dossier diffère.** C’est le NAS qui décide, et dans un seul sens : un renommage sur le NAS atteint le projet à l’exécution suivante, un nom modifié à la main dans Tale est rétabli à l’exécution suivante, et rien dans Tale ne renomme jamais un dossier. Quand le nom est déjà bon, rien n’est écrit.
-- **Elle donne au projet une synchronisation de son propre dossier.** Les fichiers de ce dossier apparaissent directement sous **Fichiers** du projet, sans dossier portant le nom du dossier du NAS, et seulement là : la bibliothèque ne les reçoit pas. Ils ne peuvent pas être supprimés dans le projet ; supprime-les sur le NAS. [Comment fonctionne une synchronisation](/fr/platform/knowledge/webdav-import#comment-fonctionne-une-synchronisation) dit quand ils arrivent.
-- **Elle laisse un projet archivé tranquille.** Il n’est ni renommé ni synchronisé, et son dossier est signalé comme ignoré. Restaure le projet pour que l’exécution suivante le rattrape. Archive un projet dont tu n’as plus besoin au lieu de le supprimer : tant que son dossier est sur le NAS, l’exécution suivante créerait de nouveau un projet pour lui.
+- **Elle donne au projet une synchronisation de son propre dossier.** Les fichiers de ce dossier apparaissent directement dans l’onglet **Connaissances** du projet, sans dossier portant le nom du dossier du NAS, et seulement là : la bibliothèque ne les reçoit pas. Ils ne peuvent pas être supprimés dans le projet ; supprime-les sur le NAS. [Comment fonctionne une synchronisation](/fr/platform/knowledge/webdav-import#comment-fonctionne-une-synchronisation) dit quand ils arrivent.
+- **Elle ne touche pas à un projet archivé.** Il n’est ni renommé ni synchronisé, et son dossier est signalé comme ignoré. Restaure le projet pour que l’exécution suivante le rattrape. Archive un projet dont tu n’as plus besoin au lieu de le supprimer : tant que son dossier est sur le NAS, l’exécution suivante créerait de nouveau un projet pour lui.
 
 La sortie de l’exécution contient le résultat :
 
 | Champ | Ce qu’il dit |
 | --- | --- |
-| `configured` | `true`, ou `false` tant que l’automatisation n’est pas encore en place ; `note` dit alors ce qui manque. |
-| `created`, `renamed`, `unchanged` | Combien de projets le passage a créés, renommés et laissés tels quels. |
+| `configured` | `true`, ou `false` tant que l’automatisation n’est pas encore configurée ; `note` dit alors ce qui manque. |
+| `created`, `renamed`, `unchanged` | Combien de projets le passage a créés, renommés et laissés tels quels. Un projet qui avait déjà son nom et n’a fait que recevoir sa synchronisation compte comme laissé tel quel. |
 | `skipped` | Les dossiers dont le projet est archivé. |
 | `failed` | Les dossiers qui ont échoué. Leurs lignes dans `folders` disent pourquoi ; les autres ont continué. |
 | `gone` | Les projets dont le serveur ne liste plus le dossier. |
-| `truncated` | `true` quand le dossier de base contient plus de 500 dossiers : ceux après le 500e, dans l’ordre des chemins, n’ont pas de projet. Répartis les dossiers entre plusieurs dossiers de base et utilise le modèle une fois pour chacun. |
+| `truncated` | `true` quand la liste des dossiers n’est qu’une partie du dossier de base. Soit il contient plus de 500 dossiers, et ceux après le 500e, dans l’ordre des chemins, n’ont pas de projet, soit le serveur a coupé lui-même sa réponse, ce que peut provoquer un dossier de très nombreuses entrées, fichiers compris. Répartis les dossiers entre plusieurs dossiers de base et utilise le modèle une fois pour chacun. |
 | `folders` | Une ligne par dossier : son `name`, son `path` et son `remoteId`, le `projectId` et une `action`, parmi `created`, `renamed`, `unchanged`, `skipped`, `failed` ou `gone`. Une ligne en échec contient aussi une `error`. |
 
 ## Quand un dossier a disparu {#folder-gone}
 
-Un projet dont le serveur ne liste plus le dossier dans le dossier de base est signalé comme `gone`, et laissé tel quel par défaut. Choisis **Archiver le projet** sous **Quand un dossier a disparu** pour l’archiver à la place ; sa synchronisation s’interrompt tant qu’il est archivé. Aucun projet n’est jamais supprimé. Un dossier que tu déplaces hors du dossier de base compte lui aussi comme disparu.
+Un projet dont le serveur ne liste plus le dossier dans le dossier de base est signalé comme `gone`, et laissé tel quel par défaut. Choisis **Archiver le projet** sous **Quand un dossier a disparu** pour l’archiver à la place ; sa synchronisation s’interrompt tant qu’il est archivé. Aucun projet n’est jamais supprimé. Un dossier que tu déplaces hors du dossier de base compte lui aussi comme disparu. Seuls comptent les projets dont la synchronisation s’exécute avec la connexion de ce membre à ce serveur : un second NAS avec un partage du même nom, ou ce que le compte d’un autre membre voit du même serveur, ne fait jamais d’un projet un projet disparu ici.
 
-Une liste revenue vide, coupée à 500 dossiers, ou qui n’a pas d’identifiant pour un dossier qu’elle liste, ne prouve jamais que quelque chose a disparu. Un partage du NAS non monté pendant une heure ressemble à un dossier vide, et il ne doit pas archiver tous les projets.
+Une liste revenue vide, coupée par Tale à 500 dossiers ou par le serveur, ou qui n’a pas d’identifiant pour un dossier qu’elle liste, ne prouve jamais que quelque chose a disparu. Un partage du NAS non monté pendant une heure ressemble à un dossier vide, et il ne doit pas archiver tous les projets.
 
-## Tant qu’elle n’est pas en place {#not-set-up}
+## Tant que l’automatisation n’est pas configurée {#not-set-up}
 
-L’automatisation est en place quand deux choses sont vraies : le membre a connecté le NAS, et un dossier de base est indiqué. D’ici là, chaque exécution réussit, ne modifie rien et dit lequel des deux manque, avec `configured: false` et une phrase dans `note`, par exemple `Not set up yet: no base folder is named, so there is nothing to read.` Ces exécutions ne comptent jamais pour la [mise en pause d’une planification](/fr/platform/automations/triggers#quand-une-planification-se-met-en-pause). Tu peux donc créer l’automatisation, même démarrée, avant que le NAS soit prêt. Elle se met au travail à l’exécution qui suit l’arrivée de la dernière pièce manquante.
+L’automatisation est configurée quand deux choses sont vraies : le membre a connecté le NAS, et un dossier de base est indiqué. D’ici là, chaque exécution réussit, ne modifie rien et dit lequel des deux manque, avec `configured: false` et une phrase dans `note`, par exemple `Not set up yet: no base folder is named, so there is nothing to read.` Ces exécutions ne comptent jamais pour la [mise en pause d’une planification](/fr/platform/automations/triggers#quand-une-planification-se-met-en-pause). Tu peux donc créer l’automatisation, même démarrée, avant que le NAS soit prêt. Elle se met au travail à l’exécution qui suit l’arrivée de la dernière pièce manquante.
 
-Une connexion que le NAS a refusée n’attend pas. Quand le NAS n’accepte plus le mot de passe enregistré, l’exécution échoue avec **La connexion WebDAV est inutilisable**, et cinq exécutions de ce type d’affilée désactivent la planification. Le membre reconnecte le NAS depuis **Connaissances > Documents** ; réactive ensuite le déclencheur et enregistre-le.
+Une connexion que le NAS a refusée n’est pas en attente : c’est une erreur. Quand le NAS n’accepte plus le mot de passe enregistré, l’exécution échoue avec **La connexion WebDAV est inutilisable**, et cinq exécutions de ce type d’affilée désactivent la planification. Le membre reconnecte le NAS depuis **Connaissances > Documents** ; réactive ensuite le déclencheur et enregistre-le.
 
 ## Quels serveurs donnent un identifiant aux dossiers {#folder-ids}
 
-Tale suit un dossier à travers un renommage grâce à l’identifiant que le serveur lui donne. Un serveur qui n’en donne pas est refusé avec **Le serveur ne donne pas d’identifiant à ses dossiers**, et rien n’est écrit : sans identifiant, un dossier renommé ressemblerait à un dossier disparu et à un nouveau dossier.
+Tale suit un dossier à travers un renommage grâce à l’identifiant que le serveur lui donne. Un serveur qui n’en donne pas, qui en donne à certains dossiers et pas à d’autres, ou qui donne le même à deux dossiers est refusé avec **Le serveur ne donne pas d’identifiant à ses dossiers**, et la page de l’exécution dit lequel de ces cas c’est. Rien n’est écrit : sans identifiant, un dossier renommé ressemblerait à un dossier disparu et à un nouveau dossier.
 
 | Serveur | Donne un identifiant aux dossiers |
 | --- | --- |
@@ -109,7 +113,9 @@ Tale suit un dossier à travers un renommage grâce à l’identifiant que le se
 | Le module WebDAV d’Apache (`mod_dav`) | Non. |
 | Un NAS Synology avec le paquet WebDAV Server | Inconnu. Synology ne documente aucun identifiant de dossier pour lui, et nous n’en avons pas testé. |
 
-[Utiliser un NAS Synology avec Tale](/fr/self-hosted/configuration/synology-nas#folder-id-check) montre comment interroger ton propre serveur. Tale ne devine pas un identifiant à partir du chemin d’un dossier.
+[Utiliser un NAS Synology avec Tale](/fr/self-hosted/configuration/synology-nas#folder-id-check) montre comment interroger ton propre serveur. Tale ne devine pas un identifiant à partir du chemin d’un dossier, et il ne voit pas si un identifiant change quand un dossier est renommé. Sur un serveur dont l’identifiant change avec le nom, le premier renommage donne un second projet au dossier, et le premier projet compte comme disparu. Fais l’essai du renommage avant de t’appuyer sur un serveur.
+
+Pour voir ce qu’un serveur répond pour un dossier de base, ajoute l’étape **Prévisualiser les projets issus de dossiers** à une automatisation à toi et lance-la. Elle liste les dossiers avec l’identifiant que le serveur donne à chacun et le projet que chacun a déjà, et ne modifie rien. Son champ `idSupport` vaut `provided` quand chaque dossier a un identifiant bien à lui, et `none` sinon.
 
 ## Quand le NAS est arrêté ou qu’une exécution échoue {#failures}
 
@@ -118,11 +124,12 @@ Une exécution n’échoue que si le dossier de base ne peut pas être listé ou
 | L’exécution dit | Que faire |
 | --- | --- |
 | **Le membre n’est pas actif dans cette organisation** | Désigne un membre actif de l’organisation dans l’entrée fixe du déclencheur. |
+| **Le membre ne peut pas synchroniser ces projets** | Le rôle du membre ne permet pas d’ajouter des fichiers à la base de connaissances, ou il n’appartient à aucune des équipes que tu as indiquées. Désigne un membre qui a le rôle Éditeur ou un rôle supérieur et appartient à l’une des équipes, ou un Admin, ou laisse les équipes vides. Rien n’a été créé. |
 | **Cette exécution ne peut pas modifier de projets** | Une exécution lancée avec **Exécuter maintenant** modifie les projets avec tes droits : lance-la en tant qu’Éditeur ou avec un rôle supérieur, ou laisse la planification l’exécuter. |
 | **La connexion WebDAV est inutilisable** | Le membre reconnecte le NAS depuis **Connaissances > Documents** ; il se peut que ton administration doive d’abord autoriser l’adresse. |
 | **Le serveur WebDAV n’a pas répondu** | Vérifie que le NAS est allumé et joignable depuis Tale. La prochaine exécution planifiée réessaie, et cet échec ne compte jamais pour la mise en pause. |
 | **Le dossier de base n’a pas pu être lu** | Vérifie que le dossier existe, qu’il n’a pas été renommé, et que le compte de la connexion peut le lire. |
-| **Le serveur ne donne pas d’identifiant à ses dossiers** | Voir [Quels serveurs donnent un identifiant aux dossiers](#folder-ids). |
+| **Le serveur ne donne pas d’identifiant à ses dossiers** | Voir [Quels serveurs donnent un identifiant aux dossiers](#folder-ids). La page de l’exécution dit si le serveur ne donne aucun identifiant, en a donné à certains dossiers et pas à d’autres, ou a donné le même à deux dossiers. |
 | **Aucun dossier n’a pu être traité** | Chaque dossier a échoué. Corrige ce que dit le premier, puis relance. |
 
 Tant que le NAS est arrêté, les synchronisations des projets échouent comme n’importe quelle synchronisation WebDAV, et les projets gardent les fichiers qu’ils ont. [Quand une synchronisation s’arrête](/fr/platform/knowledge/webdav-import#quand-une-synchronisation-sarrete) explique ce que voit chaque membre.
@@ -133,5 +140,5 @@ Tant que le NAS est arrêté, les synchronisations des projets échouent comme n
 | --- | --- |
 | Dossiers traités par une exécution | 500, dans l’ordre des chemins |
 | Dossiers traités à la fois | 4 |
-| Temps pendant lequel une exécution commence de nouveaux dossiers | 5 minutes ; un dossier qui n’est plus atteint est signalé comme échoué, et l’exécution suivante continue |
+| Temps pendant lequel une exécution commence de nouveaux dossiers | 5 minutes ; un dossier qui n’a pas eu son tour est signalé comme échoué, et l’exécution suivante continue |
 | Longueur d’un nom de projet | 80 caractères |
