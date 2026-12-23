@@ -63,6 +63,11 @@ export interface FolderIdentityProvider {
     session: WebdavSession,
     parentPath: string,
   ): Promise<FolderListing>;
+  /** The id the source gives the folder at `path` right now, as
+   * `<source>:<value>`; null when it gives none. `NOT_FOUND` when nothing, or
+   * no folder, is there: the cheap question a sync asks first, whether its
+   * folder is still where it left it. */
+  readFolderId(session: WebdavSession, path: string): Promise<string | null>;
   /** The subfolder of `parentPath` that carries `remoteId`, wherever its name
    * is now; null when no folder, or more than one, carries it. Throws
    * (`LISTING_TOO_LARGE`) when the listing was cut and the id is not in what
@@ -197,5 +202,6 @@ export async function resolveById(
  * folder (`oc:fileid`, `DAV:resource-id`, `oc:id`). */
 export const webdavPropertiesProvider: FolderIdentityProvider = {
   listSubfolders,
+  readFolderId,
   resolveById,
 };

@@ -29,7 +29,11 @@ import {
   WebdavSourceError,
   basicAuthorization,
   checkWebdavSourceHost,
+  childPath,
+  folderItemId,
+  isFolderItemId,
   normalizeBaseUrl,
+  parseFolderItemId,
   parseWebdavItemId,
   remoteUrl,
   webdavItemId,
@@ -44,6 +48,7 @@ import {
   type PgSyncImportDeps,
   type SyncProviderAdapter,
 } from '../onedrive/service.ts';
+import { resolveFolderRoot } from './folder-root.ts';
 
 /**
  * The WebDAV file source — Knowledge sync from a remote WebDAV server (a
@@ -355,15 +360,61 @@ export function ownItemPath(
   return id === null || id.baseUrl !== session.baseUrl ? null : id.path;
 }
 
-/** The path an item id names on THIS connection. */
+/** A run asked for a file of a project's folder that it never found: its
+ * item ids name the folder by its key, and where the folder is comes from the
+ * run (`resolveFolderRoot`), never from an id. A fault of the caller, never a
+ * folder that is gone. */
+class FolderNotFoundForRunError extends Error {
+  override readonly name = 'FolderNotFoundForRunError';
+  constructor() {
+    super(
+      'The folder of this sync was not looked up for this run, so its files cannot be read.',
+    );
+  }
+}
+
+/** The path an item id names on THIS connection: the path a library sync's id
+ * holds, or, for an id built on a folder's key, the path below the folder the
+ * run found, read from where the run found it. */
 function ownPath(session: WebdavSession, itemId: string): string {
+  if (isFolderItemId(itemId)) {
+    const keyed = parseFolderItemId(itemId);
+    if (keyed === null)
+      throw new Error('This item id is not one of this sync.');
+    if (session.root === undefined || session.root.key !== keyed.key) {
+      throw new FolderNotFoundForRunError();
+    }
+    return keyed.segments.reduce(
+      (path, segment) => childPath(path, segment),
+      session.root.path,
+    );
+  }
   const path = ownItemPath(session, itemId);
   if (path === null) throw new ConnectionMovedError();
   return path;
 }
 
+/**
+ * The id the engine keys a listed file on, for the files of the folder
+ * `itemId` names. A project's sync names its files by the key of its folder
+ * and their path below it, so a renamed folder gives every file the id it had;
+ * every other sync names them by server and path. `below` is the file's path
+ * under the listed folder.
+ */
+function listedIdOf(
+  session: WebdavSession,
+  itemId: string,
+): (entry: { path: string }, below: readonly string[]) => string {
+  const keyed = parseFolderItemId(itemId);
+  if (keyed === null) {
+    return (entry) => webdavItemId(session.baseUrl, entry.path);
+  }
+  return (_entry, below) =>
+    folderItemId(keyed.key, [...keyed.segments, ...below]);
+}
+
 function toFileItem(
-  baseUrl: string,
+  id: string,
   entry: {
     path: string;
     name: string;
@@ -374,7 +425,7 @@ function toFileItem(
   relativePath?: string,
 ): FileItem {
   return {
-    id: webdavItemId(baseUrl, entry.path),
+    id,
     name: entry.name,
     size: entry.size,
     ...(entry.contentType !== undefined ? { mimeType: entry.contentType } : {}),
@@ -479,10 +530,14 @@ export const WEBDAV_SYNC_ADAPTER: SyncProviderAdapter = {
   singletonPrefix: 'webdav-sync-',
   metadataItemIdKeys: [WEBDAV_SOURCE.itemIdMetadataKey],
   resolveToken: (sql, args) => resolveWebdavTokenForRun(sql, args),
+  // A project's sync is known by its folder's key: where the folder is now is
+  // found at the start of the run, by the id the server gave it.
+  resolveRoot: (sql, config, token) => resolveFolderRoot(sql, config, token),
   listFolderContents: async (args) => {
     try {
       const session = decodeSession(args.token);
       const path = ownPath(session, args.itemId);
+      const idOf = listedIdOf(session, args.itemId);
       if (!args.recursive) {
         const entries = await listFolder(session, path);
         const files = entries.filter((entry) => !entry.isCollection);
@@ -492,7 +547,9 @@ export const WEBDAV_SYNC_ADAPTER: SyncProviderAdapter = {
         );
         return {
           success: true,
-          files: files.map((entry) => toFileItem(session.baseUrl, entry)),
+          files: files.map((entry) =>
+            toFileItem(idOf(entry, [entry.name]), entry),
+          ),
         };
       }
       const files = await walkTree(session, path);
@@ -500,7 +557,11 @@ export const WEBDAV_SYNC_ADAPTER: SyncProviderAdapter = {
       return {
         success: true,
         files: files.map((file) =>
-          toFileItem(session.baseUrl, file.entry, file.relativePath),
+          toFileItem(
+            idOf(file.entry, file.relativePath.split('/')),
+            file.entry,
+            file.relativePath,
+          ),
         ),
       };
     } catch (error) {
