@@ -637,6 +637,11 @@ documents it has. A library sync is made for one address and fails when the conn
   stops every later update, and deleting it. The other readings are to prune after a number of empty
   runs in a row, which a share that stays unmounted for hours would reach, or to let the owner confirm
   that the folder is empty for good.
+- **Undecided: should removing a member delete their saved server connection?** The address, the
+  user name and the sealed password stay with a member who is removed, disabled or demoted. No run
+  uses them while the member may not sync into the project (ODRIVE-R20), and an erasure deletes
+  them, but a member who is added again finds the NAS connected, and their projects' syncs go on.
+  The drives' saved grants are kept the same way.
 - **Undecided: what should erasing a project sync's owner leave?** Erasing a member deletes every
   sync that runs under their connection, a project's included, and removes every document they
   created, which is every file that sync mirrored: the project loses its whole server folder at
