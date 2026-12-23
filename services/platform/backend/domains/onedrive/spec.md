@@ -88,9 +88,9 @@ shows the sync.
 ## A sync that files into a project
 
 The WebDAV file source can keep a folder of a member's server in sync into one project instead of the
-library: the project gets the documents of its own folder, and only people who can read the project
-find them. It is this engine, told where to file; the drives always file into the library. How such a
-sync is registered is in the WebDAV file source spec.
+library: the project IS its server folder, and only people who can read the project find what is in
+it. It is this engine, told where to file; the drives always file into the library. How such a sync
+is registered is in the WebDAV file source spec.
 
 ### ODRIVE-R10 · A sync for a project files into that project and nowhere else
 
@@ -106,7 +106,8 @@ the library. A sync with no project files into the library, as before.
 
 A source file is one document of the organization. When the same file is already a document of the
 library or of another project, the project's sync neither adopts, moves nor refreshes it, and the
-file counts as failed in the run's status.
+file counts as failed in the run's status. So a folder, or a folder inside it, is not to be synced
+into the library and into a project at once.
 
 - **Example**: Noah mirrors the whole share into the library. Alpha's sync finds `Offer.pdf` there →
   the library's document is untouched, and the run says one file failed.
@@ -139,6 +140,32 @@ matches stops no project's sync.
 - **Example**: Noah selects Contracts for the library while Alpha already syncs it → Alpha's sync keeps
   its owner and project, and nothing new is registered.
 
+### ODRIVE-R15 · A project's synced folder has no folder of its own in the project
+
+The files at the top of the server folder become documents of the project with no folder, and each
+of its subfolders a folder at the top level of the project's tree: no folder named for the server
+folder lies between. A server folder renamed on the server therefore renames and moves nothing in the
+project. What a library sync keeps as its `item_path`, the library path it files under, a project's
+sync does not have — it is empty, because the project's root is where it files — and its name for
+the server folder is only what notices call it. A folder the sync emptied is removed, up to and
+including the folder at the top.
+
+- **Example**: Ada's project Alpha syncs the NAS folder Contracts, which holds `Offer.pdf` and
+  `2026/Plan.pdf` → Alpha's files hold `Offer.pdf` at the top and a folder `2026` holding `Plan.pdf`;
+  there is no folder `Contracts`.
+- **Example**: Noah deletes `2026` on the NAS → the next run removes `Plan.pdf` and the emptied folder
+  `2026`, and `Offer.pdf` stays.
+
+### ODRIVE-R16 · A project's sync leaves what a person put in the project alone
+
+A run removes only the documents it made, which carry its own id, and only a folder it emptied. A
+file a person uploaded to the project, at the root or in a folder, and a folder a person made are
+never removed, replaced or renamed by a run, whatever the server folder does. A person's file with
+the name of a server file stays beside it.
+
+- **Example**: Mia uploads `Notes.docx` to the root of Alpha. The NAS folder loses `Offer.pdf` → the
+  next run removes the offer, and `Notes.docx` is still at the root.
+
 ## Not yet
 
 - **Connecting a Microsoft account, and renewing its access**: see the cloud import spec.
@@ -152,3 +179,6 @@ matches stops no project's sync.
   starts, and the run does not look again between files.
 - **A single file synced into a project**: only a folder can be registered for a project today, and
   nothing in the engine gives a project's file sync a rule of its own.
+- **A person's folder with the name of a server subfolder** is taken for that subfolder (a folder name
+  is one per place, without regard to case): the sync files into it, it is then the sync's
+  (FOLDER-R9), and it is removed once it holds nothing.

@@ -314,16 +314,17 @@ export async function loadSyncHealthIndex(
 }
 
 /**
- * The health of ONE PROJECT's sync, with the path — inside the project — of
- * the folder it fills: what the project's files tab flags when a sync stopped
- * working, the way the library's folders do. A project has at most one sync
- * (0242); null when it has none that is syncing (`active` or `error`).
+ * The health of ONE PROJECT's sync, keyed by the project — a project's sync
+ * has no library path to be found by, because its files are the project's root:
+ * what the project's files tab flags when a sync stopped working, the way the
+ * library's folders do. A project has at most one sync (0242); null when it
+ * has none that is syncing (`active` or `error`).
  */
 export async function loadProjectSyncHealth(
   sql: Sql,
   organizationId: string,
   projectId: string,
-): Promise<{ health: SyncHealthView; itemPath: string } | null> {
+): Promise<SyncHealthView | null> {
   for (const { table, provider } of SYNC_HEALTH_TABLES) {
     if (!PROJECT_SCOPED_CONFIG_TABLES.includes(table)) continue;
     const rows = await sql<SyncHealthRow[]>`
@@ -336,12 +337,7 @@ export async function loadProjectSyncHealth(
       LIMIT 1
     `;
     const row = rows[0];
-    if (row !== undefined && row.itemPath !== null && row.itemPath !== '') {
-      return {
-        health: toSyncHealthView(row, provider),
-        itemPath: row.itemPath,
-      };
-    }
+    if (row !== undefined) return toSyncHealthView(row, provider);
   }
   return null;
 }

@@ -33,6 +33,7 @@ import {
   FolderError,
   getFolderBreadcrumb,
   getFolderView,
+  getProjectSync,
   listFolders,
   renameFolder,
   updateFolderTeams,
@@ -146,6 +147,24 @@ export function createFolderRoutes(deps: {
             ? Object.assign(folder, { inSyncedTree })
             : folder;
         }),
+      });
+    } catch (error) {
+      return handleError(c, error);
+    }
+  });
+
+  /** How a project's sync is doing — the project's, since its files sit at
+   * the project's root with no folder of their own to carry it. `null` when
+   * the project has no sync that is syncing. */
+  app.get('/project-sync', async (c) => {
+    const projectId = c.req.query('projectId');
+    if (projectId === undefined || projectId === '') {
+      return c.json({ error: 'PROJECT_ID_REQUIRED' }, 400);
+    }
+    try {
+      const auth = await authCtx(c);
+      return c.json({
+        sync: await getProjectSync(deps.sql, auth, projectId),
       });
     } catch (error) {
       return handleError(c, error);

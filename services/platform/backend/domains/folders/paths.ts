@@ -332,39 +332,6 @@ export async function getOrCreateProjectFolderPath(
   return parentId;
 }
 
-/** Resolve a project folder by its path inside the project; null when any
- * segment is missing. The project twin of {@link findHubFolderByPath}. */
-export async function findProjectFolderByPath(
-  db: Sql | TransactionSql,
-  organizationId: string,
-  projectId: string,
-  pathSegments: string[],
-): Promise<string | null> {
-  const segments = pathSegments.filter((s) => s.trim().length > 0);
-  if (segments.length === 0) return null;
-
-  let parentId: string | undefined;
-  for (const segment of segments) {
-    let validName: string;
-    try {
-      validName = validateFolderName(segment);
-    } catch (error) {
-      if (!(error instanceof FolderNameError)) throw error;
-      return null;
-    }
-    const existing = await findProjectChild(
-      db,
-      organizationId,
-      projectId,
-      parentId,
-      validName,
-    );
-    if (existing === undefined) return null;
-    parentId = existing;
-  }
-  return parentId ?? null;
-}
-
 /**
  * Walk up from `startFolderId` and delete folders with no remaining
  * documents and no child folders, stopping at (and never deleting)
@@ -372,13 +339,19 @@ export async function findProjectFolderByPath(
  * prune. Aborts safely (warn, no delete) when the walk would escape the
  * sync subtree: an org mismatch, or reaching the hub root without hitting
  * the stop boundary.
+ *
+ * A PROJECT's sync has no folder of its own to stop at: its folders hang
+ * from the project's root, so without a `stopAtFolderId` the walk goes up to
+ * and including the folder at the top, and ends there. It stops, as ever, at
+ * the first folder that still holds a document or another folder — a
+ * person's file or folder in the tree is never reaped.
  */
 export async function reapEmptyAncestorFolders(
   db: Sql | TransactionSql,
   args: {
     organizationId: string;
     startFolderId: string;
-    stopAtFolderId: string;
+    stopAtFolderId?: string;
   },
 ): Promise<void> {
   let currentId: string | undefined = args.startFolderId;
@@ -402,7 +375,7 @@ export async function reapEmptyAncestorFolders(
       );
       return;
     }
-    if (folder.parentId === null) {
+    if (folder.parentId === null && args.stopAtFolderId !== undefined) {
       console.warn(
         `[folders] reapEmptyAncestorFolders reached root ${currentId} without hitting stopAt=${args.stopAtFolderId}; aborting`,
       );
@@ -423,7 +396,7 @@ export async function reapEmptyAncestorFolders(
     if (docs.length > 0) return;
 
     await db`DELETE FROM app.folders WHERE id = ${currentId}`;
-    currentId = folder.parentId;
+    currentId = folder.parentId ?? undefined;
     depth++;
   }
 

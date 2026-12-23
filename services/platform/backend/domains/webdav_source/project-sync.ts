@@ -14,11 +14,6 @@ import {
 } from '../../core/webdav_source/connection.ts';
 import { addJobInTx } from '../../jobs/enqueue.ts';
 import { emitHintInTx } from '../../realtime/outbox.ts';
-import {
-  FolderNameError,
-  getOrCreateProjectFolderPath,
-  validateFolderName,
-} from '../folders/paths.ts';
 import { SyncConfigError } from '../onedrive/service.ts';
 import {
   assertProjectActive,
@@ -33,13 +28,21 @@ import { markWebdavNeedsReauth, resolveWebdavSession } from './service.ts';
  * A PROJECT's WebDAV sync: the door that registers it, and the read a
  * connector makes of one parent folder's projects.
  *
- * A project gets the documents of ONE folder of a member's server. Its sync is
- * the engine's own (`domains/onedrive/service.ts`), told to file into the
- * project instead of the library hub; what is its own here is the row that
- * says so (`app.webdav_sync_configs.project_id`, migration 0242) and the way it
- * is made. There is ONE sync per project, and that is the key this door is
- * idempotent on — a connector that runs it every scan for every folder finds
- * the sync it made and changes nothing.
+ * A project gets the documents of ONE folder of a member's server, and the
+ * project IS that folder: the files sit at the project's root and the
+ * server's subfolders directly under it, with no folder named for the server's
+ * folder between. Its sync is the engine's own (`domains/onedrive/service.ts`),
+ * told to file into the project instead of the library hub; what is its own
+ * here is the row that says so (`app.webdav_sync_configs.project_id`,
+ * migration 0242) and the way it is made. There is ONE sync per project, and
+ * that is the key this door is idempotent on — a connector that runs it every
+ * scan for every folder finds the sync it made and changes nothing.
+ *
+ * The row's `item_path`, the library path a sync files under, is NULL for a
+ * project's sync: it files at the project's root, so a server folder renamed
+ * on the server changes nothing in the project, and a later re-point of the
+ * server path touches the row's address alone. `item_name` is the server
+ * folder's name as last seen — what notices call the sync.
  *
  * `remoteId` and `parentPath` are what a later run needs to find the folder
  * again when its path vanishes (the server's own id of it, and the folder it
@@ -64,10 +67,11 @@ export interface WebdavProjectSyncConfig {
   /** The folder's path on the server, read from `itemId`; null for an id of a
    * shape this lane does not write. */
   remotePath: string | null;
-  /** The folder's name: the folder the sync fills in the project. */
+  /** The server folder's name as last seen: what notices call the sync. */
   itemName: string;
-  /** Where that folder sits inside the project. */
-  itemPath: string;
+  /** The library path a sync files under. Always null for a project's sync,
+   * whose files sit at the project's root. */
+  itemPath: string | null;
   /** The server's own id of the folder, when its client could read one. */
   remoteId: string | null;
   /** The server folder the root sits directly under. */
@@ -120,7 +124,7 @@ function toConfig(row: ConfigRow): WebdavProjectSyncConfig {
     itemId: row.itemId,
     remotePath: parseWebdavItemId(row.itemId)?.path ?? null,
     itemName: row.itemName,
-    itemPath: row.itemPath ?? row.itemName,
+    itemPath: row.itemPath,
     remoteId: row.remoteId,
     parentPath: row.parentPath,
     status: row.status,
@@ -175,26 +179,16 @@ async function authorize(
   assertProjectActive(project);
 }
 
-/** The name the sync's folder takes in the project: the server folder's own,
- * in the one canonical spelling every folder name has. */
-function rootFolderName(remotePath: string): string {
+/** The server folder's own name, which notices call the sync. The server's
+ * top folder is no folder to give a project. */
+function serverFolderName(remotePath: string): string {
   if (remotePath === '/') {
     throw new SyncConfigError(
       'SYNC_ROOT_INVALID',
       'A project syncs one folder of the server, not the whole server.',
     );
   }
-  try {
-    return validateFolderName(baseName(remotePath));
-  } catch (error) {
-    if (error instanceof FolderNameError) {
-      throw new SyncConfigError(
-        'SYNC_ROOT_NAME_INVALID',
-        `The server folder cannot be a folder of a project: its name ${error.rule}.`,
-      );
-    }
-    throw error;
-  }
+  return baseName(remotePath);
 }
 
 function cleanRemoteId(remoteId: string | undefined): string | null {
@@ -240,16 +234,15 @@ function cleanParentPath(
  * The project is the key. When it already has a sync, that sync is answered
  * as it is and nothing is written or asked of the server: `existing` for the
  * same folder, `other_folder` for another — pointing a project's sync at
- * another folder is not done here. A new sync fills a folder named for the
- * server's folder, at the project's root, which exists from this moment (the
- * tree a person cannot change), and its first run is queued.
+ * another folder is not done here. A new sync makes no folder in the project
+ * — its files will sit at the project's root — and its first run is queued.
  *
  * Refusals: the project's (`ProjectError`), the file source's
  * (`WebdavSourceError`: no connection, a refused password or folder, a server
  * that is away) and this door's (`SyncConfigError`: `SYNC_CONFIG_CONFLICT`
  * when another sync — the library's or another project's — already holds the
  * server folder, `SYNC_ROOT_NOT_A_FOLDER`, `SYNC_ROOT_INVALID`,
- * `SYNC_ROOT_NAME_INVALID`, `SYNC_PARENT_MISMATCH`, `SYNC_REMOTE_ID_INVALID`).
+ * `SYNC_PARENT_MISMATCH`, `SYNC_REMOTE_ID_INVALID`).
  */
 export async function createWebdavProjectSyncConfig(
   sql: Sql,
@@ -268,7 +261,7 @@ export async function createWebdavProjectSyncConfig(
 ): Promise<CreateWebdavProjectSyncConfigResult> {
   await authorize(sql, args);
   const remotePath = normalizeRemotePath(args.remotePath);
-  const itemName = rootFolderName(remotePath);
+  const itemName = serverFolderName(remotePath);
   const remoteId = cleanRemoteId(args.remoteId);
   const parentPath = cleanParentPath(args.parentPath, remotePath);
 
@@ -336,28 +329,21 @@ export async function createWebdavProjectSyncConfig(
     // folder are both unique, and either may already be taken.
     const inserted = await tx<{ id: string }[]>`
       INSERT INTO ${tx.unsafe(TABLE)} (
-        org_id, user_id, item_type, item_id, item_name, item_path,
-        target_bucket, storage_prefix, project_id, remote_id, parent_path,
-        status, created_at_ms, updated_at_ms
+        org_id, user_id, item_type, item_id, item_name, target_bucket,
+        project_id, remote_id, parent_path, status, created_at_ms,
+        updated_at_ms
       ) VALUES (
         ${args.organizationId}, ${args.userId}, 'folder', ${itemId},
-        ${itemName}, ${itemName}, 'documents',
-        ${`${args.organizationId}/${itemName}`}, ${args.projectId},
-        ${remoteId}, ${parentPath}, 'active', ${now}, ${now}
+        ${itemName}, 'documents', ${args.projectId}, ${remoteId},
+        ${parentPath}, 'active', ${now}, ${now}
       )
       ON CONFLICT DO NOTHING
       RETURNING id
     `;
     const id = inserted[0]?.id;
     if (id === undefined) return null;
-    // The sync root exists from the moment its sync does: the folder a person
-    // sees the project's documents under, whatever the first run finds.
-    await getOrCreateProjectFolderPath(tx, {
-      organizationId: args.organizationId,
-      projectId: args.projectId,
-      pathSegments: [itemName],
-      createdBy: args.userId,
-    });
+    // The project now says it is kept in step with a server: the open Files
+    // tab reads that again.
     await emitHintInTx(tx, {
       orgId: args.organizationId,
       entity: 'folder',

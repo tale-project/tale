@@ -84,25 +84,36 @@ Whoever comes second gets the folder the first one created.
 
 ## Folders a sync fills
 
-A project's sync (see the WebDAV file source spec) fills one folder of its project and rebuilds it on every
-run, so a person cannot change what it keeps.
+A project's sync (see the WebDAV file source spec) files its server folder at the project's root, with
+no folder of its own, and makes a folder for each server subfolder it files a file into. It rebuilds
+those folders on every run, so a person cannot change them.
 
-### FOLDER-R9 · A project folder at, inside or above the folder its sync fills is the sync's
+### FOLDER-R9 · A project folder its sync fills cannot be renamed or deleted in the app
 
-The app refuses a rename and a delete of such a folder (`FOLDER_SYNC_MANAGED`) while the project's
-sync runs or fails; a stopped sync manages nothing. A folder a person made elsewhere in the project, and
-one that only shares the root's name, is theirs.
+A folder is the sync's when a file the sync mirrors sits in it or in a folder below it. The app
+refuses a rename and a delete of it (`FOLDER_SYNC_MANAGED`) while the project's sync runs or fails;
+a stopped sync manages nothing. A folder a person made that holds none of the sync's files, and the
+files at the project's root, are theirs.
 
-- **Example**: Alpha's sync fills the folder Contracts. Noah renames its subfolder `2026` → refused,
-  and he cannot delete Contracts either. He renames his own folder Notes → done.
+- **Example**: Alpha syncs `Contracts`, which holds `2026/Q1/Plan.pdf`. Noah renames `2026` →
+  refused, and he cannot delete `Q1` either. He renames his own folder `Notes` → done.
 
-### FOLDER-R10 · A project's folder list says which folder its sync fills
+### FOLDER-R10 · A project's folder list marks the folders its sync fills
 
-The folder the sync fills carries the sync and how it is doing, a failing one too, and every folder at,
-inside or above it is marked as the sync's. A project with no sync, or a stopped one, lists as it did.
+Each folder the sync fills carries the mark, so the app offers no rename or delete there. A project
+with no sync, or a stopped one, lists as it did.
 
-- **Example**: Alpha's sync is failing because the NAS password changed → the folder Contracts says so
-  in Alpha's files, and its subfolders offer no rename or delete.
+- **Example**: Noah opens Alpha's files → `2026` and `Q1` offer no delete, and his own `Notes` does.
+
+### FOLDER-R11 · A project says how its sync is doing, to anyone who can read it
+
+A failing sync is told too, with whether it needs reconnecting and since when: the project's files
+have no folder of their own to say it. Someone who cannot read the project is refused with the
+project's own answer (`PROJECT_FORBIDDEN`, `PROJECT_NOT_FOUND`). A project with no sync that is
+syncing has nothing to say.
+
+- **Example**: The NAS password changed, and Alpha's sync is failing → anyone who can read Alpha sees
+  it in Alpha's files; Mia, who is outside Alpha's team, is refused.
 
 ## Not yet
 

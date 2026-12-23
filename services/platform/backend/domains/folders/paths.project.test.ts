@@ -11,8 +11,8 @@ import type { Sql } from 'postgres';
 import { describe, expect, it, vi } from 'vitest';
 
 import {
-  findProjectFolderByPath,
   getOrCreateProjectFolderPath,
+  reapEmptyAncestorFolders,
 } from './paths.ts';
 
 interface Statement {
@@ -191,39 +191,90 @@ describe('getOrCreateProjectFolderPath', () => {
   });
 });
 
-describe('findProjectFolderByPath', () => {
-  it('walks the project tree by name and answers the leaf [ODRIVE-R10]', async () => {
-    const answers = new Map([
-      ['contracts', 'f1'],
-      ['2026', 'f2'],
-    ]);
+describe('reapEmptyAncestorFolders in a project, which has no sync root to stop at', () => {
+  /** A tree of folders: `a` is the top, `b` hangs from it, `c` from `b`. Each
+   * answer says whether the folder holds a child folder or a document. */
+  function tree(options: {
+    children?: readonly string[];
+    documents?: readonly string[];
+  }) {
+    const parents: Record<string, string | null> = { a: null, b: 'a', c: 'b' };
     const { sql, statements } = recordingSql((s) => {
-      const id = answers.get(String(s.values[3]));
-      return id === undefined ? [] : [{ id }];
+      const id = String(s.values.at(-1));
+      if (s.text.startsWith('SELECT org_id AS "organizationId"')) {
+        return id in parents
+          ? [{ organizationId: 'org-1', parentId: parents[id] }]
+          : [];
+      }
+      if (
+        s.text.includes('FROM app.folders') &&
+        s.text.includes('parent_id =')
+      ) {
+        return options.children?.includes(id) === true
+          ? [{ exists: true }]
+          : [];
+      }
+      if (s.text.includes('FROM app.documents')) {
+        return options.documents?.includes(id) === true
+          ? [{ exists: true }]
+          : [];
+      }
+      return undefined;
+    });
+    const deleted = () =>
+      statements
+        .filter((s) => s.text.startsWith('DELETE FROM app.folders'))
+        .map((s) => String(s.values[0]));
+    return { sql, deleted };
+  }
+
+  it('reaps the emptied chain up to and including the folder at the top [ODRIVE-R15]', async () => {
+    const { sql, deleted } = tree({});
+
+    await reapEmptyAncestorFolders(sql, {
+      organizationId: 'org-1',
+      startFolderId: 'c',
     });
 
-    expect(
-      await findProjectFolderByPath(sql, 'org-1', 'proj-1', [
-        'Contracts',
-        '2026',
-      ]),
-    ).toBe('f2');
-    for (const statement of statements) {
-      expect(statement.text).toContain('project_id = $');
-      expect(statement.values).toContain('proj-1');
-    }
+    expect(deleted()).toEqual(['c', 'b', 'a']);
   });
 
-  it('answers null when a segment is missing, or the name is no folder name', async () => {
-    const { sql } = recordingSql(() => []);
-    expect(
-      await findProjectFolderByPath(sql, 'org-1', 'proj-1', ['Nowhere']),
-    ).toBeNull();
-    expect(
-      await findProjectFolderByPath(sql, 'org-1', 'proj-1', ['a/b']),
-    ).toBeNull();
-    expect(
-      await findProjectFolderByPath(sql, 'org-1', 'proj-1', []),
-    ).toBeNull();
+  it('stops at the first folder that still holds a document or a folder of a person [ODRIVE-R16]', async () => {
+    const withFile = tree({ documents: ['b'] });
+    await reapEmptyAncestorFolders(withFile.sql, {
+      organizationId: 'org-1',
+      startFolderId: 'c',
+    });
+    expect(withFile.deleted()).toEqual(['c']);
+
+    const withFolder = tree({ children: ['a'] });
+    await reapEmptyAncestorFolders(withFolder.sql, {
+      organizationId: 'org-1',
+      startFolderId: 'c',
+    });
+    expect(withFolder.deleted()).toEqual(['c', 'b']);
+  });
+
+  it('still never deletes the stop folder of a library sync, nor walks past the hub root [ODRIVE-R4]', async () => {
+    const stopped = tree({});
+    await reapEmptyAncestorFolders(stopped.sql, {
+      organizationId: 'org-1',
+      startFolderId: 'c',
+      stopAtFolderId: 'b',
+    });
+    expect(stopped.deleted()).toEqual(['c']);
+
+    // A library walk that never meets its stop folder aborts at the root
+    // instead of deleting the top of the tree.
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const missed = tree({});
+    await reapEmptyAncestorFolders(missed.sql, {
+      organizationId: 'org-1',
+      startFolderId: 'c',
+      stopAtFolderId: 'elsewhere',
+    });
+    expect(missed.deleted()).toEqual(['c', 'b']);
+    expect(warn).toHaveBeenCalledOnce();
+    warn.mockRestore();
   });
 });

@@ -23,7 +23,6 @@ import { FileError, putOrgBlobBytes } from '../files/service.ts';
 import {
   buildHubFolderPath,
   findHubFolderByPath,
-  findProjectFolderByPath,
   getOrCreateHubFolderPath,
   getOrCreateProjectFolderPath,
   reapEmptyAncestorFolders,
@@ -90,6 +89,11 @@ export interface SyncConfigRow {
   itemType: 'file' | 'folder';
   itemId: string;
   itemName: string;
+  /**
+   * The library path the sync files under: where the synced folder sits in
+   * the hub. A project's sync has none (null) — it files at the project's
+   * root, and `itemName` is only what the notices call the server folder.
+   */
   itemPath: string | null;
   targetBucket: string;
   storagePrefix: string | null;
@@ -1303,7 +1307,9 @@ async function readProjectSyncConfigId(
  * interleaving re-upload aborts the stale delete; a legal hold skips the
  * doc (warn) without failing the sync; a blob-bearing doc goes through the
  * corpus-purging hard delete, a metadata-only doc deletes directly; emptied
- * ancestor folders are reaped up to (never including) the sync root.
+ * ancestor folders are reaped up to (never including) the sync root — or,
+ * for a project's sync, which has no folder of its own, up to and including
+ * the folder at the top of the project's tree (`reapToProjectRoot`).
  */
 async function pruneSyncedDocuments(
   sql: Sql,
@@ -1311,6 +1317,7 @@ async function pruneSyncedDocuments(
     organizationId: string;
     refs: SyncedDocumentRef[];
     cleanupAncestorsUpTo?: string;
+    reapToProjectRoot?: boolean;
   },
 ): Promise<number> {
   if (args.refs.length === 0) return 0;
@@ -1376,11 +1383,17 @@ async function pruneSyncedDocuments(
     }
     deleted++;
 
-    if (args.cleanupAncestorsUpTo !== undefined && doc.folderId !== null) {
+    if (
+      (args.cleanupAncestorsUpTo !== undefined ||
+        args.reapToProjectRoot === true) &&
+      doc.folderId !== null
+    ) {
       await reapEmptyAncestorFolders(sql, {
         organizationId: args.organizationId,
         startFolderId: doc.folderId,
-        stopAtFolderId: args.cleanupAncestorsUpTo,
+        ...(args.cleanupAncestorsUpTo !== undefined
+          ? { stopAtFolderId: args.cleanupAncestorsUpTo }
+          : {}),
       });
     }
   }
@@ -1493,6 +1506,8 @@ async function reconcileFolderWith(
       itemId: args.itemId,
       itemName: args.itemName,
       ...(args.itemPath !== undefined ? { itemPath: args.itemPath } : {}),
+      // A project's synced folder IS the project: its files sit at the root.
+      ...(args.projectId !== undefined ? { rootless: true } : {}),
     },
     args.files,
   );
@@ -1539,8 +1554,8 @@ async function pruneDepartedFolderDocuments(
     configId: string;
     itemName: string;
     itemPath?: string;
-    /** A project's sync: its mirrors are read, and its root resolved, in the
-     * project's own tree. */
+    /** A project's sync: its mirrors are read in the project alone, and the
+     * folders it empties are reaped to the top of the project's tree. */
     projectId?: string;
     currentItemIds: ReadonlySet<string>;
   },
@@ -1561,19 +1576,23 @@ async function pruneDepartedFolderDocuments(
     .map((documentId) => refById.get(documentId))
     .filter((ref): ref is SyncedDocumentRef => ref !== undefined);
 
+  // A project's sync has no folder of its own to stop at: what it emptied is
+  // reaped to the top of the project's tree.
+  if (args.projectId !== undefined) {
+    return pruneSyncedDocuments(sql, {
+      organizationId: args.organizationId,
+      refs: refsToPrune,
+      reapToProjectRoot: true,
+    });
+  }
+
   const rootSegments = (args.itemPath || args.itemName)
     .split('/')
     .filter((s) => s.trim().length > 0);
   const cleanupAncestorsUpTo =
     refsToPrune.length > 0 && rootSegments.length > 0
-      ? ((args.projectId === undefined
-          ? await findHubFolderByPath(sql, args.organizationId, rootSegments)
-          : await findProjectFolderByPath(
-              sql,
-              args.organizationId,
-              args.projectId,
-              rootSegments,
-            )) ?? undefined)
+      ? ((await findHubFolderByPath(sql, args.organizationId, rootSegments)) ??
+        undefined)
       : undefined;
 
   return pruneSyncedDocuments(sql, {
