@@ -7,9 +7,12 @@
  * test queued and records what it was asked.
  */
 
+import path from 'node:path';
+
 import type { Sql } from 'postgres';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { loadConnectorDefinitions } from '../../../lib/connectors/catalog';
 import { findOrganizationMember } from '../../auth/membership.ts';
 import {
   MEMBER_CONNECTION_STEPS,
@@ -26,6 +29,11 @@ vi.mock('../../auth/membership.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../auth/membership.ts')>()),
   findOrganizationMember: vi.fn(),
 }));
+
+const SYSTEM_ROOT = path.join(
+  path.dirname(new URL(import.meta.url).pathname),
+  '../../../../../configs/platform/system',
+);
 
 /** Who is in the organization, and what they are. */
 const SEATS: Record<string, string> = {
@@ -66,11 +74,25 @@ beforeEach(() => {
 });
 
 describe('the steps that act with a member’s own connection [AUTO-R81]', () => {
-  it('names both steps of Projects from folders, and the input that names the member [AUTO-R81]', () => {
+  it('names both steps of Projects from folders [AUTO-R81]', () => {
     expect([...MEMBER_CONNECTION_STEPS]).toEqual([
-      ['folder-projects.preview', 'member'],
-      ['folder-projects.sync', 'member'],
+      'folder-projects.preview',
+      'folder-projects.sync',
     ]);
+  });
+
+  it('holds every action of the connector, so one added later cannot open a member’s connection unasked [AUTO-R81]', () => {
+    const connector = loadConnectorDefinitions({ root: SYSTEM_ROOT }).find(
+      (entry) => entry.name === 'folder-projects',
+    );
+    expect(connector).toBeDefined();
+    expect(
+      [...MEMBER_CONNECTION_STEPS].sort((a, b) => a.localeCompare(b)),
+    ).toEqual(
+      (connector?.actions ?? [])
+        .map((action) => `folder-projects.${action.name}`)
+        .sort((a, b) => a.localeCompare(b)),
+    );
   });
 
   it('finds such a step in a document, and none in another [AUTO-R81]', () => {

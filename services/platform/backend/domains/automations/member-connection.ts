@@ -20,11 +20,12 @@ import { findOrganizationMember, isAdminRole } from '../../auth/membership.ts';
  * and the step itself at run time) each ask it.
  */
 
-/** The steps that act with a named member's OWN connection, each with the
- * input that names the member. */
-export const MEMBER_CONNECTION_STEPS: ReadonlyMap<string, string> = new Map([
-  ['folder-projects.preview', 'member'],
-  ['folder-projects.sync', 'member'],
+/** The steps that act with a named member's OWN connection. Every action of
+ * a connector that takes a `member` and opens that member's saved login is
+ * here, and a test holds the list to the connector's manifest. */
+export const MEMBER_CONNECTION_STEPS: ReadonlySet<string> = new Set([
+  'folder-projects.preview',
+  'folder-projects.sync',
 ]);
 
 /** The rule, in the words every refusal of it starts from. */
