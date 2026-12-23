@@ -172,6 +172,9 @@ function storeOver(world: World) {
       checkBaseFolder: vi.fn<FolderProjectsRun['checkBaseFolder']>(() =>
         Promise.resolve({ ok: true }),
       ),
+      checkFolder: vi.fn<FolderProjectsRun['checkFolder']>(() =>
+        Promise.resolve({ ok: true }),
+      ),
       findProjects: vi.fn<FolderProjectsRun['findProjects']>((keys) =>
         Promise.resolve(
           new Map(
@@ -1960,6 +1963,111 @@ describe('a sync that holds the base folder stops the pass before anything is ma
     const world = newWorld({ folders: [ACME, BETA] });
     const answer = await harness(world).sync();
     expect(answer).toMatchObject({ created: 2, failed: 0 });
+  });
+});
+
+describe('a folder whose own sync would be refused gets no project [CONN-R48]', () => {
+  const HELD =
+    'That folder of the server, or a folder at, inside or above it, is already synced into the library or into a project.';
+  const holding =
+    (...paths: string[]) =>
+    (args: { baseUrl: string; path: string }) =>
+      Promise.resolve(
+        paths.includes(args.path)
+          ? ({ ok: false, detail: HELD } as const)
+          : ({ ok: true } as const),
+      );
+
+  it('fails that folder alone in the sync door’s sentence, makes no project for it and handles the others [CONN-R48]', async () => {
+    const world = newWorld({ folders: [ACME, BETA, CHARLIE] });
+    const h = harness(world);
+    h.runFor().checkFolder.mockImplementation(holding(BETA.path));
+    const answer = await h.sync();
+    expect(answer).toMatchObject({ created: 2, failed: 1 });
+    expect(
+      answer.folders.find((row) => row.name === 'Beta GmbH'),
+    ).toMatchObject({ action: 'failed', projectId: null, error: HELD });
+    expect(world.projects.map((p) => p.name).sort()).toEqual([
+      'Acme AG',
+      'Charlie SA',
+    ]);
+    expect(h.runFor().ensureSync).toHaveBeenCalledTimes(2);
+  });
+
+  it('asks before the project is made, with the server read and the folder’s path [CONN-R48]', async () => {
+    const order: string[] = [];
+    const h = harness(newWorld({ folders: [ACME] }));
+    const run = h.runFor();
+    run.checkFolder.mockImplementation(() => {
+      order.push('folder');
+      return Promise.resolve({ ok: true });
+    });
+    run.createProject.mockImplementation(() => {
+      order.push('project');
+      return Promise.resolve({ ok: true, projectId: 'proj_1' });
+    });
+    await h.sync();
+    expect(order).toEqual(['folder', 'project']);
+    expect(run.checkFolder).toHaveBeenCalledWith({
+      baseUrl: SERVER,
+      path: ACME.path,
+    });
+  });
+
+  it('asks nothing for a folder that has its project already, whose sync the door answers itself [CONN-R48]', async () => {
+    const world = newWorld({
+      folders: [ACME, BETA],
+      projects: [
+        {
+          id: 'proj_acme',
+          organizationId: 'org_1',
+          key: keyOf('1001'),
+          name: 'Acme AG',
+          archived: false,
+          teamIds: [],
+        },
+      ],
+    });
+    const h = harness(world);
+    await h.sync();
+    expect(h.runFor().checkFolder).toHaveBeenCalledTimes(1);
+    expect(h.runFor().checkFolder).toHaveBeenCalledWith({
+      baseUrl: SERVER,
+      path: BETA.path,
+    });
+  });
+
+  it('fails the pass in the first folder’s sentence when every folder is held [CONN-R48]', async () => {
+    const world = newWorld({ folders: [ACME, BETA] });
+    const h = harness(world);
+    h.runFor().checkFolder.mockImplementation(holding(ACME.path, BETA.path));
+    const error = await refusalOf(h.sync());
+    expect(causeOf(error)).toMatchObject({
+      reason: 'FOLDER_PROJECTS_ALL_FAILED',
+    });
+    expect(error.message).toContain('is already synced');
+    expect(world.projects).toEqual([]);
+  });
+
+  it('fails a folder alone, in no sentence of the read’s own, when the read fails [CONN-R48]', async () => {
+    const world = newWorld({ folders: [ACME, BETA] });
+    const h = harness(world);
+    h.runFor().checkFolder.mockImplementation((args) =>
+      args.path === ACME.path
+        ? Promise.reject(new Error('database down'))
+        : Promise.resolve({ ok: true }),
+    );
+    const answer = await h.sync();
+    expect(answer).toMatchObject({ created: 1, failed: 1 });
+    const row = answer.folders.find((entry) => entry.name === 'Acme AG');
+    expect(row?.error ?? '').not.toContain('database down');
+    expect(world.projects.map((p) => p.name)).toEqual(['Beta GmbH']);
+  });
+
+  it('asks nothing for a preview, which makes nothing [CONN-R48]', async () => {
+    const h = harness(newWorld({ folders: [ACME] }));
+    await h.preview();
+    expect(h.runFor().checkFolder).not.toHaveBeenCalled();
   });
 });
 

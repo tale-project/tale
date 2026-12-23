@@ -554,6 +554,7 @@ const folderProjectsStore: WorkflowFolderProjectsStore = {
           }),
         mayMemberSync: () => Promise.resolve({ ok: true }),
         checkBaseFolder: () => Promise.resolve({ ok: true }),
+        checkFolder: () => Promise.resolve({ ok: true }),
         findProjects: () =>
           Promise.resolve(
             new Map([

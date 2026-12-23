@@ -1,6 +1,6 @@
 # Automations
 
-> **Prefix** `AUTO-` · **Reset** none · **Cost** 259 boxes
+> **Prefix** `AUTO-` · **Reset** none · **Cost** 260 boxes
 
 Exercise the draft→deploy→version automation surface: each automation is one
 workflow document under a name, with an append-only version history, at most
@@ -2449,7 +2449,7 @@ output:
       inside or above it, is already synced, and no project is made. Stop that
       library sync and select Run now → the new folder's project is made.
 - [ ] `AUTO-B60` · **As the Developer of AUTO-B57, in the Admin's Projects from
-      folders automation save a version whose only step is a **Transform** step
+      folders automation save a version whose only step is a Transform step
       and deploy it, change `member` in Fixed input
       (`automations.trigger.fixedInput.label`) to another member who connected
       the NAS and select Save trigger, then roll back to the Admin's version 1
@@ -2459,6 +2459,15 @@ output:
       though the Admin saved the version that runs, no server is asked and no
       project is made. As the Admin save the trigger with the first member
       again → the next run reads that member's folders.
+- [ ] `AUTO-B61` · **In Knowledge › Documents sync one folder inside the base
+      folder, such as `Beta GmbH`, into the library with a WebDAV sync
+      import, make sure the NAS has that folder and another that has no
+      project yet, and select Run now** → the run succeeds; the output's row
+      for `Beta GmbH` is `failed`, with no `projectId` and the sentence that the
+      folder, or one at, inside or above it, is already synced; the other
+      folder gets its project; Projects holds none named `Beta GmbH`. Stop
+      that library sync and select Run now → `Beta GmbH` is made, with its own
+      sync.
 
 ## Run liveness — chaos recovery (backend, scripted)
 

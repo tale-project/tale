@@ -762,6 +762,7 @@ function platformOfTwoFolders(options: { connected?: boolean } = {}) {
       ),
     mayMemberSync: () => Promise.resolve({ ok: true }),
     checkBaseFolder: () => Promise.resolve({ ok: true }),
+    checkFolder: () => Promise.resolve({ ok: true }),
     findProjects: (keys) =>
       Promise.resolve(
         new Map(
