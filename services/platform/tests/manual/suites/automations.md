@@ -1,6 +1,6 @@
 # Automations
 
-> **Prefix** `AUTO-` · **Reset** none · **Cost** 258 boxes
+> **Prefix** `AUTO-` · **Reset** none · **Cost** 259 boxes
 
 Exercise the draft→deploy→version automation surface: each automation is one
 workflow document under a name, with an append-only version history, at most
@@ -2448,6 +2448,17 @@ output:
       its technical details holding the sentence that the folder, or one at,
       inside or above it, is already synced, and no project is made. Stop that
       library sync and select Run now → the new folder's project is made.
+- [ ] `AUTO-B60` · **As the Developer of AUTO-B57, in the Admin's Projects from
+      folders automation save a version whose only step is a **Transform** step
+      and deploy it, change `member` in Fixed input
+      (`automations.trigger.fixedInput.label`) to another member who connected
+      the NAS and select Save trigger, then roll back to the Admin's version 1
+      on Versions and wait for the schedule** → the trigger is saved, since no
+      live version has the step; the run fails at its step with
+      `automationRuns.runtime.codes.FOLDER_PROJECTS_CONNECTION_NOT_THEIRS.title`
+      though the Admin saved the version that runs, no server is asked and no
+      project is made. As the Admin save the trigger with the first member
+      again → the next run reads that member's folders.
 
 ## Run liveness — chaos recovery (backend, scripted)
 
