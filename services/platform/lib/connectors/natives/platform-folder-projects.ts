@@ -358,13 +358,16 @@ const REDRAWING_MARKS = /[\u202A-\u202E\u2066-\u2069]/gu;
  * way the project counts it, in UTF-16 units — with an ellipsis where it was
  * cut. Null for a name that is nothing once cleaned, or that draws nothing:
  * a project named by a zero-width space would be a blank row in every list.
+ * The name is composed last, once nothing is left between a letter and its
+ * accent: a project keeps its name composed and trimmed, and a name that
+ * composing again would change is never the one it holds.
  */
 export function projectNameFromFolder(folderName: string): string | null {
   const name = folderName
-    .normalize('NFC')
     .toWellFormed()
     .replaceAll(/\p{Cc}/gu, ' ')
     .replaceAll(REDRAWING_MARKS, '')
+    .normalize('NFC')
     .trim();
   if (name === '' || !hasVisibleText(name)) return null;
   if (name.length <= PROJECT_NAME_MAX) return name;

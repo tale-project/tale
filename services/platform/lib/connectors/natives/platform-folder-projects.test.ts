@@ -16,6 +16,7 @@ import { failureCauseOf, reasonFamily } from '../../engine/core/record/failure';
 import { setCodeRunner } from '../../engine/core/runner';
 import { nodeTypes } from '../../engine/core/slots';
 import { nodeVmRunner } from '../../engine/runners/node-vm';
+import { canonicalExternalKey } from '../../shared/utils/external-key';
 import type { NativeConnectorContext } from '../dispatcher';
 import { ConnectorError } from '../errors';
 import { loadConnectors } from '../registry';
@@ -958,6 +959,24 @@ describe('a folder’s project is made, and named after the folder [CONN-R37]', 
       '👨\u200D👩\u200D👧 Familie',
     );
     expect(projectNameFromFolder('می\u200Cخواهم')).toBe('می\u200Cخواهم');
+  });
+
+  it('makes a name that a project keeps as it is, when a mark came between a letter and its accent [CONN-R37]', () => {
+    // The accent composes with its letter only once the override between
+    // them is out. A name composed before that is not the one a project
+    // stores (a project's name is kept composed and trimmed, as every key
+    // is), and the pass would find it "renamed" at every run and write
+    // nothing.
+    expect(projectNameFromFolder('e\u202A\u0301x')).toBe('\u00e9x');
+    for (const folderName of [
+      'e\u202A\u0301x',
+      'A\u2066\u030Ab\u2069',
+      'n\u202E\u0303 ',
+      'e\u202A\u0301'.repeat(100),
+    ]) {
+      const made = projectNameFromFolder(folderName);
+      expect(made).toBe(made === null ? null : canonicalExternalKey(made));
+    }
   });
 
   it.each([
