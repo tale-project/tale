@@ -62,6 +62,7 @@ const SAMPLE: StepFailure['params'] = {
   assignee: 'nobody@example.com',
   projectId: 'prj_relaunch',
   recipient: 'noah@example.com',
+  member: 'usr_ada',
 };
 
 /** The run-level code each reason's failure carries. */

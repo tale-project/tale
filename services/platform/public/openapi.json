@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Tale Platform API",
-    "version": "3.54.0",
+    "version": "3.55.0",
     "contact": {
       "name": "Tale",
       "url": "https://tale.dev"
@@ -45960,7 +45960,7 @@
         "description": "The version of this contract (`info.version`) the serving instance implements — semver for the wire",
         "schema": {
           "type": "string",
-          "example": "3.54.0"
+          "example": "3.55.0"
         }
       },
       "Location": {
@@ -53258,6 +53258,13 @@
               "TASK_ASSIGNEE_UNKNOWN",
               "NOTIFY_NOT_A_MEMBER",
               "NOTIFY_RUN_LIMIT",
+              "FOLDER_PROJECTS_MEMBER_UNKNOWN",
+              "FOLDER_PROJECTS_NOT_ALLOWED",
+              "FOLDER_PROJECTS_NO_CONNECTION",
+              "FOLDER_PROJECTS_SERVER_AWAY",
+              "FOLDER_PROJECTS_LISTING_FAILED",
+              "FOLDER_PROJECTS_NO_FOLDER_IDS",
+              "FOLDER_PROJECTS_ALL_FAILED",
               "LLM_OUTPUT_INVALID",
               "LLM_PROVIDER",
               "AGENT_FAILED",

@@ -927,5 +927,21 @@
  * `AGENT_START_FORBIDDEN` or `TASK_LABEL_GATE_HELD`, or answer the new
  * reason `held`, so a caller must handle them. No request
  * shape and no REST operation changes.
+ *
+ * 3.55.0 — 2026-12-23: a `folder-projects` connector keeps the
+ * organization's projects in step with the direct subfolders of one base
+ * folder on a WebDAV server, such as a Synology NAS. Its `folder-projects.preview`
+ * node type lists the folders with the id the server gives each and the
+ * project each already has; `folder-projects.sync` makes a project for
+ * each folder, named after it, renames the project when the folder is
+ * renamed on the server (the server's name wins), gives it one sync of its
+ * own folder, and reports — or, when asked, archives — the project of a
+ * folder that is no longer there; it deletes nothing. `StepFailure.reason`
+ * gains `FOLDER_PROJECTS_MEMBER_UNKNOWN`, `FOLDER_PROJECTS_NOT_ALLOWED`,
+ * `FOLDER_PROJECTS_NO_CONNECTION`, `FOLDER_PROJECTS_SERVER_AWAY` (a server
+ * that did not answer: like any service that may answer next time, it does
+ * not count toward a schedule's pause), `FOLDER_PROJECTS_LISTING_FAILED`,
+ * `FOLDER_PROJECTS_NO_FOLDER_IDS` and `FOLDER_PROJECTS_ALL_FAILED`.
+ * Additive.
  */
-export const API_CONTRACT_VERSION = '3.54.0';
+export const API_CONTRACT_VERSION = '3.55.0';

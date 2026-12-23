@@ -339,6 +339,41 @@ runtime:
       explanation: Une exécution envoie un nombre limité de messages, pour qu’une étape dans une boucle n’inonde pas les notifications.
       cause: 'Avec cette étape, l’exécution aurait dépassé {limit} messages, elle n’a donc rien envoyé.'
       fix: Envoie un seul message à plusieurs membres plutôt qu’un par élément, ou répartis le travail sur plusieurs exécutions.
+    FOLDER_PROJECTS_MEMBER_UNKNOWN:
+      title: Le membre n’est pas actif dans cette organisation
+      explanation: Projets issus de dossiers lit les dossiers avec la connexion WebDAV d’un membre de l’organisation, et ne peut pas utiliser celle d’une personne qui n’est pas un membre actif.
+      cause: '{member} n’est pas un membre actif de l’organisation.'
+      fix: Nomme un membre actif de l’organisation par son identifiant.
+    FOLDER_PROJECTS_NOT_ALLOWED:
+      title: Cette exécution ne peut pas modifier de projets
+      explanation: Une exécution lancée par une personne modifie les projets avec les droits de cette personne, et une exécution lancée par un calendrier les modifie en tant qu’automatisation elle-même.
+      cause: La personne qui a lancé cette exécution ne peut ni créer ni modifier de projets.
+      fix: Lance l’exécution en tant qu’Éditeur ou avec un rôle supérieur, ou laisse un calendrier l’exécuter.
+    FOLDER_PROJECTS_NO_CONNECTION:
+      title: La connexion WebDAV est inutilisable
+      explanation: L’étape lit les dossiers avec la propre connexion WebDAV du membre. Elle manque, le serveur l’a refusée, ou cette installation n’autorise pas l’adresse du serveur.
+      cause: La connexion WebDAV du membre est inutilisable. Les détails techniques donnent la raison.
+      fix: Demande au membre de reconnecter le serveur WebDAV depuis Documents, puis relance.
+    FOLDER_PROJECTS_SERVER_AWAY:
+      title: Le serveur WebDAV n’a pas répondu
+      explanation: Tale n’a pas pu joindre le serveur WebDAV à temps ; les dossiers n’ont donc pas été lus et rien n’a été modifié.
+      cause: Le serveur n’a pas répondu à la demande des dossiers du dossier de base.
+      fix: Vérifie que le serveur est allumé et joignable depuis Tale. La prochaine exécution planifiée réessaie.
+    FOLDER_PROJECTS_LISTING_FAILED:
+      title: Le dossier de base n’a pas pu être lu
+      explanation: Le serveur a répondu, mais pas avec les dossiers du dossier de base ; rien n’a donc été modifié.
+      cause: Le serveur n’a pas pu lister le dossier de base. Les détails techniques ont ses propres mots.
+      fix: Vérifie que le dossier de base existe et n’a pas été renommé, et que le compte de la connexion peut le lire.
+    FOLDER_PROJECTS_NO_FOLDER_IDS:
+      title: Le serveur ne donne pas d’identifiant à ses dossiers
+      explanation: Un projet suit son dossier à travers un renommage grâce à l’identifiant du dossier. Sans identifiant, un renommage ressemblerait à un dossier disparu et à un nouveau dossier ; rien n’a donc été modifié.
+      cause: Ce serveur ne distingue les dossiers que par leur chemin.
+      fix: Utilise un serveur qui donne un identifiant aux dossiers, comme Nextcloud. L’aperçu montre ce que répond le serveur.
+    FOLDER_PROJECTS_ALL_FAILED:
+      title: Aucun dossier n’a pu être traité
+      explanation: Chaque dossier du dossier de base a échoué, l’étape a donc échoué. Un dossier qui échoue n’arrête pas les autres.
+      cause: Chaque dossier a échoué. Les détails techniques donnent la raison du premier dossier.
+      fix: Corrige ce que dit le premier dossier, puis relance.
     LLM_OUTPUT_INVALID:
       title: La réponse du modèle ne correspondait pas
       explanation: L’étape a demandé au modèle une réponse structurée, et la réponse ne correspondait pas au schéma de sortie.

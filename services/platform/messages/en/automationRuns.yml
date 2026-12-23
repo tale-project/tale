@@ -339,6 +339,41 @@ runtime:
       explanation: One run sends a limited number of messages, so a step in a loop can't flood people's notifications.
       cause: 'This step would have taken the run past {limit} messages, so it sent nothing.'
       fix: Send one message to several members instead of one per item, or spread the work over several runs.
+    FOLDER_PROJECTS_MEMBER_UNKNOWN:
+      title: The member isn't active in this organization
+      explanation: Projects from folders reads the folders with the WebDAV connection of one member of the organization, and it can't use the connection of anyone who isn't an active member.
+      cause: '{member} is not an active member of the organization.'
+      fix: Name an active member of the organization by their user id.
+    FOLDER_PROJECTS_NOT_ALLOWED:
+      title: Projects can't be changed by this run
+      explanation: A run a person started changes projects with that person's rights, and a run a schedule started changes them as the automation itself.
+      cause: The person who started this run may not create or change projects.
+      fix: Start the run as an Editor or a higher role, or let a schedule run it.
+    FOLDER_PROJECTS_NO_CONNECTION:
+      title: The WebDAV connection can't be used
+      explanation: The step reads the folders with the member's own WebDAV connection. It is missing, the server refused it, or this installation doesn't allow the server's address.
+      cause: The member's WebDAV connection can't be used. The technical details have the reason.
+      fix: Ask the member to connect the WebDAV server again from Documents, then run again.
+    FOLDER_PROJECTS_SERVER_AWAY:
+      title: The WebDAV server didn't answer
+      explanation: Tale couldn't reach the WebDAV server in time, so the folders weren't read and nothing was changed.
+      cause: The server didn't answer the request for the folders of the base folder.
+      fix: Check that the server is on and reachable from Tale. The next scheduled run tries again.
+    FOLDER_PROJECTS_LISTING_FAILED:
+      title: The base folder couldn't be read
+      explanation: The server answered, but not with the folders under the base folder, so nothing was changed.
+      cause: The server couldn't list the base folder. The technical details have its own words.
+      fix: Check that the base folder exists and wasn't renamed, and that the connection's account may read it.
+    FOLDER_PROJECTS_NO_FOLDER_IDS:
+      title: The server gives its folders no id
+      explanation: A project follows its folder through a rename by the folder's id. Without ids a rename would look like one folder gone and another one new, so nothing was changed.
+      cause: This server tells folders apart by their path alone.
+      fix: Use a server that gives folders an id, such as Nextcloud. Preview shows what the server answers.
+    FOLDER_PROJECTS_ALL_FAILED:
+      title: No folder could be handled
+      explanation: Every folder under the base folder failed, so the step failed. One failing folder doesn't stop the others.
+      cause: Every folder failed. The technical details have the first folder's reason.
+      fix: Fix what the first folder says, then run again.
     LLM_OUTPUT_INVALID:
       title: The model's answer didn't fit
       explanation: The step asked the model for a structured answer, and the reply didn't match the output schema.
