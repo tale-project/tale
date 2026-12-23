@@ -54,8 +54,8 @@ export interface WebdavListItem {
   lastModified?: number;
   /** The stable id the server gave the item, as `<source>:<value>` (for
    *  example `oc-fileid:1234`), when it gave one. It survives a rename or a
-   *  move on the server, which `id` (server and path) does not. Absent for a
-   *  server that serves no ids, such as a Synology's WebDAV server. */
+   *  move on the server, which `id` (server and path) does not. Absent when the
+   *  server serves none. */
   remoteId?: string;
 }
 
