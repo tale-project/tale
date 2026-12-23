@@ -323,6 +323,12 @@ dashboard URL (`/dashboard/AbCd…/chat`).
   password under Settings › API › WebDAV (AUTH-F26), and connect the first
   organization's member to `https://<host>/dav/<second-org-slug>/documents/`
   with that account's e-mail as the user name and the app password (KNOW-F42).
+  The boxes about whose connection a pass opens (automations F252, F253 and
+  B57–B61, projects F93) also need three seats in the first organization: an
+  Admin, a Developer who is neither that Admin nor the member, and the member
+  who connects the NAS, who is an Editor. AUTO-B60 names a second member who
+  connected the NAS too, and AUTO-B59 and AUTO-B61 a WebDAV sync of the same
+  server into the library (Knowledge › Documents › From a WebDAV server).
   Name the host in `TALE_WEBDAV_SOURCE_HOSTS` as for the Apache server. Rename
   and move the folders under Knowledge › Documents of the second organization:
   Tale's own WebDAV server keeps a folder's id through both. The project's
