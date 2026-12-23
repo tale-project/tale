@@ -89,6 +89,8 @@ Quatre types sont intégrés, et chaque action de connector comme chaque capacit
 
 **`folder-projects.sync`** garde des projets en phase avec les dossiers d’un serveur WebDAV, comme un NAS : un projet pour chaque dossier situé directement dans un dossier de base, nommé d’après lui, avec une synchronisation de son propre dossier. Il travaille avec la connexion NAS d’un membre. Voir [Transformer chaque dossier de ton NAS en projet](/fr/platform/automations/projects-from-folders).
 
+**`folder-projects.preview`** liste les mêmes dossiers avec l’identifiant que le serveur donne à chacun et le projet que chacun a déjà, et ne modifie rien. Ajoute-le à une automatisation à toi pour voir ce que répond un serveur avant de t’appuyer sur lui.
+
 ### Sortie structurée et non structurée
 
 Une sortie **structurée** possède des champs nommés, accessibles avec `nodes.<id>.output.<field>`. Une sortie **non structurée** contient du texte libre. Référence-la avec `nodes.<id>.output.text` dans une expression textuelle ; ne la traite pas comme un objet possédant d’autres champs.

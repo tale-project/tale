@@ -195,7 +195,7 @@ Keeps one project for each folder directly inside a folder of your NAS, every ho
 
 | Question | What it decides |
 | --- | --- |
-| **Member whose NAS connection reads the folders** | The member whose connection reads the NAS. They can connect it after you create the automation. |
+| **Member whose NAS connection reads the folders** | The member whose connection reads the NAS. They need the Editor role or higher, and a team you list if you restrict the projects. They can connect the NAS after you create the automation. Name only a member who agrees. |
 | **Base folder** | The NAS folder whose direct subfolders become projects, such as `/Clients`. It can stay empty at first. |
 | **Open to these teams** | The teams a new project is open to, by ID, one per line. Empty opens it to every member. |
 | **When a folder is gone** | Keep the project and report it, or archive it. |

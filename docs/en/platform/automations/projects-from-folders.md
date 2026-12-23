@@ -11,6 +11,8 @@ Tale can keep one project for each folder inside a folder of your NAS, as long a
 - Tale can reach the NAS's WebDAV server. [Import from a WebDAV server or a Synology NAS](/platform/knowledge/webdav-import) covers the account and the address, and [Use a Synology NAS with Tale](/self-hosted/configuration/synology-nas) what an operator sets up first.
 - The server gives every folder an id. [Which servers give folders an id](#folder-ids) says which do.
 - One member connects the NAS. The automation reads the folders with that member's connection, and each project's sync runs under it too. Choose someone who stays, with an account that may read the folders and nothing more.
+- That member has the Editor role or higher. When you open the projects to teams, they also belong to one of those teams, unless they are an Owner or Admin. Each project's sync runs with their rights, so a member who may not edit the projects stops the run before it makes one.
+- Name only a member who agrees. Every run reads the NAS with that member's connection, and nothing checks who named them: anyone who may create automations can name any member. The files of the NAS folders become readable by everyone who can open the projects.
 
 ## Set it up {#set-up}
 
@@ -30,7 +32,7 @@ Open **Automations** and select **Create automation** › **From a template**. I
 | --- | --- |
 | **Member whose NAS connection reads the folders** | The member from the first step. You can name them before they have connected the NAS. |
 | **Base folder** | The NAS folder whose direct subfolders become projects, as a path below the connection's address, such as `/Clients`. The folders inside those subfolders do not count. Leave it empty to name it later. |
-| **Open to these teams** | Who can open the projects it makes. Empty opens every new project to all members. To restrict new projects, name teams by their ID, one per line, as `GET /api/v1/teams` lists them. A project's teams are set when it is made and no later run changes them. |
+| **Open to these teams** | Who can open the projects it makes. Empty opens every new project to all members. To restrict new projects, name teams by their ID, one per line, as `GET /api/v1/teams` lists them, and make sure the member above belongs to one of them. A project's teams are set when it is made and no later run changes them. |
 | **When a folder is gone** | **Keep the project and report it**, or **Archive the project**. |
 | **When** | How often it runs, every hour to start with. |
 
@@ -55,6 +57,8 @@ When you left **Base folder** empty, open the automation's **General** tab and c
 }
 ```
 
+The member is the user id alone, as above. A `user:` or `api-key:` in front of it names nobody, and the run fails with **The member isn't active in this organization**.
+
 </Step>
 
 <Step title="Check the first run">
@@ -69,9 +73,9 @@ Select **Run now** in the **Trigger** section and confirm with **Start run**, or
 
 A run reads the folders directly inside the base folder, in path order, at most 500, four at a time, and for at most five minutes. For each folder it does the following, and a folder that fails never stops the others.
 
-- **Finds the folder's project by the id the server gives the folder**, never by its name or path. A folder without a project gets one, named after the folder. A name is trimmed first and cut at 80 characters with an ellipsis, because a project name holds no more. A scheduled run makes the project as the automation itself, not as a person.
+- **Finds the folder's project by the id the server gives the folder**, never by its name or path. A folder without a project gets one, named after the folder. A name is trimmed first and cut at 80 characters with an ellipsis, because a project name holds no more. Marks that redraw the text beside them, such as a right-to-left override, are left out, and a folder whose name draws nothing fails alone. A scheduled run makes the project as the automation itself, not as a person.
 - **Renames the project when the folder's name differs.** The NAS decides, in one direction: a rename on the NAS reaches the project at the next run, a name changed by hand in Tale is set back at the next run, and nothing in Tale ever renames a folder. A name that is already right writes nothing.
-- **Gives the project one sync of its own folder.** The files of that folder appear directly in the project's **Files**, with no folder named after the NAS folder, and only there: the library does not receive them. They cannot be deleted in the project; remove them on the NAS. [How a sync works](/platform/knowledge/webdav-import#how-a-sync-works) says when they arrive.
+- **Gives the project one sync of its own folder.** The files of that folder appear directly in the project's **Knowledge** tab, with no folder named after the NAS folder, and only there: the library does not receive them. They cannot be deleted in the project; remove them on the NAS. [How a sync works](/platform/knowledge/webdav-import#how-a-sync-works) says when they arrive.
 - **Leaves an archived project alone.** It is neither renamed nor synced, and its folder is reported as skipped. Restore the project to let the next run catch up. Archive a project you no longer need rather than deleting it: while its folder is still on the NAS, the next run would make a project for it again.
 
 The run's output holds the result:
@@ -79,18 +83,18 @@ The run's output holds the result:
 | Field | What it says |
 | --- | --- |
 | `configured` | `true`, or `false` while the automation is not set up yet; then `note` says what is missing. |
-| `created`, `renamed`, `unchanged` | How many projects the pass made, renamed and left as they were. |
+| `created`, `renamed`, `unchanged` | How many projects the pass made, renamed and left as they were. A project that already had its name and only gained its sync counts as left as it was. |
 | `skipped` | Folders whose project is archived. |
 | `failed` | Folders that failed. Their rows in `folders` say why, and the others went on. |
 | `gone` | Projects whose folder the server no longer lists. |
-| `truncated` | `true` when the base folder holds more than 500 folders: those after the 500th, in path order, get no project. Spread the folders over several base folders and use the template once for each. |
+| `truncated` | `true` when the list of folders is only a part of the base folder. Either it holds more than 500 folders, and those after the 500th, in path order, get no project, or the server cut its own answer, which a folder with very many entries, files included, can cause. Spread the folders over several base folders and use the template once for each. |
 | `folders` | One row per folder: its `name`, `path` and `remoteId`, the `projectId`, and an `action`, one of `created`, `renamed`, `unchanged`, `skipped`, `failed` or `gone`. A failed row also holds an `error`. |
 
 ## When a folder is gone {#folder-gone}
 
-A project whose folder the server no longer lists in the base folder is reported as `gone`, and by default left as it is. Choose **Archive the project** under **When a folder is gone** to archive it instead; its sync stops while it is archived. No project is ever deleted. A folder you move out of the base folder counts as gone, too.
+A project whose folder the server no longer lists in the base folder is reported as `gone`, and by default left as it is. Choose **Archive the project** under **When a folder is gone** to archive it instead; its sync stops while it is archived. No project is ever deleted. A folder you move out of the base folder counts as gone, too. Only projects whose sync runs under this member's connection to this server count: a second NAS with a share of the same name, or what another member's account sees of the same server, never makes a project gone here.
 
-Nothing is reported as gone from a listing that came back empty, was cut at 500 folders, or lacks an id for a folder it lists. A NAS share that is not mounted for an hour reads like an empty folder, and it must not archive every project.
+Nothing is reported as gone from a listing that came back empty, was cut, by Tale at 500 folders or by the server, or lacks an id for a folder it lists. A NAS share that is not mounted for an hour reads like an empty folder, and it must not archive every project.
 
 ## Until it is set up {#not-set-up}
 
@@ -100,7 +104,7 @@ A connection the NAS refused is not waiting. When the NAS no longer accepts the 
 
 ## Which servers give folders an id {#folder-ids}
 
-Tale follows a folder through a rename by an id the server gives it. A server that gives none is refused with **The server gives its folders no id**, and nothing is written: without ids, a renamed folder would look like one folder gone and another one new.
+Tale follows a folder through a rename by an id the server gives it. A server that gives none, gives some folders none, or gives two folders the same one is refused with **The server gives its folders no id**, and the run page says which. Nothing is written: without ids, a renamed folder would look like one folder gone and another one new.
 
 | Server | Gives folders an id |
 | --- | --- |
@@ -109,7 +113,9 @@ Tale follows a folder through a rename by an id the server gives it. A server th
 | Apache's WebDAV module (`mod_dav`) | No. |
 | A Synology NAS with the WebDAV Server package | Not known. Synology documents no folder id for it, and we have not tested one. |
 
-[Use a Synology NAS with Tale](/self-hosted/configuration/synology-nas#folder-id-check) shows how to ask your own server. Tale does not guess an id from a folder's path.
+[Use a Synology NAS with Tale](/self-hosted/configuration/synology-nas#folder-id-check) shows how to ask your own server. Tale does not guess an id from a folder's path, and it cannot tell an id that changes when a folder is renamed from one that stays. On a server whose id changes with the name, the first rename gives the folder a second project, and the first project counts as gone. Run the rename check before you rely on a server.
+
+To see what a server answers for a base folder, add the **Preview projects from folders** step to an automation of your own and run it. It lists the folders with the id the server gives each and the project each already has, and it changes nothing. Its `idSupport` says `provided` when every folder has an id of its own, and `none` otherwise.
 
 ## When the NAS is down, or a run fails {#failures}
 
@@ -118,11 +124,12 @@ A run fails only when the base folder cannot be listed or every folder failed, s
 | The run says | What to do |
 | --- | --- |
 | **The member isn't active in this organization** | Name an active member of the organization in the trigger's fixed input. |
+| **The member can't sync these projects** | The member's role may not add files to the knowledge base, or they belong to none of the teams you named. Name a member with the Editor role or higher who belongs to one of the teams, or an Admin, or leave the teams empty. Nothing was made. |
 | **Projects can't be changed by this run** | A run you started with **Run now** changes projects with your rights: start it as an Editor or higher, or let the schedule run it. |
 | **The WebDAV connection can't be used** | The member connects the NAS again from **Knowledge > Documents**; your operator may have to admit the address first. |
 | **The WebDAV server didn't answer** | Check that the NAS is on and reachable from Tale. The next scheduled run tries again, and this failure never counts toward the pause. |
 | **The base folder couldn't be read** | Check that the folder exists, was not renamed, and that the connection's account may read it. |
-| **The server gives its folders no id** | See [Which servers give folders an id](#folder-ids). |
+| **The server gives its folders no id** | See [Which servers give folders an id](#folder-ids). The run page says whether the server gives no id, gave some folders one and others none, or gave two folders the same. |
 | **No folder could be handled** | Every folder failed. Fix what the first one says, then run again. |
 
 While the NAS is down, the syncs of the projects fail as any WebDAV sync does, and the projects keep the files they have. [When a sync stops working](/platform/knowledge/webdav-import#when-a-sync-stops-working) explains what each member sees.
