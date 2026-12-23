@@ -22,9 +22,12 @@ import type { Sql } from 'postgres';
 import { z } from 'zod';
 
 import {
+  folderKey,
+  folderScope,
   normalizeBaseUrl,
   webdavItemId,
 } from '../../core/webdav_source/connection.ts';
+import { webdavPropertiesProvider } from '../../core/webdav_source/folder_identity.ts';
 import {
   signUpOrgOwner,
   signUpUser,
@@ -35,7 +38,7 @@ import {
   createWebdavProjectSyncConfig,
   listWebdavProjectSyncConfigs,
 } from './project-sync.ts';
-import { runWebdavSyncConfigJob } from './service.ts';
+import { resolveWebdavSession, runWebdavSyncConfigJob } from './service.ts';
 
 /** Every document list answers `{ documents: [...] }`; an item names its
  * document as `name` (the item view) or `title` (a raw row). */
@@ -162,6 +165,33 @@ export async function checkWebdavProjectSync(
       ).json(),
     );
 
+    // What the server says of the folders under `/Projects`, as the connector
+    // reads it: the id of each, and the key a project's sync is known by.
+    const resolvedSession = await resolveWebdavSession(sql, {
+      organizationId: owner.orgId,
+      userId: owner.userId,
+    });
+    const projectsListing = resolvedSession.success
+      ? await webdavPropertiesProvider.listSubfolders(
+          resolvedSession.session,
+          '/Projects',
+        )
+      : null;
+    const folderId = (name: string): string =>
+      projectsListing?.folders.find((folder) => folder.name === name)
+        ?.remoteId ?? '';
+    const alphaKey =
+      projectsListing === null || folderId('Alpha') === ''
+        ? ''
+        : folderKey(
+            folderScope({
+              memberId: owner.userId,
+              parentRemoteId: projectsListing.parentRemoteId,
+              normalizedBase: baseUrl,
+            }),
+            folderId('Alpha'),
+          );
+
     const configs = () =>
       sql<
         {
@@ -241,13 +271,14 @@ export async function checkWebdavProjectSync(
     };
 
     // 1. Register Alpha's sync: the member's connection is proven, the sync is
-    //    the project's, remembers its root, and is found under its parent.
+    //    the project's, is known by its folder's key, remembers its root, and is
+    //    found under its parent.
     const created = await createWebdavProjectSyncConfig(sql, {
       organizationId: owner.orgId,
       userId: owner.userId,
       projectId: alpha,
       remotePath: '/Projects/Alpha',
-      remoteId: '8841',
+      remoteId: folderId('Alpha'),
       parentPath: '/Projects',
     });
     const listed = await listWebdavProjectSyncConfigs(sql, {
@@ -264,21 +295,23 @@ export async function checkWebdavProjectSync(
               WHERE org_id = ${owner.orgId} AND item_path IS NOT NULL) AS paths
     `;
     record(
-      'webdav project sync: registered for the project, remembers its root, found under its parent, with no folder made and no library path',
+      'webdav project sync: registered for the project, known by its folder’s key, remembers its root, found under its parent, with no folder made and no library path',
       made.join(',') === '201,201,201,201,201,201,201' &&
         connected.success &&
         connected.data.success &&
         created.outcome === 'created' &&
         created.config.projectId === alpha &&
-        created.config.remoteId === '8841' &&
+        alphaKey !== '' &&
+        created.config.remoteId === folderId('Alpha') &&
         created.config.parentPath === '/Projects' &&
-        created.config.itemId === webdavItemId(baseUrl, '/Projects/Alpha') &&
+        created.config.itemId === alphaKey &&
+        !created.config.itemId.includes(new URL(base).host) &&
         listed.length === 1 &&
         listed[0]?.configId === created.config.configId &&
         created.config.itemPath === null &&
         folderCount[0]?.n === 0 &&
         folderCount[0].paths === 0,
-      `put=${made.join(',')}, connected=${connected.success ? connected.data.success : 'unparsed'}, outcome=${created.outcome}, project=${created.config.projectId === alpha}, remoteId=${created.config.remoteId}, parent=${created.config.parentPath}, listed=${listed.length}, folders=${folderCount[0]?.n}/0, library paths=${folderCount[0]?.paths}/0`,
+      `put=${made.join(',')}, connected=${connected.success ? connected.data.success : 'unparsed'}, outcome=${created.outcome}, project=${created.config.projectId === alpha}, remoteId=${created.config.remoteId} (want ${folderId('Alpha')}), key=${created.config.itemId === alphaKey}, parent=${created.config.parentPath}, listed=${listed.length}, folders=${folderCount[0]?.n}/0, library paths=${folderCount[0]?.paths}/0`,
     );
 
     // 2. Asking again changes nothing — the same folder, or another one.
@@ -531,8 +564,10 @@ export async function checkWebdavProjectSync(
       `paused=${paused?.status}/${paused?.lastSyncStatus}, documents while paused=${whilePaused.length}/2, resumed=${resumed?.lastSyncStatus}, documents after=${afterResume.map((d) => d.title).join('+')}`,
     );
 
-    // 7. The document of a file that is already the library's is left alone:
-    //    the project's run reports it failed and touches nothing.
+    // 7. A file the library already mirrors under its path is another document
+    //    than the project's, whose ids are built on its folder's key: the
+    //    project's run files its own copy, and the library's document is left
+    //    exactly as it is.
     await dav('/Projects/Alpha/shared.txt', { method: 'PUT', body: 'shared' });
     const sharedId = webdavItemId(baseUrl, '/Projects/Alpha/shared.txt');
     await sql`
@@ -552,15 +587,20 @@ export async function checkWebdavProjectSync(
       FROM app.documents
       WHERE org_id = ${owner.orgId} AND external_item_id = ${sharedId}
     `;
-    const partial = (await configs())[0];
+    const theProjects = (await mirrors(alpha)).filter(
+      (d) => d.title === 'shared.txt',
+    );
+    const filed = (await configs())[0];
     record(
-      'webdav project sync: a file that is already the library’s document is left as it is, and the run says one file failed',
+      'webdav project sync: a file the library already mirrors under its path is left as it is, and the project files its own document of it',
       theLibrarys.length === 1 &&
         theLibrarys[0]?.projectId === null &&
         theLibrarys[0]?.fileRef === null &&
-        partial?.lastSyncStatus === 'partial: 1 file(s) failed' &&
-        partial.status === 'active',
-      `library document: project=${theLibrarys[0]?.projectId}, file=${theLibrarys[0]?.fileRef}, rows=${theLibrarys.length}; status=${partial?.lastSyncStatus}`,
+        theProjects.length === 1 &&
+        theProjects[0]?.projectId === alpha &&
+        filed?.lastSyncStatus === 'success' &&
+        filed.status === 'active',
+      `library document: project=${theLibrarys[0]?.projectId}, file=${theLibrarys[0]?.fileRef}, rows=${theLibrarys.length}; the project's own: ${theProjects.length}/1; status=${filed?.lastSyncStatus}`,
     );
 
     // 8. The folders the sync fills are the sync's while it runs and the
@@ -693,6 +733,459 @@ export async function checkWebdavProjectSync(
       'webdav project sync: the run of a deleted project’s sync makes no sync of its own',
       gone === '' && after.length === before.length,
       `error=${gone || 'none'}, syncs ${before.length} -> ${after.length}`,
+    );
+  } finally {
+    if (priorHosts === undefined) delete process.env.TALE_WEBDAV_SOURCE_HOSTS;
+    else process.env.TALE_WEBDAV_SOURCE_HOSTS = priorHosts;
+  }
+}
+
+/**
+ * Real HTTP + Postgres proof that a PROJECT's sync follows its folder by the id
+ * the server gave it; mounted by backend/integration-check.ts.
+ *
+ * The remote is again a second organization's OWN WebDAV server on this
+ * backend, which serves `oc:fileid` for every folder and keeps it through a
+ * rename and a move. Two projects get one folder each through the door that
+ * registers a project's sync (the key the sync is known by is built on the
+ * ids), and the server's folders are then renamed under them, swapped, moved
+ * out of their parent, deleted and made again under the same name, and their
+ * parent renamed. What is judged is what the unit tests can only describe: the
+ * documents stay the same rows with the same ids and the same bytes, nothing
+ * is made twice or removed on a lookup that failed, and what cannot be found by
+ * its id fails the run with the sentence that says so.
+ */
+export async function checkWebdavFollowFolderId(
+  sql: Sql,
+  base: string,
+  record: RecordCheck,
+): Promise<void> {
+  const suffix = randomUUID().slice(0, 8);
+  const now = Date.now();
+
+  // The remote: another organization, its own owner, its own app password.
+  const remote = await signUpOrgOwner(base, `wdfollow-nas-${suffix}`);
+  const minted = z.object({ password: z.string() }).safeParse(
+    await (
+      await fetch(
+        `${base}/api/app/webdav/app-passwords?orgId=${remote.orgId}`,
+        {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            cookie: remote.cookie,
+            origin: base,
+          },
+          body: JSON.stringify({ label: 'wdfollow source' }),
+        },
+      )
+    ).json(),
+  );
+  const remotePassword = minted.success ? minted.data.password : '';
+  const basic = Buffer.from(`wdfollow:${remotePassword}`).toString('base64');
+  const remoteBase = `${base}/dav/${remote.orgSlug}/documents`;
+  const baseUrl = normalizeBaseUrl(remoteBase);
+  const dav = (
+    path: string,
+    init: { method?: string; body?: string; destination?: string } = {},
+  ): Promise<Response> =>
+    fetch(`${remoteBase}${path}`, {
+      method: init.method ?? 'GET',
+      headers: {
+        authorization: `Basic ${basic}`,
+        ...(init.body !== undefined ? { 'content-type': 'text/plain' } : {}),
+        ...(init.destination !== undefined
+          ? { destination: `${remoteBase}${init.destination}` }
+          : {}),
+      },
+      ...(init.body !== undefined ? { body: init.body } : {}),
+    });
+  /** A path written as a request writes it: each name encoded. */
+  const encoded = (path: string): string =>
+    path
+      .split('/')
+      .map((segment) => encodeURIComponent(segment))
+      .join('/');
+  /** Rename or move a folder of the remote; the folder keeps its id. */
+  const move = async (from: string, to: string): Promise<number> =>
+    (
+      await dav(encoded(from), {
+        method: 'MOVE',
+        destination: encoded(to),
+      })
+    ).status;
+  const made = [
+    (await dav('/Clients', { method: 'MKCOL' })).status,
+    (await dav('/Clients/Alpha', { method: 'MKCOL' })).status,
+    (await dav('/Clients/Alpha/2026', { method: 'MKCOL' })).status,
+    (await dav('/Clients/Beta', { method: 'MKCOL' })).status,
+    (await dav('/Archive', { method: 'MKCOL' })).status,
+    (await dav('/Clients/Alpha/offer.txt', { method: 'PUT', body: 'alpha' }))
+      .status,
+    (
+      await dav('/Clients/Alpha/2026/plan.txt', {
+        method: 'PUT',
+        body: 'alpha plan',
+      })
+    ).status,
+    (await dav('/Clients/Beta/budget.txt', { method: 'PUT', body: 'beta' }))
+      .status,
+  ];
+
+  // The syncing organization: its owner and two projects.
+  const owner = await signUpOrgOwner(base, `wdfollow-${suffix}`);
+  const alpha = randomUUID();
+  const beta = randomUUID();
+  for (const [id, name] of [
+    [alpha, 'Alpha'],
+    [beta, 'Beta'],
+  ] as const) {
+    await sql`
+      INSERT INTO app.projects (
+        id, org_id, name, team_ids, created_by, created_at_ms, updated_at_ms
+      ) VALUES (
+        ${id}, ${owner.orgId}, ${name}, ${[]}::text[], ${owner.userId},
+        ${now}, ${now}
+      )
+    `;
+  }
+
+  const priorHosts = process.env.TALE_WEBDAV_SOURCE_HOSTS;
+  process.env.TALE_WEBDAV_SOURCE_HOSTS = new URL(base).hostname;
+  try {
+    const connected = z.object({ success: z.boolean() }).safeParse(
+      await (
+        await fetch(
+          `${base}/api/app/webdav-source/connection?orgId=${owner.orgId}`,
+          {
+            method: 'PUT',
+            headers: {
+              'content-type': 'application/json',
+              cookie: owner.cookie,
+              origin: base,
+            },
+            body: JSON.stringify({
+              baseUrl: remoteBase,
+              username: 'wdfollow',
+              password: remotePassword,
+            }),
+          },
+        )
+      ).json(),
+    );
+    const resolvedSession = await resolveWebdavSession(sql, {
+      organizationId: owner.orgId,
+      userId: owner.userId,
+    });
+    if (!resolvedSession.success) {
+      throw new Error(`the member's connection: ${resolvedSession.error}`);
+    }
+    const { session } = resolvedSession;
+
+    /** What the server says now of the folders directly under a folder. */
+    const listing = (parent: string) =>
+      webdavPropertiesProvider.listSubfolders(session, parent);
+    const first = await listing('/Clients');
+    const idOf = (name: string): string =>
+      first.folders.find((folder) => folder.name === name)?.remoteId ?? '';
+    const keyFor = (name: string): string =>
+      folderKey(
+        folderScope({
+          memberId: owner.userId,
+          parentRemoteId: first.parentRemoteId,
+          normalizedBase: baseUrl,
+        }),
+        idOf(name),
+      );
+
+    const config = async (id: string) => {
+      const rows = await sql<
+        {
+          itemId: string;
+          itemName: string;
+          parentPath: string | null;
+          status: string;
+          lastSyncStatus: string | null;
+          errorMessage: string | null;
+          errorSince: number | null;
+        }[]
+      >`
+        SELECT item_id AS "itemId", item_name AS "itemName",
+               parent_path AS "parentPath", status,
+               last_sync_status AS "lastSyncStatus",
+               error_message AS "errorMessage",
+               error_since_ms::float8 AS "errorSince"
+        FROM app.webdav_sync_configs WHERE id = ${id}
+      `;
+      return rows[0];
+    };
+    const mirrors = (projectId: string) =>
+      sql<
+        {
+          id: string;
+          title: string;
+          externalItemId: string | null;
+          fileRef: string | null;
+          historyFiles: string[];
+        }[]
+      >`
+        SELECT id, title, external_item_id AS "externalItemId",
+               file_ref AS "fileRef", history_files AS "historyFiles"
+        FROM app.documents
+        WHERE org_id = ${owner.orgId} AND source_provider = 'webdav_remote'
+          AND project_id = ${projectId}
+        ORDER BY title
+      `;
+    /** Every document of the organization that is not a project's. */
+    const inTheLibrary = async (): Promise<number> =>
+      (
+        await sql<{ n: number }[]>`
+          SELECT count(*)::int AS n FROM app.documents
+          WHERE org_id = ${owner.orgId} AND source_provider = 'webdav_remote'
+            AND project_id IS NULL
+        `
+      )[0]?.n ?? -1;
+    /** One run of a sync, to its end: the queued job may be taken by a worker
+     * beside this call, and the claim fence lets only one of them read. */
+    const run = async (configId: string): Promise<void> => {
+      await runWebdavSyncConfigJob(sql, {
+        organizationId: owner.orgId,
+        configId,
+      });
+      const deadline = Date.now() + 20_000;
+      for (;;) {
+        const row = await config(configId);
+        if (row === undefined || row.lastSyncStatus !== 'running') break;
+        if (Date.now() > deadline) throw new Error('the run did not settle');
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      // The files are not what this lane judges: keep the indexer out.
+      await sql`
+        UPDATE app.file_metadata SET skip_rag_indexing = true
+        WHERE org_id = ${owner.orgId} AND document_id IN (
+          SELECT id FROM app.documents
+          WHERE org_id = ${owner.orgId} AND source_provider = 'webdav_remote'
+        )
+      `;
+    };
+    const snapshot = async (projectId: string) =>
+      (await mirrors(projectId)).map(
+        (d) => `${d.title}=${d.id}@${d.fileRef ?? 'none'}`,
+      );
+
+    // 1. Register both folders as the connector does, by the id the server
+    //    gave each, and let the first runs file them: every file is known by
+    //    its folder's key and its path below the folder, and none by an address.
+    const alphaSync = await createWebdavProjectSyncConfig(sql, {
+      organizationId: owner.orgId,
+      userId: owner.userId,
+      projectId: alpha,
+      remotePath: '/Clients/Alpha',
+      remoteId: idOf('Alpha'),
+      parentPath: '/Clients',
+    });
+    const betaSync = await createWebdavProjectSyncConfig(sql, {
+      organizationId: owner.orgId,
+      userId: owner.userId,
+      projectId: beta,
+      remotePath: '/Clients/Beta',
+      remoteId: idOf('Beta'),
+      parentPath: '/Clients',
+    });
+    await run(alphaSync.config.configId);
+    await run(betaSync.config.configId);
+    const alphaFirst = await mirrors(alpha);
+    const betaFirst = await mirrors(beta);
+    const alphaKey = keyFor('Alpha');
+    const betaKey = keyFor('Beta');
+    record(
+      'webdav follow the id: each folder is registered under its key and its first run files its own project, with ids built on the key and no address',
+      made.join(',') === '201,201,201,201,201,201,201,201' &&
+        connected.success &&
+        connected.data.success &&
+        first.idSupport === 'provided' &&
+        idOf('Alpha') !== '' &&
+        idOf('Alpha') !== idOf('Beta') &&
+        alphaSync.outcome === 'created' &&
+        betaSync.outcome === 'created' &&
+        alphaSync.config.itemId === alphaKey &&
+        betaSync.config.itemId === betaKey &&
+        alphaFirst.map((d) => d.title).join('|') === 'offer.txt|plan.txt' &&
+        alphaFirst.every((d) => d.externalItemId?.startsWith(`${alphaKey}/`)) &&
+        alphaFirst.every((d) => !d.externalItemId?.includes(base)) &&
+        betaFirst.map((d) => d.title).join('|') === 'budget.txt' &&
+        betaFirst.every((d) => d.externalItemId === `${betaKey}/budget.txt`) &&
+        (await inTheLibrary()) === 0,
+      `put=${made.join(',')}, ids=${first.idSupport}/${idOf('Alpha') !== idOf('Beta') ? 'distinct' : 'repeated'}, outcomes=${alphaSync.outcome}+${betaSync.outcome}, keys=${alphaSync.config.itemId === alphaKey}+${betaSync.config.itemId === betaKey}, alpha=${alphaFirst.map((d) => d.externalItemId).join(' ')}, beta=${betaFirst.map((d) => d.externalItemId).join(' ')}, library documents=${await inTheLibrary()}/0`,
+    );
+
+    // 2. Rename Alpha on the server and run again: the sync finds its folder by
+    //    its id under the new name. The documents are the same rows, with the
+    //    same ids, the same blobs and no history of a second download; nothing
+    //    is made twice and nothing removed; the sync says what its folder is
+    //    called now; a file added to the renamed folder arrives.
+    const alphaBefore = await snapshot(alpha);
+    const betaBefore = await snapshot(beta);
+    const renamed = await move('/Clients/Alpha', '/Clients/Alpha 2027');
+    await run(alphaSync.config.configId);
+    const afterRename = await config(alphaSync.config.configId);
+    const alphaRenamed = await snapshot(alpha);
+    const added = await dav(encoded('/Clients/Alpha 2027/new.txt'), {
+      method: 'PUT',
+      body: 'new in the renamed folder',
+    });
+    await run(alphaSync.config.configId);
+    const alphaGrown = await mirrors(alpha);
+    record(
+      'webdav follow the id: a folder renamed on the server is found by its id, its documents are the same rows with the same ids and bytes, and a file added under the new name arrives',
+      renamed === 201 &&
+        alphaRenamed.join(',') === alphaBefore.join(',') &&
+        alphaSync.config.itemId === afterRename?.itemId &&
+        afterRename?.itemName === 'Alpha 2027' &&
+        afterRename.status === 'active' &&
+        afterRename.lastSyncStatus === 'success' &&
+        afterRename.errorMessage === null &&
+        added.status < 300 &&
+        alphaGrown.map((d) => d.title).join('|') ===
+          'new.txt|offer.txt|plan.txt' &&
+        alphaGrown
+          .filter((d) => d.title !== 'new.txt')
+          .every((d) => d.historyFiles.length === 0) &&
+        (await snapshot(beta)).join(',') === betaBefore.join(','),
+      `rename=${renamed}, documents before=${alphaBefore.length}, after=${alphaRenamed.length}, same rows and blobs=${alphaRenamed.join(',') === alphaBefore.join(',')}, name=${afterRename?.itemName}, status=${afterRename?.status}/${afterRename?.lastSyncStatus}, after a file was added: ${alphaGrown.map((d) => d.title).join('+')}, beta untouched=${(await snapshot(beta)).join(',') === betaBefore.join(',')}`,
+    );
+
+    // 3. Swap the two folders' names on the server: each project's sync finds
+    //    its own folder by its own id, so no document changes hands.
+    const swapped = [
+      await move('/Clients/Beta', '/Clients/Swap'),
+      await move('/Clients/Alpha 2027', '/Clients/Beta'),
+      await move('/Clients/Swap', '/Clients/Alpha 2027'),
+    ];
+    const alphaTitles = alphaGrown.map((d) => d.title).join('|');
+    const alphaBeforeSwap = await snapshot(alpha);
+    const betaBeforeSwap = await snapshot(beta);
+    await run(alphaSync.config.configId);
+    await run(betaSync.config.configId);
+    const alphaAfterSwap = await config(alphaSync.config.configId);
+    const betaAfterSwap = await config(betaSync.config.configId);
+    record(
+      'webdav follow the id: two folders that swapped names are each found by their own id, and no document changes projects',
+      swapped.every((status) => status < 300) &&
+        (await snapshot(alpha)).join(',') === alphaBeforeSwap.join(',') &&
+        (await snapshot(beta)).join(',') === betaBeforeSwap.join(',') &&
+        (await mirrors(alpha)).map((d) => d.title).join('|') === alphaTitles &&
+        alphaAfterSwap?.itemName === 'Beta' &&
+        betaAfterSwap?.itemName === 'Alpha 2027' &&
+        alphaAfterSwap.lastSyncStatus === 'success' &&
+        betaAfterSwap.lastSyncStatus === 'success' &&
+        (await inTheLibrary()) === 0,
+      `swap=${swapped.join(',')}, alpha's sync now names ${alphaAfterSwap?.itemName} (${alphaAfterSwap?.lastSyncStatus}), beta's ${betaAfterSwap?.itemName} (${betaAfterSwap?.lastSyncStatus}), alpha documents=${(await mirrors(alpha)).map((d) => d.title).join('+')}, beta documents=${(await mirrors(beta)).map((d) => d.title).join('+')}, library documents=${await inTheLibrary()}/0`,
+    );
+
+    // 4. A folder moved out of its parent is not followed: its run fails with
+    //    the sentence that says no folder of the parent has the id, and removes
+    //    nothing. Moved back under another name, the next run finds it again,
+    //    and the failure ends.
+    const outOf = await move('/Clients/Beta', '/Archive/Alpha away');
+    const beforeAway = await snapshot(alpha);
+    await run(alphaSync.config.configId);
+    const away = await config(alphaSync.config.configId);
+    const afterAway = await snapshot(alpha);
+    const back = await move('/Archive/Alpha away', '/Clients/Alpha back');
+    await run(alphaSync.config.configId);
+    const home = await config(alphaSync.config.configId);
+    record(
+      'webdav follow the id: a folder moved out of its parent fails its sync with the sentence that says so and removes nothing, and the sync goes on when the folder is back',
+      outOf === 201 &&
+        away?.status === 'error' &&
+        (away.errorMessage ?? '').includes(
+          'No folder inside "/Clients" has the id',
+        ) &&
+        afterAway.join(',') === beforeAway.join(',') &&
+        back === 201 &&
+        home?.status === 'active' &&
+        home.lastSyncStatus === 'success' &&
+        home.errorSince === null &&
+        home.itemName === 'Alpha back' &&
+        (await snapshot(alpha)).join(',') === beforeAway.join(','),
+      `moved out=${outOf}, while away: ${away?.status}/${away?.errorMessage?.slice(0, 80)}, documents kept=${afterAway.join(',') === beforeAway.join(',')}; moved back=${back}, after: ${home?.status}/${home?.lastSyncStatus}, failure open=${home?.errorSince !== null}, name=${home?.itemName}`,
+    );
+
+    // 5. A folder deleted and another made under its name is not the folder:
+    //    the sync does not take it for its own, brings nothing of it into the
+    //    project, and removes nothing.
+    const gone = await dav(encoded('/Clients/Alpha back'), {
+      method: 'DELETE',
+    });
+    const impostor = [
+      (await dav(encoded('/Clients/Alpha back'), { method: 'MKCOL' })).status,
+      (
+        await dav(encoded('/Clients/Alpha back/impostor.txt'), {
+          method: 'PUT',
+          body: 'not alpha',
+        })
+      ).status,
+    ];
+    const beforeImpostor = await snapshot(alpha);
+    await run(alphaSync.config.configId);
+    const taken = await config(alphaSync.config.configId);
+    const afterImpostor = await mirrors(alpha);
+    record(
+      'webdav follow the id: a folder deleted and made again under its name is not taken for the folder, nothing of it is brought in, and nothing is removed',
+      gone.status < 300 &&
+        impostor.every((status) => status === 201) &&
+        taken?.status === 'error' &&
+        (taken.errorMessage ?? '').includes(
+          'No folder inside "/Clients" has the id',
+        ) &&
+        afterImpostor.every((d) => d.title !== 'impostor.txt') &&
+        (await snapshot(alpha)).join(',') === beforeImpostor.join(','),
+      `deleted=${gone.status}, made again=${impostor.join(',')}, sync=${taken?.status}, impostor filed=${afterImpostor.some((d) => d.title === 'impostor.txt')}, documents kept=${(await snapshot(alpha)).join(',') === beforeImpostor.join(',')}`,
+    );
+
+    // 6. The parent renamed too: the sync cannot look in a folder that is not
+    //    there and says so, naming the base folder; once the connector asks for
+    //    the folder under the renamed parent, the door answers the sync it has,
+    //    writes down where the folder sits, and the next run goes on with the
+    //    same documents.
+    const parentRenamed = await move('/Clients', '/Customers');
+    const beforeParent = await snapshot(beta);
+    await run(betaSync.config.configId);
+    const orphaned = await config(betaSync.config.configId);
+    const under = await listing('/Customers');
+    const betaFolder = under.folders.find((f) => f.remoteId === idOf('Beta'));
+    const asked =
+      betaFolder === undefined
+        ? null
+        : await createWebdavProjectSyncConfig(sql, {
+            organizationId: owner.orgId,
+            userId: owner.userId,
+            projectId: beta,
+            remotePath: betaFolder.path,
+            remoteId: idOf('Beta'),
+            parentPath: '/Customers',
+          });
+    await run(betaSync.config.configId);
+    const followed = await config(betaSync.config.configId);
+    record(
+      'webdav follow the id: a renamed parent fails the sync with a sentence that names the base folder, and the sync goes on with the same documents once the parent is named again',
+      parentRenamed === 201 &&
+        orphaned?.status === 'error' &&
+        (orphaned.errorMessage ?? '').includes('"/Clients"') &&
+        (orphaned.errorMessage ?? '').includes(
+          'base folder of the automation',
+        ) &&
+        betaFolder !== undefined &&
+        under.parentRemoteId === first.parentRemoteId &&
+        asked?.outcome === 'existing' &&
+        asked.config.itemId === betaKey &&
+        asked.config.parentPath === '/Customers' &&
+        followed?.status === 'active' &&
+        followed.lastSyncStatus === 'success' &&
+        followed.parentPath === '/Customers' &&
+        (await snapshot(beta)).join(',') === beforeParent.join(','),
+      `parent renamed=${parentRenamed}, while orphaned: ${orphaned?.status}/${orphaned?.errorMessage?.slice(0, 90)}, same parent id=${under.parentRemoteId === first.parentRemoteId}, door answered ${asked?.outcome}, parent now ${followed?.parentPath}, after: ${followed?.status}/${followed?.lastSyncStatus}, documents kept=${(await snapshot(beta)).join(',') === beforeParent.join(',')}`,
     );
   } finally {
     if (priorHosts === undefined) delete process.env.TALE_WEBDAV_SOURCE_HOSTS;
