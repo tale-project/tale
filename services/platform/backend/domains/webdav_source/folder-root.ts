@@ -39,12 +39,6 @@ import type { RootResolution, SyncConfigRow } from '../onedrive/service.ts';
  * folder's id, are known by their path, which is what they read.
  */
 
-/** Where the folder was last seen: the folder it sits under and its name
- * there. */
-function lastKnownPath(parentPath: string, itemName: string): string {
-  return childPath(parentPath, itemName);
-}
-
 /** Why a lookup in the parent failed, as a sentence for the owner of the
  * sync. A refused password is not one: the run proved it a moment ago, so a
  * refusal here is the permission of one folder. */
@@ -112,9 +106,10 @@ export async function resolveFolderRoot(
     };
   }
 
+  // Where the folder was last seen: the folder it sits under and its name there.
   let seenAt: string;
   try {
-    seenAt = lastKnownPath(parentPath, config.itemName);
+    seenAt = childPath(parentPath, config.itemName);
   } catch (error) {
     if (!(error instanceof WebdavSourceError)) throw error;
     return {

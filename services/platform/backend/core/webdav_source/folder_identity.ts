@@ -8,7 +8,8 @@
  * id comes from is the one thing the connector, the sync engine and the project
  * code must never learn, so they ask a {@link FolderIdentityProvider}: this
  * module holds the interface and the provider that reads ids as WebDAV
- * properties. Another source is another provider behind the same two calls.
+ * properties. Another source is another provider behind the same calls: the
+ * subfolders of a folder, the id of one folder, and the folder that has an id.
  *
  * Reading is read-only and never throws because ids are absent: a server that
  * serves none yields a listing that says so (`idSupport: 'none'`), and the
