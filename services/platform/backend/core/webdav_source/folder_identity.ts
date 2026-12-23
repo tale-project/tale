@@ -56,7 +56,9 @@ export interface FolderIdentityProvider {
     parentPath: string,
   ): Promise<FolderListing>;
   /** The subfolder of `parentPath` that carries `remoteId`, wherever its name
-   * is now; null when the listing is not keyed by id or no folder has it. */
+   * is now; null when the listing is not keyed by id or no folder has it.
+   * Throws (`LISTING_TOO_LARGE`) when the listing was cut and the id is not in
+   * what it holds: the folder may be beyond the cut, and that is not null. */
   resolveById(
     session: WebdavSession,
     parentPath: string,
@@ -149,7 +151,9 @@ export async function readFolderId(
 
 /** The subfolder of `parentPath` that carries `remoteId`. Null — never a
  * guess by name — unless every folder of the parent has its own id, so that a
- * match cannot be a coincidence of a server that repeats ids. */
+ * match cannot be a coincidence of a server that repeats ids. A listing that
+ * was cut and does not hold the id fails instead of answering null, because
+ * null says the folder is not there and a folder beyond the cut may be. */
 export async function resolveById(
   session: WebdavSession,
   parentPath: string,
@@ -157,7 +161,14 @@ export async function resolveById(
 ): Promise<RemoteFolder | null> {
   const listing = await listSubfolders(session, parentPath);
   if (listing.idSupport !== 'provided') return null;
-  return listing.folders.find((folder) => folder.remoteId === remoteId) ?? null;
+  const found = listing.folders.find((folder) => folder.remoteId === remoteId);
+  if (found === undefined && listing.truncated) {
+    throw new WebdavSourceError(
+      'LISTING_TOO_LARGE',
+      `The folder "${parentPath}" holds more subfolders than one listing carries, so whether the folder with that id is still in it cannot be told.`,
+    );
+  }
+  return found ?? null;
 }
 
 /** Reads ids the way a WebDAV server serves them: as properties of the

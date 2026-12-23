@@ -428,6 +428,53 @@ describe('resolveById', () => {
     ).rejects.toMatchObject({ code: 'NOT_FOUND' });
   });
 
+  describe('in a listing that was cut', () => {
+    /** 10,001 folders, one past the bound, each with the id its place gives. */
+    const crowded = () =>
+      listing(
+        Array.from({ length: 10_001 }, (_, index) => ({
+          name: `p${String(index).padStart(5, '0')}`,
+          id: fileid(index + 1),
+        })),
+      );
+
+    it('finds a folder that is inside what was listed [WDSRC-R32]', async () => {
+      server(crowded());
+      expect(await resolveById(session, '/Projects', 'oc-fileid:1')).toEqual({
+        name: 'p00000',
+        path: '/Projects/p00000',
+        remoteId: 'oc-fileid:1',
+      });
+    });
+
+    it('fails, and does not answer that no folder has the id, when the id is not inside what was listed [WDSRC-R32 WDSRC-R31]', async () => {
+      server(crowded());
+      await expect(
+        resolveById(session, '/Projects', 'oc-fileid:10001'),
+      ).rejects.toMatchObject({ code: 'LISTING_TOO_LARGE' });
+    });
+
+    it('fails the same way when the server says it cut the listing [WDSRC-R32 WDSRC-R31]', async () => {
+      const answer = listing([{ name: 'A', id: fileid(1) }]);
+      answer.headers.set('Tale-Truncated', '1');
+      server(answer);
+      await expect(
+        resolveById(session, '/Projects', 'oc-fileid:2'),
+      ).rejects.toMatchObject({ code: 'LISTING_TOO_LARGE' });
+    });
+
+    it('still finds nothing, without a failure, in a cut listing that is not keyed by id [WDSRC-R32]', async () => {
+      server(
+        listing(
+          Array.from({ length: 10_001 }, (_, index) => ({
+            name: `p${String(index).padStart(5, '0')}`,
+          })),
+        ),
+      );
+      expect(await resolveById(session, '/Projects', 'oc-fileid:1')).toBeNull();
+    });
+  });
+
   it('is what a caller holds behind the provider interface [WDSRC-R32]', async () => {
     server(renamed(), renamed());
     const listed = await webdavPropertiesProvider.listSubfolders(
