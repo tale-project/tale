@@ -761,6 +761,57 @@ describe('a folder’s project is made, and named after the folder [CONN-R37]', 
     expect(answer).toMatchObject({ created: 1, failed: 1 });
   });
 
+  it('takes the marks that redraw a name out of it, and keeps the joiners real scripts need [CONN-R37]', () => {
+    // A right-to-left override turns "Invoices ‮gpj.exe" into a name that
+    // reads "Invoices exe.jpg" in a list; an isolate hides its own text.
+    expect(projectNameFromFolder('Invoices \u202Egpj.exe')).toBe(
+      'Invoices gpj.exe',
+    );
+    expect(projectNameFromFolder('A\u2066B\u2069C\u202AD\u202CE')).toBe(
+      'ABCDE',
+    );
+    // A joiner makes one family of three people, and a non-joiner is how
+    // Persian writes a compound.
+    expect(projectNameFromFolder('👨\u200D👩\u200D👧 Familie')).toBe(
+      '👨\u200D👩\u200D👧 Familie',
+    );
+    expect(projectNameFromFolder('می\u200Cخواهم')).toBe('می\u200Cخواهم');
+  });
+
+  it.each([
+    ['a zero-width space', '\u200B'],
+    ['a word joiner and a byte order mark', '\u2060\uFEFF'],
+    ['a joiner alone', '\u200D'],
+    ['an override alone', '\u202E'],
+    ['spaces around marks that draw nothing', ' \u200B \u00A0 '],
+  ])(
+    'makes no name of %s, which would render as nothing [CONN-R37]',
+    (_what, folderName) => {
+      expect(projectNameFromFolder(folderName)).toBeNull();
+    },
+  );
+
+  it('fails a folder whose name draws nothing, and goes on [CONN-R37]', async () => {
+    const world = newWorld({ folders: [folderOf('\u200B', '9'), ACME] });
+    const answer = await harness(world).sync();
+    expect(answer).toMatchObject({ created: 1, failed: 1 });
+    expect(world.projects.map((project) => project.name)).toEqual(['Acme AG']);
+  });
+
+  it('writes a folder path that failed into the log on one line, whatever the server called it [CONN-R40]', async () => {
+    const world = newWorld({
+      folders: [folderOf('Acme\nforged [folder-projects] line\u202E', '9')],
+    });
+    const h = harness(world);
+    h.runFor().createProject.mockRejectedValueOnce(new Error('insert failed'));
+    await refusalOf(h.sync());
+    const lines = warn.mock.calls.map((call: unknown[]) => String(call[0]));
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain('Acme');
+    // No line break and no mark that redraws the text: one line, one entry.
+    expect(lines[0]).not.toMatch(/[\p{Cc}\u202A-\u202E]/u);
+  });
+
   it('reports a project the platform refused, with the platform’s sentence [CONN-R37]', async () => {
     const world = newWorld({ folders: [ACME, BETA] });
     const h = harness(world);
