@@ -24,7 +24,8 @@
  * unreadable base folder archives nothing; a refused password and a
  * disconnected member are said in words and make nothing; a person's own
  * connection is used only by an automation that person, or an admin, set up
- * (at the template, at the trigger's save, and at run time); a sync that
+ * (at the template, at the trigger's save, and at run time, whatever the order
+ * in which versions were saved and put live); a sync that
  * holds the base folder stops the run before a project is made; and another
  * organization reading the same folders with the same member makes projects of
  * its own and never touches these.
@@ -286,6 +287,7 @@ async function prove(
   const lena = await signUpUser(base, `fp-lena-${suffix}`);
   const noah = await signUpUser(base, `fp-noah-${suffix}`);
   const mia = await signUpUser(base, `fp-mia-${suffix}`);
+  const ivy = await signUpUser(base, `fp-ivy-${suffix}`);
   const eve = await signUpUser(base, `fp-eve-${suffix}`);
   const addMember = (orgId: string, userId: string, role: string) =>
     sql`
@@ -295,17 +297,20 @@ async function prove(
   await addMember(owner.orgId, lena.userId, 'admin');
   await addMember(owner.orgId, noah.userId, 'developer');
   await addMember(owner.orgId, mia.userId, 'editor');
+  await addMember(owner.orgId, ivy.userId, 'editor');
   await addMember(owner.orgId, eve.userId, 'member');
-  // The projects are open to one team; Mia is in it, Eve is not.
+  // The projects are open to one team; Mia and Ivy are in it, Eve is not.
   const teamId = randomUUID();
   await sql`
     INSERT INTO "team" ("id", "name", "organizationId", "createdAt")
     VALUES (${teamId}, ${`Clients ${suffix}`}, ${owner.orgId}, ${new Date()})
   `;
-  await sql`
-    INSERT INTO "teamMember" ("id", "teamId", "userId", "createdAt")
-    VALUES (${randomUUID()}, ${teamId}, ${mia.userId}, ${new Date()})
-  `;
+  for (const member of [mia, ivy]) {
+    await sql`
+      INSERT INTO "teamMember" ("id", "teamId", "userId", "createdAt")
+      VALUES (${randomUUID()}, ${teamId}, ${member.userId}, ${new Date()})
+    `;
+  }
 
   const api = async (
     cookie: string,
@@ -843,17 +848,21 @@ async function prove(
     `admin names Mia → ${created.status}, developer names Mia → ${noahNamesMia.status} (${noahRefusal.data?.fields?.map((field) => `${field.field}:${field.code}`).join(',') ?? 'no fields'}), versions saved by the refusal=${savedByRefusal} (want 0), developer names himself → ${noahNamesHimself.status}`,
   );
 
-  const inputOf = async (): Promise<Record<string, unknown>> =>
+  const inputOf = async (name = automation): Promise<Record<string, unknown>> =>
     z.record(z.string(), z.unknown()).parse(
       (
         await sql<{ input: unknown }[]>`
             SELECT run_input AS input FROM app.automation_triggers
-            WHERE org_id = ${owner.orgId} AND name = ${automation}
+            WHERE org_id = ${owner.orgId} AND name = ${name}
           `
       )[0]?.input ?? {},
     );
-  const bindTrigger = (cookie: string, input: Record<string, unknown>) =>
-    api(cookie, owner.orgId, 'POST', `/automations/${automation}/trigger`, {
+  const bindTrigger = (
+    cookie: string,
+    input: Record<string, unknown>,
+    name = automation,
+  ) =>
+    api(cookie, owner.orgId, 'POST', `/automations/${name}/trigger`, {
       kind: 'schedule',
       repeat: { frequency: 'hourly', interval: 1, minute: 0 },
       timezone: 'UTC',
@@ -948,6 +957,111 @@ async function prove(
       byLena.pass?.created === 1 &&
       countAfterLena === countBeforeNoah + 1,
     `developer's version ${String(noahVersion)}: ${describePass(byNoah)}, names the rule=${byNoah.failure.includes('FOLDER_PROJECTS_CONNECTION_NOT_THEIRS')}, projects ${countBeforeNoah} → ${countAfterNoah} (want equal); admin's version ${String(lenaVersion)}: ${describePass(byLena)}, projects → ${countAfterLena} (want ${countBeforeNoah + 1})`,
+  );
+
+  // The order of a save and a deploy decides nothing. Noah saves a version
+  // without the step and puts it live, so that no live version has one and the
+  // trigger's save asks nothing, names Ivy in the trigger, and puts Lena's
+  // first version live again. Its author vouches for Ivy; the one who named
+  // her does not, and the run says so before Ivy's connection is opened.
+  const ivyConnected = await connect(owner.orgId, ivy.cookie);
+  const orderName = `${automation}-order`;
+  const orderMade = await instantiate(lena.cookie, orderName, false);
+  const orderFirst = z
+    .record(z.string(), z.unknown())
+    .catch({})
+    .parse(
+      (
+        await sql<{ document: unknown }[]>`
+          SELECT document FROM app.automations
+          WHERE org_id = ${owner.orgId} AND name = ${orderName} AND version = 1
+        `
+      )[0]?.document,
+    );
+  const saveDocument = async (
+    cookie: string,
+    name: string,
+    candidate: Record<string, unknown>,
+  ): Promise<number | null> =>
+    z.looseObject({ version: z.number().optional() }).parse(
+      (
+        await api(cookie, owner.orgId, 'POST', `/automations/${name}/save`, {
+          document: candidate,
+        })
+      ).body ?? {},
+    ).version ?? null;
+  const putLive = async (
+    cookie: string,
+    name: string,
+    version: number,
+  ): Promise<number> =>
+    (
+      await api(cookie, owner.orgId, 'POST', `/automations/${name}/deploy`, {
+        version,
+      })
+    ).status;
+  const withoutTheStep = {
+    ...orderFirst,
+    description:
+      'Saved by the developer, with no step that opens a connection.',
+    nodes: [
+      {
+        id: 'sync',
+        type: 'transform',
+        input: {},
+        code: 'return { configured: false };',
+      },
+    ],
+    tests: [],
+  };
+  const orderInput = await inputOf(orderName);
+  const orderStepless = await saveDocument(
+    noah.cookie,
+    orderName,
+    withoutTheStep,
+  );
+  const orderStepLive =
+    orderStepless === null
+      ? 0
+      : await putLive(noah.cookie, orderName, orderStepless);
+  const noahNamesIvy = await bindTrigger(
+    noah.cookie,
+    { ...orderInput, member: ivy.userId },
+    orderName,
+  );
+  const orderFirstLive = await putLive(noah.cookie, orderName, 1);
+  const countBeforeOrder = await projectCount(owner.orgId);
+  const byOrder = await fire(owner.orgId, orderName);
+  const countAfterOrder = await projectCount(owner.orgId);
+  record(
+    'folder projects: a developer who names another member while no live version has the step, then puts the admin’s version live again, does not open that member’s connection',
+    ivyConnected &&
+      orderMade.status === 201 &&
+      orderStepless !== null &&
+      orderStepLive < 300 &&
+      noahNamesIvy.status === 200 &&
+      orderFirstLive < 300 &&
+      byOrder.status !== 'success' &&
+      byOrder.failure.includes('FOLDER_PROJECTS_CONNECTION_NOT_THEIRS') &&
+      countAfterOrder === countBeforeOrder,
+    `Ivy connected=${ivyConnected}, admin's automation → ${orderMade.status}; developer's step-less version ${String(orderStepless)} live → ${orderStepLive}, names Ivy → ${noahNamesIvy.status} (taken, no live version has the step), puts version 1 live → ${orderFirstLive}; the run: ${describePass(byOrder)}, names the rule=${byOrder.failure.includes('FOLDER_PROJECTS_CONNECTION_NOT_THEIRS')}, projects ${countBeforeOrder} → ${countAfterOrder} (want equal)`,
+  );
+  // Whoever names the member answers for them: the admin names Mia again, and
+  // the same version runs.
+  const lenaNamesMia = await bindTrigger(
+    lena.cookie,
+    { ...orderInput, member: mia.userId },
+    orderName,
+  );
+  const afterNamedAgain = await fire(owner.orgId, orderName);
+  record(
+    'folder projects: the admin who names the member again makes the same version lend that member’s connection again',
+    lenaNamesMia.status === 200 &&
+      afterNamedAgain.status === 'success' &&
+      afterNamedAgain.pass?.configured === true &&
+      afterNamedAgain.pass.failed === 0 &&
+      (await projectCount(owner.orgId)) === countBeforeOrder,
+    `admin names Mia → ${lenaNamesMia.status}; ${describePass(afterNamedAgain)}, projects ${countBeforeOrder} → ${await projectCount(owner.orgId)} (want equal: Mia's projects are the ones there already)`,
   );
 
   // ------------- 8. a sync that holds the base folder stops the whole run
