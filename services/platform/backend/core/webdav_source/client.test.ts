@@ -91,6 +91,28 @@ describe('the session', () => {
     expect(decodeSession(encodeSession(session))).toEqual(session);
   });
 
+  it('carries the folder a project’s sync found for its run, and nothing else it was given [WDSRC-R35]', () => {
+    const rooted: WebdavSession = {
+      ...session,
+      runId: 'run-1',
+      root: {
+        key: 'webdav-folder:8d8127cc143d8dca#oc-fileid%3A1234',
+        path: '/Projects/Alpha 2027',
+      },
+    };
+    expect(decodeSession(encodeSession(rooted))).toEqual(rooted);
+    // A root with no path, or no key, is no root.
+    for (const root of [
+      { key: 'k' },
+      { path: '/p' },
+      { key: '', path: '/p' },
+    ]) {
+      expect(() => decodeSession(JSON.stringify({ ...session, root }))).toThrow(
+        'not readable',
+      );
+    }
+  });
+
   it.each(['', 'not json', '{"baseUrl":"x"}', 'null'])(
     'refuses a token that is no session: %j',
     (token) => {
