@@ -1,6 +1,6 @@
 # Projects & tasks
 
-> **Prefix** `PROJ-` · **Reset** none · **Cost** 120 boxes
+> **Prefix** `PROJ-` · **Reset** none · **Cost** 121 boxes
 
 Exercise projects (identity edit, sharing/visibility), their tabs (files,
 threads, agents, instructions, secrets, metrics, automations), the task
@@ -489,13 +489,13 @@ projects-list row ⋯ menu.
   rests, and no project of the organization is deleted. Move the folder back
   and run again → the project is found by the folder's id and, archived, is
   skipped, not made again.
-- [ ] `PROJ-F93` · **Swap the names of `Acme AG` and `Beta GmbH` on the NAS, run
+- [ ] `PROJ-F94` · **Swap the names of `Acme AG` and `Beta GmbH` on the NAS, run
   the automation, then each project's sync** → the project that holds
   `Offer 2026.txt` is named `Beta GmbH` now and the one that holds `Annex A.txt`
   `Acme AG` (the NAS decides the names); each keeps its own files, none is read
   again, and neither sync is marked as failed. Knowledge › Documents lists none
   of them.
-- [ ] `PROJ-F94` · **With a library sync of another folder of the same server
+- [ ] `PROJ-F95` · **With a library sync of another folder of the same server
   in place (a folder `Shared` made beside `Clients` and synced as in KNOW-F43),
   connect the member to the server again under another address that the
   deployment admits (the second organization's address with `localhost` for
@@ -505,6 +505,15 @@ projects-list row ⋯ menu.
   documents through the new address and file nothing twice. The library sync,
   made for the old address, fails with a message that names another server
   address, and its documents stay.
+- [ ] `PROJ-F96` · **Delete the folder `Beta GmbH` on the NAS, make a new folder
+  of that name holding `Annex B.txt`, run the automation, then each project's
+  sync (or wait for its next scan)** → the run reads `created: 1` and
+  `gone: 1`: a second project named `Beta GmbH` is made and has a sync of its
+  own, and its Knowledge tab holds `Annex B.txt` alone. The first project keeps
+  its files, and its sync is marked as failed with a message that begins
+  `No folder inside "/Clients" has the id of the folder this project syncs`:
+  the new folder is not taken for the old one, and neither project holds the
+  other's files.
 
 ## Boundary & error tests
 
