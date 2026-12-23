@@ -246,6 +246,74 @@ describe('stepFailureText — every reason in every language', () => {
   });
 });
 
+describe('the folder-projects failures that say why', () => {
+  const causeOf = (
+    reason: StepFailureReason,
+    params: StepFailure['params'],
+    locale: string,
+  ) =>
+    stepFailureText(
+      { code: codeOf(reason), reason, params, message: 'ENGINE ENGLISH' },
+      context(locale),
+    ).cause;
+
+  it('words a listing without usable ids by what is wrong with it, in every language [CONN-R36]', () => {
+    const causes = (locale: string) =>
+      ['unsupported', 'missing', 'duplicate'].map((why) =>
+        causeOf('FOLDER_PROJECTS_NO_FOLDER_IDS', { why }, locale),
+      );
+    for (const locale of LOCALES) {
+      const [unsupported, missing, duplicate] = causes(locale);
+      // Three different sentences, none a raw key or an argument left over.
+      expect(new Set([unsupported, missing, duplicate]).size, locale).toBe(3);
+      for (const cause of [unsupported, missing, duplicate]) {
+        expect(cause, locale).not.toMatch(/codes\.|\{[a-zA-Z]+\}/);
+      }
+    }
+    expect(causes('en')).toEqual([
+      'This server tells folders apart by their path alone.',
+      'The server gave some of the folders an id and others none.',
+      'The server gave two of the folders the same id.',
+    ]);
+    expect(causes('de')[2]).toBe(
+      'Der Server hat zwei Ordnern dieselbe ID gegeben.',
+    );
+    expect(causes('fr')[1]).toBe(
+      'Le serveur a donné un identifiant à certains dossiers et pas à d’autres.',
+    );
+  });
+
+  it('words a member who cannot sync by what they lack, naming them, in every language [CONN-R45]', () => {
+    for (const locale of LOCALES) {
+      const teams = causeOf(
+        'FOLDER_PROJECTS_MEMBER_CANNOT_SYNC',
+        { member: 'usr_lena', why: 'teams' },
+        locale,
+      );
+      const role = causeOf(
+        'FOLDER_PROJECTS_MEMBER_CANNOT_SYNC',
+        { member: 'usr_lena', why: 'role' },
+        locale,
+      );
+      expect(teams, locale).toContain('usr_lena');
+      expect(role, locale).toContain('usr_lena');
+      expect(teams, locale).not.toBe(role);
+      for (const cause of [teams, role]) {
+        expect(cause, locale).not.toMatch(/codes\.|\{[a-zA-Z]+\}/);
+      }
+    }
+    expect(
+      causeOf(
+        'FOLDER_PROJECTS_MEMBER_CANNOT_SYNC',
+        { member: 'usr_lena', why: 'teams' },
+        'en',
+      ),
+    ).toBe(
+      "usr_lena doesn't belong to any of the teams the new projects are open to.",
+    );
+  });
+});
+
 describe('failureParamsForText', () => {
   it('gives each reason exactly its own params and the derived ones', () => {
     for (const reason of STEP_FAILURE_REASONS) {
