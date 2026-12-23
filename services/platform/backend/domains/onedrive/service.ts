@@ -115,6 +115,15 @@ export interface SyncConfigRow {
   projectId?: string | null;
   /** When that project was archived, read with the row; null while it is not. */
   projectArchivedAt?: number | null;
+  /**
+   * The source's own id of the synced folder and the folder it sits directly
+   * under — read, with the project, only for an adapter whose table says it
+   * can hold them (`projectScoped`). They are what a source that finds its
+   * folder by an id (`resolveRoot`) looks it up by; null for a sync made
+   * without them, and for every sync of the library.
+   */
+  remoteId?: string | null;
+  parentPath?: string | null;
 }
 
 const CONFIG_COLUMNS = `
@@ -129,12 +138,15 @@ const CONFIG_COLUMNS = `
 `;
 
 /** The columns of an adapter's config row: a table that can file into a
- * project also says which one, and whether it is archived right now. */
+ * project also says which one, whether it is archived right now, and the id
+ * and the parent folder its source finds the synced folder by. */
 function configColumnsOf(adapter: SyncProviderAdapter): string {
   if (adapter.projectScoped !== true) return CONFIG_COLUMNS;
   const table = adapter.configTable;
   return `${CONFIG_COLUMNS},
   ${table}.project_id AS "projectId",
+  ${table}.remote_id AS "remoteId",
+  ${table}.parent_path AS "parentPath",
   (SELECT p.archived_at_ms::float8 FROM app.projects p
     WHERE p.id = ${table}.project_id) AS "projectArchivedAt"
 `;
@@ -164,7 +176,9 @@ export interface SyncProviderAdapter {
    * as "deleted" — its adapter reports the failure instead of `notFound` — and
    * a folder whose whole tree lists empty while the config owns mirrors fails
    * the run and removes nothing. The owner says the files are gone for good by
-   * stopping the sync or deleting its folder.
+   * stopping the sync or deleting its folder. A sync that knows its folder by
+   * an id as well (`resolveRoot`) follows a rename and fails the same way
+   * when it cannot find the folder by that id.
    */
   pathIdentity?: boolean;
   /**
@@ -180,6 +194,23 @@ export interface SyncProviderAdapter {
     sql: Sql,
     args: { organizationId: string; userId: string },
   ): Promise<GraphTokenResult>;
+  /**
+   * Where the synced folder is NOW, asked once at the start of a claimed run,
+   * after the token is resolved and before anything is listed. For a source
+   * that knows its folder by an id that outlives the folder's name (a
+   * project's WebDAV sync): the run may find the folder under another name
+   * and keep every document, whose ids do not name it. Answers the token the
+   * whole run carries from here on (it may name the folder's place) or the
+   * sentence that says why the folder cannot be found; the run then fails
+   * like any run that cannot read its source. Whatever it finds, it removes
+   * nothing: a folder it cannot find is never read as one that is gone.
+   * Absent, the token is used as it is, as it always was.
+   */
+  resolveRoot?(
+    sql: Sql,
+    config: SyncConfigRow,
+    token: string,
+  ): Promise<RootResolution>;
   listFolderContents(args: {
     itemId: string;
     token: string;
@@ -236,6 +267,11 @@ export interface SyncProviderAdapter {
     },
   ): Promise<SyncImportOutcome>;
 }
+
+/** What a source answers to where its synced folder is (`resolveRoot`). */
+export type RootResolution =
+  | { success: true; token: string }
+  | { success: false; error: string };
 
 /** Structural superset of both providers' 0.4 `ImportItem` shapes. */
 export interface SyncImportItem {
@@ -1761,9 +1797,10 @@ async function reconcileSingleFileWith(
 }
 
 /**
- * Sync one config end to end: resolve the owner's token, then reconcile
- * the folder (recursive listing that THROWS on a truncated page walk — a
- * short read must fail the sync, never prune) or the single file. Throws
+ * Sync one config end to end: resolve the owner's token, ask the source where
+ * the synced folder is now when it finds it by an id (`resolveRoot`), then
+ * reconcile the folder (recursive listing that THROWS on a truncated page walk
+ * — a short read must fail the sync, never prune) or the single file. Throws
  * on hard failure so the caller marks the config `error`.
  *
  * A folder whose listing fails or comes back empty is probed at the source
@@ -1790,6 +1827,16 @@ export async function syncOneConfigWith(
       : new Error(message);
   }
 
+  // Where the synced folder is now, for a source that finds it by an id: the
+  // token the run carries from here may name its place. A folder it cannot
+  // find fails the run here, before anything is listed, and removes nothing.
+  let runToken = token.token;
+  if (adapter.resolveRoot !== undefined) {
+    const root = await adapter.resolveRoot(sql, config, runToken);
+    if (!root.success) throw new Error(root.error);
+    runToken = root.token;
+  }
+
   // The project a sync files into, when its config names one: read through
   // every branch below, so the project's own tree and mirrors are the ones
   // read, written and pruned.
@@ -1799,12 +1846,12 @@ export async function syncOneConfigWith(
   if (config.itemType === 'folder') {
     const listed = await adapter.listFolderContents({
       itemId: config.itemId,
-      token: token.token,
+      token: runToken,
       recursive: true,
     });
     const files = listed.files ?? [];
     if (!listed.success || files.length === 0) {
-      const probe = await adapter.getFileMetadata(config.itemId, token.token);
+      const probe = await adapter.getFileMetadata(config.itemId, runToken);
       if (!probe.success && probe.notFound === true) {
         const deleted = await pruneDepartedFolderDocuments(sql, adapter, {
           organizationId: config.organizationId,
@@ -1860,7 +1907,7 @@ export async function syncOneConfigWith(
       ...(config.teamId !== null ? { teamId: config.teamId } : {}),
       ...(projectId !== undefined ? { projectId } : {}),
       files,
-      token: token.token,
+      token: runToken,
     });
   }
 
@@ -1873,7 +1920,7 @@ export async function syncOneConfigWith(
     userId: config.userId,
     ...(config.teamId !== null ? { teamId: config.teamId } : {}),
     ...(projectId !== undefined ? { projectId } : {}),
-    token: token.token,
+    token: runToken,
   });
 }
 
