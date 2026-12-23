@@ -356,6 +356,15 @@ name it has now. It answers nothing when no folder has the id and when the listi
 - **Example**: Ada renamed `Alpha` to `Alpha 2027` on her Nextcloud → asking `Projects` for
   `oc-fileid:1234` finds `Alpha 2027`; on a NAS that serves no ids it finds nothing.
 
+### WDSRC-R33 · A folder's key is its server's address and its id, never its path
+
+The key reads `webdav-folder:<address>#<id>`: the connection's canonical address, so two spellings of
+one server give one key, and the id with its source. A key longer than the 256 characters a project
+can store is refused, not cut.
+
+- **Example**: Ada's NAS at `HTTPS://NAS.example.com:5006/` gives `Alpha` the id `oc-fileid:1234` →
+  its key is `webdav-folder:https://nas.example.com:5006#oc-fileid:1234`, whatever `Alpha` is called.
+
 ## Not yet
 
 - **How a folder sync is scheduled, claimed, reported and removed** (the 15-minute scan, the

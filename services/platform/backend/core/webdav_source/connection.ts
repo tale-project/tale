@@ -211,6 +211,35 @@ export function parseWebdavItemId(
   return { baseUrl, path };
 }
 
+const FOLDER_KEY_PREFIX = 'webdav-folder:';
+
+/** The longest outside identity a project takes (its `external_item_id`). */
+const FOLDER_KEY_MAX_LENGTH = 256;
+
+/**
+ * The key a remote folder is known by across renames: the connection's
+ * address and the stable id the server gave the folder, never its path — a
+ * path changes with the name, which is what the key must outlive. The address
+ * is canonical (`normalizeBaseUrl`), so two spellings of one server give one
+ * key, and the id carries its source (`oc-fileid:1234`), so a server that
+ * changes the property it serves never hands out one key for two folders.
+ * Refuses, never cuts, a key past what a project can store: a cut key could
+ * name two folders alike.
+ */
+export function folderKey(baseUrl: string, remoteId: string): string {
+  if (remoteId.trim() === '') {
+    throw new Error("A folder key needs the folder's own id.");
+  }
+  const key = `${FOLDER_KEY_PREFIX}${normalizeBaseUrl(baseUrl)}#${remoteId}`;
+  if (key.length > FOLDER_KEY_MAX_LENGTH) {
+    throw new WebdavSourceError(
+      'INVALID_URL',
+      'The server address is too long to name a folder by.',
+    );
+  }
+  return key;
+}
+
 /** `Authorization` value of a user name and password (RFC 7617, UTF-8). */
 export function basicAuthorization(username: string, password: string): string {
   return `Basic ${Buffer.from(`${username}:${password}`, 'utf8').toString('base64')}`;

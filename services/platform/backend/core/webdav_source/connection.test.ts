@@ -5,6 +5,7 @@ import {
   baseName,
   basicAuthorization,
   checkWebdavSourceHost,
+  folderKey,
   normalizeBaseUrl,
   normalizeRemotePath,
   parentPath,
@@ -121,6 +122,50 @@ describe('item ids [WDSRC-R11]', () => {
     'webdav:x#a',
   ])('does not read %j as one of its own', (id) => {
     expect(parseWebdavItemId(id)).toBeNull();
+  });
+});
+
+describe('folder keys [WDSRC-R33]', () => {
+  const base = 'https://nas.example.com:5006';
+
+  it("names the server and the folder's id, and nothing of its path [WDSRC-R33]", () => {
+    expect(folderKey(base, 'oc-fileid:1234')).toBe(
+      'webdav-folder:https://nas.example.com:5006#oc-fileid:1234',
+    );
+    expect(folderKey(`${base}/remote.php/dav/files/ada`, 'oc-fileid:7')).toBe(
+      'webdav-folder:https://nas.example.com:5006/remote.php/dav/files/ada#oc-fileid:7',
+    );
+  });
+
+  it('gives one key to every spelling of a server, and another to another server or another id [WDSRC-R33]', () => {
+    const key = folderKey(base, 'oc-fileid:1');
+    for (const spelling of [
+      'HTTPS://NAS.example.com:5006/',
+      '  https://nas.example.com:5006//  ',
+    ]) {
+      expect(folderKey(spelling, 'oc-fileid:1')).toBe(key);
+    }
+    expect(folderKey('https://other.example.com:5006', 'oc-fileid:1')).not.toBe(
+      key,
+    );
+    expect(folderKey(base, 'oc-fileid:2')).not.toBe(key);
+    // The source rides in the id: a server that moves from one property to
+    // another does not hand out one key for two folders.
+    expect(folderKey(base, 'oc-id:1')).not.toBe(key);
+  });
+
+  it('is never longer than a project can store, and refuses rather than cuts [WDSRC-R33]', () => {
+    // What is left of the 256 for the id, after the prefix and the address.
+    const room = 256 - (folderKey(base, 'i').length - 1);
+    expect(folderKey(base, 'i'.repeat(room))).toHaveLength(256);
+    expect(() => folderKey(base, 'i'.repeat(room + 1))).toThrow(
+      expect.objectContaining({ code: 'INVALID_URL' }),
+    );
+  });
+
+  it('refuses a folder without an id, which would key every such folder alike [WDSRC-R33]', () => {
+    expect(() => folderKey(base, '')).toThrow('needs the folder');
+    expect(() => folderKey(base, '   ')).toThrow('needs the folder');
   });
 });
 
