@@ -287,7 +287,7 @@ curl -k --user "$DSM_USER" -X PROPFIND \
   'https://nas.lan:5006/Projects/Acme/'
 ```
 
-Eine Eigenschaft, die unter `200 OK` mit einem Wert zurückkommt, ist eine ID, die das NAS gibt; eine unter `404 Not Found` wird nicht angeboten. Benenne den Ordner in DSM um, frage mit seiner neuen Adresse erneut und vergleiche: Eine ID, die gleich bleibt, kann Tale verfolgen. Fehlt jede Eigenschaft oder ändert sich der Wert mit dem Namen, lehnt die Automatisierung das NAS mit **Der Server gibt seinen Ordnern keine ID** ab und ändert nichts.
+Eine Eigenschaft, die unter `200 OK` mit einem Wert zurückkommt, ist eine ID, die das NAS gibt; eine unter `404 Not Found` wird nicht angeboten. Benenne den Ordner in DSM um, frage mit seiner neuen Adresse erneut und vergleiche: Eine ID, die gleich bleibt, kann Tale verfolgen. Fehlt jede Eigenschaft, lehnt die Automatisierung das NAS mit **Der Server gibt seinen Ordnern keine ID** ab und ändert nichts. Eine ID, die sich mit dem Namen des Ordners ändert, erkennt sie nicht von einer, die bleibt: Hat sich der Wert nach der Umbenennung geändert, nutze dieses NAS nicht für die Automatisierung, denn Tale würde für den umbenannten Ordner ein zweites Projekt anlegen und, wenn du das gewählt hast, das erste archivieren.
 
 ### Stattdessen pushen: Cloud Sync in den WebDAV-Server von Tale {#push-route}
 

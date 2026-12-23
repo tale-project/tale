@@ -287,7 +287,7 @@ curl -k --user "$DSM_USER" -X PROPFIND \
   'https://nas.lan:5006/Projects/Acme/'
 ```
 
-Une propriété qui revient sous `200 OK` avec une valeur est un identifiant que le NAS donne ; une sous `404 Not Found` n’est pas proposée. Renomme le dossier dans DSM, interroge de nouveau avec sa nouvelle adresse et compare : un identifiant qui reste le même est un identifiant que Tale peut suivre. Quand toutes les propriétés manquent, ou que la valeur change avec le nom, l’automatisation refuse le NAS avec **Le serveur ne donne pas d’identifiant à ses dossiers** et ne change rien.
+Une propriété qui revient sous `200 OK` avec une valeur est un identifiant que le NAS donne ; une sous `404 Not Found` n’est pas proposée. Renomme le dossier dans DSM, interroge de nouveau avec sa nouvelle adresse et compare : un identifiant qui reste le même est un identifiant que Tale peut suivre. Quand toutes les propriétés manquent, l’automatisation refuse le NAS avec **Le serveur ne donne pas d’identifiant à ses dossiers** et ne change rien. Elle ne distingue pas un identifiant qui change avec le nom du dossier d’un identifiant qui reste : si la valeur a changé après le renommage, n’utilise pas ce NAS pour l’automatisation, car Tale créerait un second projet pour le dossier renommé et, si tu l’as choisi, archiverait le premier.
 
 ### Pousser plutôt : Cloud Sync vers le serveur WebDAV de Tale {#push-route}
 
