@@ -1,16 +1,27 @@
 import { describe, expect, it } from 'vitest';
 
 import { WebdavSourceError } from './connection.ts';
-import { PROPFIND_BODY, isIgnoredName, readMultistatus } from './propfind.ts';
+import {
+  PROPFIND_BODY,
+  PROPFIND_IDS_BODY,
+  isIgnoredName,
+  readMultistatus,
+} from './propfind.ts';
 
 const read = (
   xml: string,
-  args: { basePath?: string; requestPath: string; maxChildren?: number },
+  args: {
+    basePath?: string;
+    requestPath: string;
+    maxChildren?: number;
+    truncate?: boolean;
+  },
 ) =>
   readMultistatus(xml, {
     basePath: args.basePath ?? '',
     requestPath: args.requestPath,
     maxChildren: args.maxChildren ?? 100,
+    ...(args.truncate === undefined ? {} : { truncate: args.truncate }),
   });
 
 /** What Apache's mod_dav — the server under Synology's WebDAV Server and a
@@ -462,6 +473,199 @@ describe('readMultistatus — a base address with characters a URL writes encode
     expect(result.children.map((entry) => entry.path)).toEqual([
       '/Zürich #3/report one.pdf',
     ]);
+  });
+});
+
+describe('PROPFIND_IDS_BODY', () => {
+  it('names the three properties a server may serve an id under, beside what a sync reads [WDSRC-R27]', () => {
+    for (const prop of [
+      'resourcetype',
+      'getcontentlength',
+      'getlastmodified',
+      'getetag',
+      'getcontenttype',
+      'resource-id',
+    ]) {
+      expect(PROPFIND_IDS_BODY).toContain(`<d:${prop}/>`);
+    }
+    for (const prop of ['fileid', 'id']) {
+      expect(PROPFIND_IDS_BODY).toContain(`<oc:${prop}/>`);
+    }
+    expect(PROPFIND_IDS_BODY).toContain('xmlns:oc="http://owncloud.org/ns"');
+    expect(PROPFIND_IDS_BODY).not.toContain('allprop');
+  });
+
+  it('is not what a sync sends [WDSRC-R29]', () => {
+    expect(PROPFIND_BODY).not.toContain('owncloud');
+    expect(PROPFIND_BODY).not.toContain('fileid');
+    expect(PROPFIND_BODY).not.toContain('resource-id');
+  });
+});
+
+describe('readMultistatus — the stable id a server serves', () => {
+  /** A folder `/x` holding one subfolder `/x/sub`, whose properties are the
+   * given XML; the namespaces a server may use are declared on the root. */
+  const withProps = (props: string, parentProps = '') =>
+    `<d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns" xmlns:ns0="http://owncloud.org/ns">
+<d:response><d:href>/x/</d:href><d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype>${parentProps}</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>
+<d:response><d:href>/x/sub/</d:href>${props}</d:response>
+</d:multistatus>`;
+  const ok = (prop: string) =>
+    `<d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype>${prop}</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat>`;
+  const missing = (prop: string) =>
+    `<d:propstat><d:prop>${prop}</d:prop><d:status>HTTP/1.1 404 Not Found</d:status></d:propstat>`;
+  const idOf = (props: string) =>
+    read(withProps(props), { requestPath: '/x' }).children[0]?.fileId;
+
+  it.each([
+    ['oc:fileid', '<oc:fileid>1234</oc:fileid>', 'oc-fileid:1234'],
+    [
+      'DAV:resource-id, whose value is an href',
+      '<d:resource-id><d:href>urn:uuid:f81d4fae-7dec-11d0-a765-00a0c91e6bf6</d:href></d:resource-id>',
+      'resource-id:urn:uuid:f81d4fae-7dec-11d0-a765-00a0c91e6bf6',
+    ],
+    ['oc:id', '<oc:id>00000042ocabcdefgh</oc:id>', 'oc-id:00000042ocabcdefgh'],
+  ])(
+    'reads the id a server serves as %s, under its source [WDSRC-R27]',
+    (_, prop, expected) => {
+      expect(idOf(ok(prop))).toBe(expected);
+    },
+  );
+
+  it('prefers oc:fileid to DAV:resource-id to oc:id [WDSRC-R27]', () => {
+    const resourceId =
+      '<d:resource-id><d:href>urn:uuid:aaaa</d:href></d:resource-id>';
+    expect(
+      idOf(ok(`<oc:id>x</oc:id>${resourceId}<oc:fileid>7</oc:fileid>`)),
+    ).toBe('oc-fileid:7');
+    expect(idOf(ok(`<oc:id>x</oc:id>${resourceId}`))).toBe(
+      'resource-id:urn:uuid:aaaa',
+    );
+    expect(idOf(ok('<oc:id>x</oc:id>'))).toBe('oc-id:x');
+  });
+
+  it('takes the next property when a better one holds nothing usable [WDSRC-R27]', () => {
+    expect(idOf(ok('<oc:fileid/><d:resource-id/><oc:id>00ab</oc:id>'))).toBe(
+      'oc-id:00ab',
+    );
+    expect(
+      idOf(
+        ok(
+          `<oc:fileid>${'9'.repeat(201)}</oc:fileid><d:resource-id><d:href>urn:uuid:bb</d:href></d:resource-id>`,
+        ),
+      ),
+    ).toBe('resource-id:urn:uuid:bb');
+  });
+
+  it('reads the id whichever prefix the server writes the namespace with [WDSRC-R27]', () => {
+    expect(idOf(ok('<ns0:fileid>55</ns0:fileid>'))).toBe('oc-fileid:55');
+    const defaultNamespace = `<d:multistatus xmlns:d="DAV:"><d:response><d:href>/x/</d:href><d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response><d:response><d:href>/x/sub/</d:href><d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype><fileid xmlns="http://owncloud.org/ns">56</fileid></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>`;
+    expect(
+      read(defaultNamespace, { requestPath: '/x' }).children[0]?.fileId,
+    ).toBe('oc-fileid:56');
+  });
+
+  it('reads the id of the folder asked for too [WDSRC-R27]', () => {
+    const result = read(
+      withProps(ok('<oc:fileid>2</oc:fileid>'), '<oc:fileid>1</oc:fileid>'),
+      { requestPath: '/x' },
+    );
+    expect(result.self.fileId).toBe('oc-fileid:1');
+    expect(result.children[0]?.fileId).toBe('oc-fileid:2');
+  });
+
+  it('reads no id from a property the server answered 404 for, whatever it holds [WDSRC-R27]', () => {
+    expect(
+      idOf(ok('') + missing('<oc:fileid/><d:resource-id/><oc:id/>')),
+    ).toBeUndefined();
+    // A server that puts a value in the 404 group has told us it has none.
+    expect(
+      idOf(ok('') + missing('<oc:fileid>1234</oc:fileid>')),
+    ).toBeUndefined();
+  });
+
+  it('reads no id from a server that serves none, and an entry then has no id key at all [WDSRC-R27]', () => {
+    const result = read(APACHE, { requestPath: '/Shared/Contracts' });
+    for (const entry of [result.self, ...result.children]) {
+      expect(entry).not.toHaveProperty('fileId');
+    }
+  });
+
+  it.each([
+    ['empty', '<oc:fileid></oc:fileid>'],
+    ['blank', '<oc:fileid>   </oc:fileid>'],
+    ['with a tab in it', '<oc:fileid>12\t34</oc:fileid>'],
+    ['with a control character in it', '<oc:fileid>12\u008534</oc:fileid>'],
+    ['of 201 characters', `<oc:fileid>${'1'.repeat(201)}</oc:fileid>`],
+    ['written twice', '<oc:fileid>1</oc:fileid><oc:fileid>2</oc:fileid>'],
+    [
+      'an href that holds nothing',
+      '<d:resource-id><d:href> </d:href></d:resource-id>',
+    ],
+  ])('reads a value that is %s as no id [WDSRC-R27]', (_, prop) => {
+    expect(idOf(ok(prop))).toBeUndefined();
+  });
+
+  it('keeps a value of 200 characters, trimmed and composed [WDSRC-R27]', () => {
+    expect(idOf(ok(`<oc:fileid>${'1'.repeat(200)}</oc:fileid>`))).toBe(
+      `oc-fileid:${'1'.repeat(200)}`,
+    );
+    expect(idOf(ok('<oc:fileid>\n  12 34 \n</oc:fileid>'))).toBe(
+      'oc-fileid:12 34',
+    );
+    // An id written decomposed is the same id as one written composed.
+    expect(idOf(ok('<oc:fileid>e\u0301</oc:fileid>'))).toBe('oc-fileid:\u00e9');
+  });
+
+  it('still refuses an entity bomb, a cut listing and too many entries when the ids are in it [WDSRC-R6]', () => {
+    let dtd = '<!ENTITY a0 "aaaaaaaaaa">';
+    for (let layer = 1; layer <= 10; layer += 1) {
+      dtd += `<!ENTITY a${layer} "${`&a${layer - 1};`.repeat(10)}">`;
+    }
+    const bomb = `<?xml version="1.0"?><!DOCTYPE m [${dtd}]><d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns"><d:response><d:href>/x/&a10;</d:href><d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype><oc:fileid>&a10;</oc:fileid></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>`;
+    expect(() => read(bomb, { requestPath: '/x' })).toThrow(WebdavSourceError);
+    const whole = withProps(ok('<oc:fileid>1</oc:fileid>'));
+    expect(() =>
+      read(whole.replace('</d:multistatus>', ''), { requestPath: '/x' }),
+    ).toThrow(expect.objectContaining({ code: 'SERVER_ERROR' }));
+    expect(() => read(whole, { requestPath: '/x', maxChildren: 0 })).toThrow(
+      expect.objectContaining({ code: 'LISTING_TOO_LARGE' }),
+    );
+  });
+});
+
+describe('readMultistatus — a listing cut at the bound instead of refused', () => {
+  const folder = (href: string) =>
+    `<D:response><D:href>${href}</D:href><D:propstat><D:prop><D:resourcetype><D:collection/></D:resourcetype></D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>`;
+  const listing = (count: number) =>
+    `<D:multistatus xmlns:D="DAV:">${folder('/x/')}${Array.from(
+      { length: count },
+      (_, index) => folder(`/x/f${index}/`),
+    ).join('')}</D:multistatus>`;
+
+  it('keeps the first entries and says it cut, only when asked to cut [WDSRC-R7]', () => {
+    const cut = read(listing(5), {
+      requestPath: '/x',
+      maxChildren: 3,
+      truncate: true,
+    });
+    expect(cut.children.map((entry) => entry.name)).toEqual(['f0', 'f1', 'f2']);
+    expect(cut.truncated).toBe(true);
+    expect(() =>
+      read(listing(5), { requestPath: '/x', maxChildren: 3 }),
+    ).toThrow(expect.objectContaining({ code: 'LISTING_TOO_LARGE' }));
+  });
+
+  it('says nothing of a cut for a listing that fits [WDSRC-R7]', () => {
+    for (const truncate of [true, false]) {
+      const whole = read(listing(3), {
+        requestPath: '/x',
+        maxChildren: 3,
+        truncate,
+      });
+      expect(whole.children).toHaveLength(3);
+      expect(whole).not.toHaveProperty('truncated');
+    }
   });
 });
 

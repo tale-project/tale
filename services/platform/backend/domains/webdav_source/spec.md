@@ -5,9 +5,10 @@
 A member can connect a WebDAV server of their own — a Synology NAS, Nextcloud, any server that
 speaks WebDAV — browse it, import files from it once, or keep a folder in sync with the
 knowledge base. These rules cover what a connection is, which servers a deployment lets a member
-reach, what a sync reads and when it removes something, and what happens when the server or its
-password stops working. How a folder sync is scheduled, claimed and reported is the cloud-drive
-engine's, shared with OneDrive and Google Drive; see Not yet.
+reach, what a sync reads and when it removes something, what happens when the server or its
+password stops working, and how a folder's stable id is read. How a folder sync is scheduled,
+claimed and reported is the cloud-drive engine's, shared with OneDrive and Google Drive; see
+Not yet.
 
 ## Connecting a server
 
@@ -288,6 +289,42 @@ is not archived; the refusal is the project's own. A library sync is stopped as 
 - **Example**: Noah, an editor in Legal, asks to stop the sync of Alpha, a Finance project →
   refused as no project access. Ada, an editor in Finance, stops it.
 
+## A folder's stable id
+
+Some servers give a folder an id that outlives its name: Nextcloud and ownCloud, another Tale's
+WebDAV door. Tale reads it where the server serves one, never asks a server for one in a sync, and
+never takes a path for an id. What a feature does with an id (naming a project after a folder,
+following a renamed synced folder) is not covered here; see Not yet.
+
+### WDSRC-R27 · A folder's id is read from the properties a server serves it under
+
+Tale asks for `oc:fileid`, `DAV:resource-id` and `oc:id`, takes the first the server gives, and
+keeps it with its source (`oc-fileid:1234`), so a server that changes the property it serves never
+hands out one key for two folders. A property the server could not give, an empty value, one with a
+control character in it and one over 200 characters count as no id.
+
+- **Example**: Ada's Nextcloud answers `oc:fileid` 1234 for `Alpha` → Tale knows `Alpha` as
+  `oc-fileid:1234`; her NAS answers none → Tale knows no id for her folders.
+
+### WDSRC-R28 · A server that refuses the request for ids is asked again without it
+
+Only a read that wants ids names the id properties. A server that answers that request with 400,
+403, 415, 422 or 501 is asked once more with the ordinary request, and reads as a server with no ids.
+Any other refusal (a wrong password, a folder that is gone, a server error) is the failure itself and
+is not asked twice. Tale only asks: nothing on the server changes.
+
+- **Example**: Mia's server answers the request for ids with 400 → Tale asks again plainly, lists
+  her folders and reports that the server serves no ids.
+
+### WDSRC-R29 · A sync never asks a server for ids
+
+The requests a sync makes (the check of the connection, a listing, a stat, the walk of a tree) name
+no id property, so a server that dislikes them cannot make a sync fail, and a server without ids
+syncs as it always did.
+
+- **Example**: Noah's NAS refuses any request that names a property it does not know → his sync
+  lists and mirrors his folder as before.
+
 ## Not yet
 
 - **How a folder sync is scheduled, claimed, reported and removed** (the 15-minute scan, the
@@ -304,6 +341,8 @@ is not archived; the refusal is the project's own. A library sync is stopped as 
 - **Renames and moves**: a file or folder is known by its path, so a file renamed on the server is a
   removal and a new document, and a renamed synced folder fails its sync until it is stopped and
   started again for the new name.
+- **A Synology's own ids**: no Synology has been tried, so whether its WebDAV server serves any of the
+  properties in WDSRC-R27 is not known; a server that serves none is read as any other that serves none.
 - **One request per folder, on a new connection each time**: the guarded client dials afresh for
   every request, so a share of thousands of folders costs a handshake for each.
 - **Undecided: should registering a project's sync again start one a person stopped?** It answers

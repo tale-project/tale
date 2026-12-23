@@ -7,11 +7,13 @@ import {
   listFolder,
   openFile,
   probeConnection,
+  readFolder,
   statEntry,
   walkTree,
   type WebdavSession,
 } from './client.ts';
-import { basicAuthorization } from './connection.ts';
+import { WebdavSourceError, basicAuthorization } from './connection.ts';
+import { PROPFIND_BODY, PROPFIND_IDS_BODY } from './propfind.ts';
 
 const session: WebdavSession = {
   baseUrl: 'https://nas.example.com:5006',
@@ -382,6 +384,205 @@ describe('walkTree', () => {
     await expect(walkTree(session, '/root')).rejects.toMatchObject({
       code: 'SERVER_ERROR',
     });
+  });
+});
+
+describe('asking for the stable ids a server may serve', () => {
+  /** A multistatus for `/Shared` and its folders, each with an `oc:fileid`
+   * (none when `ids` is false), as Nextcloud writes it. */
+  function withIds(ids = true) {
+    const folder = (href: string, id: number) =>
+      `<d:response><d:href>${href}</d:href><d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype>${
+        ids ? `<oc:fileid>${id}</oc:fileid>` : ''
+      }</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>`;
+    return new Response(
+      `<?xml version="1.0"?><d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns">${folder('/Shared/', 1)}${folder('/Shared/Alpha/', 2)}</d:multistatus>`,
+      { status: 207 },
+    );
+  }
+
+  it('sends the request that names the id properties, once, and reads the ids [WDSRC-R28]', async () => {
+    const seen = server(withIds());
+    const read = await readFolder(session, '/Shared', { ids: true });
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.body).toBe(PROPFIND_IDS_BODY);
+    expect(seen[0]?.headers.Depth).toBe('1');
+    expect(read.idsRefused).toBe(false);
+    expect(read.self.fileId).toBe('oc-fileid:1');
+    expect(read.children.map((entry) => entry.fileId)).toEqual(['oc-fileid:2']);
+  });
+
+  it('reads the ids of a list and of a single entry when asked to [WDSRC-R28]', async () => {
+    const seen = server(withIds(), withIds());
+    const entries = await listFolder(session, '/Shared', { ids: true });
+    expect(entries[0]?.fileId).toBe('oc-fileid:2');
+    const entry = await statEntry(session, '/Shared', { ids: true });
+    expect(entry.fileId).toBe('oc-fileid:1');
+    expect(seen.map((request) => request.body)).toEqual([
+      PROPFIND_IDS_BODY,
+      PROPFIND_IDS_BODY,
+    ]);
+    expect(seen[1]?.headers.Depth).toBe('0');
+  });
+
+  it.each([400, 403, 415, 422, 501])(
+    'asks once more without the ids when the server answers the id request %i [WDSRC-R28]',
+    async (status) => {
+      const seen = server(new Response('no', { status }), withIds(false));
+      const read = await readFolder(session, '/Shared', { ids: true });
+      expect(seen.map((request) => request.body)).toEqual([
+        PROPFIND_IDS_BODY,
+        PROPFIND_BODY,
+      ]);
+      expect(seen[1]?.url).toBe(seen[0]?.url);
+      expect(seen[1]?.headers.Depth).toBe(seen[0]?.headers.Depth);
+      expect(read.idsRefused).toBe(true);
+      expect(read.children.map((entry) => entry.name)).toEqual(['Alpha']);
+      expect(read.children[0]).not.toHaveProperty('fileId');
+    },
+  );
+
+  it.each([
+    [401, 'UNAUTHORIZED'],
+    [404, 'NOT_FOUND'],
+    [405, 'NOT_WEBDAV'],
+    [500, 'SERVER_ERROR'],
+    [503, 'SERVER_ERROR'],
+  ])(
+    'does not ask again for %i, which the plain request would meet as well [WDSRC-R28]',
+    async (status, code) => {
+      const seen = server(new Response('no', { status }), withIds(false));
+      await expect(
+        readFolder(session, '/Shared', { ids: true }),
+      ).rejects.toMatchObject({ code });
+      expect(seen).toHaveLength(1);
+    },
+  );
+
+  it('asks only once more, and what the plain request says is the failure [WDSRC-R28]', async () => {
+    const seen = server(
+      new Response('', { status: 400 }),
+      new Response('', { status: 403 }),
+      withIds(false),
+    );
+    await expect(
+      readFolder(session, '/Shared', { ids: true }),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    expect(seen).toHaveLength(2);
+  });
+
+  it('leaves a server that answers the id request with a 207 and no ids as one without ids, without a second request [WDSRC-R28]', async () => {
+    const seen = server(withIds(false));
+    const read = await readFolder(session, '/Shared', { ids: true });
+    expect(seen).toHaveLength(1);
+    expect(read.idsRefused).toBe(false);
+    expect(read.self).not.toHaveProperty('fileId');
+  });
+
+  it('never sends the id request for what a sync reads: the probe, a listing, a stat or a walk [WDSRC-R29]', async () => {
+    const seen = server(
+      multistatus('/'),
+      multistatus('/Shared', [{ path: '/Shared/a.txt' }]),
+      multistatus('/Shared/a.txt', [], false),
+      multistatus('/root', [{ path: '/root/sub', folder: true }]),
+      multistatus('/root/sub', [{ path: '/root/sub/b.txt' }]),
+    );
+    await probeConnection(session);
+    await listFolder(session, '/Shared');
+    await statEntry(session, '/Shared/a.txt');
+    await walkTree(session, '/root');
+    expect(seen).toHaveLength(5);
+    for (const request of seen) {
+      expect(request.method).toBe('PROPFIND');
+      expect(request.body).toBe(PROPFIND_BODY);
+    }
+  });
+
+  it('asks nothing of a server but PROPFIND, which changes nothing there [WDSRC-R28]', async () => {
+    const seen = server(
+      new Response('', { status: 400 }),
+      withIds(false),
+      withIds(),
+    );
+    await readFolder(session, '/Shared', { ids: true });
+    await readFolder(session, '/Shared', { ids: true });
+    expect(new Set(seen.map((request) => request.method))).toEqual(
+      new Set(['PROPFIND']),
+    );
+  });
+
+  it('refuses an entity bomb, an answer past 8 MiB and a flood of empty entries as it does without ids [WDSRC-R6]', async () => {
+    let dtd = '<!ENTITY a0 "aaaaaaaaaa">';
+    for (let layer = 1; layer <= 10; layer += 1) {
+      dtd += `<!ENTITY a${layer} "${`&a${layer - 1};`.repeat(10)}">`;
+    }
+    server(
+      new Response(
+        `<?xml version="1.0"?><!DOCTYPE m [${dtd}]><d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns"><d:response><d:href>/Shared/&a10;</d:href><d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype><oc:fileid>&a10;</oc:fileid></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>`,
+        { status: 207 },
+      ),
+    );
+    const started = Date.now();
+    await expect(
+      readFolder(session, '/Shared', { ids: true }),
+    ).rejects.toBeInstanceOf(WebdavSourceError);
+    expect(Date.now() - started).toBeLessThan(2_000);
+    server(
+      new Response(
+        `<d:multistatus xmlns:d="DAV:">${' '.repeat(9 * 1024 * 1024)}</d:multistatus>`,
+        { status: 207 },
+      ),
+    );
+    await expect(
+      readFolder(session, '/Shared', { ids: true }),
+    ).rejects.toMatchObject({ code: 'LISTING_TOO_LARGE' });
+    server(
+      new Response(
+        `<d:multistatus xmlns:d="DAV:">${'<d:response/>'.repeat(30_000)}</d:multistatus>`,
+        { status: 207 },
+      ),
+    );
+    await expect(
+      readFolder(session, '/Shared', { ids: true }),
+    ).rejects.toMatchObject({ code: 'LISTING_TOO_LARGE' });
+  });
+
+  it('reads only from the host the operator named, as the walk does [WDSRC-R3]', async () => {
+    setSafeFetchResolverForTests(() =>
+      Promise.resolve([{ address: '192.168.1.20', family: 4 }]),
+    );
+    const seen = server(withIds());
+    await expect(
+      readFolder({ ...session, baseUrl: 'https://nas.lan:5006' }, '/Shared', {
+        ids: true,
+      }),
+    ).rejects.toMatchObject({ code: 'HOST_REFUSED' });
+    expect(seen).toHaveLength(0);
+    await readFolder(
+      {
+        ...session,
+        baseUrl: 'https://nas.lan:5006',
+        operatorAllowed: true,
+      },
+      '/Shared',
+      { ids: true },
+    );
+    expect(seen[0]?.url).toBe('https://nas.lan:5006/Shared/');
+  });
+
+  it('refuses a path that leads out of the folder before any request [WDSRC-R3]', async () => {
+    const seen = server();
+    await expect(
+      readFolder(session, '/Shared/../etc', { ids: true }),
+    ).rejects.toMatchObject({ code: 'INVALID_URL' });
+    expect(seen).toHaveLength(0);
+  });
+
+  it('refuses a file where a folder is read, with the ids as without [WDSRC-R6]', async () => {
+    server(multistatus('/Shared/a.txt', [], false));
+    await expect(
+      readFolder(session, '/Shared/a.txt', { ids: true }),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
   });
 });
 

@@ -31,6 +31,21 @@ export const PROPFIND_BODY =
   '<d:getetag/><d:getcontenttype/>' +
   '</d:prop></d:propfind>';
 
+/**
+ * The same request with the three properties a server may serve a stable id
+ * under: `oc:fileid` and `oc:id` (ownCloud and Nextcloud, namespace
+ * `http://owncloud.org/ns`) and `DAV:resource-id` (RFC 5842). Only the reads
+ * that want an id send it: the sync's own listings keep {@link PROPFIND_BODY},
+ * so a server that dislikes an unknown property can never fail a sync by it.
+ */
+export const PROPFIND_IDS_BODY =
+  '<?xml version="1.0" encoding="utf-8"?>' +
+  '<d:propfind xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns"><d:prop>' +
+  '<d:resourcetype/><d:getcontentlength/><d:getlastmodified/>' +
+  '<d:getetag/><d:getcontenttype/>' +
+  '<oc:fileid/><d:resource-id/><oc:id/>' +
+  '</d:prop></d:propfind>';
+
 /** One file or folder as a server describes it. */
 export interface DavEntry {
   /** Path under the connection's base URL, in the server's spelling. */
@@ -44,6 +59,11 @@ export interface DavEntry {
   modifiedAt?: number;
   etag?: string;
   contentType?: string;
+  /** The stable id the server gave this entry, as `<source>:<value>` (for
+   * example `oc-fileid:1234`): it survives a rename or a move on the server,
+   * which the path does not. Only an answer to {@link PROPFIND_IDS_BODY}
+   * carries one, and only when the server serves one. */
+  fileId?: string;
 }
 
 /**
@@ -289,6 +309,50 @@ function entryFailure(
   );
 }
 
+/** The longest value read as an id: a longer one is no id but a blob, and a
+ * project key is built on the id (`folderKey`). */
+const FILE_ID_MAX_LENGTH = 200;
+
+/**
+ * Where a server may keep a stable id, best first, with the name the id is
+ * stored under. `oc:fileid` is the number ownCloud and Nextcloud give a file
+ * for good; `DAV:resource-id` is RFC 5842's, a URI inside an `href`; `oc:id`
+ * is ownCloud's longer form of the first. The source rides in front of the
+ * value, so a server that serves one property today and another tomorrow
+ * never hands out the same key for two different things. (The reader strips
+ * prefixes, so a server's own choice of `oc` or `ns0` does not matter.)
+ */
+const ID_PROPERTIES = [
+  { property: 'fileid', source: 'oc-fileid' },
+  { property: 'resource-id', source: 'resource-id' },
+  { property: 'id', source: 'oc-id' },
+] as const;
+
+/** One property's value as an id, or undefined when it is none: empty, with a
+ * control character in it, too long, or written twice (a server that cannot
+ * say which one is meant has no id to give). */
+function idValue(property: string, value: unknown): string | undefined {
+  // RFC 5842 wraps the URI in an `href`; the ownCloud ids are plain text.
+  const text =
+    property === 'resource-id' && isRecord(value)
+      ? textOf(asArray(value['href'])[0])
+      : textOf(value);
+  if (text === undefined) return undefined;
+  const id = text.normalize('NFC');
+  if (id.length > FILE_ID_MAX_LENGTH || /\p{Cc}/u.test(id)) return undefined;
+  return id;
+}
+
+/** The stable id an entry's properties carry as `<source>:<value>`, or
+ * undefined when the server served none. */
+function readFileId(props: Record<string, unknown>): string | undefined {
+  for (const { property, source } of ID_PROPERTIES) {
+    const id = idValue(property, props[property]);
+    if (id !== undefined) return `${source}:${id}`;
+  }
+  return undefined;
+}
+
 function toEntry(path: string, response: RawResponse): DavEntry {
   const props = response.props ?? {};
   const resourcetype = props['resourcetype'];
@@ -301,6 +365,7 @@ function toEntry(path: string, response: RawResponse): DavEntry {
   const modified = Date.parse(textOf(props['getlastmodified']) ?? '');
   const etag = textOf(props['getetag']);
   const contentType = textOf(props['getcontenttype']);
+  const fileId = readFileId(props);
   return {
     path,
     name: baseName(path),
@@ -309,6 +374,7 @@ function toEntry(path: string, response: RawResponse): DavEntry {
     ...(Number.isNaN(modified) ? {} : { modifiedAt: modified }),
     ...(etag === undefined ? {} : { etag }),
     ...(contentType === undefined ? {} : { contentType }),
+    ...(fileId === undefined ? {} : { fileId }),
   };
 }
 
@@ -317,6 +383,9 @@ export interface MultistatusRead {
   self: DavEntry;
   /** Its direct children, litter left out. Empty for a file. */
   children: DavEntry[];
+  /** Set (to true) only when the children were cut at `maxChildren` because
+   * the reader was asked to cut rather than fail: the list is then not whole. */
+  truncated?: boolean;
 }
 
 /**
@@ -329,10 +398,20 @@ export interface MultistatusRead {
  * `maxChildren`, and `SERVER_ERROR` for an answer that was cut short or that
  * holds an entry the server failed to read or describe — a short list must
  * fail the run, because a sync reads what is missing from it as deleted.
+ *
+ * A caller that only reads (it removes nothing because a folder is missing
+ * from what it got) may pass `truncate`: past `maxChildren` the rest is
+ * dropped and the answer says so (`truncated`) instead of failing. The cut
+ * before the XML is read, on the number of responses, still fails.
  */
 export function readMultistatus(
   xml: string,
-  args: { basePath: string; requestPath: string; maxChildren: number },
+  args: {
+    basePath: string;
+    requestPath: string;
+    maxChildren: number;
+    truncate?: boolean;
+  },
 ): MultistatusRead {
   const requestPath = normalizeRemotePath(args.requestPath);
   const baseSegments = args.basePath
@@ -348,6 +427,7 @@ export function readMultistatus(
   }`;
   let self: DavEntry | undefined;
   const children: DavEntry[] = [];
+  let truncated = false;
   // Entries that are litter are left out after they are counted, so the cut
   // before the XML is read allows for them.
   for (const response of readResponses(xml, args.maxChildren * 2 + 2)) {
@@ -388,6 +468,10 @@ export function readMultistatus(
       self ??= toEntry(requestPath, response);
       continue;
     }
+    if (args.truncate === true && children.length >= args.maxChildren) {
+      truncated = true;
+      continue;
+    }
     children.push(toEntry(path, response));
     if (children.length > args.maxChildren) {
       throw new WebdavSourceError(
@@ -402,5 +486,5 @@ export function readMultistatus(
       `The server's listing does not contain "${requestPath}". Check that the address points at the WebDAV folder itself.`,
     );
   }
-  return { self, children };
+  return { self, children, ...(truncated ? { truncated } : {}) };
 }
