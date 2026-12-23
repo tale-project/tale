@@ -64,7 +64,7 @@ by then is not known, so its retry is refused and a new request is filed instead
 | finished model calls Tale made for them (a chat title, Improve with AI, a transcription, the embeddings of their uploads and searches) | deleted |
 | such model calls still in progress | kept, with the person's identity replaced by a pseudonym, so their cost is booked under it |
 | a website scan a usage limit stopped while it was theirs to pay for | kept, no longer naming them: it resumes as the organization's |
-| the versions of automations they saved or whose tests they checked, and the deploys, triggers, project installs and deletions they made | kept, with the person's identity replaced by a pseudonym; version document/package content and test reports stay unchanged |
+| the versions of automations they saved or whose tests they checked, and the deploys, triggers (and the member they named in one), project installs and deletions they made | kept, with the person's identity replaced by a pseudonym; version document/package content and test reports stay unchanged |
 
 The receipt counts each of these steps. Automation runs are retired before their model
 requests lose the identity, so an admitted call that finishes later books only under the

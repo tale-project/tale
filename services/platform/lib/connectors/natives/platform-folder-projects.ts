@@ -407,7 +407,7 @@ function refused(
           reason: 'FOLDER_PROJECTS_CONNECTION_NOT_THEIRS',
           params: { member: refusal.member },
         },
-        'have that member, or an owner or admin, set the automation up again, or save a new version of it',
+        'have that member, or an owner or admin, save a new version of the automation and then its trigger, or set it up again from the template',
       );
     case 'base_folder_synced':
       return new FolderProjectsFailure(

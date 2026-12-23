@@ -21,6 +21,7 @@ import {
   mayRunUseConnectionOf,
   memberNamedBy,
   OWN_CONNECTION_SENTENCE,
+  triggerMemberNamer,
   triggerMemberRefusal,
   usesMemberConnection,
 } from './member-connection.ts';
@@ -274,19 +275,105 @@ describe('a trigger save that names a member whose connection a step uses [AUTO-
   });
 });
 
+describe('who answers for the member a trigger names [AUTO-R81]', () => {
+  const name = (
+    actor: string,
+    next: unknown,
+    previous: unknown = null,
+    recorded: string | null = null,
+  ) =>
+    triggerMemberNamer(queuedSql().sql, {
+      organizationId: 'org_1',
+      actor,
+      next,
+      previous,
+      recorded,
+    });
+
+  it('records whoever saves a member the trigger did not name, even a person who may not name them [AUTO-R81]', async () => {
+    // The save asks nothing of an automation with no step live, so a
+    // developer's naming reaches the row; the run that follows asks who it was.
+    await expect(
+      name('user_noah', { member: 'user_ivy' }, { member: 'user_mia' }),
+    ).resolves.toBe('user_noah');
+    await expect(name('user_noah', { member: 'user_ivy' })).resolves.toBe(
+      'user_noah',
+    );
+    await expect(
+      name('api-key:user_lena', { member: 'user_mia' }),
+    ).resolves.toBe('api-key:user_lena');
+  });
+
+  it('keeps the one who named the member when a person who may not name them saves it again [AUTO-R81]', async () => {
+    await expect(
+      name(
+        'user_noah',
+        { member: 'user_mia', baseFolder: '/B' },
+        { member: 'user_mia', baseFolder: '/A' },
+        'user_lena',
+      ),
+    ).resolves.toBe('user_lena');
+    // Nobody was recorded for it: nobody still is.
+    await expect(
+      name('user_noah', { member: 'user_mia' }, { member: 'user_mia' }, null),
+    ).resolves.toBeNull();
+  });
+
+  it('hands it to the member, or an owner or admin, who saves the same member again [AUTO-R81]', async () => {
+    for (const actor of ['user_mia', 'user_lena', 'api-key:user_otto']) {
+      await expect(
+        name(
+          actor,
+          { member: 'user_mia' },
+          { member: 'user_mia' },
+          'user_noah',
+        ),
+        actor,
+      ).resolves.toBe(actor);
+    }
+  });
+
+  it('records no one for a trigger that names no member [AUTO-R81]', async () => {
+    for (const next of [null, undefined, {}, { member: '  ' }, { member: 7 }]) {
+      await expect(
+        name('user_lena', next, { member: 'user_mia' }, 'user_lena'),
+      ).resolves.toBeNull();
+    }
+  });
+
+  it('asks the member table only to hand the member back, never for a new one [AUTO-R81]', async () => {
+    await name('user_noah', { member: 'user_ivy' }, { member: 'user_mia' });
+    expect(findOrganizationMember).not.toHaveBeenCalled();
+    await name('user_mia', { member: 'user_mia' }, { member: 'user_mia' });
+    expect(findOrganizationMember).toHaveBeenCalledWith(
+      expect.anything(),
+      'org_1',
+      'user_mia',
+    );
+  });
+});
+
 describe('a run opens a member’s own connection only if they, or an admin, set it up [CONN-R46]', () => {
   const run = (startedBy: string) => ({
     name: 'clients-from-the-nas',
     version: 3,
     startedBy,
   });
+  /** What the trigger that started the run holds: the member its fixed input
+   * names and who named them. By default Lena named Mia, as an Admin does
+   * when she sets the automation up for her. */
+  const TRIGGER_OF_LENA = [
+    { input: { member: 'user_mia' }, namedBy: 'user_lena' },
+  ];
   const may = (
     startedBy: string,
     author: string | null,
     member = 'user_mia',
+    trigger: unknown[] = TRIGGER_OF_LENA,
   ) => {
     const { sql, queries } = queuedSql(
       author === null ? [] : [{ createdBy: author }],
+      trigger,
     );
     return mayRunUseConnectionOf(sql, {
       organizationId: 'org_1',
@@ -327,9 +414,88 @@ describe('a run opens a member’s own connection only if they, or an admin, set
 
   it('asks for the version this run is, in this organization [CONN-R46]', async () => {
     const { queries } = await may('trigger:trg_1', 'user_mia');
-    expect(queries).toHaveLength(1);
+    expect(queries).toHaveLength(2);
     expect(queries[0]?.text).toContain('app.automations');
     expect(queries[0]?.values).toEqual(['org_1', 'clients-from-the-nas', 3]);
+  });
+
+  it('refuses a schedule whose member a developer named, though an admin saved the version that runs [CONN-R46]', async () => {
+    // Lena saved version 1 for Mia. Noah saved a version without the step and
+    // deployed it, named Ivy in the trigger (no live version had the step, so
+    // the save asked nothing), then put Lena's version 1 live again: its
+    // author vouches for Ivy, and the one who named Ivy does not.
+    const named = [{ input: { member: 'user_ivy' }, namedBy: 'user_noah' }];
+    await expect(
+      may('trigger:trg_1', 'user_lena', 'user_ivy', named),
+    ).resolves.toMatchObject({ allowed: false });
+  });
+
+  it('lends it when the member, or an owner or admin, named the member in the trigger [CONN-R46]', async () => {
+    for (const namedBy of [
+      'user_mia',
+      'user_lena',
+      'user:user_otto',
+      'api-key:user_lena',
+    ]) {
+      const named = [{ input: { member: 'user_mia' }, namedBy }];
+      await expect(
+        may('trigger:trg_1', 'user_lena', 'user_mia', named),
+        namedBy,
+      ).resolves.toMatchObject({ allowed: true });
+    }
+  });
+
+  it('refuses a trigger whose member nobody can be named for [CONN-R46]', async () => {
+    // A trigger saved before anyone was recorded, a person who left, one whose
+    // seat is disabled, a pseudonym of an erasure and a platform write.
+    for (const namedBy of [
+      null,
+      'user_gone',
+      'user_dan',
+      'erased-user',
+      'system:managed',
+    ]) {
+      const named = [{ input: { member: 'user_mia' }, namedBy }];
+      await expect(
+        may('trigger:trg_1', 'user_lena', 'user_mia', named),
+        String(namedBy),
+      ).resolves.toMatchObject({ allowed: false });
+    }
+  });
+
+  it('leaves a member the trigger does not name to the version’s author [CONN-R46]', async () => {
+    // An Admin wrote the member into the document itself: the trigger's input
+    // names someone else, or no one, and what it says of who named them is
+    // about another member.
+    for (const input of [{ member: 'user_otto' }, {}, null]) {
+      const named = [{ input, namedBy: 'user_noah' }];
+      await expect(
+        may('trigger:trg_1', 'user_lena', 'user_mia', named),
+      ).resolves.toMatchObject({ allowed: true });
+    }
+  });
+
+  it('refuses when the trigger is gone, since nothing says who named the member [CONN-R46]', async () => {
+    await expect(
+      may('trigger:trg_1', 'user_lena', 'user_mia', []),
+    ).resolves.toMatchObject({ allowed: false });
+  });
+
+  it('asks for the trigger that started the run, in this organization, once the version is vouched for [CONN-R46]', async () => {
+    const { queries } = await may('trigger:trg_7', 'user_lena');
+    expect(queries).toHaveLength(2);
+    expect(queries[1]?.text).toContain('app.automation_triggers');
+    expect(queries[1]?.values).toEqual(['org_1', 'trg_7']);
+    // A version nobody vouches for ends the question before the trigger's.
+    const refused = await may('trigger:trg_7', 'user_noah');
+    expect(refused.allowed).toBe(false);
+    expect(refused.queries).toHaveLength(1);
+  });
+
+  it('asks nothing of a trigger for a run a person started [CONN-R46]', async () => {
+    const { allowed, queries } = await may('user:user_mia', 'user_lena');
+    expect(allowed).toBe(true);
+    expect(queries).toHaveLength(1);
   });
 
   it('asks the person who started a run as well, because they chose its input [CONN-R46]', async () => {

@@ -351,9 +351,9 @@ runtime:
       fix: "{why, select, teams {Name a member of one of the teams or an Admin, or leave the teams empty so the projects are open to every member.} other {Name a member with the Editor role or higher.}}"
     FOLDER_PROJECTS_CONNECTION_NOT_THEIRS:
       title: This automation can't use that member's connection
-      explanation: A person's own NAS connection is used only by automations that person, or an admin, has set up. This automation was last saved by someone else, or this run was started by someone else, so the connection wasn't opened and nothing was changed.
+      explanation: A person's own NAS connection is used only by automations that person, or an admin, has set up. This automation was last saved by someone else, someone else last named the member in its trigger, or this run was started by someone else, so the connection wasn't opened and nothing was changed.
       cause: "The own connection of {member} can't be used here: neither {member} nor an owner or admin set this automation up."
-      fix: Ask {member}, or an owner or admin, to create the automation again from the template or to save a new version of it, then run again.
+      fix: Ask {member}, or an owner or admin, to save a new version of the automation and then its trigger, or to create it again from the template, then run again.
     FOLDER_PROJECTS_BASE_FOLDER_SYNCED:
       title: A sync already holds the base folder
       explanation: Each project gets a sync of its own folder, and a folder is synced once for the whole organization. A sync of the library or of another project holds the base folder, or a folder above it, so no folder inside it can get its own sync, and nothing was made.

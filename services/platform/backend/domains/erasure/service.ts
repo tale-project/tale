@@ -1442,11 +1442,12 @@ export async function processErasure(
 
   // Who changed an automation's definition: who saved each version, checked
   // its tests, put one live (the live pointer and deployment history), set its
-  // trigger, installed it in a project or deleted it. The versions and their
-  // history are the organization's work and stay; the person gives way to
-  // the pseudonym in each form an actor takes — a bare id, `user:<id>` and
-  // `api-key:<id>`. Display only: none of these decides who a run starts
-  // as.
+  // trigger or named the member in it, installed it in a project or deleted
+  // it. The versions and their history are the organization's work and stay;
+  // the person gives way to the pseudonym in each form an actor takes — a bare
+  // id, `user:<id>` and `api-key:<id>`. None of these decides who a run starts
+  // as; the pseudonym names no one, so a member's own connection that this
+  // person alone vouched for is lent no more.
   await pass('automationAuthorship', async () => {
     const forms = [
       targetUserId,
@@ -1486,6 +1487,13 @@ export async function processErasure(
       await sql<{ id: string }[]>`
         UPDATE app.automation_triggers SET created_by = ${ERASED_SUBJECT}
         WHERE org_id = ${organizationId} AND created_by = ANY(${forms})
+        RETURNING id
+      `
+    ).length;
+    changed += (
+      await sql<{ id: string }[]>`
+        UPDATE app.automation_triggers SET member_named_by = ${ERASED_SUBJECT}
+        WHERE org_id = ${organizationId} AND member_named_by = ANY(${forms})
         RETURNING id
       `
     ).length;

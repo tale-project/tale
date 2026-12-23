@@ -867,9 +867,20 @@ refused (`AUTOMATION_TRIGGER_INVALID`) unless the person who saves it is that me
 admin. A save that leaves the member as it was, names none, or belongs to an automation with no such
 step is not asked, and a write that names no person, the platform's own, may name no one.
 
+The save asks only while a version that is newest or live has such a step, and the order in which
+versions are saved and put live is anyone's to choose, so the trigger also remembers who named its
+member: whoever saves a member it did not name, and the member or an owner or admin who saves the
+same member again. Any other save of the same member leaves it as it was. A run asks the one
+remembered when its step opens the connection (`CONN-R46`).
+
 - **Example**: Noah, a Developer, changes the member of Lena's "clients-from-the-nas" trigger to
   Lena → the save is refused and the trigger is as it was. He changes only its base folder → it is
-  saved. Lena changes the member to Noah → it is saved.
+  saved, and Lena is still the one who named the member. Lena changes the member to Noah → it is
+  saved.
+- **Example**: Noah saves a version of "clients-from-the-nas" with no such step and puts it live, so
+  that none of its versions that count has the step. He names Ivy in its trigger → the save is
+  taken, and the trigger remembers Noah as the one who named her. Lena saves the trigger with Ivy
+  still in it → it remembers Lena instead.
 
 ## When a run ends
 

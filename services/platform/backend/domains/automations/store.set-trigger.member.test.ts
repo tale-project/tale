@@ -6,7 +6,8 @@
  * author never answers for the member it names: the save does, once, inside
  * the bind's own transaction and before anything is written. The rule itself
  * (who may name whom) is `member-connection.ts`'s and tested there; this holds
- * that the save asks it with the right things and writes nothing when refused.
+ * that the save asks it with the right things, writes nothing when refused and
+ * keeps who named the member on the row the run will ask.
  */
 
 import type { Sql } from 'postgres';
@@ -17,17 +18,27 @@ vi.mock('./audit.ts', () => ({
 }));
 vi.mock('./member-connection.ts', () => ({
   triggerMemberRefusal: vi.fn(),
+  triggerMemberNamer: vi.fn(),
 }));
 
 import { appOrigin } from '../../lib/write-origin.ts';
-import { triggerMemberRefusal } from './member-connection.ts';
+import {
+  triggerMemberNamer,
+  triggerMemberRefusal,
+} from './member-connection.ts';
 import { AutomationError, setTrigger } from './store.ts';
 
 /** `sql` that stores nothing: the trigger being replaced is `existing`, and
  * every statement is kept to see whether the upsert was ever reached. */
-function fakeBind(existing: { input: Record<string, unknown> | null } | null) {
+function fakeBind(
+  existing: {
+    input: Record<string, unknown> | null;
+    memberNamedBy?: string | null;
+  } | null,
+) {
   const statements: string[] = [];
-  const fn = (strings: TemplateStringsArray) => {
+  const inserted: unknown[][] = [];
+  const fn = (strings: TemplateStringsArray, ...values: unknown[]) => {
     const text = strings.join('?');
     if (text.trim() === '' || text.trim() === 'FOR KEY SHARE') {
       return { fragment: text };
@@ -53,6 +64,7 @@ function fakeBind(existing: { input: Record<string, unknown> | null } | null) {
       );
     }
     if (text.includes('INSERT INTO app.automation_triggers')) {
+      inserted.push(values);
       return Promise.resolve([{ tokenHash: null }]);
     }
     return Promise.resolve([]);
@@ -67,6 +79,15 @@ function fakeBind(existing: { input: Record<string, unknown> | null } | null) {
       statements.some((text) =>
         text.includes('INSERT INTO app.automation_triggers'),
       ),
+    /** The statements that read the row being replaced, as text. */
+    reads: () => statements.filter((text) => text.includes('FOR UPDATE')),
+    /** The statements that wrote the trigger, as text. */
+    writes: () =>
+      statements.filter((text) =>
+        text.includes('INSERT INTO app.automation_triggers'),
+      ),
+    /** The values the upsert was given. */
+    values: () => inserted.flat(),
   };
 }
 
@@ -90,6 +111,8 @@ const bind = (
 beforeEach(() => {
   vi.mocked(triggerMemberRefusal).mockReset();
   vi.mocked(triggerMemberRefusal).mockResolvedValue(null);
+  vi.mocked(triggerMemberNamer).mockReset();
+  vi.mocked(triggerMemberNamer).mockResolvedValue(null);
 });
 
 describe('a trigger save that names a member [AUTO-R81]', () => {
@@ -143,5 +166,56 @@ describe('a trigger save that names a member [AUTO-R81]', () => {
       expect.objectContaining({ next: null }),
     );
     expect(fake.wrote()).toBe(true);
+  });
+});
+
+describe('the one who named the member stays on the trigger [AUTO-R81]', () => {
+  it('asks who answers for the member with the writer, the row as it is and the new input [AUTO-R81]', async () => {
+    const fake = fakeBind({
+      input: { member: 'user_lena' },
+      memberNamedBy: 'user_lena',
+    });
+    await bind(fake.sql, { member: 'user_mia', baseFolder: '/Clients' });
+    expect(triggerMemberNamer).toHaveBeenCalledTimes(1);
+    expect(triggerMemberNamer).toHaveBeenCalledWith(expect.anything(), {
+      organizationId: 'org_1',
+      actor: 'user_noah',
+      next: { member: 'user_mia', baseFolder: '/Clients' },
+      previous: { member: 'user_lena' },
+      recorded: 'user_lena',
+    });
+  });
+
+  it('reads the namer the row has with the row it replaces [AUTO-R81]', async () => {
+    const fake = fakeBind({ input: null });
+    await bind(fake.sql, { member: 'user_mia' });
+    expect(fake.reads().join(' ')).toContain('member_named_by');
+  });
+
+  it('writes the namer it was told, on a first save and on a replace alike [AUTO-R81]', async () => {
+    vi.mocked(triggerMemberNamer).mockResolvedValue('user_noah');
+    const first = fakeBind(null);
+    await bind(first.sql, { member: 'user_noah' });
+    expect(first.writes().join(' ')).toContain('member_named_by');
+    expect(first.writes().join(' ')).toContain(
+      'member_named_by = EXCLUDED.member_named_by',
+    );
+    expect(first.values()).toContain('user_noah');
+
+    vi.mocked(triggerMemberNamer).mockResolvedValue(null);
+    const none = fakeBind({
+      input: { member: 'user_mia' },
+      memberNamedBy: 'user_lena',
+    });
+    await bind(none.sql, undefined);
+    expect(none.values()).toContain(null);
+  });
+
+  it('asks nothing of the namer when the save is refused [AUTO-R81]', async () => {
+    vi.mocked(triggerMemberRefusal).mockResolvedValue('Refused.');
+    await expect(
+      bind(fakeBind(null).sql, { member: 'user_mia' }),
+    ).rejects.toBeInstanceOf(AutomationError);
+    expect(triggerMemberNamer).not.toHaveBeenCalled();
   });
 });

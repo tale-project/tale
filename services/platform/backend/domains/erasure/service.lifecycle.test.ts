@@ -418,6 +418,7 @@ describe('processErasure', () => {
       ['app.automation_deployments', 'deployed_by'],
       ['app.automation_deployment_events', 'actor'],
       ['app.automation_triggers', 'created_by'],
+      ['app.automation_triggers', 'member_named_by'],
       ['app.automation_project_bindings', 'bound_by'],
       ['app.automation_tombstones', 'deleted_by'],
     ] as const;
