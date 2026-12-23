@@ -16,7 +16,6 @@ import { probeConnection, statEntry } from '../../core/webdav_source/client.ts';
 import { WebdavSourceError } from '../../core/webdav_source/connection.ts';
 import { addJobInTx } from '../../jobs/enqueue.ts';
 import { emitHintInTx } from '../../realtime/outbox.ts';
-import { getOrCreateProjectFolderPath } from '../folders/paths.ts';
 import { SyncConfigError } from '../onedrive/service.ts';
 import {
   getProjectAuthContext,
@@ -44,10 +43,6 @@ vi.mock('../../core/webdav_source/client.ts', async (importOriginal) => ({
   probeConnection: vi.fn(),
   statEntry: vi.fn(),
 }));
-vi.mock('../folders/paths.ts', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../folders/paths.ts')>()),
-  getOrCreateProjectFolderPath: vi.fn(),
-}));
 // The project reads are the projects domain's own; its gates (`assertWritable`,
 // `assertProjectActive`) run for real on the rows given here.
 vi.mock('../projects/service.ts', async (importOriginal) => ({
@@ -70,7 +65,7 @@ interface Row {
   userId: string;
   itemId: string;
   itemName: string;
-  itemPath: string;
+  itemPath: string | null;
   projectId: string | null;
   remoteId: string | null;
   parentPath: string | null;
@@ -128,27 +123,17 @@ function configTable(
     statements.push(statement);
 
     if (statement.text.startsWith('INSERT INTO app.webdav_sync_configs')) {
-      const [
-        orgId,
-        userId,
-        itemId,
-        itemName,
-        itemPath,
-        ,
-        projectId,
-        remoteId,
-        parentPath,
-      ] = params as [
-        string,
-        string,
-        string,
-        string,
-        string,
-        string,
-        string,
-        string | null,
-        string | null,
-      ];
+      // The columns it names, in order: no library path, no storage prefix.
+      const [orgId, userId, itemId, itemName, projectId, remoteId, parentPath] =
+        params as [
+          string,
+          string,
+          string,
+          string,
+          string,
+          string | null,
+          string | null,
+        ];
       const taken = rows.some(
         (row) =>
           row.orgId === orgId &&
@@ -162,7 +147,7 @@ function configTable(
         userId,
         itemId,
         itemName,
-        itemPath,
+        itemPath: null,
         projectId,
         remoteId,
         parentPath,
@@ -465,7 +450,7 @@ describe('registering a project’s sync: the folder and the connection', () => 
     expect(rows).toHaveLength(0);
   });
 
-  it('refuses the whole server and a name no folder can have before dialling [WDSRC-R21]', async () => {
+  it('refuses the whole server and a path that leaves the connected folder before dialling [WDSRC-R21]', async () => {
     const { sql } = configTable();
 
     expect(
@@ -473,14 +458,6 @@ describe('registering a project’s sync: the folder and the connection', () => 
         createWebdavProjectSyncConfig(sql, { ...ASK, remotePath: '/' }),
       ),
     ).toMatchObject({ code: 'SYNC_ROOT_INVALID' });
-    expect(
-      await refusal(
-        createWebdavProjectSyncConfig(sql, {
-          ...ASK,
-          remotePath: `/Projects/${'x'.repeat(129)}`,
-        }),
-      ),
-    ).toMatchObject({ code: 'SYNC_ROOT_NAME_INVALID' });
     expect(
       await refusal(
         createWebdavProjectSyncConfig(sql, {
@@ -494,8 +471,8 @@ describe('registering a project’s sync: the folder and the connection', () => 
 });
 
 describe('a project has one sync', () => {
-  it('makes the sync, its root folder in the project, and queues the first run [WDSRC-R22]', async () => {
-    const { sql, rows } = configTable();
+  it('makes the sync with no folder of its own in the project, and queues the first run [WDSRC-R22]', async () => {
+    const { sql, rows, statements } = configTable();
 
     const { outcome, config } = await createWebdavProjectSyncConfig(sql, ASK);
 
@@ -503,20 +480,15 @@ describe('a project has one sync', () => {
     expect(config).toMatchObject({
       projectId: 'proj-1',
       itemName: 'Alpha',
-      itemPath: 'Alpha',
       remotePath: '/Projects/Alpha',
       status: 'active',
     });
-    // The folder it fills exists from this moment, in the project.
-    expect(getOrCreateProjectFolderPath).toHaveBeenCalledWith(
-      expect.anything(),
-      {
-        organizationId: 'org-1',
-        projectId: 'proj-1',
-        pathSegments: ['Alpha'],
-        createdBy: 'ada',
-      },
-    );
+    // The project IS the server's folder: the sync has no library path, and
+    // no folder named for the server's is made in the project.
+    expect(config.itemPath).toBeNull();
+    expect(
+      statements.filter((s) => s.text.includes('app.folders')),
+    ).toHaveLength(0);
     expect(addJobInTx).toHaveBeenCalledWith(
       expect.anything(),
       'webdav.sync_config',
@@ -541,7 +513,6 @@ describe('a project has one sync', () => {
     expect(resolveWebdavSession).not.toHaveBeenCalled();
     expect(probeConnection).not.toHaveBeenCalled();
     expect(addJobInTx).not.toHaveBeenCalled();
-    expect(getOrCreateProjectFolderPath).not.toHaveBeenCalled();
   });
 
   it('keeps the sync as it was when asked for another folder, and says so [WDSRC-R22]', async () => {
@@ -579,7 +550,7 @@ describe('a project has one sync', () => {
         userId: 'ada',
         itemId: idOf('/Projects/Alpha'),
         itemName: 'Alpha',
-        itemPath: 'Alpha',
+        itemPath: null,
         projectId: 'proj-1',
         remoteId: null,
         parentPath: null,
@@ -602,7 +573,7 @@ describe('a project has one sync', () => {
       userId: 'noah',
       itemId: idOf('/Projects/Alpha'),
       itemName: 'Alpha',
-      itemPath: 'Alpha',
+      itemPath: null,
       projectId: 'proj-1',
       remoteId: null,
       parentPath: null,
@@ -614,7 +585,6 @@ describe('a project has one sync', () => {
     expect(result.outcome).toBe('existing');
     expect(result.config.configId).toBe('cfg-winner');
     expect(rows).toHaveLength(1);
-    expect(getOrCreateProjectFolderPath).not.toHaveBeenCalled();
     expect(addJobInTx).not.toHaveBeenCalled();
   });
 });
@@ -641,13 +611,12 @@ describe('a server folder is synced once', () => {
     expect(error).toBeInstanceOf(SyncConfigError);
     expect(error).toMatchObject({ code: 'SYNC_CONFIG_CONFLICT', status: 409 });
     expect(rows).toEqual([library]);
-    expect(getOrCreateProjectFolderPath).not.toHaveBeenCalled();
     expect(addJobInTx).not.toHaveBeenCalled();
   });
 
   it('refuses a folder another project already syncs [WDSRC-R23]', async () => {
     const { sql, rows } = configTable([
-      { ...library, id: 'cfg-beta', projectId: 'proj-2', itemPath: 'Alpha' },
+      { ...library, id: 'cfg-beta', projectId: 'proj-2', itemPath: null },
     ]);
 
     expect(
@@ -744,7 +713,7 @@ describe('the projects under one parent folder', () => {
     userId: 'ada',
     itemId: idOf('/Projects/X'),
     itemName: 'X',
-    itemPath: 'X',
+    itemPath: null,
     projectId: 'proj-x',
     remoteId: null,
     parentPath: '/Projects',
@@ -763,8 +732,8 @@ describe('the projects under one parent folder', () => {
       }),
       row({
         id: 'c-a',
+        itemId: idOf('/Projects/Alpha'),
         itemName: 'Alpha',
-        itemPath: 'Alpha',
         projectId: 'p-a',
         remoteId: '1',
       }),
@@ -794,9 +763,11 @@ describe('the projects under one parent folder', () => {
       ['Beta', 'p-b', '2', 'error'],
       ['Stopped', 'p-s', null, 'inactive'],
     ]);
+    // A project's sync files at the project's root: it has no library path.
     expect(listed[0]).toMatchObject({
-      itemPath: 'Alpha',
+      itemPath: null,
       parentPath: '/Projects',
+      remotePath: '/Projects/Alpha',
     });
   });
 
@@ -848,7 +819,7 @@ describe('stopping a project’s sync', () => {
     userId: 'ada',
     itemId: idOf('/Projects/Alpha'),
     itemName: 'Alpha',
-    itemPath: 'Alpha',
+    itemPath: null,
     projectId,
     remoteId: null,
     parentPath: null,

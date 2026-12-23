@@ -11,11 +11,15 @@
 import type { Sql } from 'postgres';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import {
+  importFilesFrom,
+  type ImportSourceDescriptor,
+} from '../../core/cloud_import/import_files.ts';
+import { buildSyncImportItems } from '../../core/onedrive/reconcile_folder_sync.ts';
 import { emitHintInTx } from '../../realtime/outbox.ts';
 import { notifyUser } from '../collab/service.ts';
 import {
   findHubFolderByPath,
-  findProjectFolderByPath,
   reapEmptyAncestorFolders,
 } from '../folders/paths.ts';
 import { purgeDocument } from '../retention/service.ts';
@@ -51,7 +55,6 @@ vi.mock('../retention/service.ts', () => ({
 vi.mock(import('../folders/paths.ts'), async (importOriginal) => ({
   ...(await importOriginal()),
   findHubFolderByPath: vi.fn().mockResolvedValue('hub-root'),
-  findProjectFolderByPath: vi.fn().mockResolvedValue('project-root'),
   reapEmptyAncestorFolders: vi.fn().mockResolvedValue(undefined),
 }));
 
@@ -155,7 +158,8 @@ const PROJECT_CONFIG: SyncConfigRow = {
   itemType: 'folder',
   itemId: 'webdav:https://nas.example#/Projects/Alpha',
   itemName: 'Alpha',
-  itemPath: 'Alpha',
+  // A project's sync files at the project's root: it has no library path.
+  itemPath: null,
   targetBucket: 'documents',
   storagePrefix: null,
   teamId: null,
@@ -167,6 +171,13 @@ const PROJECT_CONFIG: SyncConfigRow = {
   failureNotifiedAt: null,
   projectId: 'proj-1',
   projectArchivedAt: null,
+};
+
+/** The same server folder synced into the library: a folder of its own. */
+const LIBRARY_CONFIG: SyncConfigRow = {
+  ...PROJECT_CONFIG,
+  itemPath: 'Library/Alpha',
+  projectId: null,
 };
 
 /** The job's own reads: the claim fence (which hands back the previous
@@ -610,11 +621,7 @@ describe('the run of a project’s sync', () => {
 
   it('reads what it always read when no project is named [ODRIVE-R13]', async () => {
     const { adapter, runImport } = trackedAdapter();
-    const { sql, statements } = jobSql({
-      ...PROJECT_CONFIG,
-      projectId: null,
-      projectArchivedAt: null,
-    });
+    const { sql, statements } = jobSql(LIBRARY_CONFIG);
 
     await runSyncConfigJobWith(sql, adapter, {
       organizationId: 'org-1',
@@ -623,6 +630,12 @@ describe('the run of a project’s sync', () => {
 
     const call = runImport.mock.calls[0]?.[1];
     expect(call).not.toHaveProperty('projectId');
+    // The library's folder keeps its place: files are rooted under the path.
+    expect(call?.items[0]).toMatchObject({
+      relativePath: 'Library/Alpha/a.txt',
+      selectedParentName: 'Alpha',
+      selectedParentPath: 'Library/Alpha',
+    });
     const read = statements.find(
       (s) =>
         s.text.includes('FROM app.documents') &&
@@ -633,9 +646,67 @@ describe('the run of a project’s sync', () => {
     expect(read?.text).not.toContain('project_id = $');
   });
 
-  it('cleans emptied folders up to the sync root inside the project [ODRIVE-R10]', async () => {
-    const adapter = adapterFor({
-      // The folder lists a file that is not the mirror below: that one left.
+  it('hands the engine the folder’s files rooted at the project, with no folder of their own [ODRIVE-R15]', async () => {
+    const { adapter, runImport } = trackedAdapter({
+      listFolderContents: vi.fn(() =>
+        Promise.resolve({
+          success: true,
+          files: [
+            { id: 'f-1', name: 'a.txt', size: 3, relativePath: 'a.txt' },
+            { id: 'f-2', name: 'b.txt', size: 3, relativePath: '2026/b.txt' },
+          ],
+        }),
+      ),
+    });
+    const { sql } = jobSql(PROJECT_CONFIG);
+
+    await runSyncConfigJobWith(sql, adapter, {
+      organizationId: 'org-1',
+      configId: 'cfg-1',
+    });
+
+    const items = runImport.mock.calls[0]?.[1].items ?? [];
+    // No folder named for the server's: a top-level file has no folder part,
+    // a subfolder hangs directly from the root.
+    expect(items.map((item) => item.relativePath)).toEqual([
+      'a.txt',
+      '2026/b.txt',
+    ]);
+    for (const item of items) {
+      expect(item).toMatchObject({
+        selectedParentId: PROJECT_CONFIG.itemId,
+        selectedParentName: '',
+        selectedParentPath: '',
+      });
+    }
+  });
+
+  /** A mirror whose file left the server, and a file a person put at the
+   * root of the project. */
+  const MIRROR = {
+    id: 'doc-gone',
+    externalItemId: 'left',
+    fileRef: 'blob-1',
+    folderId: 'sub-1',
+    projectId: 'proj-1',
+    historyFiles: [],
+    contentHash: null,
+    metadata: { sourceMode: 'auto', syncConfigId: 'cfg-1' },
+  };
+  const MANUAL = {
+    id: 'doc-manual',
+    externalItemId: null,
+    fileRef: 'blob-manual',
+    folderId: null,
+    projectId: 'proj-1',
+    historyFiles: [],
+    contentHash: null,
+    metadata: { sourceMode: 'manual' },
+  };
+
+  /** A run that finds `still-there` on the server and `docs` in the project. */
+  async function runWithProjectDocuments(docs: Record<string, unknown>[]) {
+    const { adapter } = trackedAdapter({
       listFolderContents: vi.fn(() =>
         Promise.resolve({
           success: true,
@@ -643,49 +714,53 @@ describe('the run of a project’s sync', () => {
         }),
       ),
     });
-    const mirror = {
-      id: 'doc-gone',
-      externalItemId: 'left',
-      fileRef: 'blob-1',
-      folderId: 'sub-1',
-      projectId: 'proj-1',
-      historyFiles: [],
-      contentHash: null,
-      metadata: { sourceMode: 'auto', syncConfigId: 'cfg-1' },
-    };
-    const { sql } = jobSql(PROJECT_CONFIG, (s) => {
+    const { sql, statements } = jobSql(PROJECT_CONFIG, (s) => {
       if (s.text.includes('created_by AS "createdBy"')) {
-        return [{ ...mirror, createdBy: null }];
+        const row = docs.find((doc) => doc.id === s.values[0]);
+        return row === undefined ? [] : [{ ...row, createdBy: null }];
       }
       if (
         s.text.includes('FROM app.documents') &&
         s.text.includes('source_provider = $')
       ) {
-        return [mirror];
+        return docs;
       }
       return undefined;
     });
-
     await runSyncConfigJobWith(sql, adapter, {
       organizationId: 'org-1',
       configId: 'cfg-1',
     });
+    return { sql, statements };
+  }
+
+  it('reaps what a prune empties up to the top of the project’s tree, with no sync root to stop at [ODRIVE-R15]', async () => {
+    const { sql } = await runWithProjectDocuments([MIRROR]);
 
     expect(purgeDocument).toHaveBeenCalledOnce();
-    expect(findProjectFolderByPath).toHaveBeenCalledWith(
-      sql,
-      'org-1',
-      'proj-1',
-      ['Alpha'],
-    );
     expect(findHubFolderByPath).not.toHaveBeenCalled();
-    expect(reapEmptyAncestorFolders).toHaveBeenCalledWith(
-      sql,
-      expect.objectContaining({
-        startFolderId: 'sub-1',
-        stopAtFolderId: 'project-root',
-      }),
-    );
+    expect(reapEmptyAncestorFolders).toHaveBeenCalledWith(sql, {
+      organizationId: 'org-1',
+      startFolderId: 'sub-1',
+    });
+  });
+
+  it('removes only the mirrors it made: a file a person put at the root survives a prune [ODRIVE-R16]', async () => {
+    // Even a read that handed back the person's file beside the mirror (the
+    // real one asks for the sync's own provider and project) prunes the
+    // mirror alone: a document is the sync's only when it is bound to it.
+    const { statements } = await runWithProjectDocuments([MIRROR, MANUAL]);
+
+    expect(purgeDocument).toHaveBeenCalledOnce();
+    expect(vi.mocked(purgeDocument).mock.calls[0]?.[2]).toMatchObject({
+      id: 'doc-gone',
+    });
+    // The root file is not read for removal, reaped around or written.
+    expect(
+      statements.filter((s) => JSON.stringify(s.values).includes('doc-manual'))
+        .length,
+    ).toBe(0);
+    expect(reapEmptyAncestorFolders).toHaveBeenCalledTimes(1);
   });
 
   it('tells its owner of a failure without a library folder to open [ODRIVE-R14]', async () => {
@@ -710,5 +785,159 @@ describe('the run of a project’s sync', () => {
     expect(notice?.params).not.toHaveProperty('hubFolderId');
     // The listing folder is a library concept: nothing looked one up.
     expect(findHubFolderByPath).not.toHaveBeenCalled();
+  });
+});
+
+describe('the folder a project’s sync fills, filed by the import pipeline', () => {
+  const SOURCE: ImportSourceDescriptor<'webdav_remote'> = {
+    sourceProvider: 'webdav_remote',
+    itemIdMetadataKey: 'webdavItemId',
+    logTag: 'test.importFiles',
+  };
+
+  /** A run's filing, start to end: the engine's own items for a project, the
+   * real import pipeline, the project's deps, and a database that remembers
+   * the folders made (it answers a lookup by name, case-folded, as the
+   * project's sibling index does). */
+  async function fileThem(
+    files: { id: string; name: string; relativePath: string }[],
+  ) {
+    const folders: { id: string; name: string; parent: unknown }[] = [];
+    let documents = 0;
+    const { sql, statements } = recordingSql((s) => {
+      if (s.text.startsWith('INSERT INTO app.folders')) {
+        const [, name, parent] = s.values;
+        const folder = {
+          id: `folder-${folders.length + 1}`,
+          name: String(name),
+          parent,
+        };
+        folders.push(folder);
+        return [{ id: folder.id }];
+      }
+      if (s.text.startsWith('SELECT id FROM app.folders')) {
+        const [, , parent, lowered] = s.values;
+        return folders
+          .filter(
+            (folder) =>
+              folder.parent === parent && folder.name.toLowerCase() === lowered,
+          )
+          .map((folder) => ({ id: folder.id }));
+      }
+      if (s.text.startsWith('INSERT INTO app.documents')) {
+        documents += 1;
+        return [{ id: `doc-${documents}` }];
+      }
+      if (s.text.startsWith('SELECT id FROM app.webdav_sync_configs')) {
+        return [{ id: 'cfg-1' }];
+      }
+      return undefined;
+    });
+    const deps = {
+      ...createSyncImportDeps(sql, adapterFor(), 'org-1', {
+        projectId: 'proj-1',
+      }),
+      getFileMetadata: () =>
+        Promise.resolve({ success: true, data: { size: 3, modifiedAt: 1 } }),
+      downloadToStorage: () =>
+        Promise.resolve({
+          success: true,
+          // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a blob ref stands in for the pipeline's brand
+          storageId: 'blob-1' as never,
+          mimeType: 'text/plain',
+          size: 3,
+        }),
+    };
+    const result = await importFilesFrom(
+      SOURCE,
+      {
+        items: buildSyncImportItems(
+          {
+            configId: 'cfg-1',
+            itemId: PROJECT_CONFIG.itemId,
+            itemName: 'Alpha',
+            rootless: true,
+          },
+          files.map((file) => ({ ...file, size: 3 })),
+        ),
+        organizationId: 'org-1',
+        importType: 'sync',
+        token: 'tok',
+        userId: 'owner-1',
+      },
+      deps,
+    );
+    return { result, statements };
+  }
+  // The document insert's parameters, in column order: … title (1), …,
+  // project (10), metadata (11), …, folder (13), …
+  const TITLE = 1;
+  const METADATA = 11;
+  const FOLDER = 13;
+
+  const FILES = [
+    { id: 'i-1', name: 'offer.txt', relativePath: 'offer.txt' },
+    { id: 'i-2', name: 'plan.txt', relativePath: '2026/plan.txt' },
+    { id: 'i-3', name: 'q1.txt', relativePath: '2026/Q1/q1.txt' },
+  ];
+
+  it('files a top-level file at the root and a subfolder’s files in folders that hang from it, under no folder named for the server’s [ODRIVE-R15]', async () => {
+    const { result, statements } = await fileThem(FILES);
+
+    expect(result).toMatchObject({ successCount: 3, failedCount: 0 });
+    const made = statements
+      .filter(named('INSERT INTO app.folders'))
+      .map((s) => [s.values[1], s.values[2] === null ? 'root' : 'under']);
+    // `2026` at the root of the project, `Q1` under it, and nothing named
+    // `Alpha` — the server's folder is the project, not a folder in it.
+    expect(made).toEqual([
+      ['2026', 'root'],
+      ['Q1', 'under'],
+    ]);
+    const filed = statements
+      .filter(named('INSERT INTO app.documents'))
+      .map((s) => [s.values[TITLE], s.values[FOLDER]]);
+    expect(filed).toEqual([
+      ['offer.txt', null],
+      ['plan.txt', 'folder-1'],
+      ['q1.txt', 'folder-2'],
+    ]);
+  });
+
+  it('binds what it files to its sync, to be pruned with it and by nothing else [ODRIVE-R16]', async () => {
+    const { statements } = await fileThem(FILES);
+
+    for (const insert of statements.filter(
+      named('INSERT INTO app.documents'),
+    )) {
+      expect(insert.values[METADATA]).toMatchObject({
+        sourceMode: 'auto',
+        syncConfigId: 'cfg-1',
+      });
+    }
+  });
+
+  it('leaves a file a person put at the root alone, though it bears the same name [ODRIVE-R16]', async () => {
+    // A person's `offer.txt` already sits at the project's root. The sync
+    // finds its own files by their server id and never by name: it files
+    // its `offer.txt` beside the person's, and writes to no existing document
+    // or folder.
+    const { statements } = await fileThem(FILES);
+
+    const lookup = statements.find(
+      (s) =>
+        s.text.includes('FROM app.documents') &&
+        s.text.includes('external_item_id = $'),
+    );
+    expect(lookup?.text).not.toContain('title');
+    // The file rows it links to its own new documents are its own; no
+    // document or folder is changed or removed.
+    expect(
+      statements.filter((s) =>
+        /^(UPDATE app\.(documents|folders)|DELETE FROM app\.(documents|folders))/.test(
+          s.text,
+        ),
+      ).length,
+    ).toBe(0);
   });
 });

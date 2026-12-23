@@ -1,11 +1,13 @@
 // @vitest-environment node
 
 /**
- * A project's tree is its sync's to keep. The sync rebuilds the folder it
- * fills on every run, so a rename of a folder at, inside or above it would
- * not hold and a delete would only be redone: the app refuses both, the way
- * it refuses a rename in a synced library tree, and the folder list says
- * which folder the sync fills and how it is doing.
+ * A project's synced content sits at the project's root, with no folder of
+ * its own, so what the sync keeps is the folders it made for the server's
+ * subfolders: the ones holding files it mirrors, and the ones above those. The
+ * sync rebuilds that tree on every run, so the app refuses a rename and a delete
+ * there, the way it refuses a rename in a synced library tree; what a person
+ * put in the project is theirs. The project says how its sync is doing, since
+ * no folder can.
  */
 
 import type { Sql, TransactionSql } from 'postgres';
@@ -18,6 +20,7 @@ import {
   assertProjectFolderNotSyncManaged,
   decorateProjectFolders,
   FolderError,
+  getProjectSync,
   renameFolder,
   type FolderRow,
 } from './service.ts';
@@ -46,26 +49,23 @@ const folder = (id: string, overrides: Partial<FolderRow> = {}): FolderRow => ({
   ...overrides,
 });
 
-/** The project's tree: the folder the sync fills, a folder inside it, a
- * folder a person made beside it, and a folder of theirs that merely shares
- * the root's name. */
+/** The project's tree: `2026` and its `Q1` were made by the sync (a mirror
+ * sits in `Q1`), `Notes` is a person's own with a file of theirs, `Drafts` a
+ * person's folder inside the synced `2026`. */
 const FOLDERS: Record<string, FolderRow> = {
-  alpha: folder('alpha', { name: 'Alpha' }),
-  inside: folder('inside', { name: '2026', parentId: 'alpha' }),
+  y2026: folder('y2026', { name: '2026' }),
+  q1: folder('q1', { name: 'Q1', parentId: 'y2026' }),
   notes: folder('notes', { name: 'Notes' }),
-  twin: folder('twin', { name: 'Alpha', parentId: 'notes' }),
+  drafts: folder('drafts', { name: 'Drafts', parentId: 'y2026' }),
   library: folder('library', { projectId: null }),
 };
-const PATHS: Record<string, string> = {
-  alpha: 'Alpha',
-  inside: 'Alpha/2026',
-  notes: 'Notes',
-  twin: 'Notes/Alpha',
-};
+/** What the sync's mirrors hold up: the folder holding one, and the folders
+ * above it. */
+const SYNCED = ['q1', 'y2026'];
 
 const SYNC_ROW = {
   id: 'cfg-1',
-  itemPath: 'Alpha',
+  itemPath: null,
   status: 'active',
   lastSyncStatus: 'success',
   lastSyncAt: 5,
@@ -82,7 +82,12 @@ interface Statement {
 }
 
 function fakeDb(
-  options: { sync?: Record<string, unknown> | null; failOn?: string } = {},
+  options: {
+    sync?: Record<string, unknown> | null;
+    synced?: readonly string[];
+    failOn?: string;
+    project?: Record<string, unknown>;
+  } = {},
 ): { db: TransactionSql & Sql; statements: Statement[] } {
   const statements: Statement[] = [];
   const sync = options.sync === undefined ? SYNC_ROW : options.sync;
@@ -99,14 +104,8 @@ function fakeDb(
     ) {
       return Promise.resolve(sync === null ? [] : [sync]);
     }
-    if (text.includes("string_agg(name, '/'")) {
-      const asked = values.find(Array.isArray);
-      const ids = Array.isArray(asked) ? asked.map(String) : [];
-      return Promise.resolve(
-        ids.flatMap((id) =>
-          PATHS[id] === undefined ? [] : [{ folderId: id, path: PATHS[id] }],
-        ),
-      );
+    if (text.startsWith('WITH RECURSIVE held AS')) {
+      return Promise.resolve((options.synced ?? SYNCED).map((id) => ({ id })));
     }
     if (text.includes('FROM app.folders WHERE id = ? LIMIT 1')) {
       const found = FOLDERS[String(values[1])];
@@ -121,6 +120,7 @@ function fakeDb(
           teamId: null,
           sharedWithTeamIds: [],
           archivedAt: null,
+          ...options.project,
         },
       ]);
     }
@@ -147,11 +147,11 @@ async function refusal(promise: Promise<unknown>): Promise<unknown> {
   throw new Error('expected a refusal');
 }
 
-describe('the tree a project’s sync fills', () => {
+describe('the folders a project’s sync fills', () => {
   it.each([
-    ['the folder the sync fills', 'alpha'],
-    ['a folder inside it', 'inside'],
-  ])('is not renamed or deleted at %s [FOLDER-R9]', async (_where, id) => {
+    ['one that holds a file the sync mirrors', 'q1'],
+    ['one above it', 'y2026'],
+  ])('are not renamed or deleted: %s [FOLDER-R9]', async (_what, id) => {
     const { db } = fakeDb();
 
     const error = await refusal(
@@ -162,41 +162,46 @@ describe('the tree a project’s sync fills', () => {
     expect(error).toMatchObject({ code: 'FOLDER_SYNC_MANAGED', status: 409 });
   });
 
-  it('refuses a folder above the one the sync fills, too [FOLDER-R9]', async () => {
-    // The root a sync fills may sit deeper than the project's top.
-    const { db } = fakeDb({ sync: { ...SYNC_ROW, itemPath: 'Alpha/2026' } });
-
-    expect(
-      await refusal(
-        assertProjectFolderNotSyncManaged(db, ORG, folder('alpha')),
-      ),
-    ).toMatchObject({ code: 'FOLDER_SYNC_MANAGED' });
-  });
-
-  it('leaves a person’s own folders alone, whatever they are called [FOLDER-R9]', async () => {
+  it('leave a person’s own folders alone, beside the sync’s or inside it [FOLDER-R9]', async () => {
     const { db } = fakeDb();
 
     await expect(
       assertProjectFolderNotSyncManaged(db, ORG, folder('notes')),
     ).resolves.toBeUndefined();
-    // A folder that merely shares the root's name, elsewhere in the tree.
+    // Made by a person inside a folder the sync made: holds none of its files.
     await expect(
-      assertProjectFolderNotSyncManaged(db, ORG, folder('twin')),
+      assertProjectFolderNotSyncManaged(db, ORG, folder('drafts')),
     ).resolves.toBeUndefined();
   });
 
-  it('manages nothing once the sync is stopped, or when the project has none [FOLDER-R9]', async () => {
+  it('are found by this sync’s own mirrors, in this project alone [FOLDER-R9]', async () => {
+    const { db, statements } = fakeDb();
+
+    await assertProjectFolderNotSyncManaged(db, ORG, folder('notes'));
+
+    const held = statements.find((s) => s.text.startsWith('WITH RECURSIVE'));
+    expect(held?.text).toContain("d.metadata->>'syncConfigId' = ?");
+    expect(held?.text).toContain("d.metadata->>'sourceMode' = 'auto'");
+    expect(held?.text).toContain('d.project_id = ?');
+    expect(held?.values).toEqual(
+      expect.arrayContaining([ORG, 'proj-1', 'cfg-1']),
+    );
+  });
+
+  it('manage nothing once the sync is stopped, or when the project has none [FOLDER-R9]', async () => {
     const { db, statements } = fakeDb({ sync: null });
 
     await expect(
-      assertProjectFolderNotSyncManaged(db, ORG, folder('alpha')),
+      assertProjectFolderNotSyncManaged(db, ORG, folder('q1')),
     ).resolves.toBeUndefined();
-    // A stopped sync is not read at all: only `active` and `error` syncs are.
+    // A stopped sync is not read at all: only `active` and `error` syncs are,
+    // and nothing is asked about the folders then.
     expect(statements[0]?.text).toContain("status IN ('active', 'error')");
     expect(statements[0]?.text).toContain('cfg.project_id = ?');
+    expect(statements).toHaveLength(1);
   });
 
-  it('asks nothing for a library folder, whose rule is its own [FOLDER-R9]', async () => {
+  it('leave a library folder to its own rule, asking nothing [FOLDER-R9]', async () => {
     const { db, statements } = fakeDb();
 
     await expect(
@@ -205,10 +210,10 @@ describe('the tree a project’s sync fills', () => {
     expect(statements).toHaveLength(0);
   });
 
-  it('refuses a rename inside it and writes nothing, and renames a folder of the person’s own [FOLDER-R9]', async () => {
+  it('refuse a rename and write nothing, while a person’s folder is renamed [FOLDER-R9]', async () => {
     const synced = fakeDb();
     expect(
-      await refusal(renameFolder(synced.db, editor, 'inside', 'Renamed')),
+      await refusal(renameFolder(synced.db, editor, 'q1', 'Renamed')),
     ).toMatchObject({ code: 'FOLDER_SYNC_MANAGED' });
     expect(
       synced.statements.some((s) => s.text.startsWith('UPDATE app.folders')),
@@ -221,12 +226,12 @@ describe('the tree a project’s sync fills', () => {
     ).toBe(true);
   });
 
-  it('is kept by the app’s delete, and not asked of the REST door’s [FOLDER-R9]', async () => {
+  it('are kept by the app’s delete, and not asked of the REST door’s [FOLDER-R9]', async () => {
     // Asked, the delete stops at the gate, before it touches a document.
     const asked = fakeDb();
     expect(
       await refusal(
-        deleteFolderCascade(asked.db, editor, 'alpha', {
+        deleteFolderCascade(asked.db, editor, 'y2026', {
           refuseSyncedProjectTree: true,
         }),
       ),
@@ -238,7 +243,7 @@ describe('the tree a project’s sync fills', () => {
     vi.mocked(loadProjectSyncHealth).mockClear();
     const unasked = fakeDb({ failOn: 'FROM app.documents' });
     expect(
-      await refusal(deleteFolderCascade(unasked.db, editor, 'alpha')),
+      await refusal(deleteFolderCascade(unasked.db, editor, 'y2026')),
     ).toMatchObject({ message: 'reached the statement after the gate' });
     expect(vi.mocked(loadProjectSyncHealth)).not.toHaveBeenCalled();
   });
@@ -246,36 +251,62 @@ describe('the tree a project’s sync fills', () => {
 
 describe('the folder list of a project with a sync', () => {
   const all = (): FolderRow[] =>
-    ['alpha', 'inside', 'notes', 'twin'].map((id) =>
+    ['y2026', 'q1', 'notes', 'drafts'].map((id) =>
       structuredClone(FOLDERS[id] as FolderRow),
     );
 
-  it('says which folder the sync fills, how it is doing, and what is its tree [FOLDER-R10]', async () => {
+  it('marks the folders its sync fills, and no folder of a person’s [FOLDER-R10]', async () => {
     const { db } = fakeDb();
 
     const listed = await decorateProjectFolders(db, ORG, 'proj-1', all());
-    const byId = new Map(listed.map((f) => [f.id, f]));
+    const marked = (id: string) =>
+      listed.find((f) => f.id === id)?.inSyncedTree === true;
 
-    expect(byId.get('alpha')).toMatchObject({
-      syncConfigId: 'cfg-1',
-      inSyncedTree: true,
-      sync: {
-        configId: 'cfg-1',
-        provider: 'webdav_remote',
-        status: 'healthy',
-        ownerName: 'Ada',
-      },
-    });
-    expect(byId.get('inside')).toMatchObject({ inSyncedTree: true });
-    expect(byId.get('inside')).not.toHaveProperty('syncConfigId');
-    // The person's own folders carry nothing — not even the one that shares
-    // the root's name below another folder.
-    expect(byId.get('notes')).not.toHaveProperty('inSyncedTree');
-    expect(byId.get('twin')).not.toHaveProperty('inSyncedTree');
-    expect(byId.get('twin')).not.toHaveProperty('sync');
+    expect(marked('y2026')).toBe(true);
+    expect(marked('q1')).toBe(true);
+    expect(marked('notes')).toBe(false);
+    expect(marked('drafts')).toBe(false);
+    // The mark is all a folder carries: how the sync is doing is the
+    // project's, not a folder's.
+    for (const row of listed) {
+      expect(row).not.toHaveProperty('sync');
+      expect(row).not.toHaveProperty('syncConfigId');
+    }
   });
 
-  it('flags a sync that stopped working on the folder it fills [FOLDER-R10]', async () => {
+  it('reads the folders it fills in one query [FOLDER-R10]', async () => {
+    const { db, statements } = fakeDb();
+
+    await decorateProjectFolders(db, ORG, 'proj-1', all());
+
+    expect(
+      statements.filter((s) => s.text.startsWith('WITH RECURSIVE held')),
+    ).toHaveLength(1);
+  });
+
+  it('lists a project with no sync, or a stopped one, as it is [FOLDER-R10]', async () => {
+    const { db, statements } = fakeDb({ sync: null });
+    const folders = all();
+
+    const listed = await decorateProjectFolders(db, ORG, 'proj-1', folders);
+
+    expect(listed).toBe(folders);
+    // Only the sync was asked about.
+    expect(statements).toHaveLength(1);
+  });
+
+  it('lists a project whose sync has filed nothing yet as it is [FOLDER-R10]', async () => {
+    const { db } = fakeDb({ synced: [] });
+    const folders = all();
+
+    expect(await decorateProjectFolders(db, ORG, 'proj-1', folders)).toBe(
+      folders,
+    );
+  });
+});
+
+describe('how a project’s sync is doing', () => {
+  it('is told to anyone who can read the project, a failing sync too [FOLDER-R11]', async () => {
     const { db } = fakeDb({
       sync: {
         ...SYNC_ROW,
@@ -286,33 +317,36 @@ describe('the folder list of a project with a sync', () => {
       },
     });
 
-    const listed = await decorateProjectFolders(db, ORG, 'proj-1', all());
+    const sync = await getProjectSync(db, editor, 'proj-1');
 
-    expect(listed.find((f) => f.id === 'alpha')?.sync).toMatchObject({
+    expect(sync).toMatchObject({
+      configId: 'cfg-1',
+      provider: 'webdav_remote',
       status: 'failed',
       needsReauth: true,
       errorMessage: 'Connect it again.',
+      ownerName: 'Ada',
     });
   });
 
-  it('reads every folder’s path in one query [FOLDER-R10]', async () => {
-    const { db, statements } = fakeDb();
+  it('is null for a project with no sync that is syncing [FOLDER-R11]', async () => {
+    const { db } = fakeDb({ sync: null });
 
-    await decorateProjectFolders(db, ORG, 'proj-1', all());
-
-    expect(
-      statements.filter((s) => s.text.includes("string_agg(name, '/'")),
-    ).toHaveLength(1);
+    expect(await getProjectSync(db, editor, 'proj-1')).toBeNull();
   });
 
-  it('leaves the list as it is when the project has no sync [FOLDER-R10]', async () => {
-    const { db, statements } = fakeDb({ sync: null });
-    const folders = all();
+  it('is refused to someone who cannot read the project, and unknown to another organization [FOLDER-R11]', async () => {
+    vi.mocked(loadProjectSyncHealth).mockClear();
+    const restricted = fakeDb({ project: { teamIds: ['team-a'] } });
+    expect(
+      await refusal(getProjectSync(restricted.db, editor, 'proj-1')),
+    ).toMatchObject({ code: 'PROJECT_FORBIDDEN' });
+    // Nothing of the sync was read for them.
+    expect(vi.mocked(loadProjectSyncHealth)).not.toHaveBeenCalled();
 
-    const listed = await decorateProjectFolders(db, ORG, 'proj-1', folders);
-
-    expect(listed).toBe(folders);
-    // Nothing was asked for the paths.
-    expect(statements).toHaveLength(1);
+    const foreign = fakeDb({ project: { organizationId: 'org-2' } });
+    expect(
+      await refusal(getProjectSync(foreign.db, editor, 'proj-1')),
+    ).toMatchObject({ code: 'PROJECT_NOT_FOUND' });
   });
 });
