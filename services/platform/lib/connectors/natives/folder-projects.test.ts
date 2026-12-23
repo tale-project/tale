@@ -242,6 +242,8 @@ function storeOver(world: World) {
 }
 
 interface Answer {
+  configured: boolean;
+  note?: string;
   created: number;
   renamed: number;
   unchanged: number;
@@ -461,10 +463,10 @@ describe('the member must be active and their connection must work [CONN-R34]', 
 
 describe('the base folder is a path inside the connection [CONN-R35]', () => {
   it.each(['', '   '])(
-    'refuses %j as a base folder before anything is opened [CONN-R35]',
+    'refuses %j as the base folder of a preview before anything is opened [CONN-R35]',
     async (baseFolder) => {
       const h = harness(newWorld({ folders: [ACME] }));
-      const error = await refusalOf(h.sync({ baseFolder }));
+      const error = await refusalOf(h.preview({ baseFolder }));
       expect(error.code).toBe('INPUT_INVALID');
       expect(h.store.forRun).not.toHaveBeenCalled();
     },
@@ -1093,6 +1095,7 @@ describe('one folder’s failure never stops the others [CONN-R40]', () => {
   it('does not fail the step when there is nothing to do [CONN-R40]', async () => {
     const answer = await harness(newWorld({ folders: [] })).sync();
     expect(answer).toEqual({
+      configured: true,
       created: 0,
       renamed: 0,
       unchanged: 0,
@@ -1328,6 +1331,149 @@ describe('an archived project is neither renamed nor synced [CONN-R42]', () => {
     for (const project of world.projects) project.archived = true;
     const answer = await h.sync();
     expect(answer).toMatchObject({ skipped: 2, failed: 0, created: 0 });
+  });
+});
+
+describe('a step that is not set up yet does nothing and succeeds [CONN-R44]', () => {
+  const NOTHING = {
+    created: 0,
+    renamed: 0,
+    unchanged: 0,
+    skipped: 0,
+    failed: 0,
+    gone: 0,
+    truncated: false,
+    folders: [],
+  };
+
+  it.each(['', '   '])(
+    'answers a base folder of %j as not set up, opening nothing [CONN-R44]',
+    async (baseFolder) => {
+      const h = harness(newWorld({ folders: [ACME] }));
+      const answer = await h.sync({ baseFolder });
+      expect(answer).toEqual({
+        ...NOTHING,
+        configured: false,
+        note: expect.stringContaining('no base folder'),
+      });
+      expect(h.store.forRun).not.toHaveBeenCalled();
+    },
+  );
+
+  it('still refuses a call that is no step of a run, whatever its base folder [CONN-R44]', async () => {
+    const h = harness(newWorld({ folders: [ACME] }));
+    const error = await refusalOf(
+      h.sync({ baseFolder: '' }, stepOf({ caller: null })),
+    );
+    expect(error.code).toBe('CALLER_UNKNOWN');
+  });
+
+  it('still refuses an input that does not fit, whatever its base folder [CONN-R44]', async () => {
+    const h = harness(newWorld({ folders: [ACME] }));
+    const error = await refusalOf(h.sync({ baseFolder: '', member: '' }));
+    expect(error.code).toBe('INPUT_INVALID');
+    expect(h.store.forRun).not.toHaveBeenCalled();
+  });
+
+  it('answers a member with no WebDAV connection as not set up, writing nothing [CONN-R44]', async () => {
+    const h = harness(newWorld({ folders: [ACME] }));
+    // The run is opened once, as the principal of the step; its listing is
+    // the first thing to find out that the member has connected nothing.
+    await h.sync();
+    const run = h.runFor();
+    for (const call of Object.values(run)) call.mockClear();
+    run.listFolders.mockResolvedValueOnce({
+      ok: false,
+      refusal: {
+        kind: 'not_connected',
+        detail: 'The member has not connected a WebDAV server.',
+      },
+    });
+    const answer = await h.sync();
+    expect(answer).toEqual({
+      ...NOTHING,
+      configured: false,
+      note: expect.stringContaining('not connected a WebDAV server'),
+    });
+    expect(run.findProjects).not.toHaveBeenCalled();
+    expect(run.createProject).not.toHaveBeenCalled();
+    expect(run.renameProject).not.toHaveBeenCalled();
+    expect(run.ensureSync).not.toHaveBeenCalled();
+    expect(run.boundProjects).not.toHaveBeenCalled();
+    expect(run.archiveProject).not.toHaveBeenCalled();
+  });
+
+  it('answers the same without archiving anything, however it is told to treat a gone folder [CONN-R44]', async () => {
+    const world = newWorld({ folders: [ACME, BETA] });
+    const h = harness(world);
+    await h.sync();
+    const run = h.runFor();
+    run.listFolders.mockResolvedValueOnce({
+      ok: false,
+      refusal: { kind: 'not_connected', detail: 'Nothing is connected.' },
+    });
+    const answer = await h.sync({ onFolderGone: 'archive' });
+    expect(answer).toMatchObject({ configured: false, gone: 0 });
+    expect(world.projects.every((project) => !project.archived)).toBe(true);
+  });
+
+  it('keeps a connection the server refused a failure that counts, unlike a connection nobody made [CONN-R44]', async () => {
+    const h = harness(newWorld({ folders: [ACME] }));
+    h.store.forRun.mockResolvedValueOnce({
+      ok: false,
+      refusal: {
+        kind: 'no_connection',
+        detail: 'The server no longer accepts the saved password.',
+      },
+    });
+    const error = await refusalOf(h.sync());
+    expect(causeOf(error)?.reason).toBe('FOLDER_PROJECTS_NO_CONNECTION');
+    expect(reasonFamily('FOLDER_PROJECTS_NO_CONNECTION')).toBe(
+      'connector_error',
+    );
+  });
+
+  it('fails a preview for a member with no connection, in the connection’s words [CONN-R44]', async () => {
+    const h = harness(newWorld({ folders: [ACME] }));
+    await h.preview();
+    h.runFor().listFolders.mockResolvedValueOnce({
+      ok: false,
+      refusal: {
+        kind: 'not_connected',
+        detail: 'The member has not connected a WebDAV server.',
+      },
+    });
+    const error = await refusalOf(h.preview());
+    expect(causeOf(error)).toMatchObject({
+      reason: 'FOLDER_PROJECTS_NO_CONNECTION',
+      params: { detail: 'The member has not connected a WebDAV server.' },
+    });
+  });
+
+  it('says a step that is set up is set up, with no note [CONN-R44]', async () => {
+    const h = harness(newWorld({ folders: [ACME] }));
+    const answer = await h.sync();
+    expect(answer.configured).toBe(true);
+    expect(answer).not.toHaveProperty('note');
+  });
+
+  it('says one sentence that fits a result row’s limit and names what is missing [CONN-R44]', async () => {
+    const h = harness(newWorld());
+    const noFolder = await h.sync({ baseFolder: '' });
+    const h2 = harness(newWorld());
+    await h2.sync();
+    h2.runFor().listFolders.mockResolvedValueOnce({
+      ok: false,
+      refusal: { kind: 'not_connected', detail: 'x' },
+    });
+    const noServer = await h2.sync();
+    for (const answer of [noFolder, noServer]) {
+      expect(answer.note?.length ?? 0).toBeGreaterThan(20);
+      expect(answer.note?.length ?? 0).toBeLessThanOrEqual(300);
+      expect(answer.note).toMatch(/^Not set up yet: /);
+    }
+    expect(noFolder.note).toContain('base folder');
+    expect(noServer.note).toContain('WebDAV server');
   });
 });
 

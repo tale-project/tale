@@ -105,7 +105,11 @@ actions:
       project is ever deleted. One folder that fails never stops the others:
       the step fails only when the folder list cannot be read or every folder
       failed. At most 500 folders are handled. Safe to run again: it makes
-      nothing twice.
+      nothing twice. A step that is not set up yet — no base folder named, or
+      a member who has connected no WebDAV server — does nothing and succeeds,
+      saying what it waits for (configured is false and note says why), so an
+      automation installed before its NAS is connected never counts as
+      failing.
     effects: write
     # Everything is keyed by the folder's id and the project's key, so a pass
     # that was cut and runs again finds what the first one made and writes
@@ -126,9 +130,8 @@ actions:
         baseFolder:
           {
             type: string,
-            minLength: 1,
             maxLength: 1024,
-            description: 'The folder whose direct subfolders become projects, as a path below the connection''s address, such as /Clients.',
+            description: 'The folder whose direct subfolders become projects, as a path below the connection''s address, such as /Clients. Empty until the folder is known: the step then does nothing and says it is not set up yet.',
           }
         teamIds:
           {
@@ -144,10 +147,25 @@ actions:
             default: leave,
             description: 'What to do with the project of a folder that is no longer in the base folder: leave it and report it (the default), or archive it.',
           }
-    output: '{ created: number, renamed: number, unchanged: number, skipped: number, failed: number, gone: number, truncated: boolean, folders: Array<{ name: string, path: string, remoteId: string | null, projectId: string | null, action: "created" | "renamed" | "unchanged" | "skipped" | "failed" | "gone", error?: string }> }'
+    output: '{ configured: boolean, note?: string, created: number, renamed: number, unchanged: number, skipped: number, failed: number, gone: number, truncated: boolean, folders: Array<{ name: string, path: string, remoteId: string | null, projectId: string | null, action: "created" | "renamed" | "unchanged" | "skipped" | "failed" | "gone", error?: string }> }'
     mock: |
-      const base = input.baseFolder.replace(/\/+$/, '');
+      if (input.baseFolder.trim() === '') {
+        return {
+          configured: false,
+          note: 'Not set up yet: no base folder is named, so there is nothing to read. Name the folder whose subfolders become projects, and the next run starts.',
+          created: 0,
+          renamed: 0,
+          unchanged: 0,
+          skipped: 0,
+          failed: 0,
+          gone: 0,
+          truncated: false,
+          folders: [],
+        };
+      }
+      const base = input.baseFolder.trim().replace(/\/+$/, '');
       return {
+        configured: true,
         created: 1,
         renamed: 0,
         unchanged: 1,

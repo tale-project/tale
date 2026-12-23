@@ -378,7 +378,9 @@ The Projects from folders connector (`folder-projects`) lets one automation step
 organization's projects in step with the direct subfolders of one base folder on a WebDAV server,
 such as a Synology NAS: `preview` lists the folders and the project each already has, and `sync`
 makes and renames projects and gives each one the sync of its own folder. It reads the folders with
-the WebDAV connection of the member the step names, and acts as the run it is a step of.
+the WebDAV connection of the member the step names, and acts as the run it is a step of. A `sync`
+that has nothing to read yet, because no base folder is named or its member has connected no
+server, waits and succeeds instead of failing.
 
 ### CONN-R33 · A projects-from-folders step acts as its run, and only as one
 
@@ -397,11 +399,12 @@ sentence that says there is nobody to act as.
 ### CONN-R34 · The member a step names must be active, with a connection that works
 
 The step reads the folders with the WebDAV connection of the member it names, who must be an
-active member of this organization (`FOLDER_PROJECTS_MEMBER_UNKNOWN`). A missing connection, a
-password the server refused, or an address this deployment does not admit fails with
+active member of this organization (`FOLDER_PROJECTS_MEMBER_UNKNOWN`). A connection the server
+refused, one nobody can read, or an address this deployment does not admit fails with
 `FOLDER_PROJECTS_NO_CONNECTION`, and a refused password also asks the member to connect again. A
-server that does not answer fails with `FOLDER_PROJECTS_SERVER_AWAY`, which a schedule does not
-count toward its pause, and a base folder the server cannot list with
+member who has connected no server at all fails a `preview` the same way, while a `sync` waits to
+be set up (`CONN-R44`). A server that does not answer fails with `FOLDER_PROJECTS_SERVER_AWAY`,
+which a schedule does not count toward its pause, and a base folder the server cannot list with
 `FOLDER_PROJECTS_LISTING_FAILED`. A failed listing changes nothing.
 
 - **Example**: Ada changed her NAS password → the 06:00 pass fails with a sentence saying her
@@ -411,9 +414,10 @@ count toward its pause, and a base folder the server cannot list with
 ### CONN-R35 · Only the direct subfolders of a base folder inside the connection count
 
 The base folder is read below the connection's address and spelled the way the server spells it.
-A path that names nothing, or that leaves the connection (`..`, `.`, a backslash), is refused as an
-input that does not fit, before anything is asked. Only the folders directly in it count, never
-the folders inside them.
+A path that leaves the connection (`..`, `.`, a backslash), and a path that names nothing in a
+`preview`, are refused as an input that does not fit, before anything is asked. A `sync` given no
+path waits to be set up (`CONN-R44`). Only the folders directly in it count, never the folders
+inside them.
 
 - **Example**: Mia names `/Clients/../..` → the step fails as an input that does not fit. She
   names `/Clients` → each of its folders, and none of the folders inside them, is a candidate for a
@@ -501,6 +505,22 @@ platform's own connectors do.
   connectors offered, and an agent that names its sync is told that changes are not available to
   it.
 
+### CONN-R44 · A sync with nothing to read yet waits, and succeeds
+
+A `sync` whose base folder is blank, or whose member has connected no WebDAV server (never, or
+disconnected on purpose), reads nothing, writes nothing and succeeds. Its answer says
+`configured: false` and one sentence for what it waits for, with no folder and every count at
+zero, so an automation installed before its server is connected is never counted as failing and
+never paused. A call that is no step of a run, and an input that does not fit, are still refused.
+A connection the server refused, a server that is away and a base folder that cannot be read are
+not waiting: they fail as before. A `sync` that does run says `configured: true`.
+
+- **Example**: Ada installs the hourly automation for Mia, who has not connected her NAS, and
+  leaves the base folder empty → every run succeeds and says no base folder is named. Ada names
+  `/Clients` before Mia connects the NAS → the runs say the member has not connected a server.
+  Mia connects it → the next run makes the projects. Later Mia changes her NAS password → the
+  runs fail and say her connection must be made again.
+
 ## Not yet
 
 - **The catalog of connectors**, what each can do, and which need an approval before they
@@ -523,6 +543,10 @@ platform's own connectors do.
   found by its key and treated as the folder's own (renamed, given a sync), which is how a pass
   that was cut after the project and before its sync is repaired; the other reading refuses a
   project no pass of the step made.
+- **Undecided: should a member who disconnected their server on purpose make a `sync` fail?**
+  Today it waits to be set up, as for a member who never connected one, because the platform reads
+  both as not connected; the other reading fails it with the connection's words, and an hourly
+  schedule then pauses itself after five runs until somebody saves its trigger.
 - **Undecided: should a folder moved to another base folder count as gone?** Today a folder the
   base folder's listing no longer holds is gone from it, wherever it went, so a step that archives
   gone folders archives the project of a folder moved into a base folder another step manages; the

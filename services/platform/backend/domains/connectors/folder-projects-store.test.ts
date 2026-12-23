@@ -46,6 +46,7 @@ vi.mock('../projects/service.ts', async (importOriginal) => ({
 vi.mock('../webdav_source/service.ts', () => ({
   WEBDAV_RECONNECT_SENTENCE: 'Connect the WebDAV server again.',
   markWebdavNeedsReauth: vi.fn(),
+  readWebdavConnection: vi.fn(),
   resolveWebdavSession: vi.fn(),
 }));
 
@@ -87,6 +88,9 @@ function portsDouble() {
     ),
     markNeedsReauth: vi.fn<FolderProjectsPorts['markNeedsReauth']>(() =>
       Promise.resolve(),
+    ),
+    readConnection: vi.fn<FolderProjectsPorts['readConnection']>(() =>
+      Promise.resolve({ connected: true, status: 'active' }),
     ),
     listSubfolders: vi.fn<FolderProjectsPorts['listSubfolders']>(() =>
       Promise.resolve({
@@ -302,12 +306,17 @@ describe('the member and the connection a listing needs [CONN-R34]', () => {
     });
   });
 
-  it('says a missing or refused connection in the connection’s own sentence [CONN-R34]', async () => {
+  it('says a refused connection in the connection’s own sentence [CONN-R34]', async () => {
     const ports = portsDouble();
     ports.resolveSession.mockResolvedValue({
       success: false,
       error: 'The WebDAV server is not connected.',
       needsReauth: true,
+    });
+    // The member did connect once; the server stopped accepting it.
+    ports.readConnection.mockResolvedValue({
+      connected: false,
+      status: 'needs-reauth',
     });
     const run = await open({ ports });
     await expect(
@@ -400,6 +409,92 @@ describe('the member and the connection a listing needs [CONN-R34]', () => {
     await expect(
       run.listFolders({ member: 'user_ada', baseFolder: '/clients' }),
     ).rejects.toThrow(TypeError);
+  });
+});
+
+describe('a member who connected nothing is not set up yet [CONN-R44]', () => {
+  const missing = {
+    success: false,
+    error: 'The WebDAV server is not connected.',
+    needsReauth: true,
+  } as const;
+
+  it.each([
+    ['never made one', { connected: false }],
+    ['disconnected it', { connected: false }],
+  ] as const)(
+    'tells a member who %s from a refused connection, and asks no server [CONN-R44]',
+    async (_case, view) => {
+      const ports = portsDouble();
+      ports.resolveSession.mockResolvedValue(missing);
+      ports.readConnection.mockResolvedValue(view);
+      const run = await open({ ports });
+      const listing = await run.listFolders({
+        member: 'user_ada',
+        baseFolder: '/clients',
+      });
+      expect(listing).toMatchObject({
+        ok: false,
+        refusal: { kind: 'not_connected' },
+      });
+      expect(
+        listing.ok ? '' : 'detail' in listing.refusal && listing.refusal.detail,
+      ).toContain('has not connected a WebDAV server');
+      expect(ports.listSubfolders).not.toHaveBeenCalled();
+      expect(ports.markNeedsReauth).not.toHaveBeenCalled();
+    },
+  );
+
+  it('reads the connection of the member of THIS organization, only once the session was refused [CONN-R44]', async () => {
+    const ports = portsDouble();
+    const run = await open({ ports, organizationId: 'org_9' });
+    await run.listFolders({ member: 'user_ada', baseFolder: '/clients' });
+    expect(ports.readConnection).not.toHaveBeenCalled();
+    ports.resolveSession.mockResolvedValue(missing);
+    ports.readConnection.mockResolvedValue({ connected: false });
+    await run.listFolders({ member: 'user_ada', baseFolder: '/clients' });
+    expect(ports.readConnection).toHaveBeenCalledTimes(1);
+    expect(ports.readConnection).toHaveBeenCalledWith(expect.anything(), {
+      organizationId: 'org_9',
+      userId: 'user_ada',
+    });
+  });
+
+  it('keeps a connection the server refused, or one nobody can read, a failure [CONN-R44]', async () => {
+    const ports = portsDouble();
+    ports.resolveSession.mockResolvedValue(missing);
+    // The connection was made once: the server refused its password, or the
+    // sealed secret could not be read. Somebody has to connect it again.
+    ports.readConnection.mockResolvedValue({
+      connected: false,
+      status: 'needs-reauth',
+    });
+    const run = await open({ ports });
+    await expect(
+      run.listFolders({ member: 'user_ada', baseFolder: '/clients' }),
+    ).resolves.toMatchObject({
+      ok: false,
+      refusal: { kind: 'no_connection' },
+    });
+  });
+
+  it('keeps a host the deployment no longer admits a failure, and does not read the connection for it [CONN-R44]', async () => {
+    const ports = portsDouble();
+    ports.resolveSession.mockResolvedValue({
+      success: false,
+      error: 'This deployment does not allow connecting to nas.lan.',
+    });
+    const run = await open({ ports });
+    await expect(
+      run.listFolders({ member: 'user_ada', baseFolder: '/clients' }),
+    ).resolves.toEqual({
+      ok: false,
+      refusal: {
+        kind: 'no_connection',
+        detail: 'This deployment does not allow connecting to nas.lan.',
+      },
+    });
+    expect(ports.readConnection).not.toHaveBeenCalled();
   });
 });
 

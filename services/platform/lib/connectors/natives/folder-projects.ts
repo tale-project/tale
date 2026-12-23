@@ -11,6 +11,12 @@
  * safe to run again: a project is found by its key before one is made, a
  * name already right is not written, and a folder's sync is made once.
  *
+ * A sync that is not set up yet — no base folder named, or a member who has
+ * connected no WebDAV server — does nothing and SUCCEEDS, saying in one
+ * sentence what it waits for. A schedule that is installed before its NAS is
+ * connected must not fail five times and pause itself; a connection the
+ * server refused, or a server that is away, is a failure as before.
+ *
  * It acts AS THE RUN. Whose rights the writes use (the person who started
  * the run, or the automation alone when a trigger did) comes from the run
  * (`caller.runId`), and the organization from the call, never from the
@@ -82,9 +88,13 @@ export interface FolderProjectBound {
 export type FolderProjectsRefusal =
   /** The member named is no active member of the organization. */
   | { kind: 'member_unknown'; member: string }
-  /** No WebDAV connection, a password the server refused, or a host this
-   * deployment does not admit; `detail` is the sentence to show. */
+  /** A password the server refused, or a host this deployment does not
+   * admit; `detail` is the sentence to show. */
   | { kind: 'no_connection'; detail: string }
+  /** The member has no WebDAV connection at all: never made, or
+   * disconnected on purpose. A step that syncs is not set up yet then
+   * (nothing broke); a preview fails like any missing connection. */
+  | { kind: 'not_connected'; detail: string }
   /** The server did not answer, or not in time. */
   | { kind: 'server_away'; detail: string }
   /** The server answered, but the base folder cannot be listed. */
@@ -260,6 +270,10 @@ const KEY_TAKEN =
   "A project already has this folder's key but could not be matched to it. Nothing was changed.";
 const UNEXPECTED =
   'Something went wrong while this folder was handled. The server log has the details; the next run tries again.';
+const NOT_SET_UP_NO_FOLDER =
+  'Not set up yet: no base folder is named, so there is nothing to read. Name the folder whose subfolders become projects, and the next run starts.';
+const NOT_SET_UP_NO_SERVER =
+  'Not set up yet: the member has not connected a WebDAV server. They connect it from Documents, and the next run starts.';
 
 // ------------------------------------------------------------ the failures
 
@@ -299,6 +313,7 @@ function refused(
         'name an active member of the organization by their user id',
       );
     case 'no_connection':
+    case 'not_connected':
       return new FolderProjectsFailure(
         action,
         'LIVE_BODY_FAILED',
@@ -408,10 +423,11 @@ const previewInput = z
   .object({ member: memberField, baseFolder: baseFolderField })
   .strict();
 
+// A sync may be told no base folder yet: the step then waits to be set up.
 const syncInput = z
   .object({
     member: memberField,
-    baseFolder: baseFolderField,
+    baseFolder: z.string().trim().max(1024),
     teamIds: z.array(z.string().trim().min(1).max(200)).max(21).optional(),
     onFolderGone: z.enum(['leave', 'archive']).default('leave'),
   })
@@ -461,22 +477,17 @@ async function openRun(
 }
 
 /** The base folder's folders in a stable order, cut at the cap. */
-async function readListing(
-  run: FolderProjectsRun,
-  action: ActionName,
-  input: { member: string; baseFolder: string },
-): Promise<{
+interface CutListing {
   parentPath: string;
   idSupport: 'provided' | 'none';
   all: readonly FolderProjectsFolder[];
   shown: readonly FolderProjectsFolder[];
   truncated: boolean;
-}> {
-  const listing = await run.listFolders({
-    member: input.member,
-    baseFolder: input.baseFolder,
-  });
-  if (!listing.ok) throw refused(action, listing.refusal);
+}
+
+function cutListing(
+  listing: Extract<FolderProjectsListing, { ok: true }>,
+): CutListing {
   const all = [...listing.folders].sort(byPath);
   return {
     parentPath: listing.parentPath,
@@ -485,6 +496,19 @@ async function readListing(
     shown: all.slice(0, FOLDER_PROJECTS_MAX_FOLDERS),
     truncated: all.length > FOLDER_PROJECTS_MAX_FOLDERS,
   };
+}
+
+async function readListing(
+  run: FolderProjectsRun,
+  action: ActionName,
+  input: { member: string; baseFolder: string },
+): Promise<CutListing> {
+  const listing = await run.listFolders({
+    member: input.member,
+    baseFolder: input.baseFolder,
+  });
+  if (!listing.ok) throw refused(action, listing.refusal);
+  return cutListing(listing);
 }
 
 function keysOf(folders: readonly FolderProjectsFolder[]): string[] {
@@ -726,6 +750,25 @@ async function goneFolders(
   return rows;
 }
 
+/** What a step that is not set up yet answers: a success that did nothing
+ * and says what it waits for, so a schedule that waits is never counted as
+ * failing. */
+function notSetUp(note: string) {
+  const folders: FolderProjectRow[] = [];
+  return {
+    configured: false,
+    note,
+    created: 0,
+    renamed: 0,
+    unchanged: 0,
+    skipped: 0,
+    failed: 0,
+    gone: 0,
+    truncated: false,
+    folders,
+  };
+}
+
 async function sync(
   store: WorkflowFolderProjectsStore,
   options: FolderProjectsOptions,
@@ -733,8 +776,25 @@ async function sync(
   ctx: NativeConnectorContext,
 ) {
   const input = parseInput('sync', syncInput, raw);
+  // A call that is no step of a run is refused whatever it names.
+  runIdOf(ctx, 'sync');
+  // No base folder named yet: nothing is read and nothing is opened.
+  if (input.baseFolder === '') return notSetUp(NOT_SET_UP_NO_FOLDER);
   const run = await openRun(store, ctx, 'sync', true);
-  const listing = await readListing(run, 'sync', input);
+  const read = await run.listFolders({
+    member: input.member,
+    baseFolder: input.baseFolder,
+  });
+  if (!read.ok) {
+    // A member who has connected nothing is a step waiting to be set up; a
+    // connection the server refused, a server that is away and a base
+    // folder that cannot be read are failures a person has to look at.
+    if (read.refusal.kind === 'not_connected') {
+      return notSetUp(NOT_SET_UP_NO_SERVER);
+    }
+    throw refused('sync', read.refusal);
+  }
+  const listing = cutListing(read);
   // Without ids a folder could only be matched by its path, and a rename
   // would read as one folder gone and another new.
   if (listing.idSupport === 'none') throw noFolderIds();
@@ -780,6 +840,7 @@ async function sync(
   const count = (action: FolderProjectAction) =>
     folders.filter((row) => row.action === action).length;
   return {
+    configured: true,
     created: count('created'),
     renamed: count('renamed'),
     unchanged: count('unchanged'),
