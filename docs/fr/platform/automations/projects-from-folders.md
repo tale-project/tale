@@ -162,3 +162,12 @@ Tant que le NAS est arrêté, les synchronisations des projets échouent comme n
 | Dossiers traités à la fois | 4 |
 | Temps pendant lequel une exécution commence de nouveaux dossiers | 5 minutes ; un dossier qui n’a pas eu son tour est signalé comme échoué, et l’exécution suivante continue |
 | Longueur d’un nom de projet | 80 caractères |
+| Fichiers que la synchronisation d’un projet lit dans son dossier | 20 000, dans 5 000 dossiers au plus et 10 minutes de listage |
+| Taille d’un fichier | 512 Mio ; un fichier plus grand est refusé avant d’être lu |
+| Fréquence d’exécution de la synchronisation d’un projet | Environ toutes les 15 minutes |
+| Synchronisations qu’une organisation exécute à la fois | 4 ; les autres attendent leur tour |
+| Durée maximale d’une exécution d’une synchronisation | 6 heures ; elle s’arrête alors après le fichier en cours, et l’exécution suivante continue |
+
+### Ce que cela coûte {#cost}
+
+La synchronisation de chaque projet copie dans Tale chaque fichier de son dossier, en extrait le texte et l’indexe, et chaque snapshot de ton déploiement archive de nouveau la copie. Désigner `/` ou un partage de plusieurs téraoctets comme dossier de base copie tout : estime donc la taille du dossier avant de le désigner, et commence par un petit dossier de test. Une synchronisation lit un fichier en entier avant de le stocker : un fichier de 400 Mo a fait passer la mémoire d’un backend d’environ 0,4 Go à 1,7 Go pendant sa lecture, et autant de synchronisations que `WORKER_CONCURRENCY` en autorise (cinq par défaut) lisent en même temps ; donne donc au backend de la mémoire pour les plus gros fichiers de tes partages NAS. Avec 500 dossiers, 500 synchronisations s’exécutent à chaque passage. Et tant que le NAS est arrêté, la synchronisation de chaque projet échoue seule : au bout d’une heure, chacune le signale à son propriétaire, soit pour 40 projets 40 notifications dans la cloche et, pour un membre qui garde activé l’interrupteur [M'envoyer les alertes actionnables par e-mail](/fr/platform/member/preferences#notification-email), 40 e-mails, et aucune n’a son propre interrupteur. [Utiliser un NAS Synology avec Tale](/fr/self-hosted/configuration/synology-nas) en dit plus sur ce qu’il faut à un NAS.

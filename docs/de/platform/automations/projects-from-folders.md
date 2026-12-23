@@ -162,3 +162,12 @@ Während das NAS ausfällt, scheitern die Synchronisierungen der Projekte wie je
 | Ordner, die gleichzeitig verarbeitet werden | 4 |
 | Zeit, in der ein Lauf weitere Ordner anfängt | 5 Minuten; ein Ordner, der nicht mehr drankommt, wird als gescheitert gemeldet, und der nächste Lauf macht weiter |
 | Länge eines Projektnamens | 80 Zeichen |
+| Dateien, die die Synchronisierung eines Projekts aus ihrem Ordner liest | 20.000, in höchstens 5.000 Ordnern und 10 Minuten Auflistung |
+| Größe einer Datei | 512 MiB; eine größere Datei wird abgelehnt, bevor sie gelesen wird |
+| Wie oft die Synchronisierung eines Projekts läuft | Etwa alle 15 Minuten |
+| Synchronisierungen, die eine Organisation gleichzeitig ausführt | 4; die übrigen warten, bis sie dran sind |
+| Zeit, die ein Lauf einer Synchronisierung höchstens braucht | 6 Stunden; danach hält er nach der Datei an, bei der er ist, und der nächste Lauf macht weiter |
+
+### Was es kostet {#cost}
+
+Die Synchronisierung jedes Projekts kopiert jede Datei ihres Ordners nach Tale, extrahiert ihren Text und indexiert sie, und jeder Snapshot deines Deployments archiviert die Kopie erneut. Nennst du `/` oder eine Freigabe von Terabytes als Basisordner, wird alles kopiert; schätze den Ordner also ab, bevor du ihn nennst, und beginne mit einem kleinen Testordner. Eine Synchronisierung liest eine Datei ganz, bevor sie sie speichert: Eine Datei von 400 MB hob den Speicher eines Backends beim Lesen von etwa 0,4 GB auf 1,7 GB, und so viele Synchronisierungen, wie `WORKER_CONCURRENCY` erlaubt (standardmäßig fünf), lesen gleichzeitig; gib dem Backend also Speicher für die größten Dateien, die deine NAS-Freigaben enthalten. Bei 500 Ordnern laufen bei jedem Durchlauf 500 Synchronisierungen. Und solange das NAS ausfällt, scheitert die Synchronisierung jedes Projekts für sich: Nach einer Stunde meldet jede es ihrem Besitzer, bei 40 Projekten also 40 Meldungen in der Glocke und, für ein Mitglied, das [Handlungsrelevante Alerts per E-Mail](/de/platform/member/preferences#notification-email) eingeschaltet hat, 40 E-Mails, und keine davon hat einen eigenen Schalter. [Ein Synology NAS mit Tale nutzen](/de/self-hosted/configuration/synology-nas) sagt mehr dazu, was ein NAS braucht.
