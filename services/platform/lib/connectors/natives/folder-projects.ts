@@ -26,7 +26,10 @@
  * holds only the rules.
  */
 
-import { PROJECT_NAME_MAX } from '@tale/shared/schemas/projects';
+import {
+  PROJECT_NAME_MAX,
+  PROJECT_SHARED_TEAMS_MAX,
+} from '@tale/shared/schemas/projects';
 import PQueue from 'p-queue';
 import { z } from 'zod';
 
@@ -440,7 +443,11 @@ const syncInput = z
   .object({
     member: memberField,
     baseFolder: z.string().trim().max(1024),
-    teamIds: z.array(z.string().trim().min(1).max(200)).max(21).optional(),
+    // A project's audience holds one team more than its shared-teams cap.
+    teamIds: z
+      .array(z.string().trim().min(1).max(200))
+      .max(PROJECT_SHARED_TEAMS_MAX + 1)
+      .optional(),
     onFolderGone: z.enum(['leave', 'archive']).default('leave'),
   })
   .strict();
