@@ -1163,7 +1163,7 @@ A project carries its audience in `teamIds` — the teams that may see it; empty
 
 `externalItemId` is your key, not Tale's — an opaque string (your CRM's record id), unique per organization, never interpreted by the platform. It is stored and compared after NFC normalization and trimming, so a key handed over in NFD by a macOS filesystem finds the project a worker created in NFC from a CSV, and a trailing newline from a shell variable never makes a second project.
 
-One prefix is not yours to use: a key that begins with `webdav-folder:` belongs to the platform, which gives it to the projects that [Turn every folder of your NAS into a project](/platform/automations/projects-from-folders) keeps for the folders of a NAS. Creating a project and re-keying one refuse such a value with 400 `PROJECT_EXTERNAL_ITEM_ID_INVALID`, so a project made by hand never takes the place of a folder's project.
+One prefix is not yours to use: a key that begins with `webdav-folder:` belongs to the platform, which gives it to the projects that the automation in [Turn every folder of your NAS into a project](/platform/automations/projects-from-folders) keeps for the folders of a NAS. Creating a project and re-keying one refuse such a value with 400 `PROJECT_EXTERNAL_ITEM_ID_INVALID`, so a project made by hand never takes the place of a folder's project.
 
 A legacy row whose key differed from another's only in normalization was released by the platform — its `externalItemId` is empty, the row that held the canonical spelling kept the key — so re-key it with `PATCH /api/v1/projects/{id}` when it is the one you meant. Look it up first; the lookup returns at most one project, and a match the key's user cannot see looks exactly like no match:
 
