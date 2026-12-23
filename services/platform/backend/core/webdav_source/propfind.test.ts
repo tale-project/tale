@@ -574,6 +574,22 @@ describe('readMultistatus — the stable id a server serves', () => {
     expect(result.children[0]?.fileId).toBe('oc-fileid:2');
   });
 
+  it('reads the id from a second 200 group, whichever group holds the resource type [WDSRC-R27]', () => {
+    const group = (prop: string) =>
+      `<d:propstat><d:prop>${prop}</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat>`;
+    const type = group('<d:resourcetype><d:collection/></d:resourcetype>');
+    const id = group('<oc:fileid>77</oc:fileid>');
+    for (const props of [
+      type + id,
+      id + type,
+      type + missing('<oc:id/>') + id,
+    ]) {
+      const entry = read(withProps(props), { requestPath: '/x' }).children[0];
+      expect(entry?.fileId).toBe('oc-fileid:77');
+      expect(entry?.isCollection).toBe(true);
+    }
+  });
+
   it('reads no id from a property the server answered 404 for, whatever it holds [WDSRC-R27]', () => {
     expect(
       idOf(ok('') + missing('<oc:fileid/><d:resource-id/><oc:id/>')),
