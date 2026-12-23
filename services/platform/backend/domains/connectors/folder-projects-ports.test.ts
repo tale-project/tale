@@ -432,4 +432,11 @@ describe('a sync that holds a folder is answered with the door’s sentence [CON
     await ports.findHeldSync(SQL, folder);
     expect(findOverlappingWebdavSync).toHaveBeenLastCalledWith(SQL, folder);
   });
+
+  it('tells the read whose connection the folder’s sync would run under, so the door reads the folder as it reads the sync of a project [CONN-R47] [CONN-R48]', async () => {
+    vi.mocked(findOverlappingWebdavSync).mockResolvedValue(null);
+    const keyed = { ...ask, enclosingOnly: true, keyedFor: 'user_ada' };
+    await ports.findHeldSync(SQL, keyed);
+    expect(findOverlappingWebdavSync).toHaveBeenLastCalledWith(SQL, keyed);
+  });
 });

@@ -142,7 +142,8 @@ a project syncs it: that sync stays the project's (WDSRC-R23).
 A member's connection can move to another address. Library syncs made for the old address then fail
 with a sentence that says so, and their documents stay until the member connects the old address
 again or stops them and starts new ones. A project's sync is not made for an address and goes on
-(WDSRC-R38).
+(WDSRC-R38). Such a library sync goes on holding its folders against a project's sync of the same
+member until it is stopped (WDSRC-R23).
 
 - **Example**: Ada changes her connection from the NAS's LAN address to its public name → her
   existing library syncs fail with "another server address" and nothing is deleted.
@@ -264,19 +265,33 @@ A server folder that the library or another project already syncs is refused
 (`SYNC_CONFIG_CONFLICT`), and nothing is changed. The files of a sync known by a path are one
 document each of the organization, which cannot be kept up to date in two places, and a project's
 folder is the project's alone, which a library sync of it would show to everyone who reads the
-library. So is a folder inside a synced one and a folder that holds one, a stopped sync included,
-whichever of the two is registered second: a project's sync is refused before the server is dialled,
-and the library's sync import before anything is registered. Another organization's server and path
-are its own. A project's sync made with its folder's id names no server, so it holds the path its
-folder was last seen at, and a path of any server meets it. A folder that the server gives another id
-than the sync's own, at the very path the sync last saw its folder, is not that folder: it took the
-name of one that was renamed or deleted, and it gets a sync of its own. A folder above or inside the
-held one stays held whatever its id.
+library. So is a folder inside a synced one and a folder that holds one, whichever of the two is
+registered second: a project's sync is refused before the server is dialled, and the library's sync
+import before anything is registered. A sync of any status holds its folder, a stopped one included,
+because its documents are where they were, with one exception: a library sync that was stopped
+releases its folder to a project's sync known by its folder's key, whose files are named by the key
+and never meet a document of the library (WDSRC-R35). The documents the library sync brought in stay
+in the library, and a library sync of that folder is refused again as long as the project keeps it.
+A library sync that the same member made for another address of the server still holds the folder
+for such a sync, since it runs again, and mirrors the whole tree into the library, the moment that
+address is connected again (WDSRC-R12). Another organization's server and path are its own. A
+project's sync made with its folder's id names no server, so it holds the path its folder was last
+seen at, and a path of any server meets it. A folder that the server gives another id than the
+sync's own, at the very path the sync last saw its folder, is not that folder: it took the name of
+one that was renamed or deleted, and it gets a sync of its own. A folder above or inside the held one
+stays held whatever its id.
 
 - **Example**: Noah's library sync holds `/Projects/Beta`. The connector registers a project for
-  the same folder → refused, and Noah's sync is as it was.
+  the same folder → refused, and Noah's sync is as it was. Noah stops the library sync → the
+  project's sync is registered, and the documents his sync brought in stay in the library.
 - **Example**: Alpha's project syncs `/Projects/Alpha`. Noah picks `/Projects` for a library sync →
-  refused, nothing is registered, and Alpha's sync is as it was.
+  refused, nothing is registered, and Alpha's sync is as it was. Alpha's sync is stopped, and the
+  library is refused still.
+- **Example**: Ada's library sync of `/Projects` was made for the NAS's LAN address, and she has
+  connected the NAS again under its public name, so it fails. The connector registers Alpha's
+  project's sync for `/Projects/Alpha` under Ada's connection → refused, until Ada stops the
+  library sync; connecting the LAN address again would have mirrored all of `/Projects` into the
+  library, beside the project.
 - **Example**: Mia deletes `/Projects/Alpha` and makes another folder of that name, to which the
   server gives another id. The connector registers a project's sync for the new folder → it is
   registered, and Alpha's sync, which cannot find its folder any more, is as it was.
@@ -600,8 +615,14 @@ documents it has. A library sync is made for one address and fails when the conn
   fails there and leaves that document as it is (ODRIVE-R11). A file of a project's sync known by its
   folder's key has an id of its own (WDSRC-R35), so it never meets the library's document of the same
   file: two syncs registered at the same moment, and a one-time import into the library of a project's
-  file, mirror the file twice. Mirroring a file in two places on purpose is not what the identity
-  was built for.
+  file, mirror the file twice, and so does a project's sync registered for a folder whose library sync
+  was stopped, which leaves the documents it brought in beside the project's. Mirroring a file in two
+  places on purpose is not what the identity was built for.
+- **A library sync of another member for another address of the server**: a library sync holds a
+  folder against a project's sync of its own member under any address (WDSRC-R23), because one member
+  has one connection. A sync another member made for another address of the same server cannot be
+  told from one made for a different server that has a folder of that name, so it is not held, and it
+  mirrors its tree into the library if that member connects the old address again.
 - **A project's folder meets a library sync of another server's path**: a sync known by its folder's
   key names no server, so WDSRC-R23 holds it by the path its folder was last seen at, on any server,
   and a library sync of `/Projects` on a second server is refused beside it. The path is as old as the

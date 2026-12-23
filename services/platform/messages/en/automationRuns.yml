@@ -358,7 +358,7 @@ runtime:
       title: A sync already holds the base folder
       explanation: Each project gets a sync of its own folder, and a folder is synced once for the whole organization. A sync of the library or of another project holds the base folder, or a folder above it, so no folder inside it can get its own sync, and nothing was made.
       cause: A sync of the library or of another project covers the base folder or a folder above it. The technical details have the reason.
-      fix: Stop that sync, or name another base folder, then run again.
+      fix: Stop that sync if it is the library's, or name another base folder, then run again. A project's own sync holds its folder for as long as the project exists.
     FOLDER_PROJECTS_NOT_ALLOWED:
       title: Projects can't be changed by this run
       explanation: A run a person started changes projects with that person's rights, and a run a schedule started changes them as the automation itself.

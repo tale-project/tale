@@ -136,8 +136,12 @@ export interface FolderProjectsPorts {
    * sync of every folder directly inside it would meet. `remoteId` is the id
    * the server gives the folder asked for, which is how the door tells a
    * folder that took the name of a gone one from the folder a project's sync
-   * last saw there, as the door asks it for its own call. Null when none
-   * holds it; else the sentence the file source's own door refuses with. */
+   * last saw there, as the door asks it for its own call. `keyedFor` is the
+   * member whose connection the sync would run under: it is read as the door
+   * reads the sync of a project's folder known by its key, so a library sync
+   * that was stopped holds nothing and one that member made for another
+   * address of the server holds the folder still. Null when none holds it;
+   * else the sentence the file source's own door refuses with. */
   findHeldSync(
     sql: Sql,
     args: {
@@ -146,6 +150,7 @@ export interface FolderProjectsPorts {
       remotePath: string;
       remoteId?: string;
       enclosingOnly?: boolean;
+      keyedFor?: string;
     },
   ): Promise<{ readonly detail: string } | null>;
 }

@@ -358,7 +358,7 @@ runtime:
       title: Eine Synchronisierung belegt schon den Basisordner
       explanation: Jedes Projekt bekommt die Synchronisierung seines eigenen Ordners, und ein Ordner wird für die ganze Organisation nur einmal synchronisiert. Eine Synchronisierung der Bibliothek oder eines anderen Projekts belegt den Basisordner oder einen Ordner darüber, deshalb kann keiner der Ordner darin eine eigene bekommen, und es wurde nichts angelegt.
       cause: Eine Synchronisierung der Bibliothek oder eines anderen Projekts deckt den Basisordner oder einen Ordner darüber ab. Die technischen Details nennen den Grund.
-      fix: Beende diese Synchronisierung oder nenne einen anderen Basisordner und führe den Lauf dann erneut aus.
+      fix: Beende diese Synchronisierung, wenn es die der Bibliothek ist, oder nenne einen anderen Basisordner und führe den Lauf dann erneut aus. Die Synchronisierung eines Projekts belegt ihren Ordner, solange das Projekt besteht.
     FOLDER_PROJECTS_NOT_ALLOWED:
       title: Dieser Lauf darf keine Projekte ändern
       explanation: Ein Lauf, den eine Person gestartet hat, ändert Projekte mit den Rechten dieser Person, ein Lauf, den ein Zeitplan gestartet hat, als die Automatisierung selbst.

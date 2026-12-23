@@ -1947,6 +1947,7 @@ describe('a sync that holds the base folder stops the pass before anything is ma
     expect(run.checkBaseFolder).toHaveBeenCalledWith({
       baseUrl: SERVER,
       parentPath: '/Clients',
+      member: 'user_ada',
     });
     expect(run.findProjects).not.toHaveBeenCalled();
     expect(run.createProject).not.toHaveBeenCalled();
@@ -2052,6 +2053,7 @@ describe('a folder whose own sync would be refused gets no project [CONN-R48]', 
       baseUrl: SERVER,
       path: ACME.path,
       remoteId: ACME.remoteId,
+      member: 'user_ada',
     });
   });
 
@@ -2076,6 +2078,7 @@ describe('a folder whose own sync would be refused gets no project [CONN-R48]', 
       baseUrl: SERVER,
       path: BETA.path,
       remoteId: BETA.remoteId,
+      member: 'user_ada',
     });
   });
 

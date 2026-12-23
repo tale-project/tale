@@ -186,7 +186,8 @@ export function remoteUrl(
   return options.collection === true ? `${url}/` : url;
 }
 
-const ITEM_ID_PREFIX = 'webdav:';
+/** What a sync known by a server and a path names its item ids with. */
+export const ITEM_ID_PREFIX = 'webdav:';
 
 /**
  * The id the sync engine keys a remote file or folder on, unique across

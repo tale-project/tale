@@ -1083,36 +1083,54 @@ async function prove(
     await put('/Clients/Epsilon/notes.txt', 'epsilon'),
   ];
   const countBeforeHeld = await projectCount(owner.orgId);
-  /** A sync of the organization on `path`, the library's or, with a project,
-   * another project's, for the length of one run. */
-  const holdBy = async (
+  /** A sync of the organization on `path` that the pass has to meet: the
+   * library's, which runs (and so holds), or, with a project, another
+   * project's, which holds stopped or not. `address` makes it a library sync
+   * made for another address of the server. */
+  const holdFolder = async (
     path: string,
-    projectId: string | null = null,
-  ): Promise<Fired> => {
-    const itemId = webdavItemId(baseUrl, path);
+    options: { projectId?: string; address?: string; userId?: string } = {},
+  ): Promise<string> => {
+    const projectId = options.projectId ?? null;
     const inserted = await sql<{ id: string }[]>`
       INSERT INTO app.webdav_sync_configs (
         org_id, user_id, item_type, item_id, item_name, item_path,
         target_bucket, status, created_at_ms, updated_at_ms, project_id
       ) VALUES (
-        ${owner.orgId}, ${lena.userId}, 'folder', ${itemId}, 'held',
-        ${projectId === null ? 'held' : null},
-        'documents', 'inactive', ${Date.now()}, ${Date.now()}, ${projectId}
+        ${owner.orgId}, ${options.userId ?? lena.userId}, 'folder',
+        ${webdavItemId(options.address ?? baseUrl, path)}, 'held',
+        ${projectId === null ? 'held' : null}, 'documents',
+        ${projectId === null ? 'active' : 'inactive'}, ${Date.now()},
+        ${Date.now()}, ${projectId}
       )
       RETURNING id
     `;
-    try {
-      return await fire(owner.orgId, automation);
-    } finally {
-      await sql`
-        DELETE FROM app.webdav_sync_configs
-        WHERE id = ${inserted[0]?.id ?? ''}
-      `;
-    }
+    return inserted[0]?.id ?? '';
   };
-  const heldBase = await holdBy('/Clients');
-  const heldRoot = await holdBy('/');
-  // The sync of another project holds the base folder just the same.
+  /** What "Stop syncing" does to a library sync: the sync is set inactive, and
+   * nothing else is written. */
+  const stopSync = (id: string) =>
+    sql`
+      UPDATE app.webdav_sync_configs
+      SET status = 'inactive', updated_at_ms = ${Date.now()}
+      WHERE id = ${id}
+    `;
+  const dropSync = (id: string) =>
+    sql`DELETE FROM app.webdav_sync_configs WHERE id = ${id}`;
+
+  const baseHolder = await holdFolder('/Clients');
+  const heldBase = await fire(owner.orgId, automation);
+  const countAfterHeldBase = await projectCount(owner.orgId);
+  // Stopping the library's sync is all it takes: it holds nothing any more.
+  await stopSync(baseHolder);
+  const freed = await fire(owner.orgId, automation);
+  await dropSync(baseHolder);
+  const countAfterFreed = await projectCount(owner.orgId);
+  const rootHolder = await holdFolder('/');
+  const heldRoot = await fire(owner.orgId, automation);
+  await dropSync(rootHolder);
+  // The sync of another project holds the base folder just the same, and
+  // keeps holding it stopped: a project's folder is the project's alone.
   const holder = await sql.begin((tx) =>
     createProject(
       tx,
@@ -1125,23 +1143,49 @@ async function prove(
       { name: `Holder ${suffix}`, deriveKeyOnCollision: true },
     ),
   );
-  const heldByProject = await holdBy('/Clients', holder);
+  const projectHolder = await holdFolder('/Clients', { projectId: holder });
+  const heldByProject = await fire(owner.orgId, automation);
+  await dropSync(projectHolder);
   const countAfterHeld = await projectCount(owner.orgId);
-  const freed = await fire(owner.orgId, automation);
   record(
-    'folder projects: a sync of the base folder, or of a folder above it, the library’s or another project’s, stops the whole run before a project is made, in the sync’s own sentence; the next run, once it is stopped, goes on',
+    'folder projects: a sync of the base folder, or of a folder above it, the library’s or another project’s, stops the whole run before a project is made, in the sync’s own sentence; stopping the library’s sync lets the next run go on, and a project’s sync holds the folder stopped or not',
     epsilon.join() === '201,201' &&
       heldBase.status !== 'success' &&
       heldBase.failure.includes('FOLDER_PROJECTS_BASE_FOLDER_SYNCED') &&
+      countAfterHeldBase === countBeforeHeld &&
+      freed.status === 'success' &&
+      freed.pass?.created === 1 &&
+      countAfterFreed === countBeforeHeld + 1 &&
       heldRoot.status !== 'success' &&
       heldRoot.failure.includes('FOLDER_PROJECTS_BASE_FOLDER_SYNCED') &&
       heldByProject.status !== 'success' &&
       heldByProject.failure.includes('FOLDER_PROJECTS_BASE_FOLDER_SYNCED') &&
-      countAfterHeld === countBeforeHeld &&
-      freed.status === 'success' &&
-      freed.pass?.created === 1 &&
-      (await projectCount(owner.orgId)) === countBeforeHeld + 1,
-    `library sync of /Clients: ${describePass(heldBase)}; of /: ${describePass(heldRoot)}; another project's sync of /Clients: ${describePass(heldByProject)}; projects ${countBeforeHeld} → ${countAfterHeld} (want equal); once stopped: ${describePass(freed)}`,
+      countAfterHeld === countBeforeHeld + 1,
+    `library sync of /Clients: ${describePass(heldBase)}, projects ${countBeforeHeld} → ${countAfterHeldBase} (want equal); once it is stopped: ${describePass(freed)}, projects → ${countAfterFreed} (want ${countBeforeHeld + 1}); library sync of /: ${describePass(heldRoot)}; another project's stopped sync of /Clients: ${describePass(heldByProject)}; projects at the end ${countAfterHeld} (want ${countBeforeHeld + 1})`,
+  );
+
+  // A library sync the member made for another address of the same server
+  // holds the base folder just as one for this address does, until it is
+  // stopped: it fails now, and mirrors the whole tree into the library the
+  // moment that address is connected again.
+  const oldAddressHolder = await holdFolder('/Clients', {
+    address: 'https://old-nas.example/dav',
+    userId: mia.userId,
+  });
+  const heldByOldAddress = await fire(owner.orgId, automation);
+  const countAfterOldAddress = await projectCount(owner.orgId);
+  await stopSync(oldAddressHolder);
+  const afterOldAddressStopped = await fire(owner.orgId, automation);
+  await dropSync(oldAddressHolder);
+  record(
+    'folder projects: the member’s own library sync made for another address of the server holds the base folder until it is stopped',
+    heldByOldAddress.status !== 'success' &&
+      heldByOldAddress.failure.includes('FOLDER_PROJECTS_BASE_FOLDER_SYNCED') &&
+      countAfterOldAddress === countBeforeHeld + 1 &&
+      afterOldAddressStopped.status === 'success' &&
+      afterOldAddressStopped.pass?.created === 0 &&
+      afterOldAddressStopped.pass.failed === 0,
+    `held: ${describePass(heldByOldAddress)}, projects ${countBeforeHeld + 1} → ${countAfterOldAddress} (want equal); once it is stopped: ${describePass(afterOldAddressStopped)}`,
   );
 
   // A sync that holds one folder, not the base folder, fails that folder alone
@@ -1153,10 +1197,13 @@ async function prove(
     await put('/Clients/Zeta/plan.txt', 'zeta'),
   ];
   const countBeforeZeta = await projectCount(owner.orgId);
-  const heldFolder = await holdBy('/Clients/Zeta');
+  const zetaHolder = await holdFolder('/Clients/Zeta');
+  const heldFolder = await fire(owner.orgId, automation);
   const zetaRow = heldFolder.pass?.folders.find((row) => row.name === 'Zeta');
   const afterHeldFolder = await projectsOf(owner.orgId);
+  await stopSync(zetaHolder);
   const released = await fire(owner.orgId, automation);
+  await dropSync(zetaHolder);
   record(
     'folder projects: a folder a sync holds fails alone in the sync’s own sentence and gets no project, while the others go on; once the sync is stopped the next run makes it',
     zeta.join() === '201,201' &&
