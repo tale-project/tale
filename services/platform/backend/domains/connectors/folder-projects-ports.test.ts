@@ -120,6 +120,7 @@ describe('every port reaches the function it stands for [CONN-R38]', () => {
     const listSubfolders = vi.fn(() => Promise.resolve(listing));
     const identity: FolderIdentityProvider = {
       listSubfolders,
+      readFolderId: vi.fn(() => Promise.resolve(null)),
       resolveById: vi.fn(() => Promise.resolve(null)),
     };
     const ports = liveFolderProjectsPorts(identity);
@@ -204,6 +205,7 @@ describe('every port reaches the function it stands for [CONN-R38]', () => {
           folders: [],
         }),
       ),
+      readFolderId: vi.fn(() => Promise.resolve(null)),
       resolveById: vi.fn(() => Promise.resolve(null)),
     };
     const ports = liveFolderProjectsPorts(identity);
