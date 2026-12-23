@@ -173,6 +173,7 @@ files:
   previewAction: Preview file
   detachSuccess: Document removed from project
   detachError: Couldn't remove document
+  detachSyncManaged: "This file is kept in step with a server, so it can't be removed from the project while its sync is active."
   attachSuccess: Document added to project
   attachError: Couldn't add document
   unknownTitle: Untitled document

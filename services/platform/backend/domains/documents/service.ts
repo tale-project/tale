@@ -56,6 +56,7 @@ import {
   deactivateSyncConfigsForPath,
   stopSyncForTrashedDocument,
 } from '../onedrive/service.ts';
+import { loadProjectSyncHealth } from '../onedrive/sync-health.ts';
 import {
   listProjects,
   loadProjectOrThrow,
@@ -806,6 +807,36 @@ function canonicalJson(value: Record<string, unknown> | null): string {
 // ---------------------------------------------------------------------------
 
 /**
+ * A file the running sync of its project mirrors stays in the project: the
+ * sync brings it back and fails on it wherever else it sits, and the library
+ * would list it as synced while nothing syncs it. A mirror is a document
+ * bound to the project's own sync, brought in automatically; the sync that
+ * counts is the one that is syncing (`active` or `error`) — a stopped sync
+ * keeps nothing, and its files are the project's to move like any other.
+ */
+async function assertNotKeptBySync(
+  tx: TransactionSql,
+  doc: DocumentRow,
+): Promise<void> {
+  if (doc.projectId === null) return;
+  const boundTo = doc.metadata?.syncConfigId;
+  if (doc.metadata?.sourceMode !== 'auto' || typeof boundTo !== 'string') {
+    return;
+  }
+  const sync = await loadProjectSyncHealth(
+    tx,
+    doc.organizationId,
+    doc.projectId,
+  );
+  if (sync?.configId !== boundTo) return;
+  throw new DocumentError(
+    'DOCUMENT_SYNC_MANAGED',
+    'A file the sync of this project keeps cannot be taken out of the project',
+    409,
+  );
+}
+
+/**
  * Detach back to the org-wide library (explicit destination, audited).
  * Answers the blob ref for the post-commit corpus re-stamp (`syncRagDocumentScope`
  * talks to the knowledge pool): the detached document is org-wide again, so
@@ -837,6 +868,7 @@ export async function detachDocumentFromProject(
   if (project.archivedAt !== null) {
     throw new DocumentError('PROJECT_ARCHIVED', 'Project is archived', 403);
   }
+  await assertNotKeptBySync(tx, doc);
   await tx`
     UPDATE app.documents SET
       project_id = NULL, folder_id = NULL, updated_at_ms = ${Date.now()}

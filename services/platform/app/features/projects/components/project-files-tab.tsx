@@ -888,6 +888,13 @@ export function ProjectFilesTab({
             });
             return;
           }
+          if (code === 'DOCUMENT_SYNC_MANAGED') {
+            toast({
+              title: t('files.detachSyncManaged'),
+              variant: 'destructive',
+            });
+            return;
+          }
         }
         console.error('detachDocument failed', error);
         toast({
@@ -1123,7 +1130,12 @@ export function ProjectFilesTab({
               disabled={isRetrying}
             />
           ) : null}
-          {canEdit ? (
+          {/* A file the project's own sync keeps stays in the project: taken
+              out, it would be published to the library and fail the sync at
+              every run. The server decides (`DOCUMENT_SYNC_MANAGED`); the row
+              does not offer what it would refuse. */}
+          {canEdit &&
+          !(sync !== null && doc.sourceProvider === sync.provider) ? (
             <Button
               variant="ghost"
               size="sm"

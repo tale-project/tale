@@ -176,6 +176,7 @@ files:
   previewAction: Datei anzeigen
   detachSuccess: Dokument aus Projekt entfernt
   detachError: Dokument konnte nicht entfernt werden
+  detachSyncManaged: Diese Datei wird mit einem Server synchronisiert und kann nicht aus dem Projekt entfernt werden, solange die Synchronisierung aktiv ist.
   attachSuccess: Dokument zum Projekt hinzugefügt
   attachError: Dokument konnte nicht hinzugefügt werden
   unknownTitle: Unbenanntes Dokument
