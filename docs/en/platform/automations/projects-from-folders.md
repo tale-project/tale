@@ -162,3 +162,12 @@ While the NAS is down, the syncs of the projects fail as any WebDAV sync does, a
 | Folders handled at once | 4 |
 | Time one run keeps starting folders | 5 minutes; a folder not reached is reported as failed and the next run goes on |
 | Length of a project name | 80 characters |
+| Files one project's sync reads from its folder | 20,000, in at most 5,000 folders and 10 minutes of listing |
+| Size of one file | 512 MiB; a larger file is refused before it is read |
+| How often a project's sync runs | About every 15 minutes |
+| Syncs one organization runs at once | 4; the others wait their turn |
+| Time one run of a sync may take | 6 hours; it then stops after the file it is on, and the next run goes on |
+
+### What it costs {#cost}
+
+Each project's sync copies every file of its folder into Tale, extracts its text and indexes it, and each snapshot of your deployment archives the copy again. Naming `/` or a share of terabytes as the base folder copies all of it, so size the folder before you name it and start with a small test folder. A sync reads a file whole before it stores it: a 400 MB file raised the memory of a backend from about 0.4 GB to 1.7 GB while it was read, and as many syncs as `WORKER_CONCURRENCY` allows (five by default) read at the same time, so give the backend memory for the largest files your NAS shares hold. With 500 folders, 500 syncs run on every scan. And while the NAS is away, each project's sync fails on its own: after an hour each tells its owner, so 40 projects mean 40 notices in the bell and, for a member who keeps [Email me actionable alerts](/platform/member/preferences#notification-email) on, 40 e-mails, and none of them has a switch of its own. [Use a Synology NAS with Tale](/self-hosted/configuration/synology-nas) says more of what a NAS needs.
