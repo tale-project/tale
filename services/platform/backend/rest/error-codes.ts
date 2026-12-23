@@ -189,6 +189,10 @@ export const REST_ERROR_CODES = [
   'PROJECT_AGENT_TOOL_UNKNOWN',
   'PROJECT_ARCHIVED',
   'PROJECT_DUPLICATE_EXTERNAL_ID',
+  // An `externalItemId` that begins with `webdav-folder:`, the key the
+  // platform keeps for the projects Projects from folders makes (PROJ-R31).
+  // The door's own validation answers a blank or over-long one first.
+  'PROJECT_EXTERNAL_ITEM_ID_INVALID',
   'PROJECT_FORBIDDEN',
   'PROJECT_HAS_BOUND_AUTOMATIONS',
   'PROJECT_HAS_PROTECTED_RECORDS',
