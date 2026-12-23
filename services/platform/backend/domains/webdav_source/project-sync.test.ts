@@ -13,7 +13,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { findOrganizationMember } from '../../auth/membership.ts';
 import { probeConnection, statEntry } from '../../core/webdav_source/client.ts';
-import { WebdavSourceError } from '../../core/webdav_source/connection.ts';
+import {
+  WebdavSourceError,
+  baseName,
+  folderKey,
+  folderScope,
+} from '../../core/webdav_source/connection.ts';
 import { addJobInTx } from '../../jobs/enqueue.ts';
 import { emitHintInTx } from '../../realtime/outbox.ts';
 import { SyncConfigError } from '../onedrive/service.ts';
@@ -27,6 +32,7 @@ import {
 import {
   assertMayStopWebdavSync,
   createWebdavProjectSyncConfig,
+  findOverlappingWebdavSync,
   listWebdavProjectSyncConfigs,
 } from './project-sync.ts';
 import {
@@ -190,24 +196,53 @@ function configTable(
           .map(view),
       );
     }
-    if (statement.text.includes('starts_with(item_id')) {
-      // The syncs of the organization at, above or below one folder: the
-      // folder and each folder above it by item id, and anything whose id
-      // starts with the folder's own followed by a slash.
-      const [orgId, ids, below, except] = params as [
-        string,
-        string[],
-        string,
+    if (statement.text.startsWith('UPDATE app.webdav_sync_configs SET')) {
+      // What a repeat of the door writes down of where the folder sits now.
+      const [parentPath, itemName, , id, orgId] = params as [
         string | null,
+        string,
+        number,
+        string,
+        string,
       ];
+      const row = rows.find((r) => r.id === id && r.orgId === orgId);
+      if (row === undefined) return Promise.resolve([]);
+      row.parentPath = parentPath;
+      row.itemName = itemName;
+      return Promise.resolve([view(row)]);
+    }
+    if (statement.text.includes('starts_with(item_id')) {
+      // The syncs of the organization at, above or below one folder: by item
+      // id for a sync known by a path (the folder and each folder above it,
+      // and anything whose id starts with the folder's own followed by a
+      // slash), and by the path it was last seen at for a project's sync known
+      // by its folder's key, which holds no path in its id.
+      const [orgId, ids, below, keyPrefix, heldPaths, belowPath, except] =
+        params as [
+          string,
+          string[],
+          string,
+          string,
+          string[],
+          string,
+          string | null,
+        ];
+      const seenAt = (row: Row): string =>
+        `${row.parentPath === '/' ? '' : row.parentPath}/${row.itemName}`;
       return Promise.resolve(
         rows
           .filter(
             (row) =>
               row.orgId === orgId &&
-              (ids.includes(row.itemId) || row.itemId.startsWith(below)) &&
+              (ids.includes(row.itemId) ||
+                row.itemId.startsWith(below) ||
+                (row.projectId !== null &&
+                  row.parentPath !== null &&
+                  row.itemId.startsWith(keyPrefix) &&
+                  (heldPaths.includes(seenAt(row)) ||
+                    seenAt(row).startsWith(belowPath)))) &&
               (except === null || row.projectId !== except) &&
-              (!statement.text.includes('project_id IS NOT NULL') ||
+              (!statement.text.includes('AND project_id IS NOT NULL') ||
                 row.projectId !== null),
           )
           .map((row) => ({
@@ -290,6 +325,52 @@ function connected() {
     isCollection: true,
   });
 }
+
+/** The ids a server gives the folders of a project's parent: the parent has
+ * one, and so has Alpha, under either of the names it has had. */
+const FOLDER_IDS: Record<string, string | undefined> = {
+  '/Projects': 'oc-fileid:100',
+  '/Projects/Alpha': 'oc-fileid:8841',
+  '/Projects/Alpha 2027': 'oc-fileid:8841',
+  '/Projects/Beta': 'oc-fileid:8842',
+  '/Clients': 'oc-fileid:100',
+  '/Clients/Alpha': 'oc-fileid:8841',
+};
+
+/** A server that answers for each path the id it is given above, and none for
+ * a path that is not. Every path is a folder. */
+function serverGivesIds(ids: Record<string, string | undefined> = FOLDER_IDS) {
+  vi.mocked(statEntry).mockImplementation((_session, path) => {
+    const id = ids[path];
+    return Promise.resolve({
+      path,
+      name: baseName(path),
+      size: 0,
+      isCollection: true,
+      ...(id === undefined ? {} : { fileId: id }),
+    });
+  });
+}
+
+/** The key a project's sync is known by: the member, the id the server gives
+ * the folder it sits under, and the folder's own. */
+function keyOf(
+  remoteId: string,
+  parentRemoteId: string | null = 'oc-fileid:100',
+  memberId = 'ada',
+): string {
+  return folderKey(
+    folderScope({ memberId, parentRemoteId, normalizedBase: BASE }),
+    remoteId,
+  );
+}
+
+/** What the connector asks for Alpha, with the id and the parent it listed. */
+const WITH_ID = {
+  ...ASK,
+  remoteId: 'oc-fileid:8841',
+  parentPath: '/Projects',
+};
 
 /** Who asks: a member of the organization with this role, in these teams. */
 function asking(role: string, teamIds: string[] = []) {
@@ -609,20 +690,17 @@ describe('a project has one sync', () => {
   });
 
   it('keeps the sync as it was when asked for another folder, and says so [WDSRC-R22]', async () => {
-    const { sql, rows } = configTable();
-    const first = await createWebdavProjectSyncConfig(sql, {
-      ...ASK,
-      remoteId: '8841',
-      parentPath: '/Projects',
-    });
+    serverGivesIds();
+    const { sql, rows, statements } = configTable();
+    const first = await createWebdavProjectSyncConfig(sql, WITH_ID);
     vi.clearAllMocks();
     asking('editor');
     vi.mocked(loadProjectOrThrow).mockResolvedValue(project());
 
     const other = await createWebdavProjectSyncConfig(sql, {
       ...ASK,
-      remotePath: '/Projects/Alpha 2027',
-      remoteId: '9999',
+      remotePath: '/Projects/Beta',
+      remoteId: 'oc-fileid:8842',
       parentPath: '/Projects',
     });
 
@@ -630,9 +708,12 @@ describe('a project has one sync', () => {
     // Unchanged: the folder, the id and the owner are the first sync's.
     expect(other.config).toEqual(first.config);
     expect(other.config.remotePath).toBe('/Projects/Alpha');
-    expect(other.config.remoteId).toBe('8841');
+    expect(other.config.remoteId).toBe('oc-fileid:8841');
     expect(rows).toHaveLength(1);
     expect(resolveWebdavSession).not.toHaveBeenCalled();
+    expect(statements.filter((s) => s.text.startsWith('UPDATE'))).toHaveLength(
+      0,
+    );
   });
 
   it('does not wake a sync that was stopped [WDSRC-R22]', async () => {
@@ -803,22 +884,136 @@ describe('a server folder is synced once', () => {
   });
 });
 
+describe('a project’s sync known by its folder’s key holds its folder as a path does [WDSRC-R23]', () => {
+  // The key holds no path, so the folder is held by where it was last seen:
+  // the folder it sits under and its name.
+  const beta: Row = {
+    id: 'cfg-beta',
+    orgId: 'org-1',
+    userId: 'noah',
+    itemId: keyOf('oc-fileid:8842', 'oc-fileid:100', 'noah'),
+    itemName: 'Beta',
+    itemPath: null,
+    projectId: 'proj-2',
+    remoteId: 'oc-fileid:8842',
+    parentPath: '/Projects',
+    status: 'active',
+  };
+  const asksFor = (db: Sql, remotePath: string, projectsOnly = false) =>
+    findOverlappingWebdavSync(db, {
+      organizationId: 'org-1',
+      baseUrl: BASE,
+      remotePath,
+      ...(projectsOnly ? { projectsOnly: true } : {}),
+    });
+
+  it.each([
+    ['the same folder', '/Projects/Beta'],
+    ['a folder above it', '/Projects'],
+    ['a folder inside it', '/Projects/Beta/2026'],
+    ['a file inside it', '/Projects/Beta/Offer.pdf'],
+  ])(
+    'refuses a project’s sync for %s, before the server is dialled [WDSRC-R23]',
+    async (_where, asked) => {
+      const { sql, rows } = configTable([beta]);
+
+      const error = await refusal(
+        createWebdavProjectSyncConfig(sql, { ...ASK, remotePath: asked }),
+      );
+
+      expect(error).toMatchObject({
+        code: 'SYNC_CONFIG_CONFLICT',
+        status: 409,
+      });
+      expect(rows).toEqual([beta]);
+      expect(probeConnection).not.toHaveBeenCalled();
+    },
+  );
+
+  it('lets a sibling, a name that only starts like the folder’s, and another project’s folder under another parent be [WDSRC-R23]', async () => {
+    serverGivesIds();
+    for (const held of [
+      { ...beta, itemName: 'Alpha2' },
+      { ...beta, itemName: 'Gamma' },
+      { ...beta, parentPath: '/Archive' },
+    ]) {
+      const { sql } = configTable([held]);
+
+      const result = await createWebdavProjectSyncConfig(sql, WITH_ID);
+
+      expect(result.outcome).toBe('created');
+    }
+  });
+
+  it('keeps the library out of the folder, and anything above it, by the same reading [WDSRC-R23]', async () => {
+    const { sql } = configTable([beta]);
+
+    for (const asked of [
+      '/Projects/Beta',
+      '/Projects/Beta/2026',
+      '/Projects',
+    ]) {
+      expect(await asksFor(sql, asked, true)).toMatchObject({
+        configId: 'cfg-beta',
+        projectId: 'proj-2',
+      });
+    }
+    // A sibling of the folder, and the folder of nothing, are the library's.
+    expect(await asksFor(sql, '/Projects/Alpha', true)).toBeNull();
+    expect(await asksFor(sql, '/Archive', true)).toBeNull();
+  });
+
+  it('holds the whole server through a project’s sync, and no other organization’s [WDSRC-R23]', async () => {
+    const { sql } = configTable([
+      beta,
+      { ...beta, id: 'cfg-x', orgId: 'org-2' },
+    ]);
+
+    expect(await asksFor(sql, '/', true)).toMatchObject({
+      configId: 'cfg-beta',
+    });
+    expect(
+      await findOverlappingWebdavSync(sql, {
+        organizationId: 'org-3',
+        baseUrl: BASE,
+        remotePath: '/',
+        projectsOnly: true,
+      }),
+    ).toBeNull();
+  });
+
+  it('holds a folder at the top of the server under its own name [WDSRC-R23]', async () => {
+    const { sql } = configTable([
+      { ...beta, parentPath: '/', itemName: 'Beta' },
+    ]);
+
+    expect(await asksFor(sql, '/Beta', true)).toMatchObject({
+      configId: 'cfg-beta',
+    });
+    expect(await asksFor(sql, '/Beta/2026', true)).toMatchObject({
+      configId: 'cfg-beta',
+    });
+    expect(await asksFor(sql, '/Beta2', true)).toBeNull();
+  });
+});
+
 describe('what a sync remembers of its root', () => {
   it('keeps the server’s id of the folder and the folder it sits under, and gives them back [WDSRC-R24]', async () => {
+    serverGivesIds();
     const { sql, statements } = configTable();
 
     const { config } = await createWebdavProjectSyncConfig(sql, {
       ...ASK,
-      remoteId: '  8841  ',
+      remoteId: '  oc-fileid:8841  ',
       parentPath: '/Projects/',
     });
 
-    expect(config.remoteId).toBe('8841');
+    expect(config.remoteId).toBe('oc-fileid:8841');
     expect(config.parentPath).toBe('/Projects');
     const insert = statements.find((s) =>
       s.text.startsWith('INSERT INTO app.webdav_sync_configs'),
     );
-    expect(insert?.values).toContain('8841');
+    expect(insert?.values).toContain('oc-fileid:8841');
     expect(insert?.values).toContain('/Projects');
   });
 
@@ -861,16 +1056,304 @@ describe('what a sync remembers of its root', () => {
     ).toMatchObject({ code: 'SYNC_REMOTE_ID_INVALID' });
   });
 
-  it('is not what the sync’s item id says: the id keeps its meaning [WDSRC-R24]', async () => {
+  it('is known by its path, as every library sync is, when it is given the id or the parent but not both [WDSRC-R24]', async () => {
+    serverGivesIds();
+    for (const given of [
+      { remoteId: 'oc-fileid:8841' },
+      { parentPath: '/Projects' },
+    ]) {
+      const { sql } = configTable();
+
+      const { config } = await createWebdavProjectSyncConfig(sql, {
+        ...ASK,
+        ...given,
+      });
+
+      expect(config.itemId).toBe(idOf('/Projects/Alpha'));
+      expect(config.remotePath).toBe('/Projects/Alpha');
+    }
+  });
+});
+
+describe('a sync made with the folder’s id is known by the folder’s key [WDSRC-R24]', () => {
+  it('is registered under the key of the member, the id of the parent and the id of the folder, which names no address, path or name [WDSRC-R24]', async () => {
+    serverGivesIds();
+    const { sql, rows, statements } = configTable();
+
+    const { outcome, config } = await createWebdavProjectSyncConfig(
+      sql,
+      WITH_ID,
+    );
+
+    expect(outcome).toBe('created');
+    expect(config.itemId).toBe(keyOf('oc-fileid:8841'));
+    expect(config).toMatchObject({
+      remoteId: 'oc-fileid:8841',
+      parentPath: '/Projects',
+      itemName: 'Alpha',
+      // Where the folder was last seen, made of the parent and the name.
+      remotePath: '/Projects/Alpha',
+      itemPath: null,
+    });
+    for (const named of ['nas.example', '/dav', 'https', 'Projects', 'Alpha']) {
+      expect(config.itemId).not.toContain(named);
+    }
+    expect(rows[0]?.itemId).toBe(config.itemId);
+    const insert = statements.find((s) =>
+      s.text.startsWith('INSERT INTO app.webdav_sync_configs'),
+    );
+    expect(insert?.values).toContain(config.itemId);
+    // The folder is asked for with its id, and so is the folder it sits under.
+    expect(statEntry).toHaveBeenCalledWith(
+      expect.anything(),
+      '/Projects/Alpha',
+      {
+        ids: true,
+      },
+    );
+    expect(statEntry).toHaveBeenCalledWith(expect.anything(), '/Projects', {
+      ids: true,
+    });
+  });
+
+  it('builds the key on the address only when the server gives the parent no id [WDSRC-R24]', async () => {
+    serverGivesIds({ ...FOLDER_IDS, '/Projects': undefined });
+    const { sql } = configTable();
+
+    const { config } = await createWebdavProjectSyncConfig(sql, WITH_ID);
+
+    expect(config.itemId).toBe(keyOf('oc-fileid:8841', null));
+    expect(config.itemId).not.toBe(keyOf('oc-fileid:8841'));
+  });
+
+  it('is another key for another member, who runs the sync under another connection [WDSRC-R24]', async () => {
+    serverGivesIds();
     const { sql } = configTable();
 
     const { config } = await createWebdavProjectSyncConfig(sql, {
-      ...ASK,
-      remoteId: '8841',
-      parentPath: '/Projects',
+      ...WITH_ID,
+      userId: 'noah',
     });
 
-    expect(config.itemId).toBe(idOf('/Projects/Alpha'));
+    expect(config.itemId).toBe(
+      keyOf('oc-fileid:8841', 'oc-fileid:100', 'noah'),
+    );
+    expect(config.itemId).not.toBe(keyOf('oc-fileid:8841'));
+  });
+
+  it('refuses a folder that does not carry the id it was asked to follow, and registers nothing [WDSRC-R24]', async () => {
+    const { sql, rows } = configTable();
+    // The folder was replaced since it was listed, or the server gives it no
+    // id any more: neither is the folder the sync was asked to follow.
+    for (const served of ['oc-fileid:9999', undefined]) {
+      serverGivesIds({ ...FOLDER_IDS, '/Projects/Alpha': served });
+
+      const error = await refusal(createWebdavProjectSyncConfig(sql, WITH_ID));
+
+      expect(error).toBeInstanceOf(SyncConfigError);
+      expect(error).toMatchObject({
+        code: 'SYNC_REMOTE_ID_MISMATCH',
+        status: 409,
+      });
+    }
+    expect(rows).toHaveLength(0);
+    expect(addJobInTx).not.toHaveBeenCalled();
+  });
+
+  it('still refuses a path that is a file, whatever id it is given [WDSRC-R24]', async () => {
+    vi.mocked(statEntry).mockResolvedValue({
+      path: '/Projects/Alpha',
+      name: 'Alpha',
+      size: 10,
+      isCollection: false,
+      fileId: 'oc-fileid:8841',
+    });
+    const { sql, rows } = configTable();
+
+    expect(
+      await refusal(createWebdavProjectSyncConfig(sql, WITH_ID)),
+    ).toMatchObject({ code: 'SYNC_ROOT_NOT_A_FOLDER' });
+    expect(rows).toHaveLength(0);
+  });
+
+  it('reads a refusal of the parent as the folder’s permission, not the password [WDSRC-R24]', async () => {
+    vi.mocked(statEntry).mockImplementation((_session, path) =>
+      path === '/Projects'
+        ? Promise.reject(new WebdavSourceError('UNAUTHORIZED', 'Refused.'))
+        : Promise.resolve({
+            path,
+            name: baseName(path),
+            size: 0,
+            isCollection: true,
+            fileId: 'oc-fileid:8841',
+          }),
+    );
+    const { sql, rows } = configTable();
+
+    expect(
+      await refusal(createWebdavProjectSyncConfig(sql, WITH_ID)),
+    ).toMatchObject({ code: 'FORBIDDEN' });
+    expect(markWebdavNeedsReauth).not.toHaveBeenCalled();
+    expect(rows).toHaveLength(0);
+  });
+});
+
+describe('asking again for a sync known by its folder’s key [WDSRC-R22]', () => {
+  /** Alpha's sync, made while the folder was `/Projects/Alpha`. */
+  async function made() {
+    serverGivesIds();
+    const table = configTable();
+    const first = await createWebdavProjectSyncConfig(table.sql, WITH_ID);
+    vi.clearAllMocks();
+    asking('editor');
+    vi.mocked(loadProjectOrThrow).mockResolvedValue(project());
+    connected();
+    return { ...table, first };
+  }
+  const updates = (statements: Statement[]) =>
+    statements.filter((s) => s.text.startsWith('UPDATE'));
+
+  it('answers the sync it has for the same id at a new name, writes down where the folder is, and dials nothing [WDSRC-R22]', async () => {
+    const { sql, rows, first, statements } = await made();
+
+    const again = await createWebdavProjectSyncConfig(sql, {
+      ...WITH_ID,
+      remotePath: '/Projects/Alpha 2027',
+    });
+
+    expect(again.outcome).toBe('existing');
+    expect(again.config.configId).toBe(first.config.configId);
+    // The sync is the same one, known by the same key: only where the folder
+    // sits moved.
+    expect(again.config.itemId).toBe(first.config.itemId);
+    expect(again.config).toMatchObject({
+      itemName: 'Alpha 2027',
+      remotePath: '/Projects/Alpha 2027',
+      parentPath: '/Projects',
+      remoteId: 'oc-fileid:8841',
+    });
+    expect(rows).toHaveLength(1);
+    expect(updates(statements)).toHaveLength(1);
+    expect(resolveWebdavSession).not.toHaveBeenCalled();
+    expect(readWebdavConnection).not.toHaveBeenCalled();
+    expect(probeConnection).not.toHaveBeenCalled();
+    expect(statEntry).not.toHaveBeenCalled();
+    expect(addJobInTx).not.toHaveBeenCalled();
+  });
+
+  it('answers the sync it has when the member connected the server again under another address [WDSRC-R22]', async () => {
+    const { sql, first, statements } = await made();
+    // The saved connection names another address now, and the same folder is
+    // asked for again with the id it has: the sync was never made for an address.
+    vi.mocked(readWebdavConnection).mockResolvedValue({
+      connected: true,
+      status: 'active',
+      baseUrl: 'https://nas.example.com',
+      username: 'ada',
+    });
+
+    const again = await createWebdavProjectSyncConfig(sql, WITH_ID);
+
+    expect(again.outcome).toBe('existing');
+    expect(again.config).toEqual(first.config);
+    expect(updates(statements)).toHaveLength(0);
+    expect(resolveWebdavSession).not.toHaveBeenCalled();
+  });
+
+  it('follows the folder it sits under when that was renamed, so the projects are found under the new base [WDSRC-R22]', async () => {
+    const { sql, first } = await made();
+
+    const again = await createWebdavProjectSyncConfig(sql, {
+      ...ASK,
+      remotePath: '/Clients/Alpha',
+      remoteId: 'oc-fileid:8841',
+      parentPath: '/Clients',
+    });
+
+    expect(again.outcome).toBe('existing');
+    expect(again.config.configId).toBe(first.config.configId);
+    expect(again.config.itemId).toBe(first.config.itemId);
+    expect(again.config).toMatchObject({
+      parentPath: '/Clients',
+      remotePath: '/Clients/Alpha',
+    });
+    const under = (parentPath: string) =>
+      listWebdavProjectSyncConfigs(sql, {
+        organizationId: 'org-1',
+        parentPath,
+      });
+    expect((await under('/Clients')).map((c) => c.configId)).toEqual([
+      first.config.configId,
+    ]);
+    expect(await under('/Projects')).toEqual([]);
+  });
+
+  it('says another folder for another id, and writes nothing [WDSRC-R22]', async () => {
+    const { sql, first, statements } = await made();
+
+    const other = await createWebdavProjectSyncConfig(sql, {
+      ...WITH_ID,
+      remotePath: '/Projects/Beta',
+      remoteId: 'oc-fileid:8842',
+    });
+
+    expect(other.outcome).toBe('other_folder');
+    expect(other.config).toEqual(first.config);
+    expect(updates(statements)).toHaveLength(0);
+  });
+
+  it('writes nothing when it is asked again for the folder where it is [WDSRC-R22]', async () => {
+    const { sql, statements } = await made();
+
+    await createWebdavProjectSyncConfig(sql, WITH_ID);
+    await createWebdavProjectSyncConfig(sql, WITH_ID);
+
+    expect(updates(statements)).toHaveLength(0);
+  });
+
+  it('does not wake a sync that was stopped, though it writes down where its folder is [WDSRC-R22]', async () => {
+    const { sql, rows } = await made();
+    if (rows[0] !== undefined) rows[0].status = 'inactive';
+
+    const again = await createWebdavProjectSyncConfig(sql, {
+      ...WITH_ID,
+      remotePath: '/Projects/Alpha 2027',
+    });
+
+    expect(again.outcome).toBe('existing');
+    expect(again.config.status).toBe('inactive');
+    expect(again.config.itemName).toBe('Alpha 2027');
+    expect(addJobInTx).not.toHaveBeenCalled();
+  });
+
+  it('keeps the parent it has when the call names none, and compares by path when it names no id [WDSRC-R22]', async () => {
+    const { sql } = await made();
+
+    const sameId = await createWebdavProjectSyncConfig(sql, {
+      ...ASK,
+      remoteId: 'oc-fileid:8841',
+    });
+    const samePath = await createWebdavProjectSyncConfig(sql, ASK);
+    const otherPath = await createWebdavProjectSyncConfig(sql, {
+      ...ASK,
+      remotePath: '/Projects/Beta',
+    });
+
+    expect(sameId.outcome).toBe('existing');
+    expect(sameId.config.parentPath).toBe('/Projects');
+    expect(samePath.outcome).toBe('existing');
+    expect(otherPath.outcome).toBe('other_folder');
+  });
+
+  it('is refused for a project that was archived, as every call is [WDSRC-R20]', async () => {
+    const { sql } = await made();
+    vi.mocked(loadProjectOrThrow).mockResolvedValue(
+      project({ archivedAt: 1_700_000_000_000 }),
+    );
+
+    expect(
+      await refusal(createWebdavProjectSyncConfig(sql, WITH_ID)),
+    ).toMatchObject({ code: 'PROJECT_ARCHIVED' });
   });
 });
 
@@ -937,6 +1420,34 @@ describe('the projects under one parent folder', () => {
       parentPath: '/Projects',
       remotePath: '/Projects/Alpha',
     });
+  });
+
+  it('says where a sync known by its folder’s key last saw its folder, and where it sits when its parent has no path [WDSRC-R25]', async () => {
+    const { sql } = configTable([
+      row({
+        id: 'c-k',
+        itemId: keyOf('oc-fileid:8841'),
+        itemName: 'Alpha 2027',
+        projectId: 'p-k',
+        remoteId: 'oc-fileid:8841',
+      }),
+      row({
+        id: 'c-p',
+        itemId: idOf('/Projects/Plain'),
+        itemName: 'Plain',
+        projectId: 'p-p',
+      }),
+    ]);
+
+    const listed = await listWebdavProjectSyncConfigs(sql, {
+      organizationId: 'org-1',
+      parentPath: '/Projects',
+    });
+
+    expect(listed.map((c) => [c.itemName, c.remotePath, c.remoteId])).toEqual([
+      ['Alpha 2027', '/Projects/Alpha 2027', 'oc-fileid:8841'],
+      ['Plain', '/Projects/Plain', null],
+    ]);
   });
 
   it('never reads another organization’s syncs, nor the library’s [WDSRC-R25]', async () => {

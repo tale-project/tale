@@ -104,17 +104,21 @@ the library, as before.
 
 ### ODRIVE-R11 · A sync leaves a document of the same file in the other place as it is
 
-A source file is one document of the organization. When the same file is already a document of the
-library or of another project, a project's sync neither adopts, moves nor refreshes it; and when it
-is already a document of a project, the library's sync of the same server does not either, whether
-it is a run or a one-time import. Either way the document stays where it was and the file counts as
-failed in the run's status. So a folder, or a folder inside it, is not to be synced into the library
-and into a project at once, whichever came first.
+A source file a sync knows by its path is one document of the organization. When the same file is
+already a document of the library or of another project, a project's sync neither adopts, moves nor
+refreshes it; and when it is already a document of a project, the library's sync of the same server
+does not either, whether it is a run or a one-time import. Either way the document stays where it was
+and the file counts as failed in the run's status. So a folder, or a folder inside it, is not to be
+synced into the library and into a project at once, whichever came first. A project's sync that knows
+its files by the key of its folder has ids of its own (WDSRC-R35) and never meets the library's
+document of the same file: registration, which refuses the second sync of a folder (WDSRC-R23), is
+what keeps the two places apart.
 
-- **Example**: Noah mirrors the whole share into the library. Alpha's sync finds `Offer.pdf` there →
-  the library's document is untouched, and the run says one file failed.
-- **Example**: Alpha already mirrors `Offer.pdf`. Noah syncs the whole share into the library →
-  Alpha's document stays in Alpha, bound to Alpha's sync, and the library's run says one file failed.
+- **Example**: Noah mirrors the whole share into the library. Alpha's sync, made without its folder's
+  id, finds `Offer.pdf` there → the library's document is untouched, and the run says one file failed.
+- **Example**: Alpha, made without its folder's id, already mirrors `Offer.pdf`. Noah syncs the whole
+  share into the library → Alpha's document stays in Alpha, bound to Alpha's sync, and the library's
+  run says one file failed.
 
 ### ODRIVE-R12 · An archived project pauses its sync, and a restored one resumes it
 

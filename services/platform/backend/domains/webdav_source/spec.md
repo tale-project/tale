@@ -235,23 +235,28 @@ connected folder are refused, and nothing is registered.
 - **Example**: Ada asks for `/Projects/Alpha`, which her account may not read → refused as
   forbidden, nothing is registered, and her connection stays usable.
 
-### WDSRC-R22 · A project has one sync, and asking again changes nothing
+### WDSRC-R22 · A project has one sync, and asking again does not make another
 
-The project is the key. When it already has a sync, that sync is the answer, as it was, and the
-server is not asked: `existing` for the same folder, `other_folder` for another — pointing a
-project's sync at another folder is not done here. A folder is a server and a path, so the same
-path on another address than the one the member's saved connection names is another folder. A stopped sync is answered as stopped, not
-woken. A new sync queues its first run and makes no folder: its files will sit at the project's
-root, so it has no library path (`item_path` is empty) and the server folder's name is only what
-notices call it.
+The project is the key. When it already has a sync, that sync is the answer and the server is not
+asked: `existing` for the same folder, `other_folder` for another — pointing a project's sync at
+another folder is not done here. A sync made with its folder's id (WDSRC-R24) is the same folder
+whenever the id is the same, whatever path or address it is asked for now: it answers `existing` and
+writes down where the folder sits now, its name and the folder it sits under, and nothing else; a
+different id answers `other_folder`. A sync made without an id is a server and a path, so the same
+path on another address than the one the member's saved connection names is another folder. A stopped
+sync is answered as stopped, not woken. A new sync queues its first run and makes no folder: its
+files will sit at the project's root, so it has no library path (`item_path` is empty) and the
+server folder's name is only what notices call it.
 
 - **Example**: The connector registers Alpha for `/Projects/Alpha` twice → there is one sync, and
   the second answer says it already existed.
-- **Example**: The NAS folder was renamed to `/Projects/Alpha 2027` and the connector asks again
-  → the answer is the first sync, unchanged, and says it kept the other folder.
+- **Example**: The NAS folder was renamed to `/Projects/Alpha 2027` and the connector asks again with
+  the folder's id → the answer is the first sync, which now says its folder is called `Alpha 2027`,
+  and the project is the same.
 - **Example**: Ada connected the NAS again under a new address, and the connector asks for
-  `/Projects/Alpha` once more → the answer is the first sync, unchanged, and says it is another
-  folder: that sync was made for the old address and fails until it is connected again.
+  `/Projects/Alpha` with the same id → the answer is the first sync, and nothing is written.
+- **Example**: The connector asks, for Alpha's project, for `/Projects/Beta`, which has another id →
+  the answer says it is another folder, and Alpha's sync is as it was.
 
 ### WDSRC-R23 · A server folder is synced once per organization
 
@@ -260,29 +265,36 @@ A server folder that the library or another project already syncs is refused
 cannot be kept up to date in two places. So is a folder inside a synced one and a folder that holds
 one, a stopped sync included, whichever of the two is registered second: a project's sync is
 refused before the server is dialled, and the library's sync import before anything is registered.
-Another organization's server and path are its own.
+Another organization's server and path are its own. A project's sync made with its folder's id names
+no server, so it holds the path its folder was last seen at, and a path of any server meets it.
 
 - **Example**: Noah's library sync holds `/Projects/Beta`. The connector registers a project for
   the same folder → refused, and Noah's sync is as it was.
 - **Example**: Alpha's project syncs `/Projects/Alpha`. Noah picks `/Projects` for a library sync →
   refused, nothing is registered, and Alpha's sync is as it was.
 
-### WDSRC-R24 · A sync keeps the server's id of its folder and the folder it sits under
+### WDSRC-R24 · A sync made with its folder's id and parent is known by the folder's key
 
 Both are optional and stored as given; the parent must be the folder the root sits directly under,
-and any other is refused (`SYNC_PARENT_MISMATCH`). Nothing a run does reads either: they are what a
-later run needs to find the folder again when its path vanishes. The sync's identity is what it
-always was, `webdav:<server>#<path>`.
+and any other is refused (`SYNC_PARENT_MISMATCH`). Given both, the sync is known by the folder's key
+(WDSRC-R33), not by a path, and the server must say that the folder at the path has that id, or
+nothing is registered (`SYNC_REMOTE_ID_MISMATCH`): the list the call was made from is older than the
+server. Every run then finds the folder by the id (WDSRC-R36). Given one of them, or neither, the
+sync is what a library sync is, known by `webdav:<server>#<path>`, and follows nothing.
 
-- **Example**: The connector registers `/Projects/Alpha` with the server's id `8841` and the parent
-  `/Projects` → both are kept and read back. It names `/Archive` as the parent → refused.
+- **Example**: The connector registers `/Projects/Alpha` with the id the server gives it and the
+  parent `/Projects` → both are kept and read back, and the sync is known by the key of that id. It
+  names `/Archive` as the parent → refused.
+- **Example**: Noah deleted `Alpha` and made another folder of that name after the connector listed
+  it, and the connector registers the folder with the old id → the server gives the new folder another
+  id, so nothing is registered.
 
 ### WDSRC-R25 · The syncs of the projects under one parent folder can be listed
 
 Asking for a parent folder answers the organization's syncs that record it as the folder their root
-sits directly under, each with its project, the server's id of the folder, its name and its
-status — stopped and failing ones too — in the order of their names. The path is read
-however it is written. Another organization's syncs are never in the answer, nor are the library's.
+sits directly under, each with its project, the server's id of the folder, its name, where it was
+last seen and its status — stopped and failing ones too — in the order of their names. The path is
+read however it is written. Another organization's syncs are never in the answer, nor are the library's.
 
 - **Example**: Alpha and Beta sit under `/Projects`, Gamma under `/Archive`, and another
   organization also has a `/Projects` → asking for `/Projects` answers Alpha and Beta, once each.
@@ -557,12 +569,18 @@ documents it has. A library sync is made for one address and fails when the conn
   with 40 projects, 40 notices and 40 top-folder checks per scan from one account. The engine keeps
   no episode per server.
 - **The same server folder in the library and in a project**: a folder must not be synced into the
-  library and into a project at once. One file is one document of the organization
-  (`documents_org_external_unique`), so WDSRC-R23 refuses the second sync of a folder, of a folder
-  inside it and of one that holds it, and a file that still meets a document in the other place (a
-  one-time import into the library of a project's file, two syncs registered at the same moment)
-  fails there and leaves that document as it is (ODRIVE-R11). Mirroring a file in two places needs
-  the document's identity to include where it is filed, a key every writer of documents uses.
+  library and into a project at once, and WDSRC-R23 refuses the second sync of a folder, of a folder
+  inside it and of one that holds it. A file of a sync known by a path is one document of the
+  organization (`documents_org_external_unique`), and one that meets a document in the other place
+  fails there and leaves that document as it is (ODRIVE-R11). A file of a project's sync known by its
+  folder's key has an id of its own (WDSRC-R35), so it never meets the library's document of the same
+  file: two syncs registered at the same moment, and a one-time import into the library of a project's
+  file, mirror the file twice. Mirroring a file in two places on purpose is not what the identity
+  was built for.
+- **A project's folder meets a library sync of another server's path**: a sync known by its folder's
+  key names no server, so WDSRC-R23 holds it by the path its folder was last seen at, on any server,
+  and a library sync of `/Projects` on a second server is refused beside it. The path is as old as the
+  last run or call that wrote it, so a folder renamed on the server is held by its old name until then.
 - **No screen registers a project's sync**; the connector does, through the door above.
 - **A project's sync registered during a rolling release**: an instance still on the previous image
   knows no project, would pick the sync's job up and run it as a library sync. Nothing prevents the

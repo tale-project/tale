@@ -213,7 +213,8 @@ export function parseWebdavItemId(
   return { baseUrl, path };
 }
 
-const FOLDER_KEY_PREFIX = 'webdav-folder:';
+/** What every folder key, and every item id built on one, begins with. */
+export const FOLDER_KEY_PREFIX = 'webdav-folder:';
 
 /** The longest outside identity a project takes (its `external_item_id`): the
  * projects domain's `PROJECT_EXTERNAL_ITEM_ID_MAX`. A core module does not
