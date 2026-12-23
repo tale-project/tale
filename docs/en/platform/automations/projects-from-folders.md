@@ -3,7 +3,7 @@ title: Turn every folder of your NAS into a project
 description: Make a project from each folder inside one NAS folder, named after it and filled with its own files, with an automation that follows renames and waits until the NAS is connected.
 ---
 
-Tale can keep one project for each folder inside a folder of your NAS, as long as its WebDAV server gives every folder an id. A new folder becomes a project named after it, a renamed folder renames its project, and each project receives the files of its own folder and no other. The **Projects from folders** [template](/platform/automations/templates#folder-projects-sync-projects) does this on a schedule, every hour to start with. It only reads the NAS: the NAS decides the names, and nothing you do to a project in Tale changes a folder.
+Tale can keep one project for each folder inside a folder of your NAS, as long as its WebDAV server gives every folder an id. A new folder becomes a project named after it, a renamed folder renames its project and keeps its files, and each project receives the files of its own folder and no other. The **Projects from folders** [template](/platform/automations/templates#folder-projects-sync-projects) does this on a schedule, every hour to start with. It only reads the NAS: the NAS decides the names, and nothing you do to a project in Tale changes a folder.
 
 ## Before you start {#before-you-start}
 
@@ -74,7 +74,7 @@ Select **Run now** in the **Trigger** section and confirm with **Start run**, or
 A run reads the folders directly inside the base folder, in path order, at most 500, four at a time, and for at most five minutes. For each folder it does the following, and a folder that fails never stops the others.
 
 - **Finds the folder's project by the id the server gives the folder**, never by its name or path. A folder without a project gets one, named after the folder. A name is trimmed first and cut at 80 characters with an ellipsis, because a project name holds no more. Marks that redraw the text beside them, such as a right-to-left override, are left out, and a folder whose name draws nothing fails alone. A scheduled run makes the project as the automation itself, not as a person.
-- **Renames the project when the folder's name differs.** The NAS decides, in one direction: a rename on the NAS reaches the project at the next run, a name changed by hand in Tale is set back at the next run, and nothing in Tale ever renames a folder. A name that is already right writes nothing.
+- **Renames the project when the folder's name differs.** The NAS decides, in one direction: a rename on the NAS reaches the project at the next run, a name changed by hand in Tale is set back at the next run, and nothing in Tale ever renames a folder. A name that is already right writes nothing. The project keeps its files: its sync finds the folder under its new name by the folder's id, so no file is read again. [What a rename, a move or a new address does](#follows) lists the cases.
 - **Gives the project one sync of its own folder.** The files of that folder appear directly in the project's **Knowledge** tab, with no folder named after the NAS folder, and only there: the library does not receive them. They cannot be deleted in the project; remove them on the NAS. [How a sync works](/platform/knowledge/webdav-import#how-a-sync-works) says when they arrive.
 - **Leaves an archived project alone.** It is neither renamed nor synced, and its folder is reported as skipped. Restore the project to let the next run catch up. Archive a project you no longer need rather than deleting it: while its folder is still on the NAS, the next run would make a project for it again.
 
@@ -90,6 +90,19 @@ The run's output holds the result:
 | `truncated` | `true` when the list of folders is only a part of the base folder. Either it holds more than 500 folders, and those after the 500th, in path order, get no project, or the server cut its own answer, which a folder with very many entries, files included, can cause. Spread the folders over several base folders and use the template once for each. |
 | `folders` | One row per folder: its `name`, `path` and `remoteId`, the `projectId`, and an `action`, one of `created`, `renamed`, `unchanged`, `skipped`, `failed` or `gone`. A failed row also holds an `error`. |
 
+## What a rename, a move or a new address does {#follows}
+
+The sync of each project knows its folder by the id the server gives it, never by its path or by the NAS's address. At the start of every run it asks the server whether the folder is still where it last saw it and, if it is not, looks for the id among the folders of the base folder. It never looks for a name. What each change on the NAS does:
+
+| On the NAS | What the project and its sync do |
+| --- | --- |
+| A folder is renamed | The next run of the automation renames the project. The project's sync finds the folder under its new name at its next run and goes on: the files are the same documents, and none is read again. |
+| Two folders swap names | Each project is renamed to its folder's new name and keeps its own files. No file changes projects. |
+| A folder is moved out of the base folder, or deleted | The project's sync fails, and its message begins `No folder inside "/Clients" has the id of the folder this project syncs`, with your base folder in place of `/Clients`. Its files stay, and the automation reports the project as `gone`. Archive the project to stop the sync trying: the sync of an archived project rests. |
+| A folder is deleted and a new one takes its name | The new folder is another folder. It gets a project of its own, and the sync of the old project never takes it for its folder. |
+| The base folder is renamed or moved | The run fails with **The base folder couldn't be read**, and the sync of every project fails and says that the base folder was not found. Name the new path in `baseFolder`, as [Set it up](#set-up) shows. The next run finds the same projects, and their syncs go on with the same files. |
+| The NAS is reached at another address | Connect the NAS again from **Knowledge > Documents**, with the same member and the new address. The same projects are found, and their syncs read through the new address and keep their files. Library syncs made for the old address still fail until you connect that address again or start them anew. A server that gives the base folder no id of its own is the exception: its projects are told apart by the address too, and a new address makes new projects. |
+
 ## When a folder is gone {#folder-gone}
 
 A project whose folder the server no longer lists in the base folder is reported as `gone`, and by default left as it is. Choose **Archive the project** under **When a folder is gone** to archive it instead; its sync stops while it is archived. No project is ever deleted. A folder you move out of the base folder counts as gone, too. Only projects whose sync runs under this member's connection to this server count: a second NAS with a share of the same name, or what another member's account sees of the same server, never makes a project gone here.
@@ -104,7 +117,7 @@ A connection the NAS refused is not waiting. When the NAS no longer accepts the 
 
 ## Which servers give folders an id {#folder-ids}
 
-Tale follows a folder through a rename by an id the server gives it. A server that gives none, gives some folders none, or gives two folders the same one is refused with **The server gives its folders no id**, and the run page says which. Nothing is written: without ids, a renamed folder would look like one folder gone and another one new.
+Tale follows a folder through a rename by an id the server gives it. A server that gives none, gives some folders none, or gives two folders the same one is refused with **The server gives its folders no id**, and the run page says which. Nothing is written: without ids, a renamed folder would look like one folder gone and another one new. The same id lets the project's sync find its folder again after a rename ([what that covers](#follows)).
 
 | Server | Gives folders an id |
 | --- | --- |
