@@ -613,6 +613,15 @@ describe('readMultistatus — the stable id a server serves', () => {
     ['with a tab in it', '<oc:fileid>12\t34</oc:fileid>'],
     ['with a control character in it', '<oc:fileid>12\u008534</oc:fileid>'],
     ['of 201 characters', `<oc:fileid>${'1'.repeat(201)}</oc:fileid>`],
+    [
+      'of 67 colons, which a key writes as 201 characters',
+      `<oc:fileid>${':'.repeat(67)}</oc:fileid>`,
+    ],
+    [
+      'of 23 characters of 3 bytes, which a key writes as 207',
+      `<oc:fileid>${'\u65e5'.repeat(23)}</oc:fileid>`,
+    ],
+    ['with a lone surrogate in it', '<oc:fileid>12\ud83434</oc:fileid>'],
     ['written twice', '<oc:fileid>1</oc:fileid><oc:fileid>2</oc:fileid>'],
     [
       'an href that holds nothing',
@@ -625,6 +634,14 @@ describe('readMultistatus — the stable id a server serves', () => {
   it('keeps a value of 200 characters, trimmed and composed [WDSRC-R27]', () => {
     expect(idOf(ok(`<oc:fileid>${'1'.repeat(200)}</oc:fileid>`))).toBe(
       `oc-fileid:${'1'.repeat(200)}`,
+    );
+    // Counted as a key writes it: 66 colons are 198 characters, 22 characters
+    // of 3 bytes are 198 too.
+    expect(idOf(ok(`<oc:fileid>${':'.repeat(66)}</oc:fileid>`))).toBe(
+      `oc-fileid:${':'.repeat(66)}`,
+    );
+    expect(idOf(ok(`<oc:fileid>${'\u65e5'.repeat(22)}</oc:fileid>`))).toBe(
+      `oc-fileid:${'\u65e5'.repeat(22)}`,
     );
     expect(idOf(ok('<oc:fileid>\n  12 34 \n</oc:fileid>'))).toBe(
       'oc-fileid:12 34',

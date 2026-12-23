@@ -304,10 +304,14 @@ following a renamed synced folder) is not covered here; see Not yet.
 Tale asks for `oc:fileid`, `DAV:resource-id` and `oc:id`, takes the first the server gives, and
 keeps it with its source (`oc-fileid:1234`), so a server that changes the property it serves never
 hands out one key for two folders. A property the server could not give, an empty value, one with a
-control character in it and one over 200 characters count as no id.
+control character or a broken character in it and one over 200 characters count as no id. The
+characters are counted as a folder's key writes them (WDSRC-R33), where a `:` takes three, so no id
+makes a key longer than a project can store.
 
 - **Example**: Ada's Nextcloud answers `oc:fileid` 1234 for `Alpha` → Tale knows `Alpha` as
   `oc-fileid:1234`; her NAS answers none → Tale knows no id for her folders.
+- **Example**: Noah's server answers `oc:fileid` with 70 colons, which a key writes as 210
+  characters → Tale takes it for no id, and reads his folder as one without.
 
 ### WDSRC-R28 · A server that refuses the request for ids is asked again without it
 
