@@ -147,6 +147,7 @@ function storeOver(world: World) {
     organizationId: string;
     runId: string;
     writes: boolean;
+    documents?: readonly { name: string; version: number }[];
   }> = [];
   const runs = new Map<string, ReturnType<typeof runOf>>();
 
@@ -384,6 +385,23 @@ describe('a step acts as its automation run, and only as one [CONN-R33]', () => 
     expect(h.opened).toEqual([
       { organizationId: 'org_1', runId: 'run_7', writes: true },
       { organizationId: 'org_1', runId: 'run_7', writes: false },
+    ]);
+  });
+
+  it('tells the store which subautomations the step sits in, so it can ask who saved each [CONN-R46]', async () => {
+    const h = harness(newWorld({ folders: [ACME] }));
+    const documents = [
+      { name: 'middle', version: 2 },
+      { name: 'inner', version: 7 },
+    ];
+    await h.sync({}, stepOf({ caller: { ...RUN_STEP, documents } }));
+    await h.preview({}, stepOf({ caller: { ...RUN_STEP, documents } }));
+    // A step of the run's own document tells it nothing of the kind.
+    await h.sync();
+    expect(h.opened).toEqual([
+      { organizationId: 'org_1', runId: 'run_7', writes: true, documents },
+      { organizationId: 'org_1', runId: 'run_7', writes: false, documents },
+      { organizationId: 'org_1', runId: 'run_7', writes: true },
     ]);
   });
 

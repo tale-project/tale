@@ -576,8 +576,11 @@ reach the projects it would make, for the teams it names, and fails if they do n
 A person's own NAS connection is used only by automations that person, or an admin, has set up.
 Before a step opens a member's WebDAV connection the run must be one the member, or an owner or
 admin, set up: the version that runs was saved by one of them, and a person who started the run,
-which chooses its input, is one of them too. A run a trigger started has its member from the
-trigger's fixed input, so the person the trigger remembers as having named that member (`AUTO-R81`)
+which chooses its input, is one of them too. A step that sits in a subautomation, a document the
+version that runs calls by name, answers for that document as well, and for each one between: every
+version the run walked to the step was saved by one of them, since the document that holds the step
+and the one that names the member are not always the one that runs. A run a trigger started has its
+member from the trigger's fixed input, so the person the trigger remembers as having named that member (`AUTO-R81`)
 must be one of them as well, whatever order the versions were saved and put live in; a member the
 trigger does not name came from the version's own document, which its author answers for. A
 version, or a person remembered, nobody can be named for (a platform's write, a person who left the
@@ -591,6 +594,10 @@ as a `sync`, so no server is asked and nothing is made.
   by an automation Mia or an admin set up, and nothing is made, until Lena or Mia saves a version.
   Noah starts the automation by hand and names Mia → it fails the same way. He changes only the
   base folder in its trigger → the runs still read Mia's NAS, since Lena named her.
+- **Example**: Lena, an Admin, set up the hourly "nightly" for Mia, and it calls "shared-sync", which
+  holds the step. Noah, a Developer, saves a new version of "shared-sync" and puts it live → the next
+  run of "nightly" fails and says Mia's connection is used only by an automation Mia or an admin set
+  up, though Lena saved "nightly"; no server is asked and nothing is made.
 - **Example**: Noah saves a version of Lena's pass with no such step and puts it live, names Ivy in
   its trigger, and puts Lena's first version live again → the next run fails and says Ivy's
   connection is used only by an automation Ivy or an admin set up, though Lena saved the version
@@ -670,9 +677,9 @@ row for each folder.
 - **Undecided: should the guard follow a member named some other way?** It reads the trigger input's
   `member`, the key the template uses, and a step of Projects from folders in a document's own
   nodes. A run is asked at its step all the same, so an automation that calls such an automation
-  through a `subautomation` step answers for the one who named the member in its own trigger and the
-  version that runs, but its trigger's save asks nothing. One that keeps the member under another
-  key is asked only who saved its version.
+  through a `subautomation` step answers for the one who named the member in its own trigger, the
+  version that runs and each subautomation it walks to the step, but its trigger's save asks nothing.
+  One that keeps the member under another key is asked only who saved its versions.
 - **Undecided: should the save of a version that names a member in a step refuse it at once?** Today
   a version that writes a member into its step is refused only when it runs (`CONN-R46`); the other
   reading refuses it at the save, as the trigger's save does.

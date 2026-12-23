@@ -207,6 +207,8 @@ function runOf(
   organizationId: string,
   auth: ProjectAuthContext,
   run: Pick<RunRow, 'name' | 'version' | 'startedBy'>,
+  /** The subautomations the step sits inside, outermost first. */
+  documents: ReadonlyArray<{ name: string; version: number }>,
 ): FolderProjectsRun {
   /** Members this run already knows to be active, with their rights. */
   const members = new Map<string, ProjectAuthContext>();
@@ -281,11 +283,13 @@ function runOf(
         return { ok: false, refusal: { kind: 'member_unknown', member } };
       }
       // A member's own connection is theirs to lend: before it is so much as
-      // opened, the run must be one the member, or an owner or admin, set up.
+      // opened, the run must be one the member, or an owner or admin, set up,
+      // and so must every subautomation the step sits in.
       if (
         !(await mayRunUseConnectionOf(sql, {
           organizationId,
           run,
+          ...(documents.length > 0 && { documents }),
           member,
         }))
       ) {
@@ -641,7 +645,7 @@ export function pgFolderProjectsStore(
   ports: FolderProjectsPorts = liveFolderProjectsPorts(),
 ): WorkflowFolderProjectsStore {
   return {
-    async forRun({ organizationId, runId, writes }) {
+    async forRun({ organizationId, runId, writes, documents }) {
       const principal = await principalOf(sql, organizationId, runId);
       if (!principal.ok) return principal;
       if (writes) {
@@ -656,7 +660,14 @@ export function pgFolderProjectsStore(
       }
       return {
         ok: true,
-        run: runOf(sql, ports, organizationId, principal.auth, principal.run),
+        run: runOf(
+          sql,
+          ports,
+          organizationId,
+          principal.auth,
+          principal.run,
+          documents ?? [],
+        ),
       };
     },
   };

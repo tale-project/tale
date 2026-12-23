@@ -563,6 +563,115 @@ describe('a run opens a member’s own connection only if they, or an admin, set
     expect(queries).toEqual([]);
   });
 
+  describe('a step inside a subautomation answers for every document on the way [CONN-R46]', () => {
+    /** Who saved each version, in the order they are asked: the run's own,
+     * then each subautomation outermost first; then the trigger's row. */
+    const through = (
+      startedBy: string,
+      authors: Array<string | null>,
+      documents: Array<{ name: string; version: number }>,
+      trigger: unknown[] = TRIGGER_OF_LENA,
+    ) => {
+      const { sql, queries } = queuedSql(
+        ...authors.map((author) =>
+          author === null ? [] : [{ createdBy: author }],
+        ),
+        trigger,
+      );
+      return mayRunUseConnectionOf(sql, {
+        organizationId: 'org_1',
+        run: run(startedBy),
+        documents,
+        member: 'user_mia',
+      }).then((allowed) => ({ allowed, queries }));
+    };
+    const SHARED = { name: 'shared-sync', version: 9 };
+
+    it('refuses a step a developer put in a subautomation, though an admin saved the version that runs [CONN-R46]', async () => {
+      // Lena's "nightly" calls "shared-sync", and Noah saved its version 9 with
+      // the step that names Mia: the version that runs vouches for Mia, the
+      // document that holds the step does not.
+      const { allowed } = await through(
+        'trigger:trg_1',
+        ['user_lena', 'user_noah'],
+        [SHARED],
+      );
+      expect(allowed).toBe(false);
+    });
+
+    it('lends it when the member, or an admin, saved each document on the way [CONN-R46]', async () => {
+      for (const inner of ['user_mia', 'user_lena', 'api-key:user_otto']) {
+        const { allowed } = await through(
+          'trigger:trg_1',
+          ['user_lena', inner],
+          [SHARED],
+        );
+        expect(allowed, inner).toBe(true);
+      }
+    });
+
+    it('asks about every subautomation between the run and the step, and refuses one saved by someone who may not [CONN-R46]', async () => {
+      const onTheWay = [
+        { name: 'middle', version: 2 },
+        { name: 'inner', version: 7 },
+      ];
+      // Noah saved the middle one, which hands the member to an admin's inner
+      // one: the member reaches the step through his document.
+      await expect(
+        through(
+          'trigger:trg_1',
+          ['user_lena', 'user_noah', 'user_lena'],
+          onTheWay,
+        ),
+      ).resolves.toMatchObject({ allowed: false });
+      await expect(
+        through(
+          'trigger:trg_1',
+          ['user_lena', 'user_lena', 'user_lena'],
+          onTheWay,
+        ),
+      ).resolves.toMatchObject({ allowed: true });
+    });
+
+    it('asks for each version by its name, in this organization, in the order the run walked them [CONN-R46]', async () => {
+      const { queries } = await through(
+        'trigger:trg_1',
+        ['user_lena', 'user_lena', 'user_lena'],
+        [
+          { name: 'middle', version: 2 },
+          { name: 'inner', version: 7 },
+        ],
+      );
+      expect(queries).toHaveLength(4);
+      expect(queries[0]?.values).toEqual(['org_1', 'clients-from-the-nas', 3]);
+      expect(queries[1]?.values).toEqual(['org_1', 'middle', 2]);
+      expect(queries[2]?.values).toEqual(['org_1', 'inner', 7]);
+      expect(queries[3]?.text).toContain('app.automation_triggers');
+    });
+
+    it('refuses a subautomation nobody can be named for, or one that is gone, before the trigger is asked [CONN-R46]', async () => {
+      for (const inner of ['system:migration', 'user_gone', 'user_dan', null]) {
+        const { allowed, queries } = await through(
+          'trigger:trg_1',
+          ['user_lena', inner],
+          [SHARED],
+        );
+        expect(allowed, String(inner)).toBe(false);
+        expect(queries, String(inner)).toHaveLength(2);
+      }
+    });
+
+    it('asks the document of a run a person started as well [CONN-R46]', async () => {
+      const { allowed, queries } = await through(
+        'user:user_mia',
+        ['user_lena', 'user_noah'],
+        [SHARED],
+      );
+      expect(allowed).toBe(false);
+      expect(queries).toHaveLength(2);
+    });
+  });
+
   it('lends nothing to a run the project’s dispatch started, or one that names no starter [CONN-R46]', async () => {
     for (const startedBy of ['dispatch:proj_1', '', 'carrier:pigeon']) {
       const { allowed, queries } = await may(startedBy, 'user_lena');
