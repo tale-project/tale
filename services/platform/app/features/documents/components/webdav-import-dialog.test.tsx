@@ -298,11 +298,6 @@ const EXPECTED_ERROR_LOGS = [
   'Failed to disconnect the WebDAV server:',
   'Action failed:',
   'Mutation failed:',
-  // The import-mode choice of the settings stage every drive shares draws its
-  // radio button inside a button (`SelectableRow`): React says so, for the
-  // drives' pickers as well. Not this dialog's markup.
-  'In HTML, %s cannot be a descendant of <%s>.',
-  '<%s> cannot contain a nested %s.',
 ];
 
 afterEach(async () => {
