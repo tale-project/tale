@@ -1,5 +1,5 @@
 # Platform capability — projects that follow the folders of a WebDAV server
-# (a Synology NAS): one project per DIRECT subfolder of one base folder,
+# (a NAS): one project per DIRECT subfolder of one base folder,
 # named after the folder, matched by the id the server gives the folder and
 # never by its path, so a rename on the server renames the project and never
 # the other way round. Native-backed, AS THE RUN: whose rights the writes use
@@ -16,8 +16,8 @@ i18n:
   fr:
     displayName: Projets issus de dossiers
 description: >-
-  Keep the organization's projects in step with the folders of a WebDAV server,
-  such as a Synology NAS: one project for each direct subfolder of a base
+  Keep the organization's projects in step with the folders of a WebDAV server
+  that gives its folders an id: one project for each direct subfolder of a base
   folder, named after it, filled with that folder's files.
 tags:
   - Platform
@@ -37,7 +37,7 @@ actions:
       project it already has, if any. Says whether the server gives folders ids
       at all (idSupport) — without ids no project can follow a folder, and
       sync refuses. Lists at most 500 folders and says truncated when there are
-      more. It changes nothing.
+      more, or when the server cut its own list. It changes nothing.
     effects: read
     input:
       type: object
@@ -104,7 +104,10 @@ actions:
       gone is only reported, or archived when onFolderGone says archive; no
       project is ever deleted. One folder that fails never stops the others:
       the step fails only when the folder list cannot be read or every folder
-      failed. At most 500 folders are handled. Safe to run again: it makes
+      failed. At most 500 folders are handled, and a list the server cut counts
+      as cut. The member must be able to edit the projects it makes: it fails
+      before making any when their role or teams do not allow it. Safe to run
+      again: it makes
       nothing twice. A step that is not set up yet — no base folder named, or
       a member who has connected no WebDAV server — does nothing and succeeds,
       saying what it waits for (configured is false and note says why), so an
@@ -125,7 +128,7 @@ actions:
             type: string,
             minLength: 1,
             maxLength: 200,
-            description: 'The user id of the member whose WebDAV connection reads the folders and syncs them. They must be an active member of the organization.',
+            description: 'The user id of the member whose WebDAV connection reads the folders and syncs them. They must be an active member of the organization, with the Editor role or higher and, when teamIds names some, a team of them (an Owner or Admin always may).',
           }
         baseFolder:
           {
