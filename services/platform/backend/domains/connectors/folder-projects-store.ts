@@ -248,6 +248,18 @@ function runOf(
           parentPath,
         );
         const provided = listing.idSupport === 'provided';
+        // The keys of this listing share one scope: the member and the base
+        // folder, named by the id the server gives it. The address of the
+        // server is in it only for a server that gives the base folder no id,
+        // so the same NAS reached at a new address keeps its projects. A
+        // server that gives no folder an id has no key to build.
+        const scope = provided
+          ? ports.folderScope({
+              memberId: member,
+              parentRemoteId: listing.parentRemoteId,
+              normalizedBase: resolved.session.baseUrl,
+            })
+          : null;
         return {
           ok: true,
           parentPath,
@@ -263,9 +275,9 @@ function runOf(
               path: folder.path,
               remoteId,
               externalItemId:
-                remoteId === null
+                remoteId === null || scope === null
                   ? null
-                  : ports.folderKey(resolved.session.baseUrl, remoteId),
+                  : ports.folderKey(scope, remoteId),
             };
           }),
         };

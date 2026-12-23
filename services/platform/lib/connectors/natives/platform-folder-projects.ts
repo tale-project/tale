@@ -65,8 +65,9 @@ export interface FolderProjectsFolder {
   readonly path: string;
   /** The id the server gives the folder; null when it gave this one none. */
   readonly remoteId: string | null;
-  /** The key its project carries (built from the server and the id); null
-   * exactly when `remoteId` is. */
+  /** The key its project carries: a digest of the member and the base folder
+   * with this folder's id, so it shows no address, path or name; null exactly
+   * when `remoteId` is. */
   readonly externalItemId: string | null;
 }
 

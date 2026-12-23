@@ -431,17 +431,24 @@ inside them.
 
 ### CONN-R36 · A folder is matched by the id its server gives it, never by its path
 
-A folder's project is found by a key built from the server and the folder's id, so renaming or
-moving the folder keeps it the same project. A listing whose ids cannot all be used is refused
-(`FOLDER_PROJECTS_NO_FOLDER_IDS`) and nothing is written, in the words of why: the server gives
-its folders no id, gave some folders one and others none, or gave two folders the same one. The
-preview still lists the folders and says so. A listing that claims ids and still lacks one for a
-folder, or repeats one, fails those folders alone, so a folder is never keyed by its path.
+A folder's project is found by a key built from the member, the id the server gives the base
+folder and the folder's own id (WDSRC-R33), so renaming the folder or the base folder keeps it the
+same project, and so does reaching a server that gives the base folder an id at another address.
+A folder moved into another base folder has another key there. The key holds no address, path or
+name: everyone who may open a project reads it with the project. A listing whose ids cannot all be
+used is refused (`FOLDER_PROJECTS_NO_FOLDER_IDS`) and nothing is written, in the words of why: the
+server gives its folders no id, gave some folders one and others none, or gave two folders the same
+one. The preview still lists the folders and says so. A listing that claims ids and still lacks one
+for a folder, or repeats one, fails those folders alone, so a folder is never keyed by its path.
 
 - **Example**: Ada's NAS gives its folders no id → `sync` changes nothing and says the server tells
   folders apart by their path alone, while `preview` still lists "Acme AG", without an id. Eli's
   server gives every folder an id but two folders the same one → `sync` changes nothing and says
   two folders share an id.
+- **Example**: Ada's NAS gives `/Clients` an id, and she reached it by its IP address when the pass
+  first ran and reaches it by its host name now → the pass finds the project of "Acme AG" by its
+  key and makes none again. Noah reads the same folders with his own connection → his projects are
+  his own.
 
 ### CONN-R37 · A folder's project is made when missing, and named after the folder
 
@@ -574,11 +581,12 @@ reach the projects it would make, for the teams it names, and fails if they do n
   automation or its trigger is saved and again when a run starts; a connection the member allows
   automations to use is a third. Until it is decided the docs tell whoever sets the automation up
   to name only a member who agrees.
-- **Undecided: should the key of a folder's project hold the server's address?** Today it is the
-  address of the connection and the folder's id, and a project's key is part of what every reader
-  of the project receives, so every member who may open a project sees where the NAS is and, on a
-  server that puts the account in the address, which account; the other reading keys on a digest of
-  the address, which is just as unique per server and shows nothing.
+- **Undecided: should a step that names another member keep the projects the first one made?** A
+  project's key holds the member, so naming another member (the first one left, or the automation
+  went to someone else) makes a new project for every folder, while the first member's projects stay
+  as they are, each with its sync under the first member's connection; the other reading leaves the
+  member out of the key, so the projects follow the folders whichever member's connection reads
+  them.
 - **Undecided: should a project somebody made by hand with a folder's key be adopted?** Today it is
   found by its key and treated as the folder's own (renamed, given a sync), which is how a pass
   that was cut after the project and before its sync is repaired; the other reading refuses a

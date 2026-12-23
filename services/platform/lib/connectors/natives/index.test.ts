@@ -539,13 +539,13 @@ const folderProjectsStore: WorkflowFolderProjectsStore = {
                 name: 'Beta GmbH',
                 path: '/Clients/Beta GmbH',
                 remoteId: '1002',
-                externalItemId: 'webdav-folder:https://nas.example.com#1002',
+                externalItemId: 'webdav-folder:8d8127cc143d8dca#1002',
               },
               {
                 name: 'Acme AG',
                 path: '/Clients/Acme AG',
                 remoteId: '1001',
-                externalItemId: 'webdav-folder:https://nas.example.com#1001',
+                externalItemId: 'webdav-folder:8d8127cc143d8dca#1001',
               },
             ],
           }),
@@ -554,7 +554,7 @@ const folderProjectsStore: WorkflowFolderProjectsStore = {
           Promise.resolve(
             new Map([
               [
-                'webdav-folder:https://nas.example.com#1002',
+                'webdav-folder:8d8127cc143d8dca#1002',
                 { id: 'proj_beta', name: 'Beta GmbH', archived: false },
               ],
             ]),
