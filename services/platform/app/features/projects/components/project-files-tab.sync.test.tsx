@@ -51,17 +51,28 @@ const Q1: FolderFixture = {
 };
 const NOTES: FolderFixture = { _id: 'f-notes', name: 'Notes' };
 
+const ACTIVE_PROJECT: { canEdit: boolean; name: string; archivedAt?: number } =
+  { canEdit: true, name: 'Alpha' };
+/** How the read of the sync stands: answered, or failed (never answered, or
+ * answered once and since failed to refresh). */
+const ANSWERED = {
+  unavailable: false,
+  stale: false,
+  retrying: false,
+  failureCount: 0,
+};
+
 let foldersFixture: FolderFixture[] = [];
 let syncFixture: DocumentSyncHealth | null = null;
+let projectFixture = ACTIVE_PROJECT;
+let syncRead = ANSWERED;
+const retrySync = vi.fn();
 
 vi.mock('../hooks/queries', () => ({
-  useProject: () => ({
-    project: { canEdit: true, name: 'Alpha' },
-    isLoading: false,
-  }),
+  useProject: () => ({ project: projectFixture, isLoading: false }),
   useProjectDocuments: () => ({ documents: [], isLoading: false }),
   useProjectFolders: () => ({ folders: foldersFixture, isLoading: false }),
-  useProjectSync: () => ({ sync: syncFixture }),
+  useProjectSync: () => ({ sync: syncFixture, ...syncRead, retry: retrySync }),
 }));
 
 vi.mock('../hooks/mutations', () => ({
@@ -146,6 +157,8 @@ const STATUS_LINE = 'Kept in step with a folder on a server';
 beforeEach(() => {
   foldersFixture = [];
   syncFixture = null;
+  projectFixture = ACTIVE_PROJECT;
+  syncRead = ANSWERED;
 });
 afterEach(() => {
   vi.clearAllMocks();
@@ -167,6 +180,83 @@ describe('a project filled from a server folder', () => {
     });
     expect(marks).toHaveLength(1);
     expect(marks[0]?.closest('li')).toBeNull();
+  });
+
+  // The line says what is true of the sync now. A failing one is no longer
+  // "kept in step", and a screen reader hears one reading, not two that
+  // disagree.
+  it('says the sync failed, not that it is kept in step, beside its failure mark [FOLDER-R11]', () => {
+    syncFixture = FAILED;
+    render(<ProjectFilesTab organizationId="org-1" projectId="project-a" />);
+
+    expect(
+      screen.getByText('The sync with the server folder failed'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(STATUS_LINE)).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Sync failed' }),
+    ).toBeInTheDocument();
+  });
+
+  it('says the connection has to be made again when the server refused the saved password [FOLDER-R11]', () => {
+    syncFixture = { ...FAILED, needsReauth: true };
+    render(<ProjectFilesTab organizationId="org-1" projectId="project-a" />);
+
+    expect(
+      screen.getByText(
+        'The server connection has to be made again for the sync to resume',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(STATUS_LINE)).not.toBeInTheDocument();
+  });
+
+  it('says the sync is paused while the project is archived, and not that it is failing [FOLDER-R11]', () => {
+    // An archived project's sync waits (ODRIVE-R12): the line says so, with the
+    // plain mark of a sync that is on.
+    syncFixture = HEALTHY;
+    projectFixture = { ...ACTIVE_PROJECT, archivedAt: 1_700_000_000_000 };
+    render(<ProjectFilesTab organizationId="org-1" projectId="project-a" />);
+
+    expect(
+      screen.getByText('Paused while this project is archived'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(STATUS_LINE)).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Sync failed' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('keeps the line in a polite live region, so a run that changes it is announced [FOLDER-R11]', () => {
+    syncFixture = HEALTHY;
+    render(<ProjectFilesTab organizationId="org-1" projectId="project-a" />);
+
+    expect(screen.getByRole('status')).toHaveTextContent(STATUS_LINE);
+  });
+
+  it('names a read of the sync that failed, with a way to ask again, and never a tab that just reads as having no sync [FOLDER-R11]', async () => {
+    syncRead = { ...ANSWERED, unavailable: true, failureCount: 1 };
+    const { user } = render(
+      <ProjectFilesTab organizationId="org-1" projectId="project-a" />,
+    );
+
+    expect(
+      screen.getByText("Couldn't load how this project's sync is doing."),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(retrySync).toHaveBeenCalledOnce();
+  });
+
+  it('keeps the last answer when a refresh failed and says it may be out of date [FOLDER-R11]', () => {
+    syncFixture = HEALTHY;
+    syncRead = { ...ANSWERED, stale: true, failureCount: 1 };
+    render(<ProjectFilesTab organizationId="org-1" projectId="project-a" />);
+
+    expect(screen.getByText(STATUS_LINE)).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Couldn't refresh how this project's sync is doing. What's shown may be out of date.",
+      ),
+    ).toBeInTheDocument();
   });
 
   it('says nothing of a sync for a project that has none [FOLDER-R11]', () => {
@@ -278,7 +368,7 @@ describe('a project filled from a server folder', () => {
 
     // The status and the tree are what this change renders: the upload zone
     // beside them is the tab's own and is audited where it is tested.
-    const status = screen.getByText(STATUS_LINE).parentElement;
+    const status = screen.getByRole('status');
     const tree = screen.getByRole('button', { name: '2026' }).closest('ul');
     expect(status).not.toBeNull();
     expect(tree).not.toBeNull();

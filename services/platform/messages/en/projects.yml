@@ -198,6 +198,11 @@ files:
     retained record — move it out first.
   folderDeleteSyncManaged: This folder is kept in step with a server, so it can't be deleted while its sync is active.
   syncedFromServer: Kept in step with a folder on a server
+  syncPaused: Paused while this project is archived
+  syncFailed: The sync with the server folder failed
+  syncNeedsReconnect: The server connection has to be made again for the sync to resume
+  syncLoadFailed: "Couldn't load how this project's sync is doing."
+  syncRefreshFailed: "Couldn't refresh how this project's sync is doing. What's shown may be out of date."
   folderDeleteAction: Delete folder
   folderDeleteConfirm:
     Delete "{folder}" and everything inside it? The files are

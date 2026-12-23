@@ -301,7 +301,7 @@ export function ProjectFilesTab({
   const navigate = useNavigate();
   const policyLimits = useUploadPolicy(organizationId);
   const { project } = useProject(projectId);
-  const { sync } = useProjectSync(projectId);
+  const { sync, ...syncRead } = useProjectSync(projectId);
   const documentsRead = useProjectDocuments(projectId);
   const { documents, isLoading } = documentsRead;
   const foldersRead = useProjectFolders(projectId);
@@ -1246,6 +1246,19 @@ export function ProjectFilesTab({
         : foldersUnavailable
           ? t('files.foldersLoadFailed')
           : t('files.refreshFailed');
+  // What the project's sync line says: the failure first (it is what the
+  // mark beside it is), then the pause an archive puts it in, else that it is
+  // kept in step.
+  const syncLine =
+    sync === null
+      ? null
+      : sync.status === 'failed'
+        ? sync.needsReauth
+          ? t('files.syncNeedsReconnect')
+          : t('files.syncFailed')
+        : project?.archivedAt !== undefined
+          ? t('files.syncPaused')
+          : t('files.syncedFromServer');
   const retryTree = () => {
     // Onto the tree first: the alert that held focus goes once the reads
     // answer.
@@ -1272,20 +1285,40 @@ export function ProjectFilesTab({
       <FormSection>
         {/* The project IS its server folder, so how the sync is doing is the
             project's: a broken one opens its reason and the way back, as in
-            the library. */}
+            the library. The line says what is true of the sync now — kept in
+            step, failing, waiting to be reconnected, or paused while the
+            project is archived — in a live region, so a run that changes it
+            is announced. A read that failed is named, never a line that is
+            quietly missing. */}
         {sync !== null ? (
-          <HStack gap={2} align="center">
-            <DocumentSourceIcon
-              sourceProvider={sync.provider}
-              sourceMode="auto"
-              syncHealth={sync}
-              itemName={project?.name ?? ''}
-              ofProject
-            />
-            <Text as="span" variant="muted">
-              {t('files.syncedFromServer')}
-            </Text>
-          </HStack>
+          <div role="status">
+            <HStack gap={2} align="center">
+              <DocumentSourceIcon
+                sourceProvider={sync.provider}
+                sourceMode="auto"
+                syncHealth={sync}
+                itemName={project?.name ?? ''}
+                ofProject
+              />
+              <Text as="span" variant="muted">
+                {syncLine}
+              </Text>
+            </HStack>
+          </div>
+        ) : null}
+        {syncRead.unavailable || syncRead.stale ? (
+          <CatalogLoadError
+            // Each failure is announced again; Try again keeps its node.
+            failureKey={syncRead.failureCount}
+            onFocusLost={focusTreeArea}
+            message={
+              syncRead.unavailable
+                ? t('files.syncLoadFailed')
+                : t('files.syncRefreshFailed')
+            }
+            onRetry={syncRead.retry}
+            isRetrying={syncRead.retrying}
+          />
         ) : null}
         <div
           ref={treeAreaRef}

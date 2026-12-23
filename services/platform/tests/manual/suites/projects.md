@@ -1066,7 +1066,11 @@ team and the project **Beta** none.
   still there (`reference/error-codes.md` says how a stale row's delete reaches
   the toast `projects.files.folderDeleteSyncManaged`).
   Revoke the server password and wait for a run (≤ 15 min) → the mark beside
-  the line turns into a failure glyph; as the sync's owner pressing it opens
+  the line turns into a failure glyph and the line itself reads **The server
+  connection has to be made again for the sync to resume**
+  (`projects.files.syncNeedsReconnect`; **The sync with the server folder
+  failed**, `projects.files.syncFailed`, for a failure that may pass), no longer
+  **Kept in step…**; as the sync's owner pressing it opens
   **Sync failed**/**Reconnect needed** (`documents.syncHealth.badge.failed`,
   `documents.syncHealth.badge.needsReauth`) naming the project, with the
   reconnect button; as another member it names the owner to ask, and nobody
@@ -1079,15 +1083,23 @@ team and the project **Beta** none.
   `GET /api/app/folders/project-sync?projectId=…` answers → the line and its
   mark disappear and `2026` offers its delete again. By keyboard alone the mark
   is reached with Tab and opened with Enter, and its dialog closes with
-  Escape.
+  Escape. Block the request `GET /api/app/folders/project-sync` (DevTools →
+  Network → block request URL) and reload → one alert above the tree reads
+  **Couldn't load how this project's sync is doing.**
+  (`projects.files.syncLoadFailed`) with **Try again**, and the files are still
+  listed; unblock it and press **Try again** → the line returns. A screen
+  reader announces the line when a run changes it.
 - [ ] `PROJ-B39` · **An archived project waits, a restored one catches up** —
   With Alpha synced (PROJ-F83), **Archive project**
   (`projects.settings.archiveButton`), then add `Late.txt` to the server's
   `Projects/Alpha` and wait two scans (≤ 30 min) → Alpha still lists exactly
   the files it had, nothing is told to anyone (no bell), the server's access
-  log shows no request from Tale for that time, and the sync reads as waiting,
-  not failing. **Unarchive**, wait one scan (≤ 15 min) → `Late.txt` appears at
-  the top without anyone starting a sync. Archive it again while a failure is
+  log shows no request from Tale for that time, and the line above the tree
+  reads **Paused while this project is archived**
+  (`projects.files.syncPaused`) beside the plain sync mark, not a failure
+  glyph. **Unarchive**, wait one scan (≤ 15 min) → `Late.txt` appears at the
+  top without anyone starting a sync, and the line reads **Kept in step…**
+  again. Archive it again while a failure is
   open (revoke the password first) → the failure and its notice stay as they
   were, and the restored project is not announced as a new failure.
 - [ ] `PROJ-B40` · **Deleting the project deletes its sync and nothing on the

@@ -198,7 +198,12 @@ files:
     Un fichier contrôlé de ce dossier a une version approuvée, donc un
     enregistrement conservé — déplace-le d'abord.
   folderDeleteSyncManaged: Ce dossier est synchronisé avec un serveur et ne peut pas être supprimé tant que la synchronisation est active.
-  syncedFromServer: Tenu à jour avec un dossier d'un serveur
+  syncedFromServer: Synchronisé avec un dossier sur un serveur
+  syncPaused: En pause tant que le projet est archivé
+  syncFailed: La synchronisation avec le dossier du serveur a échoué
+  syncNeedsReconnect: La connexion au serveur doit être rétablie pour que la synchronisation reprenne
+  syncLoadFailed: Impossible de charger l’état de la synchronisation de ce projet.
+  syncRefreshFailed: Impossible d’actualiser l’état de la synchronisation de ce projet. L’affichage n’est peut-être plus à jour.
   folderDeleteAction: Supprimer le dossier
   folderDeleteConfirm:
     Supprimer « {folder} » et tout son contenu ? Les fichiers
