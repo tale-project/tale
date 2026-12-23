@@ -341,7 +341,7 @@ runtime:
       fix: Schicke eine Nachricht an mehrere Mitglieder statt eine pro Eintrag, oder verteile die Arbeit auf mehrere Läufe.
     FOLDER_PROJECTS_MEMBER_UNKNOWN:
       title: Das Mitglied ist in dieser Organisation nicht aktiv
-      explanation: Projekte aus Ordnern liest die Ordner mit der WebDAV-Verbindung eines Mitglieds der Organisation und kann die Verbindung von niemandem nutzen, der kein aktives Mitglied ist.
+      explanation: Der Schritt "Projekte aus Ordnern" liest die Ordner mit der WebDAV-Verbindung eines Mitglieds der Organisation und kann die Verbindung von niemandem nutzen, der kein aktives Mitglied ist.
       cause: '{member} ist kein aktives Mitglied der Organisation.'
       fix: Nenne ein aktives Mitglied der Organisation mit seiner Benutzer-ID.
     FOLDER_PROJECTS_MEMBER_CANNOT_SYNC:

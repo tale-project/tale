@@ -341,7 +341,7 @@ runtime:
       fix: Envoie un seul message à plusieurs membres plutôt qu’un par élément, ou répartis le travail sur plusieurs exécutions.
     FOLDER_PROJECTS_MEMBER_UNKNOWN:
       title: Le membre n’est pas actif dans cette organisation
-      explanation: Projets issus de dossiers lit les dossiers avec la connexion WebDAV d’un membre de l’organisation, et ne peut pas utiliser celle d’une personne qui n’est pas un membre actif.
+      explanation: L’étape « Projets issus de dossiers » lit les dossiers avec la connexion WebDAV d’un membre de l’organisation, et ne peut pas utiliser celle d’une personne qui n’est pas un membre actif.
       cause: '{member} n’est pas un membre actif de l’organisation.'
       fix: Nomme un membre actif de l’organisation par son identifiant.
     FOLDER_PROJECTS_MEMBER_CANNOT_SYNC:
@@ -351,7 +351,7 @@ runtime:
       fix: "{why, select, teams {Indique un membre d’une des équipes ou un Admin, ou laisse les équipes vides pour que les projets soient ouverts à tous les membres.} other {Indique un membre qui a le rôle Éditeur ou un rôle supérieur.}}"
     FOLDER_PROJECTS_NOT_ALLOWED:
       title: Cette exécution ne peut pas modifier de projets
-      explanation: Une exécution lancée par une personne modifie les projets avec les droits de cette personne, et une exécution lancée par une planification les modifie en tant qu’automatisation elle-même.
+      explanation: Une exécution lancée par une personne modifie les projets avec les droits de cette personne, et une exécution lancée par une planification les modifie au nom de l’automatisation elle-même.
       cause: La personne qui a lancé cette exécution ne peut ni créer ni modifier de projets.
       fix: Lance l’exécution en tant qu’Éditeur ou avec un rôle supérieur, ou laisse une planification l’exécuter.
     FOLDER_PROJECTS_NO_CONNECTION:
