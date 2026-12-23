@@ -22,6 +22,8 @@ Erasure permanently removes covered data; it is not a move to Trash. The receipt
 
 The **Model requests** category covers requests to the model API and direct model calls in automations. Settled requests are removed; a request still in progress keeps the information needed to finish accounting, with the person’s identity replaced by a pseudonym. Later usage is recorded under that pseudonym. If retiring the automation run or removing the identity fails, the receipt stays **Partial** and the dependent usage cleanup waits for a retry.
 
+An erasure also deletes the OneDrive, Google Drive and WebDAV syncs that run under the person's connection, and the documents they created, which include every file such a sync brought in. If the person is the member whose NAS connection a [Projects from folders](/platform/automations/projects-from-folders#member-leaves) automation uses, each project they filled loses all its files and its sync at once, while the NAS still holds them, and the receipt counts documents only. Read what happens to those projects before you file.
+
 Tasks that name the person as **Reviewer** lose that designation. A task review still waiting on them moves to the first eligible human fallback, the task creator or project creator, and that person is notified. On an archived task the review moves without a notification. Review decisions the person already made stay on record without their name.
 
 An erasure leaves saved automation version content and test reports unchanged. It replaces the person's attribution with a pseudonym where they saved a version or checked its tests, deployed it, set its trigger, installed it in a project or deleted it.
