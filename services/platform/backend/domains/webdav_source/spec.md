@@ -196,6 +196,84 @@ the app's own refusal (`RBAC_FORBIDDEN`), before the server is dialled or anythi
 - **Example**: A member with the plain `member` role opens the WebDAV dialog → every door refuses
   them and nothing is dialled; an editor, a developer, an administrator and an owner are let in.
 
+## A project's sync
+
+A project can be given the documents of one folder of a member's server. Its sync is the cloud-drive
+engine's, told to file into the project instead of the library: where it files and when it waits are
+in the OneDrive spec. What is the file source's own is who may register it, what it checks of the
+server first, and how a connector finds the syncs of one parent folder again.
+
+### WDSRC-R20 · A sync is registered into a project only by someone who can change it
+
+A member whose role can write to the knowledge base and who can change the project, which must be
+in their organization and not archived. Anyone else is refused with the project's own answer
+(`PROJECT_NOT_FOUND`, `PROJECT_FORBIDDEN`, `RBAC_FORBIDDEN`, `PROJECT_ARCHIVED`), before the server
+is dialled.
+
+- **Example**: Mia, a plain member, is asked to register a sync into the project Alpha → refused,
+  and the NAS is not asked. Ada, an editor of Alpha's team, registers it.
+- **Example**: Alpha was archived. Ada registers a sync into it → refused until it is restored.
+
+### WDSRC-R21 · A project's sync is registered only for a folder the connection can see
+
+The member's saved connection is used and its password proven at the server's top folder; the path
+must name a folder the account can read. A refused password marks the connection as needing a
+reconnect, as in every door of the file source; a refusal met only below the top folder is that
+folder's permission and marks nothing. The whole server, a file and a name no folder can have are
+refused, and nothing is registered.
+
+- **Example**: Ada asks for `/Projects/Alpha`, which her account may not read → refused as
+  forbidden, nothing is registered, and her connection stays usable.
+
+### WDSRC-R22 · A project has one sync, and asking again changes nothing
+
+The project is the key. When it already has a sync, that sync is the answer, as it was, and the
+server is not asked: `existing` for the same folder, `other_folder` for another — pointing a
+project's sync at another folder is not done here. A stopped sync is answered as stopped, not
+woken. A new sync makes the folder it fills in the project and queues its first run.
+
+- **Example**: The connector registers Alpha for `/Projects/Alpha` twice → there is one sync, and
+  the second answer says it already existed.
+- **Example**: The NAS folder was renamed to `/Projects/Alpha 2027` and the connector asks again
+  → the answer is the first sync, unchanged, and says it kept the other folder.
+
+### WDSRC-R23 · A server folder is synced once per organization
+
+A server folder that the library or another project already syncs is refused
+(`SYNC_CONFIG_CONFLICT`), and nothing is changed: a file is one document of the organization, so it
+cannot be kept up to date in two places. Another organization's server and path are its own.
+
+- **Example**: Noah's library sync holds `/Projects/Beta`. The connector registers a project for
+  the same folder → refused, and Noah's sync is as it was.
+
+### WDSRC-R24 · A sync keeps the server's id of its folder and the folder it sits under
+
+Both are optional and stored as given; the parent must be the folder the root sits directly under,
+and any other is refused (`SYNC_PARENT_MISMATCH`). Nothing a run does reads either: they are what a
+later run needs to find the folder again when its path vanishes. The sync's identity is what it
+always was, `webdav:<server>#<path>`.
+
+- **Example**: The connector registers `/Projects/Alpha` with the server's id `8841` and the parent
+  `/Projects` → both are kept and read back. It names `/Archive` as the parent → refused.
+
+### WDSRC-R25 · The syncs of the projects under one parent folder can be listed
+
+Asking for a parent folder answers the organization's syncs that record it as the folder their root
+sits directly under, each with its project, the server's id of the root, its path in the project
+and its status — stopped and failing ones too — in the order of their folders. The path is read
+however it is written. Another organization's syncs are never in the answer, nor are the library's.
+
+- **Example**: Alpha and Beta sit under `/Projects`, Gamma under `/Archive`, and another
+  organization also has a `/Projects` → asking for `/Projects` answers Alpha and Beta, once each.
+
+### WDSRC-R26 · Stopping a project's sync takes the right to change its project
+
+Whoever may stop a library sync may stop a project's only when they can change that project and it
+is not archived; the refusal is the project's own. A library sync is stopped as it always was.
+
+- **Example**: Noah, an editor in Legal, asks to stop the sync of Alpha, a Finance project →
+  refused as no project access. Ada, an editor in Finance, stops it.
+
 ## Not yet
 
 - **How a folder sync is scheduled, claimed, reported and removed** (the 15-minute scan, the
@@ -214,3 +292,20 @@ the app's own refusal (`RBAC_FORBIDDEN`), before the server is dialled or anythi
   started again for the new name.
 - **One request per folder, on a new connection each time**: the guarded client dials afresh for
   every request, so a share of thousands of folders costs a handshake for each.
+- **Undecided: should registering a project's sync again start one a person stopped?** It answers
+  the sync as stopped (WDSRC-R22), so a stopped project sync stays stopped, and nothing in the app
+  starts it again.
+- **Undecided: who is told when the server is away, and how often?** Every project's sync is its own
+  failure episode with its own notice. With one connection and N projects under it, an outage fails
+  N runs on each 15-minute scan and, after the hour, tells the owner N times (one bell row per sync):
+  with 40 projects, 40 notices and 40 top-folder checks per scan from one account. The engine keeps
+  no episode per server.
+- **The same server folder in the library and in a project**: one file is one document of the
+  organization (`documents_org_external_unique`), so WDSRC-R23 refuses the second sync. Mirroring a
+  file in two places needs the document's identity to include where it is filed, a key every writer
+  of documents uses.
+- **No screen registers a project's sync**; the connector does, through the door above. Choosing a
+  library sync for a folder a project already syncs registers nothing and says nothing.
+- **A project deleted with its content** leaves its documents expired until the retention sweep, and
+  they still hold their source ids: a project made again for the same folder meets them as
+  documents outside the project, so its files fail (ODRIVE-R11) until the sweep has run.

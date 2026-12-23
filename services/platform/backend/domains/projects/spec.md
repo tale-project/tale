@@ -80,10 +80,14 @@ the limit, and is never cut.
 ### PROJ-R7 · Nothing about an archived project can be changed until it is restored
 
 Changing its settings, its external ID, its agents or its secrets is refused
-(`PROJECT_ARCHIVED`), for the people who could change it otherwise too. It stays readable.
+(`PROJECT_ARCHIVED`), for the people who could change it otherwise too. It stays readable. A sync
+that fills it from a server waits too: it reads nothing and writes nothing until the project is
+restored.
 
 - **Example**: The project Billing was archived. Ada, an admin, adds a secret to it → refused.
   She can still open the list of its secrets.
+- **Example**: Billing keeps a NAS folder in sync. Mia archives it → the sync's next run is paused,
+  and Billing's files stay as they were.
 
 ## Project agents
 
@@ -272,6 +276,14 @@ as assignee.
   is stopped and the task is gone.
 - **Example**: Development's Coder works a Billing task its dispatch serves. Ada deletes
   Development → that run is stopped, and the Billing task stays, unassigned.
+
+### PROJ-R30 · Deleting a project deletes its sync and leaves the server alone
+
+A project's server sync goes with the project, in the same delete. Its documents follow the delete's
+own mode: kept in the library, or removed with the content. Nothing on the server changes.
+
+- **Example**: Ada deletes Alpha and keeps its content → the sync is gone, its files are in the
+  library and no longer kept up to date, and the NAS is as it was.
 
 ## Managed tools
 
