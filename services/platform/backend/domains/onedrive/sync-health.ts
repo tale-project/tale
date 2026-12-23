@@ -220,6 +220,17 @@ export interface SyncHealthIndex {
   byConfigId: Map<string, SyncHealthView>;
 }
 
+/** What a listing reads of a config: its health and who owns it. */
+const SYNC_HEALTH_COLUMNS = `
+  cfg.id, cfg.item_path AS "itemPath", cfg.status,
+  cfg.last_sync_status AS "lastSyncStatus",
+  cfg.last_sync_at_ms::float8 AS "lastSyncAt",
+  cfg.error_since_ms::float8 AS "errorSince",
+  cfg.error_message AS "errorMessage",
+  cfg.user_id AS "ownerUserId",
+  u."name" AS "ownerName", u."email" AS "ownerEmail"
+`;
+
 interface SyncHealthRow {
   id: string;
   itemPath: string | null;
@@ -242,6 +253,13 @@ const SYNC_HEALTH_TABLES: readonly {
   { table: 'app.webdav_sync_configs', provider: 'webdav_remote' },
 ];
 
+/** The config tables that can also hold a PROJECT's sync. Its `item_path` is
+ * a path inside the project's own tree, never one of the library paths the
+ * hub-path lookups match (`deactivateSyncConfigsForPath`, the index below). */
+export const PROJECT_SCOPED_CONFIG_TABLES: readonly string[] = [
+  'app.webdav_sync_configs',
+];
+
 function toSyncHealthView(
   row: SyncHealthRow,
   provider: SyncHealthView['provider'],
@@ -261,10 +279,13 @@ function toSyncHealthView(
 }
 
 /**
- * Every syncable config of the org (`active` OR `error` — an errored sync
- * is still a sync, and the one the listing must flag), keyed for both row
- * kinds. `inactive` (stopped, cancelled, source deleted) is not synced and
- * decorates nothing, as before.
+ * Every syncable config of the org's LIBRARY (`active` OR `error` — an
+ * errored sync is still a sync, and the one the listing must flag), keyed for
+ * both row kinds. `inactive` (stopped, cancelled, source deleted) is not
+ * synced and decorates nothing, as before. A project's sync is not in it: its
+ * path is a path inside the project, and reading it as a library path would
+ * flag, and lock, a library folder that merely shares the name
+ * ({@link loadProjectSyncHealth} reads a project's own).
  */
 export async function loadSyncHealthIndex(
   sql: Sql,
@@ -274,17 +295,12 @@ export async function loadSyncHealthIndex(
   const byConfigId = new Map<string, SyncHealthView>();
   for (const { table, provider } of SYNC_HEALTH_TABLES) {
     const rows = await sql<SyncHealthRow[]>`
-      SELECT cfg.id, cfg.item_path AS "itemPath", cfg.status,
-             cfg.last_sync_status AS "lastSyncStatus",
-             cfg.last_sync_at_ms::float8 AS "lastSyncAt",
-             cfg.error_since_ms::float8 AS "errorSince",
-             cfg.error_message AS "errorMessage",
-             cfg.user_id AS "ownerUserId",
-             u."name" AS "ownerName", u."email" AS "ownerEmail"
+      SELECT ${sql.unsafe(SYNC_HEALTH_COLUMNS)}
       FROM ${sql.unsafe(table)} cfg
       LEFT JOIN "user" u ON u."id" = cfg.user_id
       WHERE cfg.org_id = ${organizationId}
         AND cfg.status IN ('active', 'error')
+        ${sql.unsafe(PROJECT_SCOPED_CONFIG_TABLES.includes(table) ? 'AND cfg.project_id IS NULL' : '')}
     `;
     for (const row of rows) {
       const view = toSyncHealthView(row, provider);
@@ -295,4 +311,37 @@ export async function loadSyncHealthIndex(
     }
   }
   return { byPath, byConfigId };
+}
+
+/**
+ * The health of ONE PROJECT's sync, with the path — inside the project — of
+ * the folder it fills: what the project's files tab flags when a sync stopped
+ * working, the way the library's folders do. A project has at most one sync
+ * (0242); null when it has none that is syncing (`active` or `error`).
+ */
+export async function loadProjectSyncHealth(
+  sql: Sql,
+  organizationId: string,
+  projectId: string,
+): Promise<{ health: SyncHealthView; itemPath: string } | null> {
+  for (const { table, provider } of SYNC_HEALTH_TABLES) {
+    if (!PROJECT_SCOPED_CONFIG_TABLES.includes(table)) continue;
+    const rows = await sql<SyncHealthRow[]>`
+      SELECT ${sql.unsafe(SYNC_HEALTH_COLUMNS)}
+      FROM ${sql.unsafe(table)} cfg
+      LEFT JOIN "user" u ON u."id" = cfg.user_id
+      WHERE cfg.org_id = ${organizationId}
+        AND cfg.project_id = ${projectId}
+        AND cfg.status IN ('active', 'error')
+      LIMIT 1
+    `;
+    const row = rows[0];
+    if (row !== undefined && row.itemPath !== null && row.itemPath !== '') {
+      return {
+        health: toSyncHealthView(row, provider),
+        itemPath: row.itemPath,
+      };
+    }
+  }
+  return null;
 }

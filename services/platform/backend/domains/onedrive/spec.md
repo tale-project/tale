@@ -85,6 +85,60 @@ shows the sync.
 - **Example**: Mia reconnects her account and the next sync succeeds → the notification about
   the failing sync is cleared.
 
+## A sync that files into a project
+
+The WebDAV file source can keep a folder of a member's server in sync into one project instead of the
+library: the project gets the documents of its own folder, and only people who can read the project
+find them. It is this engine, told where to file; the drives always file into the library. How such a
+sync is registered is in the WebDAV file source spec.
+
+### ODRIVE-R10 · A sync for a project files into that project and nowhere else
+
+The folders and documents it creates belong to the project: they carry its id and no team, because
+the project decides who sees them, and they are indexed and billed as the project's. None of them is in
+the library. A sync with no project files into the library, as before.
+
+- **Example**: Ada's project Alpha syncs the NAS folder Contracts, which holds `Offer.pdf` and a
+  subfolder `2026` → both land in Alpha's files, none in the library, and a search of Alpha finds the
+  offer.
+
+### ODRIVE-R11 · A project's sync leaves a document outside its project as it is
+
+A source file is one document of the organization. When the same file is already a document of the
+library or of another project, the project's sync neither adopts, moves nor refreshes it, and the
+file counts as failed in the run's status.
+
+- **Example**: Noah mirrors the whole share into the library. Alpha's sync finds `Offer.pdf` there →
+  the library's document is untouched, and the run says one file failed.
+
+### ODRIVE-R12 · An archived project pauses its sync, and a restored one resumes it
+
+While the project is archived its sync's run contacts no server and writes nothing, and says it is
+paused instead of failing; a failure that was open stays as it was, and nobody is told. When the
+project is restored the next scan runs the sync again, with nothing to set up.
+
+- **Example**: Mia archives Alpha → the next run reports paused and the NAS is not asked. Ada restores
+  it → the next run brings in what changed meanwhile.
+
+### ODRIVE-R13 · A project's sync reads only its own project's documents
+
+To decide what left the folder it looks at the documents of its own project, never at the
+organization's. A project's sync does not slow down as the organization's projects grow, and the
+library's syncs read what they always read.
+
+- **Example**: Ada's organization has forty projects, each with a sync → Alpha's run reads Alpha's
+  documents, not the other thirty-nine projects'.
+
+### ODRIVE-R14 · A project's sync is made by one door and no run or import changes it
+
+A run only reads its sync: it never makes, moves or wakes it, and a run whose project was deleted
+meanwhile stops, so no library sync of the same folder appears in its place. Choosing the same server
+folder for the library leaves the project's sync as it is, and deleting a library folder whose path
+matches stops no project's sync.
+
+- **Example**: Noah selects Contracts for the library while Alpha already syncs it → Alpha's sync keeps
+  its owner and project, and nothing new is registered.
+
 ## Not yet
 
 - **Connecting a Microsoft account, and renewing its access**: see the cloud import spec.
@@ -94,3 +148,7 @@ shows the sync.
   part-way. It follows the Google Drive spec's rules; its tests are not named here.
 - **The size limit of one imported file**, and the words a refused file carries.
 - **Two runs of one sync at the same time** (`service.ts`).
+- **A run already under way when its project is archived** finishes: the pause is decided when a run
+  starts, and the run does not look again between files.
+- **A single file synced into a project**: only a folder can be registered for a project today, and
+  nothing in the engine gives a project's file sync a rule of its own.

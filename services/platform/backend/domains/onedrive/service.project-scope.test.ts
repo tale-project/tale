@@ -1,0 +1,714 @@
+// @vitest-environment node
+
+/**
+ * A sync that files into a PROJECT: the same engine the drives run, told to
+ * write one project's tree and documents instead of the library hub. These
+ * hold what that means — what the sync stamps, what it leaves alone, when it
+ * waits, what it reads and who may make or change its row — and that a sync
+ * with no project is exactly what it was.
+ */
+
+import type { Sql } from 'postgres';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { emitHintInTx } from '../../realtime/outbox.ts';
+import { notifyUser } from '../collab/service.ts';
+import {
+  findHubFolderByPath,
+  findProjectFolderByPath,
+  reapEmptyAncestorFolders,
+} from '../folders/paths.ts';
+import { purgeDocument } from '../retention/service.ts';
+import {
+  createSyncImportDeps,
+  deactivateSyncConfigsForPath,
+  runSyncConfigJobWith,
+  SyncScopeConflictError,
+  upsertSyncConfigRow,
+  type SyncConfigRow,
+  type SyncProviderAdapter,
+} from './service.ts';
+import { loadSyncHealthIndex } from './sync-health.ts';
+
+vi.mock('../../jobs/enqueue.ts', () => ({ addJobInTx: vi.fn() }));
+vi.mock('../../realtime/outbox.ts', () => ({ emitHintInTx: vi.fn() }));
+vi.mock('../../lib/org-config.ts', () => ({
+  resolveOrgSlug: vi.fn().mockResolvedValue('acme'),
+}));
+vi.mock('../collab/service.ts', () => ({
+  notifyUser: vi.fn(),
+  dismissCloudSyncFailureNotifications: vi.fn(),
+}));
+vi.mock('../legal_holds/service.ts', () => ({
+  assertNotHeld: vi.fn().mockResolvedValue(undefined),
+  LegalHoldError: class LegalHoldError extends Error {},
+}));
+vi.mock('../retention/service.ts', () => ({
+  purgeDocument: vi.fn().mockResolvedValue(undefined),
+}));
+// Partial: the module also exports the folder-depth bound a transitive
+// import reads at load time.
+vi.mock(import('../folders/paths.ts'), async (importOriginal) => ({
+  ...(await importOriginal()),
+  findHubFolderByPath: vi.fn().mockResolvedValue('hub-root'),
+  findProjectFolderByPath: vi.fn().mockResolvedValue('project-root'),
+  reapEmptyAncestorFolders: vi.fn().mockResolvedValue(undefined),
+}));
+
+interface Statement {
+  text: string;
+  values: unknown[];
+}
+
+interface Unsafe {
+  __unsafe: string;
+}
+
+const isUnsafe = (value: unknown): value is Unsafe =>
+  typeof value === 'object' && value !== null && '__unsafe' in value;
+
+/** A recording stand-in whose `sql.unsafe` fragments read inline, so a
+ * statement is asserted as it was sent: `text` with `$` for each parameter,
+ * `values` the parameters alone. Each statement is answered by `answer`. */
+function recordingSql(
+  answer: (statement: Statement) => unknown[] | undefined = () => undefined,
+): { sql: Sql; statements: Statement[] } {
+  const statements: Statement[] = [];
+  const tag = (strings: TemplateStringsArray, ...values: unknown[]) => {
+    let text = '';
+    const params: unknown[] = [];
+    strings.forEach((part, index) => {
+      text += part;
+      if (index >= values.length) return;
+      const value = values[index];
+      if (isUnsafe(value)) text += value.__unsafe;
+      else {
+        text += '$';
+        params.push(value);
+      }
+    });
+    const statement = {
+      text: text.replace(/\s+/g, ' ').trim(),
+      values: params,
+    };
+    statements.push(statement);
+    return Promise.resolve(answer(statement) ?? []);
+  };
+  const sql = Object.assign(tag, {
+    unsafe: (fragment: string): Unsafe => ({ __unsafe: fragment }),
+    json: (value: unknown) => value,
+    begin: (fn: (tx: unknown) => Promise<unknown>) => fn(tag),
+  });
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- test double
+  return { sql: sql as unknown as Sql, statements };
+}
+
+const named = (text: string) => (s: Statement) => s.text.includes(text);
+
+/** The webdav source's table, which can hold a project's sync, with the
+ * spies a test asks "was it called?" of — read here, not off the adapter. */
+function trackedAdapter(overrides: Partial<SyncProviderAdapter> = {}) {
+  const resolveToken = vi.fn(() =>
+    Promise.resolve({ success: true as const, token: 'tok' }),
+  );
+  const listFolderContents = vi.fn(() =>
+    Promise.resolve({
+      success: true,
+      files: [{ id: 'f-1', name: 'a.txt', size: 3 }],
+    }),
+  );
+  const runImport = vi.fn<SyncProviderAdapter['runImport']>(() =>
+    Promise.resolve({
+      success: true,
+      successCount: 0,
+      failedCount: 0,
+      skippedCount: 1,
+      results: [],
+    }),
+  );
+  const adapter: SyncProviderAdapter = {
+    displayName: 'WebDAV',
+    sourceProvider: 'webdav_remote',
+    configTable: 'app.webdav_sync_configs',
+    configJobName: 'webdav.sync_config',
+    singletonPrefix: 'webdav-sync-',
+    projectScoped: true,
+    metadataItemIdKeys: ['webdavItemId'],
+    resolveToken,
+    listFolderContents,
+    getFileMetadata: () => Promise.resolve({ success: true, data: {} }),
+    buildDownloadUrl: () => 'https://nas.invalid/x',
+    runImport,
+    ...overrides,
+  };
+  return { adapter, resolveToken, listFolderContents, runImport };
+}
+
+const adapterFor = (
+  overrides: Partial<SyncProviderAdapter> = {},
+): SyncProviderAdapter => trackedAdapter(overrides).adapter;
+
+const PROJECT_CONFIG: SyncConfigRow = {
+  id: 'cfg-1',
+  organizationId: 'org-1',
+  userId: 'owner-1',
+  itemType: 'folder',
+  itemId: 'webdav:https://nas.example#/Projects/Alpha',
+  itemName: 'Alpha',
+  itemPath: 'Alpha',
+  targetBucket: 'documents',
+  storagePrefix: null,
+  teamId: null,
+  status: 'active',
+  lastSyncAt: null,
+  lastSyncStatus: 'success',
+  errorMessage: null,
+  errorSince: null,
+  failureNotifiedAt: null,
+  projectId: 'proj-1',
+  projectArchivedAt: null,
+};
+
+/** The job's own reads: the claim fence (which hands back the previous
+ * outcome) and the config row; every other statement answers nothing. */
+function jobSql(
+  config: SyncConfigRow,
+  extra: (statement: Statement) => unknown[] | undefined = () => undefined,
+) {
+  return recordingSql((statement) => {
+    if (statement.text.includes("SET last_sync_status = 'running'")) {
+      return [{ id: config.id, previousSyncStatus: config.lastSyncStatus }];
+    }
+    if (
+      statement.text.startsWith('SELECT id, org_id AS "organizationId"') &&
+      statement.text.includes('WHERE id = $ LIMIT 1')
+    ) {
+      return [{ ...config, lastSyncStatus: 'running' }];
+    }
+    return extra(statement);
+  });
+}
+
+const outcomeStamp = (statements: Statement[]): Statement | undefined =>
+  statements.find(named('UPDATE app.webdav_sync_configs SET status ='));
+
+beforeEach(() => {
+  vi.clearAllMocks();
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe('the deps of a sync that files into a project', () => {
+  const projectDeps = (sql: Sql) =>
+    createSyncImportDeps(sql, adapterFor(), 'org-1', { projectId: 'proj-1' });
+  const hubDeps = (sql: Sql) =>
+    createSyncImportDeps(sql, adapterFor(), 'org-1');
+  const create = {
+    organizationId: 'org-1',
+    title: 'Offer.pdf',
+    fileId: 'blob-1',
+    sourceProvider: 'webdav_remote',
+    externalItemId: 'webdav:https://nas.example#/Projects/Alpha/Offer.pdf',
+    createdBy: 'owner-1',
+    folderId: 'folder-1',
+  };
+  // The insert's parameters, in column order: org, title, file, mime,
+  // extension, provider, external id, hash, team, team tags, PROJECT, …
+  const TEAM_TAGS = 9;
+  const PROJECT = 10;
+
+  it('stamps the project on a document it creates, with no team and no audience read [ODRIVE-R10]', async () => {
+    const { sql, statements } = recordingSql((s) =>
+      s.text.startsWith('INSERT INTO app.documents') ? [{ id: 'doc-1' }] : [],
+    );
+
+    const id = await projectDeps(sql).createDocument(create);
+
+    expect(id).toBe('doc-1');
+    const insert = statements.find(named('INSERT INTO app.documents'));
+    expect(insert?.values[PROJECT]).toBe('proj-1');
+    expect(insert?.values[TEAM_TAGS]).toEqual([]);
+    // The project decides who sees the document: nothing asks the landing
+    // folder for a team.
+    expect(statements.some(named('SELECT team_tags'))).toBe(false);
+  });
+
+  it('files a sync with no project into the library, as it always did [ODRIVE-R10]', async () => {
+    const { sql, statements } = recordingSql((s) =>
+      s.text.startsWith('INSERT INTO app.documents') ? [{ id: 'doc-1' }] : [],
+    );
+
+    await hubDeps(sql).createDocument(create);
+
+    const insert = statements.find(named('INSERT INTO app.documents'));
+    expect(insert?.values[PROJECT]).toBeNull();
+    expect(statements.some(named('SELECT team_tags'))).toBe(true);
+  });
+
+  it('creates the folders it files into inside the project, never the library [ODRIVE-R10]', async () => {
+    const { sql, statements } = recordingSql((s) =>
+      s.text.startsWith('INSERT INTO app.folders') ? [{ id: 'f-1' }] : [],
+    );
+
+    await projectDeps(sql).getOrCreateFolderPath?.('org-1', ['Alpha'], 'u-1');
+
+    const insert = statements.find(named('INSERT INTO app.folders'));
+    expect(insert?.values).toContain('proj-1');
+    for (const statement of statements) {
+      expect(statement.text).not.toContain('project_id IS NULL');
+    }
+  });
+
+  it('leaves the team columns of a refreshed project document alone [ODRIVE-R10]', async () => {
+    const { sql, statements } = recordingSql((s) => {
+      if (s.text.includes('FROM app.documents WHERE id = $')) {
+        return [
+          {
+            id: 'doc-1',
+            externalItemId: 'x',
+            fileRef: 'blob-old',
+            folderId: null,
+            projectId: 'proj-1',
+            historyFiles: [],
+            contentHash: null,
+            metadata: {},
+          },
+        ];
+      }
+      // A folder that carries a team: a library sync would stamp it.
+      if (s.text.includes('FROM app.folders')) return [{ teamTags: ['t-1'] }];
+      return [];
+    });
+
+    await projectDeps(sql).updateDocument({
+      documentId: 'doc-1',
+      title: 'Offer.pdf',
+      fileId: 'blob-old',
+      sourceProvider: 'webdav_remote',
+      externalItemId: 'x',
+      folderId: 'folder-1',
+    });
+
+    const update = statements.find(named('UPDATE app.documents SET'));
+    expect(update?.text).toContain('team_id = team_id');
+    expect(update?.text).toContain('team_tags = team_tags');
+    expect(update?.text).toContain('folder_path = $');
+    expect(statements.some(named('SELECT team_tags'))).toBe(false);
+  });
+
+  describe('a document of the same source file outside the project', () => {
+    const found = (projectId: string | null) =>
+      recordingSql((s) =>
+        s.text.includes('FROM app.documents') &&
+        s.text.includes('external_item_id = $')
+          ? [
+              {
+                id: 'doc-1',
+                contentHash: null,
+                metadata: {},
+                folderId: null,
+                projectId,
+              },
+            ]
+          : [],
+      );
+
+    it.each([
+      ['the library', null],
+      ['another project', 'proj-2'],
+    ])(
+      'is not the project’s to adopt when it is in %s [ODRIVE-R11]',
+      async (_where, projectId) => {
+        const { sql } = found(projectId);
+        await expect(
+          projectDeps(sql).findDocumentByExternalId({
+            organizationId: 'org-1',
+            externalItemId: 'x',
+          }),
+        ).rejects.toBeInstanceOf(SyncScopeConflictError);
+      },
+    );
+
+    it('is the project’s own when it carries the project [ODRIVE-R11]', async () => {
+      const { sql } = found('proj-1');
+      const doc = await projectDeps(sql).findDocumentByExternalId({
+        organizationId: 'org-1',
+        externalItemId: 'x',
+      });
+      expect(doc).toMatchObject({ folderId: null });
+    });
+
+    it('is still the library sync’s to find [ODRIVE-R11]', async () => {
+      // A sync with no project reads what it always read, whatever the row's
+      // project: the library's own behaviour is not this change's to make.
+      const { sql } = found(null);
+      const doc = await hubDeps(sql).findDocumentByExternalId({
+        organizationId: 'org-1',
+        externalItemId: 'x',
+      });
+      expect(doc).not.toBeNull();
+    });
+
+    it('is refused a refresh, and nothing is written [ODRIVE-R11]', async () => {
+      const { sql, statements } = recordingSql((s) =>
+        s.text.includes('FROM app.documents WHERE id = $')
+          ? [
+              {
+                id: 'doc-1',
+                externalItemId: 'x',
+                fileRef: 'blob-old',
+                folderId: null,
+                projectId: null,
+                historyFiles: [],
+                contentHash: null,
+                metadata: {},
+              },
+            ]
+          : [],
+      );
+
+      await expect(
+        projectDeps(sql).updateDocument({
+          documentId: 'doc-1',
+          title: 'Offer.pdf',
+          fileId: 'blob-new',
+          sourceProvider: 'webdav_remote',
+          externalItemId: 'x',
+        }),
+      ).rejects.toBeInstanceOf(SyncScopeConflictError);
+      expect(statements.some(named('UPDATE app.documents'))).toBe(false);
+    });
+
+    it('is not refreshed by a create that lost the insert to it either [ODRIVE-R11]', async () => {
+      const { sql, statements } = recordingSql((s) => {
+        // The unique key answers no row: the file is a document already…
+        if (s.text.startsWith('INSERT INTO app.documents')) return [];
+        // …held by the library.
+        if (s.text.startsWith('SELECT id FROM app.documents')) {
+          return [{ id: 'doc-1' }];
+        }
+        if (s.text.includes('FROM app.documents WHERE id = $')) {
+          return [
+            {
+              id: 'doc-1',
+              externalItemId: 'x',
+              fileRef: 'blob-old',
+              folderId: null,
+              projectId: null,
+              historyFiles: [],
+              contentHash: null,
+              metadata: {},
+            },
+          ];
+        }
+        return [];
+      });
+
+      await expect(
+        projectDeps(sql).createDocument(create),
+      ).rejects.toBeInstanceOf(SyncScopeConflictError);
+      expect(statements.some(named('UPDATE app.documents'))).toBe(false);
+    });
+  });
+
+  describe('the sync row', () => {
+    const target = {
+      itemType: 'folder' as const,
+      itemId: 'webdav:https://nas.example#/Projects/Alpha',
+      itemName: 'Alpha',
+      itemPath: 'Alpha',
+      organizationId: 'org-1',
+      userId: 'owner-1',
+      targetBucket: 'documents',
+    };
+
+    it('is read by a run of the project, never written [ODRIVE-R14]', async () => {
+      const { sql, statements } = recordingSql((s) =>
+        s.text.startsWith('SELECT id FROM app.webdav_sync_configs')
+          ? [{ id: 'cfg-1' }]
+          : [],
+      );
+
+      const id = await projectDeps(sql).upsertSyncConfig(target);
+
+      expect(id).toBe('cfg-1');
+      expect(statements).toHaveLength(1);
+      expect(statements[0]?.text).toContain('project_id = $');
+      expect(statements[0]?.values).toContain('proj-1');
+    });
+
+    it('stops the run whose sync is gone — a deleted project’s run brings nothing back [ODRIVE-R14]', async () => {
+      const { sql, statements } = recordingSql();
+
+      await expect(projectDeps(sql).upsertSyncConfig(target)).rejects.toThrow(
+        /removed while it ran/,
+      );
+      expect(statements.some(named('INSERT INTO'))).toBe(false);
+    });
+
+    it('is never taken over by the library’s import of the same item [ODRIVE-R14]', async () => {
+      const { sql, statements } = recordingSql();
+      await upsertSyncConfigRow(sql, 'app.webdav_sync_configs', target, {
+        hubOnly: true,
+      });
+      expect(statements[0]?.text).toContain(
+        'WHERE cfg.project_id IS NULL RETURNING id',
+      );
+
+      // A table without the column asks nothing of it.
+      const drive = recordingSql();
+      await upsertSyncConfigRow(drive.sql, 'app.onedrive_sync_configs', target);
+      expect(drive.statements[0]?.text).not.toContain('project_id');
+    });
+
+    it('is the library import’s to make for a sync that has no project [ODRIVE-R14]', async () => {
+      const { sql, statements } = recordingSql(() => [{ id: 'cfg-9' }]);
+      const id = await hubDeps(sql).upsertSyncConfig(target);
+      expect(id).toBe('cfg-9');
+      expect(statements[0]?.text).toContain(
+        'INSERT INTO app.webdav_sync_configs',
+      );
+      expect(statements[0]?.text).toContain('WHERE cfg.project_id IS NULL');
+    });
+  });
+});
+
+describe('a library folder’s path is not a project’s [ODRIVE-R14]', () => {
+  it('deleting a library folder stops no project’s sync', async () => {
+    const { sql, statements } = recordingSql();
+
+    await deactivateSyncConfigsForPath(sql, 'org-1', 'Alpha');
+
+    const webdav = statements.find(named('UPDATE app.webdav_sync_configs'));
+    expect(webdav?.text).toContain('AND project_id IS NULL');
+    // The drives' tables have no such column and never read it.
+    for (const statement of statements.filter(
+      (s) => !s.text.includes('app.webdav_sync_configs'),
+    )) {
+      expect(statement.text).not.toContain('project_id');
+    }
+  });
+
+  it('flags and locks no library folder with a project sync’s path', async () => {
+    const { sql, statements } = recordingSql();
+
+    await loadSyncHealthIndex(sql, 'org-1');
+
+    const webdav = statements.find(named('app.webdav_sync_configs'));
+    expect(webdav?.text).toContain('AND cfg.project_id IS NULL');
+    expect(
+      statements.find(named('app.onedrive_sync_configs'))?.text,
+    ).not.toContain('project_id');
+  });
+});
+
+describe('the run of a project’s sync', () => {
+  it('waits while the project is archived: nobody is contacted, nothing is written [ODRIVE-R12]', async () => {
+    const { adapter, resolveToken, listFolderContents, runImport } =
+      trackedAdapter();
+    const archived = {
+      ...PROJECT_CONFIG,
+      projectArchivedAt: 1_700_000_000_000,
+    };
+    const { sql, statements } = jobSql(archived);
+
+    await runSyncConfigJobWith(sql, adapter, {
+      organizationId: 'org-1',
+      configId: 'cfg-1',
+    });
+
+    expect(resolveToken).not.toHaveBeenCalled();
+    expect(listFolderContents).not.toHaveBeenCalled();
+    expect(runImport).not.toHaveBeenCalled();
+    expect(statements.some(named('app.documents'))).toBe(false);
+    expect(statements.some(named('app.folders'))).toBe(false);
+    // A plain state on the row, not a failure: the run marker is settled, no
+    // episode opens, nobody is told.
+    const stamp = outcomeStamp(statements);
+    expect(stamp?.values).toContain('paused');
+    expect(stamp?.values).not.toContain('error');
+    expect(notifyUser).not.toHaveBeenCalled();
+    expect(emitHintInTx).not.toHaveBeenCalled();
+  });
+
+  it('leaves an open failure as it was while it waits [ODRIVE-R12]', async () => {
+    const { adapter, runImport } = trackedAdapter();
+    const failing = {
+      ...PROJECT_CONFIG,
+      status: 'error' as const,
+      lastSyncStatus: 'needs-reauth',
+      errorSince: 1_700_000_000_000,
+      projectArchivedAt: 1_700_000_100_000,
+    };
+    const { sql, statements } = jobSql(failing);
+
+    await runSyncConfigJobWith(sql, adapter, {
+      organizationId: 'org-1',
+      configId: 'cfg-1',
+    });
+
+    // The status that told its owner stays, so a restored project that still
+    // fails is not announced again as news.
+    const stamp = outcomeStamp(statements);
+    expect(stamp?.values).toContain('needs-reauth');
+    expect(stamp?.values).not.toContain('paused');
+    expect(runImport).not.toHaveBeenCalled();
+  });
+
+  it('runs again once the project is restored, with nothing to set up [ODRIVE-R12]', async () => {
+    const { adapter, resolveToken, runImport } = trackedAdapter();
+    const waiting = { ...PROJECT_CONFIG, lastSyncStatus: 'paused' };
+    const { sql, statements } = jobSql(waiting);
+
+    await runSyncConfigJobWith(sql, adapter, {
+      organizationId: 'org-1',
+      configId: 'cfg-1',
+    });
+
+    expect(resolveToken).toHaveBeenCalledOnce();
+    expect(runImport).toHaveBeenCalledOnce();
+    expect(outcomeStamp(statements)?.values).toContain('success');
+  });
+
+  it('waits for an archived project the same as for any other archive [PROJ-R7]', async () => {
+    // The project's own rule — nothing about an archived project changes —
+    // reaches the writer that works by direct SQL: the pause is how.
+    const { adapter, runImport } = trackedAdapter();
+    const { sql } = jobSql({ ...PROJECT_CONFIG, projectArchivedAt: 1 });
+
+    await runSyncConfigJobWith(sql, adapter, {
+      organizationId: 'org-1',
+      configId: 'cfg-1',
+    });
+
+    expect(runImport).not.toHaveBeenCalled();
+  });
+
+  it('hands the engine the project, and reads only that project’s documents to decide what left [ODRIVE-R13]', async () => {
+    const { adapter, runImport } = trackedAdapter();
+    const { sql, statements } = jobSql(PROJECT_CONFIG);
+
+    await runSyncConfigJobWith(sql, adapter, {
+      organizationId: 'org-1',
+      configId: 'cfg-1',
+    });
+
+    expect(runImport).toHaveBeenCalledWith(
+      sql,
+      expect.objectContaining({ projectId: 'proj-1', organizationId: 'org-1' }),
+    );
+    const reads = statements.filter(
+      (s) =>
+        s.text.includes('FROM app.documents') &&
+        s.text.includes('source_provider = $'),
+    );
+    expect(reads).toHaveLength(1);
+    expect(reads[0]?.text).toContain('project_id = $');
+    expect(reads[0]?.values).toContain('proj-1');
+  });
+
+  it('reads what it always read when no project is named [ODRIVE-R13]', async () => {
+    const { adapter, runImport } = trackedAdapter();
+    const { sql, statements } = jobSql({
+      ...PROJECT_CONFIG,
+      projectId: null,
+      projectArchivedAt: null,
+    });
+
+    await runSyncConfigJobWith(sql, adapter, {
+      organizationId: 'org-1',
+      configId: 'cfg-1',
+    });
+
+    const call = runImport.mock.calls[0]?.[1];
+    expect(call).not.toHaveProperty('projectId');
+    const read = statements.find(
+      (s) =>
+        s.text.includes('FROM app.documents') &&
+        s.text.includes('source_provider = $'),
+    );
+    // The column list already names `project_id`; what must be absent is a
+    // predicate on it.
+    expect(read?.text).not.toContain('project_id = $');
+  });
+
+  it('cleans emptied folders up to the sync root inside the project [ODRIVE-R10]', async () => {
+    const adapter = adapterFor({
+      // The folder lists a file that is not the mirror below: that one left.
+      listFolderContents: vi.fn(() =>
+        Promise.resolve({
+          success: true,
+          files: [{ id: 'still-there', name: 'a.txt', size: 3 }],
+        }),
+      ),
+    });
+    const mirror = {
+      id: 'doc-gone',
+      externalItemId: 'left',
+      fileRef: 'blob-1',
+      folderId: 'sub-1',
+      projectId: 'proj-1',
+      historyFiles: [],
+      contentHash: null,
+      metadata: { sourceMode: 'auto', syncConfigId: 'cfg-1' },
+    };
+    const { sql } = jobSql(PROJECT_CONFIG, (s) => {
+      if (s.text.includes('created_by AS "createdBy"')) {
+        return [{ ...mirror, createdBy: null }];
+      }
+      if (
+        s.text.includes('FROM app.documents') &&
+        s.text.includes('source_provider = $')
+      ) {
+        return [mirror];
+      }
+      return undefined;
+    });
+
+    await runSyncConfigJobWith(sql, adapter, {
+      organizationId: 'org-1',
+      configId: 'cfg-1',
+    });
+
+    expect(purgeDocument).toHaveBeenCalledOnce();
+    expect(findProjectFolderByPath).toHaveBeenCalledWith(
+      sql,
+      'org-1',
+      'proj-1',
+      ['Alpha'],
+    );
+    expect(findHubFolderByPath).not.toHaveBeenCalled();
+    expect(reapEmptyAncestorFolders).toHaveBeenCalledWith(
+      sql,
+      expect.objectContaining({
+        startFolderId: 'sub-1',
+        stopAtFolderId: 'project-root',
+      }),
+    );
+  });
+
+  it('tells its owner of a failure without a library folder to open [ODRIVE-R14]', async () => {
+    const adapter = adapterFor({
+      resolveToken: vi.fn(() =>
+        Promise.resolve({
+          success: false as const,
+          error: 'The server is away',
+          needsReauth: true,
+        }),
+      ),
+    });
+    const { sql } = jobSql(PROJECT_CONFIG);
+
+    await runSyncConfigJobWith(sql, adapter, {
+      organizationId: 'org-1',
+      configId: 'cfg-1',
+    });
+
+    expect(notifyUser).toHaveBeenCalledOnce();
+    const notice = vi.mocked(notifyUser).mock.calls[0]?.[1];
+    expect(notice?.params).not.toHaveProperty('hubFolderId');
+    // The listing folder is a library concept: nothing looked one up.
+    expect(findHubFolderByPath).not.toHaveBeenCalled();
+  });
+});

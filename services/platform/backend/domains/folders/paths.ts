@@ -18,7 +18,10 @@ import { audienceMirror, normalizeTeamIds } from '../../core/lib/audience.ts';
  *
  * Everything here is hub-exact: auto-vivification and path resolution are
  * Knowledge Hub concepts and must never match — or write into — a project
- * folder that shares (org, parent, name).
+ * folder that shares (org, parent, name). The project twins
+ * (`getOrCreateProjectFolderPath`, `findProjectFolderByPath`) are project-exact
+ * the same way: they match and write only the folders of the project they are
+ * given, never a hub folder and never another project's.
  */
 
 export const MAX_FOLDER_DEPTH = 20;
@@ -218,6 +221,141 @@ export async function findHubFolderByPath(
     const existing = await findHubChild(
       db,
       organizationId,
+      parentId,
+      validName,
+    );
+    if (existing === undefined) return null;
+    parentId = existing;
+  }
+  return parentId ?? null;
+}
+
+/**
+ * A direct child of a PROJECT folder (or of the project's root) by name. A
+ * project's sibling names are unique case-folded, in the schema
+ * (`folders_project_sibling_name`), so the match folds too: `Invoices` is the
+ * folder a sync that names `invoices` means.
+ */
+async function findProjectChild(
+  db: Sql | TransactionSql,
+  organizationId: string,
+  projectId: string,
+  parentId: string | undefined,
+  name: string,
+): Promise<string | undefined> {
+  const rows = await db<{ id: string }[]>`
+    SELECT id FROM app.folders
+    WHERE org_id = ${organizationId} AND project_id = ${projectId}
+      AND parent_id IS NOT DISTINCT FROM ${parentId ?? null}
+      AND lower(name) = ${name.toLowerCase()}
+    LIMIT 1
+  `;
+  return rows[0]?.id;
+}
+
+/**
+ * GET-OR-CREATE a folder chain inside one PROJECT's tree — the project twin of
+ * {@link getOrCreateHubFolderPath}, with the same contract: a sync's
+ * per-item error handling relies on partial creation, so it stops (with a
+ * warn) at the first invalid segment and throws only on a depth-cap breach.
+ * A project folder carries no team (the project decides who sees it), and
+ * two writers creating the same folder end up with one: the insert arbitrates
+ * on the sibling index and the loser reads the winner's row.
+ */
+export async function getOrCreateProjectFolderPath(
+  db: Sql | TransactionSql,
+  args: {
+    organizationId: string;
+    projectId: string;
+    pathSegments: string[];
+    createdBy?: string;
+    /** Roots the walk, so the chain sits under this project folder. */
+    parentId?: string;
+  },
+): Promise<string | undefined> {
+  const segments = args.pathSegments.filter((s) => s.trim().length > 0);
+  if (segments.length === 0) return undefined;
+  const baseDepth =
+    args.parentId === undefined ? 0 : await hubFolderDepth(db, args.parentId);
+  if (baseDepth + segments.length > MAX_FOLDER_DEPTH) {
+    throw new Error(
+      `Folder path exceeds the depth cap (${MAX_FOLDER_DEPTH}): ${segments.join('/')}`,
+    );
+  }
+
+  let parentId: string | undefined = args.parentId;
+  for (const segment of segments) {
+    let validName: string;
+    try {
+      validName = validateFolderName(segment);
+    } catch (error) {
+      if (!(error instanceof FolderNameError)) throw error;
+      console.warn(
+        `[folders] getOrCreateProjectFolderPath stopped at invalid segment "${segment}" in path [${args.pathSegments.join('/')}]`,
+      );
+      break;
+    }
+
+    let id = await findProjectChild(
+      db,
+      args.organizationId,
+      args.projectId,
+      parentId,
+      validName,
+    );
+    if (id === undefined) {
+      const inserted = await db<{ id: string }[]>`
+        INSERT INTO app.folders (
+          org_id, name, parent_id, project_id, created_by, created_at_ms
+        ) VALUES (
+          ${args.organizationId}, ${validName}, ${parentId ?? null},
+          ${args.projectId}, ${args.createdBy ?? null}, ${Date.now()}
+        )
+        ON CONFLICT (org_id, project_id, (coalesce(parent_id, '')), (lower(name)))
+          WHERE project_id IS NOT NULL
+          DO NOTHING
+        RETURNING id
+      `;
+      id =
+        inserted[0]?.id ??
+        (await findProjectChild(
+          db,
+          args.organizationId,
+          args.projectId,
+          parentId,
+          validName,
+        ));
+    }
+    if (id === undefined) throw new Error('Folder insert failed');
+    parentId = id;
+  }
+  return parentId;
+}
+
+/** Resolve a project folder by its path inside the project; null when any
+ * segment is missing. The project twin of {@link findHubFolderByPath}. */
+export async function findProjectFolderByPath(
+  db: Sql | TransactionSql,
+  organizationId: string,
+  projectId: string,
+  pathSegments: string[],
+): Promise<string | null> {
+  const segments = pathSegments.filter((s) => s.trim().length > 0);
+  if (segments.length === 0) return null;
+
+  let parentId: string | undefined;
+  for (const segment of segments) {
+    let validName: string;
+    try {
+      validName = validateFolderName(segment);
+    } catch (error) {
+      if (!(error instanceof FolderNameError)) throw error;
+      return null;
+    }
+    const existing = await findProjectChild(
+      db,
+      organizationId,
+      projectId,
       parentId,
       validName,
     );
