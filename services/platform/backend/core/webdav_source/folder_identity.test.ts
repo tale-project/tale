@@ -303,6 +303,23 @@ describe('listSubfolders', () => {
     }
   });
 
+  it('cuts an answer of 20,002 items, the folder itself counted, and refuses one of 20,003 [WDSRC-R31]', async () => {
+    const children = (count: number) =>
+      listing(
+        Array.from({ length: count }, (_, index) => ({
+          name: `p${String(index).padStart(5, '0')}`,
+          id: fileid(index + 1),
+        })),
+      );
+    server(children(20_001), children(20_002));
+    const cut = await listSubfolders(session, '/Projects');
+    expect(cut.truncated).toBe(true);
+    expect(cut.folders).toHaveLength(10_000);
+    await expect(listSubfolders(session, '/Projects')).rejects.toMatchObject({
+      code: 'LISTING_TOO_LARGE',
+    });
+  });
+
   it('refuses an answer that is no listing, and one cut short, as the walk does [WDSRC-R6]', async () => {
     server(
       new Response('<html>DiskStation</html>', { status: 207 }),
