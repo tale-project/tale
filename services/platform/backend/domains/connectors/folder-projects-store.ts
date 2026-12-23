@@ -7,12 +7,12 @@ import type {
   FolderProjectBound,
   FolderProjectCreated,
   FolderProjectRenamed,
-  FolderProjectsBaseFolderCheck,
   FolderProjectsFolder,
   FolderProjectsListing,
   FolderProjectsMemberCheck,
   FolderProjectsRefusal,
   FolderProjectsRun,
+  FolderProjectsSyncCheck,
   FolderProjectSynced,
   WorkflowFolderProjectsStore,
 } from '../../../lib/connectors/natives/index.ts';
@@ -580,7 +580,7 @@ function runOf(
     async checkBaseFolder({
       baseUrl,
       parentPath,
-    }): Promise<FolderProjectsBaseFolderCheck> {
+    }): Promise<FolderProjectsSyncCheck> {
       // What every folder directly inside would meet: a sync of the base
       // folder or of one above it. The syncs below it are the pass's own.
       const held = await ports.findHeldSync(sql, {
@@ -588,6 +588,16 @@ function runOf(
         baseUrl,
         remotePath: parentPath,
         enclosingOnly: true,
+      });
+      return held === null ? { ok: true } : { ok: false, detail: held.detail };
+    },
+
+    async checkFolder({ baseUrl, path }): Promise<FolderProjectsSyncCheck> {
+      // The whole read the sync door makes for a folder of its own.
+      const held = await ports.findHeldSync(sql, {
+        organizationId,
+        baseUrl,
+        remotePath: path,
       });
       return held === null ? { ok: true } : { ok: false, detail: held.detail };
     },

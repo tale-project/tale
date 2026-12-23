@@ -608,6 +608,23 @@ that gives no ids ask nothing.
   once, saying a folder above is already synced, and makes no project. Noah stops the library sync →
   the next pass makes the projects.
 
+### CONN-R48 · A folder whose own sync would be refused gets no project
+
+Before a project is made for a folder that has none, a `sync` asks the file source's own read
+(`WDSRC-R23`) whether a sync of the organization, the library's or another project's, holds that
+folder, a folder inside it or one above it. When one does, that folder fails alone in the sync
+door's own sentence and no project is made for it, so none is left without its files; the other
+folders go on. A folder that has its project is not asked: its sync is made once and the door answers
+it itself. `CONN-R47` asks the same read once for the base folder and what is above it, so a base
+folder held as a whole is one refusal and not a failed row for each folder.
+
+- **Example**: Noah syncs `/Clients/Beta GmbH` into the library, and Mia's pass reads "Acme AG" and
+  "Beta GmbH" → "Acme AG" gets its project and sync, and "Beta GmbH" fails and says the folder is
+  already synced, with no project made. Noah stops the library sync → the next pass makes it.
+- **Example**: Ada's step used to name Mia and now names Lena, and Mia's projects still have their
+  syncs on the folders → every folder fails alone in that sentence, no project of Lena's is made, and
+  the pass fails because every folder failed.
+
 ## Not yet
 
 - **The catalog of connectors**, what each can do, and which need an approval before they
@@ -648,10 +665,11 @@ that gives no ids ask nothing.
   connection that lets whoever creates an automation name the member.
 - **Undecided: should a step that names another member keep the projects the first one made?** A
   project's key holds the member, so naming another member (the first one left, or the automation
-  went to someone else) makes a new project for every folder, while the first member's projects stay
-  as they are, each with its sync under the first member's connection; the other reading leaves the
-  member out of the key, so the projects follow the folders whichever member's connection reads
-  them.
+  went to someone else) finds a project for no folder. The first member's projects stay as they are,
+  each with its sync under the first member's connection, and that sync holds the folder, so none of
+  the new member's projects can be made (`CONN-R48`) and every pass fails until the first projects
+  are gone; the other reading leaves the member out of the key, so the projects follow the folders
+  whichever member's connection reads them.
 - **Undecided: should a project somebody made by hand with a folder's key be adopted?** Today it is
   found by its key and treated as the folder's own (renamed, given a sync), which is how a pass
   that was cut after the project and before its sync is repaired; the other reading refuses a

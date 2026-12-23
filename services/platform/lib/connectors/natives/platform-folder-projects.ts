@@ -165,9 +165,10 @@ export type FolderProjectsMemberCheck =
   | { readonly ok: true }
   | { readonly ok: false; readonly why: 'role' | 'teams' };
 
-/** Whether the base folder is free of every sync that would refuse the sync
- * of the folders inside it. */
-export type FolderProjectsBaseFolderCheck =
+/** Whether a server folder is free of every sync that would refuse the sync
+ * of a folder of the pass: `detail` is the sentence the sync's own door
+ * refuses with. */
+export type FolderProjectsSyncCheck =
   | { readonly ok: true }
   | { readonly ok: false; readonly detail: string };
 
@@ -226,7 +227,15 @@ export interface FolderProjectsRun {
   checkBaseFolder(args: {
     baseUrl: string;
     parentPath: string;
-  }): Promise<FolderProjectsBaseFolderCheck>;
+  }): Promise<FolderProjectsSyncCheck>;
+  /** Whether a sync of the library, or of a project, already holds this
+   * folder, a folder inside it or one above it: the sync of this folder is
+   * refused then, and a project made for it would stay without its files.
+   * Asked before the project of a folder that has none is made. */
+  checkFolder(args: {
+    baseUrl: string;
+    path: string;
+  }): Promise<FolderProjectsSyncCheck>;
   /** The projects of the organization that carry these keys. */
   findProjects(
     externalItemIds: readonly string[],
@@ -706,6 +715,9 @@ async function preview(
 interface SyncPass {
   readonly run: FolderProjectsRun;
   readonly member: string;
+  /** The address of the server the folders were read from, which a sync
+   * that holds a folder is looked for on. */
+  readonly baseUrl: string;
   /** The part of every key of this listing that names the member and the
    * base folder; null only for a listing with no keys, which never gets
    * here. */
@@ -766,6 +778,13 @@ async function syncFolder(
     let project = pass.known.get(key);
     let action: 'created' | 'renamed' | 'unchanged' = 'unchanged';
     if (project === undefined) {
+      // The folder's own sync is refused when a sync already holds it, and a
+      // project made first would stay without its files, run after run.
+      const held = await pass.run.checkFolder({
+        baseUrl: pass.baseUrl,
+        path: folder.path,
+      });
+      if (!held.ok) return failed(held.detail);
       const made = await pass.run.createProject({
         externalItemId: key,
         name,
@@ -998,6 +1017,7 @@ async function sync(
   const pass: SyncPass = {
     run,
     member: input.member,
+    baseUrl: listing.baseUrl,
     scope: listing.scope,
     parentPath: listing.parentPath,
     teamIds,

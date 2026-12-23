@@ -1735,3 +1735,46 @@ describe('a sync that holds the base folder is looked for once, before anything 
     ).rejects.toThrow('database down');
   });
 });
+
+describe('a sync that holds a folder is looked for before its project is made [CONN-R48]', () => {
+  const FOLDER = '/clients/Acme AG';
+
+  it('asks for a sync at, inside or above the folder on the server read, in this organization [CONN-R48]', async () => {
+    const ports = portsDouble();
+    const { sql } = recordingSql();
+    const run = await open({ sql, ports, organizationId: 'org_9' });
+    await expect(
+      run.checkFolder({ baseUrl: SESSION.baseUrl, path: FOLDER }),
+    ).resolves.toEqual({ ok: true });
+    // The whole read the sync door makes for a folder of its own: no flag
+    // narrows it to what lies above.
+    expect(ports.findHeldSync).toHaveBeenCalledWith(sql, {
+      organizationId: 'org_9',
+      baseUrl: SESSION.baseUrl,
+      remotePath: FOLDER,
+    });
+  });
+
+  it('answers with the sentence the sync’s own door refuses with, when one holds it [CONN-R48]', async () => {
+    const ports = portsDouble();
+    ports.findHeldSync.mockResolvedValue({
+      detail: 'That folder of the server is already synced.',
+    });
+    const run = await open({ ports });
+    await expect(
+      run.checkFolder({ baseUrl: SESSION.baseUrl, path: FOLDER }),
+    ).resolves.toEqual({
+      ok: false,
+      detail: 'That folder of the server is already synced.',
+    });
+  });
+
+  it('lets a fault of the read through [CONN-R48]', async () => {
+    const ports = portsDouble();
+    ports.findHeldSync.mockRejectedValue(new Error('database down'));
+    const run = await open({ ports });
+    await expect(
+      run.checkFolder({ baseUrl: SESSION.baseUrl, path: FOLDER }),
+    ).rejects.toThrow('database down');
+  });
+});
