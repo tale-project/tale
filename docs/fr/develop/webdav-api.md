@@ -97,8 +97,11 @@ Toutes les méthodes sauf `OPTIONS` exigent le mot de passe d'application.
 | `getetag` | Le même validateur que dans `GET` et `HEAD` |
 | `supportedlock` | Prise en charge des verrous d'écriture exclusifs |
 | `lockdiscovery` | Informations disponibles sur les verrous actifs |
+| `oc:fileid` | ID du dossier ou du document dans l’espace de noms ownCloud `http://owncloud.org/ns` ; il ne change pas lors d’un renommage ou d’un déplacement. Fourni uniquement si la requête nomme la propriété |
 
 Les propriétés de fichier ne s'appliquent pas aux collections. L'ETag est le hachage du contenu entre guillemets lorsqu'il existe, sinon un validateur faible fondé sur la taille et la date de modification, par exemple `W/"42-1789373842855"`. Conserve les guillemets et le préfixe `W/`. Ne le remplace pas par l'ID du document et ne déduis pas une égalité octet par octet d'un validateur faible. `GET` accepte les requêtes conditionnelles et les plages d'octets.
+
+`oc:fileid` est la seule propriété hors de l’espace de noms `DAV:`. Nomme-la dans le corps d’un `PROPFIND`, comme avec Nextcloud ou ownCloud, pour reconnaître un dossier ou un document après un renommage ou un déplacement ; `allprop` et `propname` ne la listent pas. Tu ne reçois l’ID que des éléments que tu peux déjà lire. La racine de l’organisation, `documents/` et `.trash/` n’ont pas d’ID propre : pour eux, `oc:fileid` revient avec `404 Not Found`, comme toute propriété que le serveur ne connaît pas. Un `PROPPATCH` ne peut ni définir ni retirer l’ID et reçoit `403`.
 
 <Warning>
 
@@ -155,6 +158,7 @@ Consulte la [RFC 4918](https://www.rfc-editor.org/rfc/rfc4918) pour la syntaxe r
 | Périmètre | Limite ou comportement |
 | --- | --- |
 | Liste récursive | `Depth: infinity` refusé ; parcourir un niveau à la fois |
+| Longueur d’une liste | `Depth: 1` renvoie au plus 1 000 entrées d’un dossier ; un dossier plus long est tronqué et la réponse porte `Tale-Truncated: 1` |
 | Durée d'un verrou | 1–3600 secondes |
 | Verrous actifs | 200 par mot de passe d'application |
 | Taille d'envoi | 5 Go par défaut ; `WEBDAV_MAX_PUT_BYTES` fixe la limite en octets |

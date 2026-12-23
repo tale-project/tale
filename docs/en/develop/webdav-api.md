@@ -97,8 +97,11 @@ The `Allow` header describes the target: the documents tree advertises the metho
 | `getetag` | The same validator returned by `GET` and `HEAD` |
 | `supportedlock` | Exclusive write-lock support |
 | `lockdiscovery` | Active lock information when available |
+| `oc:fileid` | ID of the folder or document in the ownCloud namespace `http://owncloud.org/ns`; it stays the same through a rename or move. Returned only when the request names it |
 
 File-only properties do not apply to collections. An ETag is a quoted content hash when one exists, otherwise a weak validator based on size and modification time, such as `W/"42-1789373842855"`. Preserve the quotes and `W/` marker; do not substitute the document ID or infer byte equality from a weak validator. `GET` supports conditional requests and byte ranges.
+
+`oc:fileid` is the one property outside the `DAV:` namespace. Name it in a `PROPFIND` body, as you would with Nextcloud or ownCloud, to recognize a folder or document after it was renamed or moved; `allprop` and `propname` do not list it. You receive an ID only for items you can already read. The organization root, `documents/` and `.trash/` have no ID of their own, so for them `oc:fileid` comes back as `404 Not Found`, like any property the server does not have. A `PROPPATCH` cannot set or remove the ID and gets `403`.
 
 <Warning>
 
@@ -155,6 +158,7 @@ For wire syntax, consult [RFC 4918](https://www.rfc-editor.org/rfc/rfc4918). DAV
 | Boundary | Limit or behavior |
 | --- | --- |
 | Recursive listing | `Depth: infinity` refused; walk one level at a time |
+| Listing length | `Depth: 1` returns at most 1,000 entries of a folder; a longer folder is cut, and the response carries `Tale-Truncated: 1` |
 | Lock duration | 1–3600 seconds |
 | Active locks | 200 per app password |
 | Upload size | 5 GB by default; `WEBDAV_MAX_PUT_BYTES` sets the byte cap |
