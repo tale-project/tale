@@ -419,14 +419,17 @@ one server still give one key. The id is the folder's own with its source, perce
 key shows no address, path or name, because every reader of a project receives it with the
 project. It survives a rename of the folder or of its parent and, where the server gives the parent
 an id, a new address for the same server; another member, or another parent folder, gives another
-key. A key longer than the 256 characters a project can store is refused, not cut, and no id a
-server gives makes such a key (WDSRC-R27).
+key. The project a connector keeps for a folder carries this key as its external id, and the sync
+made for that project is known by it: one definition builds both, each from the id the server gives
+the parent when it is built. A key longer than the 256 characters a project can store is refused, not
+cut, and no id a server gives makes such a key (WDSRC-R27).
 
 - **Example**: Ada's NAS gives `Projects` the id `oc-fileid:100` and `Alpha`, inside it, the id
   `oc-fileid:1234` → Alpha's key for Ada is `webdav-folder:8d8127cc143d8dca#oc-fileid%3A1234`,
   whatever `Alpha` and `Projects` are called, and it is the same when she reaches the NAS by its
   host name instead of its IP address. Noah, reading the same folder with his own connection, has
-  another key for it.
+  another key for it. The project Ada's connector keeps for Alpha carries that key, and the sync made
+  for the project is known by the very same one.
 
 ### WDSRC-R34 · The folder browser carries the id a server gave an item
 
