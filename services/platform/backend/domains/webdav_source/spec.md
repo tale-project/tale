@@ -584,6 +584,12 @@ documents it has. A library sync is made for one address and fails when the conn
 - **One failed request for ids reads as a server with none**: a server that fails the request for ids
   once (a 503 while it is busy) and then answers the ordinary one is read, for that listing, as a
   server with no ids (WDSRC-R28); the next listing asks again and reads it right.
+- **A server that gives a deleted folder's id to a new one**: a project's sync takes the folder at its
+  last place that carries the id it holds as its own folder (WDSRC-R36), and believes the id
+  completely. On a server whose ids are recycled numbers, the sync of a deleted folder's project
+  would mirror the new folder that took the id, and remove the files it held, with nothing to say
+  so. Tale cannot tell such a server from one that does not; the operator's check, which asks for a
+  second id after a delete, is the only guard.
 - **One request per folder, on a new connection each time**: the guarded client dials afresh for
   every request, so a share of thousands of folders costs a handshake for each.
 - **Undecided: should registering a project's sync again start one a person stopped?** It answers

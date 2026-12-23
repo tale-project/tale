@@ -289,6 +289,8 @@ curl -k --user "$DSM_USER" -X PROPFIND \
 
 A property that comes back under `200 OK` with a value is an id the NAS gives; one under `404 Not Found` is not offered. Rename the folder in DSM, ask again with its new address and compare: an id that stays the same is one Tale can follow. When every property is missing, the automation refuses the NAS with **The server gives its folders no id** and changes nothing. It cannot tell an id that changes with the folder's name from one that stays: if the value changed after the rename, do not use this NAS for the automation, because Tale would make a second project for the renamed folder and, if you chose that, archive the first.
 
+Check one more thing, which a rename does not show: that an id is never handed out twice. Delete a test folder in DSM, make another folder of the same name and ask again: the id must be a different one. Tale trusts an id completely, so on a server that gives a new folder the id of a deleted one, as an id that is a recycled file-system number may, the project of the deleted folder would take in the files of the new folder, and nothing would say so.
+
 ### Push instead: Cloud Sync into Tale's WebDAV server {#push-route}
 
 When Tale cannot reach the NAS, the NAS can reach Tale. Tale runs a WebDAV server of its own, and Synology's Cloud Sync supports WebDAV-compatible services as a target. A Cloud Sync task can then push a share into the Document Hub. Synology documents the pieces; we have not run this combination.
@@ -328,4 +330,4 @@ Not verified:
 - Tale on Container Manager.
 - Cloud Sync into Tale's WebDAV server.
 - WebDAV Server behind DSM's reverse proxy.
-- Whether DSM's WebDAV Server gives folders an id, and keeps it through a rename. The automation that makes a project of every folder needs one, and [Check whether the NAS gives folders an id](#folder-id-check) shows how to ask.
+- Whether DSM's WebDAV Server gives folders an id, keeps it through a rename and never gives a deleted folder's id to a new one. The automation that makes a project of every folder needs one, and [Check whether the NAS gives folders an id](#folder-id-check) shows how to ask.

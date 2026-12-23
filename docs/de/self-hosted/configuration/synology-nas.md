@@ -289,6 +289,8 @@ curl -k --user "$DSM_USER" -X PROPFIND \
 
 Eine Eigenschaft, die unter `200 OK` mit einem Wert zurückkommt, ist eine ID, die das NAS gibt; eine unter `404 Not Found` wird nicht angeboten. Benenne den Ordner in DSM um, frage mit seiner neuen Adresse erneut und vergleiche: Eine ID, die gleich bleibt, kann Tale verfolgen. Fehlt jede Eigenschaft, lehnt die Automatisierung das NAS mit **Der Server gibt seinen Ordnern keine ID** ab und ändert nichts. Eine ID, die sich mit dem Namen des Ordners ändert, erkennt sie nicht von einer, die bleibt: Hat sich der Wert nach der Umbenennung geändert, nutze dieses NAS nicht für die Automatisierung, denn Tale würde für den umbenannten Ordner ein zweites Projekt anlegen und, wenn du das gewählt hast, das erste archivieren.
 
+Prüfe noch etwas, das eine Umbenennung nicht zeigt: dass keine ID zweimal vergeben wird. Lösche in DSM einen Testordner, lege einen anderen Ordner mit demselben Namen an und frage erneut: Die ID muss eine andere sein. Tale vertraut einer ID vollständig; gibt ein Server einem neuen Ordner die ID eines gelöschten, wie es eine ID tun kann, die eine wiederverwendete Dateisystemnummer ist, nähme das Projekt des gelöschten Ordners die Dateien des neuen auf, ohne dass etwas darauf hinweist.
+
 ### Stattdessen pushen: Cloud Sync in den WebDAV-Server von Tale {#push-route}
 
 Kann Tale das NAS nicht erreichen, kann das NAS Tale erreichen. Tale betreibt einen eigenen WebDAV-Server, und Cloud Sync von Synology unterstützt WebDAV-kompatible Dienste als Ziel. Ein Cloud-Sync-Task kann damit eine Freigabe in die Dokumentenzentrale schieben. Synology dokumentiert die einzelnen Teile; diese Kombination haben wir nicht betrieben.
@@ -328,4 +330,4 @@ Nicht geprüft:
 - Tale auf Container Manager.
 - Cloud Sync in den WebDAV-Server von Tale.
 - WebDAV Server hinter dem Reverse Proxy von DSM.
-- Ob WebDAV Server von DSM Ordnern eine ID gibt und sie bei einer Umbenennung behält. Die Automatisierung, die aus jedem Ordner ein Projekt macht, braucht eine; [Prüfen, ob das NAS Ordnern eine ID gibt](#folder-id-check) zeigt, wie du fragst.
+- Ob WebDAV Server von DSM Ordnern eine ID gibt, sie bei einer Umbenennung behält und die ID eines gelöschten Ordners nie an einen neuen vergibt. Die Automatisierung, die aus jedem Ordner ein Projekt macht, braucht eine; [Prüfen, ob das NAS Ordnern eine ID gibt](#folder-id-check) zeigt, wie du fragst.
