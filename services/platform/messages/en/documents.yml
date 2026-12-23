@@ -501,6 +501,9 @@ webdavSource:
     connectionMoved: >-
       That item belongs to a different server address than your current
       connection. Start again from the top level.
+    syncConflict: >-
+      This folder overlaps a folder that a project already syncs. A server
+      folder is synced only once, so choose another folder.
   importSettings: Import settings
   settingsDescription:
     Choose how to import your {count} selected {count, plural, one {item} other

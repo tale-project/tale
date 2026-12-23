@@ -1,4 +1,4 @@
-import type { Sql } from 'postgres';
+import type { Sql, TransactionSql } from 'postgres';
 
 import { defineAbilityFor } from '../../../lib/permissions/ability.ts';
 import { findOrganizationMember } from '../../auth/membership.ts';
@@ -203,6 +203,71 @@ function cleanRemoteId(remoteId: string | undefined): string | null {
   return trimmed;
 }
 
+/** The sentence of a refusal for a server folder another sync already holds,
+ * identical, above or below. */
+const SYNCED_ONCE_SENTENCE =
+  'That folder of the server, or a folder at, inside or above it, is already synced into the library or into a project. A file is mirrored once per organization, so a server folder is synced once.';
+
+/** `/Projects/Alpha/2026` is under `/`, `/Projects` and `/Projects/Alpha`. */
+function foldersAbove(remotePath: string): string[] {
+  const above: string[] = [];
+  for (let path = parentOfPath(remotePath); ; path = parentOfPath(path)) {
+    above.push(path);
+    if (path === '/') return above;
+  }
+}
+
+/** One sync of the organization that shares a tree with a server folder. */
+export interface OverlappingWebdavSync {
+  configId: string;
+  /** The project it files into; null for a sync of the library. */
+  projectId: string | null;
+  /** The item id of what it syncs. */
+  itemId: string;
+}
+
+/**
+ * A sync of the organization, of any status, whose server folder is the one
+ * given, a folder above it or anything below it on the same server — what a
+ * second sync of the folder would meet on every run. A file is one document of
+ * the organization, so two syncs over one tree cannot both keep it: the one
+ * that did not make the document leaves it alone and counts it failed. A
+ * stopped sync counts: its documents are where they were. `projectsOnly` reads
+ * the syncs of projects alone, which is all the library's own registration
+ * has to keep out of.
+ */
+export async function findOverlappingWebdavSync(
+  db: Sql | TransactionSql,
+  args: {
+    organizationId: string;
+    /** The normalized address of the server the folder is on. */
+    baseUrl: string;
+    remotePath: string;
+    projectsOnly?: boolean;
+    /** A project whose own sync is no overlap: the door answers that sync
+     * itself, as `existing` or `other_folder`. */
+    exceptProjectId?: string;
+  },
+): Promise<OverlappingWebdavSync | null> {
+  const remotePath = normalizeRemotePath(args.remotePath);
+  const heldIds = [remotePath, ...foldersAbove(remotePath)].map((path) =>
+    webdavItemId(args.baseUrl, path),
+  );
+  // `/` under itself is `/`, with no second slash before what lies below it.
+  const below = `${webdavItemId(args.baseUrl, remotePath).replace(/\/$/, '')}/`;
+  const rows = await db<OverlappingWebdavSync[]>`
+    SELECT id AS "configId", project_id AS "projectId", item_id AS "itemId"
+    FROM ${db.unsafe(TABLE)}
+    WHERE org_id = ${args.organizationId}
+      AND (item_id = ANY(${heldIds}) OR starts_with(item_id, ${below}))
+      AND (${args.exceptProjectId ?? null}::text IS NULL
+           OR project_id IS DISTINCT FROM ${args.exceptProjectId ?? null})
+      ${db.unsafe(args.projectsOnly === true ? 'AND project_id IS NOT NULL' : '')}
+    LIMIT 1
+  `;
+  return rows[0] ?? null;
+}
+
 /** The parent a root is stored under: absent when not given, else the
  * normalized path — which must be the folder the root sits directly under. */
 function cleanParentPath(
@@ -241,8 +306,8 @@ function cleanParentPath(
  * (`WebdavSourceError`: no connection, a refused password or folder, a server
  * that is away) and this door's (`SyncConfigError`: `SYNC_CONFIG_CONFLICT`
  * when another sync — the library's or another project's — already holds the
- * server folder, `SYNC_ROOT_NOT_A_FOLDER`, `SYNC_ROOT_INVALID`,
- * `SYNC_PARENT_MISMATCH`, `SYNC_REMOTE_ID_INVALID`).
+ * server folder or a folder at, inside or above it, `SYNC_ROOT_NOT_A_FOLDER`,
+ * `SYNC_ROOT_INVALID`, `SYNC_PARENT_MISMATCH`, `SYNC_REMOTE_ID_INVALID`).
  */
 export async function createWebdavProjectSyncConfig(
   sql: Sql,
@@ -293,6 +358,21 @@ export async function createWebdavProjectSyncConfig(
     );
   }
   const { session } = resolved;
+  // A folder at, inside or above one that is synced already is refused before
+  // the server is asked anything: its files would be met in the other place.
+  const overlapping = await findOverlappingWebdavSync(sql, {
+    organizationId: args.organizationId,
+    baseUrl: session.baseUrl,
+    remotePath,
+    exceptProjectId: args.projectId,
+  });
+  if (overlapping !== null) {
+    throw new SyncConfigError(
+      'SYNC_CONFIG_CONFLICT',
+      SYNCED_ONCE_SENTENCE,
+      409,
+    );
+  }
   try {
     await probeConnection(session);
   } catch (error) {
@@ -369,7 +449,7 @@ export async function createWebdavProjectSyncConfig(
     if (winner !== null) return answerExisting(winner);
     throw new SyncConfigError(
       'SYNC_CONFIG_CONFLICT',
-      'That folder of the server is already synced into the library or into another project. A server folder is synced once.',
+      SYNCED_ONCE_SENTENCE,
       409,
     );
   }

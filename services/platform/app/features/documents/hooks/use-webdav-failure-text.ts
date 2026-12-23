@@ -51,6 +51,8 @@ export function useWebdavFailureText(): (
           return t('webdavSource.failure.notConnected');
         case 'CONNECTION_MOVED':
           return t('webdavSource.failure.connectionMoved');
+        case 'SYNC_CONFIG_CONFLICT':
+          return t('webdavSource.failure.syncConflict');
         default:
           return tCommon('errors.generic');
       }

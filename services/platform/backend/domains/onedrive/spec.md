@@ -138,8 +138,8 @@ library's syncs read what they always read.
 
 A run only reads its sync: it never makes, moves or wakes it, and a run whose project was deleted
 meanwhile stops, so no library sync of the same folder appears in its place. Choosing the same server
-folder for the library leaves the project's sync as it is, and deleting a library folder whose path
-matches stops no project's sync.
+folder for the library leaves the project's sync as it is (the library's import is refused,
+WDSRC-R23), and deleting a library folder whose path matches stops no project's sync.
 
 - **Example**: Noah selects Contracts for the library while Alpha already syncs it → Alpha's sync keeps
   its owner and project, and nothing new is registered.

@@ -109,6 +109,14 @@ vi.mock('../../core/webdav_source/client.ts', async (importOriginal) => ({
   walkTree: vi.fn(),
 }));
 
+// The project syncs the library's registration has to keep out of: a read of
+// the database, answered here (none unless a test says one is there).
+const findOverlappingWebdavSync = vi.hoisted(() => vi.fn());
+vi.mock('./project-sync.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./project-sync.ts')>()),
+  findOverlappingWebdavSync,
+}));
+
 const upsertSyncConfig = vi.fn(async () => 'cfg-1');
 const getOrCreateFolderPath = vi.fn(async () => 'folder-1');
 
@@ -162,6 +170,7 @@ const folderEntry = (path: string): DavEntry => ({
 });
 
 beforeEach(() => {
+  findOverlappingWebdavSync.mockResolvedValue(null);
   vi.mocked(statEntry).mockImplementation(async (_session, path) =>
     folderEntry(path),
   );
@@ -443,6 +452,66 @@ describe('importing', () => {
     );
     expect(walkTree).not.toHaveBeenCalled();
     expect(importFilesFrom).not.toHaveBeenCalled();
+  });
+
+  it('refuses a sync of a folder a project syncs, or holds, or sits inside, and registers nothing [WDSRC-R23]', async () => {
+    findOverlappingWebdavSync.mockResolvedValue({
+      configId: 'cfg-project',
+      projectId: 'proj-1',
+      itemId: webdavItemId(BASE, '/Shared/Contracts/Alpha'),
+    });
+
+    const res = await call('POST', '/import', {
+      selections: [folder],
+      importType: 'sync',
+    });
+
+    expect(res.status).toBe(200);
+    const answer = await res.json();
+    expect(answer).toMatchObject({
+      success: false,
+      code: 'SYNC_CONFIG_CONFLICT',
+      successCount: 0,
+    });
+    expect(answer).not.toHaveProperty('queued');
+    // Only the projects' syncs are asked about, in this organization, on this
+    // server, for the path the member picked.
+    expect(findOverlappingWebdavSync).toHaveBeenCalledWith(deps.sql, {
+      organizationId: 'org-1',
+      baseUrl: BASE,
+      remotePath: '/Shared/Contracts',
+      projectsOnly: true,
+    });
+    expect(upsertSyncConfig).not.toHaveBeenCalled();
+    expect(getOrCreateFolderPath).not.toHaveBeenCalled();
+    expect(addJobInTx).not.toHaveBeenCalled();
+  });
+
+  it('refuses the whole request when one of several folders overlaps a project’s, before registering any [WDSRC-R23]', async () => {
+    const other = {
+      id: webdavItemId(BASE, '/Shared/Invoices'),
+      name: 'Invoices',
+      isFolder: true,
+    };
+    findOverlappingWebdavSync
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({
+        configId: 'cfg-project',
+        projectId: 'proj-1',
+        itemId: webdavItemId(BASE, '/Shared/Invoices/2026'),
+      });
+
+    const res = await call('POST', '/import', {
+      selections: [folder, other],
+      importType: 'sync',
+    });
+
+    expect(await res.json()).toMatchObject({
+      success: false,
+      code: 'SYNC_CONFIG_CONFLICT',
+    });
+    expect(upsertSyncConfig).not.toHaveBeenCalled();
+    expect(addJobInTx).not.toHaveBeenCalled();
   });
 
   it('charges the import its own bucket, apart from the picker’s, and answers 429 when it is spent', async () => {

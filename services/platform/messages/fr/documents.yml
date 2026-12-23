@@ -539,6 +539,10 @@ webdavSource:
     connectionMoved: >-
       Cet élément appartient à une autre adresse de serveur que ta connexion
       actuelle. Repars du niveau supérieur.
+    syncConflict: >-
+      Ce dossier chevauche un dossier qu’un projet synchronise déjà. Un
+      dossier du serveur n’est synchronisé qu’une seule fois :
+      choisis-en un autre.
   importSettings: Paramètres d’importation
   settingsDescription:
     Choisis comment importer tes {count} {count, plural, one {élément
