@@ -1,6 +1,6 @@
 # Projects & tasks
 
-> **Prefix** `PROJ-` · **Reset** none · **Cost** 111 boxes
+> **Prefix** `PROJ-` · **Reset** none · **Cost** 112 boxes
 
 Exercise projects (identity edit, sharing/visibility), their tabs (files,
 threads, agents, instructions, secrets, metrics, automations), the task
@@ -1023,60 +1023,82 @@ reach under Settings › Connectors, one of them the default.
 ## A project filled from a server folder
 
 A project can keep the documents of one folder of a member's WebDAV server
-(a Synology NAS, Nextcloud) in step, so the project's **Files** tab holds that
-folder and only the people who can read the project find what is in it. No
-screen registers such a sync yet: the boxes below start from a project whose
-sync was made through its backend door (`createWebdavProjectSyncConfig`, as
-`backend:integration` does) or by the connector that uses it. Use the server
-from [setup.md](../setup.md) with `Projects/Alpha` (`Offer.txt`, and `2026`
-holding `Plan.txt`) and `Projects/Beta` (`Budget.txt`), its host named by an
-administrator and the editor connected as in KNOW-F42; give the project
-**Alpha** an audience of one team and the project **Beta** none.
+(a Synology NAS, Nextcloud) in step, and the project IS that folder: its
+**Files** tab holds the folder's files at the top and its subfolders directly
+under them, with no folder named for the server's, and only the people who can
+read the project find what is in it. No screen registers such a sync yet: the
+boxes below start from a project whose sync was made through its backend door
+(`createWebdavProjectSyncConfig`, as `backend:integration` does) or by the
+connector that uses it. Use the server from [setup.md](../setup.md) with
+`Projects/Alpha` (`Offer.txt`, and `2026` holding `Plan.txt`) and
+`Projects/Beta` (`Budget.txt`), its host named by an administrator and the
+editor connected as in KNOW-F42; give the project **Alpha** an audience of one
+team and the project **Beta** none.
 
-- [ ] `PROJ-F83` · **A server folder fills its project and no other place** —
-  Register Alpha's sync for `Projects/Alpha` (parent `Projects`) and wait for
-  its first run (≤ 15 min) → Alpha's **Files** tab (rail **Knowledge**,
-  `projects.navigation.files`) holds the folder `Alpha`; opened, it shows
-  `Offer.txt` and `2026` with `Plan.txt`, each with a RAG badge that reaches a
-  terminal state, and the `Alpha` row carries the WebDAV server mark with sync
-  arrows, tipped **WebDAV server (synced)**
-  (`documents.sourceType.webdavRemoteSynced`). Documents → the library lists
-  none of the three files, and a library search for `Offer` finds nothing.
-  Open Beta's **Files** tab → none of Alpha's files, whatever it is asked.
-  Sign in as a member in none of Alpha's team → Alpha is not reachable, and
-  asking the assistant in a chat to search the knowledge for `Offer` finds
-  nothing. As a member of Alpha's team, the same search finds the offer, and
-  the usage the answer cost is booked to Alpha (Settings › Governance usage).
-- [ ] `PROJ-F84` · **The synced folder is the sync's to keep, and says how it
-  is doing** — In Alpha's **Files** tab, the `Alpha` row and its `2026` row
-  offer **New folder inside** (`projects.files.newSubfolderAction`) and no
-  **Delete folder** (`projects.files.folderDeleteAction`); a folder made
-  beside it (**New folder**, `documents.folder.newFolder`) named `Notes`
-  offers both. Keep the tab open, stop the sync and start it again so the open
-  tab is stale, then delete `Alpha` from the old row → the toast reads
-  `projects.files.folderDeleteSyncManaged`, and every file is still there.
-  Revoke the server password and wait for a run (≤ 15 min) → the `Alpha` row's
-  mark turns into a failure glyph; as the sync's owner pressing it opens
+- [ ] `PROJ-F83` · **A server folder fills its project's root and no other
+  place** — Register Alpha's sync for `Projects/Alpha` (parent `Projects`) and
+  wait for its first run (≤ 15 min) → Alpha's **Files** tab (rail
+  **Knowledge**, `projects.navigation.files`) holds `Offer.txt` at the top and
+  a folder `2026` holding `Plan.txt`, each file with a RAG badge that reaches a
+  terminal state, and no folder `Alpha`. Above the tree a line reads
+  **Kept in step with a folder on a server** (`projects.files.syncedFromServer`)
+  beside the WebDAV server mark with sync arrows, tipped **WebDAV server
+  (synced)** (`documents.sourceType.webdavRemoteSynced`). Documents → the
+  library lists none of the files, and no folder `Alpha` or `2026`. Open Beta's
+  **Files** tab → none of Alpha's files, whatever it is asked. Sign in as a
+  member in none of Alpha's team → Alpha is not reachable, and asking the
+  assistant in a chat to search the knowledge for `Offer` finds nothing, while
+  the search box of the Documents page (by name) finds nothing for them either.
+  As a member of Alpha's team, the same chat search finds the offer, the
+  Documents search names it as Alpha's file, and the usage the answer cost is
+  booked to Alpha (Settings › Governance usage). Rename `Projects/Alpha` on the
+  server → nothing in Alpha moves or is renamed (its next run fails, saying the
+  folder was not found, and every file stays).
+- [ ] `PROJ-F84` · **The folders the sync fills are its to keep, and the
+  project says how the sync is doing** — In Alpha's **Files** tab, the `2026`
+  row offers **New folder inside** (`projects.files.newSubfolderAction`) and no
+  **Delete folder** (`projects.files.folderDeleteAction`); a folder made at the
+  top (**New folder**, `documents.folder.newFolder`) named `Notes` offers both,
+  and so does a folder made inside `2026`. In DevTools → Network, the
+  `GET /api/app/folders?projectId=…` answer marks `2026` with `inSyncedTree:
+  true` and `Notes` with nothing; sending `DELETE /api/app/folders/<id of
+  2026>` from the console answers 409 `FOLDER_SYNC_MANAGED` and every file is
+  still there (`reference/error-codes.md` says how a stale row's delete reaches
+  the toast `projects.files.folderDeleteSyncManaged`).
+  Revoke the server password and wait for a run (≤ 15 min) → the mark beside
+  the line turns into a failure glyph; as the sync's owner pressing it opens
   **Sync failed**/**Reconnect needed** (`documents.syncHealth.badge.failed`,
-  `documents.syncHealth.badge.needsReauth`) with the reconnect button; as
-  another member it names the owner to ask, and nobody can rename `Alpha`
-  through any door. By keyboard alone the mark is reached with Tab and opened
-  with Enter, and its dialog closes with Escape.
+  `documents.syncHealth.badge.needsReauth`) naming the project, with the
+  reconnect button; as another member it names the owner to ask, and nobody
+  can rename `2026` through any door while the sync runs. Stop the sync (the
+  stop door) → the line and its mark disappear and `2026` offers its delete
+  again. By keyboard alone the mark is reached with Tab and opened with Enter,
+  and its dialog closes with Escape.
 - [ ] `PROJ-B39` · **An archived project waits, a restored one catches up** —
   With Alpha synced (PROJ-F83), **Archive project**
   (`projects.settings.archiveButton`), then add `Late.txt` to the server's
   `Projects/Alpha` and wait two scans (≤ 30 min) → Alpha still lists exactly
   the files it had, nothing is told to anyone (no bell), the server's access
   log shows no request from Tale for that time, and the sync reads as waiting,
-  not failing. **Unarchive**, wait one scan (≤ 15 min) → `Late.txt` appears
-  without anyone starting a sync. Archive it again while a failure is open
-  (revoke the password first) → the failure and its notice stay as they were,
-  and the restored project is not announced as a new failure.
+  not failing. **Unarchive**, wait one scan (≤ 15 min) → `Late.txt` appears at
+  the top without anyone starting a sync. Archive it again while a failure is
+  open (revoke the password first) → the failure and its notice stay as they
+  were, and the restored project is not announced as a new failure.
 - [ ] `PROJ-B40` · **Deleting the project deletes its sync and nothing on the
   server** — Delete Alpha **keeping its content** (`projects.dangerZone.*`) →
-  the project is gone, its three files are now in the library and no longer
-  change when the server does (change `Offer.txt` and wait a scan), and the
-  server still holds every file. Create a library sync of `Projects/Alpha`
-  from Documents (KNOW-F43) → it registers and mirrors the folder. Repeat with
+  the project is gone, its files are now in the library and no longer change
+  when the server does (change `Offer.txt` and wait a scan), and the server
+  still holds every file. Create a library sync of `Projects/Alpha` from
+  Documents (KNOW-F43) → it registers and mirrors the folder. Repeat with
   Beta, deleting **with its content** → the files leave Beta's list at once,
   and the server is unchanged.
+- [ ] `PROJ-B41` · **What a person put in the project stays theirs** — In
+  Alpha, **Add file** (`projects.files.addButton`) `Notes.docx` at the root,
+  make a folder `Notes` and add a file to it, and add your own `Offer.txt` at
+  the root beside the server's. Change `Offer.txt` on the server and delete
+  `2026/Plan.txt` there, and wait a scan (≤ 15 min) → the server's `Offer.txt`
+  shows its new text and your `Offer.txt` is as you left it, beside it;
+  `Plan.txt` and its emptied folder `2026` are gone; `Notes.docx`, the folder
+  `Notes` and its file are exactly as they were, and each can still be renamed,
+  moved and deleted by hand. Put `Plan.txt` back on the server and wait a scan
+  → `2026` and `Plan.txt` return, and your files are still untouched.
