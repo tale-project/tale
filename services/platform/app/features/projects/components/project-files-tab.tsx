@@ -80,6 +80,7 @@ import {
   useProject,
   useProjectDocuments,
   useProjectFolders,
+  useProjectSync,
 } from '../hooks/queries';
 import { ProjectCreateFolderDialog } from './project-create-folder-dialog';
 import {
@@ -300,6 +301,7 @@ export function ProjectFilesTab({
   const navigate = useNavigate();
   const policyLimits = useUploadPolicy(organizationId);
   const { project } = useProject(projectId);
+  const { sync } = useProjectSync(projectId);
   const documentsRead = useProjectDocuments(projectId);
   const { documents, isLoading } = documentsRead;
   const foldersRead = useProjectFolders(projectId);
@@ -1189,17 +1191,6 @@ export function ProjectFilesTab({
               <span className="min-w-0 flex-1 truncate">{folder.name}</span>
             </TreeRowButton>
           </div>
-          {/* The folder the project's sync fills says so, and how the sync is
-              doing — a broken one opens its reason and the way back, as in the
-              library. */}
-          {folder.sync !== undefined ? (
-            <DocumentSourceIcon
-              sourceProvider={folder.sync.provider}
-              sourceMode="auto"
-              syncHealth={folder.sync}
-              itemName={folder.name}
-            />
-          ) : null}
           {canEdit ? (
             <>
               <IconButton
@@ -1211,8 +1202,8 @@ export function ProjectFilesTab({
                 })}
                 onClick={() => setCreateFolderParent({ parentId: folder._id })}
               />
-              {/* At, inside or above the folder the sync fills, a delete would
-                  only be redone by the next run, and the server refuses it. */}
+              {/* A folder the project's sync fills: a delete would only be
+                  redone by the next run, and the server refuses it. */}
               {folder.inSyncedTree === true ? null : (
                 <IconButton
                   icon={Trash2}
@@ -1279,6 +1270,22 @@ export function ProjectFilesTab({
       }
     >
       <FormSection>
+        {/* The project IS its server folder, so how the sync is doing is the
+            project's: a broken one opens its reason and the way back, as in
+            the library. */}
+        {sync !== null ? (
+          <HStack gap={2} align="center">
+            <DocumentSourceIcon
+              sourceProvider={sync.provider}
+              sourceMode="auto"
+              syncHealth={sync}
+              itemName={project?.name ?? ''}
+            />
+            <Text as="span" variant="muted">
+              {t('files.syncedFromServer')}
+            </Text>
+          </HStack>
+        ) : null}
         <div
           ref={treeAreaRef}
           role="group"

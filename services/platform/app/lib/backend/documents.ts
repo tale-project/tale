@@ -589,6 +589,33 @@ export const documentReadAdapters: Record<string, ReadAdapter> = {
         ),
     };
   },
+  'projects/queries:getProjectSync': (args, ctx) => {
+    const orgId = orgOf(args, ctx);
+    const projectId = args.projectId;
+    if (orgId === undefined || typeof projectId !== 'string') return null;
+    return {
+      // Under the folder entity: a run that changed what the project holds
+      // hints it, and the sync's health moves with those hints.
+      queryKey: backendKey(orgId, 'folder', 'project-sync', projectId),
+      queryFn: () =>
+        backendFetch<{ sync: DocumentSyncHealth | null }>(
+          `/folders/project-sync?projectId=${encodeURIComponent(projectId)}`,
+          { orgId },
+        ).then(
+          (body) => body.sync,
+          (error: unknown) => {
+            // A project the caller cannot read has no sync to tell.
+            if (
+              error instanceof BackendApiError &&
+              (error.status === 404 || error.status === 403)
+            ) {
+              return null;
+            }
+            throw error;
+          },
+        ),
+    };
+  },
   'projects/queries:listProjectFolders': (args, ctx) => {
     const orgId = orgOf(args, ctx);
     const projectId = args.projectId;
@@ -608,10 +635,6 @@ export const documentReadAdapters: Record<string, ReadAdapter> = {
                   _id: row.id,
                   name: row.name,
                   ...(row.parentId !== null ? { parentId: row.parentId } : {}),
-                  ...(row.syncConfigId !== undefined
-                    ? { syncConfigId: row.syncConfigId }
-                    : {}),
-                  ...(row.sync !== undefined ? { sync: row.sync } : {}),
                   ...(row.inSyncedTree === true ? { inSyncedTree: true } : {}),
                 }) as ProjectFolderItem,
             ),

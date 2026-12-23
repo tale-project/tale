@@ -8,18 +8,17 @@ import type { DocumentSyncHealth } from '@/types/documents';
 
 import { ProjectFilesTab } from './project-files-tab';
 
-// A project whose folder is filled by a server sync: the tree says which
-// folder that is and how the sync is doing, and offers no delete at, inside or
-// above it — the server refuses one, and the next run would only redo it. The
-// tab, its tree and the source mark run for real; the reads and writes are
-// stubbed seams.
+// A project filled from a server folder: the project IS that folder, so the
+// tab says it is kept in step with a server and how the sync is doing — once,
+// for the project, since its files have no folder of their own to carry it —
+// and offers no delete on the folders the sync fills: the server refuses one,
+// and the next run would only redo it. The tab, its tree and the source mark
+// run for real; the reads and writes are stubbed seams.
 
 interface FolderFixture {
   _id: string;
   name: string;
   parentId?: string;
-  syncConfigId?: string;
-  sync?: DocumentSyncHealth;
   inSyncedTree?: boolean;
 }
 
@@ -38,27 +37,31 @@ const FAILED: DocumentSyncHealth = {
   errorMessage: 'The NAS is away',
 };
 
-const root = (sync: DocumentSyncHealth): FolderFixture => ({
-  _id: 'f-contracts',
-  name: 'Contracts',
-  syncConfigId: 'cfg-1',
-  sync,
-  inSyncedTree: true,
-});
-const INSIDE: FolderFixture = {
+/** `2026` and its `Q1` were made by the sync; `Notes` is a person's own. */
+const Y2026: FolderFixture = {
   _id: 'f-2026',
   name: '2026',
-  parentId: 'f-contracts',
   inSyncedTree: true,
 };
-const OWN: FolderFixture = { _id: 'f-notes', name: 'Notes' };
+const Q1: FolderFixture = {
+  _id: 'f-q1',
+  name: 'Q1',
+  parentId: 'f-2026',
+  inSyncedTree: true,
+};
+const NOTES: FolderFixture = { _id: 'f-notes', name: 'Notes' };
 
 let foldersFixture: FolderFixture[] = [];
+let syncFixture: DocumentSyncHealth | null = null;
 
 vi.mock('../hooks/queries', () => ({
-  useProject: () => ({ project: { canEdit: true }, isLoading: false }),
+  useProject: () => ({
+    project: { canEdit: true, name: 'Alpha' },
+    isLoading: false,
+  }),
   useProjectDocuments: () => ({ documents: [], isLoading: false }),
   useProjectFolders: () => ({ folders: foldersFixture, isLoading: false }),
+  useProjectSync: () => ({ sync: syncFixture }),
 }));
 
 vi.mock('../hooks/mutations', () => ({
@@ -126,72 +129,55 @@ vi.mock('@/app/features/documents/components/document-preview-dialog', () => ({
   DocumentPreviewDialog: () => null,
 }));
 
-/** The folder's row, which holds its name, its marks and its actions. */
-const rowOf = (name: string): HTMLElement => {
-  const row = screen.getByRole('button', { name }).closest('li');
-  if (row === null) throw new Error(`no row for ${name}`);
-  return row;
-};
 /** Only the folder's own actions — not the rows nested below it. */
 const ownActions = (name: string): HTMLElement => {
   const row = screen.getByRole('button', { name }).parentElement?.parentElement;
-  if (row === null || row === undefined)
+  if (row === null || row === undefined) {
     throw new Error(`no actions of ${name}`);
+  }
   return row;
 };
+const hasDelete = (name: string): boolean =>
+  within(ownActions(name)).queryByRole('button', { name: 'Delete folder' }) !==
+  null;
+
+const STATUS_LINE = 'Kept in step with a folder on a server';
 
 beforeEach(() => {
   foldersFixture = [];
+  syncFixture = null;
 });
 afterEach(() => {
   vi.clearAllMocks();
 });
 
-describe('a project folder its sync fills', () => {
-  it('says the sync fills it, and offers no delete at, inside or above it [FOLDER-R10]', async () => {
-    foldersFixture = [root(HEALTHY), INSIDE, OWN];
-    const { user } = render(
-      <ProjectFilesTab organizationId="org-1" projectId="project-a" />,
-    );
-    // Open the folder so its subfolder is on screen.
-    await user.click(screen.getByRole('button', { name: 'Contracts' }));
+describe('a project filled from a server folder', () => {
+  it('says it is kept in step with a server, once, for the project [FOLDER-R11]', () => {
+    syncFixture = HEALTHY;
+    foldersFixture = [Y2026, NOTES];
+    render(<ProjectFilesTab organizationId="org-1" projectId="project-a" />);
 
-    // The mark is on the folder the sync fills, and on no other.
-    expect(
-      within(ownActions('Contracts')).getByRole('img', {
-        name: 'WebDAV server (synced)',
-      }),
-    ).toBeInTheDocument();
-    expect(
-      within(rowOf('Notes')).queryByRole('img', { name: /WebDAV/ }),
-    ).not.toBeInTheDocument();
-
-    // No delete where the sync decides; new folders are still the person's.
-    expect(
-      within(ownActions('Contracts')).queryByRole('button', {
-        name: 'Delete folder',
-      }),
-    ).not.toBeInTheDocument();
-    expect(
-      within(ownActions('2026')).queryByRole('button', {
-        name: 'Delete folder',
-      }),
-    ).not.toBeInTheDocument();
-    expect(
-      within(ownActions('Contracts')).getByRole('button', {
-        name: 'New folder inside',
-      }),
-    ).toBeInTheDocument();
-    // A folder the person made keeps its delete.
-    expect(
-      within(ownActions('Notes')).getByRole('button', {
-        name: 'Delete folder',
-      }),
-    ).toBeInTheDocument();
+    expect(screen.getByText(STATUS_LINE)).toBeInTheDocument();
+    // One mark, for the project: no folder carries one.
+    const marks = screen.getAllByRole('img', {
+      name: 'WebDAV server (synced)',
+    });
+    expect(marks).toHaveLength(1);
+    expect(marks[0]?.closest('li')).toBeNull();
   });
 
-  it('opens the reason from a sync that stopped working [FOLDER-R10]', async () => {
-    foldersFixture = [root(FAILED)];
+  it('says nothing of a sync for a project that has none [FOLDER-R11]', () => {
+    foldersFixture = [Y2026, NOTES];
+    render(<ProjectFilesTab organizationId="org-1" projectId="project-a" />);
+
+    expect(screen.queryByText(STATUS_LINE)).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('img', { name: /WebDAV/ }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('opens the reason from a sync that stopped working, naming the project [FOLDER-R11]', async () => {
+    syncFixture = FAILED;
     const { user } = render(
       <ProjectFilesTab organizationId="org-1" projectId="project-a" />,
     );
@@ -199,16 +185,34 @@ describe('a project folder its sync fills', () => {
     await user.click(screen.getByRole('button', { name: 'Sync failed' }));
 
     expect(
-      await screen.findByText(
-        /The last sync of "Contracts" did not go through/,
-      ),
+      await screen.findByText(/The last sync of "Alpha" did not go through/),
+    ).toBeInTheDocument();
+  });
+
+  it('offers no delete on the folders its sync fills, and keeps it on a person’s own [FOLDER-R10]', async () => {
+    syncFixture = HEALTHY;
+    foldersFixture = [Y2026, Q1, NOTES];
+    const { user } = render(
+      <ProjectFilesTab organizationId="org-1" projectId="project-a" />,
+    );
+    // Open the folder so its subfolder is on screen.
+    await user.click(screen.getByRole('button', { name: '2026' }));
+
+    expect(hasDelete('2026')).toBe(false);
+    expect(hasDelete('Q1')).toBe(false);
+    expect(hasDelete('Notes')).toBe(true);
+    // A new folder inside the sync's is still the person's to make.
+    expect(
+      within(ownActions('2026')).getByRole('button', {
+        name: 'New folder inside',
+      }),
     ).toBeInTheDocument();
   });
 
   it('says why the server refused a delete the tab did not offer [FOLDER-R9]', async () => {
-    // A tab that was open before the sync began still shows the delete; the
-    // server then refuses it, and the refusal is told in its own words.
-    foldersFixture = [OWN];
+    // A tab that was open before the sync made its folders still shows the
+    // delete; the server then refuses it, and the refusal is told in words.
+    foldersFixture = [NOTES];
     deleteFolderMutateAsync.mockRejectedValueOnce(
       new AppError({ code: 'FOLDER_SYNC_MANAGED' }),
     );
@@ -237,16 +241,18 @@ describe('a project folder its sync fills', () => {
     );
   });
 
-  it('has no accessibility violations in the tree with a failing sync on screen [FOLDER-R10]', async () => {
-    foldersFixture = [root(FAILED), INSIDE, OWN];
+  it('has no accessibility violations in the status and the tree with a failing sync [FOLDER-R11]', async () => {
+    syncFixture = FAILED;
+    foldersFixture = [Y2026, Q1, NOTES];
     render(<ProjectFilesTab organizationId="org-1" projectId="project-a" />);
 
-    // The tree is what this change renders: the upload zone beside it is the
-    // tab's own and is audited where it is tested.
-    const tree = screen
-      .getByRole('button', { name: 'Contracts' })
-      .closest('ul');
+    // The status and the tree are what this change renders: the upload zone
+    // beside them is the tab's own and is audited where it is tested.
+    const status = screen.getByText(STATUS_LINE).parentElement;
+    const tree = screen.getByRole('button', { name: '2026' }).closest('ul');
+    expect(status).not.toBeNull();
     expect(tree).not.toBeNull();
+    if (status !== null) await checkAccessibility(status);
     if (tree !== null) await checkAccessibility(tree);
   });
 });

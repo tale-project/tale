@@ -67,6 +67,7 @@ vi.mock('../hooks/queries', () => ({
     folders: foldersFixture,
     isLoading: false,
   }),
+  useProjectSync: () => ({ sync: null }),
 }));
 
 const detachMutateAsync = vi.fn().mockResolvedValue(undefined);

@@ -115,3 +115,111 @@ describe('the batch of file links', () => {
     expect(row?.refetchOnWindowFocus).toBe(true);
   });
 });
+
+/**
+ * A project's synced files sit at the project's root, with no folder of their
+ * own to say how the sync is doing, so the project is asked. The folder list
+ * keeps only the mark that a folder is the sync's.
+ */
+describe('the reads of a project that is filled from a server folder', () => {
+  const answer = (body: unknown, status = 200) =>
+    vi.spyOn(window, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify(body), {
+        status,
+        headers: { 'content-type': 'application/json' },
+      }),
+    );
+  const read = async (name: string) => {
+    window.__ENV__ = { BASE_PATH: '' };
+    const query = documentReadAdapters[name]?.(
+      { organizationId: 'org-1', projectId: 'proj-1' },
+      { organizationId: 'org-1' },
+    );
+    try {
+      return await query?.queryFn();
+    } finally {
+      delete window.__ENV__;
+    }
+  };
+  const SYNC = {
+    configId: 'cfg-1',
+    provider: 'webdav_remote',
+    status: 'failed',
+    needsReauth: true,
+    ownerUserId: 'user-1',
+  };
+
+  it('asks the project how its sync is doing, under the folder family so a run refreshes it [FOLDER-R11]', async () => {
+    const fetchSpy = answer({ sync: SYNC });
+
+    expect(await read('projects/queries:getProjectSync')).toEqual(SYNC);
+
+    expect(fetchSpy).toHaveBeenCalledWith(
+      expect.stringContaining('/folders/project-sync?projectId=proj-1'),
+      expect.anything(),
+    );
+    const query = documentReadAdapters['projects/queries:getProjectSync']?.(
+      { organizationId: 'org-1', projectId: 'proj-1' },
+      { organizationId: 'org-1' },
+    );
+    expect(query?.queryKey).toEqual([
+      'backend',
+      'org-1',
+      'folder',
+      'project-sync',
+      'proj-1',
+    ]);
+    fetchSpy.mockRestore();
+  });
+
+  it('reads a project with no sync, or one the caller cannot read, as having none [FOLDER-R11]', async () => {
+    const none = answer({ sync: null });
+    expect(await read('projects/queries:getProjectSync')).toBeNull();
+    none.mockRestore();
+
+    const refused = answer({ error: 'PROJECT_FORBIDDEN' }, 403);
+    expect(await read('projects/queries:getProjectSync')).toBeNull();
+    refused.mockRestore();
+  });
+
+  it('lists a project’s folders with the mark of the ones its sync fills, and nothing else of the sync [FOLDER-R10]', async () => {
+    const fetchSpy = answer({
+      folders: [
+        {
+          id: 'f-1',
+          organizationId: 'org-1',
+          name: '2026',
+          parentId: null,
+          teamId: null,
+          teamTags: [],
+          projectId: 'proj-1',
+          createdBy: null,
+          createdAt: 1,
+          inSyncedTree: true,
+          // A server that still said so must not reach a folder row.
+          sync: SYNC,
+          syncConfigId: 'cfg-1',
+        },
+        {
+          id: 'f-2',
+          organizationId: 'org-1',
+          name: 'Notes',
+          parentId: null,
+          teamId: null,
+          teamTags: [],
+          projectId: 'proj-1',
+          createdBy: null,
+          createdAt: 2,
+        },
+      ],
+    });
+
+    const folders = await read('projects/queries:listProjectFolders');
+
+    expect(folders).toEqual([
+      { _id: 'f-1', name: '2026', inSyncedTree: true },
+      { _id: 'f-2', name: 'Notes' },
+    ]);
+    fetchSpy.mockRestore();
+  });
+});

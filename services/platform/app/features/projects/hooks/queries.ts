@@ -298,6 +298,18 @@ export function useProjectFolders(projectId: string | undefined) {
   return { folders: rows, ...read };
 }
 
+/** How the project's sync is doing: its files have no folder of their own to
+ * say it, so the Files tab asks the project. `null` while the read is not
+ * answered and for a project with no sync that is syncing. */
+export function useProjectSync(projectId: string | undefined) {
+  const organizationId = useOrganizationId();
+  const query = useBackendQuery(
+    'projects/queries:getProjectSync',
+    projectId && organizationId ? { projectId, organizationId } : 'skip',
+  );
+  return { sync: query.data ?? null };
+}
+
 /** The Chats tab's data: the caller's own conversations in the project and
  * the ones other members shared with it, from the chat-v2 tables. */
 export function useProjectChatThreads(projectId: string | undefined) {
