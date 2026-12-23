@@ -1,5 +1,6 @@
 import path from 'node:path';
 
+import { PROJECT_SHARED_TEAMS_MAX } from '@tale/shared/schemas/projects';
 import {
   afterEach,
   beforeAll,
@@ -9,6 +10,7 @@ import {
   it,
   vi,
 } from 'vitest';
+import { z } from 'zod';
 
 import { failureCauseOf, reasonFamily } from '../../engine/core/record/failure';
 import { setCodeRunner } from '../../engine/core/runner';
@@ -675,6 +677,19 @@ describe('a folder’s project is made, and named after the folder [CONN-R37]', 
     const world = newWorld({ folders: [ACME] });
     await harness(world).sync({ teamIds: ['team_a', 'team_b', 'team_a'] });
     expect(world.projects[0]?.teamIds).toEqual(['team_a', 'team_b']);
+  });
+
+  it('takes as many teams as a project’s audience holds, and no more [CONN-R37]', async () => {
+    const audience = PROJECT_SHARED_TEAMS_MAX + 1;
+    const teams = (count: number) =>
+      Array.from({ length: count }, (_, at) => `team_${at}`);
+    const h = harness(newWorld({ folders: [ACME] }));
+    await expect(h.sync({ teamIds: teams(audience) })).resolves.toMatchObject({
+      created: 1,
+    });
+    const error = await refusalOf(h.sync({ teamIds: teams(audience + 1) }));
+    expect(error.code).toBe('INPUT_INVALID');
+    expect(error.message).toContain('teamIds');
   });
 
   it('never changes the teams of a project that exists [CONN-R37]', async () => {
@@ -1543,6 +1558,21 @@ describe('a step that is not set up yet does nothing and succeeds [CONN-R44]', (
           path.dirname(new URL(import.meta.url).pathname),
           '../../../../../configs/platform/system',
         ),
+      );
+    });
+
+    it('holds the same team cap as the native, which is the project’s own [CONN-R37]', () => {
+      const connector = nodeTypes().get('folder-projects.sync')?.connector;
+      expect(connector).toBeDefined();
+      const shape = z
+        .object({
+          properties: z.object({
+            teamIds: z.object({ maxItems: z.number() }),
+          }),
+        })
+        .parse(connector?.inputSchema);
+      expect(shape.properties.teamIds.maxItems).toBe(
+        PROJECT_SHARED_TEAMS_MAX + 1,
       );
     });
 
