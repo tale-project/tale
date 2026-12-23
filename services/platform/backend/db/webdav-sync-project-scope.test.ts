@@ -47,7 +47,7 @@ describe('migration 0242, webdav_sync_project_scope', () => {
     );
   });
 
-  it('keeps the server’s id of the root and its parent folder, nullable and unread [WDSRC-R24]', () => {
+  it('keeps the server’s id of the root and its parent folder, nullable [WDSRC-R24]', () => {
     expect(STATEMENTS).toContain(
       'ALTER TABLE app.webdav_sync_configs ADD COLUMN IF NOT EXISTS remote_id text',
     );
