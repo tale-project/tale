@@ -1469,6 +1469,46 @@ describe('PROPPATCH', () => {
     expect(body).toContain('403 Forbidden');
   });
 
+  it.each(['document', 'folder'] as const)(
+    'setting or removing the id of a %s → 207 with a 403 propstat for oc:fileid, never a 200 [WEBDAV-R8]',
+    async (kind) => {
+      const ctx = makeStubCtx({
+        queries: {
+          'webdav/lock_queries:findLockForPath': () => ({ lock: null }),
+          'webdav/tree_queries:resolvePath': () =>
+            kind === 'document'
+              ? { exists: true, kind: 'document' as const, documentId: 'doc1' }
+              : { exists: true, kind: 'folder' as const, folderId: 'fold1' },
+        },
+      });
+      for (const action of ['set', 'remove']) {
+        const res = await dispatch(
+          makeRequest({
+            method: 'PROPPATCH',
+            pathname:
+              kind === 'document'
+                ? '/dav/myorg/documents/foo.txt'
+                : '/dav/myorg/documents/Alpha/',
+            authenticated: true,
+            body: `<?xml version="1.0"?>
+<D:propertyupdate xmlns:D="DAV:" xmlns:oc="http://owncloud.org/ns">
+  <D:${action}><D:prop><oc:fileid>forged-1</oc:fileid></D:prop></D:${action}>
+</D:propertyupdate>`,
+          }),
+          ctx,
+        );
+        expect(res.status).toBe(207);
+        const body = await bodyToText(res.body);
+        expect(body).toContain('403 Forbidden');
+        expect(body).toContain('cannot-modify-protected-property');
+        expect(body).toContain(
+          '<oc:fileid xmlns:oc="http://owncloud.org/ns"/>',
+        );
+        expect(body).not.toContain('200 OK');
+      }
+    },
+  );
+
   it('setting a dead property → 207 with 200 propstat (lying-200)', async () => {
     const ctx = makeStubCtx({
       queries: {
