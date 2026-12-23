@@ -272,6 +272,24 @@ describe('listSubfolders', () => {
     expect(found.idSupport).toBe('provided');
   });
 
+  it('still refuses an answer past 8 MiB and a flood of empty entries, which a cut cannot make small [WDSRC-R31]', async () => {
+    server(
+      new Response(
+        `<d:multistatus xmlns:d="DAV:">${' '.repeat(9 * 1024 * 1024)}</d:multistatus>`,
+        { status: 207 },
+      ),
+      new Response(
+        `<d:multistatus xmlns:d="DAV:">${'<d:response/>'.repeat(30_000)}</d:multistatus>`,
+        { status: 207 },
+      ),
+    );
+    for (const _ of [0, 1]) {
+      await expect(listSubfolders(session, '/Projects')).rejects.toMatchObject({
+        code: 'LISTING_TOO_LARGE',
+      });
+    }
+  });
+
   it('refuses an answer that is no listing, and one cut short, as the walk does [WDSRC-R6]', async () => {
     server(
       new Response('<html>DiskStation</html>', { status: 207 }),
