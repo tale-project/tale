@@ -226,6 +226,7 @@ import { checkStandingRoleWake } from './domains/tasks/standing-role-wake.integr
 import { checkTaskWorkflowParentMoves } from './domains/tasks/workflow-parent-moves.integration.ts';
 import { checkTtsBudgetReservations } from './domains/tts/budget.integration.ts';
 import { checkVideoLinkComposerChips } from './domains/video_links/composer-chips.integration.ts';
+import { checkWebdavProjectSync } from './domains/webdav_source/project-sync.integration.ts';
 import { checkRenderFailedCreate } from './domains/websites/render-failed-create.integration.ts';
 import { closeServerGracefully } from './http-shutdown.ts';
 import {
@@ -66606,6 +66607,10 @@ async function main(): Promise<void> {
       [
         'checkWebdavSourceSync',
         () => checkWebdavSourceSync(sql, baseUrl, authCtx),
+      ],
+      [
+        'checkWebdavProjectSync',
+        () => checkWebdavProjectSync(sql, baseUrl, record),
       ],
       ['checkWebsitesCrawl', () => checkWebsitesCrawl(sql, baseUrl, authCtx)],
       ['checkTranscription', () => checkTranscription(sql, baseUrl, authCtx)],
