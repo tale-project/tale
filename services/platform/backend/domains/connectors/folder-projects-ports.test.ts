@@ -30,7 +30,7 @@ import { SyncConfigError } from '../onedrive/service.ts';
 import { ProjectError } from '../projects/service.ts';
 import {
   createWebdavProjectSyncConfig,
-  findEnclosingWebdavSync,
+  findOverlappingWebdavSync,
   listWebdavProjectSyncConfigs,
   SYNCED_ONCE_SENTENCE,
   type WebdavProjectSyncConfig,
@@ -50,7 +50,7 @@ vi.mock('../webdav_source/project-sync.ts', async (importOriginal) => ({
     typeof import('../webdav_source/project-sync.ts')
   >()),
   createWebdavProjectSyncConfig: vi.fn(),
-  findEnclosingWebdavSync: vi.fn(),
+  findOverlappingWebdavSync: vi.fn(),
   listWebdavProjectSyncConfigs: vi.fn(),
 }));
 
@@ -137,14 +137,14 @@ describe('every port reaches the function it stands for [CONN-R38]', () => {
       config: config(),
     });
     vi.mocked(listWebdavProjectSyncConfigs).mockResolvedValue([]);
-    vi.mocked(findEnclosingWebdavSync).mockResolvedValue(null);
+    vi.mocked(findOverlappingWebdavSync).mockResolvedValue(null);
     const ports = liveFolderProjectsPorts();
     await ports.ensureProjectSync(SQL, ASK);
     await ports.listProjectSyncs(SQL, {
       organizationId: 'org_1',
       parentPath: '/clients',
     });
-    await ports.findEnclosingSync(SQL, {
+    await ports.findHeldSync(SQL, {
       organizationId: 'org_1',
       baseUrl: SESSION.baseUrl,
       remotePath: '/clients',
@@ -154,7 +154,7 @@ describe('every port reaches the function it stands for [CONN-R38]', () => {
       organizationId: 'org_1',
       parentPath: '/clients',
     });
-    expect(findEnclosingWebdavSync).toHaveBeenCalledWith(SQL, {
+    expect(findOverlappingWebdavSync).toHaveBeenCalledWith(SQL, {
       organizationId: 'org_1',
       baseUrl: SESSION.baseUrl,
       remotePath: '/clients',
@@ -175,7 +175,7 @@ describe('every port reaches the function it stands for [CONN-R38]', () => {
     }
     expect(Object.keys(ports).sort()).toEqual([
       'ensureProjectSync',
-      'findEnclosingSync',
+      'findHeldSync',
       'folderKey',
       'folderScope',
       'listProjectSyncs',
@@ -193,7 +193,7 @@ describe('every port reaches the function it stands for [CONN-R38]', () => {
       config: config(),
     });
     vi.mocked(listWebdavProjectSyncConfigs).mockResolvedValue([]);
-    vi.mocked(findEnclosingWebdavSync).mockResolvedValue(null);
+    vi.mocked(findOverlappingWebdavSync).mockResolvedValue(null);
     const identity: FolderIdentityProvider = {
       listSubfolders: vi.fn(() =>
         Promise.resolve({
@@ -214,7 +214,7 @@ describe('every port reaches the function it stands for [CONN-R38]', () => {
         organizationId: 'org_1',
         parentPath: '/clients',
       }),
-      ports.findEnclosingSync(SQL, {
+      ports.findHeldSync(SQL, {
         organizationId: 'org_1',
         baseUrl: SESSION.baseUrl,
         remotePath: '/clients',
@@ -368,7 +368,7 @@ describe('the syncs under a base folder are read as the store needs them [CONN-R
   });
 });
 
-describe('a sync that holds the base folder is answered with the door’s sentence [CONN-R47]', () => {
+describe('a sync that holds a folder is answered with the door’s sentence [CONN-R47] [CONN-R48]', () => {
   const ports = liveFolderProjectsPorts();
   const ask = {
     organizationId: 'org_1',
@@ -376,19 +376,38 @@ describe('a sync that holds the base folder is answered with the door’s senten
     remotePath: '/clients',
   };
 
-  it('answers none when nothing at or above the folder is synced [CONN-R47]', async () => {
-    vi.mocked(findEnclosingWebdavSync).mockResolvedValue(null);
-    await expect(ports.findEnclosingSync(SQL, ask)).resolves.toBeNull();
+  it('answers none when nothing holds the folder [CONN-R47]', async () => {
+    vi.mocked(findOverlappingWebdavSync).mockResolvedValue(null);
+    await expect(
+      ports.findHeldSync(SQL, { ...ask, enclosingOnly: true }),
+    ).resolves.toBeNull();
+    await expect(ports.findHeldSync(SQL, ask)).resolves.toBeNull();
   });
 
   it('answers the sentence the sync door refuses with, and no id of the sync that holds it [CONN-R47]', async () => {
-    vi.mocked(findEnclosingWebdavSync).mockResolvedValue({
+    vi.mocked(findOverlappingWebdavSync).mockResolvedValue({
       configId: 'cfg_secret',
       projectId: null,
       itemId: 'webdav:https://nas.example.com:5006#/',
     });
-    const held = await ports.findEnclosingSync(SQL, ask);
+    const held = await ports.findHeldSync(SQL, {
+      ...ask,
+      enclosingOnly: true,
+    });
     expect(held).toEqual({ detail: SYNCED_ONCE_SENTENCE });
     expect(JSON.stringify(held)).not.toContain('cfg_secret');
+  });
+
+  it('reads the file source’s one overlap read, asking only what holds the folder when it is told to [CONN-R47] [CONN-R48]', async () => {
+    vi.mocked(findOverlappingWebdavSync).mockResolvedValue(null);
+    await ports.findHeldSync(SQL, { ...ask, enclosingOnly: true });
+    expect(findOverlappingWebdavSync).toHaveBeenLastCalledWith(SQL, {
+      ...ask,
+      enclosingOnly: true,
+    });
+    // Without the flag it is the read the door makes for a folder of its own:
+    // what is at, inside or above it.
+    await ports.findHeldSync(SQL, ask);
+    expect(findOverlappingWebdavSync).toHaveBeenLastCalledWith(SQL, ask);
   });
 });

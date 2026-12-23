@@ -274,6 +274,15 @@ const KEYED_LAST_SEEN_PATH = `(CASE WHEN parent_path = '/' THEN '' ELSE parent_p
  * the syncs of projects alone, which is all the library's own registration has
  * to keep out of.
  *
+ * `enclosingOnly` asks what HOLDS the folder: a sync of it or of a folder above
+ * it, not what lies below. Every folder directly inside the one given would
+ * meet exactly that, so a connector that makes one project and one sync for
+ * each folder of a base folder asks it once before anything is made, and the
+ * syncs below the base folder, the projects' own, are not what it is looking
+ * for. This is the one definition of who holds a folder, for a sync known by a
+ * path and for one known by its folder's key alike; a refusal is worded in
+ * {@link SYNCED_ONCE_SENTENCE}.
+ *
  * A sync known by a path holds server and path in its item id, and is compared
  * on that server. A project's sync known by its folder's key holds no address,
  * so it is compared by the path its folder was last seen at, whichever server
@@ -304,6 +313,8 @@ export async function findOverlappingWebdavSync(
     /** A project whose own sync is no overlap: the door answers that sync
      * itself, as `existing` or `other_folder`. */
     exceptProjectId?: string;
+    /** Read only the folder itself and the folders above it. */
+    enclosingOnly?: boolean;
   },
 ): Promise<OverlappingWebdavSync | null> {
   const remotePath = normalizeRemotePath(args.remotePath);
@@ -314,12 +325,14 @@ export async function findOverlappingWebdavSync(
   // `/` under itself is `/`, with no second slash before what lies below it.
   const below = `${webdavItemId(args.baseUrl, remotePath).replace(/\/$/, '')}/`;
   const belowPath = remotePath === '/' ? '/' : `${remotePath}/`;
+  const enclosingOnly = args.enclosingOnly === true;
   const rows = await db<OverlappingWebdavSync[]>`
     SELECT id AS "configId", project_id AS "projectId", item_id AS "itemId"
     FROM ${db.unsafe(TABLE)}
     WHERE org_id = ${args.organizationId}
       AND (
-        item_id = ANY(${heldIds}) OR starts_with(item_id, ${below})
+        item_id = ANY(${heldIds})
+        OR (NOT ${enclosingOnly}::boolean AND starts_with(item_id, ${below}))
         OR (
           project_id IS NOT NULL AND parent_path IS NOT NULL
           AND starts_with(item_id, ${FOLDER_KEY_PREFIX})
@@ -330,45 +343,14 @@ export async function findOverlappingWebdavSync(
                    OR remote_id = COALESCE(${args.remoteId ?? null}::text, remote_id))
             )
             OR ${db.unsafe(KEYED_LAST_SEEN_PATH)} = ANY(${above})
-            OR starts_with(${db.unsafe(KEYED_LAST_SEEN_PATH)}, ${belowPath})
+            OR (NOT ${enclosingOnly}::boolean
+                AND starts_with(${db.unsafe(KEYED_LAST_SEEN_PATH)}, ${belowPath}))
           )
         )
       )
       AND (${args.exceptProjectId ?? null}::text IS NULL
            OR project_id IS DISTINCT FROM ${args.exceptProjectId ?? null})
       ${db.unsafe(args.projectsOnly === true ? 'AND project_id IS NOT NULL' : '')}
-    LIMIT 1
-  `;
-  return rows[0] ?? null;
-}
-
-/**
- * A sync of the organization, of any status, whose server folder is the one
- * given or a folder ABOVE it on the same server — what every folder directly
- * inside the one given would meet. The syncs below it are not asked: they are
- * the projects' own, the ones a pass over the folder makes. A connector that
- * makes one project and one sync for each folder of a base folder asks it once
- * before anything is made, so that a base folder the library syncs, or a
- * parent such as `/`, is one refusal and not a project made for every folder
- * and then refused its sync.
- */
-export async function findEnclosingWebdavSync(
-  db: Sql | TransactionSql,
-  args: {
-    organizationId: string;
-    /** The normalized address of the server the folder is on. */
-    baseUrl: string;
-    remotePath: string;
-  },
-): Promise<OverlappingWebdavSync | null> {
-  const remotePath = normalizeRemotePath(args.remotePath);
-  const heldIds = [remotePath, ...foldersAbove(remotePath)].map((path) =>
-    webdavItemId(args.baseUrl, path),
-  );
-  const rows = await db<OverlappingWebdavSync[]>`
-    SELECT id AS "configId", project_id AS "projectId", item_id AS "itemId"
-    FROM ${db.unsafe(TABLE)}
-    WHERE org_id = ${args.organizationId} AND item_id = ANY(${heldIds})
     LIMIT 1
   `;
   return rows[0] ?? null;

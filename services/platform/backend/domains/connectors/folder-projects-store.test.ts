@@ -129,7 +129,7 @@ function portsDouble() {
     listProjectSyncs: vi.fn<FolderProjectsPorts['listProjectSyncs']>(() =>
       Promise.resolve([]),
     ),
-    findEnclosingSync: vi.fn<FolderProjectsPorts['findEnclosingSync']>(() =>
+    findHeldSync: vi.fn<FolderProjectsPorts['findHeldSync']>(() =>
       Promise.resolve(null),
     ),
   };
@@ -1704,16 +1704,17 @@ describe('a sync that holds the base folder is looked for once, before anything 
     await expect(
       run.checkBaseFolder({ baseUrl: SESSION.baseUrl, parentPath: '/clients' }),
     ).resolves.toEqual({ ok: true });
-    expect(ports.findEnclosingSync).toHaveBeenCalledWith(sql, {
+    expect(ports.findHeldSync).toHaveBeenCalledWith(sql, {
       organizationId: 'org_9',
       baseUrl: SESSION.baseUrl,
       remotePath: '/clients',
+      enclosingOnly: true,
     });
   });
 
   it('answers with the sentence the sync’s own door refuses with, when one holds it [CONN-R47]', async () => {
     const ports = portsDouble();
-    ports.findEnclosingSync.mockResolvedValue({
+    ports.findHeldSync.mockResolvedValue({
       detail: 'That folder of the server is already synced.',
     });
     const run = await open({ ports });
@@ -1727,7 +1728,7 @@ describe('a sync that holds the base folder is looked for once, before anything 
 
   it('lets a fault of the read through [CONN-R47]', async () => {
     const ports = portsDouble();
-    ports.findEnclosingSync.mockRejectedValue(new Error('database down'));
+    ports.findHeldSync.mockRejectedValue(new Error('database down'));
     const run = await open({ ports });
     await expect(
       run.checkBaseFolder({ baseUrl: SESSION.baseUrl, parentPath: '/clients' }),
