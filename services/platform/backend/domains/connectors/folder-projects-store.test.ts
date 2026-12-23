@@ -296,6 +296,24 @@ describe('the member and the connection a listing needs [CONN-R34]', () => {
     expect(ports.listSubfolders).not.toHaveBeenCalled();
   });
 
+  it.each(['user:user_ada', 'api-key:user_ada'])(
+    'takes %s for no member: a step names a user id, and a connection is looked up by it [CONN-R34]',
+    async (member) => {
+      // `authorizeActorRun` reads a door's spelling as the user behind it, so
+      // it finds Ada; her connection is under `user_ada`, not under this
+      // spelling, and the step would wait for a connection that never comes.
+      const ports = portsDouble();
+      const run = await open({ ports });
+      await expect(
+        run.listFolders({ member, baseFolder: '/clients' }),
+      ).resolves.toEqual({
+        ok: false,
+        refusal: { kind: 'member_unknown', member },
+      });
+      expect(ports.resolveSession).not.toHaveBeenCalled();
+    },
+  );
+
   it('opens the connection of the member of THIS organization [CONN-R34]', async () => {
     const ports = portsDouble();
     const run = await open({ ports, organizationId: 'org_9' });

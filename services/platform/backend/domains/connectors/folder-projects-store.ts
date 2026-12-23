@@ -140,19 +140,35 @@ function runOf(
   organizationId: string,
   auth: ProjectAuthContext,
 ): FolderProjectsRun {
-  /** Members this run already knows to be active. */
-  const activeMembers = new Set<string>();
-  const isActiveMember = async (member: string): Promise<boolean> => {
-    if (activeMembers.has(member)) return true;
+  /** Members this run already knows to be active, with their rights. */
+  const members = new Map<string, ProjectAuthContext>();
+  const memberOf = async (
+    member: string,
+  ): Promise<ProjectAuthContext | null> => {
+    const known = members.get(member);
+    if (known !== undefined) return known;
+    let named: ProjectAuthContext;
     try {
-      await authorizeActorRun(sql, organizationId, member, 'membership');
+      named = await authorizeActorRun(
+        sql,
+        organizationId,
+        member,
+        'membership',
+      );
     } catch (error) {
-      if (isActorRefusal(error)) return false;
+      if (isActorRefusal(error)) return null;
       throw error;
     }
-    activeMembers.add(member);
-    return true;
+    // The actor parser reads a door's spelling (`user:ada`, `api-key:ada`) as
+    // the user behind it. A connection and its syncs are kept under the user
+    // id alone, so a member spelled any other way would wait for a
+    // connection that is never found, every run, with nothing failing.
+    if (named.userId !== member) return null;
+    members.set(member, named);
+    return named;
   };
+  const isActiveMember = async (member: string): Promise<boolean> =>
+    (await memberOf(member)) !== null;
 
   return {
     async listFolders({ member, baseFolder }): Promise<FolderProjectsListing> {
