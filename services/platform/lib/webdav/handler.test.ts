@@ -380,6 +380,171 @@ describe('PROPFIND', () => {
     );
     expect(res.status).toBe(404);
   });
+
+  describe('the id of a resource (oc:fileid)', () => {
+    interface IdResponse {
+      href: string;
+      propstat: {
+        status: string;
+        prop: { fileid?: { '#text': string } | string };
+      }[];
+    }
+    const NAMES_THE_ID = `<?xml version="1.0"?><D:propfind xmlns:D="DAV:" xmlns:oc="http://owncloud.org/ns"><D:prop><D:displayname/><oc:fileid/></D:prop></D:propfind>`;
+
+    const ask = async (
+      pathname: string,
+      body: string | undefined,
+      queries: Parameters<typeof makeStubCtx>[0] = {},
+      depth = '1',
+    ) => {
+      const res = await dispatch(
+        makeRequest({
+          method: 'PROPFIND',
+          pathname,
+          headers: { Depth: depth },
+          authenticated: true,
+          ...(body === undefined ? {} : { body }),
+        }),
+        makeStubCtx(queries),
+      );
+      expect(res.status).toBe(207);
+      return (
+        xmlParser.parse(await bodyToText(res.body)) as {
+          multistatus: { response: IdResponse[] };
+        }
+      ).multistatus.response;
+    };
+
+    /** The id a response gives, by the group that holds it. */
+    const idsOf = (responses: IdResponse[]) =>
+      responses.map((response) => {
+        const group = response.propstat.find(
+          (propstat) => propstat.prop.fileid !== undefined,
+        );
+        const id = group?.prop.fileid;
+        return [
+          response.href,
+          group?.status.includes('200') === true
+            ? typeof id === 'object'
+              ? id['#text']
+              : id
+            : null,
+        ];
+      });
+
+    const tree = {
+      'webdav/tree_queries:resolvePath': () => ({
+        exists: true,
+        kind: 'folder' as const,
+        folderId: 'fold-1',
+        creationTime: 1,
+      }),
+      'webdav/lock_queries:findLockForPath': () => ({ lock: null }),
+      'webdav/tree_queries:listCollection': () => ({
+        folders: [{ _id: 'fold-2', name: 'sub', creationTime: 1 }],
+        documents: [
+          {
+            _id: 'doc-1',
+            title: 'file.txt',
+            mimeType: 'text/plain',
+            size: 12,
+            creationTime: 1,
+          },
+        ],
+        truncated: false,
+      }),
+    };
+
+    it('serves the folder asked for, its folders and its documents their own ids, to a request that names it [WEBDAV-R5]', async () => {
+      const responses = await ask('/dav/myorg/documents/Alpha/', NAMES_THE_ID, {
+        queries: tree,
+      });
+      expect(idsOf(responses)).toEqual([
+        ['/dav/myorg/documents/Alpha/', 'fold-1'],
+        ['/dav/myorg/documents/Alpha/sub/', 'fold-2'],
+        ['/dav/myorg/documents/Alpha/file.txt', 'doc-1'],
+      ]);
+    });
+
+    it('serves a single document its id at Depth 0 [WEBDAV-R5]', async () => {
+      const responses = await ask(
+        '/dav/myorg/documents/Alpha/file.txt',
+        NAMES_THE_ID,
+        {
+          queries: {
+            'webdav/tree_queries:resolvePath': () => ({
+              exists: true,
+              kind: 'document' as const,
+              documentId: 'doc-1',
+            }),
+            'webdav/tree_queries:getDocumentProps': () => ({
+              _id: 'doc-1',
+              title: 'file.txt',
+              mimeType: 'text/plain',
+              size: 12,
+              creationTime: 1,
+            }),
+            'webdav/lock_queries:findLockForPath': () => ({ lock: null }),
+          },
+        },
+        '0',
+      );
+      expect(idsOf(responses)).toEqual([
+        ['/dav/myorg/documents/Alpha/file.txt', 'doc-1'],
+      ]);
+    });
+
+    it('serves no id to a request for everything, nor to one that names only the ordinary properties [WEBDAV-R5]', async () => {
+      for (const body of [
+        undefined,
+        `<?xml version="1.0"?><D:propfind xmlns:D="DAV:"><D:allprop/></D:propfind>`,
+        `<?xml version="1.0"?><D:propfind xmlns:D="DAV:"><D:propname/></D:propfind>`,
+        `<?xml version="1.0"?><D:propfind xmlns:D="DAV:"><D:prop><D:displayname/></D:prop></D:propfind>`,
+      ]) {
+        const responses = await ask('/dav/myorg/documents/Alpha/', body, {
+          queries: tree,
+        });
+        expect(JSON.stringify(responses)).not.toContain('fileid');
+        expect(JSON.stringify(responses)).not.toContain('fold-1');
+        expect(JSON.stringify(responses)).not.toContain('doc-1');
+      }
+    });
+
+    it('serves no id for the organization root, `documents/` or `.trash/`, which have no row, and says so [WEBDAV-R5]', async () => {
+      const root = await ask('/dav/myorg/', NAMES_THE_ID, {});
+      expect(idsOf(root)).toEqual([
+        ['/dav/myorg/', null],
+        ['/dav/myorg/documents/', null],
+        ['/dav/myorg/.trash/', null],
+      ]);
+      const documents = await ask(
+        '/dav/myorg/documents/',
+        NAMES_THE_ID,
+        {
+          queries: {
+            'webdav/tree_queries:resolvePath': () => ({
+              exists: true,
+              kind: 'root' as const,
+            }),
+            'webdav/lock_queries:findLockForPath': () => ({ lock: null }),
+            'webdav/tree_queries:listCollection': () => ({
+              folders: [],
+              documents: [],
+              truncated: false,
+            }),
+          },
+        },
+        '0',
+      );
+      expect(idsOf(documents)).toEqual([['/dav/myorg/documents/', null]]);
+      // It is named among what is not kept, so a client reads "none" and
+      // does not wait for an answer.
+      expect(documents[0]?.propstat.map((p) => p.status)).toEqual([
+        expect.stringContaining('200'),
+        expect.stringContaining('404'),
+      ]);
+    });
+  });
 });
 
 describe('GET', () => {
