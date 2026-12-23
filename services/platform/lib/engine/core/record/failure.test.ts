@@ -253,6 +253,7 @@ describe('reasonFamily', () => {
     ['FOLDER_PROJECTS_NO_CONNECTION', undefined],
     ['FOLDER_PROJECTS_LISTING_FAILED', undefined],
     ['FOLDER_PROJECTS_MEMBER_UNKNOWN', undefined],
+    ['FOLDER_PROJECTS_MEMBER_CANNOT_SYNC', undefined],
     ['FOLDER_PROJECTS_NOT_ALLOWED', undefined],
     ['FOLDER_PROJECTS_NO_FOLDER_IDS', undefined],
     ['FOLDER_PROJECTS_ALL_FAILED', undefined],

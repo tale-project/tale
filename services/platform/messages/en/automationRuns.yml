@@ -344,6 +344,11 @@ runtime:
       explanation: Projects from folders reads the folders with the WebDAV connection of one member of the organization, and it can't use the connection of anyone who isn't an active member.
       cause: '{member} is not an active member of the organization.'
       fix: Name an active member of the organization by their user id.
+    FOLDER_PROJECTS_MEMBER_CANNOT_SYNC:
+      title: The member can't sync these projects
+      explanation: Each project gets a sync of its own folder, which runs under the member's WebDAV connection and with the member's rights. The member must be able to edit the projects this step makes, so nothing was made.
+      cause: "{why, select, teams {{member} doesn't belong to any of the teams the new projects are open to.} other {The role of {member} may not add files to the knowledge base.}}"
+      fix: "{why, select, teams {Name a member of one of the teams or an Admin, or leave the teams empty so the projects are open to every member.} other {Name a member with the Editor role or higher.}}"
     FOLDER_PROJECTS_NOT_ALLOWED:
       title: Projects can't be changed by this run
       explanation: A run a person started changes projects with that person's rights, and a run a schedule started changes them as the automation itself.
@@ -367,8 +372,8 @@ runtime:
     FOLDER_PROJECTS_NO_FOLDER_IDS:
       title: The server gives its folders no id
       explanation: A project follows its folder through a rename by the folder's id. Without ids a rename would look like one folder gone and another one new, so nothing was changed.
-      cause: This server tells folders apart by their path alone.
-      fix: Use a server that gives folders an id, such as Nextcloud. Preview shows what the server answers.
+      cause: "{why, select, missing {The server gave some of the folders an id and others none.} duplicate {The server gave two of the folders the same id.} other {This server tells folders apart by their path alone.}}"
+      fix: "{why, select, missing {A Preview projects from folders step shows which folders have no id. A folder without one has to leave the base folder, or the server has to give it one.} duplicate {A Preview projects from folders step shows which folders share an id. Tale can't tell them apart, so one of them has to leave the base folder.} other {Use a server that gives folders an id, such as Nextcloud. A Preview projects from folders step shows what the server answers.}}"
     FOLDER_PROJECTS_ALL_FAILED:
       title: No folder could be handled
       explanation: Every folder under the base folder failed, so the step failed. One failing folder doesn't stop the others.

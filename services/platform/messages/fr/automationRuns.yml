@@ -344,6 +344,11 @@ runtime:
       explanation: Projets issus de dossiers lit les dossiers avec la connexion WebDAV d’un membre de l’organisation, et ne peut pas utiliser celle d’une personne qui n’est pas un membre actif.
       cause: '{member} n’est pas un membre actif de l’organisation.'
       fix: Nomme un membre actif de l’organisation par son identifiant.
+    FOLDER_PROJECTS_MEMBER_CANNOT_SYNC:
+      title: Le membre ne peut pas synchroniser ces projets
+      explanation: Chaque projet reçoit la synchronisation de son propre dossier, qui s’exécute avec la connexion WebDAV et les droits du membre. Le membre doit pouvoir modifier les projets que cette étape crée ; rien n’a donc été créé.
+      cause: "{why, select, teams {{member} ne fait partie d’aucune des équipes auxquelles les nouveaux projets sont ouverts.} other {Le rôle de {member} ne permet pas d’ajouter des fichiers à la base de connaissances.}}"
+      fix: "{why, select, teams {Indique un membre d’une des équipes ou un Admin, ou laisse les équipes vides pour que les projets soient ouverts à tous les membres.} other {Indique un membre qui a le rôle Éditeur ou un rôle supérieur.}}"
     FOLDER_PROJECTS_NOT_ALLOWED:
       title: Cette exécution ne peut pas modifier de projets
       explanation: Une exécution lancée par une personne modifie les projets avec les droits de cette personne, et une exécution lancée par une planification les modifie en tant qu’automatisation elle-même.
@@ -367,8 +372,8 @@ runtime:
     FOLDER_PROJECTS_NO_FOLDER_IDS:
       title: Le serveur ne donne pas d’identifiant à ses dossiers
       explanation: Un projet suit son dossier à travers un renommage grâce à l’identifiant du dossier. Sans identifiant, un renommage ressemblerait à un dossier disparu et à un nouveau dossier ; rien n’a donc été modifié.
-      cause: Ce serveur ne distingue les dossiers que par leur chemin.
-      fix: Utilise un serveur qui donne un identifiant aux dossiers, comme Nextcloud. L’aperçu montre ce que répond le serveur.
+      cause: "{why, select, missing {Le serveur a donné un identifiant à certains dossiers et pas à d’autres.} duplicate {Le serveur a donné le même identifiant à deux dossiers.} other {Ce serveur ne distingue les dossiers que par leur chemin.}}"
+      fix: "{why, select, missing {Une étape « Prévisualiser les projets issus de dossiers » montre quels dossiers n’ont pas d’identifiant. Un dossier sans identifiant doit quitter le dossier de base, ou le serveur doit lui en donner un.} duplicate {Une étape « Prévisualiser les projets issus de dossiers » montre quels dossiers partagent un identifiant. Tale ne peut pas les distinguer : l’un d’eux doit donc quitter le dossier de base.} other {Utilise un serveur qui donne un identifiant aux dossiers, comme Nextcloud. Une étape « Prévisualiser les projets issus de dossiers » montre ce que répond le serveur.}}"
     FOLDER_PROJECTS_ALL_FAILED:
       title: Aucun dossier n’a pu être traité
       explanation: Chaque dossier du dossier de base a échoué, l’étape a donc échoué. Un dossier qui échoue n’arrête pas les autres.
