@@ -45,7 +45,11 @@ import {
 } from '../files/service.ts';
 import { ownsUploadedBlob } from '../files/upload-intents.ts';
 import { buildHubFolderPath } from '../folders/paths.ts';
-import { assertFolderMutable, loadFolderOrThrow } from '../folders/service.ts';
+import {
+  assertFolderMutable,
+  assertProjectFolderNotSyncManaged,
+  loadFolderOrThrow,
+} from '../folders/service.ts';
 import { markRagQueued } from '../knowledge/service.ts';
 import { assertNotHeld } from '../legal_holds/service.ts';
 import {
@@ -2230,15 +2234,26 @@ export async function deleteDocumentHard(
  * (corpus, blobs, file rows); the folder subtree rows go last (parent FK
  * cascades). Non-atomic across purges by contract — same as 0.4's
  * scheduled cascade; the pre-walks keep refusals all-or-nothing.
+ *
+ * `refuseSyncedProjectTree` holds the delete to the rule a rename of a synced
+ * tree obeys (`FOLDER_SYNC_MANAGED`), for a project folder at, inside or above
+ * the folder its project's sync fills: a person who is told the tree is the
+ * sync's stops it first. The app's door asks for it; the REST door does not —
+ * its error vocabulary (the registry, the OpenAPI document, the API reference)
+ * has no word for it yet.
  */
 export async function deleteFolderCascade(
   sql: Sql,
   auth: ProjectAuthContext,
   folderId: string,
+  options: { refuseSyncedProjectTree?: boolean } = {},
 ): Promise<void> {
   assertDocumentsWriteRole(auth);
   const folder = await loadFolderOrThrow(sql, folderId);
   await assertFolderMutable(sql, auth, folder);
+  if (options.refuseSyncedProjectTree === true) {
+    await assertProjectFolderNotSyncManaged(sql, auth.organizationId, folder);
+  }
   await assertNotHeld(sql, auth.organizationId, 'folder', folderId);
   const docs = await sql<DocumentRow[]>`
     WITH RECURSIVE subtree AS (

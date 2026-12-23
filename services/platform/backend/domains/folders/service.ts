@@ -15,7 +15,11 @@ import {
   assertDocumentsWriteRole,
   DocumentError,
 } from '../documents/service.ts';
-import { loadSyncHealthIndex } from '../onedrive/sync-health.ts';
+import {
+  loadProjectSyncHealth,
+  loadSyncHealthIndex,
+  type SyncHealthView,
+} from '../onedrive/sync-health.ts';
 import {
   loadProjectOrThrow,
   type ProjectAuthContext,
@@ -23,6 +27,7 @@ import {
 import {
   buildHubFolderPath,
   FolderNameError,
+  folderTreePaths,
   hubPathsOverlap,
   MAX_FOLDER_DEPTH,
   validateFolderName as validateHubFolderName,
@@ -422,6 +427,86 @@ export async function loadHubImportDestination(
   return folder;
 }
 
+/**
+ * A folder at, inside or above the folder a PROJECT's sync fills is the sync's
+ * to name and to keep: it rebuilds that tree on every run, so a rename would
+ * not hold and a delete would only be redone. The project's own sync is the
+ * one that counts (a stopped one manages nothing), read against the folder's
+ * path inside the project. Refuses with `FOLDER_SYNC_MANAGED`, the code the
+ * library's rename of a synced tree answers.
+ */
+export async function assertProjectFolderNotSyncManaged(
+  db: Sql | TransactionSql,
+  organizationId: string,
+  folder: Pick<FolderRow, 'id' | 'projectId'>,
+): Promise<void> {
+  if (folder.projectId === null) return;
+  const synced = await loadProjectSyncHealth(
+    db,
+    organizationId,
+    folder.projectId,
+  );
+  if (synced === null) return;
+  const path = (await folderTreePaths(db, organizationId, [folder.id])).get(
+    folder.id,
+  );
+  if (path !== undefined && hubPathsOverlap(path, synced.itemPath)) {
+    throw new FolderError(
+      'FOLDER_SYNC_MANAGED',
+      'A folder at, inside or above the folder a sync fills is managed by that sync',
+      409,
+    );
+  }
+}
+
+/** What a project's folder list adds to a folder the project's sync fills, or
+ * lies in the tree of: the sync's id and health on the folder it fills, and
+ * the mark that the folder is the sync's to keep on every folder at, inside or
+ * above it. */
+export type ProjectFolderSyncDecoration = {
+  syncConfigId?: string;
+  sync?: SyncHealthView;
+  inSyncedTree?: true;
+};
+
+/**
+ * A project's folders, each told what its sync is to it: the one folder the
+ * sync fills carries the sync and how it is doing (an `error` sync is still a
+ * sync, and the one the row must say something about), and every folder at,
+ * inside or above it is marked as the sync's to keep, so the app offers no
+ * rename or delete there (the server refuses them too). Each folder's own path
+ * inside the project decides, read in one query: a nested folder that merely
+ * shares the root's name is not the root. A project with no sync, or a stopped
+ * one, leaves its folders as they are.
+ */
+export async function decorateProjectFolders(
+  db: Sql | TransactionSql,
+  organizationId: string,
+  projectId: string,
+  folders: FolderRow[],
+): Promise<Array<FolderRow & ProjectFolderSyncDecoration>> {
+  const synced = await loadProjectSyncHealth(db, organizationId, projectId);
+  if (synced === null) return folders;
+  const paths = await folderTreePaths(
+    db,
+    organizationId,
+    folders.map((folder) => folder.id),
+  );
+  return folders.map((folder) => {
+    const path = paths.get(folder.id);
+    if (path === undefined || !hubPathsOverlap(path, synced.itemPath)) {
+      return folder;
+    }
+    return path === synced.itemPath
+      ? Object.assign(folder, {
+          syncConfigId: synced.health.configId,
+          sync: synced.health,
+          inSyncedTree: true as const,
+        })
+      : Object.assign(folder, { inSyncedTree: true as const });
+  });
+}
+
 export async function renameFolder(
   tx: TransactionSql,
   auth: ProjectAuthContext,
@@ -433,7 +518,8 @@ export async function renameFolder(
   const trimmed = validateFolderName(name);
   // A sync rebuilds its tree by name on every run: renaming a folder at,
   // inside or above a synced folder would not hold — the old path comes
-  // back and the synced documents move into it. Project trees never sync.
+  // back and the synced documents move into it. A project's tree is held to
+  // the same rule, against the one folder its own sync fills.
   if (folder.projectId === null) {
     const path = await buildHubFolderPath(tx, auth.organizationId, folderId);
     const { byPath } = await loadSyncHealthIndex(tx, auth.organizationId);
@@ -447,6 +533,8 @@ export async function renameFolder(
         409,
       );
     }
+  } else {
+    await assertProjectFolderNotSyncManaged(tx, auth.organizationId, folder);
   }
   const sibling = await tx<{ id: string }[]>`
     SELECT id FROM app.folders

@@ -82,6 +82,28 @@ Whoever comes second gets the folder the first one created.
 - **Example**: Two imports create the folder `Contracts` at the same moment → one folder
   exists, and both imports file into it.
 
+## Folders a sync fills
+
+A project's sync (see the WebDAV file source spec) fills one folder of its project and rebuilds it on every
+run, so a person cannot change what it keeps.
+
+### FOLDER-R9 · A project folder at, inside or above the folder its sync fills is the sync's
+
+The app refuses a rename and a delete of such a folder (`FOLDER_SYNC_MANAGED`) while the project's
+sync runs or fails; a stopped sync manages nothing. A folder a person made elsewhere in the project, and
+one that only shares the root's name, is theirs.
+
+- **Example**: Alpha's sync fills the folder Contracts. Noah renames its subfolder `2026` → refused,
+  and he cannot delete Contracts either. He renames his own folder Notes → done.
+
+### FOLDER-R10 · A project's folder list says which folder its sync fills
+
+The folder the sync fills carries the sync and how it is doing, a failing one too, and every folder at,
+inside or above it is marked as the sync's. A project with no sync, or a stopped one, lists as it did.
+
+- **Example**: Alpha's sync is failing because the NAS password changed → the folder Contracts says so
+  in Alpha's files, and its subfolders offer no rename or delete.
+
 ## Not yet
 
 - **Moving and deleting a folder**, and what happens to the documents in it (`service.ts`).
@@ -89,3 +111,6 @@ Whoever comes second gets the folder the first one created.
 - **Folder names saved before names were normalized**: an older name can still sit beside its
   normalized twin; the contract debt ledger in
   [`.agents/repo.md`](../../../../../.agents/repo.md) records it.
+- **Deleting a project's synced folder over REST** is not held to FOLDER-R9: the REST error vocabulary
+  (registry, OpenAPI document, API reference in three languages) has no word for it, so the app's
+  delete asks for the rule and the REST delete does not. The sync rebuilds what was deleted.

@@ -19,10 +19,7 @@ import {
   syncRagFolderSubtree,
 } from '../knowledge/service.ts';
 import { LegalHoldError } from '../legal_holds/service.ts';
-import {
-  loadSyncHealthIndex,
-  type SyncHealthView,
-} from '../onedrive/sync-health.ts';
+import { loadSyncHealthIndex } from '../onedrive/sync-health.ts';
 import {
   getProjectAuthContext,
   ProjectError,
@@ -32,6 +29,7 @@ import { PurgeIncompleteError } from '../retention/service.ts';
 import { buildHubFolderPath, hubPathsOverlap } from './paths.ts';
 import {
   createFolder,
+  decorateProjectFolders,
   FolderError,
   getFolderBreadcrumb,
   getFolderView,
@@ -101,15 +99,26 @@ export function createFolderRoutes(deps: {
         ...(projectId !== undefined ? { projectId } : {}),
         ...(parentId !== undefined ? { parentId } : {}),
       });
+      // A project's folders carry what its own sync says (one sync per
+      // project): the folder it fills with its health, everything at, inside
+      // or above it as the sync's to keep.
+      if (projectId !== undefined) {
+        return c.json({
+          folders: await decorateProjectFolders(
+            deps.sql,
+            auth.organizationId,
+            projectId,
+            folders,
+          ),
+        });
+      }
       // Hub rows carry their sync config (path-keyed): the id powers "stop
       // syncing" and the delete warning, the health flags a sync that stopped
       // working — an `error` config is still a synced folder, and the one
-      // the row must say something about. Project trees never sync.
-      let syncByPath = new Map<string, SyncHealthView>();
-      if (projectId === undefined) {
-        syncByPath = (await loadSyncHealthIndex(deps.sql, auth.organizationId))
-          .byPath;
-      }
+      // the row must say something about.
+      const syncByPath = (
+        await loadSyncHealthIndex(deps.sql, auth.organizationId)
+      ).byPath;
       const basePath =
         syncByPath.size > 0 && parentId != null
           ? await buildHubFolderPath(deps.sql, auth.organizationId, parentId)
@@ -261,7 +270,9 @@ export function createFolderRoutes(deps: {
       );
       // Cascade delete (0.4 contract): hold + protected-record pre-walks,
       // sync deactivation, descendant document purge, then the subtree.
-      await deleteFolderCascade(deps.sql, auth, c.req.param('folderId'));
+      await deleteFolderCascade(deps.sql, auth, c.req.param('folderId'), {
+        refuseSyncedProjectTree: true,
+      });
       return c.json({ ok: true });
     } catch (error) {
       return handleError(c, error);
