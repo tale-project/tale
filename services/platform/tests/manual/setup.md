@@ -312,7 +312,7 @@ dashboard URL (`/dashboard/AbCd…/chat`).
   `NODE_EXTRA_CA_CERTS` (or `TALE_EXTRA_CA_CERTS_B64`) as well. Remove the
   container with `docker rm -f qa-nas` afterwards.
 - **A WebDAV server that gives its folders an id** — automations F246–F251
-  and B49–B56 and projects F90–F94, B45 and B46 turn the folders of one
+  and B49–B56 and projects F90–F92, F94–F96, B45 and B46 turn the folders of one
   server folder into projects, and a folder is followed through a rename by the
   id its server gives it, by its project and by the project's sync. The Apache `mod_dav` above gives none: a run against it
   fails with **The server gives its folders no id** (AUTO-B51). A folder the
@@ -326,9 +326,9 @@ dashboard URL (`/dashboard/AbCd…/chat`).
   Name the host in `TALE_WEBDAV_SOURCE_HOSTS` as for the Apache server. Rename
   and move the folders under Knowledge › Documents of the second organization:
   Tale's own WebDAV server keeps a folder's id through both. The project's
-  sync finds a renamed folder by that id (projects F91, F93), and so it does
+  sync finds a renamed folder by that id (projects F91, F94), and so it does
   when the same server is connected again under another address (projects
-  F94): name a second host for it in `TALE_WEBDAV_SOURCE_HOSTS`, such as
+  F95): name a second host for it in `TALE_WEBDAV_SOURCE_HOSTS`, such as
   `localhost` beside `127.0.0.1`, and connect to the address that uses it. A
   throwaway Nextcloud container gives the same ids, if you prefer one.
 - **Sample upload artifacts** — an automation pack (the inline `workflow.yml`
