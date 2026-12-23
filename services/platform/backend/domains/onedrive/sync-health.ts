@@ -253,9 +253,12 @@ const SYNC_HEALTH_TABLES: readonly {
   { table: 'app.webdav_sync_configs', provider: 'webdav_remote' },
 ];
 
-/** The config tables that can also hold a PROJECT's sync. Its `item_path` is
- * a path inside the project's own tree, never one of the library paths the
- * hub-path lookups match (`deactivateSyncConfigsForPath`, the index below). */
+/** The config tables that can also hold a PROJECT's sync, which has no
+ * library path (its `item_path` is empty: it files at the project's root) and
+ * is the project's to report, never the library's: the hub-path lookups
+ * (`deactivateSyncConfigsForPath`, the index below) leave it out, and
+ * {@link loadProjectSyncHealth} reads it. Held to the adapters' own
+ * `projectScoped` flag by `sync-health.tables.test.ts`. */
 export const PROJECT_SCOPED_CONFIG_TABLES: readonly string[] = [
   'app.webdav_sync_configs',
 ];
@@ -282,10 +285,11 @@ function toSyncHealthView(
  * Every syncable config of the org's LIBRARY (`active` OR `error` — an
  * errored sync is still a sync, and the one the listing must flag), keyed for
  * both row kinds. `inactive` (stopped, cancelled, source deleted) is not
- * synced and decorates nothing, as before. A project's sync is not in it: its
- * path is a path inside the project, and reading it as a library path would
- * flag, and lock, a library folder that merely shares the name
- * ({@link loadProjectSyncHealth} reads a project's own).
+ * synced and decorates nothing, as before. A project's sync is not in it: it
+ * has no library path and is the project's to report, and counting it among
+ * the library's syncs would decorate and lock library rows with a sync that
+ * files nowhere in the library ({@link loadProjectSyncHealth} reads a
+ * project's own).
  */
 export async function loadSyncHealthIndex(
   sql: Sql,

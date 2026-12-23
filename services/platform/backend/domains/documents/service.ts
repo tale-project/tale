@@ -2236,11 +2236,11 @@ export async function deleteDocumentHard(
  * scheduled cascade; the pre-walks keep refusals all-or-nothing.
  *
  * `refuseSyncedProjectTree` holds the delete to the rule a rename of a synced
- * tree obeys (`FOLDER_SYNC_MANAGED`), for a project folder at, inside or above
- * the folder its project's sync fills: a person who is told the tree is the
- * sync's stops it first. The app's door asks for it; the REST door does not —
- * its error vocabulary (the registry, the OpenAPI document, the API reference)
- * has no word for it yet.
+ * tree obeys (`FOLDER_SYNC_MANAGED`), for a project folder its project's sync
+ * fills: one that holds the sync's documents, or sits above one that does. A
+ * person who is told the tree is the sync's stops it first. The app's door asks
+ * for it; the REST door does not — its error vocabulary (the registry, the
+ * OpenAPI document, the API reference) has no word for it yet.
  */
 export async function deleteFolderCascade(
   sql: Sql,
