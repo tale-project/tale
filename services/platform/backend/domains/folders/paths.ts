@@ -332,6 +332,12 @@ export async function getOrCreateProjectFolderPath(
   return parentId;
 }
 
+interface ReapStep {
+  organizationId: string;
+  parentId: string | null;
+  projectId: string | null;
+}
+
 /**
  * Walk up from `startFolderId` and delete folders with no remaining
  * documents and no child folders, stopping at (and never deleting)
@@ -344,7 +350,10 @@ export async function getOrCreateProjectFolderPath(
  * from the project's root, so without a `stopAtFolderId` the walk goes up to
  * and including the folder at the top, and ends there. It stops, as ever, at
  * the first folder that still holds a document or another folder — a
- * person's file or folder in the tree is never reaped.
+ * person's file or folder in the tree is never reaped. Given the `projectId`,
+ * it also stops, with a warn, at the first folder that is not that project's
+ * (the library's, or another project's): a project's sync reaps inside its own
+ * tree and nowhere else.
  */
 export async function reapEmptyAncestorFolders(
   db: Sql | TransactionSql,
@@ -352,6 +361,7 @@ export async function reapEmptyAncestorFolders(
     organizationId: string;
     startFolderId: string;
     stopAtFolderId?: string;
+    projectId?: string;
   },
 ): Promise<void> {
   let currentId: string | undefined = args.startFolderId;
@@ -360,18 +370,22 @@ export async function reapEmptyAncestorFolders(
   while (currentId !== undefined && depth < MAX_FOLDER_DEPTH) {
     if (currentId === args.stopAtFolderId) return;
 
-    const rows: { organizationId: string; parentId: string | null }[] =
-      await db<{ organizationId: string; parentId: string | null }[]>`
-      SELECT org_id AS "organizationId", parent_id AS "parentId"
+    const rows: ReapStep[] = await db<ReapStep[]>`
+      SELECT org_id AS "organizationId", parent_id AS "parentId",
+             project_id AS "projectId"
       FROM app.folders WHERE id = ${currentId} LIMIT 1
     `;
-    const folder:
-      | { organizationId: string; parentId: string | null }
-      | undefined = rows[0];
+    const folder: ReapStep | undefined = rows[0];
     if (!folder) return;
     if (folder.organizationId !== args.organizationId) {
       console.warn(
         `[folders] reapEmptyAncestorFolders org mismatch at ${currentId}; aborting`,
+      );
+      return;
+    }
+    if (args.projectId !== undefined && folder.projectId !== args.projectId) {
+      console.warn(
+        `[folders] reapEmptyAncestorFolders reached ${currentId}, which is not in project ${args.projectId}; aborting`,
       );
       return;
     }

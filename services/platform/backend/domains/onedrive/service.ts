@@ -732,19 +732,63 @@ export interface SyncImportScope {
   projectId: string;
 }
 
+/** Which side of the fence a sync stood on when it met the document. */
+export type SyncScopeConflict =
+  /** A project's sync met a document that is not its own project's: the
+   * library's, or another project's. */
+  | 'outside-project'
+  /** A sync with no project (the library's, or a one-time import) met a
+   * document that belongs to a project. */
+  | 'in-project';
+
 /**
- * A project's sync met a document of the same source file that lives outside
- * the project — in the library, or in another project. A document's external
- * id is unique per organization (0073), so one file is never mirrored twice:
- * the sync leaves that document exactly as it is, and the file counts as
+ * A sync met a document of the same source file that lives in the other place:
+ * a project's sync, one outside its project (in the library or in another
+ * project); a sync with no project, one that belongs to a project. A document's
+ * external id is unique per organization (0073), so one file is never mirrored
+ * twice: the sync leaves that document exactly as it is, and the file counts as
  * failed in the run's status.
  */
 export class SyncScopeConflictError extends Error {
-  constructor() {
+  readonly conflict: SyncScopeConflict;
+
+  constructor(conflict: SyncScopeConflict = 'outside-project') {
     super(
-      'This file is already a document outside this project, in the library or in another project. A file is mirrored once per organization, so this project leaves it as it is.',
+      conflict === 'in-project'
+        ? 'This file is already a document of a project. A file is mirrored once per organization, so the library leaves it as it is.'
+        : 'This file is already a document outside this project, in the library or in another project. A file is mirrored once per organization, so this project leaves it as it is.',
     );
     this.name = 'SyncScopeConflictError';
+    this.conflict = conflict;
+  }
+}
+
+/**
+ * Where a sync files, as far as meeting a document of the same source file is
+ * concerned. A project's sync (`scope`) takes only the documents of its own
+ * project. A sync with no project takes any document, as it always did — unless
+ * its table can hold a project's sync (`leavesProjectsAlone`, the WebDAV
+ * source's): then a document that belongs to a project is that project's, and
+ * the library's run or import never adopts, moves or refreshes it. The drives'
+ * tables hold no project's sync, so their syncs meet no such document.
+ */
+interface SyncPlace {
+  scope?: SyncImportScope;
+  leavesProjectsAlone: boolean;
+}
+
+function assertOwnDocument(
+  place: SyncPlace,
+  documentProjectId: string | null,
+): void {
+  if (place.scope !== undefined) {
+    if (documentProjectId !== place.scope.projectId) {
+      throw new SyncScopeConflictError('outside-project');
+    }
+    return;
+  }
+  if (place.leavesProjectsAlone && documentProjectId !== null) {
+    throw new SyncScopeConflictError('in-project');
   }
 }
 
@@ -908,8 +952,9 @@ async function updateDocumentRow(
     metadata?: Record<string, unknown>;
     folderId?: string;
   },
-  scope?: SyncImportScope,
+  place: SyncPlace,
 ): Promise<void> {
+  const { scope } = place;
   const documentId = updateArgs.documentId;
   const rows = await sql<DocumentSyncRow[]>`
     SELECT ${sql.unsafe(DOC_SYNC_COLUMNS)} FROM app.documents
@@ -917,11 +962,10 @@ async function updateDocumentRow(
   `;
   const doc = rows[0];
   if (!doc) throw new Error('Document not found');
-  // A project's sync refreshes only documents of its own project: the same
-  // source file held anywhere else is left exactly as it is.
-  if (scope !== undefined && doc.projectId !== scope.projectId) {
-    throw new SyncScopeConflictError();
-  }
+  // A sync refreshes only documents of its own place: the same source file
+  // held in the other one — a project's, or the library's — is left exactly as
+  // it is.
+  assertOwnDocument(place, doc.projectId);
   // `projectId`/`teamId` are mutually exclusive (the 0.4 invariant) —
   // refuse rather than team-stamp a doc someone attached to a project.
   if (updateArgs.teamId !== undefined && doc.projectId !== null) {
@@ -1023,6 +1067,10 @@ export function createSyncImportDeps(
   scope?: SyncImportScope,
 ): PgSyncImportDeps {
   const projectId = scope?.projectId ?? null;
+  const place: SyncPlace = {
+    ...(scope !== undefined ? { scope } : {}),
+    leavesProjectsAlone: scope === undefined && adapter.projectScoped === true,
+  };
   return {
     getFileMetadata: (itemId, token, siteId, driveId) =>
       adapter.getFileMetadata(itemId, token, siteId, driveId),
@@ -1055,11 +1103,10 @@ export function createSyncImportDeps(
       `;
       const row = rows[0];
       if (!row) return null;
-      // The id is unique per organization, so the row is the hub's or
-      // another project's: not this project's to adopt, move or refresh.
-      if (scope !== undefined && row.projectId !== scope.projectId) {
-        throw new SyncScopeConflictError();
-      }
+      // The id is unique per organization, so the row is in the other place —
+      // the library's or another project's for a project's sync, a project's
+      // for the library's: not this sync's to adopt, move or refresh.
+      assertOwnDocument(place, row.projectId);
       return {
         // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- pg ids stand in for the reused pipeline's Convex Id<'documents'> brand
         _id: row.id as never,
@@ -1165,7 +1212,7 @@ export function createSyncImportDeps(
                 ? { folderId: createArgs.folderId }
                 : {}),
             },
-            scope,
+            place,
           );
         }
       }
@@ -1174,7 +1221,7 @@ export function createSyncImportDeps(
       return id as never;
     },
     updateDocument: (updateArgs) =>
-      updateDocumentRow(sql, organizationId, updateArgs, scope),
+      updateDocumentRow(sql, organizationId, updateArgs, place),
     getOrCreateFolderPath: async (
       orgId,
       pathSegments,
@@ -1309,7 +1356,8 @@ async function readProjectSyncConfigId(
  * corpus-purging hard delete, a metadata-only doc deletes directly; emptied
  * ancestor folders are reaped up to (never including) the sync root — or,
  * for a project's sync, which has no folder of its own, up to and including
- * the folder at the top of the project's tree (`reapToProjectRoot`).
+ * the folder at the top of the project's tree (`reapInProject`), and never a
+ * folder outside that project.
  */
 async function pruneSyncedDocuments(
   sql: Sql,
@@ -1317,7 +1365,9 @@ async function pruneSyncedDocuments(
     organizationId: string;
     refs: SyncedDocumentRef[];
     cleanupAncestorsUpTo?: string;
-    reapToProjectRoot?: boolean;
+    /** The project whose tree a prune empties: its folders are reaped to the
+     * top, and no folder that is not the project's. */
+    reapInProject?: string;
   },
 ): Promise<number> {
   if (args.refs.length === 0) return 0;
@@ -1385,7 +1435,7 @@ async function pruneSyncedDocuments(
 
     if (
       (args.cleanupAncestorsUpTo !== undefined ||
-        args.reapToProjectRoot === true) &&
+        args.reapInProject !== undefined) &&
       doc.folderId !== null
     ) {
       await reapEmptyAncestorFolders(sql, {
@@ -1393,6 +1443,9 @@ async function pruneSyncedDocuments(
         startFolderId: doc.folderId,
         ...(args.cleanupAncestorsUpTo !== undefined
           ? { stopAtFolderId: args.cleanupAncestorsUpTo }
+          : {}),
+        ...(args.reapInProject !== undefined
+          ? { projectId: args.reapInProject }
           : {}),
       });
     }
@@ -1582,7 +1635,7 @@ async function pruneDepartedFolderDocuments(
     return pruneSyncedDocuments(sql, {
       organizationId: args.organizationId,
       refs: refsToPrune,
-      reapToProjectRoot: true,
+      reapInProject: args.projectId,
     });
   }
 
