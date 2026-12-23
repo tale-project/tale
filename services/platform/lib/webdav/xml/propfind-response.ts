@@ -9,7 +9,13 @@
 //                 second <propstat> with `HTTP/1.1 404 Not Found`.
 //
 // Dead properties are not stored in v1, so any name outside the live
-// set always 404s in `prop` mode.
+// set always 404s in `prop` mode — except the one id below.
+//
+// `oc:fileid` is the one property outside DAV: that a request may name: the
+// stable id ownCloud and Nextcloud give every file and folder, which a client
+// (another Tale reading this server as a file source, for one) reads to know a
+// folder across a rename. It is served only when a request NAMES it — never in
+// `allprop` or `propname` — and only for a resource that has a row of its own.
 //
 // `activeLock` is plumbed through so PROPFIND can emit a real
 // <D:lockdiscovery> stanza for resources that currently hold a lock —
@@ -42,6 +48,10 @@ export interface ResourceProps {
   creationDate: Date; // ISO-8601
   etag?: string | null;
   activeLock?: ActiveLockInfo | null;
+  // The row's own id (a folder's or a document's), kept for good across a
+  // rename and a move. Absent for the pseudo-collections that have no row: the
+  // organization root, `documents/` and `.trash/`.
+  fileId?: string | null;
 }
 
 // All live property names we surface. Keep this in sync with the
@@ -68,6 +78,11 @@ function isLiveProp(name: string): name is LiveProp {
   return (LIVE_PROP_SET as ReadonlySet<string>).has(name);
 }
 
+// A PROPFIND body is read with its namespace prefixes stripped, so the id is
+// asked for by its local name; it is answered in its own namespace.
+const FILEID_PROP = 'fileid';
+const OC_NAMESPACE = 'http://owncloud.org/ns';
+
 export function buildMultiStatus(
   resources: ResourceProps[],
   request: PropfindRequest = { kind: 'allprop' },
@@ -93,7 +108,11 @@ function renderResponse(r: ResourceProps, request: PropfindRequest): string {
   const found: string[] = [];
   const notFound: string[] = [];
   for (const name of request.props) {
-    if (isLiveProp(name) && isApplicable(name, r)) {
+    if (name === FILEID_PROP && r.fileId) {
+      found.push(
+        `<oc:fileid xmlns:oc="${OC_NAMESPACE}">${escapeXml(r.fileId)}</oc:fileid>`,
+      );
+    } else if (isLiveProp(name) && isApplicable(name, r)) {
       found.push(renderPropValue(name, r));
     } else {
       // Either an unknown name (dead prop / typo) or a live prop that
@@ -250,6 +269,8 @@ function renderLockDiscovery(r: ResourceProps): string {
 }
 
 function renderEmptyProp(name: string): string {
+  // The id a resource has none of is still named in its own namespace.
+  if (name === FILEID_PROP) return `<oc:fileid xmlns:oc="${OC_NAMESPACE}"/>`;
   // Defensive: name comes from the client's request XML — escape just
   // in case a malformed parser pass let something weird through. We
   // never emit attributes here, just `<D:name/>`.
