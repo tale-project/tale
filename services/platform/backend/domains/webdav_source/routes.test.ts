@@ -303,13 +303,48 @@ describe('browsing a server', () => {
       'b.pdf',
     ]);
     expect(body.items[0]?.id).toBe(webdavItemId(BASE, '/Shared/alpha'));
-    expect(listFolder).toHaveBeenCalledWith(session, '/Shared');
+    expect(listFolder).toHaveBeenCalledWith(session, '/Shared', { ids: true });
   });
 
   it('opens the server’s root when no folder is named', async () => {
     vi.mocked(listFolder).mockResolvedValue([]);
     await call('POST', '/list-files', {});
-    expect(listFolder).toHaveBeenCalledWith(session, '/');
+    expect(listFolder).toHaveBeenCalledWith(session, '/', { ids: true });
+  });
+
+  it('carries the stable id a server gave an item, and nothing where it gave none [WDSRC-R34]', async () => {
+    vi.mocked(listFolder).mockResolvedValue([
+      {
+        path: '/Shared/alpha',
+        name: 'alpha',
+        isCollection: true,
+        size: 0,
+        fileId: 'oc-fileid:1234',
+      },
+      {
+        path: '/Shared/b.pdf',
+        name: 'b.pdf',
+        isCollection: false,
+        size: 5,
+        fileId: 'oc-fileid:1300',
+      },
+      { path: '/Shared/zeta', name: 'zeta', isCollection: true, size: 0 },
+    ]);
+    const res = await call('POST', '/list-files', {
+      folderId: webdavItemId(BASE, '/Shared'),
+    });
+    const body = (await res.json()) as {
+      items: { name: string; id: string; remoteId?: string }[];
+    };
+    expect(
+      body.items.map((item) => [item.name, item.id, item.remoteId]),
+    ).toEqual([
+      ['alpha', webdavItemId(BASE, '/Shared/alpha'), 'oc-fileid:1234'],
+      ['zeta', webdavItemId(BASE, '/Shared/zeta'), undefined],
+      ['b.pdf', webdavItemId(BASE, '/Shared/b.pdf'), 'oc-fileid:1300'],
+    ]);
+    // A server without ids answers items with no `remoteId` key at all.
+    expect(Object.keys(body.items[1] ?? {})).not.toContain('remoteId');
   });
 
   it('answers “connect it again” when the member has no usable connection', async () => {
