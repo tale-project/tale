@@ -183,6 +183,7 @@ templates:
     form: 'This answer doesn''t have the form the question asks for.'
     unknownProject: 'That project doesn''t exist, or you can''t open it.'
     unknownMember: 'That person isn''t a member of the organization.'
+    notAllowedMember: 'You can only name yourself here. A person''s own NAS connection is used only by automations that person, or an admin, has set up.'
     unknownCredential: 'No credential of that name is in service.'
     schedule: 'This schedule can never start a run.'
     choice: 'Pick one of the options.'

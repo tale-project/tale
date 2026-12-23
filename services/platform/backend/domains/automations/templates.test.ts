@@ -154,6 +154,7 @@ const reviewer = {
   displayName: 'Tell Ada',
   answers: { project: 'prj_1', reviewer: 'usr_ada' },
   visibleProjectIds: ['prj_1'],
+  actor: { userId: 'usr_ada', role: 'admin' },
 };
 
 describe('the catalog', () => {
@@ -445,6 +446,104 @@ describe('creating from a template', () => {
     await expect(
       prepareTemplateInstance(sql, { ...reviewer, slug: 'nothing-here' }),
     ).rejects.toMatchObject({ code: 'TEMPLATE_NOT_FOUND', status: 404 });
+  });
+});
+
+describe('a template that acts with a member’s own connection [AUTO-R80]', () => {
+  /** Projects from folders: its member question lends the member's own NAS
+   * connection to every run. */
+  const fromFolders = (
+    actor: { userId: string; role: string },
+    member: string,
+  ) =>
+    prepareTemplateInstance(sql, {
+      organizationId: 'org_1',
+      slug: 'folder-projects/sync-projects',
+      name: 'clients-from-the-nas',
+      displayName: 'Clients from the NAS',
+      answers: { member, baseFolder: '/Clients' },
+      visibleProjectIds: [],
+      actor,
+    });
+
+  beforeEach(() => {
+    org.members = new Set(['usr_mia', 'usr_noah', 'usr_lena', 'usr_otto']);
+  });
+
+  it('marks the question that lends it, in the catalog [AUTO-R80]', async () => {
+    const card = (await listTemplateCards(sql, 'org_1', [])).find(
+      (entry) => entry.slug === 'folder-projects/sync-projects',
+    );
+    expect(card?.fields.find((field) => field.id === 'member')).toMatchObject({
+      kind: 'member',
+      ownConnection: true,
+    });
+    // Another template's member question lends nothing.
+    const other = (await listTemplateCards(sql, 'org_1', ['prj_1'])).find(
+      (entry) => entry.slug === 'notify-reviewer',
+    );
+    expect(
+      other?.fields.find((field) => field.id === 'reviewer'),
+    ).not.toHaveProperty('ownConnection');
+  });
+
+  it('refuses a developer who names another member, against that question, and builds nothing [AUTO-R80]', async () => {
+    const refusal = fromFolders(
+      { userId: 'usr_noah', role: 'developer' },
+      'usr_mia',
+    );
+    await expect(refusal).rejects.toBeInstanceOf(AutomationError);
+    await expect(refusal).rejects.toMatchObject({
+      code: 'TEMPLATE_ANSWERS_INVALID',
+      status: 400,
+      data: {
+        fields: [
+          {
+            field: 'member',
+            code: 'not_allowed',
+            message:
+              "A person's own NAS connection is used only by automations that person, or an admin, has set up.",
+          },
+        ],
+      },
+    });
+    expect(resolveModelReplacements).not.toHaveBeenCalled();
+  });
+
+  it('lets a person name themselves, an admin or an owner name any member [AUTO-R80]', async () => {
+    for (const [actor, member] of [
+      [{ userId: 'usr_noah', role: 'developer' }, 'usr_noah'],
+      [{ userId: 'usr_mia', role: 'editor' }, 'usr_mia'],
+      [{ userId: 'usr_lena', role: 'admin' }, 'usr_mia'],
+      [{ userId: 'usr_otto', role: 'owner' }, 'usr_mia'],
+    ] as const) {
+      const prepared = await fromFolders(actor, member);
+      expect(prepared.trigger).toMatchObject({
+        kind: 'schedule',
+        input: { member },
+      });
+    }
+  });
+
+  it('says a member who is none is unknown before it says anything of whose connection it is [AUTO-R80]', async () => {
+    await expect(
+      fromFolders({ userId: 'usr_noah', role: 'developer' }, 'usr_stranger'),
+    ).rejects.toMatchObject({
+      data: {
+        fields: [expect.objectContaining({ field: 'member', code: 'unknown' })],
+      },
+    });
+  });
+
+  it('leaves another template’s member question as it was: any member may be named [AUTO-R80]', async () => {
+    org.members = new Set(['usr_ada', 'usr_noah']);
+    const prepared = await prepareTemplateInstance(sql, {
+      ...reviewer,
+      actor: { userId: 'usr_noah', role: 'developer' },
+    });
+    expect(
+      prepared.document.nodes.find((node) => node.id === 'notify')?.input,
+    ).toMatchObject({ to: ['usr_ada'] });
   });
 });
 

@@ -183,6 +183,7 @@ templates:
     form: 'Diese Antwort hat nicht das verlangte Format.'
     unknownProject: 'Dieses Projekt gibt es nicht, oder du kannst es nicht öffnen.'
     unknownMember: 'Diese Person ist kein Mitglied der Organisation.'
+    notAllowedMember: 'Hier kannst du nur dich selbst nennen. Die NAS-Verbindung einer Person nutzen nur Automatisierungen, die diese Person oder ein Admin eingerichtet hat.'
     unknownCredential: 'Es sind keine Zugangsdaten dieses Namens in Betrieb.'
     schedule: 'Dieser Zeitplan kann nie einen Lauf starten.'
     choice: 'Wähle eine der Optionen.'

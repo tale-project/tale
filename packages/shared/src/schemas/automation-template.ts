@@ -167,6 +167,11 @@ export const templateFieldSchema = z.discriminatedUnion('kind', [
       /** A member of the organization, written as their user id. */
       kind: z.literal('member'),
       writes: writesSchema,
+      /** The automation acts with this member's OWN connection (their NAS
+       * login, saved under Documents): only they may be named, unless the
+       * person who uses the template is an owner or admin of the
+       * organization. Absent, any member of the organization may be named. */
+      ownConnection: z.literal(true).optional(),
     })
     .strict(),
   z

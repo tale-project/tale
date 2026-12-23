@@ -119,6 +119,7 @@ import {
   managedDefinitionValue,
   managedScheduleValue,
 } from './managed-configuration-value';
+import { triggerMemberRefusal } from './member-connection.ts';
 import { nodeRunBytes, startNodeRun, writeNodeRunsInTx } from './node-runs.ts';
 import { type RunEventKind, recordRunEventInTx } from './run-events.ts';
 import { recordTriggerRunOutcome } from './trigger-failures.ts';
@@ -2119,6 +2120,24 @@ export async function setTriggerInTx(
       FOR UPDATE
     `;
     const before = existing[0];
+    // A member named in the fixed input lends their own connection to every
+    // run this trigger starts, and editing the input makes no new version, so
+    // the version's author never answers for it: this save does. Asked only
+    // when the save names a member the trigger did not.
+    const memberRefusal = await triggerMemberRefusal(tx, {
+      organizationId: args.organizationId,
+      name: args.name,
+      actor: args.origin.actor,
+      next: trigger.input,
+      previous: before?.input ?? null,
+    });
+    if (memberRefusal !== null) {
+      throw new AutomationError(
+        'AUTOMATION_TRIGGER_INVALID',
+        memberRefusal,
+        400,
+      );
+    }
     // When the schedule is next due. A save that leaves what the schedule
     // IS unchanged, on a schedule that was and stays on, keeps the instant
     // the scan has not reached yet: an input-only or no-op save must not

@@ -54,8 +54,10 @@ template:
     folder, so the files of that folder, and only those, arrive in that project. Nothing is deleted:
     when a folder is gone, its project stays, and it is archived only if you choose that. A folder
     is recognized by the id the NAS gives it, so the NAS must give its folders ids; a server that
-    gives none is refused and nothing is written. Until the NAS is connected and the base folder is
-    named, each run only says what is missing and changes nothing.
+    gives none is refused and nothing is written. A sync of the library or of another project that
+    holds the base folder, or a folder above it, stops the run before it makes anything. Until the
+    NAS is connected and the base folder is named, each run only says what is missing and changes
+    nothing.
   i18n:
     de:
       details: >-
@@ -69,9 +71,11 @@ template:
         in dieses Projekt kommen. Gelöscht wird nichts: Ist ein Ordner verschwunden, bleibt sein
         Projekt bestehen und wird nur archiviert, wenn du das wählst. Ein Ordner wird an der ID
         erkannt, die das NAS ihm gibt; das NAS muss seinen Ordnern also IDs geben, und ein Server,
-        der keine vergibt, wird abgelehnt, ohne dass etwas geschrieben wird. Solange das NAS nicht
-        verbunden und der Basisordner nicht angegeben ist, sagt jeder Lauf nur, was fehlt, und
-        ändert nichts.
+        der keine vergibt, wird abgelehnt, ohne dass etwas geschrieben wird. Belegt eine
+        Synchronisierung der Bibliothek oder eines anderen Projekts den Basisordner oder einen
+        Ordner darüber, hält der Lauf an, bevor er etwas anlegt. Solange das NAS nicht verbunden
+        und der Basisordner nicht angegeben ist, sagt jeder Lauf nur, was fehlt, und ändert
+        nichts.
     fr:
       details: >-
         Toutes les heures pour commencer, l’automatisation lit les dossiers situés directement dans
@@ -84,8 +88,10 @@ template:
         projet. Rien n’est supprimé : quand un dossier a disparu, son projet reste, et il n’est
         archivé que si tu le choisis. Un dossier est reconnu à l’identifiant que le NAS lui donne ;
         le NAS doit donc donner un identifiant à ses dossiers, et un serveur qui n’en donne pas est
-        refusé sans que rien ne soit écrit. Tant que le NAS n’est pas connecté et que le dossier de
-        base n’est pas indiqué, chaque exécution dit seulement ce qui manque et ne modifie rien.
+        refusé sans que rien ne soit écrit. Si une synchronisation de la bibliothèque ou d’un autre
+        projet occupe le dossier de base, ou un dossier au-dessus, l’exécution s’arrête avant de
+        rien créer. Tant que le NAS n’est pas connecté et que le dossier de base n’est pas
+        indiqué, chaque exécution dit seulement ce qui manque et ne modifie rien.
   steps:
     - title: Reads the folders inside the base folder
       detail: >-
@@ -250,10 +256,12 @@ template:
       kind: member
       label: Member whose NAS connection reads the folders
       description: >-
-        They connect the NAS under Documents, and each project's sync runs under the same
-        connection. Name the person who connects it, even if they have not yet. They need the Editor
-        role or higher and, if you list teams below, to belong to one of them. Name only someone who
-        agrees.
+        They connect the NAS under Documents, even after you create the automation, and each
+        project's sync runs under the same connection. A person's own NAS connection is used only
+        by automations that person, or an admin, has set up: unless you are an owner or admin, you
+        can name only yourself. They need the Editor role or higher and, if you list teams below,
+        to belong to one of them.
+      ownConnection: true
       writes:
         - trigger: true
           pointer: /input/member
@@ -261,17 +269,19 @@ template:
         de:
           label: Mitglied, dessen NAS-Verbindung die Ordner liest
           description: >-
-            Es verbindet das NAS unter Dokumente, und die Synchronisierung jedes Projekts läuft
-            unter derselben Verbindung. Nenne die Person, die es verbindet, auch wenn sie es noch
-            nicht getan hat. Das Mitglied braucht die Rolle Redakteur oder höher und, wenn du unten
-            Teams nennst, eines davon. Nenne nur jemanden, der einverstanden ist.
+            Es verbindet das NAS unter Dokumente, auch erst später, und die Synchronisierung jedes
+            Projekts nutzt dieselbe Verbindung. Die NAS-Verbindung einer Person nutzen nur
+            Automatisierungen, die diese Person oder ein Admin eingerichtet hat: Bist du weder Inhaber
+            noch Admin, kannst du nur dich selbst nennen. Es braucht die Rolle Redakteur oder höher und,
+            wenn du unten Teams nennst, eines davon.
         fr:
           label: Membre dont la connexion NAS lit les dossiers
           description: >-
-            Il connecte le NAS dans Documents, et la synchronisation de chaque projet s’exécute avec
-            la même connexion. Désigne la personne qui le connecte, même si elle ne l’a pas encore
-            fait. Le membre a le rôle Éditeur ou supérieur et, si tu cites des équipes plus bas,
-            appartient à l’une d’elles. Désigne seulement quelqu’un qui est d’accord.
+            Il connecte le NAS dans Documents, même plus tard, et la synchronisation de chaque projet
+            utilise la même connexion. La connexion NAS d’une personne n’est utilisée que par les
+            automatisations qu’elle, ou un admin, a mises en place : si tu n’es ni propriétaire ni
+            admin, tu ne peux nommer que toi-même. Le membre a le rôle Éditeur ou supérieur et, avec
+            des équipes, appartient à l’une d’elles.
     - id: baseFolder
       kind: text
       label: Base folder
