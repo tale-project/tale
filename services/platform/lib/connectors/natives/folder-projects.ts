@@ -111,12 +111,23 @@ export type FolderProjectsRefusal =
   /** The run is gone, or answers to nobody. */
   | { kind: 'no_run' };
 
+/** Why a listing cannot be keyed by id: the server gives its folders no id
+ * (or refused the request that asks for them), gave some folders one and not
+ * others, or gave two folders the same one. */
+export type FolderIdReason = 'unsupported' | 'missing' | 'duplicate';
+
 export type FolderProjectsListing =
   | {
       readonly ok: true;
       /** The base folder in the one form the later calls name it by. */
       readonly parentPath: string;
+      /** `provided` only when every folder has an id and no two share one. */
       readonly idSupport: 'provided' | 'none';
+      /** Why `idSupport` is `none`; absent when the source did not say. */
+      readonly reason?: FolderIdReason;
+      /** The server returned a cut of the folder: a folder missing from the
+       * list is not known to be gone. */
+      readonly truncated: boolean;
       readonly folders: readonly FolderProjectsFolder[];
     }
   | { readonly ok: false; readonly refusal: FolderProjectsRefusal };
@@ -400,13 +411,26 @@ function refused(
   }
 }
 
-function noFolderIds(): ConnectorError {
+/** The refusal of a listing whose ids cannot be used as keys, in the words
+ * of why: a server that gives none is not a server that gave some folders
+ * one and others none, nor one that gave two folders the same. */
+function noFolderIds(why: FolderIdReason): ConnectorError {
+  const what: Record<FolderIdReason, string> = {
+    unsupported:
+      'the server gives its folders no id, so a project could not follow a folder through a rename',
+    missing:
+      'the server gives some of its folders no id, so a project could not follow those folders through a rename',
+    duplicate:
+      'the server gives two folders the same id, so a project could not tell them apart',
+  };
   return new FolderProjectsFailure(
     'sync',
     'LIVE_BODY_FAILED',
-    'folder-projects.sync changed nothing: the server gives its folders no id, so a project could not follow a folder through a rename',
-    { reason: 'FOLDER_PROJECTS_NO_FOLDER_IDS', params: {} },
-    'use a server that gives folders an id, such as Nextcloud, or run preview to see what the server answers',
+    `folder-projects.sync changed nothing: ${what[why]}`,
+    { reason: 'FOLDER_PROJECTS_NO_FOLDER_IDS', params: { why } },
+    why === 'unsupported'
+      ? 'use a server that gives folders an id, such as Nextcloud, or run preview to see what the server answers'
+      : 'run preview to see which folders the server gives no id, or the same id',
   );
 }
 
@@ -499,8 +523,12 @@ async function openRun(
 interface CutListing {
   parentPath: string;
   idSupport: 'provided' | 'none';
+  reason: FolderIdReason;
   all: readonly FolderProjectsFolder[];
   shown: readonly FolderProjectsFolder[];
+  /** The list is a cut of the folder: by this call's cap, or by the server
+   * before the call saw it. Either way a folder missing from it may still be
+   * there. */
   truncated: boolean;
 }
 
@@ -511,9 +539,10 @@ function cutListing(
   return {
     parentPath: listing.parentPath,
     idSupport: listing.idSupport,
+    reason: listing.reason ?? 'unsupported',
     all,
     shown: all.slice(0, FOLDER_PROJECTS_MAX_FOLDERS),
-    truncated: all.length > FOLDER_PROJECTS_MAX_FOLDERS,
+    truncated: listing.truncated || all.length > FOLDER_PROJECTS_MAX_FOLDERS,
   };
 }
 
@@ -817,7 +846,7 @@ async function sync(
   const listing = cutListing(read);
   // Without ids a folder could only be matched by its path, and a rename
   // would read as one folder gone and another new.
-  if (listing.idSupport === 'none') throw noFolderIds();
+  if (listing.idSupport === 'none') throw noFolderIds(listing.reason);
 
   const now = options.now ?? Date.now;
   const deadline = now() + (options.budgetMs ?? FOLDER_PROJECTS_BUDGET_MS);
@@ -841,9 +870,10 @@ async function sync(
     throw allFailed(handled.length, failures[0]?.error ?? UNEXPECTED);
   }
 
-  // A listing that is cut, empty, or lacks an id for a folder it lists says
-  // nothing about what is gone: a share that is away reads like an empty
-  // folder, and nothing may be archived on it.
+  // A listing that is cut (by this call's cap or by the server), empty, or
+  // lacks an id for a folder it lists says nothing about what is gone: a
+  // share that is away reads like an empty folder, and nothing may be
+  // archived on it.
   const complete =
     !listing.truncated &&
     listing.all.length > 0 &&

@@ -249,6 +249,8 @@ function runOf(
           ok: true,
           parentPath,
           idSupport: listing.idSupport,
+          ...(listing.reason === undefined ? {} : { reason: listing.reason }),
+          truncated: listing.truncated,
           folders: listing.folders.map((folder) => {
             // A server that gives no ids gives none to match a project by.
             const remoteId = provided ? folder.remoteId : null;

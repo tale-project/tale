@@ -98,6 +98,7 @@ function portsDouble() {
     listSubfolders: vi.fn<FolderProjectsPorts['listSubfolders']>(() =>
       Promise.resolve({
         idSupport: 'provided',
+        truncated: false,
         folders: [
           { name: 'Acme AG', path: '/clients/Acme AG', remoteId: '1001' },
         ],
@@ -640,6 +641,7 @@ describe('a folder is matched by the id its server gives it [CONN-R36]', () => {
     const ports = portsDouble();
     ports.listSubfolders.mockResolvedValue({
       idSupport: 'provided',
+      truncated: false,
       folders: [
         { name: 'Acme AG', path: '/clients/Acme AG', remoteId: '1001' },
         { name: 'Odd', path: '/clients/Odd', remoteId: null },
@@ -652,6 +654,7 @@ describe('a folder is matched by the id its server gives it [CONN-R36]', () => {
       ok: true,
       parentPath: '/clients',
       idSupport: 'provided',
+      truncated: false,
       folders: [
         {
           name: 'Acme AG',
@@ -674,6 +677,7 @@ describe('a folder is matched by the id its server gives it [CONN-R36]', () => {
     const ports = portsDouble();
     ports.listSubfolders.mockResolvedValue({
       idSupport: 'none',
+      truncated: false,
       folders: [
         { name: 'Acme AG', path: '/clients/Acme AG', remoteId: '1001' },
       ],
@@ -689,6 +693,51 @@ describe('a folder is matched by the id its server gives it [CONN-R36]', () => {
       folders: [{ remoteId: null, externalItemId: null }],
     });
     expect(ports.folderKey).not.toHaveBeenCalled();
+  });
+});
+
+describe('what the server said of a listing is passed on [CONN-R36]', () => {
+  it.each(['unsupported', 'missing', 'duplicate'] as const)(
+    'says why a listing has no usable ids (%s), as the server’s reader did [CONN-R36]',
+    async (reason) => {
+      const ports = portsDouble();
+      ports.listSubfolders.mockResolvedValue({
+        idSupport: 'none',
+        reason,
+        truncated: false,
+        folders: [],
+      });
+      const run = await open({ ports });
+      await expect(
+        run.listFolders({ member: 'user_ada', baseFolder: '/clients' }),
+      ).resolves.toMatchObject({ ok: true, idSupport: 'none', reason });
+    },
+  );
+
+  it('says nothing of why when the listing has ids, or the reader did not say [CONN-R36]', async () => {
+    const ports = portsDouble();
+    const run = await open({ ports });
+    const answer = await run.listFolders({
+      member: 'user_ada',
+      baseFolder: '/clients',
+    });
+    expect(answer).toMatchObject({ ok: true, idSupport: 'provided' });
+    expect(answer).not.toHaveProperty('reason');
+  });
+
+  it('says a listing the server cut is cut, however few folders it holds [CONN-R39]', async () => {
+    const ports = portsDouble();
+    ports.listSubfolders.mockResolvedValue({
+      idSupport: 'provided',
+      truncated: true,
+      folders: [
+        { name: 'Acme AG', path: '/clients/Acme AG', remoteId: '1001' },
+      ],
+    });
+    const run = await open({ ports });
+    await expect(
+      run.listFolders({ member: 'user_ada', baseFolder: '/clients' }),
+    ).resolves.toMatchObject({ ok: true, truncated: true });
   });
 });
 
