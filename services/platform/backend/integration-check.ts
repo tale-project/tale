@@ -117,6 +117,7 @@ import { checkNotificationFanOut } from './domains/collab/notification-fanout.in
 import { checkRewrittenNotificationPaging } from './domains/collab/notification-paging.integration.ts';
 import { checkConnectorCredentialLiveListing } from './domains/connector_credentials/live-listing.integration.ts';
 import { checkTaskRunConnectorCaller } from './domains/connectors/bridge-caller.integration.ts';
+import { checkProjectsFromFolders } from './domains/connectors/folder-projects.integration.ts';
 import { checkAutomationMessages } from './domains/connectors/notify.integration.ts';
 import { checkConnectorOauthIntent } from './domains/connectors/oauth-intent.integration.ts';
 import { setMailTransportForTesting } from './domains/connectors/service.ts';
@@ -66618,6 +66619,10 @@ async function main(): Promise<void> {
       [
         'checkWebdavFollowFolderId',
         () => checkWebdavFollowFolderId(sql, baseUrl, record),
+      ],
+      [
+        'checkProjectsFromFolders',
+        () => checkProjectsFromFolders(sql, baseUrl, record),
       ],
       ['checkWebsitesCrawl', () => checkWebsitesCrawl(sql, baseUrl, authCtx)],
       ['checkTranscription', () => checkTranscription(sql, baseUrl, authCtx)],

@@ -1,0 +1,1022 @@
+/**
+ * Real HTTP + Postgres proof of the Projects from folders automation; mounted
+ * by backend/integration-check.ts as the lane `checkProjectsFromFolders`.
+ *
+ * The remote is a SECOND organization's own WebDAV server on this very
+ * backend (`/dav/<slug>/documents`, app-password Basic auth), which serves
+ * `oc:fileid`, reached through the real hardened client as a NAS would be:
+ * `/Clients` holds `Alpha` and `Beta`, a file in each, and an `@eaDir` litter
+ * folder a Synology keeps in every share. The syncing organization has an
+ * admin, a developer, an editor who connects the NAS, a member outside the
+ * team the projects are open to, and the automation is made from the shipped
+ * template through the app's own door and run by the schedule's own scan, so
+ * what is proved is what a person gets: the automation, the native it calls,
+ * the platform's projects and the syncs of each project's folder.
+ *
+ * What it proves, in order: the first run makes a project for each folder
+ * (named after it, keyed by the folder's key, open to the team, made by the
+ * platform alone) with one project-scoped sync each, and a second writes
+ * nothing; each folder's documents sit only in its own project; a folder
+ * renamed on the server renames its project and the sync follows it with the
+ * same documents (the follow needs the sync that resolves a renamed root by
+ * its id, the unit that lands beside this one); a folder that is gone is
+ * reported, archived only when asked and never deleted; an empty or an
+ * unreadable base folder archives nothing; a refused password and a
+ * disconnected member are said in words and make nothing; a person's own
+ * connection is used only by an automation that person, or an admin, set up
+ * (at the template, at the trigger's save, and at run time); a sync that
+ * holds the base folder stops the run before a project is made; and another
+ * organization reading the same folders with the same member makes projects of
+ * its own and never touches these.
+ *
+ * It signs up the organizations and people it needs, so it runs alone:
+ * `ITEST_LANES=checkProjectsFromFolders`. Run it beside the file source's own
+ * lanes (`checkWebdavSourceSync`, `checkWebdavProjectSync`) to see them
+ * unchanged. Its rename step proves the sync that follows a renamed folder by
+ * its id, which lands apart from this lane: until it has, that one check
+ * reads red and says why.
+ */
+import { randomUUID } from 'node:crypto';
+
+import type { Sql } from 'postgres';
+import { z } from 'zod';
+
+import {
+  basicAuthorization,
+  folderKey,
+  folderScope,
+  normalizeBaseUrl,
+  webdavItemId,
+} from '../../core/webdav_source/connection.ts';
+import { webdavPropertiesProvider } from '../../core/webdav_source/folder_identity.ts';
+import {
+  signUpOrgOwner,
+  signUpUser,
+  type RecordCheck,
+} from '../../integration-lane-helpers.ts';
+import { getRun } from '../automations/store.ts';
+import { scanScheduledTriggers } from '../automations/triggers.ts';
+import { runWebdavSyncConfigJob } from '../webdav_source/service.ts';
+
+const HOUR = 60 * 60_000;
+
+/** The answer a pass gives, as far as this lane reads it. */
+const passSchema = z.looseObject({
+  configured: z.boolean(),
+  note: z.string().optional(),
+  created: z.number(),
+  renamed: z.number(),
+  unchanged: z.number(),
+  skipped: z.number(),
+  failed: z.number(),
+  gone: z.number(),
+  truncated: z.boolean(),
+  folders: z.array(
+    z.looseObject({
+      name: z.string(),
+      projectId: z.string().nullable(),
+      action: z.string(),
+      error: z.string().optional(),
+    }),
+  ),
+});
+
+type Pass = z.infer<typeof passSchema>;
+
+/** What one scheduled run came to. */
+interface Fired {
+  /** The run the schedule started; null when the scan started none. */
+  runId: string | null;
+  status: string;
+  /** The pass the step answered, when the run succeeded with one. */
+  pass: Pass | null;
+  /** The step's failure record as text: the reason it names is in it. */
+  failure: string;
+}
+
+/** Every document list answers `{ documents: [...] }`. */
+const documentsAnswer = z.looseObject({
+  documents: z.array(
+    z.looseObject({
+      name: z.string().optional(),
+      title: z.string().optional(),
+    }),
+  ),
+});
+
+interface ProjectRow {
+  id: string;
+  name: string;
+  key: string | null;
+  teamIds: string[];
+  createdBy: string;
+  archivedAt: number | null;
+  updatedAt: number;
+}
+
+interface ConfigRow {
+  id: string;
+  projectId: string | null;
+  userId: string;
+  remoteId: string | null;
+  parentPath: string | null;
+  lastSyncStatus: string | null;
+}
+
+/** How a pass reads in a check's detail. */
+function describePass(fired: Fired): string {
+  if (fired.pass === null) {
+    return `run ${fired.status}${fired.runId === null ? ' (none started)' : ''}`;
+  }
+  const { pass } = fired;
+  return `run ${fired.status}: created ${pass.created}, renamed ${pass.renamed}, unchanged ${pass.unchanged}, skipped ${pass.skipped}, failed ${pass.failed}, gone ${pass.gone}${pass.configured ? '' : ' (not set up)'}`;
+}
+
+/** Ids and titles in one order, whatever the locale of the machine reads them in. */
+const byText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
+async function pause(ms: number): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function until(
+  predicate: () => Promise<boolean>,
+  timeoutMs: number,
+): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (await predicate()) return true;
+    await pause(100);
+  }
+  return predicate();
+}
+
+export async function checkProjectsFromFolders(
+  sql: Sql,
+  base: string,
+  record: RecordCheck,
+): Promise<void> {
+  const suffix = randomUUID().slice(0, 8);
+  const priorHosts = process.env.TALE_WEBDAV_SOURCE_HOSTS;
+  process.env.TALE_WEBDAV_SOURCE_HOSTS = new URL(base).hostname;
+  try {
+    await prove(sql, base, record, suffix);
+  } finally {
+    if (priorHosts === undefined) delete process.env.TALE_WEBDAV_SOURCE_HOSTS;
+    else process.env.TALE_WEBDAV_SOURCE_HOSTS = priorHosts;
+  }
+}
+
+async function prove(
+  sql: Sql,
+  base: string,
+  record: RecordCheck,
+  suffix: string,
+): Promise<void> {
+  // ------------------------------------------------------------ the NAS
+  // Another organization's own WebDAV server: its owner, one app password.
+  const remote = await signUpOrgOwner(base, `fp-nas-${suffix}`);
+  const minted = z.object({ password: z.string() }).safeParse(
+    await (
+      await fetch(
+        `${base}/api/app/webdav/app-passwords?orgId=${remote.orgId}`,
+        {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            cookie: remote.cookie,
+            origin: base,
+          },
+          body: JSON.stringify({ label: 'folder projects source' }),
+        },
+      )
+    ).json(),
+  );
+  const remotePassword = minted.success ? minted.data.password : '';
+  const basic = Buffer.from(`fpnas:${remotePassword}`).toString('base64');
+  const remoteBase = `${base}/dav/${remote.orgSlug}/documents`;
+  const baseUrl = normalizeBaseUrl(remoteBase);
+  const encodePath = (path: string): string =>
+    path
+      .split('/')
+      .map((segment) => encodeURIComponent(segment))
+      .join('/');
+  const dav = (
+    path: string,
+    init: { method?: string; body?: string; destination?: string } = {},
+  ): Promise<Response> =>
+    fetch(`${remoteBase}${encodePath(path)}`, {
+      method: init.method ?? 'GET',
+      headers: {
+        authorization: `Basic ${basic}`,
+        ...(init.body === undefined ? {} : { 'content-type': 'text/plain' }),
+        ...(init.destination === undefined
+          ? {}
+          : {
+              destination: `${remoteBase}${encodePath(init.destination)}`,
+              overwrite: 'F',
+            }),
+      },
+      ...(init.body === undefined ? {} : { body: init.body }),
+    });
+  const mkcol = async (path: string): Promise<number> =>
+    (await dav(path, { method: 'MKCOL' })).status;
+  const put = async (path: string, body: string): Promise<number> =>
+    (await dav(path, { method: 'PUT', body })).status;
+  const made = [
+    await mkcol('/Clients'),
+    await mkcol('/Clients/Alpha'),
+    await mkcol('/Clients/Beta'),
+    await mkcol('/Clients/@eaDir'),
+    await put('/Clients/Alpha/offer.txt', 'alpha'),
+    await put('/Clients/Beta/budget.txt', 'beta'),
+    await put('/Clients/@eaDir/litter.txt', 'litter'),
+  ];
+  const nas = {
+    baseUrl,
+    authorization: basicAuthorization('fpnas', remotePassword),
+    operatorAllowed: true,
+  };
+  /** What the NAS serves for `/Clients` now: the ids the keys are built on. */
+  const served = () => webdavPropertiesProvider.listSubfolders(nas, '/Clients');
+  const listed = await served();
+  const idOf = (name: string): string =>
+    listed.folders.find((folder) => folder.name === name)?.remoteId ?? '';
+  const nasReady =
+    made.join(',') === '201,201,201,201,201,201,201' &&
+    listed.idSupport === 'provided' &&
+    listed.parentRemoteId !== null &&
+    listed.folders.map((folder) => folder.name).join('+') === 'Alpha+Beta';
+  record(
+    'folder projects: the stand-in NAS serves ids for its folders and lists no litter',
+    nasReady,
+    `put=${made.join(',')}, idSupport=${listed.idSupport}, base folder id=${listed.parentRemoteId === null ? 'none' : 'served'}, folders=${listed.folders.map((folder) => `${folder.name}:${folder.remoteId === null ? 'no id' : 'id'}`).join(' ')} (want Alpha, Beta with ids, no @eaDir)`,
+  );
+  if (!nasReady) return;
+
+  // -------------------------------------------- the syncing organization
+  const owner = await signUpOrgOwner(base, `fp-${suffix}`);
+  const lena = await signUpUser(base, `fp-lena-${suffix}`);
+  const noah = await signUpUser(base, `fp-noah-${suffix}`);
+  const mia = await signUpUser(base, `fp-mia-${suffix}`);
+  const eve = await signUpUser(base, `fp-eve-${suffix}`);
+  const addMember = (orgId: string, userId: string, role: string) =>
+    sql`
+      INSERT INTO "member" ("id", "organizationId", "userId", "role", "createdAt")
+      VALUES (${randomUUID()}, ${orgId}, ${userId}, ${role}, ${new Date()})
+    `;
+  await addMember(owner.orgId, lena.userId, 'admin');
+  await addMember(owner.orgId, noah.userId, 'developer');
+  await addMember(owner.orgId, mia.userId, 'editor');
+  await addMember(owner.orgId, eve.userId, 'member');
+  // The projects are open to one team; Mia is in it, Eve is not.
+  const teamId = randomUUID();
+  await sql`
+    INSERT INTO "team" ("id", "name", "organizationId", "createdAt")
+    VALUES (${teamId}, ${`Clients ${suffix}`}, ${owner.orgId}, ${new Date()})
+  `;
+  await sql`
+    INSERT INTO "teamMember" ("id", "teamId", "userId", "createdAt")
+    VALUES (${randomUUID()}, ${teamId}, ${mia.userId}, ${new Date()})
+  `;
+
+  const api = async (
+    cookie: string,
+    orgId: string,
+    method: string,
+    path: string,
+    body?: unknown,
+  ): Promise<{ status: number; body: unknown }> => {
+    const response = await fetch(
+      `${base}/api/app${path}${path.includes('?') ? '&' : '?'}orgId=${orgId}`,
+      {
+        method,
+        headers: {
+          cookie,
+          origin: base,
+          ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      },
+    );
+    return {
+      status: response.status,
+      body: await response.json().catch(() => null),
+    };
+  };
+  const connect = async (orgId: string, cookie: string): Promise<boolean> => {
+    const answer = z.object({ success: z.boolean() }).safeParse(
+      (
+        await api(cookie, orgId, 'PUT', '/webdav-source/connection', {
+          baseUrl: remoteBase,
+          username: 'fpnas',
+          password: remotePassword,
+        })
+      ).body,
+    );
+    return answer.success && answer.data.success;
+  };
+  const refusalOf = (body: unknown) =>
+    z
+      .looseObject({
+        /** The code the app's doors answer under `error`. */
+        error: z.string().optional(),
+        message: z.string().optional(),
+        data: z
+          .looseObject({
+            fields: z
+              .array(
+                z.looseObject({
+                  field: z.string(),
+                  code: z.string(),
+                  message: z.string().optional(),
+                }),
+              )
+              .optional(),
+          })
+          .optional(),
+      })
+      .parse(body ?? {});
+
+  const projectsOf = (orgId: string) =>
+    sql<ProjectRow[]>`
+      SELECT id, name, external_item_id AS key, team_ids AS "teamIds",
+             created_by AS "createdBy",
+             archived_at_ms::float8 AS "archivedAt",
+             updated_at_ms::float8 AS "updatedAt"
+      FROM app.projects
+      WHERE org_id = ${orgId} AND external_item_id LIKE 'webdav-folder:%'
+      ORDER BY name
+    `;
+  const configsOf = (orgId: string) =>
+    sql<ConfigRow[]>`
+      SELECT id, project_id AS "projectId", user_id AS "userId",
+             remote_id AS "remoteId", parent_path AS "parentPath",
+             last_sync_status AS "lastSyncStatus"
+      FROM app.webdav_sync_configs
+      WHERE org_id = ${orgId} AND project_id IS NOT NULL
+      ORDER BY id
+    `;
+  const auditCount = async (orgId: string): Promise<number> =>
+    Number(
+      (
+        await sql<{ n: string }[]>`
+          SELECT count(*)::text AS n FROM app.audit_logs
+          WHERE org_id = ${orgId} AND resource_type = 'project'
+        `
+      )[0]?.n ?? '0',
+    );
+  const grantStatus = async (orgId: string, userId: string) =>
+    (
+      await sql<{ status: string }[]>`
+        SELECT status FROM app.user_cloud_authorizations
+        WHERE org_id = ${orgId} AND user_id = ${userId} AND provider = 'webdav'
+      `
+    )[0]?.status ?? 'none';
+  const keyOf = (memberId: string, parentId: string | null, id: string) =>
+    folderKey(
+      folderScope({
+        memberId,
+        parentRemoteId: parentId,
+        normalizedBase: baseUrl,
+      }),
+      id,
+    );
+
+  /** One scheduled run, to its end: the trigger is made due, the schedule's
+   * own scan starts the run, and the run is read once it settles. */
+  const fire = async (orgId: string, name: string): Promise<Fired> => {
+    const last = async () =>
+      (
+        await sql<{ runId: string | null }[]>`
+          SELECT last_run_id AS "runId" FROM app.automation_triggers
+          WHERE org_id = ${orgId} AND name = ${name}
+        `
+      )[0]?.runId ?? null;
+    const before = await last();
+    // An hourly schedule: its latest occurrence is due, and the ones before
+    // it are counted, not run (catch-up `latest`).
+    const latest = Math.floor(Date.now() / HOUR) * HOUR;
+    await sql`
+      UPDATE app.automation_triggers
+      SET next_due_at_ms = ${latest - 2 * HOUR},
+          last_due_at_ms = ${latest - 3 * HOUR},
+          last_fired_at_ms = ${latest - 3 * HOUR}
+      WHERE org_id = ${orgId} AND name = ${name}
+    `;
+    await scanScheduledTriggers(sql);
+    const runId = await last();
+    if (runId === null || runId === before) {
+      return { runId: null, status: 'not started', pass: null, failure: '' };
+    }
+    await until(async () => {
+      const row = await getRun(sql, orgId, runId);
+      return (
+        row !== null && !['queued', 'running', 'waiting'].includes(row.status)
+      );
+    }, 90_000);
+    const row = await getRun(sql, orgId, runId);
+    const pass = passSchema.safeParse(row?.output);
+    const failure = (
+      await sql<{ record: string }[]>`
+        SELECT record::text AS record FROM app.automation_node_runs
+        WHERE run_id = ${runId} AND node_id = 'sync'
+      `
+    )
+      .map((entry) => entry.record)
+      .join(' ');
+    return {
+      runId,
+      status: row?.status ?? 'missing',
+      pass: pass.success ? pass.data : null,
+      failure,
+    };
+  };
+
+  /** One run of a project's sync, to its end; the files are not what the
+   * indexer is asked to judge. */
+  const runSync = async (orgId: string, configId: string): Promise<void> => {
+    await runWebdavSyncConfigJob(sql, { organizationId: orgId, configId });
+    await until(
+      async () =>
+        (await configsOf(orgId)).find((row) => row.id === configId)
+          ?.lastSyncStatus !== 'running',
+      30_000,
+    );
+    await sql`
+      UPDATE app.file_metadata SET skip_rag_indexing = true
+      WHERE org_id = ${orgId} AND document_id IN (
+        SELECT id FROM app.documents
+        WHERE org_id = ${orgId} AND source_provider = 'webdav_remote'
+      )
+    `;
+  };
+  const mirrors = (orgId: string, projectId: string | null) =>
+    sql<{ id: string; title: string }[]>`
+      SELECT id, title FROM app.documents
+      WHERE org_id = ${orgId} AND source_provider = 'webdav_remote'
+        AND project_id IS NOT DISTINCT FROM ${projectId}
+      ORDER BY title
+    `;
+  const titlesFrom = async (
+    cookie: string,
+    orgId: string,
+    path: string,
+  ): Promise<string[] | number> => {
+    const response = await fetch(
+      `${base}/api/app${path}${path.includes('?') ? '&' : '?'}orgId=${orgId}`,
+      { headers: { cookie, origin: base } },
+    );
+    if (!response.ok) return response.status;
+    const parsed = documentsAnswer.safeParse(await response.json());
+    return parsed.success
+      ? parsed.data.documents.map((d) => d.name ?? d.title ?? '').sort(byText)
+      : -1;
+  };
+
+  // The editor who connects the NAS, and the automation an admin makes for
+  // her from the shipped template, started at once.
+  const miaConnected = await connect(owner.orgId, mia.cookie);
+  const automation = `fp-clients-${suffix}`;
+  const answers = {
+    member: mia.userId,
+    baseFolder: '/Clients',
+    teamIds: [teamId],
+    onFolderGone: 'leave',
+  };
+  const instantiate = (cookie: string, name: string, start: boolean) =>
+    api(
+      cookie,
+      owner.orgId,
+      'POST',
+      '/automation-templates/folder-projects/sync-projects/instantiate',
+      {
+        name,
+        displayName: 'Projects from folders (itest)',
+        answers,
+        ...(start ? { start: true } : {}),
+      },
+    );
+  const created = await instantiate(lena.cookie, automation, true);
+  const createdBody = z
+    .looseObject({
+      version: z.number().optional(),
+      deployed: z.boolean().optional(),
+    })
+    .parse(created.body ?? {});
+
+  // ------------------------------------------------ 1. the first pass
+  const first = await fire(owner.orgId, automation);
+  const projects = await projectsOf(owner.orgId);
+  const configs = await configsOf(owner.orgId);
+  const alpha = projects.find((project) => project.name === 'Alpha');
+  const beta = projects.find((project) => project.name === 'Beta');
+  const alphaKey = keyOf(mia.userId, listed.parentRemoteId, idOf('Alpha'));
+  const betaKey = keyOf(mia.userId, listed.parentRemoteId, idOf('Beta'));
+  record(
+    'folder projects: the automation made from the template, run by its schedule, makes a project for each folder named after it and no more',
+    miaConnected &&
+      created.status === 201 &&
+      createdBody.deployed === true &&
+      first.status === 'success' &&
+      first.pass?.configured === true &&
+      first.pass.created === 2 &&
+      first.pass.failed === 0 &&
+      projects.map((project) => project.name).join('+') === 'Alpha+Beta',
+    `connected=${miaConnected}, template → ${created.status} (deployed=${String(createdBody.deployed)}), ${describePass(first)}, projects=${projects.map((project) => project.name).join('+')} (want Alpha+Beta, no @eaDir)`,
+  );
+  record(
+    'folder projects: each project carries its folder’s key, is open to the team, is made by the platform alone, and has one sync of its own folder under the member’s connection',
+    alpha?.key === alphaKey &&
+      beta?.key === betaKey &&
+      !(alpha?.key ?? '').includes('Alpha') &&
+      !(alpha?.key ?? '').includes(remote.orgSlug) &&
+      projects.every(
+        (project) =>
+          project.teamIds.join() === teamId && project.createdBy === 'system',
+      ) &&
+      configs.length === 2 &&
+      configs.every(
+        (config) =>
+          config.userId === mia.userId && config.parentPath === '/Clients',
+      ) &&
+      configs
+        .map((config) => config.projectId ?? '')
+        .sort(byText)
+        .join() ===
+        projects
+          .map((project) => project.id)
+          .sort(byText)
+          .join() &&
+      new Set(configs.map((config) => config.remoteId)).size === 2,
+    `keys=${projects.map((project) => (project.key ?? '').replace(/#.*/, '#…')).join(' ')}, as built=${alpha?.key === alphaKey && beta?.key === betaKey}, team=${projects.map((project) => project.teamIds.join()).join(' ')} (want ${teamId}), created by=${projects.map((project) => project.createdBy).join(' ')} (want system), syncs=${configs.length}/2 for ${configs.map((config) => config.userId === mia.userId).join('/')}, parent=${configs.map((config) => config.parentPath).join(' ')}`,
+  );
+
+  // ----------------------------------------- 2. the second pass writes nothing
+  const rowsBefore = await projectsOf(owner.orgId);
+  const auditBefore = await auditCount(owner.orgId);
+  const configsBefore = await configsOf(owner.orgId);
+  const second = await fire(owner.orgId, automation);
+  const rowsAfter = await projectsOf(owner.orgId);
+  const auditAfter = await auditCount(owner.orgId);
+  const configsAfter = await configsOf(owner.orgId);
+  record(
+    'folder projects: a second run writes nothing — no project changed, no audit row, no new sync',
+    second.status === 'success' &&
+      second.pass?.created === 0 &&
+      second.pass.renamed === 0 &&
+      second.pass.unchanged === 2 &&
+      second.pass.failed === 0 &&
+      JSON.stringify(rowsAfter) === JSON.stringify(rowsBefore) &&
+      auditAfter === auditBefore &&
+      configsAfter.map((config) => config.id).join() ===
+        configsBefore.map((config) => config.id).join(),
+    `${describePass(second)}, projects unchanged=${JSON.stringify(rowsAfter) === JSON.stringify(rowsBefore)}, audit rows ${auditBefore} → ${auditAfter} (want equal), syncs ${configsBefore.length} → ${configsAfter.length}`,
+  );
+
+  // ------------------------------------------------ 3. only their own files
+  for (const config of configsAfter) await runSync(owner.orgId, config.id);
+  const alphaDocs = await mirrors(owner.orgId, alpha?.id ?? null);
+  const betaDocs = await mirrors(owner.orgId, beta?.id ?? null);
+  const libraryDocs = await mirrors(owner.orgId, null);
+  const alphaList = await titlesFrom(
+    owner.cookie,
+    owner.orgId,
+    `/documents/by-project/${alpha?.id ?? ''}`,
+  );
+  const betaList = await titlesFrom(
+    owner.cookie,
+    owner.orgId,
+    `/documents/by-project/${beta?.id ?? ''}`,
+  );
+  const outsiderList = await titlesFrom(
+    eve.cookie,
+    owner.orgId,
+    `/documents/by-project/${alpha?.id ?? ''}`,
+  );
+  const libraryList = await titlesFrom(owner.cookie, owner.orgId, '/documents');
+  record(
+    'folder projects: each folder’s documents sit only in its own project — not in the other project, not in the library, not for a member outside the audience',
+    alphaDocs.map((doc) => doc.title).join() === 'offer.txt' &&
+      betaDocs.map((doc) => doc.title).join() === 'budget.txt' &&
+      libraryDocs.length === 0 &&
+      Array.isArray(alphaList) &&
+      alphaList.join() === 'offer.txt' &&
+      Array.isArray(betaList) &&
+      betaList.join() === 'budget.txt' &&
+      Array.isArray(libraryList) &&
+      !libraryList.includes('offer.txt') &&
+      !libraryList.includes('budget.txt') &&
+      (typeof outsiderList === 'number' || outsiderList.length === 0),
+    `alpha=${JSON.stringify(alphaList)}, beta=${JSON.stringify(betaList)}, library rows=${libraryDocs.length} (want 0), library list has them=${Array.isArray(libraryList) && (libraryList.includes('offer.txt') || libraryList.includes('budget.txt'))}, outsider sees=${JSON.stringify(outsiderList)}`,
+  );
+
+  // ------------------------------------------ 4. a rename on the NAS
+  const alphaDocIds = alphaDocs.map((doc) => doc.id);
+  const alphaIdBefore = idOf('Alpha');
+  const moved = (
+    await dav('/Clients/Alpha', {
+      method: 'MOVE',
+      destination: '/Clients/Alpha Renamed',
+    })
+  ).status;
+  const renamedListing = await served();
+  const renamed = await fire(owner.orgId, automation);
+  const afterRename = await projectsOf(owner.orgId);
+  const alphaAfter = afterRename.find((project) => project.id === alpha?.id);
+  record(
+    'folder projects: a folder renamed on the NAS renames its project — the same project, its new name, no second one',
+    moved < 300 &&
+      renamedListing.folders.some(
+        (folder) =>
+          folder.name === 'Alpha Renamed' && folder.remoteId === alphaIdBefore,
+      ) &&
+      renamed.status === 'success' &&
+      alphaAfter?.name === 'Alpha Renamed' &&
+      alphaAfter.key === alpha?.key &&
+      afterRename.length === 2 &&
+      (renamed.pass?.renamed ?? 0) + (renamed.pass?.failed ?? 0) >= 1,
+    `MOVE → ${moved}, the NAS gives the folder the id it had=${renamedListing.folders.some((folder) => folder.remoteId === alphaIdBefore)}, ${describePass(renamed)}, project ${alphaAfter?.name ?? 'missing'} (want Alpha Renamed), same key=${alphaAfter?.key === alpha?.key}, projects=${afterRename.length}/2`,
+  );
+  // The sync follows the folder by its id, so its documents stay where they
+  // are: the same rows, the same ids, nothing read again. This is the proof of
+  // the sync that resolves a renamed root by its id.
+  const alphaConfig = (await configsOf(owner.orgId)).find(
+    (config) => config.projectId === alpha?.id,
+  );
+  if (alphaConfig !== undefined) await runSync(owner.orgId, alphaConfig.id);
+  const alphaConfigAfter = (await configsOf(owner.orgId)).find(
+    (config) => config.projectId === alpha?.id,
+  );
+  const alphaDocsAfter = await mirrors(owner.orgId, alpha?.id ?? null);
+  record(
+    'folder projects: the sync follows a renamed folder — the same documents under the same ids, nothing read twice, the run succeeds',
+    renamed.pass?.renamed === 1 &&
+      renamed.pass.failed === 0 &&
+      alphaConfigAfter?.lastSyncStatus === 'success' &&
+      alphaDocsAfter.map((doc) => doc.id).join() === alphaDocIds.join() &&
+      alphaDocsAfter.length === alphaDocIds.length,
+    `the pass renamed ${renamed.pass?.renamed ?? 'n/a'} and failed ${renamed.pass?.failed ?? 'n/a'} (want 1 and 0), the sync says ${alphaConfigAfter?.lastSyncStatus ?? 'none'} (want success), documents ${alphaDocIds.length} → ${alphaDocsAfter.length} with the same ids=${alphaDocsAfter.map((doc) => doc.id).join() === alphaDocIds.join()}`,
+  );
+
+  // ------------------------------------ 5. a folder that is gone, then none
+  const deleted = (await dav('/Clients/Beta', { method: 'DELETE' })).status;
+  const auditBeforeGone = await auditCount(owner.orgId);
+  const left = await fire(owner.orgId, automation);
+  const afterLeave = await projectsOf(owner.orgId);
+  const betaLeft = afterLeave.find((project) => project.id === beta?.id);
+  const auditAfterLeave = await auditCount(owner.orgId);
+  await sql`
+    UPDATE app.automation_triggers
+    SET run_input = jsonb_set(run_input, '{onFolderGone}', '"archive"')
+    WHERE org_id = ${owner.orgId} AND name = ${automation}
+  `;
+  const archived = await fire(owner.orgId, automation);
+  const afterArchive = await projectsOf(owner.orgId);
+  const betaArchived = afterArchive.find((project) => project.id === beta?.id);
+  const again = await fire(owner.orgId, automation);
+  record(
+    'folder projects: a folder gone from the NAS is reported and left; archiving is asked for, then done, once; no project is ever deleted',
+    deleted < 300 &&
+      left.status === 'success' &&
+      left.pass?.gone === 1 &&
+      betaLeft?.archivedAt === null &&
+      betaLeft.name === 'Beta' &&
+      auditAfterLeave === auditBeforeGone &&
+      archived.pass?.gone === 1 &&
+      betaArchived?.archivedAt !== null &&
+      afterArchive.length === 2 &&
+      again.pass?.gone === 0,
+    `DELETE → ${deleted}; leave: ${describePass(left)}, project archived=${betaLeft?.archivedAt !== null} (want false), audit rows ${auditBeforeGone} → ${auditAfterLeave} (want equal); archive: ${describePass(archived)}, project archived=${betaArchived?.archivedAt !== null}; again: gone ${again.pass?.gone ?? 'n/a'} (want 0), projects=${afterArchive.length}/2`,
+  );
+
+  // An empty base folder reads like a share that is away: nothing is
+  // archived on it. A base folder that cannot be read fails the run.
+  const alphaGone = (await dav('/Clients/Alpha Renamed', { method: 'DELETE' }))
+    .status;
+  const empty = await fire(owner.orgId, automation);
+  const afterEmpty = await projectsOf(owner.orgId);
+  const alphaKept = afterEmpty.find((project) => project.id === alpha?.id);
+  const away = (
+    await dav('/Clients', {
+      method: 'MOVE',
+      destination: '/Clients away',
+    })
+  ).status;
+  const unreadable = await fire(owner.orgId, automation);
+  const afterUnreadable = await projectsOf(owner.orgId);
+  const back = (
+    await dav('/Clients away', {
+      method: 'MOVE',
+      destination: '/Clients',
+    })
+  ).status;
+  record(
+    'folder projects: an empty base folder and one that cannot be read archive and remove nothing, whatever the step is told to do with a gone folder',
+    alphaGone < 300 &&
+      empty.status === 'success' &&
+      empty.pass?.gone === 0 &&
+      empty.pass.folders.length === 0 &&
+      alphaKept?.archivedAt === null &&
+      away < 300 &&
+      unreadable.status !== 'success' &&
+      unreadable.failure.includes('FOLDER_PROJECTS_LISTING_FAILED') &&
+      afterUnreadable.length === 2 &&
+      afterUnreadable.find((project) => project.id === alpha?.id)
+        ?.archivedAt === null &&
+      back < 300,
+    `empty: ${describePass(empty)}, Alpha archived=${alphaKept?.archivedAt !== null} (want false); unreadable: ${describePass(unreadable)}, names the listing failure=${unreadable.failure.includes('FOLDER_PROJECTS_LISTING_FAILED')}, projects=${afterUnreadable.length}/2, none archived=${afterUnreadable.find((project) => project.id === alpha?.id)?.archivedAt === null}; MOVE away/back → ${away}/${back}`,
+  );
+
+  // ------------------------- 6. a password the server refuses, a member
+  //                           who disconnected: said in words, nothing made
+  const gamma = [
+    await mkcol('/Clients/Gamma'),
+    await put('/Clients/Gamma/plan.txt', 'gamma'),
+  ];
+  const projectCount = async (orgId: string) =>
+    (await projectsOf(orgId)).length;
+  const countBeforeRefusal = await projectCount(owner.orgId);
+  await sql`
+    UPDATE app.webdav_app_passwords SET revoked_at_ms = ${Date.now()}
+    WHERE org_id = ${remote.orgId} AND revoked_at_ms IS NULL
+  `;
+  const refused = await fire(owner.orgId, automation);
+  const grantAfterRefusal = await grantStatus(owner.orgId, mia.userId);
+  const countAfterRefusal = await projectCount(owner.orgId);
+  await sql`
+    UPDATE app.webdav_app_passwords SET revoked_at_ms = NULL
+    WHERE org_id = ${remote.orgId}
+  `;
+  record(
+    'folder projects: a password the NAS refuses fails the run in words, asks the member to connect again, and makes and renames nothing',
+    gamma.join() === '201,201' &&
+      refused.status !== 'success' &&
+      refused.failure.includes('FOLDER_PROJECTS_NO_CONNECTION') &&
+      grantAfterRefusal === 'needs-reauth' &&
+      countAfterRefusal === countBeforeRefusal,
+    `${describePass(refused)}, names the connection=${refused.failure.includes('FOLDER_PROJECTS_NO_CONNECTION')}, the member's connection is ${grantAfterRefusal} (want needs-reauth), projects ${countBeforeRefusal} → ${countAfterRefusal} (want equal)`,
+  );
+  const reconnected = await connect(owner.orgId, mia.cookie);
+  await api(mia.cookie, owner.orgId, 'DELETE', '/webdav-source/connection');
+  const disconnected = await fire(owner.orgId, automation);
+  const failuresAfterWaiting = (
+    await sql<{ n: number }[]>`
+      SELECT consecutive_failures AS n FROM app.automation_triggers
+      WHERE org_id = ${owner.orgId} AND name = ${automation}
+    `
+  )[0]?.n;
+  const countAfterDisconnect = await projectCount(owner.orgId);
+  const reconnectedAgain = await connect(owner.orgId, mia.cookie);
+  record(
+    'folder projects: a member who disconnected leaves the step waiting — it succeeds, says what it waits for, makes nothing and counts no failure',
+    reconnected &&
+      disconnected.status === 'success' &&
+      disconnected.pass?.configured === false &&
+      (disconnected.pass.note ?? '').includes('WebDAV server') &&
+      disconnected.pass.created === 0 &&
+      countAfterDisconnect === countBeforeRefusal &&
+      failuresAfterWaiting === 0 &&
+      reconnectedAgain,
+    `${describePass(disconnected)}, note="${disconnected.pass?.note ?? ''}", projects ${countBeforeRefusal} → ${countAfterDisconnect} (want equal), the schedule's failure streak=${String(failuresAfterWaiting)} (want 0)`,
+  );
+
+  // ----------------------- 7. a person's own connection is theirs to lend
+  const asNoah = (name: string) => instantiate(noah.cookie, name, false);
+  const noahNamesMia = await asNoah(`${automation}-by-noah`);
+  const noahRefusal = refusalOf(noahNamesMia.body);
+  const savedByRefusal = Number(
+    (
+      await sql<{ n: string }[]>`
+        SELECT count(*)::text AS n FROM app.automations
+        WHERE org_id = ${owner.orgId} AND name = ${`${automation}-by-noah`}
+      `
+    )[0]?.n ?? '0',
+  );
+  const noahNamesHimself = await api(
+    noah.cookie,
+    owner.orgId,
+    'POST',
+    '/automation-templates/folder-projects/sync-projects/instantiate',
+    {
+      name: `${automation}-own`,
+      displayName: 'Projects from folders, his own (itest)',
+      answers: { ...answers, member: noah.userId, teamIds: [] },
+    },
+  );
+  record(
+    'folder projects: a developer who names another member at the template is refused against that question and saves nothing; naming himself, or an admin naming anyone, is taken',
+    created.status === 201 &&
+      noahNamesMia.status === 400 &&
+      noahRefusal.data?.fields?.some(
+        (field) => field.field === 'member' && field.code === 'not_allowed',
+      ) === true &&
+      savedByRefusal === 0 &&
+      noahNamesHimself.status === 201,
+    `admin names Mia → ${created.status}, developer names Mia → ${noahNamesMia.status} (${noahRefusal.data?.fields?.map((field) => `${field.field}:${field.code}`).join(',') ?? 'no fields'}), versions saved by the refusal=${savedByRefusal} (want 0), developer names himself → ${noahNamesHimself.status}`,
+  );
+
+  const inputOf = async (): Promise<Record<string, unknown>> =>
+    z.record(z.string(), z.unknown()).parse(
+      (
+        await sql<{ input: unknown }[]>`
+            SELECT run_input AS input FROM app.automation_triggers
+            WHERE org_id = ${owner.orgId} AND name = ${automation}
+          `
+      )[0]?.input ?? {},
+    );
+  const bindTrigger = (cookie: string, input: Record<string, unknown>) =>
+    api(cookie, owner.orgId, 'POST', `/automations/${automation}/trigger`, {
+      kind: 'schedule',
+      repeat: { frequency: 'hourly', interval: 1, minute: 0 },
+      timezone: 'UTC',
+      enabled: true,
+      input,
+    });
+  const current = await inputOf();
+  const noahChangesMember = await bindTrigger(noah.cookie, {
+    ...current,
+    member: lena.userId,
+  });
+  const afterRefusedBind = await inputOf();
+  const noahChangesFolder = await bindTrigger(noah.cookie, {
+    ...current,
+    baseFolder: '/Clients',
+  });
+  const lenaChangesMember = await bindTrigger(lena.cookie, {
+    ...current,
+    member: noah.userId,
+  });
+  const afterAdminBind = await inputOf();
+  await bindTrigger(lena.cookie, { ...current, member: mia.userId });
+  record(
+    'folder projects: the trigger’s save refuses a developer who names another member, takes a save that leaves the member alone, and takes an admin naming anyone',
+    noahChangesMember.status === 400 &&
+      refusalOf(noahChangesMember.body).error ===
+        'AUTOMATION_TRIGGER_INVALID' &&
+      afterRefusedBind.member === mia.userId &&
+      noahChangesFolder.status === 200 &&
+      lenaChangesMember.status === 200 &&
+      afterAdminBind.member === noah.userId,
+    `developer names the admin → ${noahChangesMember.status} (${refusalOf(noahChangesMember.body).error ?? 'no code'}), the member stays ${afterRefusedBind.member === mia.userId ? 'Mia' : 'changed'}; developer edits the folder only → ${noahChangesFolder.status}; admin names the developer → ${lenaChangesMember.status}, now ${afterAdminBind.member === noah.userId ? 'the developer' : 'unchanged'}`,
+  );
+
+  // Run time: a developer saves a new version of the admin's automation, and
+  // the next run does not open Mia's connection; the admin's next version does.
+  const document = z.looseObject({ name: z.string() }).parse(
+    (
+      await sql<{ document: unknown }[]>`
+          SELECT document FROM app.automations
+          WHERE org_id = ${owner.orgId} AND name = ${automation}
+            AND version = 1
+        `
+    )[0]?.document,
+  );
+  const saveVersion = async (cookie: string, note: string) => {
+    const saved = z
+      .looseObject({ version: z.number().optional() })
+      .parse(
+        (
+          await api(
+            cookie,
+            owner.orgId,
+            'POST',
+            `/automations/${automation}/save`,
+            { document: { ...document, description: note } },
+          )
+        ).body ?? {},
+      );
+    if (saved.version !== undefined) {
+      await api(
+        cookie,
+        owner.orgId,
+        'POST',
+        `/automations/${automation}/deploy`,
+        { version: saved.version },
+      );
+    }
+    return saved.version ?? null;
+  };
+  const countBeforeNoah = await projectCount(owner.orgId);
+  const noahVersion = await saveVersion(
+    noah.cookie,
+    'Edited by the developer.',
+  );
+  const byNoah = await fire(owner.orgId, automation);
+  const countAfterNoah = await projectCount(owner.orgId);
+  const lenaVersion = await saveVersion(
+    lena.cookie,
+    'Saved again by the admin.',
+  );
+  const byLena = await fire(owner.orgId, automation);
+  const countAfterLena = await projectCount(owner.orgId);
+  record(
+    'folder projects: a run of a version a developer saved does not open another member’s connection and makes nothing; the admin’s next version does, and makes the folder’s project',
+    noahVersion !== null &&
+      byNoah.status !== 'success' &&
+      byNoah.failure.includes('FOLDER_PROJECTS_CONNECTION_NOT_THEIRS') &&
+      countAfterNoah === countBeforeNoah &&
+      lenaVersion !== null &&
+      byLena.status === 'success' &&
+      byLena.pass?.created === 1 &&
+      countAfterLena === countBeforeNoah + 1,
+    `developer's version ${String(noahVersion)}: ${describePass(byNoah)}, names the rule=${byNoah.failure.includes('FOLDER_PROJECTS_CONNECTION_NOT_THEIRS')}, projects ${countBeforeNoah} → ${countAfterNoah} (want equal); admin's version ${String(lenaVersion)}: ${describePass(byLena)}, projects → ${countAfterLena} (want ${countBeforeNoah + 1})`,
+  );
+
+  // ------------- 8. a sync that holds the base folder stops the whole run
+  const epsilon = [
+    await mkcol('/Clients/Epsilon'),
+    await put('/Clients/Epsilon/notes.txt', 'epsilon'),
+  ];
+  const countBeforeHeld = await projectCount(owner.orgId);
+  const holdBy = async (path: string): Promise<Fired> => {
+    const itemId = webdavItemId(baseUrl, path);
+    const inserted = await sql<{ id: string }[]>`
+      INSERT INTO app.webdav_sync_configs (
+        org_id, user_id, item_type, item_id, item_name, item_path,
+        target_bucket, status, created_at_ms, updated_at_ms
+      ) VALUES (
+        ${owner.orgId}, ${lena.userId}, 'folder', ${itemId}, 'held', 'held',
+        'documents', 'inactive', ${Date.now()}, ${Date.now()}
+      )
+      RETURNING id
+    `;
+    try {
+      return await fire(owner.orgId, automation);
+    } finally {
+      await sql`
+        DELETE FROM app.webdav_sync_configs
+        WHERE id = ${inserted[0]?.id ?? ''}
+      `;
+    }
+  };
+  const heldBase = await holdBy('/Clients');
+  const heldRoot = await holdBy('/');
+  const countAfterHeld = await projectCount(owner.orgId);
+  const freed = await fire(owner.orgId, automation);
+  record(
+    'folder projects: a sync of the base folder, or of a folder above it, stops the whole run before a project is made, in the sync’s own sentence; the next run, once it is stopped, goes on',
+    epsilon.join() === '201,201' &&
+      heldBase.status !== 'success' &&
+      heldBase.failure.includes('FOLDER_PROJECTS_BASE_FOLDER_SYNCED') &&
+      heldRoot.status !== 'success' &&
+      heldRoot.failure.includes('FOLDER_PROJECTS_BASE_FOLDER_SYNCED') &&
+      countAfterHeld === countBeforeHeld &&
+      freed.status === 'success' &&
+      freed.pass?.created === 1 &&
+      (await projectCount(owner.orgId)) === countBeforeHeld + 1,
+    `library sync of /Clients: ${describePass(heldBase)}; of /: ${describePass(heldRoot)}; projects ${countBeforeHeld} → ${countAfterHeld} (want equal); once stopped: ${describePass(freed)}`,
+  );
+
+  // ------------- 9. another organization reads the same folders, the same
+  //                  member, and makes projects of its own
+  const other = await signUpOrgOwner(base, `fp-other-${suffix}`);
+  await addMember(other.orgId, mia.userId, 'editor');
+  const otherConnected = await connect(other.orgId, mia.cookie);
+  const otherAutomation = `fp-other-${suffix}`;
+  const otherCreated = await api(
+    other.cookie,
+    other.orgId,
+    'POST',
+    '/automation-templates/folder-projects/sync-projects/instantiate',
+    {
+      name: otherAutomation,
+      displayName: 'Projects from folders, other organization (itest)',
+      answers: {
+        member: mia.userId,
+        baseFolder: '/Clients',
+        teamIds: [],
+        onFolderGone: 'leave',
+      },
+      start: true,
+    },
+  );
+  const firstSnapshot = await projectsOf(owner.orgId);
+  const firstConfigs = await configsOf(owner.orgId);
+  const otherRun = await fire(other.orgId, otherAutomation);
+  const otherProjects = await projectsOf(other.orgId);
+  const otherConfigs = await configsOf(other.orgId);
+  const firstAfter = await projectsOf(owner.orgId);
+  const firstConfigsAfter = await configsOf(owner.orgId);
+  const sharedKeys = otherProjects.filter((project) =>
+    firstAfter.some((own) => own.key === project.key),
+  );
+  const ownIds = new Set(firstAfter.map((project) => project.id));
+  record(
+    'folder projects: another organization with the same member and the same folder ids makes projects of its own with the same keys, and never touches the first one’s projects or syncs',
+    otherConnected &&
+      otherCreated.status === 201 &&
+      otherRun.status === 'success' &&
+      (otherRun.pass?.created ?? 0) >= 2 &&
+      sharedKeys.length >= 1 &&
+      otherProjects.every((project) => !ownIds.has(project.id)) &&
+      JSON.stringify(firstAfter) === JSON.stringify(firstSnapshot) &&
+      firstConfigsAfter.map((config) => config.id).join() ===
+        firstConfigs.map((config) => config.id).join() &&
+      otherConfigs.every((config) =>
+        otherProjects.some((project) => project.id === config.projectId),
+      ) &&
+      otherConfigs.length === otherProjects.length,
+    `connected=${otherConnected}, template → ${otherCreated.status}, ${describePass(otherRun)}, keys shared with the first organization=${sharedKeys.length}, shared project ids=${otherProjects.filter((project) => ownIds.has(project.id)).length} (want 0), first organization's projects unchanged=${JSON.stringify(firstAfter) === JSON.stringify(firstSnapshot)}, its syncs ${firstConfigs.length} → ${firstConfigsAfter.length} (want equal), the other's syncs=${otherConfigs.length} for ${otherProjects.length} projects`,
+  );
+}
