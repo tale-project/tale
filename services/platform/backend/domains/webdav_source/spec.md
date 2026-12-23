@@ -409,7 +409,13 @@ it gave none carries no `remoteId`. The item's `id` (its server and path) is unc
 - **Undecided: may a listing in which only some folders have an id still key those that do?**
   WDSRC-R30 reads such a listing as `none` (`missing`) as a whole, the reading that never keys a
   folder from a listing that cannot be trusted; a caller that wants to key the folders that have an id
-  must decide what that means for the others.
+  must decide what that means for the others, and whether the lookup by id (WDSRC-R32), which finds
+  nothing in such a listing, may find the folder that has one.
+- **Undecided: is a folder with no subfolders `provided` or `none`?** WDSRC-R30 reads it as
+  `provided` when the server serves an id for the folder itself and as `unsupported` when it does not,
+  the only thing there is to observe. A caller that wants an empty base folder to mean "nothing to
+  key" whatever the server serves must decide it, and the rule, the verdict and its test change with
+  the answer.
 - **One request per folder, on a new connection each time**: the guarded client dials afresh for
   every request, so a share of thousands of folders costs a handshake for each.
 - **Undecided: should registering a project's sync again start one a person stopped?** It answers
