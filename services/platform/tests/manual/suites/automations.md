@@ -2053,6 +2053,20 @@ output:
       `projectId` as before; the second sets the name back to `Acme Holding
       AG` (`renamed: 1`); the third reads `unchanged: 2`. At no point is a
       folder on the NAS renamed.
+- [ ] `AUTO-F252` · **As a Developer (a role that is neither Owner nor Admin),
+      use Projects from folders and pick another member in the first
+      question, then select Create automation** → nothing is created and the
+      question is marked with `automations.templates.errors.notAllowedMember`:
+      a person's own NAS connection is used only by automations that person,
+      or an admin, has set up. Pick yourself → it is created. As an Admin,
+      pick the other member → it is created.
+- [ ] `AUTO-F253` · **As that Developer, open the General tab of the Admin's
+      Projects from folders automation, change `member` in Fixed input
+      (`automations.trigger.fixedInput.label`) to another member and select
+      Save trigger** → the save is refused with the sentence that a person's
+      own NAS connection is used only by automations that person, or an
+      admin, has set up, and the trigger keeps the member it had. Change only
+      `baseFolder` and save → saved. As the Admin, change `member` → saved.
 
 ## Boundary & error tests
 
@@ -2411,6 +2425,29 @@ output:
       and the member's Documents dialog does not ask to reconnect
       (`documents.syncHealth.badge.needsReauth` is not shown) and their other
       syncs go on.
+- [ ] `AUTO-B57` · **With an Admin's Projects from folders automation running
+      for a member who connected the NAS, sign in as a Developer who is
+      neither that member nor an Admin, change the automation's description
+      in the editor, save a new version and deploy it, then wait for the
+      schedule** → the run fails at its step with
+      `automationRuns.runtime.codes.FOLDER_PROJECTS_CONNECTION_NOT_THEIRS.title`,
+      its cause naming the member; no server is asked and no project is made
+      or renamed though the NAS holds a new folder. As the Admin save and
+      deploy a new version → the next run makes the new folder's project.
+- [ ] `AUTO-B58` · **As the Developer of AUTO-B57, open the Admin's automation
+      once more and select Run now, then Start run** → the run fails with
+      `automationRuns.runtime.codes.FOLDER_PROJECTS_CONNECTION_NOT_THEIRS.title`
+      before any folder is read, because whoever starts a run chooses its
+      input. As the Admin the same Run now succeeds. A member's own Run now
+      of an automation an Admin saved for them succeeds too.
+- [ ] `AUTO-B59` · **In Knowledge › Documents sync the NAS's base folder, or
+      the folder above it, into the library with a WebDAV sync import, add a
+      new folder on the NAS and select Run now** → the run fails at its step
+      with
+      `automationRuns.runtime.codes.FOLDER_PROJECTS_BASE_FOLDER_SYNCED.title`,
+      its technical details holding the sentence that the folder, or one at,
+      inside or above it, is already synced, and no project is made. Stop that
+      library sync and select Run now → the new folder's project is made.
 
 ## Run liveness — chaos recovery (backend, scripted)
 
