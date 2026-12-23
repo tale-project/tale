@@ -311,13 +311,18 @@ control character in it and one over 200 characters count as no id.
 
 ### WDSRC-R28 · A server that refuses the request for ids is asked again without it
 
-Only a read that wants ids names the id properties. A server that answers that request with 400,
-403, 415, 422 or 501 is asked once more with the ordinary request, and reads as a server with no ids.
-Any other refusal (a wrong password, a folder that is gone, a server error) is the failure itself and
-is not asked twice. Tale only asks: nothing on the server changes.
+Only a read that wants ids names the id properties. A server that answers that request with
+anything but a listing is asked once more with the ordinary request, and reads as a server with no
+ids: it refused or failed on what was asked, and may still answer the ordinary request. An answer
+the ordinary request would meet as well is the failure itself and is not asked twice: a refused
+password (401), a folder that is gone (404, 410), a method the server does not offer (405), a limit
+on requests (429) and a web page where the server should be (200). Tale only asks: nothing on the
+server changes.
 
 - **Example**: Mia's server answers the request for ids with 400 → Tale asks again plainly, lists
   her folders and reports that the server serves no ids.
+- **Example**: A firewall in front of Noah's NAS answers the request for ids with 406 and lets the
+  ordinary one through → his folders are listed without ids, and the import dialog still opens.
 
 ### WDSRC-R29 · A sync never asks a server for ids
 
