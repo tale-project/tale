@@ -379,3 +379,9 @@ model, instructions and tools for their own declarations. The standard agent is 
   real database). The files kept in the library keep their server identity and binding, so a new
   project of the same server folder meets them as documents outside the project until they are
   removed.
+- **Undecided: should a project's key follow the name its server folder gives it?** The key is the
+  short code in front of a project's task numbers (PROJ-R5). It is made once, when the project is
+  made, from the name the project has then, and no door changes it afterwards. A project that
+  Projects from folders keeps for a folder is renamed whenever the folder is (CONN-R37) and keeps
+  its key, so when two folders swap names on the NAS the projects list shows the key `AA` beside
+  `Beta GmbH` and `BG` beside `Acme AG`, each made from the name the project had first.
