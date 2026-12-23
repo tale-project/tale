@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { PROJECT_EXTERNAL_ITEM_ID_MAX } from '../../domains/projects/service.ts';
 import {
   WebdavSourceError,
   baseName,
@@ -155,9 +156,13 @@ describe('folder keys [WDSRC-R33]', () => {
   });
 
   it('is never longer than a project can store, and refuses rather than cuts [WDSRC-R33]', () => {
-    // What is left of the 256 for the id, after the prefix and the address.
-    const room = 256 - (folderKey(base, 'i').length - 1);
-    expect(folderKey(base, 'i'.repeat(room))).toHaveLength(256);
+    // What a project stores of its outside identity is the project's own cap,
+    // read from where the project keeps it: a key built on a copy of the
+    // number would be refused by the project, or by this, the day it moves.
+    const cap = PROJECT_EXTERNAL_ITEM_ID_MAX;
+    // What is left of the cap for the id, after the prefix and the address.
+    const room = cap - (folderKey(base, 'i').length - 1);
+    expect(folderKey(base, 'i'.repeat(room))).toHaveLength(cap);
     expect(() => folderKey(base, 'i'.repeat(room + 1))).toThrow(
       expect.objectContaining({ code: 'INVALID_URL' }),
     );
