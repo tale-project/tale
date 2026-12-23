@@ -954,7 +954,14 @@
  * `POST /api/v1/projects` and `PATCH /api/v1/projects/{id}` answer 400
  * `PROJECT_EXTERNAL_ITEM_ID_INVALID` for an `externalItemId` that begins
  * with `webdav-folder:`, a key the platform keeps for the projects that
- * `folder-projects.sync` makes. Additive but for a caller that wrote such a
- * key itself; no request shape changes.
+ * `folder-projects.sync` makes. `PUT /api/v1/automations/{name}/triggers`
+ * answers 400 `AUTOMATION_TRIGGER_INVALID`, with the issue
+ * `input.member_not_allowed` under `data.issues`, for a fixed input that
+ * names a member and differs from the one stored, in an automation with a
+ * `folder-projects` step, when the caller is neither that member nor an owner
+ * or admin: a person's own NAS connection is used only by automations that
+ * person, or an admin, has set up. Additive but for a caller that wrote such a
+ * key itself, or saved such a trigger without being that member or an owner or
+ * admin; no request shape changes.
  */
 export const API_CONTRACT_VERSION = '3.55.0';
