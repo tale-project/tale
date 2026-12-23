@@ -3,7 +3,7 @@ title: Modèles d’automatisation
 description: Parcours les automatisations fournies par Tale, vois dans l’aperçu ce que chacune fait et ce dont elle a besoin, puis fais-en la tienne en quelques réponses, en brouillon ou démarrée tout de suite.
 ---
 
-Une nouvelle organisation commence sans aucune automatisation. Tout ce que Tale fournit — synchronisations e-mail, tri de la boîte de réception, synchronisations d’issues, revue de code, récapitulatifs et notifications — est un modèle dans un catalogue unique. Tu ouvres l’aperçu d’un modèle, tu réponds à quelques questions, par exemple le projet qu’il sert, la boîte mail qu’il lit ou le moment où il s’exécute, et Tale le crée comme ta propre automatisation, que tu modifies comme n’importe quelle autre. Seuls les rôles Propriétaire, Admin et Développeur créent des automatisations.
+Une nouvelle organisation commence sans aucune automatisation. Tout ce que Tale fournit — synchronisations e-mail, tri de la boîte de réception, synchronisations d’issues, revue de code, récapitulatifs, notifications et projets issus de dossiers du NAS — est un modèle dans un catalogue unique. Tu ouvres l’aperçu d’un modèle, tu réponds à quelques questions, par exemple le projet qu’il sert, la boîte mail qu’il lit ou le moment où il s’exécute, et Tale le crée comme ta propre automatisation, que tu modifies comme n’importe quelle autre. Seuls les rôles Propriétaire, Admin et Développeur créent des automatisations.
 
 ## Parcourir le catalogue
 
@@ -188,6 +188,20 @@ Chaque fois qu’une tâche est créée dans le projet choisi, un modèle de lan
 ### Répondre aux questions avec tes documents {#answer-questions}
 
 Quand une tâche est créée dans le projet choisi et que son titre se termine par un point d’interrogation, il cherche dans les documents de l’organisation et commente une réponse tirée uniquement de ce qu’il a trouvé, en citant ses sources, ou dit clairement que les documents n’y répondent pas. Les autres nouvelles tâches ne sont pas touchées.
+
+### Projets issus de dossiers {#folder-projects-sync-projects}
+
+Veille à ce que chaque dossier situé directement dans un dossier de ton NAS ait son propre projet, toutes les heures pour commencer. Un nouveau dossier reçoit un projet qui porte son nom, un dossier renommé sur le NAS renomme son projet à l’exécution suivante, et chaque projet est rempli avec les fichiers de son propre dossier, et aucun autre. Il n’a besoin d’aucun connector, mais un membre doit avoir connecté le NAS dans **Connaissances > Documents**, et le serveur WebDAV du NAS doit donner un identifiant à ses dossiers. Rien n’est écrit sur le NAS, et aucun projet n’est jamais supprimé.
+
+| Question | Ce qu’elle décide |
+| --- | --- |
+| **Membre dont la connexion NAS lit les dossiers** | Le membre dont la connexion lit le NAS. Il peut connecter le NAS après que tu as créé l’automatisation. |
+| **Dossier de base** | Le dossier du NAS dont les sous-dossiers directs deviennent des projets, par exemple `/Clients`. Il peut rester vide au début. |
+| **Ouvert à ces équipes** | Les équipes auxquelles un nouveau projet est ouvert, par identifiant, une par ligne. Vide, il est ouvert à tous les membres. |
+| **Quand un dossier a disparu** | Garder le projet et le signaler, ou l’archiver. |
+| **Quand** | À quelle fréquence il s’exécute, toutes les heures pour commencer. |
+
+Tant que le NAS n’est pas connecté et que le dossier de base n’est pas indiqué, chaque exécution réussit et dit ce qui manque ; tu peux donc créer l’automatisation à l’avance. [Transformer chaque dossier de ton NAS en projet](/fr/platform/automations/projects-from-folders) explique chaque question, le résultat d’une exécution et que faire quand l’une échoue.
 
 ## Notifications
 

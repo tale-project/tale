@@ -154,6 +154,7 @@
     "platform/automations/knowledge-search",
     "platform/automations/metrics",
     "platform/automations/notify-members",
+    "platform/automations/projects-from-folders",
     "platform/automations/starters",
     "platform/automations/templates",
     "platform/automations/testing",

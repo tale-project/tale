@@ -129,6 +129,10 @@ Tale ne met jamais sur le compte du mot de passe un serveur seulement absent : 
 
 Le membre à qui appartient la connexion est aussi prévenu par la cloche et par e-mail : immédiatement quand le serveur refuse le mot de passe enregistré, sinon dès que la synchronisation échoue depuis une heure ([Recevoir les alertes par e-mail](/fr/platform/member/preferences#notification-email)).
 
+## Donner à chaque dossier son propre projet {#project-per-folder}
+
+Au lieu d’importer un dossier dans la bibliothèque, une automatisation peut faire un projet de chaque dossier d’un dossier du NAS, qui porte son nom et ne contient que ses propres fichiers. Elle lit le NAS avec la connexion du membre que tu désignes, qui doit donc rester en place, et le serveur doit donner un identifiant à ses dossiers. [Transformer chaque dossier de ton NAS en projet](/fr/platform/automations/projects-from-folders) t’accompagne pas à pas.
+
 ## Alternatives
 
 - Copie les fichiers du NAS sur ton ordinateur et utilise **Téléverser des documents > Depuis ton appareil**. Rien ne demande d’accord, et rien ne reste synchronisé.

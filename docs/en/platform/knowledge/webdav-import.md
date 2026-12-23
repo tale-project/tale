@@ -129,6 +129,10 @@ A server that is only away is never blamed on the password: a timeout, a refused
 
 The member the connection belongs to is also notified in the bell and by email: at once when the server refuses the saved password, otherwise once the sync has been failing for an hour ([Get alerts by email](/platform/member/preferences#notification-email)).
 
+## Give each folder its own project {#project-per-folder}
+
+Instead of importing one folder into the library, an automation can make a project of every folder inside one NAS folder, named after it and filled with its own files only. It reads the NAS with the connection of the member you name, so that connection has to stay in place, and the server has to give its folders an id. [Turn every folder of your NAS into a project](/platform/automations/projects-from-folders) walks through it.
+
 ## Alternatives
 
 - Copy the files from the NAS to your computer and use **Upload documents > From your device**. Nothing needs approval, and nothing stays in sync.

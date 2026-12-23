@@ -556,6 +556,14 @@
       "description": "Teile Mitgliedern mit dem Schritt notify.member etwas aus einer Automatisierung mit — Titel, Text und Link, in ihren Benachrichtigungen und per E-Mail — und erfahre, wer übersprungen und was abgelehnt wird."
     }
   },
+  "de:platform/automations/projects-from-folders": {
+    "slug": "platform/automations/projects-from-folders",
+    "locale": "de",
+    "frontmatter": {
+      "title": "Aus jedem Ordner deines NAS ein Projekt machen",
+      "description": "Lege für jeden Ordner eines NAS-Ordners ein Projekt an, das seinen Namen trägt und nur seine eigenen Dateien enthält, mit einer Automatisierung, die Umbenennungen folgt und wartet, bis das NAS verbunden ist."
+    }
+  },
   "de:platform/automations/templates": {
     "slug": "platform/automations/templates",
     "locale": "de",
@@ -1823,6 +1831,14 @@
       "description": "Tell members something from an automation with the notify.member step — a title, words and a link, in their notifications and by email — and know who is skipped and what is refused."
     }
   },
+  "en:platform/automations/projects-from-folders": {
+    "slug": "platform/automations/projects-from-folders",
+    "locale": "en",
+    "frontmatter": {
+      "title": "Turn every folder of your NAS into a project",
+      "description": "Make a project from each folder inside one NAS folder, named after it and filled with its own files, with an automation that follows renames and waits until the NAS is connected."
+    }
+  },
   "en:platform/automations/templates": {
     "slug": "platform/automations/templates",
     "locale": "en",
@@ -3085,6 +3101,14 @@
     "frontmatter": {
       "title": "Notifier des membres depuis une automatisation",
       "description": "Fais savoir quelque chose à des membres depuis une automatisation avec l’étape notify.member — un titre, un texte et un lien, dans leurs notifications et par e-mail — et sache qui est ignoré et ce qui est refusé."
+    }
+  },
+  "fr:platform/automations/projects-from-folders": {
+    "slug": "platform/automations/projects-from-folders",
+    "locale": "fr",
+    "frontmatter": {
+      "title": "Transformer chaque dossier de ton NAS en projet",
+      "description": "Crée un projet pour chaque dossier d’un dossier du NAS, qui porte son nom et ne contient que ses propres fichiers, grâce à une automatisation qui suit les renommages et attend que le NAS soit connecté."
     }
   },
   "fr:platform/automations/templates": {

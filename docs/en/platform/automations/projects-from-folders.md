@@ -1,0 +1,137 @@
+---
+title: Turn every folder of your NAS into a project
+description: Make a project from each folder inside one NAS folder, named after it and filled with its own files, with an automation that follows renames and waits until the NAS is connected.
+---
+
+Tale can keep one project for each folder inside a folder of your NAS, as long as its WebDAV server gives every folder an id. A new folder becomes a project named after it, a renamed folder renames its project, and each project receives the files of its own folder and no other. The **Projects from folders** [template](/platform/automations/templates#folder-projects-sync-projects) does this on a schedule, every hour to start with. It only reads the NAS: the NAS decides the names, and nothing you do to a project in Tale changes a folder.
+
+## Before you start {#before-you-start}
+
+- You are an Owner, Admin or Developer, the roles that create automations.
+- Tale can reach the NAS's WebDAV server. [Import from a WebDAV server or a Synology NAS](/platform/knowledge/webdav-import) covers the account and the address, and [Use a Synology NAS with Tale](/self-hosted/configuration/synology-nas) what an operator sets up first.
+- The server gives every folder an id. [Which servers give folders an id](#folder-ids) says which do.
+- One member connects the NAS. The automation reads the folders with that member's connection, and each project's sync runs under it too. Choose someone who stays, with an account that may read the folders and nothing more.
+
+## Set it up {#set-up}
+
+<Steps>
+
+<Step title="Connect the NAS">
+
+The member opens **Knowledge > Documents**, chooses **Upload documents > From a WebDAV server** and enters the address, user name and password, as [Connect the server](/platform/knowledge/webdav-import#connect-the-server) describes. Nothing has to be imported: the connection is all the automation needs. You can create the automation first; until the NAS is connected, it waits.
+
+</Step>
+
+<Step title="Use the template">
+
+Open **Automations** and select **Create automation** › **From a template**. In the **Tasks** category, choose **Projects from folders**, then **Use this template**, and answer its questions:
+
+| Question | What it decides |
+| --- | --- |
+| **Member whose NAS connection reads the folders** | The member from the first step. You can name them before they have connected the NAS. |
+| **Base folder** | The NAS folder whose direct subfolders become projects, as a path below the connection's address, such as `/Clients`. The folders inside those subfolders do not count. Leave it empty to name it later. |
+| **Open to these teams** | Who can open the projects it makes. Empty opens every new project to all members. To restrict new projects, name teams by their ID, one per line, as `GET /api/v1/teams` lists them. A project's teams are set when it is made and no later run changes them. |
+| **When a folder is gone** | **Keep the project and report it**, or **Archive the project**. |
+| **When** | How often it runs, every hour to start with. |
+
+</Step>
+
+<Step title="Create it">
+
+Leave **Start it now** on to deploy version 1 and turn the schedule on, or turn it off to keep a draft that you deploy from the [editor](/platform/automations/editor). Select **Create automation**. A started automation that is not set up yet only reports what it waits for, as [Until it is set up](#not-set-up) describes.
+
+</Step>
+
+<Step title="Name the base folder">
+
+When you left **Base folder** empty, open the automation's **General** tab and change `baseFolder` in the trigger's [fixed input](/platform/automations/triggers#fixed-input), then save the trigger. This takes no new version: the next run reads the folder you name.
+
+```json
+{
+  "member": "9c1f2a7e-4b3d-4a52-8e60-1d7c5b0a9f23",
+  "baseFolder": "/Clients",
+  "teamIds": [],
+  "onFolderGone": "leave"
+}
+```
+
+</Step>
+
+<Step title="Check the first run">
+
+Select **Run now** in the **Trigger** section and confirm with **Start run**, or wait for the schedule. **Run now** needs a deployed version. Open the run from the **Runs** tab: its output counts what the pass did and lists every folder. Then open [Projects](/platform/projects/overview) and look for one project per folder.
+
+</Step>
+
+</Steps>
+
+## What one run does {#a-run}
+
+A run reads the folders directly inside the base folder, in path order, at most 500, four at a time, and for at most five minutes. For each folder it does the following, and a folder that fails never stops the others.
+
+- **Finds the folder's project by the id the server gives the folder**, never by its name or path. A folder without a project gets one, named after the folder. A name is trimmed first and cut at 80 characters with an ellipsis, because a project name holds no more. A scheduled run makes the project as the automation itself, not as a person.
+- **Renames the project when the folder's name differs.** The NAS decides, in one direction: a rename on the NAS reaches the project at the next run, a name changed by hand in Tale is set back at the next run, and nothing in Tale ever renames a folder. A name that is already right writes nothing.
+- **Gives the project one sync of its own folder.** The files of that folder appear directly in the project's **Files**, with no folder named after the NAS folder, and only there: the library does not receive them. They cannot be deleted in the project; remove them on the NAS. [How a sync works](/platform/knowledge/webdav-import#how-a-sync-works) says when they arrive.
+- **Leaves an archived project alone.** It is neither renamed nor synced, and its folder is reported as skipped. Restore the project to let the next run catch up. Archive a project you no longer need rather than deleting it: while its folder is still on the NAS, the next run would make a project for it again.
+
+The run's output holds the result:
+
+| Field | What it says |
+| --- | --- |
+| `configured` | `true`, or `false` while the automation is not set up yet; then `note` says what is missing. |
+| `created`, `renamed`, `unchanged` | How many projects the pass made, renamed and left as they were. |
+| `skipped` | Folders whose project is archived. |
+| `failed` | Folders that failed. Their rows in `folders` say why, and the others went on. |
+| `gone` | Projects whose folder the server no longer lists. |
+| `truncated` | `true` when the base folder holds more than 500 folders: those after the 500th, in path order, get no project. Spread the folders over several base folders and use the template once for each. |
+| `folders` | One row per folder: its `name`, `path` and `remoteId`, the `projectId`, and an `action`, one of `created`, `renamed`, `unchanged`, `skipped`, `failed` or `gone`. A failed row also holds an `error`. |
+
+## When a folder is gone {#folder-gone}
+
+A project whose folder the server no longer lists in the base folder is reported as `gone`, and by default left as it is. Choose **Archive the project** under **When a folder is gone** to archive it instead; its sync stops while it is archived. No project is ever deleted. A folder you move out of the base folder counts as gone, too.
+
+Nothing is reported as gone from a listing that came back empty, was cut at 500 folders, or lacks an id for a folder it lists. A NAS share that is not mounted for an hour reads like an empty folder, and it must not archive every project.
+
+## Until it is set up {#not-set-up}
+
+The automation is set up when two things are true: the member has connected the NAS, and a base folder is named. Until then every run succeeds, changes nothing and says which of the two is missing, with `configured: false` and a sentence in `note`, such as **Not set up yet: no base folder is named, so there is nothing to read.** These runs never count toward the [pause of a schedule](/platform/automations/triggers#when-a-schedule-pauses-itself), so you can create the automation, even started, before the NAS is ready. It starts work at the first run after the last piece is in place.
+
+A connection the NAS refused is not waiting. When the NAS no longer accepts the saved password, the run fails with **The WebDAV connection can't be used**, and five such runs in a row switch the schedule off. The member connects the NAS again from **Knowledge > Documents**; then turn the trigger back on and save it.
+
+## Which servers give folders an id {#folder-ids}
+
+Tale follows a folder through a rename by an id the server gives it. A server that gives none is refused with **The server gives its folders no id**, and nothing is written: without ids, a renamed folder would look like one folder gone and another one new.
+
+| Server | Gives folders an id |
+| --- | --- |
+| Nextcloud and ownCloud | Yes, as the folder's file id. |
+| Tale's own WebDAV server, for example another Tale as the source | Yes. |
+| Apache's WebDAV module (`mod_dav`) | No. |
+| A Synology NAS with the WebDAV Server package | Not known. Synology documents no folder id for it, and we have not tested one. |
+
+[Use a Synology NAS with Tale](/self-hosted/configuration/synology-nas#folder-id-check) shows how to ask your own server. Tale does not guess an id from a folder's path.
+
+## When the NAS is down, or a run fails {#failures}
+
+A run fails only when the base folder cannot be listed or every folder failed, so a bad folder never stops the rest. The run's page says why in these words, and a folder's own failure is in its row.
+
+| The run says | What to do |
+| --- | --- |
+| **The member isn't active in this organization** | Name an active member of the organization in the trigger's fixed input. |
+| **Projects can't be changed by this run** | A run you started with **Run now** changes projects with your rights: start it as an Editor or higher, or let the schedule run it. |
+| **The WebDAV connection can't be used** | The member connects the NAS again from **Knowledge > Documents**; your operator may have to admit the address first. |
+| **The WebDAV server didn't answer** | Check that the NAS is on and reachable from Tale. The next scheduled run tries again, and this failure never counts toward the pause. |
+| **The base folder couldn't be read** | Check that the folder exists, was not renamed, and that the connection's account may read it. |
+| **The server gives its folders no id** | See [Which servers give folders an id](#folder-ids). |
+| **No folder could be handled** | Every folder failed. Fix what the first one says, then run again. |
+
+While the NAS is down, the syncs of the projects fail as any WebDAV sync does, and the projects keep the files they have. [When a sync stops working](/platform/knowledge/webdav-import#when-a-sync-stops-working) explains what each member sees.
+
+## Limits {#limits}
+
+| Limit | Value |
+| --- | --- |
+| Folders handled in one run | 500, in path order |
+| Folders handled at once | 4 |
+| Time one run keeps starting folders | 5 minutes; a folder not reached is reported as failed and the next run goes on |
+| Length of a project name | 80 characters |

@@ -129,6 +129,10 @@ Einen Server, der nur nicht erreichbar ist, lastet Tale nie dem Passwort an: Ein
 
 Das Mitglied, dem die Verbindung gehört, wird außerdem über die Glocke und per E-Mail benachrichtigt: sofort, wenn der Server das gespeicherte Passwort ablehnt, sonst sobald die Synchronisierung eine Stunde lang fehlschlägt ([Benachrichtigungen per E-Mail erhalten](/de/platform/member/preferences#notification-email)).
 
+## Jedem Ordner ein eigenes Projekt geben {#project-per-folder}
+
+Statt einen Ordner in die Bibliothek zu importieren, kann eine Automatisierung aus jedem Ordner in einem NAS-Ordner ein Projekt machen, das seinen Namen trägt und nur seine eigenen Dateien enthält. Sie liest das NAS mit der Verbindung des Mitglieds, das du nennst; diese Verbindung muss also bestehen bleiben, und der Server muss seinen Ordnern eine ID geben. [Aus jedem Ordner deines NAS ein Projekt machen](/de/platform/automations/projects-from-folders) führt dich durch die Einrichtung.
+
 ## Alternativen
 
 - Kopiere die Dateien vom NAS auf deinen Computer und nutze **Dokumente hochladen > Von deinem Gerät**. Nichts braucht eine Freigabe, und nichts bleibt synchron.

@@ -3,7 +3,7 @@ title: Automation templates
 description: Browse the automations Tale ships, preview what each one does and needs, and make one your own in a few questions, as a draft or started at once.
 ---
 
-A new organization starts with no automations. Everything Tale ships — mail syncs, inbox triage, issue syncs, code review, digests and notifications — is a template in one catalog. You preview a template, answer a few questions such as the project it serves, the mailbox it reads or when it runs, and Tale creates it as your own automation, which you change like any other. Only the Owner, Admin and Developer roles create automations.
+A new organization starts with no automations. Everything Tale ships — mail syncs, inbox triage, issue syncs, code review, digests, notifications and projects from NAS folders — is a template in one catalog. You preview a template, answer a few questions such as the project it serves, the mailbox it reads or when it runs, and Tale creates it as your own automation, which you change like any other. Only the Owner, Admin and Developer roles create automations.
 
 ## Browse the catalog
 
@@ -188,6 +188,20 @@ Each time a task is created in the project you pick, a language model reads its 
 ### Answer questions from your documents {#answer-questions}
 
 When a task is created in the project you pick and its title ends with a question mark, it searches the organization's documents and comments an answer drawn only from what it found, naming its sources, or says plainly that the documents do not answer it. Other new tasks are left alone.
+
+### Projects from folders {#folder-projects-sync-projects}
+
+Keeps one project for each folder directly inside a folder of your NAS, every hour to start with. A new folder gets a project named after it, a folder renamed on the NAS renames its project at the next run, and each project is filled with the files of its own folder and no other. It needs no connector, but a member must have connected the NAS under **Knowledge > Documents**, and the NAS's WebDAV server must give its folders an id. Nothing is written to the NAS, and no project is ever deleted.
+
+| Question | What it decides |
+| --- | --- |
+| **Member whose NAS connection reads the folders** | The member whose connection reads the NAS. They can connect it after you create the automation. |
+| **Base folder** | The NAS folder whose direct subfolders become projects, such as `/Clients`. It can stay empty at first. |
+| **Open to these teams** | The teams a new project is open to, by ID, one per line. Empty opens it to every member. |
+| **When a folder is gone** | Keep the project and report it, or archive it. |
+| **When** | How often it runs, every hour to start with. |
+
+Until the NAS is connected and the base folder is named, each run succeeds and says what is missing, so you can create the automation ahead of time. [Turn every folder of your NAS into a project](/platform/automations/projects-from-folders) explains each question, the result of a run and what to do when one fails.
 
 ## Notifications
 

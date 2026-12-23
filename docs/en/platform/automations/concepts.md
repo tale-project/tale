@@ -87,6 +87,8 @@ Four types are built in, and every connector action and platform native — know
 
 **`notify.member`** tells members of the organization something — a title, words and a link — in their notifications and by email, once each time the step runs. See [Notify members from an automation](/platform/automations/notify-members).
 
+**`folder-projects.sync`** keeps projects in step with the folders of a WebDAV server such as a NAS: one project for each folder directly inside a base folder, named after it, with a sync of its own folder. It works under the NAS connection of one member. See [Turn every folder of your NAS into a project](/platform/automations/projects-from-folders).
+
 ### Structured and unstructured output
 
 A **structured** output has named fields that you can reference with `nodes.<id>.output.<field>`. An **unstructured** output is free text. Reference it through `nodes.<id>.output.text` in a string expression; do not treat it as an object with additional fields.

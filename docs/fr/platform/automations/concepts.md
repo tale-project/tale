@@ -87,6 +87,8 @@ Quatre types sont intégrés, et chaque action de connector comme chaque capacit
 
 **`notify.member`** fait savoir quelque chose à des membres de l’organisation — un titre, un texte et un lien — dans leurs notifications et par e-mail, une fois à chaque exécution de l’étape. Voir [Notifier des membres depuis une automatisation](/fr/platform/automations/notify-members).
 
+**`folder-projects.sync`** garde des projets en phase avec les dossiers d’un serveur WebDAV, comme un NAS : un projet pour chaque dossier situé directement dans un dossier de base, nommé d’après lui, avec une synchronisation de son propre dossier. Il travaille avec la connexion NAS d’un membre. Voir [Transformer chaque dossier de ton NAS en projet](/fr/platform/automations/projects-from-folders).
+
 ### Sortie structurée et non structurée
 
 Une sortie **structurée** possède des champs nommés, accessibles avec `nodes.<id>.output.<field>`. Une sortie **non structurée** contient du texte libre. Référence-la avec `nodes.<id>.output.text` dans une expression textuelle ; ne la traite pas comme un objet possédant d’autres champs.

@@ -1,0 +1,137 @@
+---
+title: Aus jedem Ordner deines NAS ein Projekt machen
+description: Lege für jeden Ordner eines NAS-Ordners ein Projekt an, das seinen Namen trägt und nur seine eigenen Dateien enthält, mit einer Automatisierung, die Umbenennungen folgt und wartet, bis das NAS verbunden ist.
+---
+
+Tale kann für jeden Ordner innerhalb eines Ordners deines NAS ein Projekt führen, sofern der WebDAV-Server jedem Ordner eine ID gibt. Ein neuer Ordner wird zu einem Projekt, das seinen Namen trägt, ein umbenannter Ordner benennt sein Projekt um, und jedes Projekt bekommt die Dateien seines eigenen Ordners und keines anderen. Die [Vorlage](/de/platform/automations/templates#folder-projects-sync-projects) **Projekte aus Ordnern** erledigt das nach einem Zeitplan, anfangs jede Stunde. Sie liest das NAS nur: Das NAS bestimmt die Namen, und nichts, was du in Tale an einem Projekt tust, ändert einen Ordner.
+
+## Bevor du beginnst {#before-you-start}
+
+- Du bist Inhaber, Admin oder Entwickler, die Rollen, die Automatisierungen anlegen.
+- Tale erreicht den WebDAV-Server des NAS. [Von WebDAV oder einem Synology NAS importieren](/de/platform/knowledge/webdav-import) behandelt Konto und Adresse, [Ein Synology NAS mit Tale nutzen](/de/self-hosted/configuration/synology-nas), was deine Administration zuerst einrichtet.
+- Der Server gibt jedem Ordner eine ID. [Welche Server Ordnern eine ID geben](#folder-ids) sagt, welche das tun.
+- Ein Mitglied verbindet das NAS. Die Automatisierung liest die Ordner mit der Verbindung dieses Mitglieds, und auch die Synchronisierung jedes Projekts läuft darüber. Wähle jemanden, der bleibt, mit einem Konto, das die Ordner lesen darf und sonst nichts.
+
+## Einrichten {#set-up}
+
+<Steps>
+
+<Step title="Das NAS verbinden">
+
+Das Mitglied öffnet **Wissen > Dokumente**, wählt **Dokumente hochladen > Von einem WebDAV-Server** und gibt Adresse, Benutzername und Passwort ein, wie es [Den Server verbinden](/de/platform/knowledge/webdav-import#den-server-verbinden) beschreibt. Importieren muss es nichts: Die Verbindung ist alles, was die Automatisierung braucht. Du kannst die Automatisierung auch zuerst anlegen; bis das NAS verbunden ist, wartet sie.
+
+</Step>
+
+<Step title="Die Vorlage verwenden">
+
+Öffne **Automatisierungen** und wähle **Automatisierung erstellen** › **Aus einer Vorlage**. Wähle in der Kategorie **Aufgaben** die Vorlage **Projekte aus Ordnern**, dann **Vorlage verwenden**, und beantworte ihre Fragen:
+
+| Frage | Was sie entscheidet |
+| --- | --- |
+| **Mitglied, dessen NAS-Verbindung die Ordner liest** | Das Mitglied aus dem ersten Schritt. Du kannst es nennen, bevor es das NAS verbunden hat. |
+| **Basisordner** | Der NAS-Ordner, dessen direkte Unterordner zu Projekten werden, als Pfad unterhalb der Adresse der Verbindung, etwa `/Kunden`. Die Ordner in diesen Unterordnern zählen nicht. Lass ihn leer, um ihn später anzugeben. |
+| **Offen für diese Teams** | Wer die angelegten Projekte öffnen kann. Leer öffnet jedes neue Projekt für alle Mitglieder. Um neue Projekte einzuschränken, nenne Teams mit ihrer ID, eine pro Zeile, so wie `GET /api/v1/teams` sie auflistet. Die Teams eines Projekts werden beim Anlegen festgelegt, und kein späterer Lauf ändert sie. |
+| **Wenn ein Ordner verschwunden ist** | **Projekt behalten und melden** oder **Projekt archivieren**. |
+| **Wann** | Wie oft sie läuft, anfangs jede Stunde. |
+
+</Step>
+
+<Step title="Anlegen">
+
+Lass **Jetzt starten** eingeschaltet, um Version 1 live zu schalten und den Zeitplan einzuschalten, oder schalte es aus, um einen Entwurf zu behalten, den du im [Editor](/de/platform/automations/editor) live schaltest. Wähle **Automatisierung erstellen**. Eine gestartete Automatisierung, die noch nicht eingerichtet ist, meldet nur, worauf sie wartet; [Bis sie eingerichtet ist](#not-set-up) beschreibt das.
+
+</Step>
+
+<Step title="Den Basisordner angeben">
+
+Hast du **Basisordner** leer gelassen, öffne den Tab **Allgemein** der Automatisierung, ändere `baseFolder` in der [festen Eingabe](/de/platform/automations/triggers#feste-eingabe) des Triggers und speichere den Trigger. Eine neue Version braucht das nicht: Der nächste Lauf liest den Ordner, den du nennst.
+
+```json
+{
+  "member": "9c1f2a7e-4b3d-4a52-8e60-1d7c5b0a9f23",
+  "baseFolder": "/Clients",
+  "teamIds": [],
+  "onFolderGone": "leave"
+}
+```
+
+</Step>
+
+<Step title="Den ersten Lauf prüfen">
+
+Wähle im Abschnitt **Trigger** **Jetzt ausführen** und bestätige mit **Lauf starten**, oder warte auf den Zeitplan. **Jetzt ausführen** braucht eine live geschaltete Version. Öffne den Lauf im Tab **Läufe**: Seine Ausgabe zählt, was der Durchgang getan hat, und listet jeden Ordner auf. Öffne dann [Projekte](/de/platform/projects/overview) und suche für jeden Ordner ein Projekt.
+
+</Step>
+
+</Steps>
+
+## Was ein Lauf tut {#a-run}
+
+Ein Lauf liest die Ordner, die direkt im Basisordner liegen, in der Reihenfolge ihrer Pfade, höchstens 500, vier gleichzeitig und höchstens fünf Minuten lang. Mit jedem Ordner tut er das Folgende, und ein Ordner, der scheitert, hält die anderen nie auf.
+
+- **Er findet das Projekt eines Ordners über die ID, die der Server dem Ordner gibt**, nie über Name oder Pfad. Ein Ordner ohne Projekt bekommt eines, benannt nach dem Ordner. Der Name wird zuvor von überzähligem Leerraum befreit und bei 80 Zeichen mit Auslassungspunkten gekürzt, weil ein Projektname nicht länger sein darf. Ein geplanter Lauf legt das Projekt als die Automatisierung selbst an, nicht als Person.
+- **Er benennt das Projekt um, wenn der Name des Ordners abweicht.** Das NAS entscheidet, und nur in eine Richtung: Eine Umbenennung auf dem NAS erreicht das Projekt beim nächsten Lauf, ein von Hand in Tale geänderter Name wird beim nächsten Lauf zurückgesetzt, und nichts in Tale benennt je einen Ordner um. Stimmt der Name schon, wird nichts geschrieben.
+- **Er gibt dem Projekt eine Synchronisierung seines eigenen Ordners.** Die Dateien dieses Ordners erscheinen direkt unter **Dateien** des Projekts, ohne einen Ordner mit dem Namen des NAS-Ordners, und nur dort: In die Bibliothek kommen sie nicht. Im Projekt lassen sie sich nicht löschen; entferne sie auf dem NAS. [So arbeitet eine Synchronisierung](/de/platform/knowledge/webdav-import#so-arbeitet-eine-synchronisierung) sagt, wann sie ankommen.
+- **Er lässt ein archiviertes Projekt in Ruhe.** Es wird weder umbenannt noch synchronisiert, und sein Ordner wird als übersprungen gemeldet. Stelle das Projekt wieder her, damit der nächste Lauf nachzieht. Archiviere ein Projekt, das du nicht mehr brauchst, statt es zu löschen: Solange sein Ordner auf dem NAS liegt, würde der nächste Lauf wieder ein Projekt dafür anlegen.
+
+Die Ausgabe des Laufs hält das Ergebnis fest:
+
+| Feld | Was es sagt |
+| --- | --- |
+| `configured` | `true`, oder `false`, solange die Automatisierung noch nicht eingerichtet ist; dann sagt `note`, was fehlt. |
+| `created`, `renamed`, `unchanged` | Wie viele Projekte der Durchgang angelegt, umbenannt und unverändert gelassen hat. |
+| `skipped` | Ordner, deren Projekt archiviert ist. |
+| `failed` | Ordner, die gescheitert sind. Ihre Zeilen in `folders` sagen, warum; die anderen liefen weiter. |
+| `gone` | Projekte, deren Ordner der Server nicht mehr auflistet. |
+| `truncated` | `true`, wenn der Basisordner mehr als 500 Ordner enthält: Die nach dem 500., in der Reihenfolge der Pfade, bekommen kein Projekt. Verteile die Ordner auf mehrere Basisordner und verwende die Vorlage für jeden einmal. |
+| `folders` | Eine Zeile pro Ordner: sein `name`, `path` und `remoteId`, die `projectId` und eine `action`, eine von `created`, `renamed`, `unchanged`, `skipped`, `failed` oder `gone`. Eine gescheiterte Zeile hat zusätzlich einen `error`. |
+
+## Wenn ein Ordner verschwunden ist {#folder-gone}
+
+Ein Projekt, dessen Ordner der Server im Basisordner nicht mehr auflistet, wird als `gone` gemeldet und standardmäßig so belassen, wie es ist. Wähle unter **Wenn ein Ordner verschwunden ist** **Projekt archivieren**, um es stattdessen zu archivieren; seine Synchronisierung ruht, solange es archiviert ist. Kein Projekt wird je gelöscht. Auch ein Ordner, den du aus dem Basisordner heraus verschiebst, gilt als verschwunden.
+
+Aus einer Auflistung, die leer zurückkam, bei 500 Ordnern abgeschnitten wurde oder für einen aufgelisteten Ordner keine ID enthält, folgt nie, dass etwas verschwunden ist. Eine NAS-Freigabe, die eine Stunde lang nicht eingehängt ist, sieht aus wie ein leerer Ordner und darf nicht jedes Projekt archivieren.
+
+## Bis sie eingerichtet ist {#not-set-up}
+
+Die Automatisierung ist eingerichtet, wenn zwei Dinge stimmen: Das Mitglied hat das NAS verbunden, und ein Basisordner ist angegeben. Bis dahin ist jeder Lauf erfolgreich, ändert nichts und sagt, was von beidem fehlt, mit `configured: false` und einem Satz in `note`, etwa `Not set up yet: no base folder is named, so there is nothing to read.` Solche Läufe zählen nie für die [Pause eines Zeitplans](/de/platform/automations/triggers#wenn-sich-ein-zeitplan-selbst-pausiert). Du kannst die Automatisierung also anlegen, auch gestartet, bevor das NAS bereit ist. Sie beginnt zu arbeiten, sobald der letzte fehlende Teil da ist, mit dem nächsten Lauf.
+
+Eine Verbindung, die das NAS abgelehnt hat, wartet nicht. Nimmt das NAS das gespeicherte Passwort nicht mehr an, scheitert der Lauf mit **Die WebDAV-Verbindung ist nicht nutzbar**, und fünf solche Läufe hintereinander schalten den Zeitplan aus. Das Mitglied verbindet das NAS unter **Wissen > Dokumente** erneut; schalte danach den Trigger wieder ein und speichere ihn.
+
+## Welche Server Ordnern eine ID geben {#folder-ids}
+
+Tale folgt einem Ordner durch eine Umbenennung über eine ID, die der Server ihm gibt. Ein Server, der keine gibt, wird mit **Der Server gibt seinen Ordnern keine ID** abgelehnt, und es wird nichts geschrieben: Ohne IDs sähe ein umbenannter Ordner aus wie ein verschwundener und ein neuer.
+
+| Server | Gibt Ordnern eine ID |
+| --- | --- |
+| Nextcloud und ownCloud | Ja, als Datei-ID des Ordners. |
+| Der WebDAV-Server von Tale selbst, etwa ein anderes Tale als Quelle | Ja. |
+| Das WebDAV-Modul von Apache (`mod_dav`) | Nein. |
+| Ein Synology NAS mit dem Paket WebDAV Server | Nicht bekannt. Synology dokumentiert dafür keine Ordner-ID, und wir haben keines getestet. |
+
+[Ein Synology NAS mit Tale nutzen](/de/self-hosted/configuration/synology-nas#folder-id-check) zeigt, wie du deinen eigenen Server fragst. Tale rät keine ID aus dem Pfad eines Ordners.
+
+## Wenn das NAS ausfällt oder ein Lauf scheitert {#failures}
+
+Ein Lauf scheitert nur, wenn sich der Basisordner nicht auflisten lässt oder jeder Ordner gescheitert ist; ein schlechter Ordner hält den Rest also nie auf. Die Seite des Laufs nennt den Grund in diesen Worten, und das Scheitern eines einzelnen Ordners steht in seiner Zeile.
+
+| Der Lauf sagt | Was zu tun ist |
+| --- | --- |
+| **Das Mitglied ist in dieser Organisation nicht aktiv** | Nenne in der festen Eingabe des Triggers ein aktives Mitglied der Organisation. |
+| **Dieser Lauf darf keine Projekte ändern** | Ein Lauf, den du mit **Jetzt ausführen** gestartet hast, ändert Projekte mit deinen Rechten: Starte ihn als Redakteur oder mit einer höheren Rolle, oder lass den Zeitplan ihn ausführen. |
+| **Die WebDAV-Verbindung ist nicht nutzbar** | Das Mitglied verbindet das NAS unter **Wissen > Dokumente** erneut; womöglich muss deine Administration die Adresse zuerst freigeben. |
+| **Der WebDAV-Server hat nicht geantwortet** | Prüfe, ob das NAS eingeschaltet und von Tale aus erreichbar ist. Der nächste geplante Lauf versucht es erneut, und dieser Fehler zählt nie für die Pause. |
+| **Der Basisordner konnte nicht gelesen werden** | Prüfe, ob der Ordner existiert und nicht umbenannt wurde und ob das Konto der Verbindung ihn lesen darf. |
+| **Der Server gibt seinen Ordnern keine ID** | Siehe [Welche Server Ordnern eine ID geben](#folder-ids). |
+| **Kein Ordner konnte verarbeitet werden** | Jeder Ordner ist gescheitert. Behebe, was der erste meldet, und führe den Lauf dann erneut aus. |
+
+Während das NAS ausfällt, scheitern die Synchronisierungen der Projekte wie jede WebDAV-Synchronisierung, und die Projekte behalten die Dateien, die sie haben. [Wenn eine Synchronisierung stehen bleibt](/de/platform/knowledge/webdav-import#wenn-eine-synchronisierung-stehen-bleibt) erklärt, was jedes Mitglied sieht.
+
+## Grenzen {#limits}
+
+| Grenze | Wert |
+| --- | --- |
+| Ordner, die ein Lauf verarbeitet | 500, in der Reihenfolge der Pfade |
+| Ordner, die gleichzeitig verarbeitet werden | 4 |
+| Zeit, in der ein Lauf weitere Ordner anfängt | 5 Minuten; ein Ordner, der nicht mehr drankommt, wird als gescheitert gemeldet, und der nächste Lauf macht weiter |
+| Länge eines Projektnamens | 80 Zeichen |
