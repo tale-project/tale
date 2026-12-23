@@ -191,11 +191,11 @@ When a task is created in the project you pick and its title ends with a questio
 
 ### Projects from folders {#folder-projects-sync-projects}
 
-Keeps one project for each folder directly inside a folder of your NAS, every hour to start with. A new folder gets a project named after it, a folder renamed on the NAS renames its project at the next run, and each project is filled with the files of its own folder and no other. It needs no connector, but a member must have connected the NAS under **Knowledge > Documents**, and the NAS's WebDAV server must give its folders an id. Nothing is written to the NAS, and no project is ever deleted.
+Keeps one project for each folder directly inside a folder of your NAS, every hour to start with. A new folder gets a project named after it, a folder renamed on the NAS renames its project at the next run, and each project is filled with the files of its own folder and no other. It needs no connector, but a member must have connected the NAS under **Knowledge > Documents**, and the NAS's WebDAV server must give its folders an id. Nothing is written to the NAS, and no project is ever deleted. A project you delete while its folder is still on the NAS is made again at the next run, so archive it instead. A sync of the library or of another project that holds the base folder, or a folder above it, stops the run before it makes anything: stop that sync first.
 
 | Question | What it decides |
 | --- | --- |
-| **Member whose NAS connection reads the folders** | The member whose connection reads the NAS. They need the Editor role or higher, and a team you list if you restrict the projects. They can connect the NAS after you create the automation. Name only a member who agrees. |
+| **Member whose NAS connection reads the folders** | The member whose connection reads the NAS. They need the Editor role or higher, and a team you list if you restrict the projects. They can connect the NAS after you create the automation. Unless you are an Owner or Admin, you can name only yourself: a person's own NAS connection is used only by automations that person, or an admin, has set up. |
 | **Base folder** | The NAS folder whose direct subfolders become projects, such as `/Clients`. It can stay empty at first. |
 | **Open to these teams** | The teams a new project is open to, by ID, one per line. Empty opens it to every member. |
 | **When a folder is gone** | Keep the project and report it, or archive it. |

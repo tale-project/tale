@@ -12,7 +12,8 @@ Tale can keep one project for each folder inside a folder of your NAS, as long a
 - The server gives every folder an id. [Which servers give folders an id](#folder-ids) says which do.
 - One member connects the NAS. The automation reads the folders with that member's connection, and each project's sync runs under it too. Choose someone who stays, with an account that may read the folders and nothing more.
 - That member has the Editor role or higher. When you open the projects to teams, they also belong to one of those teams, unless they are an Owner or Admin. Each project's sync runs with their rights, so a member who may not edit the projects stops the run before it makes one.
-- Name only a member who agrees. Every run reads the NAS with that member's connection, and nothing checks who named them: anyone who may create automations can name any member. The files of the NAS folders become readable by everyone who can open the projects.
+- No sync of the library or of another project holds the base folder, or a folder above it, such as the whole NAS. A server folder is synced once, so every folder of the base folder would be refused its own sync: the run stops before it makes a project and says so. Stop that sync, or choose another base folder.
+- A person's own NAS connection is used only by automations that person, or an admin, has set up. Unless you are an Owner or Admin, you can name only yourself: the template refuses another member, a trigger you save with another member is refused too, and a run is refused when someone else saved the version that runs ([When the NAS is down, or a run fails](#failures)). The files of the NAS folders become readable by everyone who can open the projects, so choose the member and the folder with that in mind.
 
 ## Set it up {#set-up}
 
@@ -30,8 +31,8 @@ Open **Automations** and select **Create automation** › **From a template**. I
 
 | Question | What it decides |
 | --- | --- |
-| **Member whose NAS connection reads the folders** | The member from the first step. You can name them before they have connected the NAS. |
-| **Base folder** | The NAS folder whose direct subfolders become projects, as a path below the connection's address, such as `/Clients`. The folders inside those subfolders do not count. Leave it empty to name it later. |
+| **Member whose NAS connection reads the folders** | The member from the first step. You can name them before they have connected the NAS. Unless you are an Owner or Admin, you can name only yourself. |
+| **Base folder** | The NAS folder whose direct subfolders become projects, as a path below the connection's address, such as `/Clients`. The folders inside those subfolders do not count. No sync of the library or of another project may hold it, or a folder above it. Leave it empty to name it later. |
 | **Open to these teams** | Who can open the projects it makes. Empty opens every new project to all members. To restrict new projects, name teams by their ID, one per line, as `GET /api/v1/teams` lists them, and make sure the member above belongs to one of them. A project's teams are set when it is made and no later run changes them. |
 | **When a folder is gone** | **Keep the project and report it**, or **Archive the project**. |
 | **When** | How often it runs, every hour to start with. |
@@ -57,7 +58,7 @@ When you left **Base folder** empty, open the automation's **General** tab and c
 }
 ```
 
-Name the member by user id alone, as above. A `user:` or `api-key:` in front of it names nobody, and the run fails with **The member isn't active in this organization**.
+Name the member by user id alone, as above. A `user:` or `api-key:` in front of it names nobody, and the run fails with **The member isn't active in this organization**. To name another member you must be that member, or an Owner or Admin: a trigger you save with another member is refused.
 
 </Step>
 
@@ -76,7 +77,8 @@ A run reads the folders directly inside the base folder, in path order, at most 
 - **Finds the folder's project by the id the server gives the folder**, never by its name or path. A folder without a project gets one, named after the folder. A name is trimmed first and cut at 80 characters with an ellipsis, because a project name holds no more. Marks that redraw the text beside them, such as a right-to-left override, are left out, and a folder whose name draws nothing fails alone. A scheduled run makes the project as the automation itself, not as a person.
 - **Renames the project when the folder's name differs.** The NAS decides, in one direction: a rename on the NAS reaches the project at the next run, a name changed by hand in Tale is set back at the next run, and nothing in Tale ever renames a folder. A name that is already right writes nothing. The project keeps its files: its sync finds the folder under its new name by the folder's id, so no file is read again. [What a rename, a move or a new address does](#follows) lists the cases.
 - **Gives the project one sync of its own folder.** The files of that folder appear directly in the project's **Knowledge** tab, with no folder named after the NAS folder, and only there: the library does not receive them. They cannot be deleted in the project; remove them on the NAS. [How a sync works](/platform/knowledge/webdav-import#how-a-sync-works) says when they arrive.
-- **Leaves an archived project alone.** It is neither renamed nor synced, and its folder is reported as skipped. Restore the project to let the next run catch up. Archive a project you no longer need rather than deleting it: while its folder is still on the NAS, the next run would make a project for it again.
+- **Leaves an archived project alone.** It is neither renamed nor synced, and its folder is reported as skipped. Restore the project to let the next run catch up.
+- **Makes again a project you delete.** A project you delete while its folder is still on the NAS is made again at the next run, and its files fail to sync until the deleted project's documents are gone: the retention policy removes them, or you do, if you kept them in the library. Archive a project you no longer need instead of deleting it.
 
 The run's output holds the result:
 
@@ -138,6 +140,8 @@ A run fails only when the base folder cannot be listed or every folder failed, s
 | --- | --- |
 | **The member isn't active in this organization** | Name an active member of the organization in the trigger's fixed input. |
 | **The member can't sync these projects** | The member's role may not add files to the knowledge base, or they belong to none of the teams you named. Name a member with the Editor role or higher who belongs to one of the teams, or an Admin, or leave the teams empty. Nothing was made. |
+| **This automation can't use that member's connection** | A person's own NAS connection is used only by automations that person, or an admin, has set up. The version that runs was last saved by someone else, or someone else started this run by hand and named the member. Ask the member, or an Owner or Admin, to save a new version of the automation or to create it again from the template. The connection was not opened and nothing was made. |
+| **A sync already holds the base folder** | A sync of the library or of another project covers the base folder or a folder above it. Stop that sync, or name another base folder. Nothing was made. |
 | **Projects can't be changed by this run** | A run you started with **Run now** changes projects with your rights: start it as an Editor or higher, or let the schedule run it. |
 | **The WebDAV connection can't be used** | The member connects the NAS again from **Knowledge > Documents**; your operator may have to admit the address first. |
 | **The WebDAV server didn't answer** | Check that the NAS is on and reachable from Tale. The next scheduled run tries again, and this failure never counts toward the pause. |

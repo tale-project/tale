@@ -12,7 +12,8 @@ Tale peut créer et tenir à jour un projet pour chaque dossier situé dans un d
 - Le serveur donne un identifiant à chaque dossier. [Quels serveurs donnent un identifiant aux dossiers](#folder-ids) dit lesquels le font.
 - Un membre connecte le NAS. L’automatisation lit les dossiers avec la connexion de ce membre, et la synchronisation de chaque projet s’exécute elle aussi avec elle. Choisis quelqu’un qui reste, avec un compte qui peut lire les dossiers et rien d’autre.
 - Ce membre a le rôle Éditeur ou un rôle supérieur. Quand tu ouvres les projets à des équipes, il appartient aussi à l’une d’elles, sauf s’il est Propriétaire ou Admin. La synchronisation de chaque projet s’exécute avec ses droits : un membre qui n’a pas le droit de modifier les projets arrête l’exécution avant qu’elle en crée un.
-- Désigne seulement un membre qui est d’accord. Chaque exécution lit le NAS avec la connexion de ce membre, et rien ne vérifie qui l’a désigné : quiconque peut créer des automatisations peut désigner n’importe quel membre. Les fichiers des dossiers du NAS deviennent lisibles par tous ceux qui peuvent ouvrir les projets.
+- Aucune synchronisation de la bibliothèque ou d’un autre projet n’occupe le dossier de base, ni un dossier au-dessus, comme l’ensemble du NAS. Un dossier du serveur n’est synchronisé qu’une fois : chaque dossier du dossier de base se verrait refuser sa propre synchronisation. L’exécution s’arrête donc avant de créer un projet et le dit. Arrête cette synchronisation, ou choisis un autre dossier de base.
+- La connexion NAS d’une personne n’est utilisée que par les automatisations que cette personne, ou un admin, a mises en place. Si tu n’es ni Propriétaire ni Admin, tu ne peux désigner que toi-même : le modèle refuse un autre membre, un déclencheur que tu enregistres avec un autre membre est refusé lui aussi, et une exécution est refusée quand quelqu’un d’autre a enregistré la version qui s’exécute ([Quand le NAS est arrêté ou qu’une exécution échoue](#failures)). Les fichiers des dossiers du NAS deviennent lisibles par tous ceux qui peuvent ouvrir les projets ; choisis le membre et le dossier en en tenant compte.
 
 ## Mettre en place {#set-up}
 
@@ -30,8 +31,8 @@ Ouvre **Automatisations** et choisis **Créer une automatisation** › **À part
 
 | Question | Ce qu’elle décide |
 | --- | --- |
-| **Membre dont la connexion NAS lit les dossiers** | Le membre de la première étape. Tu peux le désigner avant qu’il ait connecté le NAS. |
-| **Dossier de base** | Le dossier du NAS dont les sous-dossiers directs deviennent des projets, sous forme de chemin sous l’adresse de la connexion, par exemple `/Clients`. Les dossiers à l’intérieur de ces sous-dossiers ne comptent pas. Laisse-le vide pour l’indiquer plus tard. |
+| **Membre dont la connexion NAS lit les dossiers** | Le membre de la première étape. Tu peux le désigner avant qu’il ait connecté le NAS. Si tu n’es ni Propriétaire ni Admin, tu ne peux désigner que toi-même. |
+| **Dossier de base** | Le dossier du NAS dont les sous-dossiers directs deviennent des projets, sous forme de chemin sous l’adresse de la connexion, par exemple `/Clients`. Les dossiers à l’intérieur de ces sous-dossiers ne comptent pas. Aucune synchronisation de la bibliothèque ou d’un autre projet ne doit l’occuper, ni un dossier au-dessus. Laisse-le vide pour l’indiquer plus tard. |
 | **Ouvert à ces équipes** | Qui peut ouvrir les projets créés. Vide, chaque nouveau projet est ouvert à tous les membres. Pour restreindre les nouveaux projets, indique des équipes par leur identifiant, un par ligne, tel que `GET /api/v1/teams` les liste, et vérifie que le membre ci-dessus appartient à l’une d’elles. Les équipes d’un projet sont fixées à sa création, et aucune exécution ultérieure ne les change. |
 | **Quand un dossier a disparu** | **Garder le projet et le signaler**, ou **Archiver le projet**. |
 | **Quand** | À quelle fréquence il s’exécute, toutes les heures pour commencer. |
@@ -57,7 +58,7 @@ Si tu as laissé **Dossier de base** vide, ouvre l’onglet **Général** de l�
 }
 ```
 
-Désigne le membre par son seul identifiant d’utilisateur, comme ci-dessus. Un `user:` ou un `api-key:` devant lui ne désigne personne, et l’exécution échoue avec **Le membre n’est pas actif dans cette organisation**.
+Désigne le membre par son seul identifiant d’utilisateur, comme ci-dessus. Un `user:` ou un `api-key:` devant lui ne désigne personne, et l’exécution échoue avec **Le membre n’est pas actif dans cette organisation**. Désigner un autre membre suppose d’être ce membre, ou Propriétaire ou Admin : un déclencheur que tu enregistres avec un autre membre est refusé.
 
 </Step>
 
@@ -76,7 +77,8 @@ Une exécution lit les dossiers situés directement dans le dossier de base, dan
 - **Elle retrouve le projet d’un dossier grâce à l’identifiant que le serveur donne au dossier**, jamais par son nom ni son chemin. Un dossier sans projet en reçoit un, nommé d’après le dossier. Le nom est d’abord débarrassé de ses espaces superflus et coupé à 80 caractères avec des points de suspension, car un nom de projet n’en contient pas plus. Les caractères qui réorganisent le texte voisin, comme un forçage de droite à gauche, sont retirés, et un dossier dont le nom n’affiche rien échoue seul. Une exécution planifiée crée le projet au nom de l’automatisation elle-même, et non d’une personne.
 - **Elle renomme le projet quand le nom du dossier diffère.** C’est le NAS qui décide, et dans un seul sens : un renommage sur le NAS atteint le projet à l’exécution suivante, un nom modifié à la main dans Tale est rétabli à l’exécution suivante, et rien dans Tale ne renomme jamais un dossier. Quand le nom est déjà bon, rien n’est écrit. Le projet garde ses fichiers : sa synchronisation retrouve le dossier sous son nouveau nom grâce à son identifiant, donc aucun fichier n’est relu. [Ce que fait un renommage, un déplacement ou une nouvelle adresse](#follows) énumère les cas.
 - **Elle donne au projet une synchronisation de son propre dossier.** Les fichiers de ce dossier apparaissent directement dans l’onglet **Connaissances** du projet, sans dossier portant le nom du dossier du NAS, et seulement là : la bibliothèque ne les reçoit pas. Ils ne peuvent pas être supprimés dans le projet ; supprime-les sur le NAS. [Comment fonctionne une synchronisation](/fr/platform/knowledge/webdav-import#comment-fonctionne-une-synchronisation) dit quand ils arrivent.
-- **Elle ne touche pas à un projet archivé.** Il n’est ni renommé ni synchronisé, et son dossier est signalé comme ignoré. Restaure le projet pour que l’exécution suivante le rattrape. Archive un projet dont tu n’as plus besoin au lieu de le supprimer : tant que son dossier est sur le NAS, l’exécution suivante créerait de nouveau un projet pour lui.
+- **Elle ne touche pas à un projet archivé.** Il n’est ni renommé ni synchronisé, et son dossier est signalé comme ignoré. Restaure le projet pour que l’exécution suivante le rattrape.
+- **Elle recrée un projet que tu supprimes.** Un projet que tu supprimes alors que son dossier est encore sur le NAS est recréé à l’exécution suivante, et ses fichiers ne se synchronisent pas tant que les documents du projet supprimé n’ont pas disparu : la politique de conservation les retire, ou toi, si tu les as gardés dans la bibliothèque. Archive un projet dont tu n’as plus besoin au lieu de le supprimer.
 
 La sortie de l’exécution contient le résultat :
 
@@ -138,6 +140,8 @@ Une exécution n’échoue que si le dossier de base ne peut pas être listé ou
 | --- | --- |
 | **Le membre n’est pas actif dans cette organisation** | Désigne un membre actif de l’organisation dans l’entrée fixe du déclencheur. |
 | **Le membre ne peut pas synchroniser ces projets** | Le rôle du membre ne permet pas d’ajouter des fichiers à la base de connaissances, ou il n’appartient à aucune des équipes que tu as indiquées. Désigne un membre qui a le rôle Éditeur ou un rôle supérieur et appartient à l’une des équipes, ou un Admin, ou laisse les équipes vides. Rien n’a été créé. |
+| **Cette automatisation ne peut pas utiliser la connexion de ce membre** | La connexion NAS d’une personne n’est utilisée que par les automatisations que cette personne, ou un admin, a mises en place. La version qui s’exécute a été enregistrée en dernier par quelqu’un d’autre, ou quelqu’un d’autre a lancé cette exécution à la main en désignant ce membre. Demande au membre, ou à un Propriétaire ou un Admin, d’enregistrer une nouvelle version de l’automatisation ou de la recréer depuis le modèle. La connexion n’a pas été ouverte et rien n’a été créé. |
+| **Une synchronisation occupe déjà le dossier de base** | Une synchronisation de la bibliothèque ou d’un autre projet couvre le dossier de base ou un dossier au-dessus. Arrête cette synchronisation, ou indique un autre dossier de base. Rien n’a été créé. |
 | **Cette exécution ne peut pas modifier de projets** | Une exécution lancée avec **Exécuter maintenant** modifie les projets avec tes droits : lance-la en tant qu’Éditeur ou avec un rôle supérieur, ou laisse la planification l’exécuter. |
 | **La connexion WebDAV est inutilisable** | Le membre reconnecte le NAS depuis **Connaissances > Documents** ; il se peut que ton administration doive d’abord autoriser l’adresse. |
 | **Le serveur WebDAV n’a pas répondu** | Vérifie que le NAS est allumé et joignable depuis Tale. La prochaine exécution planifiée réessaie, et cet échec ne compte jamais pour la mise en pause. |
