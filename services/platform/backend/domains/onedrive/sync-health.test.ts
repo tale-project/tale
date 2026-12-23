@@ -13,8 +13,12 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   decideFailureNotification,
   failureReason,
+  filesFailedOf,
+  loadProjectSyncHealth,
   loadSyncHealthIndex,
+  partialSyncStatus,
   resolveSyncItemListingFolderId,
+  summarizeFailedFiles,
   SYNC_FAILURE_NOTIFY_GRACE_MS,
 } from './sync-health.ts';
 
@@ -246,5 +250,168 @@ describe('loadSyncHealthIndex', () => {
     expect(index.byConfigId.get('cfg-od')?.status).toBe('failed');
     expect(index.byConfigId.get('cfg-gd')?.status).toBe('healthy');
     expect(index.byConfigId.get('cfg-dav')?.status).toBe('healthy');
+  });
+});
+
+describe('a run that left files out [ODRIVE-R19]', () => {
+  it('stamps how many files it left out, and reads the stamp back [ODRIVE-R19]', () => {
+    expect(partialSyncStatus(3)).toBe('partial: 3 file(s) failed');
+    expect(filesFailedOf(partialSyncStatus(3))).toBe(3);
+    expect(filesFailedOf(partialSyncStatus(1))).toBe(1);
+  });
+
+  it('reads no count from any other stamp [ODRIVE-R19]', () => {
+    for (const stamp of [
+      null,
+      'success',
+      'running',
+      'paused',
+      'error',
+      'needs-reauth',
+      'source-deleted',
+      'partial: file(s) failed',
+      'partial: 0 file(s) failed',
+      'partial: many file(s) failed',
+      'a partial: 2 file(s) failed',
+    ]) {
+      expect(filesFailedOf(stamp), String(stamp)).toBeNull();
+    }
+  });
+
+  describe('what the person who reads the sync is told of them', () => {
+    const failed = (fileName: string, error: string, message?: string) => ({
+      fileId: fileName,
+      fileName,
+      status: 'error' as const,
+      error,
+      ...(message === undefined ? {} : { reason: { code: 'X', message } }),
+    });
+
+    it('names the first files and their reasons, a refusal written for people before the raw answer [ODRIVE-R19]', () => {
+      expect(
+        summarizeFailedFiles([
+          { fileId: 'a', fileName: 'Offer.txt', status: 'success' },
+          failed('Annex A.txt', 'This file is already a document elsewhere.'),
+          failed('Huge.iso', 'HTTP 500 /srv/raw', 'Over the 512 MiB limit'),
+        ]),
+      ).toBe(
+        'Annex A.txt: This file is already a document elsewhere.\nHuge.iso: Over the 512 MiB limit',
+      );
+    });
+
+    it('names no more than three, and says how many more there are [ODRIVE-R19]', () => {
+      const many = ['a', 'b', 'c', 'd', 'e'].map((name) =>
+        failed(`${name}.txt`, 'Refused.'),
+      );
+      expect(summarizeFailedFiles(many)).toBe(
+        'a.txt: Refused.\nb.txt: Refused.\nc.txt: Refused.\nand 2 more files',
+      );
+      expect(summarizeFailedFiles(many.slice(0, 4))).toContain(
+        'and 1 more file',
+      );
+      expect(summarizeFailedFiles(many.slice(0, 4))).not.toContain('files');
+    });
+
+    it('keeps a name or a reason from redrawing or flooding the notice [ODRIVE-R19]', () => {
+      const text = summarizeFailedFiles([
+        failed(
+          `evil\u202Egpj.exe\n${'x'.repeat(400)}`,
+          `Refused\u202E again\n${'y'.repeat(900)}`,
+        ),
+      ]);
+      expect(text).not.toContain('\u202E');
+      expect(text?.split('\n')).toHaveLength(1);
+      expect(text?.length).toBeLessThan(600);
+    });
+
+    it('says nothing when no file failed [ODRIVE-R19]', () => {
+      expect(summarizeFailedFiles([])).toBeNull();
+      expect(
+        summarizeFailedFiles([
+          { fileId: 'a', fileName: 'Offer.txt', status: 'success' },
+          { fileId: 'b', fileName: 'Plan.txt', status: 'skipped' },
+        ]),
+      ).toBeNull();
+    });
+  });
+
+  describe('how the read of a sync tells it', () => {
+    const answer = (row: Record<string, unknown>) => {
+      const tag = () => Promise.resolve([row]);
+      return Object.assign(tag, {
+        unsafe: (text: string) => text,
+      }) as unknown as Sql;
+    };
+    const ROW = {
+      id: 'cfg-1',
+      itemPath: null,
+      status: 'active',
+      lastSyncStatus: 'success',
+      lastSyncAt: 20,
+      errorSince: null,
+      errorMessage: null,
+      ownerUserId: 'user-1',
+      ownerName: 'Ada',
+      ownerEmail: null,
+    };
+
+    it('says a project’s sync that left files out is not healthy, with how many and why, and is no failure [ODRIVE-R19]', async () => {
+      const view = await loadProjectSyncHealth(
+        answer({
+          ...ROW,
+          lastSyncStatus: 'partial: 2 file(s) failed',
+          errorMessage: 'Annex A.txt: Already a document elsewhere.',
+        }),
+        'org-1',
+        'proj-1',
+      );
+
+      expect(view).toEqual({
+        configId: 'cfg-1',
+        provider: 'webdav_remote',
+        status: 'partial',
+        needsReauth: false,
+        filesFailed: 2,
+        lastSyncAt: 20,
+        errorMessage: 'Annex A.txt: Already a document elsewhere.',
+        ownerUserId: 'user-1',
+        ownerName: 'Ada',
+      });
+    });
+
+    it('keeps saying healthy for a sync whose last run brought in everything [ODRIVE-R19]', async () => {
+      const view = await loadProjectSyncHealth(answer(ROW), 'org-1', 'proj-1');
+      expect(view).toMatchObject({ status: 'healthy', needsReauth: false });
+      expect(view).not.toHaveProperty('filesFailed');
+    });
+
+    it('says failed before it says partial, for a sync that stopped working [ODRIVE-R19]', async () => {
+      const view = await loadProjectSyncHealth(
+        answer({
+          ...ROW,
+          status: 'error',
+          lastSyncStatus: 'partial: 2 file(s) failed',
+          errorMessage: 'The server is away.',
+          errorSince: 5,
+        }),
+        'org-1',
+        'proj-1',
+      );
+      expect(view).toMatchObject({ status: 'failed' });
+      expect(view).not.toHaveProperty('filesFailed');
+    });
+
+    it('tells the library’s listing the same, so the read is one [ODRIVE-R19]', async () => {
+      const sql = answer({
+        ...ROW,
+        itemPath: 'Reports',
+        lastSyncStatus: 'partial: 1 file(s) failed',
+      });
+      const index = await loadSyncHealthIndex(sql, 'org-1');
+      expect(index.byPath.get('Reports')).toMatchObject({
+        status: 'partial',
+        filesFailed: 1,
+      });
+    });
   });
 });

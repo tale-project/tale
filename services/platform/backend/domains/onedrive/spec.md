@@ -107,18 +107,20 @@ the library, as before.
 A source file a sync knows by its path is one document of the organization. When the same file is
 already a document of the library or of another project, a project's sync neither adopts, moves nor
 refreshes it; and when it is already a document of a project, the library's sync of the same server
-does not either, whether it is a run or a one-time import. Either way the document stays where it was
-and the file counts as failed in the run's status. So a folder, or a folder inside it, is not to be
+does not either, whether it is a run or a one-time import. A project deleted with its content leaves
+its documents in no project, expired, which the next sync of the same file meets as the library's
+until the retention policy removes them. Either way the document stays where it was and the file is
+left out of the run (ODRIVE-R19). So a folder, or a folder inside it, is not to be
 synced into the library and into a project at once, whichever came first. A project's sync that knows
 its files by the key of its folder has ids of its own (WDSRC-R35) and never meets the library's
 document of the same file: registration, which refuses the second sync of a folder (WDSRC-R23), is
 what keeps the two places apart.
 
 - **Example**: Noah mirrors the whole share into the library. Alpha's sync, made without its folder's
-  id, finds `Offer.pdf` there → the library's document is untouched, and the run says one file failed.
+  id, finds `Offer.pdf` there → the library's document is untouched, and the run leaves one file out.
 - **Example**: Alpha, made without its folder's id, already mirrors `Offer.pdf`. Noah syncs the whole
   share into the library → Alpha's document stays in Alpha, bound to Alpha's sync, and the library's
-  run says one file failed.
+  run leaves one file out.
 
 ### ODRIVE-R12 · An archived project pauses its sync, and a restored one resumes it
 
@@ -201,8 +203,30 @@ folder again ends it. A source that cannot find a folder by an id is not asked a
   longer there, nothing is removed, and Alpha's **Files** tab marks the sync as failed until the folder
   is found again.
 
+### ODRIVE-R19 · A sync that left some files out says so, and is not a failed sync
+
+A run that reached its source but could not bring in some of its files, such as a file that is
+already a document elsewhere (ODRIVE-R11), one that is too large, or one the server refused, is not
+a failed run. The sync stays on, brings in every other file, and tries again at the next scan, and
+nobody is notified, since nothing has to be reconnected. A reader of a project's sync is told that it
+left files out, which is not that it is healthy: how many, and the first few by name with their
+reason, until a run brings in every file. A sync that waits for an archived project says it is paused
+instead (ODRIVE-R12), and one that stopped working is a failed sync before it is this.
+
+- **Example**: Alpha's sync of the NAS folder `Clients` brings in `Offer.pdf` and finds `Annex A.txt`
+  already a document of the library → `Offer.pdf` arrives, Alpha's **Files** tab says one file of the
+  server folder could not be synced, its dialog names `Annex A.txt` and the reason, and nobody gets a
+  notification.
+- **Example**: Ada deleted Alpha with its content, and her automation made it again while the folder
+  was still on the NAS → the new project's sync says that `Annex A.txt` is a document a deleted
+  project left behind, until the retention policy removes it, and then fills the project.
+
 ## Not yet
 
+- **A library sync that left files out is not marked**: the listings tell its folder row `partial`, as
+  they tell a project's sync, but only a project's **Files** tab marks it. **Undecided: should the
+  library mark a synced folder whose last run left files out?** A file that can never be brought in,
+  such as one that is too large, would keep the mark for as long as it stays in the folder.
 - **Connecting a Microsoft account, and renewing its access**: see the cloud import spec.
 - **Browsing OneDrive and SharePoint**, the limits of a listing, and the request allowance
   per organization (`routes.ts`, `core/onedrive/list_files.ts`).

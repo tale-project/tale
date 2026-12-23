@@ -30,6 +30,12 @@ const HEALTHY: DocumentSyncHealth = {
   ownerUserId: 'user-ada',
   ownerName: 'Ada',
 };
+const LEFT_OUT: DocumentSyncHealth = {
+  ...HEALTHY,
+  status: 'partial',
+  filesFailed: 2,
+  errorMessage: 'Annex A.txt: This file is already a document elsewhere.',
+};
 const FAILED: DocumentSyncHealth = {
   ...HEALTHY,
   status: 'failed',
@@ -226,6 +232,52 @@ describe('a project filled from a server folder', () => {
     expect(
       screen.getByRole('button', { name: 'Sync failed' }),
     ).toBeInTheDocument();
+  });
+
+  // A sync that went through and left files out is no longer "kept in step",
+  // and it is not a failure either: the line says how many files stayed out.
+  it('says how many files the sync left out, not that it is kept in step, beside a mark that opens why [FOLDER-R11]', async () => {
+    syncFixture = LEFT_OUT;
+    const { user } = render(
+      <ProjectFilesTab organizationId="org-1" projectId="project-a" />,
+    );
+
+    expect(
+      screen.getByText('2 files of the server folder could not be synced'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(STATUS_LINE)).not.toBeInTheDocument();
+    expect(
+      screen.queryByText('The sync with the server folder failed'),
+    ).not.toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole('button', { name: 'Some files could not be synced' }),
+    );
+
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent(
+      'Annex A.txt: This file is already a document elsewhere.',
+    );
+  });
+
+  it('says one file in the singular, in the live region that announces a change [FOLDER-R11]', () => {
+    syncFixture = { ...LEFT_OUT, filesFailed: 1 };
+    render(<ProjectFilesTab organizationId="org-1" projectId="project-a" />);
+
+    expect(screen.getByRole('status')).toHaveTextContent(
+      '1 file of the server folder could not be synced',
+    );
+  });
+
+  it('says a failed sync before one that left files out [FOLDER-R11]', () => {
+    // The failure is what a person has to fix first.
+    syncFixture = { ...FAILED, filesFailed: 2 };
+    render(<ProjectFilesTab organizationId="org-1" projectId="project-a" />);
+
+    expect(
+      screen.getByText('The sync with the server folder failed'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/could not be synced/)).not.toBeInTheDocument();
   });
 
   it('says the connection has to be made again when the server refused the saved password [FOLDER-R11]', () => {

@@ -646,6 +646,7 @@ syncHealth:
   badge:
     failed: Sync en échec
     needsReauth: À reconnecter
+    partial: Fichiers laissés de côté
   dialog:
     failedTitle: Échec de la synchronisation
     failedDescription: >-
@@ -656,6 +657,14 @@ syncHealth:
       La dernière synchronisation de « {name} » a échoué. Tale
       réessaie environ toutes les 15 minutes tant que le projet n’est pas
       archivé. Les détails ci-dessous disent ce qui l’empêche d’aboutir.
+    partialTitle: Certains fichiers n’ont pas pu être synchronisés
+    partialDetails: Fichiers laissés de côté
+    partialDescription: >-
+      {count, plural, one {# fichier} other {# fichiers}} de « {name} » {count,
+      plural, one {n’a pas pu être synchronisé} other {n’ont pas pu être
+      synchronisés}} lors du dernier passage. La synchronisation elle-même
+      fonctionne et synchronise le reste. Tale réessaie environ toutes les 15 minutes
+      tant que le projet n’est pas archivé.
     needsReauthTitle: Accès à {provider} expiré
     needsReauthTitleWebdav: Accès au serveur WebDAV expiré
     needsReauthDescription: >-

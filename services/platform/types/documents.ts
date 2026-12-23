@@ -13,13 +13,18 @@ export type RagStatus =
  * One cloud-sync config's health as the listings ship it (the backend's
  * `SyncHealthView`). `failed` is a config whose last run did not reach the
  * source; `needsReauth` narrows that to a dead grant — only the owner
- * reconnecting (or a re-import under another account) resumes it.
+ * reconnecting (or a re-import under another account) resumes it. `partial`
+ * is a run that reached the source and left some files out, `filesFailed` of
+ * them, which `errorMessage` names.
  */
 export interface DocumentSyncHealth {
   configId: string;
   provider: 'onedrive' | 'google_drive' | 'webdav_remote';
-  status: 'healthy' | 'failed';
+  status: 'healthy' | 'partial' | 'failed';
   needsReauth: boolean;
+  /** How many files the last run left out; present when `status` is
+   * `partial`. */
+  filesFailed?: number;
   /** Last run, successful or not. */
   lastSyncAt?: number;
   /** First failed run of the open failure episode. */

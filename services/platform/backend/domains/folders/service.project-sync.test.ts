@@ -329,6 +329,27 @@ describe('how a project’s sync is doing', () => {
     });
   });
 
+  it('tells a sync that left files out as that, with how many and why, and as no failure [FOLDER-R11]', async () => {
+    const { db } = fakeDb({
+      sync: {
+        ...SYNC_ROW,
+        lastSyncStatus: 'partial: 1 file(s) failed',
+        errorMessage: 'Annex A.txt: This file is already a document elsewhere.',
+      },
+    });
+
+    const sync = await getProjectSync(db, editor, 'proj-1');
+
+    expect(sync).toMatchObject({
+      configId: 'cfg-1',
+      status: 'partial',
+      filesFailed: 1,
+      needsReauth: false,
+      errorMessage: 'Annex A.txt: This file is already a document elsewhere.',
+      ownerName: 'Ada',
+    });
+  });
+
   it('is null for a project with no sync that is syncing [FOLDER-R11]', async () => {
     const { db } = fakeDb({ sync: null });
 

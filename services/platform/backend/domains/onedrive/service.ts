@@ -39,9 +39,11 @@ import {
   decideFailureNotification,
   emitSyncRunHints,
   notifyOwnerOfSyncFailure,
+  partialSyncStatus,
   PROJECT_SCOPED_CONFIG_TABLES,
   resolveSyncItemListingFolderId,
   settleSyncRecovery,
+  summarizeFailedFiles,
 } from './sync-health.ts';
 
 /**
@@ -300,6 +302,8 @@ export interface SyncImportOutcome {
     status: 'success' | 'skipped' | 'error';
     documentId?: string;
     error?: string;
+    /** Why a file was refused, in words Tale wrote for people. */
+    reason?: { code: string; message: string };
   }[];
 }
 
@@ -779,11 +783,12 @@ export type SyncScopeConflict =
 
 /**
  * A sync met a document of the same source file that lives in the other place:
- * a project's sync, one outside its project (in the library or in another
- * project); a sync with no project, one that belongs to a project. A document's
- * external id is unique per organization (0073), so one file is never mirrored
- * twice: the sync leaves that document exactly as it is, and the file counts as
- * failed in the run's status.
+ * a project's sync, one outside its project (in the library, in another
+ * project, or one that a deleted project left behind until the retention
+ * policy removes it, which no project holds any more); a sync with no project,
+ * one that belongs to a project. A document's external id is unique per
+ * organization (0073), so one file is never mirrored twice: the sync leaves
+ * that document exactly as it is, and the file counts as left out of the run.
  */
 export class SyncScopeConflictError extends Error {
   readonly conflict: SyncScopeConflict;
@@ -792,7 +797,7 @@ export class SyncScopeConflictError extends Error {
     super(
       conflict === 'in-project'
         ? 'This file is already a document of a project. A file is mirrored once per organization, so the library leaves it as it is.'
-        : 'This file is already a document outside this project, in the library or in another project. A file is mirrored once per organization, so this project leaves it as it is.',
+        : 'This file is already a document outside this project: one of the library, of another project, or one that a deleted project left behind and the retention policy has not removed yet. A file is mirrored once per organization, so this project leaves it as it is until that document is gone.',
     );
     this.name = 'SyncScopeConflictError';
     this.conflict = conflict;
@@ -1496,6 +1501,9 @@ export interface ReconcileResult {
   skipped: number;
   deleted: number;
   errorsCount: number;
+  /** The first files that failed, each with its reason ({@link summarizeFailedFiles}),
+   * for the sync's notice; absent when none failed. */
+  failedFiles?: string;
   /** The synced item itself is gone at the source (a definitive 404, or a
    *  trashed Drive item) — its mirror is removed and the config should
    *  deactivate. */
@@ -1619,12 +1627,14 @@ async function reconcileFolderWith(
     currentItemIds: new Set(args.files.map((f) => f.id)),
   });
 
+  const failedFiles = summarizeFailedFiles(importResult.results);
   return {
     created: importResult.successCount,
     skipped: importResult.skippedCount,
     deleted,
     errorsCount: importResult.results.filter((r) => r.status === 'error')
       .length,
+    ...(failedFiles !== null ? { failedFiles } : {}),
   };
 }
 
@@ -1787,12 +1797,14 @@ async function reconcileSingleFileWith(
     refs: strays,
   });
 
+  const failedFiles = summarizeFailedFiles(importResult.results);
   return {
     created: importResult.successCount,
     skipped: importResult.skippedCount,
     deleted,
     errorsCount: importResult.results.filter((r) => r.status === 'error')
       .length,
+    ...(failedFiles !== null ? { failedFiles } : {}),
   };
 }
 
@@ -2138,11 +2150,13 @@ export async function runSyncConfigJobWith(
       organizationId: config.organizationId,
       status: 'active',
       lastSyncAt: Date.now(),
+      // A run that left files out is still a run that worked: the sync stays
+      // on and no episode opens, but a reader is told how many files and why.
       lastSyncStatus:
         result.errorsCount > 0
-          ? `partial: ${result.errorsCount} file(s) failed`
+          ? partialSyncStatus(result.errorsCount)
           : 'success',
-      errorMessage: null,
+      errorMessage: result.failedFiles ?? null,
       errorSince: null,
       failureNotifiedAt: null,
     });

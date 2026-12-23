@@ -495,10 +495,16 @@ projects-list row ⋯ menu.
 - [ ] `PROJ-F93` · **Delete the project `Beta GmbH` with its content while its
   folder is still on the NAS, run the automation, and open Projects** → the
   run makes `Beta GmbH` again as a new project (`action: created`) with its
-  own sync; that sync reports its files as failed until the retention policy
-  has removed the deleted project's documents, and then fills the project.
-  Archive a project instead of deleting it → the next run skips it and nothing
-  is made again.
+  own sync. After its first scan the Files tab reads
+  `projects.files.syncPartial` (one file of the server folder could not be
+  synced) in place of `projects.files.syncedFromServer`, and its warning mark
+  opens `documents.syncHealth.dialog.partialTitle`, which names `Annex A.txt`
+  and says it is a document of the library, of another project or one a
+  deleted project left behind until the retention policy removes it; no bell
+  notice comes, and the list stays empty. Once the retention policy has removed
+  the deleted project's documents the next scan fills the project and the line
+  reads `projects.files.syncedFromServer` again. Archive a project instead of
+  deleting it → the next run skips it and nothing is made again.
 - [ ] `PROJ-F94` · **Swap the names of `Acme AG` and `Beta GmbH` on the NAS, run
   the automation, then each project's sync** → the project that holds
   `Offer 2026.txt` is named `Beta GmbH` now and the one that holds `Annex A.txt`

@@ -108,15 +108,19 @@ with no sync, or a stopped one, lists as it did.
 ### FOLDER-R11 · A project says how its sync is doing, to anyone who can read it
 
 A failing sync is told too, with whether it needs reconnecting and since when: the project's files
-have no folder of their own to say it. The **Files** tab words it as kept in step, failed, needing
-its connection again, or paused while the project is archived, and names a read that failed. The
-reason it opens says that Tale tries again while the project is not archived, and never that the
-notice clears itself, since a folder may be gone for good. Someone who cannot read the project is
-refused with the project's own answer (`PROJECT_FORBIDDEN`, `PROJECT_NOT_FOUND`). A project with no
-sync that is syncing has nothing to say.
+have no folder of their own to say it. So is a sync that went through and left some files out
+(ODRIVE-R19): how many, and the first few by name with their reason, and not as kept in step. The
+**Files** tab words it as kept in step, failed, needing its connection again, leaving files out, or
+paused while the project is archived, and names a read that failed. The reason a failure opens says
+that Tale tries again while the project is not archived, and never that the notice clears itself,
+since a folder may be gone for good. Someone who cannot read the project is refused with the
+project's own answer (`PROJECT_FORBIDDEN`, `PROJECT_NOT_FOUND`). A project with no sync that is
+syncing has nothing to say.
 
 - **Example**: The NAS password changed, and Alpha's sync is failing → anyone who can read Alpha sees
   it in Alpha's files; Mia, who is outside Alpha's team, is refused.
+- **Example**: Alpha's sync could not bring in `Annex A.txt` → anyone who can read Alpha sees that one
+  file of the server folder could not be synced, and its dialog names the file and why.
 
 ## Not yet
 
