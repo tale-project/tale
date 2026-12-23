@@ -185,18 +185,19 @@ export async function ensureQueues(boss: PgBoss): Promise<void> {
  * `createQueue` inserts a missing queue; it does not change `policy` on
  * one that already exists, and `updateQueue` refuses a policy change.
  * Existing deployments therefore keep `standard` on `org.scaffold` even
- * though `TASK_QUEUE_OPTIONS` says `short`. Align the row pg-boss owns —
- * do not add an app migration for its schema.
+ * though `TASK_QUEUE_OPTIONS` says `short`, and so would an instance that
+ * ran a build which made the WebDAV sync queue before it had a policy.
+ * Align the rows pg-boss owns — do not add an app migration for its schema.
  */
 export async function alignQueuePolicies(sql: Sql): Promise<void> {
   try {
     await sql`
       UPDATE pgboss.queue
       SET policy = 'short'
-      WHERE name = 'org.scaffold'
+      WHERE name IN ('org.scaffold', 'webdav.sync_config')
         AND policy IS DISTINCT FROM 'short'
     `;
   } catch (error) {
-    console.warn('[backend] could not align org.scaffold queue policy:', error);
+    console.warn('[backend] could not align the queue policies:', error);
   }
 }

@@ -18,6 +18,17 @@ describe('alignQueuePolicies', () => {
     expect(seen[0]).toContain("'short'");
   });
 
+  it('does the same for the WebDAV sync queue of a build that made it before it had a policy', async () => {
+    const seen: string[] = [];
+    const sql = ((strings: TemplateStringsArray) => {
+      seen.push(strings.join(''));
+      return Promise.resolve([]);
+    }) as unknown as Sql;
+
+    await alignQueuePolicies(sql);
+    expect(seen.join('\n')).toContain('webdav.sync_config');
+  });
+
   it('swallows a missing pgboss schema instead of failing boot', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const sql = (() =>

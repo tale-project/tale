@@ -873,11 +873,16 @@ export const TASK_QUEUE_OPTIONS: Record<TaskIdentifier, TaskQueueOptions> = {
   // heartbeat tells a killed worker's run apart within about two minutes: an
   // organization's running syncs are counted from the active jobs of its group
   // (`TASK_JOB_GROUP`), and a dead worker's would otherwise hold its share
-  // until the expiry.
+  // until the expiry. One QUEUED job per sync (`short`): the scan offers every
+  // sync a job every quarter of an hour, and a sync may wait for hours behind
+  // its organization's slots, so under the default policy (the key only
+  // throttles) each scan stacked one more job per sync, every one a whole
+  // walk of the server once it came up.
   'webdav.sync_config': {
     retryLimit: 0,
     expireInSeconds: 21_600,
     heartbeatSeconds: 60,
+    policy: 'short',
   },
   'websites.scan_due': { retryLimit: 1, expireInSeconds: 240 },
   // At-most-once per attempt: the pipeline classifies its own errors and
