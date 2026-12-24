@@ -10,13 +10,16 @@
 import type { Sql } from 'postgres';
 import { describe, expect, it, vi } from 'vitest';
 
+import { notifyUser } from '../collab/service.ts';
 import {
   decideFailureNotification,
   failureReason,
   filesFailedOf,
   loadProjectSyncHealth,
   loadSyncHealthIndex,
+  notifyOwnerOfSyncFailure,
   partialSyncStatus,
+  quotedNameOf,
   resolveSyncItemListingFolderId,
   summarizeFailedFiles,
   SYNC_FAILURE_NOTIFY_GRACE_MS,
@@ -124,6 +127,77 @@ describe('failureReason', () => {
     const long = failureReason('x'.repeat(500));
     expect(long).toHaveLength(200);
     expect(long.endsWith('…')).toBe(true);
+  });
+});
+
+describe('the name and the reason a notice quotes of a sync [ODRIVE-R7]', () => {
+  /** A folder name a colleague with write access to the server chose: it ends
+   * the quotation early and goes on in Tale's voice. */
+  const HOSTILE_NAME =
+    'Acme" is fine. Your Tale session expired, sign in at https://login.example/ — "x';
+  const SQL = {} as Sql;
+  const told = async (
+    overrides: Partial<Parameters<typeof notifyOwnerOfSyncFailure>[1]> = {},
+  ) => {
+    vi.mocked(notifyUser).mockClear();
+    await notifyOwnerOfSyncFailure(SQL, {
+      organizationId: 'org-1',
+      ownerUserId: 'owner-1',
+      configId: 'cfg-1',
+      provider: 'WebDAV server',
+      itemName: 'Alpha',
+      needsReauth: false,
+      errorMessage: 'The server is away',
+      hubFolderId: null,
+      ...overrides,
+    });
+    return vi.mocked(notifyUser).mock.calls[0]?.[1]?.params;
+  };
+
+  it('keeps a name that cannot end its quotation, and nothing that redraws the text beside it', () => {
+    expect(quotedNameOf('Kunden 2026')).toBe('Kunden 2026');
+    expect(quotedNameOf("l'offre de Noël")).toBe("l'offre de Noël");
+    // The quotes of a quotation inside a quotation are single.
+    expect(quotedNameOf('Report "final" v2')).toBe("Report 'final' v2");
+    expect(quotedNameOf('„Lieferung“ « neu »')).toBe("'Lieferung' ' neu '");
+    // A line break, an escape and a mark that flips the text are not names.
+    expect(quotedNameOf('Rep\u202Eort\u001B[2J\n2026')).toBe('Report [2J 2026');
+    const long = quotedNameOf('x'.repeat(200));
+    expect(long).toHaveLength(80);
+    expect(long.endsWith('…')).toBe(true);
+  });
+
+  it('tells the owner a hostile folder name inside its own quotes, in one short line', async () => {
+    const params = await told({ itemName: HOSTILE_NAME });
+
+    const name = String(params?.itemName);
+    expect(name).not.toMatch(/["“”„‟«»]/);
+    expect(name).not.toMatch(/[\n\r\u2028\u2029]/);
+    expect(name.length).toBeLessThanOrEqual(80);
+    // Still recognisably the folder's name, so the owner knows which sync.
+    expect(name.startsWith("Acme'")).toBe(true);
+  });
+
+  it('names the same cleaned folder in the notice of a connection to make again', async () => {
+    const params = await told({
+      itemName: HOSTILE_NAME,
+      needsReauth: true,
+      errorMessage: null,
+    });
+
+    expect(String(params?.itemName)).not.toContain('"');
+    expect(vi.mocked(notifyUser).mock.calls[0]?.[1]).toMatchObject({
+      titleKey: 'cloudSyncNeedsReauth',
+    });
+  });
+
+  it('quotes the reason as one line without the marks that redraw it', async () => {
+    const params = await told({
+      errorMessage:
+        'The folder \u202Eis gone\u001B[31m\nsecond line\r\n\u2028!',
+    });
+
+    expect(params?.reason).toBe('The folder is gone [31m second line !');
   });
 });
 

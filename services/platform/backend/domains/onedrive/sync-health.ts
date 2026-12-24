@@ -147,12 +147,37 @@ export function decideFailureNotification(
  * stack. */
 const REASON_MAX_CHARS = 200;
 
+/**
+ * The run's error as the notice quotes it: one line, at most
+ * {@link REASON_MAX_CHARS} long, without the marks that redraw the text beside
+ * it. A sentence of Tale's own can carry a name the server chose (the folder it
+ * could not find), so the reason is cleaned like any text from the server.
+ */
 export function failureReason(errorMessage: string | null): string {
-  const trimmed = (errorMessage ?? '').replace(/\s+/g, ' ').trim();
-  if (trimmed === '') return 'unknown error';
-  return trimmed.length > REASON_MAX_CHARS
-    ? `${trimmed.slice(0, REASON_MAX_CHARS - 1)}…`
-    : trimmed;
+  const reason = sanitizeUntrustedField(errorMessage ?? '', REASON_MAX_CHARS);
+  return reason === '' ? 'unknown error' : reason;
+}
+
+/** The longest a server folder's name runs in a notice: the project made from
+ * the folder is cut to the same. */
+const NOTICE_NAME_CHARS = 80;
+
+/** The double quotes a notice may wrap a name in: the English and German texts
+ * use straight ones, the French « ». */
+const DOUBLE_QUOTES = /["“”„‟«»]/g;
+
+/**
+ * A server folder's name as a notice quotes it. The name is the server's, so
+ * whoever can write in the base folder chose it: it is cut to a short line,
+ * stripped of the marks that redraw the text beside it, and its double quotes
+ * become single, as the quotes of a quotation inside a quotation do, so that
+ * it cannot end the quotation early and go on in Tale's voice.
+ */
+export function quotedNameOf(name: string): string {
+  return sanitizeUntrustedField(
+    name.replace(DOUBLE_QUOTES, "'"),
+    NOTICE_NAME_CHARS,
+  );
 }
 
 /**
@@ -179,7 +204,9 @@ export async function resolveSyncItemListingFolderId(
  * the page with it in view: the library listing folder that holds the synced
  * item, or the project whose Files tab marks a project's sync. A project's
  * sync outlives its member's seat, so the notice names the project and the
- * sync's folder only to a member who can still open the project.
+ * sync's folder only to a member who can still open the project. The folder's
+ * name and the reason come from the server, so the notice quotes them cleaned
+ * ({@link quotedNameOf}, {@link failureReason}).
  */
 export async function notifyOwnerOfSyncFailure(
   sql: Sql,
@@ -215,7 +242,7 @@ export async function notifyOwnerOfSyncFailure(
       : 'cloudSyncFailedBody',
     params: {
       provider: args.provider,
-      itemName: args.itemName,
+      itemName: quotedNameOf(args.itemName),
       reason: failureReason(args.errorMessage),
       syncConfigId: args.configId,
       ...(args.hubFolderId !== null ? { hubFolderId: args.hubFolderId } : {}),
