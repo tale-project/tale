@@ -182,11 +182,13 @@ Tale is a monorepo on Bun workspaces; every workspace script runs through
 - **Git**: never commit to `main`, and land the way [`train.md`](train.md) says. Two release lines
   are open at once: **`main`, the stable line** (0.5.x), which takes fixes alone, and
   **`release/0.6`, the feature line** (0.6.x), which takes everything else; when in doubt, a change
-  belongs to the feature line. One exception to fixes alone was made on 2026-12-22 and is spent: the
-  WebDAV file source, built for a customer's Synology NAS, was ported from the feature line to
-  `main` as v0.5.115 so that every instance could take it, after its feature-line pull request had
-  been verified; the feature line drops its own copy of that work when it rebases onto `main`, and
-  it is no precedent for another feature. The merge trains `train` and `feature-train` carry the
+  belongs to the feature line. Two exceptions to fixes alone were made, on 2026-12-22 and
+  2026-12-23, and are spent: the WebDAV file source, built for a customer's Synology NAS, was ported
+  from the feature line to `main` as v0.5.115 so that every instance could take it, after its
+  feature-line pull request had been verified, and the owner then ruled that the work that makes
+  projects from the folders of such a NAS goes into that same line and release; the feature line
+  drops its own copy of that work when it rebases onto `main`, and neither is a precedent for
+  another feature. The merge trains `train` and `feature-train` carry the
   autonomous development cycle's work into them, and a person's change goes beside them as a pull
   request of its own, branched from the line it belongs to. [`train.md`](train.md) holds the
   branches, who moves each, how a train departs, lands and is repaired, and what is not yet in force
