@@ -151,7 +151,7 @@ To see what a server answers for a base folder, add the **Preview projects from 
 
 ## When the NAS is down, or a run fails {#failures}
 
-A run fails before it reads the folders when its member, their rights or their connection cannot be used, when a sync holds the base folder, or when the base folder cannot be read, and after it only when every folder failed, so a bad folder never stops the rest. The run's page says why in these words, and a folder's own failure is in its row. Apart from a server that does not answer, each of these failures counts toward the [pause of a schedule](/platform/automations/triggers#when-a-schedule-pauses-itself): five in a row switch the schedule off. Once you have fixed the cause, turn the trigger back on and save it.
+A run fails before it makes or changes any project when its member, their rights or their connection cannot be used, when the person who started it may not change projects, when the server does not answer or gives its folders no id, when a sync holds the base folder, or when the base folder cannot be read, and after it only when every folder failed, so a bad folder never stops the rest. The run's page says why in these words, and a folder's own failure is in its row. Apart from a server that does not answer, each of these failures of a scheduled run counts toward the [pause of a schedule](/platform/automations/triggers#when-a-schedule-pauses-itself): five in a row switch the schedule off. Once you have fixed the cause, turn the trigger back on and save it.
 
 | The run says | What to do |
 | --- | --- |
