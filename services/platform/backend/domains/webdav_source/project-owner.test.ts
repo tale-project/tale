@@ -25,6 +25,7 @@ import {
   SYNC_MEMBER_GONE,
   SYNC_MEMBER_PROJECT,
   SYNC_MEMBER_ROLE,
+  SYNC_PROJECT_GONE,
 } from './project-owner.ts';
 
 vi.mock('../../auth/membership.ts', () => ({
@@ -123,11 +124,23 @@ describe('the member of a project’s sync, asked at each run [ODRIVE-R20]', () 
 
     seatOf('editor');
     vi.mocked(loadProjectOrThrow).mockRejectedValue(
+      new Error('connection terminated'),
+    );
+    await expect(projectSyncOwnerRefusal(SQL, ASK)).rejects.toThrow(
+      'connection terminated',
+    );
+  });
+
+  it('says a project that was deleted is gone: a run that is going stops at once, not at the time limit', async () => {
+    // Deleting a project removes its sync with it, so no run starts for one;
+    // the run that was going when it was deleted asks at its heartbeat and
+    // must learn it, instead of reading the NAS for hours and failing every
+    // file.
+    vi.mocked(loadProjectOrThrow).mockRejectedValue(
       new ProjectError('PROJECT_NOT_FOUND', 'Project not found', 404),
     );
-    await expect(projectSyncOwnerRefusal(SQL, ASK)).rejects.toMatchObject({
-      code: 'PROJECT_NOT_FOUND',
-    });
+
+    expect(await projectSyncOwnerRefusal(SQL, ASK)).toBe(SYNC_PROJECT_GONE);
   });
 
   it('holds each of its sentences to what the page tells a person to do', () => {
@@ -137,6 +150,7 @@ describe('the member of a project’s sync, asked at each run [ODRIVE-R20]', () 
       SYNC_MEMBER_GONE,
       SYNC_MEMBER_ROLE,
       SYNC_MEMBER_PROJECT,
+      SYNC_PROJECT_GONE,
     ]) {
       expect(sentence).toContain('Nothing was removed.');
       expect(sentence).toMatch(/does not run/);
