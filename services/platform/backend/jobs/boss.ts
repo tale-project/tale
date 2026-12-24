@@ -163,8 +163,9 @@ export async function startBoss(
 /**
  * Ensure every task queue exists with its declared options. Runs on every
  * boot (api sends, workers consume — both need the queues); racing creators
- * are tolerated, pg-boss updates options idempotently via createQueue's
- * upsert semantics or throws on a lost unique race, which the retry absorbs.
+ * are tolerated: createQueue inserts a missing queue and leaves one that exists
+ * as it is, and a lost unique race is checked and absorbed. A declared option
+ * that must reach a row that exists is aligned by {@link alignQueuePolicies}.
  */
 export async function ensureQueues(boss: PgBoss): Promise<void> {
   for (const [name, queueOptions] of Object.entries(TASK_QUEUE_OPTIONS)) {
@@ -201,6 +202,10 @@ export async function alignQueuePolicies(sql: Sql): Promise<void> {
       WHERE name IN ('org.scaffold', 'webdav.sync_config')
         AND policy IS DISTINCT FROM 'short'
     `;
+  } catch (error) {
+    console.warn('[backend] could not align the queue policies:', error);
+  }
+  try {
     const webdav = TASK_QUEUE_OPTIONS['webdav.sync_config'];
     const expireInSeconds = webdav.expireInSeconds ?? null;
     const heartbeatSeconds = webdav.heartbeatSeconds ?? null;
@@ -213,6 +218,9 @@ export async function alignQueuePolicies(sql: Sql): Promise<void> {
              OR heartbeat_seconds IS DISTINCT FROM ${heartbeatSeconds})
     `;
   } catch (error) {
-    console.warn('[backend] could not align the queue policies:', error);
+    console.warn(
+      '[backend] could not align the WebDAV sync queue’s time limit:',
+      error,
+    );
   }
 }
