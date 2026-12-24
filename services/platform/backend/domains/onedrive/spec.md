@@ -261,11 +261,26 @@ told, and the next scan's run goes on with the rest. A run whose worker was kill
 against its organization within about two minutes. At the end of a run, whatever it did, the source
 lets go of what it kept for it. The drives' syncs run as they did.
 
+A shutdown reaches a run only between two files, and a worker waits for its jobs no longer than its
+stop drain (`SHUTDOWN_DRAIN_MS`, 90 seconds by default on a worker). A run whose file in hand, or
+whose listing, ends within it stops as said. A run whose listing or download outlasts it is cut by
+the exit: it stamps nothing, its row still reads running, and the next scans' jobs find it claimed
+and do nothing until its claim goes stale, 30 minutes after its last heartbeat, so the sync goes on
+30 to 45 minutes after that heartbeat. Either way no failure is shown and nobody is told. Only the
+queue calls a stop at the six hours a failure: pg-boss records such a job as failed ("handler
+execution exceeded") and frees its slot at that moment, while the run still finishes the file in
+hand and stamps its stop, and the sync's row, its notices and its Files tab treat it as no
+failure.
+
 - **Example**: Ada's organization syncs forty projects for the first time → four run at once and the
   others wait; another organization's sync starts at once in a free slot.
 - **Example**: A share of 20,000 files takes more than six hours to read → the run stops after the
   file in hand and is not marked as failed, and the next scan's run goes on with the files not read;
   after two such stops nobody has been told that the sync is failing.
+- **Example**: A worker is restarted while a run downloads a file that takes five minutes → the exit
+  comes after 90 seconds, in the middle of the file: the run stamps nothing and its row reads
+  running, no job takes the sync up until that claim has gone stale, and the sync goes on 30 to 45
+  minutes after the run's last heartbeat, with nobody told.
 
 ## Not yet
 
