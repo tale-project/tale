@@ -168,7 +168,7 @@ A run fails before it makes or changes any project when its member, their rights
 
 While the NAS is down, the syncs of the projects fail as any WebDAV sync does, and the projects keep the files they have. [When a sync stops working](/platform/knowledge/webdav-import#when-a-sync-stops-working) explains what each member sees.
 
-A project's sync whose run reaches the six-hour limit, or is stopped by a restart of Tale, is not failing: it keeps what it read, shows no warning sign and is told to no one, and its next run goes on. A very large folder can take several runs to read in full.
+A project's sync whose run reaches the six-hour limit is not failing: it stops after the file it is on, keeps what it read, shows no warning sign and is told to no one, and its next run goes on. A very large folder can take several runs to read in full. A restart of Tale stops a run the same way only while the file it is on, or its listing of the folder, ends within the 90 seconds a worker waits for its jobs by default (`SHUTDOWN_DRAIN_MS`). A restart during a longer listing or download cuts the run in the middle. The sync still shows no failure and is told to no one, but Tale treats the cut run as abandoned only 30 minutes after its last sign of life, and the sync goes on after that, about 30 to 45 minutes after the restart.
 
 ## Limits {#limits}
 
@@ -183,7 +183,7 @@ A project's sync whose run reaches the six-hour limit, or is stopped by a restar
 | Size of one file | 512 MiB; a larger file is refused before it is read |
 | How often a project's sync runs | About every 15 minutes |
 | Syncs one organization runs at once | 4; the others wait their turn |
-| Time one run of a sync may take | 6 hours; a restart of Tale also stops a run. It stops after the file it is on, and the next run goes on. A stop is no failure and is told to no one |
+| Time one run of a sync may take | 6 hours, then it stops after the file it is on and the next run goes on. A restart of Tale stops it the same way when the file, or the listing, ends within the 90 seconds a worker waits by default, and otherwise cuts it in the middle, so that the sync goes on about 30 to 45 minutes later. A stop is no failure and is told to no one |
 
 ### What it costs {#cost}
 

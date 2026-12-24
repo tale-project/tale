@@ -168,7 +168,7 @@ Une exécution échoue avant de créer ou de modifier le moindre projet quand so
 
 Tant que le NAS est arrêté, les synchronisations des projets échouent comme n’importe quelle synchronisation WebDAV, et les projets gardent les fichiers qu’ils ont. [Quand une synchronisation s’arrête](/fr/platform/knowledge/webdav-import#quand-une-synchronisation-sarrete) explique ce que voit chaque membre.
 
-Quand l’exécution de la synchronisation d’un projet atteint la limite de six heures ou qu’un redémarrage de Tale l’arrête, la synchronisation n’est pas en échec : elle garde ce qu’elle a lu, n’affiche aucun panneau d’avertissement et n’est signalée à personne, et son exécution suivante continue. Un très gros dossier peut demander plusieurs exécutions avant d’être lu en entier.
+Quand l’exécution de la synchronisation d’un projet atteint la limite de six heures, la synchronisation n’est pas en échec : elle s’arrête après le fichier en cours, garde ce qu’elle a lu, n’affiche aucun panneau d’avertissement et n’est signalée à personne, et son exécution suivante continue. Un très gros dossier peut demander plusieurs exécutions avant d’être lu en entier. Un redémarrage de Tale n’arrête une exécution de la même façon que si le fichier en cours, ou le listage du dossier, se termine dans les 90 secondes pendant lesquelles un worker attend ses jobs par défaut (`SHUTDOWN_DRAIN_MS`). Un redémarrage pendant un listage ou un téléchargement plus long coupe l’exécution en plein milieu. La synchronisation n’affiche pas d’échec et n’est signalée à personne non plus, mais Tale ne considère l’exécution coupée comme abandonnée que 30 minutes après son dernier signe de vie, et la synchronisation continue ensuite, environ 30 à 45 minutes après le redémarrage.
 
 ## Limites {#limits}
 
@@ -183,7 +183,7 @@ Quand l’exécution de la synchronisation d’un projet atteint la limite de si
 | Taille d’un fichier | 512 Mio ; un fichier plus grand est refusé avant d’être lu |
 | Fréquence d’exécution de la synchronisation d’un projet | Environ toutes les 15 minutes |
 | Synchronisations qu’une organisation exécute à la fois | 4 ; les autres attendent leur tour |
-| Durée maximale d’une exécution d’une synchronisation | 6 heures ; un redémarrage de Tale arrête aussi une exécution. Elle s’arrête après le fichier en cours, et l’exécution suivante continue. Cet arrêt n’est pas un échec et n’est signalé à personne |
+| Durée maximale d’une exécution d’une synchronisation | 6 heures, puis elle s’arrête après le fichier en cours et l’exécution suivante continue. Un redémarrage de Tale l’arrête de la même façon quand le fichier ou le listage se termine dans les 90 secondes d’attente par défaut d’un worker, et la coupe sinon en plein milieu, si bien que la synchronisation continue environ 30 à 45 minutes plus tard. Un arrêt n’est pas un échec et n’est signalé à personne |
 
 ### Ce que cela coûte {#cost}
 

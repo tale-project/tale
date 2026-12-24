@@ -127,7 +127,7 @@ Kann ein Durchlauf den Server nicht lesen, ersetzt die Zelle **Quelle** der Ordn
 
 Einen Server, der nur nicht erreichbar ist, lastet Tale nie dem Passwort an: Eine Zeitüberschreitung, eine abgelehnte Verbindung oder ein Serverfehler lässt einen Durchlauf scheitern, und der nächste versucht es erneut.
 
-Auch ein Durchlauf, der sein Zeitlimit von sechs Stunden erreicht oder den ein Neustart von Tale anhält, ist kein Scheitern: Er hält nach der Datei an, bei der er ist, behält, was er gelesen hat, und zeigt kein Warnzeichen, und der nächste Durchlauf macht weiter.
+Auch ein Durchlauf, der sein Zeitlimit von sechs Stunden erreicht, ist kein Scheitern: Er hält nach der Datei an, bei der er ist, behält, was er gelesen hat, und zeigt kein Warnzeichen, und der nächste Durchlauf macht weiter. Ein Neustart von Tale hält einen Durchlauf nur dann ebenso an, wenn die Datei, bei der er ist, oder die Auflistung des Ordners innerhalb der 90 Sekunden endet, die ein Worker standardmäßig auf seine Jobs wartet. Ein Neustart mitten in einer längeren Auflistung oder einem längeren Download unterbricht den Durchlauf mittendrin: Auch das zeigt kein Warnzeichen, und die Synchronisierung macht etwa 30 bis 45 Minuten später weiter.
 
 Das Mitglied, dem die Verbindung gehört, wird außerdem über die Glocke und per E-Mail benachrichtigt: sofort, wenn der Server das gespeicherte Passwort ablehnt, sonst sobald die Synchronisierung eine Stunde lang fehlschlägt ([Benachrichtigungen per E-Mail erhalten](/de/platform/member/preferences#notification-email)).
 
