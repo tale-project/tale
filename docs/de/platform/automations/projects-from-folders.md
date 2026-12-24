@@ -176,7 +176,8 @@ Während das NAS ausfällt, scheitern die Synchronisierungen der Projekte wie je
 | Ordner, die gleichzeitig verarbeitet werden | 4 |
 | Zeit, in der ein Lauf weitere Ordner anfängt | 5 Minuten; ein Ordner, der nicht mehr drankommt, wird als gescheitert gemeldet, und der nächste Lauf macht weiter |
 | Länge eines Projektnamens | 80 Zeichen |
-| Dateien, die die Synchronisierung eines Projekts aus ihrem Ordner liest | 20.000, in höchstens 5.000 Ordnern und 10 Minuten Auflistung |
+| Größe des Ordners, den die Synchronisierung eines Projekts liest | 20.000 Dateien, 5.000 Ordner, 10 Minuten Auflistung und 10.000 Einträge in einem Ordner; ein Ordner über einer dieser Grenzen lässt seine Synchronisierung bei jedem Lauf scheitern, und nichts wird gelesen. [So arbeitet eine Synchronisierung](/de/platform/knowledge/webdav-import#so-arbeitet-eine-synchronisierung) sagt mehr zu einem Ordner, der zu groß zum Auflisten ist |
+| Tiefe der Ordner, die die Synchronisierung eines Projekts liest | 20 Ebenen unterhalb des Projektordners; tiefere Ordner werden ohne Hinweis ausgelassen |
 | Größe einer Datei | 512 MiB; eine größere Datei wird abgelehnt, bevor sie gelesen wird |
 | Wie oft die Synchronisierung eines Projekts läuft | Etwa alle 15 Minuten |
 | Synchronisierungen, die eine Organisation gleichzeitig ausführt | 4; die übrigen warten, bis sie dran sind |

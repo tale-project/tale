@@ -176,7 +176,8 @@ Tant que le NAS est arrêté, les synchronisations des projets échouent comme n
 | Dossiers traités à la fois | 4 |
 | Temps pendant lequel une exécution commence de nouveaux dossiers | 5 minutes ; un dossier qui n’a pas eu son tour est signalé comme échoué, et l’exécution suivante continue |
 | Longueur d’un nom de projet | 80 caractères |
-| Fichiers que la synchronisation d’un projet lit dans son dossier | 20 000, dans 5 000 dossiers au plus et 10 minutes de listage |
+| Taille du dossier que la synchronisation d’un projet lit | 20 000 fichiers, 5 000 dossiers, 10 minutes de listage et 10 000 entrées dans un même dossier ; un dossier qui dépasse l’une de ces limites fait échouer sa synchronisation à chaque exécution, et rien n’est lu. [Comment fonctionne une synchronisation](/fr/platform/knowledge/webdav-import#comment-fonctionne-une-synchronisation) en dit plus sur un dossier trop grand pour être listé |
+| Profondeur des dossiers que la synchronisation d’un projet lit | 20 niveaux sous le dossier du projet ; les dossiers plus profonds sont laissés de côté, sans avertissement |
 | Taille d’un fichier | 512 Mio ; un fichier plus grand est refusé avant d’être lu |
 | Fréquence d’exécution de la synchronisation d’un projet | Environ toutes les 15 minutes |
 | Synchronisations qu’une organisation exécute à la fois | 4 ; les autres attendent leur tour |

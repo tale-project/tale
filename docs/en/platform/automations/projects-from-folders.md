@@ -176,7 +176,8 @@ While the NAS is down, the syncs of the projects fail as any WebDAV sync does, a
 | Folders handled at once | 4 |
 | Time one run keeps starting folders | 5 minutes; a folder not reached is reported as failed and the next run goes on |
 | Length of a project name | 80 characters |
-| Files one project's sync reads from its folder | 20,000, in at most 5,000 folders and 10 minutes of listing |
+| Size of the folder one project's sync reads | 20,000 files, 5,000 folders, 10 minutes of listing and 10,000 entries in one folder; a folder past any of them fails its sync at every run, and nothing is read. [How a sync works](/platform/knowledge/webdav-import#how-a-sync-works) says more about a folder too large to list |
+| Depth of the folders one project's sync reads | 20 levels below the project's folder; deeper folders are left out, without a notice |
 | Size of one file | 512 MiB; a larger file is refused before it is read |
 | How often a project's sync runs | About every 15 minutes |
 | Syncs one organization runs at once | 4; the others wait their turn |
