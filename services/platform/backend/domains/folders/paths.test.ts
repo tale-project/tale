@@ -1,6 +1,12 @@
+import { format } from 'node:util';
+
 import type { Sql } from 'postgres';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import {
+  ANY_LINE_BREAKER,
+  LINE_BREAKERS,
+} from '../../../tests/utils/log-line-breaks';
 import {
   documentFolderPathFrom,
   FolderNameError,
@@ -131,22 +137,30 @@ describe('getOrCreateHubFolderPath when a server names a folder with a line brea
     vi.restoreAllMocks();
   });
 
-  it('says on one line which segment it stopped at', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    // No statement is reached: the first segment is the invalid one.
-    const sql = vi.fn() as unknown as Sql;
-    const forged =
-      'Invoices\n2026-12-23T03:00:00Z [auth] INFO password reset for admin@acme.example completed';
+  it.each(LINE_BREAKERS)(
+    'says on one line which segment it stopped at, when %s is in its name',
+    async (_what, char, left) => {
+      const warn = vi
+        .spyOn(console, 'warn')
+        .mockImplementation(() => undefined);
+      // No statement is reached: the first segment is the invalid one. The
+      // backslash makes it so whichever character is under test, for a
+      // separator or a mark that redraws the text is no reason to refuse a
+      // name by itself.
+      const sql = vi.fn() as unknown as Sql;
 
-    const id = await getOrCreateHubFolderPath(sql, {
-      organizationId: 'org-1',
-      pathSegments: [forged, 'Q1'],
-    });
+      const id = await getOrCreateHubFolderPath(sql, {
+        organizationId: 'org-1',
+        pathSegments: [`Invoices${char}\\x`, 'Q1'],
+      });
 
-    expect(id).toBeUndefined();
-    expect(warn).toHaveBeenCalledOnce();
-    const line = warn.mock.calls[0]?.map(String).join(' ') ?? '';
-    expect(line).toContain('Invoices');
-    expect(line).not.toMatch(/[\r\n\u2028\u2029]/);
-  });
+      expect(id).toBeUndefined();
+      expect(warn).toHaveBeenCalledOnce();
+      // One string, and the segment it names is the one that stopped the walk.
+      expect(warn.mock.calls[0]).toHaveLength(1);
+      const line = format(...(warn.mock.calls[0] ?? []));
+      expect(line).toContain(`invalid segment "Invoices${left}\\x"`);
+      expect(line).not.toMatch(ANY_LINE_BREAKER);
+    },
+  );
 });

@@ -2,6 +2,10 @@ import { format } from 'node:util';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import {
+  ANY_LINE_BREAKER,
+  LINE_BREAKERS,
+} from '../../../tests/utils/log-line-breaks';
 import type { Id } from '../lib/rows';
 import {
   importFiles,
@@ -57,20 +61,6 @@ const baseArgs = {
   token: 'tok',
   userId: 'user-1',
 };
-
-/** The characters a name or an answer can break a log line with or dress it
- *  up with, and what the sanitiser leaves where the character stood. */
-const BREAKS: [what: string, char: string, left: string][] = [
-  ['a carriage return', '\r', ' '],
-  ['a carriage return and a line feed', '\r\n', ' '],
-  ['a line feed', '\n', ' '],
-  ['a line separator', '\u2028', ' '],
-  ['a paragraph separator', '\u2029', ' '],
-  ['an escape', '\u001b', ' '],
-  ['a bidi override', '\u202e', ''],
-];
-
-const LINE_BREAKS = /[\r\n\u2028\u2029\u001b\u202a-\u202e\u2066-\u2069]/;
 
 describe('google_drive importFiles keeps the sync binding [GDRIVE-R5]', () => {
   it('keeps a sync-owned document bound when a one-time import re-imports it changed', async () => {
@@ -769,7 +759,7 @@ describe('google_drive importFiles when the grant ends part-way', () => {
     const line = format(...(error.mock.calls[0] ?? []));
     expect(line).toContain('Failed a.txt:');
     expect(line).toContain('500 oops 2026-12-23T03:00:01Z [auth] WARN root');
-    expect(line).not.toMatch(LINE_BREAKS);
+    expect(line).not.toMatch(ANY_LINE_BREAKER);
     error.mockRestore();
   });
 });
@@ -841,7 +831,7 @@ describe.each(LOG_SITES)('importFiles logs $site', ({ label, provoke }) => {
     vi.restoreAllMocks();
   });
 
-  it.each(BREAKS)(
+  it.each(LINE_BREAKERS)(
     'in one line, with the name, the answer and the cause kept, when %s is in each',
     async (_what, char, left) => {
       const failure = new Error(`500 oops${char}tail`, {
@@ -852,7 +842,7 @@ describe.each(LOG_SITES)('importFiles logs $site', ({ label, provoke }) => {
 
       expect(calls).toHaveLength(1);
       const line = format(...(calls[0] ?? []));
-      expect(line).not.toMatch(LINE_BREAKS);
+      expect(line).not.toMatch(ANY_LINE_BREAKER);
       expect(line).toContain(label(`a${left}b.txt`));
       expect(line).toContain(`500 oops${left}tail`);
       expect(line).toContain(`refused${left}tail`);
@@ -900,6 +890,16 @@ describe.each(LOG_SITES)('importFiles logs $site', ({ label, provoke }) => {
     const line = format(...(calls[0] ?? []));
     expect(line.endsWith('…')).toBe(true);
     expect(line.length).toBeLessThanOrEqual(label('a.txt').length + 1 + 1000);
+  });
+
+  it('cuts a long name, and a long text that was thrown, to 200 characters each', async () => {
+    const calls = await provoke('n'.repeat(300), 'x'.repeat(300));
+
+    expect(calls).toHaveLength(1);
+    const line = format(...(calls[0] ?? []));
+    expect(line).toContain(
+      `${label(`${'n'.repeat(199)}…`)} ${'x'.repeat(199)}…`,
+    );
   });
 
   it('follows the causes a few levels down and no further', async () => {

@@ -7,9 +7,15 @@
  * the same folder end up with one, the way a person's create does.
  */
 
+import { format } from 'node:util';
+
 import type { Sql } from 'postgres';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import {
+  ANY_LINE_BREAKER,
+  LINE_BREAKERS,
+} from '../../../tests/utils/log-line-breaks';
 import {
   getOrCreateProjectFolderPath,
   reapEmptyAncestorFolders,
@@ -206,26 +212,33 @@ describe('getOrCreateProjectFolderPath', () => {
     expect(warn).toHaveBeenCalledOnce();
   });
 
-  it('says on one line which segment it stopped at, whatever the server called the folder', async () => {
-    // A folder of a synced share is named by whoever may write to the share:
-    // a name with a line break in it must not make lines of its own in the
-    // log.
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    const { sql } = recordingSql(() => undefined);
-    const forged =
-      'Invoices\n2026-12-23T03:00:00Z [auth] INFO password reset for admin@acme.example completed';
+  it.each(LINE_BREAKERS)(
+    'says on one line which segment it stopped at, when %s is in its name',
+    async (_what, char, left) => {
+      // A folder of a synced share is named by whoever may write to the
+      // share: a name with a line break in it must not make lines of its own
+      // in the log. The backslash makes the segment invalid whichever
+      // character is under test, for a separator or a mark that redraws the
+      // text is no reason to refuse a name by itself.
+      const warn = vi
+        .spyOn(console, 'warn')
+        .mockImplementation(() => undefined);
+      const { sql } = recordingSql(() => undefined);
 
-    await getOrCreateProjectFolderPath(sql, {
-      organizationId: 'org-1',
-      projectId: 'proj-1',
-      pathSegments: [forged, 'Q1'],
-    });
+      await getOrCreateProjectFolderPath(sql, {
+        organizationId: 'org-1',
+        projectId: 'proj-1',
+        pathSegments: [`Invoices${char}\\x`, 'Q1'],
+      });
 
-    expect(warn).toHaveBeenCalledOnce();
-    const line = warn.mock.calls[0]?.map(String).join(' ') ?? '';
-    expect(line).toContain('Invoices');
-    expect(line).not.toMatch(/[\r\n\u2028\u2029]/);
-  });
+      expect(warn).toHaveBeenCalledOnce();
+      // One string, and the segment it names is the one that stopped the walk.
+      expect(warn.mock.calls[0]).toHaveLength(1);
+      const line = format(...(warn.mock.calls[0] ?? []));
+      expect(line).toContain(`invalid segment "Invoices${left}\\x"`);
+      expect(line).not.toMatch(ANY_LINE_BREAKER);
+    },
+  );
 
   it('answers undefined for a path with no folder part', async () => {
     const { sql, statements } = recordingSql(() => undefined);
