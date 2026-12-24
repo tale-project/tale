@@ -198,15 +198,40 @@ export async function resolveSyncItemListingFolderId(
 }
 
 /**
+ * Whether the failure of a sync may be told to its owner at all. A library
+ * sync's owner always may. A project's sync outlives its member's seat, and the
+ * notice names the project and the sync's folder, so it goes only to a member
+ * who can still open the project. The run asks before it stamps the owner as
+ * told: a notice nobody was given is not one told, and the first failed run
+ * after the member may read the project again is the one that tells them.
+ */
+export async function ownerMayBeToldOfSync(
+  sql: Sql,
+  args: {
+    organizationId: string;
+    ownerUserId: string;
+    /** The project a project's sync files into; null for a library sync. */
+    projectId?: string | null;
+  },
+): Promise<boolean> {
+  if (args.projectId == null) return true;
+  const readers = await projectReadersAmong(sql, {
+    organizationId: args.organizationId,
+    projectId: args.projectId,
+    userIds: [args.ownerUserId],
+  });
+  return readers.length > 0;
+}
+
+/**
  * Tell the config OWNER — the member whose grant the sync runs under, the
  * only person who can reconnect it — that the sync stopped working. The row
  * carries where the broken sync is marked so both the bell and the email open
  * the page with it in view: the library listing folder that holds the synced
- * item, or the project whose Files tab marks a project's sync. A project's
- * sync outlives its member's seat, so the notice names the project and the
- * sync's folder only to a member who can still open the project. The folder's
+ * item, or the project whose Files tab marks a project's sync. The folder's
  * name and the reason come from the server, so the notice quotes them cleaned
- * ({@link quotedNameOf}, {@link failureReason}).
+ * ({@link quotedNameOf}, {@link failureReason}). The caller has asked
+ * {@link ownerMayBeToldOfSync}.
  */
 export async function notifyOwnerOfSyncFailure(
   sql: Sql,
@@ -224,14 +249,6 @@ export async function notifyOwnerOfSyncFailure(
     projectId?: string | null;
   },
 ): Promise<void> {
-  if (args.projectId != null) {
-    const readers = await projectReadersAmong(sql, {
-      organizationId: args.organizationId,
-      projectId: args.projectId,
-      userIds: [args.ownerUserId],
-    });
-    if (readers.length === 0) return;
-  }
   await notifyUser(sql, {
     userId: args.ownerUserId,
     organizationId: args.organizationId,
