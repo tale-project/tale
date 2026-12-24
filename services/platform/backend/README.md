@@ -75,8 +75,10 @@ On `SIGTERM` a process first tells its work that it is stopping
 their next step, a step still running after the grace (20 seconds, or a third of
 a shorter `SHUTDOWN_DRAIN_MS`) is cut and handed on unrecorded, and the worker
 releases any run it still holds, so another worker continues it at once. Agent
-turns' drive windows end and leave the turn to its next window. The process then
-waits out its other jobs for up to `SHUTDOWN_DRAIN_MS` and closes its pools.
+turns' drive windows end and leave the turn to its next window, and a WebDAV
+sync run finishes the file in hand, begins no other and stamps that it stopped.
+The process then waits out its other jobs for up to `SHUTDOWN_DRAIN_MS` and
+closes its pools.
 
 ## Preserve transaction and tenant boundaries
 
