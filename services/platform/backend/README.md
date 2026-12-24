@@ -76,9 +76,13 @@ their next step, a step still running after the grace (20 seconds, or a third of
 a shorter `SHUTDOWN_DRAIN_MS`) is cut and handed on unrecorded, and the worker
 releases any run it still holds, so another worker continues it at once. Agent
 turns' drive windows end and leave the turn to its next window, and a WebDAV
-sync run finishes the file in hand, begins no other and stamps that it stopped.
-The process then waits out its other jobs for up to `SHUTDOWN_DRAIN_MS` and
-closes its pools.
+sync run finishes the file in hand, begins no other and stamps that it stopped,
+provided the file, or the listing it is still in, ends within the drain: the
+signal reaches the run only between two files. The process then waits out its
+other jobs for up to `SHUTDOWN_DRAIN_MS` and closes its pools; a sync run whose
+listing or download outlasts that is cut by the exit and stamps nothing, so its
+row reads running until its claim goes stale, 30 minutes after its last
+heartbeat.
 
 ## Preserve transaction and tenant boundaries
 
