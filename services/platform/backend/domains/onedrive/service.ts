@@ -1532,6 +1532,10 @@ export interface ReconcileResult {
    *  trashed Drive item) — its mirror is removed and the config should
    *  deactivate. */
   sourceDeleted?: boolean;
+  /** The run was told to stop before it had read every file: its queue's time
+   *  limit, or a worker shutting down. What it read is kept and the next run
+   *  goes on with the rest, so it is no failure ({@link SYNC_STOPPED_STATUS}). */
+  stopped?: boolean;
 }
 
 function metadataRecord(value: unknown): Record<string, unknown> {
@@ -1612,10 +1616,6 @@ async function listProviderDocumentRefs(
   return refs;
 }
 
-/** What a run says when it was told to stop before it had read every file. */
-const RUN_STOPPED_SENTENCE =
-  'The run was stopped before it had read every file, at its time limit or because Tale was restarting. What it read is kept, and the next run goes on with the rest.';
-
 /** Sync a folder config: shared import pipeline + prune of departed files. */
 async function reconcileFolderWith(
   sql: Sql,
@@ -1669,8 +1669,6 @@ async function reconcileFolderWith(
   // A run told to stop did not read every file. What it read is kept, and
   // what left the folder was pruned above as ever; the run says it stopped
   // instead of stamping a success, and the next one goes on.
-  if (args.signal?.aborted === true) throw new Error(RUN_STOPPED_SENTENCE);
-
   const failedFiles = summarizeFailedFiles(importResult.results);
   return {
     created: importResult.successCount,
@@ -1679,6 +1677,7 @@ async function reconcileFolderWith(
     errorsCount: importResult.results.filter((r) => r.status === 'error')
       .length,
     ...(failedFiles !== null ? { failedFiles } : {}),
+    ...(args.signal?.aborted === true ? { stopped: true } : {}),
   };
 }
 
@@ -2042,6 +2041,13 @@ async function renewSyncClaim(
  * is archived — a plain state, never a failure. */
 const SYNC_PAUSED_STATUS = 'paused';
 
+/** The `last_sync_status` of a run that was told to stop before it had read
+ * every file (its queue's time limit, or a worker shutting down): the server
+ * answered and what the run read is kept, so it is no failure — no episode
+ * opens, nobody is told, and the next scan's run goes on with the rest. A
+ * first fill of a big share takes several such runs. */
+const SYNC_STOPPED_STATUS = 'stopped';
+
 /**
  * End a run that did not happen because the project is archived. The claim
  * already marked the row 'running'; settle that marker so the next scan finds
@@ -2217,6 +2223,12 @@ export async function runSyncConfigJobWith(
       opts.signal !== undefined ? { signal: opts.signal } : {},
     );
     const contentChanged = result.created > 0 || result.deleted > 0;
+    const stopped = result.stopped === true;
+    if (stopped) {
+      console.info(
+        `[${adapter.displayName} sync] config ${config.id} stopped at its time limit or on a shutdown; the next run goes on with the rest`,
+      );
+    }
     if (result.sourceDeleted === true) {
       await updateSyncConfigStatusRow(sql, adapter.configTable, {
         configId: config.id,
@@ -2244,8 +2256,11 @@ export async function runSyncConfigJobWith(
       lastSyncAt: Date.now(),
       // A run that left files out is still a run that worked: the sync stays
       // on and no episode opens, but a reader is told how many files and why.
-      lastSyncStatus:
-        result.errorsCount > 0
+      // A run that was told to stop is one too, and says only that it stopped:
+      // the files it did not reach are not files it failed on.
+      lastSyncStatus: stopped
+        ? SYNC_STOPPED_STATUS
+        : result.errorsCount > 0
           ? partialSyncStatus(result.errorsCount)
           : 'success',
       // Which files and why are kept for a source whose listing says so (the
@@ -2253,7 +2268,9 @@ export async function runSyncConfigJobWith(
       // text: its names and the vendor's answers are not for everyone who
       // can open the folder.
       errorMessage:
-        adapter.projectScoped === true ? (result.failedFiles ?? null) : null,
+        adapter.projectScoped === true && !stopped
+          ? (result.failedFiles ?? null)
+          : null,
       errorSince: null,
       failureNotifiedAt: null,
     });

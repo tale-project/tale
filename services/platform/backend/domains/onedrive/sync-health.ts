@@ -279,7 +279,9 @@ export interface SyncHealthView {
   provider: 'onedrive' | 'google_drive' | 'webdav_remote';
   /** `failed`: the last run did not reach the source. `partial`: it did, and
    * left some files out ({@link partialSyncStatus}); `errorMessage` says
-   * which and why. `healthy`: it brought in everything. */
+   * which and why. `healthy`: it brought in everything, or was told to stop
+   * before it had read every file (its time limit, a restart) and goes on at
+   * the next scan: a first fill of a big share takes several runs. */
   status: 'healthy' | 'partial' | 'failed';
   /** The owner's grant is dead: only reconnecting (or a re-import under
    * another account) resumes the sync. */
