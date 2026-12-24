@@ -17,7 +17,11 @@ import {
 } from '../../core/cloud_import/import_files.ts';
 import { buildSyncImportItems } from '../../core/onedrive/reconcile_folder_sync.ts';
 import { emitHintInTx } from '../../realtime/outbox.ts';
-import { notifyUser, projectReadersAmong } from '../collab/service.ts';
+import {
+  dismissCloudSyncFailureNotifications,
+  notifyUser,
+  projectReadersAmong,
+} from '../collab/service.ts';
 import {
   findHubFolderByPath,
   reapEmptyAncestorFolders,
@@ -1368,9 +1372,39 @@ describe('the run of a project’s sync whose member may no longer sync into it 
 });
 
 describe('a run that reaches its time limit [ODRIVE-R21]', () => {
-  it('hands the import the run’s signal, and ends as a run that stopped when it fired, keeping what it read', async () => {
-    const controller = new AbortController();
-    const runImport = vi.fn<SyncProviderAdapter['runImport']>(() => {
+  /** A mirror of the sync, whose file `externalItemId` names. */
+  const mirror = (id: string, externalItemId: string) => ({
+    id,
+    externalItemId,
+    fileRef: `blob-${id}`,
+    folderId: null,
+    projectId: 'proj-1',
+    historyFiles: [],
+    contentHash: null,
+    metadata: { sourceMode: 'auto', syncConfigId: 'cfg-1' },
+  });
+  /** The folder lists `f-1` only: this mirror's file left it, this one's did
+   * not. */
+  const DEPARTED = mirror('doc-departed', 'left');
+  const LISTED = mirror('doc-listed', 'f-1');
+  const holding =
+    (docs: Record<string, unknown>[]) =>
+    (s: Statement): unknown[] | undefined => {
+      if (s.text.includes('created_by AS "createdBy"')) {
+        const row = docs.find((doc) => doc.id === s.values[0]);
+        return row === undefined ? [] : [{ ...row, createdBy: null }];
+      }
+      if (
+        s.text.includes('FROM app.documents') &&
+        s.text.includes('source_provider = $')
+      ) {
+        return docs;
+      }
+      return undefined;
+    };
+  /** An import that read a file and was told to stop at its end. */
+  const stoppingImport = (controller: AbortController) =>
+    vi.fn<SyncProviderAdapter['runImport']>(() => {
       controller.abort();
       return Promise.resolve({
         success: true,
@@ -1380,27 +1414,101 @@ describe('a run that reaches its time limit [ODRIVE-R21]', () => {
         results: [{ fileId: 'f-1', fileName: 'a.txt', status: 'success' }],
       });
     });
+  const runStopped = async (
+    config: SyncConfigRow,
+    docs: Record<string, unknown>[] = [],
+  ) => {
+    const controller = new AbortController();
+    const runImport = stoppingImport(controller);
     const { adapter } = trackedAdapter({ runImport });
-    const { sql, statements } = jobSql(PROJECT_CONFIG);
-
+    const { sql, statements } = jobSql(config, holding(docs));
     await runSyncConfigJobWith(
       sql,
       adapter,
       { organizationId: 'org-1', configId: 'cfg-1' },
       { signal: controller.signal },
     );
+    return { controller, runImport, statements };
+  };
 
-    expect(runImport.mock.calls[0]?.[1]).toMatchObject({
-      signal: controller.signal,
+  it('hands the import the run’s signal, keeps what it read and removes only what left the folder', async () => {
+    const { controller, runImport } = await runStopped(PROJECT_CONFIG, [
+      DEPARTED,
+      LISTED,
+    ]);
+
+    expect(runImport.mock.calls[0]?.[1]?.signal).toBe(controller.signal);
+    // The mirror whose file left the folder goes, as in any run; the one whose
+    // file is still there stays, read or not.
+    expect(purgeDocument).toHaveBeenCalledOnce();
+    expect(vi.mocked(purgeDocument).mock.calls[0]?.[2]).toMatchObject({
+      id: 'doc-departed',
     });
-    const stamp = outcomeStamp(statements)?.values;
-    expect(stamp?.[0]).toBe('error');
-    expect(stamp?.[3]).toMatch(/time limit/);
-    expect(stamp?.[3]).toMatch(/next run goes on/);
-    // What the run read stays: the stop removes nothing of its own.
-    expect(
-      statements.filter((s) => s.text.startsWith('DELETE FROM app.documents')),
-    ).toEqual([]);
+  });
+
+  it('stamps a run that stopped as a state of its own, not as a failure, and opens no episode', async () => {
+    const { statements } = await runStopped(PROJECT_CONFIG);
+
+    // status, last run, outcome, reason, episode start, told at.
+    expect(outcomeStamp(statements)?.values.slice(0, 6)).toEqual([
+      'active',
+      expect.any(Number),
+      'stopped',
+      null,
+      null,
+      null,
+    ]);
+    expect(notifyUser).not.toHaveBeenCalled();
+  });
+
+  it('tells nobody of a second stop, however long the first fill has gone on', async () => {
+    // The state the first stop leaves behind, six hours on: a run that is
+    // making progress is not a sync that has been failing for an hour.
+    const { statements } = await runStopped({
+      ...PROJECT_CONFIG,
+      lastSyncStatus: 'stopped',
+      lastSyncAt: Date.now() - 6 * 60 * 60 * 1000,
+    });
+
+    expect(outcomeStamp(statements)?.values[0]).toBe('active');
+    expect(outcomeStamp(statements)?.values[2]).toBe('stopped');
+    expect(notifyUser).not.toHaveBeenCalled();
+  });
+
+  it('ends a failure episode a run before it opened: the server answered, and the bell goes quiet', async () => {
+    const failing: SyncConfigRow = {
+      ...PROJECT_CONFIG,
+      status: 'error',
+      lastSyncStatus: 'error',
+      errorMessage: 'The server is away',
+      errorSince: Date.now() - 6 * 60 * 60 * 1000,
+    };
+
+    const { statements } = await runStopped(failing);
+
+    expect(outcomeStamp(statements)?.values.slice(0, 6)).toEqual([
+      'active',
+      expect.any(Number),
+      'stopped',
+      null,
+      null,
+      null,
+    ]);
+    expect(notifyUser).not.toHaveBeenCalled();
+    expect(dismissCloudSyncFailureNotifications).toHaveBeenCalledWith(
+      expect.anything(),
+      { organizationId: 'org-1', userId: 'owner-1', configId: 'cfg-1' },
+    );
+  });
+
+  it('hints the open pages of what it filed, as any run does', async () => {
+    await runStopped(PROJECT_CONFIG);
+
+    expect(emitHintInTx).toHaveBeenCalledWith(expect.anything(), {
+      orgId: 'org-1',
+      entity: 'document',
+      entityId: null,
+    });
   });
 
   it('is an ordinary run when the signal never fires', async () => {
