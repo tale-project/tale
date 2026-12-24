@@ -1983,18 +1983,20 @@ describe('POST /projects/{id}/folders — the name and parent rules', () => {
     const { sql, queries } = fakeSql({
       sibling: { id: 'fold-cafe', name: 'Café' },
     });
-    const res = await post(sql, { name: ' cafe\u0301 ' });
+    const res = await post(sql, { name: ' Cafe\u0301 ' });
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({
       folder: { id: 'fold-cafe', name: 'Café' },
       created: false,
     });
     // The sibling is matched by Postgres's own fold of both sides, so the name
-    // goes to the lookup as it was given, composed and trimmed.
+    // goes to the lookup as it was given, composed and trimmed, capital and
+    // all: a name folded before it is bound would read `café` here.
     const lookup = queries.find((q) =>
       q.text.includes('lower(name) = lower($?)'),
     );
-    expect(lookup?.values).toContain('café');
+    expect(lookup?.values).toContain('Café');
+    expect(lookup?.values).not.toContain('café');
   });
 });
 

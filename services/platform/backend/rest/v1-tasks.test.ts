@@ -417,8 +417,8 @@ describe('project-scoped task intake', () => {
     );
     expect(lookup?.inTransaction).toBe(true);
     expect(lookup?.text).toContain('parent_id IS NULL');
-    expect(lookup?.text).toContain('lower(name) = $?');
-    expect(lookup?.values).toEqual(['org-1', 'p-1', 'client setup']);
+    expect(lookup?.text).toContain('lower(name) = lower($?)');
+    expect(lookup?.values).toEqual(['org-1', 'p-1', 'Client Setup']);
     expect(service.upsertTaskByExternalRef).toHaveBeenCalledWith(
       tx,
       expect.objectContaining({ ...input, externalUrl: 'folder-setup' }),

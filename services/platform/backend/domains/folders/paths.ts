@@ -261,8 +261,11 @@ export async function findHubFolderByPath(
  * fold is Postgres's, on both sides, because it is the index's: a name folded
  * in JavaScript differs from it for `İstanbul` and for a capital final
  * sigma, finds nothing where the index holds the folder, and the insert that
- * follows writes nothing. The one place the rule is read: the sync's folder
- * walk and the REST get-or-create both come here.
+ * follows writes nothing. The sync's folder walk and the REST get-or-create's
+ * lookup read the rule here. `createFolder`, `renameFolder` and the setup
+ * folder lookup of a task intake read it in statements of their own and fold
+ * the same way, `lower(name) = lower($)`: a reader that folded in JavaScript
+ * would find a folder the others cannot, or miss one the index holds.
  */
 export async function findProjectChild(
   db: Sql | TransactionSql,
