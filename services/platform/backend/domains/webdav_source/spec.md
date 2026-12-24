@@ -647,13 +647,14 @@ documents it has. A library sync is made for one address and fails when the conn
   that the folder is empty for good.
 - **Undecided: should removing a member delete their saved server connection?** The address, the
   user name and the sealed password stay with a member who is removed, disabled or demoted. No run
-  of a project's sync uses them while the member may not sync into the project (ODRIVE-R20), and
-  the automation's run refuses a removed or disabled member before it opens them. A member who is
-  still active but lost the role or the teams is refused later: the automation's run opens their
-  connection and lists the base folder on the server first, and only then fails with
-  `FOLDER_PROJECTS_MEMBER_CANNOT_SYNC` (CONN-R45). An erasure deletes them, but a member who is
-  added again finds the NAS connected, and their projects' syncs go on. The drives' saved grants
-  are kept the same way.
+  of a project's sync that starts while the member may not sync into the project uses them
+  (ODRIVE-R20); a run that is already going learns it at its next heartbeat, five minutes apart at
+  most, and finishes the file in hand with them. The automation's run refuses a removed or disabled
+  member before it opens them. A member who is still active but lost the role or the teams is
+  refused later: the automation's run opens their connection and lists the base folder on the server
+  first, and only then fails with `FOLDER_PROJECTS_MEMBER_CANNOT_SYNC` (CONN-R45). An erasure
+  deletes them, but a member who is added again finds the NAS connected, and their projects' syncs
+  go on. The drives' saved grants are kept the same way.
 - **Undecided: what should erasing a project sync's owner leave?** Erasing a member deletes every
   sync that runs under their connection, a project's included, and removes every document they
   created, which is every file that sync mirrored: the project loses its whole server folder at
