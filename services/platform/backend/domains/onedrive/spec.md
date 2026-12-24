@@ -64,8 +64,16 @@ clean.
 
 ### ODRIVE-R7 · The owner of a sync is told at once when its account must be reconnected
 
+The notice of a failing sync, this one and the one of ODRIVE-R8, quotes the synced folder's name and
+the run's reason cleaned, for every provider: the drives' as well as the WebDAV source's. The name
+loses its control characters and the marks that redraw the text beside it, its double quotes become
+single ones and it is cut at 80 characters, and the reason goes through the same cleaning, so that a
+name or a sentence a server chose cannot pass for Tale's own words.
+
 - **Example**: Mia's Microsoft access is withdrawn. Her sync runs → she gets a notification
   that the account must be reconnected.
+- **Example**: Mia's OneDrive folder is named `Plans "2026"`, and her Microsoft access is
+  withdrawn → the notice names the folder `Plans '2026'`.
 
 ### ODRIVE-R8 · A sync that keeps failing for another reason is reported after an hour
 
@@ -269,7 +277,8 @@ file. A stopped run's stamp carries none of the reasons why files of that run fa
 run says them again. A stop is not a failure: the server answered, so no failure episode opens (and
 one that was open ends), nobody is told, and the next scan's run goes on with the rest. A run whose
 worker was killed stops counting against its organization within about two minutes. At the end of a
-run, whatever it did, the source lets go of what it kept for it. The drives' syncs run as they did.
+run, whatever it did, the source lets go of what it kept for it. The drives' syncs run as they did,
+but for the cleaned name and reason in their failure notices (ODRIVE-R7).
 
 A shutdown reaches a run only between two files, and a worker waits for its jobs no longer than its
 stop drain (`SHUTDOWN_DRAIN_MS`, 90 seconds by default on a worker). A run whose file in hand, or
