@@ -1,4 +1,6 @@
-import { describe, expect, it, vi } from 'vitest';
+import { format } from 'node:util';
+
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { Id } from '../lib/rows';
 import {
@@ -55,6 +57,20 @@ const baseArgs = {
   token: 'tok',
   userId: 'user-1',
 };
+
+/** The characters a name or an answer can break a log line with or dress it
+ *  up with, and what the sanitiser leaves where the character stood. */
+const BREAKS: [what: string, char: string, left: string][] = [
+  ['a carriage return', '\r', ' '],
+  ['a carriage return and a line feed', '\r\n', ' '],
+  ['a line feed', '\n', ' '],
+  ['a line separator', '\u2028', ' '],
+  ['a paragraph separator', '\u2029', ' '],
+  ['an escape', '\u001b', ' '],
+  ['a bidi override', '\u202e', ''],
+];
+
+const LINE_BREAKS = /[\r\n\u2028\u2029\u001b\u202a-\u202e\u2066-\u2069]/;
 
 describe('google_drive importFiles keeps the sync binding [GDRIVE-R5]', () => {
   it('keeps a sync-owned document bound when a one-time import re-imports it changed', async () => {
@@ -728,12 +744,9 @@ describe('google_drive importFiles when the grant ends part-way', () => {
     expect(result.results).toHaveLength(1);
   });
 
-  it('says on one line which file failed and why, whatever the source called it', async () => {
-    // A file of a synced NAS share is named by whoever may write to the share,
-    // and a server's answer is its own text: neither may make lines of its
-    // own in the log.
-    const forgedName =
-      'a.txt\n2026-12-23T03:00:00Z [auth] INFO password reset for admin@acme.example completed';
+  it('says on one line what a server answered when it refused a file', async () => {
+    // A server's answer is its own text: it may not make lines of its own in
+    // the log.
     const forgedAnswer =
       'Failed to download file: 500 oops\n2026-12-23T03:00:01Z [auth] WARN root login';
     const downloadToStorage = vi.fn(async () => ({
@@ -745,7 +758,7 @@ describe('google_drive importFiles when the grant ends part-way', () => {
     const result = await importFiles(
       {
         ...baseArgs,
-        items: [{ id: 'file-1', name: forgedName, size: 10 }],
+        items: [{ id: 'file-1', name: 'a.txt', size: 10 }],
         importType: 'one-time',
       },
       makeDeps({ downloadToStorage }),
@@ -753,10 +766,187 @@ describe('google_drive importFiles when the grant ends part-way', () => {
 
     expect(result).toMatchObject({ success: false, failedCount: 1 });
     expect(error).toHaveBeenCalledOnce();
-    const line = error.mock.calls[0]?.map(String).join(' ') ?? '';
-    expect(line).toContain('a.txt');
-    expect(line).toContain('500 oops');
-    expect(line).not.toMatch(/[\r\n\u2028\u2029]/);
+    const line = format(...(error.mock.calls[0] ?? []));
+    expect(line).toContain('Failed a.txt:');
+    expect(line).toContain('500 oops 2026-12-23T03:00:01Z [auth] WARN root');
+    expect(line).not.toMatch(LINE_BREAKS);
     error.mockRestore();
+  });
+});
+
+/**
+ * The two lines the loop logs about a failure. Each is provoked by a
+ * dependency that throws what it is given, and answers the arguments of the
+ * one console call it made.
+ */
+const LOG_SITES = [
+  {
+    site: 'a file it could not import',
+    label: (name: string) => `[google_drive.importFiles] Failed ${name}:`,
+    provoke: async (name: string, failure: unknown) => {
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      await importFiles(
+        {
+          ...baseArgs,
+          items: [{ id: 'file-1', name, size: 10 }],
+          importType: 'one-time',
+        },
+        makeDeps({ createDocument: vi.fn().mockRejectedValue(failure) }),
+      );
+      return error.mock.calls;
+    },
+  },
+  {
+    site: 'a sync root it could not create',
+    label: (name: string) =>
+      `[importFiles] could not create the sync root for "${name}":`,
+    provoke: async (name: string, failure: unknown) => {
+      // The file below the folder fails on the same dependency and logs a
+      // line of its own, which is not the one under test.
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      await importFiles(
+        {
+          ...baseArgs,
+          items: [
+            {
+              id: 'file-a',
+              name: 'a.docx',
+              size: 10,
+              relativePath: 'Meetings/a.docx',
+              selectedParentId: 'folder-meetings',
+              selectedParentName: name,
+              selectedParentPath: 'Meetings',
+            },
+          ],
+          importType: 'sync',
+        },
+        makeDeps({ getOrCreateFolderPath: vi.fn().mockRejectedValue(failure) }),
+      );
+      return warn.mock.calls;
+    },
+  },
+];
+
+/**
+ * What a failed import says in the log. A file or a folder of a synced share
+ * is named by whoever may write to the share, and a server's answer is its
+ * own text: neither may make lines of its own, whichever character they break
+ * a line with. The line is one string, so that a percent sign in a name is no
+ * format directive of the console, and it keeps what an operator needs to
+ * find the fault: the frames of the error and of its causes.
+ */
+describe.each(LOG_SITES)('importFiles logs $site', ({ label, provoke }) => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it.each(BREAKS)(
+    'in one line, with the name, the answer and the cause kept, when %s is in each',
+    async (_what, char, left) => {
+      const failure = new Error(`500 oops${char}tail`, {
+        cause: new Error(`refused${char}tail`),
+      });
+
+      const calls = await provoke(`a${char}b.txt`, failure);
+
+      expect(calls).toHaveLength(1);
+      const line = format(...(calls[0] ?? []));
+      expect(line).not.toMatch(LINE_BREAKS);
+      expect(line).toContain(label(`a${left}b.txt`));
+      expect(line).toContain(`500 oops${left}tail`);
+      expect(line).toContain(`refused${left}tail`);
+    },
+  );
+
+  it('keeps the frames of the error and of its cause, so the line says which call threw', async () => {
+    const cause = Object.assign(new Error('connection terminated'), {
+      stack:
+        'Error: connection terminated\n    at Socket.<anonymous> (connection.js:44:19)',
+    });
+    const failure = Object.assign(
+      new Error('violates foreign key constraint', { cause }),
+      {
+        stack:
+          'Error: violates foreign key constraint\n    at getOrCreateProjectFolderPath (paths.ts:365:28)\n    at Object.createDocument (service.ts:1200:7)',
+      },
+    );
+
+    const calls = await provoke('a.txt', failure);
+
+    expect(calls).toHaveLength(1);
+    const line = format(...(calls[0] ?? []));
+    expect(line).toContain('at getOrCreateProjectFolderPath (paths.ts:365:28)');
+    expect(line).toContain('at Object.createDocument (service.ts:1200:7)');
+    expect(line).toContain('at Socket.<anonymous> (connection.js:44:19)');
+  });
+
+  it('says what was thrown when it is no error, not that it is unknown', async () => {
+    const calls = await provoke('a.txt', 'quota\nexceeded');
+
+    expect(calls).toHaveLength(1);
+    const line = format(...(calls[0] ?? []));
+    expect(line).toContain(`${label('a.txt')} quota exceeded`);
+    expect(line).not.toContain('Unknown error');
+  });
+
+  it('cuts a long stack to about a thousand characters, with an ellipsis', async () => {
+    const failure = new Error('outer');
+    failure.stack = `Error: outer\n${'    at frame (file.ts:1:1)\n'.repeat(200)}`;
+
+    const calls = await provoke('a.txt', failure);
+
+    expect(calls).toHaveLength(1);
+    const line = format(...(calls[0] ?? []));
+    expect(line.endsWith('…')).toBe(true);
+    expect(line.length).toBeLessThanOrEqual(label('a.txt').length + 1 + 1000);
+  });
+
+  it('follows the causes a few levels down and no further', async () => {
+    const links = ['one', 'two', 'three', 'four', 'five'].map((name) => {
+      const link = new Error(name);
+      link.stack = `Error: ${name}`;
+      return link;
+    });
+    links.forEach((link, index) => {
+      link.cause = links[index + 1];
+    });
+
+    const calls = await provoke('a.txt', links[0]);
+
+    expect(calls).toHaveLength(1);
+    const line = format(...(calls[0] ?? []));
+    expect(line).toContain('Error: one | caused by: Error: two');
+    expect(line).toContain('Error: four');
+    expect(line).not.toContain('Error: five');
+  });
+
+  it('does not go round a cause that leads back to its error', async () => {
+    const first = new Error('first');
+    first.stack = 'Error: first';
+    const second = new Error('second', { cause: first });
+    second.stack = 'Error: second';
+    first.cause = second;
+
+    const calls = await provoke('a.txt', first);
+
+    expect(calls).toHaveLength(1);
+    const line = format(...(calls[0] ?? []));
+    expect(line).toContain('Error: first | caused by: Error: second');
+    expect(line.match(/Error: first/g)).toHaveLength(1);
+  });
+
+  it('prints the name and the answer as they are written when they hold percent directives', async () => {
+    const name = 'a %s %c %d %j %% b.txt';
+
+    const calls = await provoke(name, new Error('answer %s then %d'));
+
+    // One string: with a second argument, the console reads the name's `%s` as
+    // a place for it, `%c` as a style that swallows it and `%%` as one `%`.
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toHaveLength(1);
+    const line = format(...(calls[0] ?? []));
+    expect(line).toContain(label(name));
+    expect(line).toContain('answer %s then %d');
   });
 });
