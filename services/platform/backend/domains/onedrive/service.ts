@@ -38,6 +38,7 @@ import { purgeDocument } from '../retention/service.ts';
 import {
   decideFailureNotification,
   emitSyncRunHints,
+  filesFailedOf,
   notifyOwnerOfSyncFailure,
   ownerMayBeToldOfSync,
   partialSyncStatus,
@@ -2225,6 +2226,15 @@ export async function runSyncConfigJobWith(
     );
     const contentChanged = result.created > 0 || result.deleted > 0;
     const stopped = result.stopped === true;
+    // A run that left files out is still a run that worked: the sync stays on
+    // and no episode opens, but a reader is told how many files and why. A run
+    // that was told to stop is one too, and says only that it stopped: the
+    // files it did not reach are not files it failed on.
+    const lastSyncStatus = stopped
+      ? SYNC_STOPPED_STATUS
+      : result.errorsCount > 0
+        ? partialSyncStatus(result.errorsCount)
+        : 'success';
     if (stopped) {
       console.info(
         `[${adapter.displayName} sync] config ${config.id} stopped at its time limit or on a shutdown; the next run goes on with the rest`,
@@ -2255,15 +2265,7 @@ export async function runSyncConfigJobWith(
       organizationId: config.organizationId,
       status: 'active',
       lastSyncAt: Date.now(),
-      // A run that left files out is still a run that worked: the sync stays
-      // on and no episode opens, but a reader is told how many files and why.
-      // A run that was told to stop is one too, and says only that it stopped:
-      // the files it did not reach are not files it failed on.
-      lastSyncStatus: stopped
-        ? SYNC_STOPPED_STATUS
-        : result.errorsCount > 0
-          ? partialSyncStatus(result.errorsCount)
-          : 'success',
+      lastSyncStatus,
       // Which files and why are kept for a source whose listing says so (the
       // one that can hold a project's sync). A drive's row never held such
       // text: its names and the vendor's answers are not for everyone who
@@ -2279,7 +2281,16 @@ export async function runSyncConfigJobWith(
     await emitSyncRunHints(sql, {
       organizationId: config.organizationId,
       contentChanged,
-      healthChanged: recovering,
+      // The Files tab of a project's sync says how many files the last run left
+      // out, so a run that ends one, begins one or still has one moves what the
+      // tab reads, though it filed and removed nothing. The one still having it
+      // counts too: a tab that read the sync during the run read the run's
+      // marker, which says nothing was left out. A drive's listings never say.
+      healthChanged:
+        recovering ||
+        (adapter.projectScoped === true &&
+          (filesFailedOf(lastSyncStatus) !== null ||
+            filesFailedOf(previousSyncStatus) !== null)),
     });
   } catch (error) {
     const now = Date.now();
