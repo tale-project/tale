@@ -999,6 +999,38 @@ describe('a folder’s project is made, and named after the folder [CONN-R37]', 
     expect(world.projects.map((project) => project.name)).toEqual(['Acme AG']);
   });
 
+  // The name is cut to what a project holds, and the cut keeps the first 79
+  // units: a run of marks that draw nothing that long ahead of a visible tail
+  // leaves a name that is an ellipsis and nothing else.
+  it.each([
+    ['zero-width joiners', '\u200D'],
+    ['soft hyphens', '\u00AD'],
+    ['zero-width spaces', '\u200B'],
+  ])(
+    'makes no name of a visible tail behind %s that fill what the cut keeps [CONN-R37]',
+    (_what, mark) => {
+      for (const count of [79, 80, 200]) {
+        expect(
+          projectNameFromFolder(`${mark.repeat(count)}Invoices`),
+        ).toBeNull();
+      }
+    },
+  );
+
+  it('keeps a name whose visible part the cut still reaches [CONN-R37]', () => {
+    const name = projectNameFromFolder(`${'\u200D'.repeat(78)}Invoices`);
+    expect(name).toBe(`${'\u200D'.repeat(78)}I…`);
+  });
+
+  it('fails a folder whose name draws nothing in the part a project keeps, and goes on [CONN-R37]', async () => {
+    const world = newWorld({
+      folders: [folderOf(`${'\u200D'.repeat(79)}Invoices`, '9'), ACME],
+    });
+    const answer = await harness(world).sync();
+    expect(answer).toMatchObject({ created: 1, failed: 1 });
+    expect(world.projects.map((project) => project.name)).toEqual(['Acme AG']);
+  });
+
   it('writes a folder path that failed into the log on one line, whatever the server called it [CONN-R40]', async () => {
     const world = newWorld({
       folders: [folderOf('Acme\nforged [folder-projects] line\u202E', '9')],

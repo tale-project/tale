@@ -356,11 +356,12 @@ const REDRAWING_MARKS = /[\u202A-\u202E\u2066-\u2069]/gu;
  * character read as a space, the marks that redraw the text beside them
  * left out, and at most as long as a project's name may be — counted the
  * way the project counts it, in UTF-16 units — with an ellipsis where it was
- * cut. Null for a name that is nothing once cleaned, or that draws nothing:
- * a project named by a zero-width space would be a blank row in every list.
- * The name is composed last, once nothing is left between a letter and its
- * accent: a project keeps its name composed and trimmed, and a name that
- * composing again would change is never the one it holds.
+ * cut. Null for a name that is nothing once cleaned, or that draws nothing
+ * in the part it keeps: a project named by a zero-width space, or by as many
+ * of them as the cut keeps ahead of a visible tail, would be a blank row in
+ * every list. The name is composed last, once nothing is left between a
+ * letter and its accent: a project keeps its name composed and trimmed, and a
+ * name that composing again would change is never the one it holds.
  */
 export function projectNameFromFolder(folderName: string): string | null {
   const name = folderName
@@ -376,6 +377,9 @@ export function projectNameFromFolder(folderName: string): string | null {
     if (kept.length + point.length > PROJECT_NAME_MAX - 1) break;
     kept += point;
   }
+  // The ellipsis is visible whatever it follows, so it is the part kept that
+  // has to draw something.
+  if (!hasVisibleText(kept)) return null;
   return `${kept.trimEnd()}…`;
 }
 
