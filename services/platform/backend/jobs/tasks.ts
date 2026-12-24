@@ -530,9 +530,9 @@ export interface TaskQueueOptions {
    */
   heartbeatSeconds?: number;
   /**
-   * pg-boss queue policy. The default (`standard`) treats `singletonKey` as a
-   * throttling label only — dedup by key needs `short` (at most ONE QUEUED
-   * job per key). Set it where an upstream retries a delivery we have already
+   * pg-boss queue policy. Under the default (`standard`) a `singletonKey`
+   * dedups nothing without a time window — dedup by key needs `short` (at
+   * most ONE QUEUED job per key). Set it where an upstream retries a delivery we have already
    * accepted, and give every job on that queue a key, or keyless jobs share
    * the default key and shut each other out. `exclusive` goes further: at
    * most one job per key queued OR active, so a send while one runs is
@@ -553,8 +553,8 @@ export const TASK_QUEUE_OPTIONS: Record<TaskIdentifier, TaskQueueOptions> = {
     expireInSeconds: 300,
     // Dedup by key: both enqueue sites (org-create and the reprovision
     // sweep) pass `org-scaffold:<slug>`, and under the default `standard`
-    // policy their keys were a throttling label only — a burst of creates
-    // for one org queued a scaffold each.
+    // policy their keys deduped nothing — a burst of creates for one org
+    // queued a scaffold each.
     policy: 'short',
   },
   'org.cleanup_files': {

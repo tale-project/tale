@@ -13,8 +13,9 @@ export interface EnqueueOptions {
   /** Deferred execution ("runAfter"): absolute instant the job may run. */
   startAfter?: Date;
   /**
-   * Dedup key: at most one job with this key sits in the queue's created
-   * state (a duplicate send is dropped — pg-boss `singletonKey`).
+   * pg-boss `singletonKey`. It dedups only where the queue's policy collapses
+   * by it (`short`: at most one QUEUED job per key, a duplicate send is
+   * dropped; see `TaskQueueOptions.policy`); on a `standard` queue it does not.
    */
   singletonKey?: string;
   /**

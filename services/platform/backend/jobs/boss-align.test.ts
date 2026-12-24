@@ -60,6 +60,23 @@ describe('alignQueuePolicies', () => {
     });
   });
 
+  it('still aligns the time limit when aligning the policy fails', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const seen: string[] = [];
+    const sql = ((strings: TemplateStringsArray) => {
+      seen.push(strings.join('?'));
+      return seen.length === 1
+        ? Promise.reject(new Error('permission denied'))
+        : Promise.resolve([]);
+    }) as unknown as Sql;
+
+    await alignQueuePolicies(sql);
+
+    expect(seen.some((text) => text.includes('expire_seconds'))).toBe(true);
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+  });
+
   it('swallows a missing pgboss schema instead of failing boot', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const sql = (() =>
