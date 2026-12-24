@@ -255,11 +255,14 @@ itself, and a slow one holds no other. An organization runs at most four at once
 worker, so a first fill of forty projects, or a server that is away for each of them, leaves slots
 for the other organizations: the rest wait their turn in the queue. A run has six hours. When it
 reaches them, or its worker is shutting down, it finishes the file in hand and begins no other. It
-keeps what it read, removes only what left the folder and stamps that it stopped. A stop is not a
-failure: the server answered, so no failure episode opens (and one that was open ends), nobody is
-told, and the next scan's run goes on with the rest. A run whose worker was killed stops counting
-against its organization within about two minutes. At the end of a run, whatever it did, the source
-lets go of what it kept for it. The drives' syncs run as they did.
+keeps what it read, removes only what left the folder and stamps that it stopped. It is stamped as
+stopped only when it was told to stop before it had read every file: a run that had read them all
+ends as any run does, whether it left files out or not, even when the signal came during its last
+file. A stopped run's stamp carries none of the reasons why files of that run failed, and the next
+run says them again. A stop is not a failure: the server answered, so no failure episode opens (and
+one that was open ends), nobody is told, and the next scan's run goes on with the rest. A run whose
+worker was killed stops counting against its organization within about two minutes. At the end of a
+run, whatever it did, the source lets go of what it kept for it. The drives' syncs run as they did.
 
 A shutdown reaches a run only between two files, and a worker waits for its jobs no longer than its
 stop drain (`SHUTDOWN_DRAIN_MS`, 90 seconds by default on a worker). A run whose file in hand, or
