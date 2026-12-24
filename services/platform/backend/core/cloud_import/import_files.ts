@@ -38,7 +38,13 @@ const LOG_CAUSE_DEPTH = 3;
  * plain object, what it holds. */
 function thrownText(value: unknown): string {
   const text = String(value);
-  return text === '[object Object]' ? (JSON.stringify(value) ?? text) : text;
+  if (text !== '[object Object]') return text;
+  try {
+    return JSON.stringify(value) ?? text;
+  } catch {
+    // A cycle or a bigint has no JSON text: its kind is what is left to say.
+    return text;
+  }
 }
 
 /**
