@@ -197,12 +197,15 @@ export interface SyncProviderAdapter {
   /**
    * Whether the member a PROJECT's sync runs under may still sync into that
    * project — asked at the start of every run of a sync that files into one,
-   * before the member's connection is opened. A sentence says why not and the
-   * run fails with it, removing nothing, so a member who left the
-   * organization, lost the role that adds files or lost the project's teams
-   * no longer reads their server for the project, nor files as themselves in
-   * it; `null` lets the run go on. Absent, no such question is asked, as for
-   * every sync of the library.
+   * before the member's connection is opened, and again at every heartbeat of
+   * a run that is going. A sentence says why not and the run fails with it,
+   * removing nothing (at its start; a run that is going finishes the file in
+   * hand and begins no other), so a member who left the organization, lost the
+   * role that adds files or lost the project's teams no longer reads their
+   * server for the project, nor files as themselves in it; `null` lets the run
+   * go on. A throw is a fault, not a refusal: the run goes on and the question
+   * is asked again at the next heartbeat. Absent, no such question is asked,
+   * as for every sync of the library.
    */
   ownerRefusal?: (
     sql: Sql,
@@ -1673,14 +1676,15 @@ async function reconcileFolderWith(
   });
 
   // The member may no longer sync into the project (asked again while the run
-  // went on): the run ends here with the sentence that says so, and removes
-  // nothing, as a run that is refused at its start does.
-  if (
+  // went on): the run ends with the sentence that says so. Asked here, it
+  // removes nothing, as a run that is refused at its start does.
+  const refusal = (): SyncOwnerRefusedError | null =>
     args.signal?.aborted === true &&
     args.signal.reason instanceof SyncOwnerRefusedError
-  ) {
-    throw args.signal.reason;
-  }
+      ? args.signal.reason
+      : null;
+  const refusedBeforeThePrune = refusal();
+  if (refusedBeforeThePrune !== null) throw refusedBeforeThePrune;
 
   const deleted = await pruneDepartedFolderDocuments(sql, adapter, {
     organizationId: args.organizationId,
@@ -1691,9 +1695,18 @@ async function reconcileFolderWith(
     currentItemIds: new Set(args.files.map((f) => f.id)),
   });
 
-  // A run told to stop did not read every file. What it read is kept, and
-  // what left the folder was pruned above as ever; the run says it stopped
-  // instead of stamping a success, and the next one goes on.
+  // The answer may have come while the prune was going: what had left the
+  // folder is removed by now, and the run still ends with the sentence, not as
+  // a run that stopped.
+  const refusedDuringThePrune = refusal();
+  if (refusedDuringThePrune !== null) throw refusedDuringThePrune;
+
+  // A run told to stop before it had read every file says it stopped instead
+  // of stamping a success: what it read is kept, what left the folder was
+  // pruned above as ever, and the next run goes on. A run that had read every
+  // file is an ordinary run, though the signal fired during its last file or
+  // the prune.
+  const readEveryFile = importResult.results.length >= items.length;
   const failedFiles = summarizeFailedFiles(importResult.results);
   return {
     created: importResult.successCount,
@@ -1702,7 +1715,9 @@ async function reconcileFolderWith(
     errorsCount: importResult.results.filter((r) => r.status === 'error')
       .length,
     ...(failedFiles !== null ? { failedFiles } : {}),
-    ...(args.signal?.aborted === true ? { stopped: true } : {}),
+    ...(args.signal?.aborted === true && !readEveryFile
+      ? { stopped: true }
+      : {}),
   };
 }
 

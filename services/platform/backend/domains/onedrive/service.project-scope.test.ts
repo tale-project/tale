@@ -1560,6 +1560,17 @@ describe('the run of a project’s sync whose member may no longer sync into it 
     const FILE_MS = 1_000;
     const HEARTBEAT_MS = 1_200;
     const NAMES = ['a.txt', 'b.txt', 'c.txt'];
+    /** The folder lists all three: a run that files fewer was told to stop. */
+    const THREE_FILES = vi.fn(() =>
+      Promise.resolve({
+        success: true,
+        files: NAMES.map((name, index) => ({
+          id: `f-${index + 1}`,
+          name,
+          size: 3,
+        })),
+      }),
+    );
     beforeEach(() => {
       vi.useFakeTimers();
     });
@@ -1616,6 +1627,7 @@ describe('the run of a project’s sync whose member may no longer sync into it 
       const { adapter } = trackedAdapter({
         ownerRefusal,
         runImport: slowImport(filed),
+        listFolderContents: THREE_FILES,
       });
 
       const statements = await goOn(adapter, PROJECT_CONFIG, [
@@ -1645,6 +1657,7 @@ describe('the run of a project’s sync whose member may no longer sync into it 
       const { adapter } = trackedAdapter({
         ownerRefusal,
         runImport: slowImport(filed),
+        listFolderContents: THREE_FILES,
       });
 
       const statements = await goOn(adapter);
@@ -1665,6 +1678,7 @@ describe('the run of a project’s sync whose member may no longer sync into it 
       const { adapter } = trackedAdapter({
         ownerRefusal,
         runImport: slowImport(filed),
+        listFolderContents: THREE_FILES,
       });
 
       const statements = await goOn(adapter);
@@ -1687,6 +1701,7 @@ describe('the run of a project’s sync whose member may no longer sync into it 
       const { adapter } = trackedAdapter({
         ownerRefusal,
         runImport: slowImport(filed),
+        listFolderContents: THREE_FILES,
       });
 
       await goOn(adapter, LIBRARY_CONFIG);
@@ -1701,6 +1716,7 @@ describe('the run of a project’s sync whose member may no longer sync into it 
       const { adapter } = trackedAdapter({
         ownerRefusal: allowedAtTheStart().mockResolvedValue(null),
         runImport: slowImport(filed),
+        listFolderContents: THREE_FILES,
       });
       const { sql, statements } = jobSql(PROJECT_CONFIG);
       const running = runSyncConfigJobWith(
@@ -1722,29 +1738,194 @@ describe('the run of a project’s sync whose member may no longer sync into it 
         null,
       ]);
     });
+
+    describe('with the job’s own signal beside the run’s guard, as production always has', () => {
+      /** A run with a job signal the test fires at `jobAbortAt` ms (never when
+       * null) and a member who is refused from the first heartbeat (1.2 s). */
+      const withJobSignal = async (jobAbortAt: number | null) => {
+        const filed: string[] = [];
+        const job = new AbortController();
+        const ownerRefusal = allowedAtTheStart().mockResolvedValue(REFUSAL);
+        const { adapter } = trackedAdapter({
+          ownerRefusal,
+          runImport: slowImport(filed),
+          listFolderContents: THREE_FILES,
+        });
+        const { sql, statements } = jobSql(PROJECT_CONFIG);
+        const running = runSyncConfigJobWith(
+          sql,
+          adapter,
+          { organizationId: 'org-1', configId: 'cfg-1' },
+          { heartbeatMs: HEARTBEAT_MS, signal: job.signal },
+        );
+        if (jobAbortAt !== null) {
+          await vi.advanceTimersByTimeAsync(jobAbortAt);
+          job.abort();
+        }
+        await vi.advanceTimersByTimeAsync(10_000);
+        await running;
+        return { filed, stamp: outcomeStamp(statements)?.values.slice(0, 4) };
+      };
+
+      it('ends with the member’s sentence when the refusal comes first and the job’s signal never fires', async () => {
+        const { filed, stamp } = await withJobSignal(null);
+
+        expect(filed).toEqual(['a.txt', 'b.txt']);
+        expect(stamp).toEqual(['error', expect.any(Number), 'error', REFUSAL]);
+      });
+
+      it('ends with the member’s sentence when the refusal comes first and the job’s signal fires after it', async () => {
+        // 1.2 s: the heartbeat's refusal; 1.5 s: the job's abort. The run's
+        // signal keeps the reason of the first, which is the refusal.
+        const { stamp } = await withJobSignal(1_500);
+
+        expect(stamp).toEqual(['error', expect.any(Number), 'error', REFUSAL]);
+      });
+
+      it('ends as a run that stopped when the job’s signal comes first: the time limit is what stopped it, and the next run is refused', async () => {
+        const { stamp } = await withJobSignal(500);
+
+        expect(stamp).toEqual(['active', expect.any(Number), 'stopped', null]);
+      });
+    });
+
+    it('asks at the heartbeat every five minutes by default, and asks what it asked at the start', async () => {
+      const ownerRefusal = vi
+        .fn<NonNullable<SyncProviderAdapter['ownerRefusal']>>()
+        .mockResolvedValue(null);
+      let release: () => void = () => undefined;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const { adapter } = trackedAdapter({
+        ownerRefusal,
+        listFolderContents: THREE_FILES,
+        runImport: vi.fn<SyncProviderAdapter['runImport']>(async () => {
+          await gate;
+          return {
+            success: true,
+            successCount: 0,
+            failedCount: 0,
+            skippedCount: 3,
+            results: [],
+          };
+        }),
+      });
+      const { sql } = jobSql(PROJECT_CONFIG);
+      const running = runSyncConfigJobWith(sql, adapter, {
+        organizationId: 'org-1',
+        configId: 'cfg-1',
+      });
+
+      // The start's question, and not another before the first five minutes.
+      await vi.advanceTimersByTimeAsync(5 * 60 * 1000 - 1);
+      expect(ownerRefusal).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(ownerRefusal).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
+      expect(ownerRefusal).toHaveBeenCalledTimes(3);
+      // Every one of them asks the same of the same member and project.
+      for (const call of ownerRefusal.mock.calls) {
+        expect(call[1]).toEqual({
+          organizationId: 'org-1',
+          userId: 'owner-1',
+          projectId: 'proj-1',
+        });
+      }
+
+      release();
+      await running;
+    });
+
+    it('fails with the member’s sentence when the answer comes while the run is already removing what left the folder, and that removal is done', async () => {
+      // The import is over at once; the prune of the departed mirror takes
+      // 2 s of the clock, and the heartbeat's refusal arrives at 1.2 s.
+      vi.mocked(purgeDocument).mockImplementation(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 2_000));
+      });
+      const ownerRefusal = allowedAtTheStart().mockResolvedValue(REFUSAL);
+      const { adapter } = trackedAdapter({
+        ownerRefusal,
+        listFolderContents: THREE_FILES,
+        runImport: vi.fn<SyncProviderAdapter['runImport']>(() =>
+          Promise.resolve({
+            success: true,
+            successCount: 0,
+            failedCount: 0,
+            skippedCount: 3,
+            results: NAMES.map((name, index) => ({
+              fileId: `f-${index + 1}`,
+              fileName: name,
+              status: 'skipped' as const,
+            })),
+          }),
+        ),
+      });
+
+      const statements = await goOn(adapter, PROJECT_CONFIG, [
+        DEPARTED,
+        LISTED,
+      ]);
+
+      expect(purgeDocument).toHaveBeenCalledOnce();
+      expect(outcomeStamp(statements)?.values.slice(0, 4)).toEqual([
+        'error',
+        expect.any(Number),
+        'error',
+        REFUSAL,
+      ]);
+    });
   });
 });
 
 describe('a run that reaches its time limit [ODRIVE-R21]', () => {
-  /** An import that read a file and was told to stop at its end. */
-  const stoppingImport = (controller: AbortController) =>
+  /** The folder lists two files; the run is told to stop after the first. */
+  const TWO_FILES = vi.fn(() =>
+    Promise.resolve({
+      success: true,
+      files: [
+        { id: 'f-1', name: 'a.txt', size: 3 },
+        { id: 'f-2', name: 'b.txt', size: 3 },
+      ],
+    }),
+  );
+  /** An import that read the first of the two files and was told to stop at
+   * its end, so the second was never begun. */
+  const stoppingImport = (
+    controller: AbortController,
+    first: { status: 'success' | 'error'; error?: string } = {
+      status: 'success',
+    },
+  ) =>
     vi.fn<SyncProviderAdapter['runImport']>(() => {
       controller.abort();
       return Promise.resolve({
-        success: true,
-        successCount: 1,
-        failedCount: 0,
+        success: first.status === 'success',
+        successCount: first.status === 'success' ? 1 : 0,
+        failedCount: first.status === 'error' ? 1 : 0,
         skippedCount: 0,
-        results: [{ fileId: 'f-1', fileName: 'a.txt', status: 'success' }],
+        results: [
+          {
+            fileId: 'f-1',
+            fileName: 'a.txt',
+            ...first,
+          },
+        ],
       });
     });
   const runStopped = async (
     config: SyncConfigRow,
     docs: Record<string, unknown>[] = [],
+    first: { status: 'success' | 'error'; error?: string } = {
+      status: 'success',
+    },
   ) => {
     const controller = new AbortController();
-    const runImport = stoppingImport(controller);
-    const { adapter } = trackedAdapter({ runImport });
+    const runImport = stoppingImport(controller, first);
+    const { adapter } = trackedAdapter({
+      runImport,
+      listFolderContents: TWO_FILES,
+    });
     const { sql, statements } = jobSql(config, holding(docs));
     await runSyncConfigJobWith(
       sql,
@@ -1783,6 +1964,65 @@ describe('a run that reaches its time limit [ODRIVE-R21]', () => {
       null,
     ]);
     expect(notifyUser).not.toHaveBeenCalled();
+  });
+
+  it('is an ordinary run when it had read every file before the signal fired', async () => {
+    // The signal fires during the last file: nothing was left unread, so the
+    // run says what it did (here, a file it left out), not that it stopped.
+    const controller = new AbortController();
+    const runImport = vi.fn<SyncProviderAdapter['runImport']>(() => {
+      controller.abort();
+      return Promise.resolve({
+        success: false,
+        successCount: 1,
+        failedCount: 1,
+        skippedCount: 0,
+        results: [
+          { fileId: 'f-1', fileName: 'a.txt', status: 'success' },
+          {
+            fileId: 'f-2',
+            fileName: 'b.txt',
+            status: 'error',
+            error: 'Refused.',
+          },
+        ],
+      });
+    });
+    const { adapter } = trackedAdapter({
+      runImport,
+      listFolderContents: TWO_FILES,
+    });
+    const { sql, statements } = jobSql(PROJECT_CONFIG);
+
+    await runSyncConfigJobWith(
+      sql,
+      adapter,
+      { organizationId: 'org-1', configId: 'cfg-1' },
+      { signal: controller.signal },
+    );
+
+    expect(outcomeStamp(statements)?.values.slice(0, 4)).toEqual([
+      'active',
+      expect.any(Number),
+      'partial: 1 file(s) failed',
+      'b.txt: Refused.',
+    ]);
+  });
+
+  it('says only that it stopped, and leaves the failed files of the run to the next one', async () => {
+    // A run told to stop before it read every file is not told for what it
+    // read: its stamp carries no failed-file reasons, the next run says them.
+    const { statements } = await runStopped(PROJECT_CONFIG, [], {
+      status: 'error',
+      error: 'Refused.',
+    });
+
+    expect(outcomeStamp(statements)?.values.slice(0, 4)).toEqual([
+      'active',
+      expect.any(Number),
+      'stopped',
+      null,
+    ]);
   });
 
   it('tells nobody of a second stop, however long the first fill has gone on', async () => {
