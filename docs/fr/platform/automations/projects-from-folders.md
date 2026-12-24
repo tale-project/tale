@@ -120,7 +120,7 @@ Une liste revenue vide, coupée par Tale à 500 dossiers ou par le serveur, ou q
 
 La synchronisation de chaque projet s’exécute avec la connexion et les droits du membre que tu as désigné, et une synchronisation n’a pas d’autre propriétaire. Rien ne confie encore la synchronisation d’un projet à un autre membre : choisis donc quelqu’un qui reste. Ce qui se passe quand ce membre s’en va :
 
-- **Il quitte l’organisation, est désactivé, perd le rôle qui ajoute des fichiers ou quitte les équipes des projets.** À son exécution suivante, la synchronisation de chaque projet échoue avec une phrase qui dit lequel de ces cas c’est. Elle ne lit rien sur le NAS et ne supprime rien, et son échec n’est signalé à personne qui ne peut plus ouvrir le projet. Les projets gardent leurs fichiers, et chaque synchronisation reprend d’elle-même dès que le membre y est de nouveau autorisé. Les exécutions de l’automatisation disent **Le membre n’est pas actif dans cette organisation** ou **Le membre ne peut pas synchroniser ces projets**, et cinq d’affilée désactivent sa planification.
+- **Il quitte l’organisation, est désactivé, perd le rôle qui ajoute des fichiers ou quitte les équipes des projets.** À son exécution suivante, la synchronisation de chaque projet échoue avec une phrase qui dit lequel de ces cas c’est. Elle ne lit rien sur le NAS et ne supprime rien. Une exécution déjà en cours pose de nouveau la question toutes les cinq minutes : dès que le membre n’y est plus autorisé, elle s’arrête après le fichier en cours, n’en commence aucun autre, ne supprime rien et échoue avec la même phrase. Son échec n’est signalé à personne qui ne peut plus ouvrir le projet ; la première exécution qui échoue une fois que le membre peut de nouveau lire le projet le lui signale. Les projets gardent leurs fichiers, et chaque synchronisation reprend d’elle-même dès que le membre y est de nouveau autorisé. Les exécutions de l’automatisation disent **Le membre n’est pas actif dans cette organisation** ou **Le membre ne peut pas synchroniser ces projets**, et cinq d’affilée désactivent sa planification.
 - **Une [demande d’effacement](/fr/platform/admin/governance/data-subject-requests) le concernant est exécutée.** Elle supprime les synchronisations qui s’exécutaient avec sa connexion et chaque document qu’il a créé, et les fichiers que ces synchronisations ont apportés en font partie : chaque projet qu’il a rempli perd tous ses fichiers d’un coup, sans avertissement, alors que le NAS les détient encore. Les projets restent, avec leurs tâches, leurs chats et leurs agents, mais sans synchronisation. Garde-le en tête quand tu choisis le membre.
 - **Tu désignes un autre membre dans le déclencheur.** Le membre fait partie de la clé de chaque projet : l’automatisation ne retrouve donc pas les projets du premier membre. Tant que les synchronisations du premier membre existent, elles occupent leurs dossiers, projets archivés compris : chaque dossier échoue avec la phrase indiquant qu’il est déjà synchronisé, et l’exécution échoue avec **Aucun dossier n’a pu être traité**. Après un effacement, qui supprime ces synchronisations, l’automatisation crée un nouveau projet pour chaque dossier, à côté des projets vides.
 
@@ -168,6 +168,8 @@ Une exécution échoue avant de créer ou de modifier le moindre projet quand so
 
 Tant que le NAS est arrêté, les synchronisations des projets échouent comme n’importe quelle synchronisation WebDAV, et les projets gardent les fichiers qu’ils ont. [Quand une synchronisation s’arrête](/fr/platform/knowledge/webdav-import#quand-une-synchronisation-sarrete) explique ce que voit chaque membre.
 
+Quand l’exécution de la synchronisation d’un projet atteint la limite de six heures ou qu’un redémarrage de Tale l’arrête, la synchronisation n’est pas en échec : elle garde ce qu’elle a lu, n’affiche aucun panneau d’avertissement et n’est signalée à personne, et son exécution suivante continue. Un très gros dossier peut demander plusieurs exécutions avant d’être lu en entier.
+
 ## Limites {#limits}
 
 | Limite | Valeur |
@@ -181,7 +183,7 @@ Tant que le NAS est arrêté, les synchronisations des projets échouent comme n
 | Taille d’un fichier | 512 Mio ; un fichier plus grand est refusé avant d’être lu |
 | Fréquence d’exécution de la synchronisation d’un projet | Environ toutes les 15 minutes |
 | Synchronisations qu’une organisation exécute à la fois | 4 ; les autres attendent leur tour |
-| Durée maximale d’une exécution d’une synchronisation | 6 heures ; elle s’arrête alors après le fichier en cours, et l’exécution suivante continue |
+| Durée maximale d’une exécution d’une synchronisation | 6 heures ; un redémarrage de Tale arrête aussi une exécution. Elle s’arrête après le fichier en cours, et l’exécution suivante continue. Cet arrêt n’est pas un échec et n’est signalé à personne |
 
 ### Ce que cela coûte {#cost}
 
