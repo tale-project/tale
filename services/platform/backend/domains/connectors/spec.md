@@ -468,8 +468,10 @@ in a sentence of its own, so a folder is never keyed by its path.
 A folder without a project gets one named after the folder (composed, trimmed, cut at 80
 characters with an ellipsis, and without the marks that redraw the text beside them, so a name
 cannot pass for another one in a list), open to every member or to the teams the step names, made
-by the run's principal. A folder whose name draws nothing once cleaned fails alone. The teams are
-set when a project is made and never changed by a later pass. A project named otherwise is renamed
+by the run's principal. A folder whose name draws nothing once cleaned fails alone, and so does one
+whose name draws nothing in the part the cut keeps, even when visible text follows: a project named
+by invisible marks and an ellipsis would be a blank row in every list. The teams are set when a
+project is made and never changed by a later pass. A project named otherwise is renamed
 to the folder's name at the next pass, so a name changed by hand is reset and a rename on the
 server is followed; a name already right writes nothing. Running the step again changes nothing
 more.
@@ -477,6 +479,8 @@ more.
 - **Example**: Ada renames the NAS folder "Acme AG" to "Acme Holding AG" → at the next pass the
   project "Acme AG" is renamed, not made again. A colleague who renamed the project by hand finds
   the folder's name back.
+- **Example**: A folder on Ada's NAS is named with 79 zero-width joiners followed by `Invoices` →
+  the pass makes no project for it, that folder fails alone, and the other folders get theirs.
 
 ### CONN-R38 · Each project gets one sync of its folder, and a sync elsewhere is reported
 
