@@ -56,7 +56,7 @@ export async function assertMemberMaySyncProject(
 
 /** What a run says when its member has no seat in the organization any more. */
 export const SYNC_MEMBER_GONE =
-  'The member whose connection this project’s sync runs under is no longer an active member of this organization, so the sync does not run. Nothing was removed. It goes on by itself if they are a member again. Otherwise an admin names another member in the automation that made this project and deletes the project, and the automation makes it again with that member’s connection.';
+  'The member whose connection this project’s sync runs under is no longer an active member of this organization, so the sync does not run. Nothing was removed. It goes on by itself if they are a member again. Otherwise an admin deletes the project with “Also delete attached files and project-shared chats” ticked (left unticked, its files move to the library, where every member can read them) and then names another member in the automation that made this project, which makes it again with that member’s connection.';
 
 /** What a run says when the member's role no longer adds files. */
 export const SYNC_MEMBER_ROLE =
