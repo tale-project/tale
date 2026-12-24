@@ -190,9 +190,9 @@ describe('WebDAV syncs [ODRIVE-R21]', () => {
 
   // The scan offers every sync a job every quarter of an hour, and a sync
   // may now wait for hours behind its organization's four slots. Under the
-  // default policy the sync's key only throttles, so each scan stacked one
-  // more job per sync behind the running ones, every one a whole walk of the
-  // server once it came up. `short` keeps one QUEUED job per key.
+  // default policy the sync's key alone dedups nothing, so each scan stacked
+  // one more job per sync behind the running ones, every one a whole walk of
+  // the server once it came up. `short` keeps one QUEUED job per key.
   it('keep one queued job per sync, however many scans come by', () => {
     expect(TASK_QUEUE_OPTIONS['webdav.sync_config'].policy).toBe('short');
   });

@@ -2134,7 +2134,7 @@ const SYNC_SCAN_PAGE_SIZE = 1000;
  * one: `short`) the per-config `singletonKey` keeps a config that is still
  * queued from being enqueued twice, so a complete walk costs one no-op
  * enqueue per queued config and nothing else. On the drives' queues the key
- * only throttles, so a backlog there stacks one job per scan; their jobs
+ * alone dedups nothing, so a backlog there stacks one job per scan; their jobs
  * drain in seconds, which is why it never showed.
  */
 export async function runSyncScanWith(

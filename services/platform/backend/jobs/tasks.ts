@@ -875,9 +875,10 @@ export const TASK_QUEUE_OPTIONS: Record<TaskIdentifier, TaskQueueOptions> = {
   // (`TASK_JOB_GROUP`), and a dead worker's would otherwise hold its share
   // until the expiry. One QUEUED job per sync (`short`): the scan offers every
   // sync a job every quarter of an hour, and a sync may wait for hours behind
-  // its organization's slots, so under the default policy (the key only
-  // throttles) each scan stacked one more job per sync, every one a whole
-  // walk of the server once it came up.
+  // its organization's slots, so under the default policy (a key alone dedups
+  // nothing: pg-boss throttles by a key only with a time window) each scan
+  // stacked one more job per sync, every one a whole walk of the server once
+  // it came up.
   'webdav.sync_config': {
     retryLimit: 0,
     expireInSeconds: 21_600,
