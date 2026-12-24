@@ -127,7 +127,7 @@ Quand un passage ne peut pas lire le serveur, la cellule **Source** de la ligne 
 
 Tale ne met jamais sur le compte du mot de passe un serveur seulement absent : un délai dépassé, une connexion refusée ou une erreur du serveur fait échouer un passage, et le suivant réessaie.
 
-Un passage qui atteint sa limite de temps de six heures, ou qu’un redémarrage de Tale arrête, n’est pas non plus un échec : il s’arrête après le fichier en cours, garde ce qu’il a lu et n’affiche aucun panneau d’avertissement, et le passage suivant continue.
+Un passage qui atteint sa limite de temps de six heures n’est pas non plus un échec : il s’arrête après le fichier en cours, garde ce qu’il a lu et n’affiche aucun panneau d’avertissement, et le passage suivant continue. Un redémarrage de Tale n’arrête un passage de la même façon que si le fichier en cours, ou le listage du dossier, se termine dans les 90 secondes pendant lesquelles un worker attend ses jobs par défaut. Un redémarrage pendant un listage ou un téléchargement plus long coupe le passage en plein milieu : cela n’affiche pas non plus de panneau d’avertissement, et la synchronisation continue environ 30 à 45 minutes plus tard.
 
 Le membre à qui appartient la connexion est aussi prévenu par la cloche et par e-mail : immédiatement quand le serveur refuse le mot de passe enregistré, sinon dès que la synchronisation échoue depuis une heure ([Recevoir les alertes par e-mail](/fr/platform/member/preferences#notification-email)).
 

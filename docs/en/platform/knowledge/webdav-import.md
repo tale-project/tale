@@ -127,7 +127,7 @@ When a run cannot read the server, the folder row's **Source** cell replaces the
 
 A server that is only away is never blamed on the password: a timeout, a refused connection or a server error fails one run, and the next run tries again.
 
-A run that reaches its time limit of six hours, or that a restart of Tale stops, is no failure either: it stops after the file it is on, keeps what it read and shows no warning sign, and the next run goes on.
+A run that reaches its time limit of six hours is no failure either: it stops after the file it is on, keeps what it read and shows no warning sign, and the next run goes on. A restart of Tale stops a run the same way only while the file it is on, or its listing of the folder, ends within the 90 seconds a worker waits for its jobs by default. A restart during a longer listing or download cuts the run in the middle: that shows no warning sign either, and the sync goes on about 30 to 45 minutes later.
 
 The member the connection belongs to is also notified in the bell and by email: at once when the server refuses the saved password, otherwise once the sync has been failing for an hour ([Get alerts by email](/platform/member/preferences#notification-email)).
 

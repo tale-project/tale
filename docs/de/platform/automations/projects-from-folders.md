@@ -168,7 +168,7 @@ Ein Lauf scheitert, bevor er ein Projekt anlegt oder ändert, wenn sein Mitglied
 
 Während das NAS ausfällt, scheitern die Synchronisierungen der Projekte wie jede WebDAV-Synchronisierung, und die Projekte behalten die Dateien, die sie haben. [Wenn eine Synchronisierung stehen bleibt](/de/platform/knowledge/webdav-import#wenn-eine-synchronisierung-stehen-bleibt) erklärt, was jedes Mitglied sieht.
 
-Erreicht der Lauf der Synchronisierung eines Projekts das Limit von sechs Stunden oder hält ihn ein Neustart von Tale an, scheitert die Synchronisierung nicht: Sie behält, was sie gelesen hat, zeigt kein Warnzeichen und wird niemandem gemeldet, und ihr nächster Lauf macht weiter. Ein sehr großer Ordner kann mehrere Läufe brauchen, bis er ganz gelesen ist.
+Erreicht der Lauf der Synchronisierung eines Projekts das Limit von sechs Stunden, scheitert die Synchronisierung nicht: Sie hält nach der Datei an, bei der sie ist, behält, was sie gelesen hat, zeigt kein Warnzeichen und wird niemandem gemeldet, und ihr nächster Lauf macht weiter. Ein sehr großer Ordner kann mehrere Läufe brauchen, bis er ganz gelesen ist. Ein Neustart von Tale hält einen Lauf nur dann ebenso an, wenn die Datei, bei der er ist, oder die Auflistung des Ordners innerhalb der 90 Sekunden endet, die ein Worker standardmäßig auf seine Jobs wartet (`SHUTDOWN_DRAIN_MS`). Ein Neustart mitten in einer längeren Auflistung oder einem längeren Download unterbricht den Lauf mittendrin. Die Synchronisierung zeigt auch dann keinen Fehler und wird niemandem gemeldet, doch Tale betrachtet den unterbrochenen Lauf erst 30 Minuten nach seinem letzten Lebenszeichen als abgebrochen, und die Synchronisierung macht danach weiter, etwa 30 bis 45 Minuten nach dem Neustart.
 
 ## Grenzen {#limits}
 
@@ -183,7 +183,7 @@ Erreicht der Lauf der Synchronisierung eines Projekts das Limit von sechs Stunde
 | Größe einer Datei | 512 MiB; eine größere Datei wird abgelehnt, bevor sie gelesen wird |
 | Wie oft die Synchronisierung eines Projekts läuft | Etwa alle 15 Minuten |
 | Synchronisierungen, die eine Organisation gleichzeitig ausführt | 4; die übrigen warten, bis sie dran sind |
-| Zeit, die ein Lauf einer Synchronisierung höchstens braucht | 6 Stunden; auch ein Neustart von Tale hält einen Lauf an. Er hält nach der Datei an, bei der er ist, und der nächste Lauf macht weiter. Ein Anhalten ist kein Scheitern und wird niemandem gemeldet |
+| Zeit, die ein Lauf einer Synchronisierung höchstens braucht | 6 Stunden, dann hält er nach der Datei an, bei der er ist, und der nächste Lauf macht weiter. Ein Neustart von Tale hält ihn ebenso an, wenn die Datei oder die Auflistung innerhalb der 90 Sekunden endet, die ein Worker standardmäßig wartet, und unterbricht ihn sonst mittendrin, sodass die Synchronisierung etwa 30 bis 45 Minuten später weitermacht. Ein Anhalten ist kein Scheitern und wird niemandem gemeldet |
 
 ### Was es kostet {#cost}
 
