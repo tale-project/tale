@@ -1936,11 +1936,14 @@ describe('the folder a project’s sync fills, filed by the import pipeline', ()
         return [{ id: folder.id }];
       }
       if (s.text.startsWith('SELECT id, name FROM app.folders')) {
-        const [, , parent, lowered] = s.values;
+        // `lower(name) = lower($)`: the name arrives as given and Postgres
+        // folds both sides, as the project's sibling index does.
+        const [, , parent, asked] = s.values;
         return folders
           .filter(
             (folder) =>
-              folder.parent === parent && folder.name.toLowerCase() === lowered,
+              folder.parent === parent &&
+              folder.name.toLowerCase() === String(asked).toLowerCase(),
           )
           .map((folder) => ({ id: folder.id, name: folder.name }));
       }
@@ -2022,6 +2025,30 @@ describe('the folder a project’s sync fills, filed by the import pipeline', ()
       ['plan.txt', 'folder-1'],
       ['q1.txt', 'folder-2'],
     ]);
+  });
+
+  it('finds a folder it made again by its name in any case, and folds the name in the database, not in JavaScript [ODRIVE-R15]', async () => {
+    const { result, statements } = await fileThem([
+      { id: 'i-1', name: 'a.txt', relativePath: 'Q1/a.txt' },
+      { id: 'i-2', name: 'b.txt', relativePath: 'q1/b.txt' },
+    ]);
+
+    expect(result).toMatchObject({ successCount: 2, failedCount: 0 });
+    // One folder for both spellings of `Q1`.
+    expect(
+      statements
+        .filter(named('INSERT INTO app.folders'))
+        .map((s) => s.values[1]),
+    ).toEqual(['Q1']);
+    // Every lookup says the fold itself and sends the name as the server gave it.
+    const lookups = statements.filter(
+      named('SELECT id, name FROM app.folders'),
+    );
+    expect(lookups.length).toBeGreaterThan(0);
+    for (const lookup of lookups) {
+      expect(lookup.text).toContain('lower(name) = lower($)');
+    }
+    expect(lookups.map((lookup) => lookup.values.at(-1))).toEqual(['Q1', 'q1']);
   });
 
   it('binds what it files to its sync, to be pruned with it and by nothing else [ODRIVE-R16]', async () => {
