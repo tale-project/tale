@@ -186,8 +186,12 @@ export async function ensureQueues(boss: PgBoss): Promise<void> {
  * one that already exists, and `updateQueue` refuses a policy change.
  * Existing deployments therefore keep `standard` on `org.scaffold` even
  * though `TASK_QUEUE_OPTIONS` says `short`, and so would an instance that
- * ran a build which made the WebDAV sync queue before it had a policy.
- * Align the rows pg-boss owns — do not add an app migration for its schema.
+ * ran a build which made the WebDAV sync queue before it had a policy. That
+ * build also gave the queue a half-hour expiry and no heartbeat: a job takes
+ * its expiry from its queue's row when it is queued, so the row's values are
+ * aligned with what the code declares too (the jobs already queued keep
+ * theirs). Align the rows pg-boss owns — do not add an app migration for its
+ * schema.
  */
 export async function alignQueuePolicies(sql: Sql): Promise<void> {
   try {
@@ -196,6 +200,17 @@ export async function alignQueuePolicies(sql: Sql): Promise<void> {
       SET policy = 'short'
       WHERE name IN ('org.scaffold', 'webdav.sync_config')
         AND policy IS DISTINCT FROM 'short'
+    `;
+    const webdav = TASK_QUEUE_OPTIONS['webdav.sync_config'];
+    const expireInSeconds = webdav.expireInSeconds ?? null;
+    const heartbeatSeconds = webdav.heartbeatSeconds ?? null;
+    await sql`
+      UPDATE pgboss.queue
+      SET expire_seconds = ${expireInSeconds},
+          heartbeat_seconds = ${heartbeatSeconds}
+      WHERE name = ${physicalTaskQueue('webdav.sync_config')}
+        AND (expire_seconds IS DISTINCT FROM ${expireInSeconds}
+             OR heartbeat_seconds IS DISTINCT FROM ${heartbeatSeconds})
     `;
   } catch (error) {
     console.warn('[backend] could not align the queue policies:', error);

@@ -35,6 +35,7 @@ import {
   signUpUser,
   type RecordCheck,
 } from '../../integration-lane-helpers.ts';
+import { alignQueuePolicies } from '../../jobs/boss.ts';
 import { addJobInTx } from '../../jobs/enqueue.ts';
 import { getOrCreateProjectFolderPath } from '../folders/paths.ts';
 import { assertProjectFolderNotSyncManaged } from '../folders/service.ts';
@@ -915,6 +916,37 @@ export async function checkWebdavProjectSync(
     //     keeps ONE queued job per sync however many scans come by. Offered
     //     here by hand under a key of its own and parked a day ahead, so the
     //     harness's worker never takes it and no real sync is touched.
+    //
+    //     First the upgrade case: the row an earlier build made (policy
+    //     standard, a half-hour expiry, no heartbeat) is put back as that
+    //     build left it, and the boot's alignment is run on it. createQueue
+    //     never changes a row that exists, so only the alignment can have set
+    //     what the checks below read.
+    await sql`
+      UPDATE pgboss.queue
+      SET policy = 'standard', expire_seconds = 1800, heartbeat_seconds = NULL
+      WHERE name = 'webdav.sync_config'
+    `;
+    await alignQueuePolicies(sql);
+    const aligned = await sql<
+      {
+        policy: string;
+        expireSeconds: number;
+        heartbeatSeconds: number | null;
+      }[]
+    >`
+      SELECT policy, expire_seconds AS "expireSeconds",
+             heartbeat_seconds AS "heartbeatSeconds"
+      FROM pgboss.queue WHERE name = 'webdav.sync_config'
+    `;
+    record(
+      'webdav sync queue: the row an earlier build made (standard, half an hour, no heartbeat) is aligned at boot: short, six hours, a minute',
+      aligned[0]?.policy === 'short' &&
+        aligned[0].expireSeconds === 21_600 &&
+        aligned[0].heartbeatSeconds === 60,
+      `policy=${aligned[0]?.policy} (want short), expiry=${aligned[0]?.expireSeconds}s (want 21600), heartbeat=${aligned[0]?.heartbeatSeconds}s (want 60)`,
+    );
+
     const queuedKey = `webdav-sync-itest-${randomUUID()}`;
     const offerJob = () =>
       addJobInTx(
@@ -944,6 +976,48 @@ export async function checkWebdavProjectSync(
         queued[0]?.n === 1 &&
         queued[0].policy === 'short',
       `offers answered ${offered.map((id) => (id === null ? 'dropped' : 'queued')).join('/')} (want queued/dropped/dropped), queued jobs for the key=${queued[0]?.n}/1, policy=${queued[0]?.policy}`,
+    );
+
+    // 13b. A run that is going must not keep the next one out: a sync that
+    //      runs for hours still gets its next job queued behind it, and a
+    //      third offer is dropped. One active, one queued.
+    const runningKey = `webdav-sync-itest-${randomUUID()}`;
+    const offerUnder = () =>
+      addJobInTx(
+        sql,
+        'webdav.sync_config',
+        { organizationId: owner.orgId, configId: `itest-${randomUUID()}` },
+        {
+          singletonKey: runningKey,
+          startAfter: new Date(Date.now() + 86_400_000),
+        },
+      );
+    const first = await offerUnder();
+    await sql`
+      UPDATE pgboss.job SET state = 'active', started_on = now()
+      WHERE name = 'webdav.sync_config' AND id = ${first}
+    `;
+    const behind = await offerUnder();
+    const third = await offerUnder();
+    const byState = await sql<{ state: string; n: number }[]>`
+      SELECT state::text AS state, count(*)::int AS n FROM pgboss.job
+      WHERE name = 'webdav.sync_config' AND singleton_key = ${runningKey}
+      GROUP BY state
+    `;
+    await sql`
+      DELETE FROM pgboss.job
+      WHERE name = 'webdav.sync_config' AND singleton_key = ${runningKey}
+    `;
+    const count = (state: string) =>
+      byState.find((row) => row.state === state)?.n ?? 0;
+    record(
+      'webdav sync queue: a run that is going does not keep the next job out: one active, one queued, and a third offer is dropped',
+      first !== null &&
+        behind !== null &&
+        third === null &&
+        count('active') === 1 &&
+        count('created') === 1,
+      `offers answered ${[first, behind, third].map((id) => (id === null ? 'dropped' : 'queued')).join('/')} (want queued/queued/dropped), active=${count('active')}/1 queued=${count('created')}/1`,
     );
   } finally {
     if (priorHosts === undefined) delete process.env.TALE_WEBDAV_SOURCE_HOSTS;
