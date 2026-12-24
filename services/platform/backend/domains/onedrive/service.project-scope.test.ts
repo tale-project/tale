@@ -939,6 +939,89 @@ describe('the run of a project’s sync', () => {
       ]);
     });
 
+    describe('what an open Files tab is told [ODRIVE-R19]', () => {
+      const OFFER_REFUSED = [
+        {
+          fileId: 'f-2',
+          fileName: 'Annex A.txt',
+          status: 'error' as const,
+          error: MET_ANOTHER_DOCUMENT,
+        },
+      ];
+      const PARTIAL = 'partial: 1 file(s) failed';
+      /** The entities a run hinted, which is what refreshes an open page. */
+      const hinted = () =>
+        vi.mocked(emitHintInTx).mock.calls.map(([, hint]) => hint.entity);
+
+      it('hints the folder tree when a run leaves a file out for the first time, though it filed and removed nothing', async () => {
+        const { adapter } = leavesOut(OFFER_REFUSED);
+
+        const values = await stampOf(adapter);
+
+        expect(values?.[2]).toBe(PARTIAL);
+        // The line and the mark beside it read the sync again; no document
+        // changed, so none is hinted.
+        expect(hinted()).toEqual(['folder']);
+      });
+
+      it('hints it when the run that brings in every file ends the mark, as the tab would keep saying a file was left out', async () => {
+        const { adapter } = trackedAdapter();
+
+        const values = await stampOf(adapter, {
+          ...PROJECT_CONFIG,
+          lastSyncStatus: PARTIAL,
+          errorMessage: `Annex A.txt: ${MET_ANOTHER_DOCUMENT}`,
+        });
+
+        expect(values?.[2]).toBe('success');
+        expect(hinted()).toEqual(['folder']);
+      });
+
+      it('hints it at the end of every run that still leaves a file out: a tab read during the run saw the run marker, which reads as healthy', async () => {
+        const { adapter } = leavesOut(OFFER_REFUSED);
+
+        await stampOf(adapter, { ...PROJECT_CONFIG, lastSyncStatus: PARTIAL });
+
+        expect(hinted()).toEqual(['folder']);
+      });
+
+      it('hints nothing for a run that was healthy and is healthy', async () => {
+        const { adapter } = trackedAdapter();
+
+        await stampOf(adapter);
+
+        expect(hinted()).toEqual([]);
+      });
+
+      it('hints nothing for a drive’s run that left a file out: its listings never show it', async () => {
+        const { adapter } = trackedAdapter({
+          displayName: 'Google Drive',
+          sourceProvider: 'google_drive',
+          configTable: 'app.google_drive_sync_configs',
+          configJobName: 'google_drive.sync_config',
+          singletonPrefix: 'google-drive-sync-',
+          projectScoped: false,
+          runImport: vi.fn<SyncProviderAdapter['runImport']>(() =>
+            Promise.resolve({
+              success: false,
+              successCount: 0,
+              failedCount: 1,
+              skippedCount: 0,
+              results: OFFER_REFUSED,
+            }),
+          ),
+        });
+        const { sql } = jobSql(LIBRARY_CONFIG);
+
+        await runSyncConfigJobWith(sql, adapter, {
+          organizationId: 'org-1',
+          configId: 'cfg-1',
+        });
+
+        expect(hinted()).toEqual([]);
+      });
+    });
+
     it('names the first three files and counts the rest [ODRIVE-R19]', async () => {
       const { adapter } = leavesOut(
         ['a', 'b', 'c', 'd'].map((name) => ({

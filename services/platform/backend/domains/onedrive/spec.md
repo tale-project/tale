@@ -274,7 +274,8 @@ lets go of what it kept for it. The drives' syncs run as they did.
   in the folder. A drive's folder is not told at all (ODRIVE-R19).
 - **A run in flight hides what the last one left out**: a run's claim stamps the row `running` until
   it ends, so for the seconds or minutes a run takes, a sync that left files out reads as kept in step
-  again, and says so again once the run ends. A failure is told by the row's status and keeps showing.
+  again, and says so again once the run ends (a Files tab that is open is told at the end of every run that
+  leaves files out, or that ends the mark). A failure is told by the row's status and keeps showing.
 - **Connecting a Microsoft account, and renewing its access**: see the cloud import spec.
 - **Browsing OneDrive and SharePoint**, the limits of a listing, and the request allowance
   per organization (`routes.ts`, `core/onedrive/list_files.ts`).
