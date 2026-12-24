@@ -109,8 +109,9 @@ already a document of the library or of another project, a project's sync neithe
 refreshes it; and when it is already a document of a project, the library's sync of the same server
 does not either, whether it is a run or a one-time import. A project deleted with its content leaves
 its documents in no project, expired, which the next sync of the same file meets as the library's
-until the retention policy removes them. Either way the document stays where it was and the file is
-left out of the run (ODRIVE-R19). So a folder, or a folder inside it, is not to be
+until the retention sweep removes them, which it does only while the organization's documents
+retention is on. Either way the document stays where it was and the file is left out of the run
+(ODRIVE-R19). So a folder, or a folder inside it, is not to be
 synced into the library and into a project at once, whichever came first. A project's sync that knows
 its files by the key of its folder has ids of its own (WDSRC-R35) and never meets the library's
 document of the same file: registration, which refuses the second sync of a folder (WDSRC-R23), is
@@ -225,7 +226,8 @@ a vendor's answer nor a `partial` listing.
   notification.
 - **Example**: Ada deleted Alpha with its content, and her automation made it again while the folder
   was still on the NAS → the new project's sync says that `Annex A.txt` is a document a deleted
-  project left behind, until the retention policy removes it, and then fills the project.
+  project left behind, and goes on saying so at every scan until the retention sweep has removed it,
+  which it does only while the organization's documents retention is on; then it fills the project.
 
 ### ODRIVE-R20 · A project's sync stops while its member may not sync into the project
 

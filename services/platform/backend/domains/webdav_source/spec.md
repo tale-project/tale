@@ -633,8 +633,10 @@ documents it has. A library sync is made for one address and fails when the conn
   the automation then makes the project again under the new member's connection, which reads the
   files again. The delete dialog keeps the project's files unless its box to delete them too is
   ticked, and the files it keeps move to the library, where every member can read them, whatever
-  teams the project was open to; so the way out ticks the box, which also deletes the files a
-  person added to the project by hand.
+  teams the project was open to; so the way out ticks the box, which hides every file of the project
+  at once, those a person added by hand included, and removes them for good only when the
+  organization's documents retention is on. The new member's project is not held back by the hidden
+  files: its files carry other ids (WDSRC-R33).
 - **Undecided: should a project's sync drop its files when its folder, found by its id, lists
   empty?** A tree that lists empty fails the run and removes nothing (WDSRC-R19), because a share that
   is not mounted lists empty too. For a project's sync that found its folder by the folder's id, so
@@ -690,7 +692,11 @@ documents it has. A library sync is made for one address and fails when the conn
   knows no project, would pick the sync's job up and run it as a library sync. Nothing prevents the
   connector from registering one before every instance serves the new image; the migration's header
   says to wait.
-- **A known limitation: a project deleted with its content** leaves its documents expired until the
-  retention sweep, and they still hold their source ids: a project made again for the same folder
-  meets them as documents outside the project, so its files fail (ODRIVE-R11) until the sweep has
-  run. Archive a project instead of deleting it; the connector's guidance says so.
+- **A known limitation: a project deleted with its content** hides its documents at once, as
+  expired, and removes them for good only when the retention sweep runs, which it does only while the
+  organization's documents retention is on; the shipped policy has it off. The documents still hold
+  their source ids, and the member is part of the key of every file of a project known by its
+  folder's key (WDSRC-R33, WDSRC-R35): a project made again for the same folder under the same member
+  meets them as documents outside the project, so every file of it is left out (ODRIVE-R11), at every
+  scan, until the sweep has removed them, while a project made under another member meets none of
+  them. Archive a project instead of deleting it; the connector's guidance says so.
