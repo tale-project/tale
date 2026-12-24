@@ -965,6 +965,57 @@ export async function processErasure(
     }
   };
 
+  // The subject's cloud connection and syncs go first, before anything is
+  // deleted. A sync files what it reads as the member whose connection it
+  // runs under, and an erasure leaves the member's seat alone, so the check a
+  // run makes at its start still passes for a member who may still write: a
+  // run that started after the `documents` pass would file the purged files
+  // again as the erased member, and the sync deleted next would leave them
+  // with no sync. With the connection gone a run cannot get its token, and
+  // with the sync rows gone none is claimed. A run already under way keeps the
+  // token it holds; the erasure does not stop it.
+  //
+  // The subject's own OAuth grant for Documents import — a sealed access +
+  // refresh token per (org, user, provider). It outlives their membership
+  // unless erasure takes it, and an in-flight authorization carries the same
+  // identity in its state row.
+  await pass('cloudGrants', async () => {
+    const grants = await sql<{ id: string }[]>`
+      DELETE FROM app.user_cloud_authorizations
+      WHERE org_id = ${organizationId} AND user_id = ${targetUserId}
+      RETURNING id
+    `;
+    const states = await sql<{ id: string }[]>`
+      DELETE FROM app.cloud_import_oauth_states
+      WHERE org_id = ${organizationId} AND user_id = ${targetUserId}
+      RETURNING id
+    `;
+    return grants.length + states.length;
+  });
+
+  // Sync configs name the member whose grant the sync runs under, so they are
+  // subject data AND a schedule that would keep firing against a revoked
+  // grant. Imported documents are not touched here — they are org content,
+  // reached by the `documents` pass when the subject created them.
+  await pass('syncConfigs', async () => {
+    const onedrive = await sql<{ id: string }[]>`
+      DELETE FROM app.onedrive_sync_configs
+      WHERE org_id = ${organizationId} AND user_id = ${targetUserId}
+      RETURNING id
+    `;
+    const googleDrive = await sql<{ id: string }[]>`
+      DELETE FROM app.google_drive_sync_configs
+      WHERE org_id = ${organizationId} AND user_id = ${targetUserId}
+      RETURNING id
+    `;
+    const webdav = await sql<{ id: string }[]>`
+      DELETE FROM app.webdav_sync_configs
+      WHERE org_id = ${organizationId} AND user_id = ${targetUserId}
+      RETURNING id
+    `;
+    return onedrive.length + googleDrive.length + webdav.length;
+  });
+
   const { purgeThreadLineage, purgeDocument } =
     await import('../retention/service.ts');
 
@@ -1002,6 +1053,8 @@ export async function processErasure(
     );
   });
 
+  // After the cloud connection and syncs above, never before them: a sync run
+  // that started once the documents were purged would file them again.
   await pass('documents', async () => {
     const docs = await sql<
       { id: string; fileRef: string | null; historyFiles: string[] }[]
@@ -1320,47 +1373,6 @@ export async function processErasure(
     // rather than on their next mount — every job write hints.
     await hintVideoJobs(sql, jobs);
     return jobs.length;
-  });
-
-  // The subject's own OAuth grant for Documents import — a sealed access +
-  // refresh token per (org, user, provider). It outlives their membership
-  // unless erasure takes it, and an in-flight authorization carries the same
-  // identity in its state row.
-  await pass('cloudGrants', async () => {
-    const grants = await sql<{ id: string }[]>`
-      DELETE FROM app.user_cloud_authorizations
-      WHERE org_id = ${organizationId} AND user_id = ${targetUserId}
-      RETURNING id
-    `;
-    const states = await sql<{ id: string }[]>`
-      DELETE FROM app.cloud_import_oauth_states
-      WHERE org_id = ${organizationId} AND user_id = ${targetUserId}
-      RETURNING id
-    `;
-    return grants.length + states.length;
-  });
-
-  // Sync configs name the member whose grant the sync runs under, so they are
-  // subject data AND a schedule that would keep firing against a revoked
-  // grant. Imported documents are not touched here — they are org content,
-  // reached by the `documents` pass when the subject created them.
-  await pass('syncConfigs', async () => {
-    const onedrive = await sql<{ id: string }[]>`
-      DELETE FROM app.onedrive_sync_configs
-      WHERE org_id = ${organizationId} AND user_id = ${targetUserId}
-      RETURNING id
-    `;
-    const googleDrive = await sql<{ id: string }[]>`
-      DELETE FROM app.google_drive_sync_configs
-      WHERE org_id = ${organizationId} AND user_id = ${targetUserId}
-      RETURNING id
-    `;
-    const webdav = await sql<{ id: string }[]>`
-      DELETE FROM app.webdav_sync_configs
-      WHERE org_id = ${organizationId} AND user_id = ${targetUserId}
-      RETURNING id
-    `;
-    return onedrive.length + googleDrive.length + webdav.length;
   });
 
   // A website whose scan a usage limit stopped names who asked for the scan

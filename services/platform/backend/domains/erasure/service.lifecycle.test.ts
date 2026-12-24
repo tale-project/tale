@@ -9,8 +9,10 @@
  * the Retry of a receipt blocked at filing (policy re-applied, CAS re-arm),
  * the execution-time hold block (audited), the limiter outage (not a
  * denial), the project-agent-runs pass, the model-endpoint requests pass
- * (settled rows deleted, rows in flight pseudonymised), and the review pass
- * handing a waiting review on instead of stamping it with the pseudonym.
+ * (settled rows deleted, rows in flight pseudonymised), the review pass
+ * handing a waiting review on instead of stamping it with the pseudonym, and
+ * the order of the cascade where one pass must not run after another (the
+ * cloud connection and syncs before the documents).
  */
 
 import type { Sql } from 'postgres';
@@ -28,6 +30,7 @@ import { endAgentConnectionsInTx } from '../agent_connections/end.ts';
 import { createAuditLog } from '../audit_logs/service.ts';
 import { loadActiveHolds } from '../legal_holds/service.ts';
 import { writeNotificationForOrgs } from '../notifications/service.ts';
+import { purgeDocument } from '../retention/service.ts';
 import { TaskError } from '../tasks/errors.ts';
 import { retargetPendingTaskReview } from '../tasks/reviews.ts';
 import { loadTaskOrThrow, type TaskRow } from '../tasks/service.ts';
@@ -1070,6 +1073,75 @@ describe('processErasure', () => {
     expect(
       fake.statements.some((s) => s.text.includes('app.sandbox_session_ops')),
     ).toBe(false);
+  });
+
+  /**
+   * A sync files what it reads as the member whose connection it runs under,
+   * and an erasure leaves the member's seat alone, so the check a run makes
+   * at its start still passes for a member who may still write. A run that
+   * started after the documents were purged would file them again, and the
+   * sync deleted next would leave them with none. The connection goes first
+   * (a run cannot get its token, and the folders automation cannot make a new
+   * sync under it), then the syncs (no run is claimed), then the documents.
+   */
+  it('ends the subject’s cloud connection and then their syncs before it purges any document [ERASE-R11]', async () => {
+    vi.mocked(loadActiveHolds).mockResolvedValue(noHolds);
+    const fake = fakeSql((text) => {
+      if (
+        text.startsWith(
+          "UPDATE app.gdpr_erasure_requests SET status = 'running'",
+        )
+      )
+        return [
+          {
+            organizationId: 'org_1',
+            targetUserId: 'subject',
+            status: 'running',
+          },
+        ];
+      if (text.startsWith('SELECT id, file_ref'))
+        return [{ id: 'doc-1', fileRef: null, historyFiles: [] }];
+      if (text.startsWith('DELETE FROM app.user_cloud_authorizations'))
+        return [{ id: 'grant-1' }];
+      if (text.startsWith('DELETE FROM app.webdav_sync_configs'))
+        return [{ id: 'sync-1' }, { id: 'sync-2' }];
+      if (text.startsWith('SELECT EXISTS')) return [{ elsewhere: false }];
+      return undefined;
+    });
+    // How many statements the cascade had run when the first document went.
+    let statementsAtPurge = -1;
+    vi.mocked(purgeDocument).mockImplementationOnce(() => {
+      statementsAtPurge = fake.statements.length;
+      return Promise.resolve();
+    });
+
+    await processErasure(fake.sql, 'req-1');
+
+    expect(purgeDocument).toHaveBeenCalledTimes(1);
+    const cloudTable =
+      /^DELETE FROM app\.(user_cloud_authorizations|cloud_import_oauth_states|onedrive_sync_configs|google_drive_sync_configs|webdav_sync_configs) /;
+    const endedBeforeThePurge = fake.statements
+      .slice(0, statementsAtPurge)
+      .map((statement) => cloudTable.exec(statement.text)?.[1])
+      .filter((table) => table !== undefined);
+    expect(endedBeforeThePurge).toEqual([
+      'user_cloud_authorizations',
+      'cloud_import_oauth_states',
+      'onedrive_sync_configs',
+      'google_drive_sync_configs',
+      'webdav_sync_configs',
+    ]);
+    // The receipt keeps naming each pass as it always has.
+    const settle = fake.statements.find(
+      (s) =>
+        s.text.startsWith('UPDATE app.gdpr_erasure_requests SET status = ?') &&
+        s.text.includes('counts = ?'),
+    );
+    expect(settle?.values[2]).toMatchObject({
+      documents: 1,
+      cloudGrants: 1,
+      syncConfigs: 2,
+    });
   });
 });
 
