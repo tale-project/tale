@@ -627,8 +627,13 @@ documents it has. A library sync is made for one address and fails when the conn
   answers the sync it has (WDSRC-R22), so only the owner reconnecting resumes it. If the owner has
   left the organization or lost the right to sync into the project, every run fails with the
   sentence that says so and removes nothing (ODRIVE-R20), and nothing hands the sync to another
-  member: the way out is to delete the project and let the automation make it again under another
-  member's connection, which reads the files again.
+  member: the way out is to delete the project, and only then to name another member in the
+  automation, because the first member's syncs hold their folders until their projects are gone;
+  the automation then makes the project again under the new member's connection, which reads the
+  files again. The delete dialog keeps the project's files unless its box to delete them too is
+  ticked, and the files it keeps move to the library, where every member can read them, whatever
+  teams the project was open to; so the way out ticks the box, which also deletes the files a
+  person added to the project by hand.
 - **Undecided: should a project's sync drop its files when its folder, found by its id, lists
   empty?** A tree that lists empty fails the run and removes nothing (WDSRC-R19), because a share that
   is not mounted lists empty too. For a project's sync that found its folder by the folder's id, so

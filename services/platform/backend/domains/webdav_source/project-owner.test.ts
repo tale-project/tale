@@ -11,6 +11,7 @@
 import type { Sql } from 'postgres';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { enMessages } from '../../../tests/utils/messages';
 import { findOrganizationMember } from '../../auth/membership.ts';
 import {
   getProjectAuthContext,
@@ -141,5 +142,21 @@ describe('the member of a project’s sync, asked at each run [ODRIVE-R20]', () 
       expect(sentence).toMatch(/does not run/);
     }
     expect(SYNC_MEMBER_GONE).toContain('deletes the project');
+
+    // The way out is a delete, and the delete dialog keeps the project's
+    // files by default: they move to the library, where every member can read
+    // them, whatever teams the project was open to. So the sentence names the
+    // dialog's own box that takes the files along, by the label the dialog
+    // shows, and says what leaving it unticked does.
+    const filesBox = enMessages.projects.settings.deleteCascadeCheckbox;
+    expect(SYNC_MEMBER_GONE).toContain(`“${filesBox}”`);
+    expect(SYNC_MEMBER_GONE).toMatch(
+      /unticked, its files move to the library, where every member can read them/,
+    );
+    // The first member's syncs hold their folders until their projects are
+    // gone, so the delete comes before the next member is named.
+    expect(SYNC_MEMBER_GONE.indexOf('deletes the project')).toBeLessThan(
+      SYNC_MEMBER_GONE.indexOf('names another member'),
+    );
   });
 });
