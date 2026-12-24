@@ -549,8 +549,10 @@ projects-list row ⋯ menu.
   the details read `The member whose connection this project’s sync runs under
   is no longer an active member of this organization` and end with the way out,
   which names the delete dialog's box **Also delete attached files…**
-  (`projects.settings.deleteCascadeCheckbox`) as that dialog labels it; the
-  files are still there. Enable the seat again → the next run goes on.
+  (`projects.settings.deleteCascadeCheckbox`) as that dialog labels it, and
+  says that ticking it also deletes the files people added to the project by
+  hand; the files are still there. Enable the seat again → the next run goes
+  on.
 - [ ] `PROJ-F98` · **On the NAS, move `Offer 2026.txt` out of its folder and
   leave the folder in place, run that project's sync (or wait for its next
   scan) and open the project's Files tab** → the line reads
