@@ -34,6 +34,13 @@ const LOG_STACK_CHARS = 1000;
 /** How many causes under an error a log line follows. */
 const LOG_CAUSE_DEPTH = 3;
 
+/** What a thrown value that is no error says of itself: its text, or, for a
+ * plain object, what it holds. */
+function thrownText(value: unknown): string {
+  const text = String(value);
+  return text === '[object Object]' ? (JSON.stringify(value) ?? text) : text;
+}
+
 /**
  * What a failure says, as one line of text for the log. An error gives its
  * stack (the frames say which call threw, and a stack opens with the
@@ -41,31 +48,41 @@ const LOG_CAUSE_DEPTH = 3;
  * is an error too; anything else that was thrown gives its own text. The
  * message may hold a name or a server's answer, which the source wrote, so
  * every part passes the sanitiser, which leaves no line break in it.
+ *
+ * Total: a value that cannot be turned into text (an object with no
+ * prototype, a text that throws, a stack that is a throwing getter) says so
+ * instead of becoming the failure of the whole run, which is one file's, or one
+ * sync root's, to fail.
  */
 function failureText(failure: unknown): string {
-  if (!(failure instanceof Error)) {
-    return sanitizeUntrustedField(String(failure), LOG_TEXT_CHARS);
+  try {
+    if (!(failure instanceof Error)) {
+      return sanitizeUntrustedField(thrownText(failure), LOG_TEXT_CHARS);
+    }
+    const chain: Error[] = [];
+    let link: unknown = failure;
+    while (
+      link instanceof Error &&
+      !chain.includes(link) &&
+      chain.length <= LOG_CAUSE_DEPTH
+    ) {
+      chain.push(link);
+      link = link.cause;
+    }
+    return chain
+      .map((error) =>
+        sanitizeUntrustedField(
+          typeof error.stack === 'string' && error.stack !== ''
+            ? error.stack
+            : error.message,
+          LOG_STACK_CHARS,
+        ),
+      )
+      .join(' | caused by: ');
+  } catch {
+    // The line says it; a second one for the same failure would double it.
+    return 'a failure that cannot be printed';
   }
-  const chain: Error[] = [];
-  let link: unknown = failure;
-  while (
-    link instanceof Error &&
-    !chain.includes(link) &&
-    chain.length <= LOG_CAUSE_DEPTH
-  ) {
-    chain.push(link);
-    link = link.cause;
-  }
-  return chain
-    .map((error) =>
-      sanitizeUntrustedField(
-        typeof error.stack === 'string' && error.stack !== ''
-          ? error.stack
-          : error.message,
-        LOG_STACK_CHARS,
-      ),
-    )
-    .join(' | caused by: ');
 }
 
 /** What names a source in the pipeline's output. */

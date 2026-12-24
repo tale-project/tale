@@ -890,6 +890,61 @@ describe.each(LOG_SITES)('importFiles logs $site', ({ label, provoke }) => {
     const line = format(...(calls[0] ?? []));
     expect(line.endsWith('…')).toBe(true);
     expect(line.length).toBeLessThanOrEqual(label('a.txt').length + 1 + 1000);
+    // And no shorter than the cut asks: a cut at a few characters would keep
+    // none of the frames the line exists for.
+    expect(line.length).toBeGreaterThan(label('a.txt').length + 1 + 900);
+  });
+
+  it('says the message of an error that has no stack', async () => {
+    const failure = new Error('violates foreign key constraint');
+    failure.stack = undefined;
+
+    const calls = await provoke('a.txt', failure);
+
+    expect(calls).toHaveLength(1);
+    expect(format(...(calls[0] ?? []))).toContain(
+      `${label('a.txt')} violates foreign key constraint`,
+    );
+  });
+
+  it.each([
+    ['an object with no prototype', () => Object.create(null)],
+    [
+      'an object whose text cannot be made',
+      () => ({
+        toString() {
+          throw new Error('no text for you');
+        },
+      }),
+    ],
+    [
+      'an error whose stack cannot be read',
+      () =>
+        Object.defineProperty(new Error('x'), 'stack', {
+          get() {
+            throw new Error('no stack for you');
+          },
+        }),
+    ],
+  ])(
+    'logs one line and goes on when what was thrown is %s',
+    async (_what, make) => {
+      // The failure of one file, or of a sync root, must stay that: a line
+      // that cannot be written must not become the failure of the whole run.
+      const calls = await provoke('a.txt', make());
+
+      expect(calls).toHaveLength(1);
+      expect(format(...(calls[0] ?? []))).toContain(label('a.txt'));
+    },
+  );
+
+  it('says what a plain object that was thrown holds, not that it is an object', async () => {
+    const calls = await provoke('a.txt', { code: 'E_QUOTA', limit: 5 });
+
+    expect(calls).toHaveLength(1);
+    const line = format(...(calls[0] ?? []));
+    expect(line).toContain('E_QUOTA');
+    expect(line).not.toContain('[object Object]');
   });
 
   it('cuts a long name, and a long text that was thrown, to 200 characters each', async () => {
