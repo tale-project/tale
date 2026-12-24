@@ -238,15 +238,22 @@ knowledge base, and a place in the project's teams. When they have not, the run 
 server is asked anything, with the sentence that says which and that nothing was removed, and
 removes nothing. A run that is going asks again at every heartbeat, five minutes apart: when they
 may no longer, it finishes the file in hand, begins no other, removes nothing and fails with the
-same sentence. A question that cannot be answered leaves the run going and is asked again. The sync
-goes on by itself at the first run after they may again. The notice of that failure goes only to a
-member who can still open the project, and a notice nobody was given is not counted as told: the
-first failed run after they may read the project again tells them. A library sync is not asked: it
-runs as it did.
+same sentence. The one exception is a run that is already removing what left the folder when the
+answer comes: it completes that removal and then fails with the sentence. A question that cannot be
+answered leaves the run going and is asked again. The sync goes on by itself at the first run after
+they may again. The notice of that failure goes only to a member who can still open the project, and
+a notice nobody was given is not counted as told: the first failed run after they may read the
+project again tells them. A library sync is not asked: it runs as it did. A project that is deleted
+while its run is going ends the run the same way at the next heartbeat, with the sentence that says
+the project was deleted and nothing removed; the sync's row went with the project, so nobody sees
+that failure.
 
 - **Example**: Mia leaves the organization, and Alpha's sync runs under her connection → Alpha's next
   run fails with the sentence that the member is no longer active, the NAS is not asked, no file
   is removed, and Mia is told nothing. Her seat comes back → the next run reads the folder again.
+- **Example**: Ada deletes Alpha while its first fill is under way → at the next heartbeat the run
+  finishes the file in hand and ends with the sentence that the project was deleted, nothing is
+  removed, and the sync's row, which went with the project, shows that failure to nobody.
 
 ### ODRIVE-R21 · A WebDAV sync runs in a slot of its own and within a time limit
 
