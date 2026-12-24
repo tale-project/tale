@@ -116,7 +116,7 @@ If another member starts a sync import of the same folder on the same server, th
 
 **Change connection** in the import dialog lets you edit the address, the username or the password, and checks them as the first connection was checked. A sync made for the old address fails with a message that says so, and its documents stay: connect the old address again, or stop those syncs and start new ones. A project's sync that the automation made is not made for an address: it reads the NAS through your connection as it stands, so it goes on at the new address and keeps its files. If the picker says an item belongs to a different server address than your current connection, start again from the top level.
 
-**Disconnect** asks first ("Disconnect the WebDAV server?") and removes the saved password. Documents you imported stay in Tale, and syncs that use the connection stop until you connect the server again; their rows read **Reconnect needed**.
+**Disconnect** asks first ("Disconnect the WebDAV server?") and removes the saved password. Documents you imported stay in Tale, and syncs that use the connection stop until you connect the server again; their rows read **Reconnect needed**. A run that is already going keeps the password it opened with until it ends, six hours at most; the sync stops at its next run.
 
 ## When a sync stops working
 
@@ -126,6 +126,8 @@ When a run cannot read the server, the folder row's **Source** cell replaces the
 - **Sync failed** covers what may pass by itself: Tale retries about every 15 minutes and clears the notice as soon as a run succeeds. The error details name the cause: a server that is off or unreachable, an expired certificate, a folder too large to list, a synced folder that was renamed, moved or whose share is not mounted, a folder that lists no files while Tale holds files from it, a server your administrator no longer allows (the message names the host; nobody is asked to reconnect, and the documents stay), a sync made for an address you have since replaced, or a project's sync whose member left the organization or may no longer change the project ([When the member leaves](/platform/automations/projects-from-folders#member-leaves)). A project's sync that the automation made follows a renamed folder and a new address, so for it the cause is a folder it cannot find by its id; [what each case does](/platform/automations/projects-from-folders#follows) lists them.
 
 A server that is only away is never blamed on the password: a timeout, a refused connection or a server error fails one run, and the next run tries again.
+
+A run that reaches its time limit of six hours, or that a restart of Tale stops, is no failure either: it stops after the file it is on, keeps what it read and shows no warning sign, and the next run goes on.
 
 The member the connection belongs to is also notified in the bell and by email: at once when the server refuses the saved password, otherwise once the sync has been failing for an hour ([Get alerts by email](/platform/member/preferences#notification-email)).
 

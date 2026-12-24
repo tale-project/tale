@@ -120,7 +120,7 @@ Eine Auflistung, die leer zurückkommt, von Tale bei 500 Ordnern oder vom Server
 
 Die Synchronisierung jedes Projekts läuft mit der Verbindung und den Rechten des Mitglieds, das du genannt hast, und eine Synchronisierung hat keinen anderen Besitzer. Noch gibt nichts die Synchronisierung eines Projekts an ein anderes Mitglied weiter; wähle deshalb jemanden, der bleibt. Was geschieht, wenn dieses Mitglied geht:
 
-- **Es verlässt die Organisation, wird deaktiviert, verliert die Rolle, die Dateien hinzufügt, oder verlässt die Teams der Projekte.** Bei ihrem nächsten Lauf scheitert die Synchronisierung jedes Projekts mit einem Satz, der sagt, welcher Fall es ist. Sie liest nichts vom NAS und entfernt nichts, und ihr Scheitern wird niemandem gemeldet, der das Projekt nicht mehr öffnen kann. Die Projekte behalten ihre Dateien, und jede Synchronisierung macht von selbst weiter, sobald das Mitglied wieder darf. Die Läufe der Automatisierung sagen **Das Mitglied ist in dieser Organisation nicht aktiv** oder **Das Mitglied kann diese Projekte nicht synchronisieren**, und fünf hintereinander schalten ihren Zeitplan aus.
+- **Es verlässt die Organisation, wird deaktiviert, verliert die Rolle, die Dateien hinzufügt, oder verlässt die Teams der Projekte.** Bei ihrem nächsten Lauf scheitert die Synchronisierung jedes Projekts mit einem Satz, der sagt, welcher Fall es ist. Sie liest nichts vom NAS und entfernt nichts. Ein Lauf, der schon läuft, fragt alle fünf Minuten erneut: Darf das Mitglied nicht mehr, hält er nach der Datei an, bei der er ist, fängt keine weitere an, entfernt nichts und scheitert mit demselben Satz. Das Scheitern wird niemandem gemeldet, der das Projekt nicht mehr öffnen kann; der erste Lauf, der scheitert, nachdem das Mitglied das Projekt wieder lesen darf, meldet es ihm. Die Projekte behalten ihre Dateien, und jede Synchronisierung macht von selbst weiter, sobald das Mitglied wieder darf. Die Läufe der Automatisierung sagen **Das Mitglied ist in dieser Organisation nicht aktiv** oder **Das Mitglied kann diese Projekte nicht synchronisieren**, und fünf hintereinander schalten ihren Zeitplan aus.
 - **Eine [Löschanfrage](/de/platform/admin/governance/data-subject-requests) für das Mitglied wird ausgeführt.** Sie entfernt die Synchronisierungen, die unter seiner Verbindung liefen, und jedes Dokument, das es angelegt hat; die Dateien, die diese Synchronisierungen gebracht haben, gehören dazu: Jedes Projekt, das es gefüllt hat, verliert auf einen Schlag alle seine Dateien, ohne Hinweis, während das NAS sie noch hat. Die Projekte bleiben mit ihren Aufgaben, Chats und Agenten, aber ohne Synchronisierung. Denke daran, wenn du das Mitglied wählst.
 - **Du nennst im Trigger ein anderes Mitglied.** Das Mitglied gehört zum Schlüssel jedes Projekts, deshalb findet die Automatisierung die Projekte des ersten Mitglieds nicht. Solange die Synchronisierungen des ersten Mitglieds noch bestehen, belegen sie ihre Ordner, archivierte Projekte eingeschlossen: Jeder Ordner scheitert mit dem Satz, dass er schon synchronisiert wird, und der Lauf scheitert mit **Kein Ordner konnte verarbeitet werden**. Nach einer Löschanfrage, die diese Synchronisierungen entfernt, legt die Automatisierung für jeden Ordner ein neues Projekt an, neben den leeren.
 
@@ -168,6 +168,8 @@ Ein Lauf scheitert, bevor er ein Projekt anlegt oder ändert, wenn sein Mitglied
 
 Während das NAS ausfällt, scheitern die Synchronisierungen der Projekte wie jede WebDAV-Synchronisierung, und die Projekte behalten die Dateien, die sie haben. [Wenn eine Synchronisierung stehen bleibt](/de/platform/knowledge/webdav-import#wenn-eine-synchronisierung-stehen-bleibt) erklärt, was jedes Mitglied sieht.
 
+Erreicht der Lauf der Synchronisierung eines Projekts das Limit von sechs Stunden oder hält ihn ein Neustart von Tale an, scheitert die Synchronisierung nicht: Sie behält, was sie gelesen hat, zeigt kein Warnzeichen und wird niemandem gemeldet, und ihr nächster Lauf macht weiter. Ein sehr großer Ordner kann mehrere Läufe brauchen, bis er ganz gelesen ist.
+
 ## Grenzen {#limits}
 
 | Grenze | Wert |
@@ -181,7 +183,7 @@ Während das NAS ausfällt, scheitern die Synchronisierungen der Projekte wie je
 | Größe einer Datei | 512 MiB; eine größere Datei wird abgelehnt, bevor sie gelesen wird |
 | Wie oft die Synchronisierung eines Projekts läuft | Etwa alle 15 Minuten |
 | Synchronisierungen, die eine Organisation gleichzeitig ausführt | 4; die übrigen warten, bis sie dran sind |
-| Zeit, die ein Lauf einer Synchronisierung höchstens braucht | 6 Stunden; danach hält er nach der Datei an, bei der er ist, und der nächste Lauf macht weiter |
+| Zeit, die ein Lauf einer Synchronisierung höchstens braucht | 6 Stunden; auch ein Neustart von Tale hält einen Lauf an. Er hält nach der Datei an, bei der er ist, und der nächste Lauf macht weiter. Ein Anhalten ist kein Scheitern und wird niemandem gemeldet |
 
 ### Was es kostet {#cost}
 

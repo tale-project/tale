@@ -120,7 +120,7 @@ Nothing is reported as gone from a listing that came back empty, was cut, by Tal
 
 Every project's sync runs under the connection and the rights of the member you named, and a sync has no other owner. Nothing hands a project's sync to another member yet, so choose someone who stays. What happens when that member goes:
 
-- **They leave the organization, are disabled, lose the role that adds files or leave the teams of the projects.** At its next run, the sync of each project fails with a sentence that says which. It reads nothing from the NAS and removes nothing, and its failure is told to no one who can no longer open the project. The projects keep their files, and each sync goes on by itself once the member may again. The automation's runs say **The member isn't active in this organization** or **The member can't sync these projects**, and five in a row switch its schedule off.
+- **They leave the organization, are disabled, lose the role that adds files or leave the teams of the projects.** At its next run, the sync of each project fails with a sentence that says which. It reads nothing from the NAS and removes nothing. A run that is already going asks again every five minutes: once the member may not, it finishes the file it is on, starts no other, removes nothing and fails with the same sentence. The failure is told to no one who can no longer open the project; the first run that fails after the member may read the project again tells them. The projects keep their files, and each sync goes on by itself once the member may again. The automation's runs say **The member isn't active in this organization** or **The member can't sync these projects**, and five in a row switch its schedule off.
 - **An [erasure request](/platform/admin/governance/data-subject-requests) for them runs.** It deletes the syncs that ran under their connection and every document they created, and the files those syncs brought in are among them: each project they filled loses all its files at once, with no notice, while the NAS still holds them. The projects stay, with their tasks, chats and agents, and with no sync. Keep that in mind when you choose the member.
 - **You name another member in the trigger.** The member is part of each project's key, so the automation does not find the projects of the first member. While the first member's syncs still exist they hold their folders, archived projects included: each folder fails with the sentence that it is already synced, and the run fails with **No folder could be handled**. After an erasure, which deletes those syncs, the automation makes a new project for every folder, next to the empty ones.
 
@@ -168,6 +168,8 @@ A run fails before it makes or changes any project when its member, their rights
 
 While the NAS is down, the syncs of the projects fail as any WebDAV sync does, and the projects keep the files they have. [When a sync stops working](/platform/knowledge/webdav-import#when-a-sync-stops-working) explains what each member sees.
 
+A project's sync whose run reaches the six-hour limit, or is stopped by a restart of Tale, is not failing: it keeps what it read, shows no warning sign and is told to no one, and its next run goes on. A very large folder can take several runs to read in full.
+
 ## Limits {#limits}
 
 | Limit | Value |
@@ -181,7 +183,7 @@ While the NAS is down, the syncs of the projects fail as any WebDAV sync does, a
 | Size of one file | 512 MiB; a larger file is refused before it is read |
 | How often a project's sync runs | About every 15 minutes |
 | Syncs one organization runs at once | 4; the others wait their turn |
-| Time one run of a sync may take | 6 hours; it then stops after the file it is on, and the next run goes on |
+| Time one run of a sync may take | 6 hours; a restart of Tale also stops a run. It stops after the file it is on, and the next run goes on. A stop is no failure and is told to no one |
 
 ### What it costs {#cost}
 
