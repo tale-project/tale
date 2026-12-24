@@ -25,14 +25,27 @@ import {
   folderScope,
   webdavItemId,
 } from '../../core/webdav_source/connection.ts';
+import { runSyncConfigJobWith } from '../onedrive/service.ts';
+import { projectSyncOwnerRefusal } from './project-owner.ts';
 import {
   WEBDAV_SOURCE,
   WEBDAV_SYNC_ADAPTER,
   readWebdavConnection,
   resolveWebdavSession,
   revokeWebdavConnection,
+  runWebdavSyncConfigJob,
   saveWebdavConnection,
 } from './service.ts';
+
+// Only the engine's run is replaced: the job is held to what it hands it.
+vi.mock('../onedrive/service.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../onedrive/service.ts')>()),
+  runSyncConfigJobWith: vi.fn(),
+}));
+vi.mock('./project-owner.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./project-owner.ts')>()),
+  projectSyncOwnerRefusal: vi.fn(),
+}));
 
 vi.mock('../../core/webdav_source/client.ts', async (importOriginal) => ({
   ...(await importOriginal<
@@ -895,6 +908,104 @@ describe('what the sync adapter reads of a project’s folder [WDSRC-R35]', () =
     expect(
       await WEBDAV_SYNC_ADAPTER.resolveRoot?.(grantsTable().sql, byPath, token),
     ).toEqual({ success: true, token });
+  });
+});
+
+describe('the job that runs one sync [ODRIVE-R21]', () => {
+  const payload = { organizationId: 'org-1', configId: 'cfg-1' };
+
+  it('runs the engine with this source’s adapter and the signal it was given, the very one', async () => {
+    const controller = new AbortController();
+    const { sql } = grantsTable();
+
+    await runWebdavSyncConfigJob(sql, payload, { signal: controller.signal });
+
+    expect(runSyncConfigJobWith).toHaveBeenCalledOnce();
+    const [passedSql, adapter, passedPayload, options] =
+      vi.mocked(runSyncConfigJobWith).mock.calls[0] ?? [];
+    expect(passedSql).toBe(sql);
+    expect(adapter).toBe(WEBDAV_SYNC_ADAPTER);
+    expect(passedPayload).toEqual(payload);
+    expect(options?.signal).toBe(controller.signal);
+  });
+
+  it('hands the engine no signal when it was given none', async () => {
+    await runWebdavSyncConfigJob(grantsTable().sql, payload);
+
+    expect(vi.mocked(runSyncConfigJobWith).mock.calls[0]?.[3]).toEqual({});
+  });
+});
+
+describe('the question the engine asks about a project’s member [ODRIVE-R20]', () => {
+  const asked = {
+    organizationId: 'org-1',
+    userId: 'user-1',
+    projectId: 'proj-1',
+  };
+
+  it('is the project rule’s, whose sentence or silence is the engine’s answer', async () => {
+    const { sql } = grantsTable();
+    vi.mocked(projectSyncOwnerRefusal).mockResolvedValueOnce('A sentence.');
+    await expect(WEBDAV_SYNC_ADAPTER.ownerRefusal?.(sql, asked)).resolves.toBe(
+      'A sentence.',
+    );
+    expect(projectSyncOwnerRefusal).toHaveBeenCalledWith(sql, asked);
+
+    vi.mocked(projectSyncOwnerRefusal).mockResolvedValueOnce(null);
+    await expect(
+      WEBDAV_SYNC_ADAPTER.ownerRefusal?.(sql, asked),
+    ).resolves.toBeNull();
+  });
+
+  it('is asked at all: without it a project’s sync would run for a member who left', () => {
+    expect(WEBDAV_SYNC_ADAPTER.ownerRefusal).toBeTypeOf('function');
+  });
+});
+
+describe('what the sync adapter’s import does when told to stop [ODRIVE-R21]', () => {
+  const file = {
+    id: webdavItemId(BASE, '/Shared/a.pdf'),
+    name: 'a.pdf',
+    size: 10,
+    relativePath: 'a.pdf',
+    isDirectlySelected: true,
+  };
+  const run = (signal?: AbortSignal) =>
+    WEBDAV_SYNC_ADAPTER.runImport(grantsTable().sql, {
+      items: [file],
+      organizationId: 'org-1',
+      importType: 'one-time',
+      token,
+      userId: 'user-1',
+      ...(signal !== undefined ? { signal } : {}),
+    });
+
+  it('begins no file once the run’s signal has fired, and says it read none', async () => {
+    const controller = new AbortController();
+    controller.abort();
+
+    const outcome = await run(controller.signal);
+
+    expect(statEntry).not.toHaveBeenCalled();
+    expect(outcome).toMatchObject({
+      successCount: 0,
+      failedCount: 0,
+      skippedCount: 0,
+      results: [],
+    });
+  });
+
+  it('begins the file when the signal has not fired, so the signal is what held it back', async () => {
+    vi.mocked(statEntry).mockResolvedValue({
+      path: '/Shared/a.pdf',
+      name: 'a.pdf',
+      isCollection: false,
+      size: 10,
+    });
+
+    await run(new AbortController().signal);
+
+    expect(statEntry).toHaveBeenCalled();
   });
 });
 
