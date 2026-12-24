@@ -927,14 +927,38 @@ describe.each(LOG_SITES)('importFiles logs $site', ({ label, provoke }) => {
         }),
     ],
   ])(
-    'logs one line and goes on when what was thrown is %s',
+    'logs one line that says it could not print it, and goes on, when what was thrown is %s',
     async (_what, make) => {
       // The failure of one file, or of a sync root, must stay that: a line
       // that cannot be written must not become the failure of the whole run.
       const calls = await provoke('a.txt', make());
 
       expect(calls).toHaveLength(1);
-      expect(format(...(calls[0] ?? []))).toContain(label('a.txt'));
+      expect(format(...(calls[0] ?? []))).toContain(
+        `${label('a.txt')} a failure that cannot be printed`,
+      );
+    },
+  );
+
+  it.each([
+    [
+      'a cyclic object',
+      () => {
+        const cyclic: Record<string, unknown> = { code: 'E_CYCLE' };
+        cyclic.self = cyclic;
+        return cyclic;
+      },
+    ],
+    ['an object that holds a bigint', () => ({ code: 'E_BIG', size: 1n })],
+  ])(
+    'says that it is an object, and goes on, when what was thrown is %s, which has no JSON text',
+    async (_what, make) => {
+      const calls = await provoke('a.txt', make());
+
+      expect(calls).toHaveLength(1);
+      expect(format(...(calls[0] ?? []))).toContain(
+        `${label('a.txt')} [object Object]`,
+      );
     },
   );
 
