@@ -10,7 +10,7 @@
 import type { Sql } from 'postgres';
 import { describe, expect, it, vi } from 'vitest';
 
-import { notifyUser } from '../collab/service.ts';
+import { notifyUser, projectReadersAmong } from '../collab/service.ts';
 import {
   decideFailureNotification,
   failureReason,
@@ -18,6 +18,7 @@ import {
   loadProjectSyncHealth,
   loadSyncHealthIndex,
   notifyOwnerOfSyncFailure,
+  ownerMayBeToldOfSync,
   partialSyncStatus,
   quotedNameOf,
   resolveSyncItemListingFolderId,
@@ -28,6 +29,7 @@ import {
 vi.mock('../collab/service.ts', () => ({
   notifyUser: vi.fn(),
   dismissCloudSyncFailureNotifications: vi.fn(),
+  projectReadersAmong: vi.fn(),
 }));
 vi.mock('../../realtime/outbox.ts', () => ({ emitHintInTx: vi.fn() }));
 vi.mock('../folders/paths.ts', () => ({
@@ -198,6 +200,43 @@ describe('the name and the reason a notice quotes of a sync [ODRIVE-R7]', () => 
     });
 
     expect(params?.reason).toBe('The folder is gone [31m second line !');
+  });
+});
+
+describe('whether a failed sync may be told to its owner [ODRIVE-R20]', () => {
+  const SQL = {} as Sql;
+
+  it('always tells the owner of a library sync, and asks nobody', async () => {
+    vi.mocked(projectReadersAmong).mockClear();
+
+    await expect(
+      ownerMayBeToldOfSync(SQL, {
+        organizationId: 'org-1',
+        ownerUserId: 'owner-1',
+        projectId: null,
+      }),
+    ).resolves.toBe(true);
+    expect(projectReadersAmong).not.toHaveBeenCalled();
+  });
+
+  it('tells the owner of a project’s sync only while they can still open the project', async () => {
+    const ask = () =>
+      ownerMayBeToldOfSync(SQL, {
+        organizationId: 'org-1',
+        ownerUserId: 'owner-1',
+        projectId: 'proj-1',
+      });
+
+    vi.mocked(projectReadersAmong).mockResolvedValueOnce(['owner-1']);
+    await expect(ask()).resolves.toBe(true);
+    expect(projectReadersAmong).toHaveBeenCalledWith(SQL, {
+      organizationId: 'org-1',
+      projectId: 'proj-1',
+      userIds: ['owner-1'],
+    });
+
+    vi.mocked(projectReadersAmong).mockResolvedValueOnce([]);
+    await expect(ask()).resolves.toBe(false);
   });
 });
 

@@ -1369,6 +1369,76 @@ describe('the run of a project’s sync whose member may no longer sync into it 
 
     expect(notifyUser).toHaveBeenCalledOnce();
   });
+
+  describe('a notice nobody was given', () => {
+    const SERVER_AWAY = 'The server is away';
+    /** The row as a run that withheld the notice leaves it: the failure is
+     * hours old, and nobody was told. */
+    const untold = (hoursAgo: number): SyncConfigRow => ({
+      ...PROJECT_CONFIG,
+      status: 'error',
+      lastSyncStatus: 'error',
+      errorMessage: REFUSAL,
+      errorSince: Date.now() - hoursAgo * 60 * 60 * 1000,
+      failureNotifiedAt: null,
+    });
+    /** A run of the member who may sync again, whose server is away. */
+    const awayRun = (config: SyncConfigRow) => {
+      const { adapter } = refusing(null);
+      adapter.resolveToken = vi.fn(() =>
+        Promise.resolve({ success: false as const, error: SERVER_AWAY }),
+      );
+      return run(adapter, config);
+    };
+
+    it('is not stamped as told: the owner could not read the project, so nobody has been', async () => {
+      vi.mocked(projectReadersAmong).mockResolvedValueOnce([]);
+      const { adapter } = refusing(REFUSAL);
+
+      const { statements } = await run(adapter, untold(2));
+
+      expect(notifyUser).not.toHaveBeenCalled();
+      // The episode's "told at" stays as it was: unset.
+      expect(outcomeStamp(statements)?.text).toContain(
+        'failure_notified_at_ms = failure_notified_at_ms',
+      );
+    });
+
+    it('is given to the member at the first failed run after they may read the project again', async () => {
+      // The state the run above left, three hours into the failure: the member
+      // is back in the project's team, and the server is the one that is away.
+      const { statements } = await awayRun(untold(3));
+
+      expect(notifyUser).toHaveBeenCalledOnce();
+      expect(vi.mocked(notifyUser).mock.calls[0]?.[1]).toMatchObject({
+        userId: 'owner-1',
+        titleKey: 'cloudSyncFailed',
+        params: expect.objectContaining({
+          reason: expect.stringContaining(SERVER_AWAY),
+        }),
+      });
+      expect(outcomeStamp(statements)?.text).not.toContain(
+        'failure_notified_at_ms = failure_notified_at_ms',
+      );
+    });
+
+    it('is not held up by a question about the readers that fails: the failure is stamped, nobody is told, and the next run asks again', async () => {
+      vi.mocked(projectReadersAmong).mockRejectedValueOnce(
+        new Error('the database is restarting'),
+      );
+      const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const { adapter } = refusing(REFUSAL);
+
+      const { statements } = await run(adapter, untold(2));
+
+      expect(notifyUser).not.toHaveBeenCalled();
+      expect(outcomeStamp(statements)?.values[3]).toBe(REFUSAL);
+      expect(outcomeStamp(statements)?.text).toContain(
+        'failure_notified_at_ms = failure_notified_at_ms',
+      );
+      expect(errors).toHaveBeenCalledOnce();
+    });
+  });
 });
 
 describe('a run that reaches its time limit [ODRIVE-R21]', () => {

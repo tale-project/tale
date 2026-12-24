@@ -39,6 +39,7 @@ import {
   decideFailureNotification,
   emitSyncRunHints,
   notifyOwnerOfSyncFailure,
+  ownerMayBeToldOfSync,
   partialSyncStatus,
   PROJECT_SCOPED_CONFIG_TABLES,
   resolveSyncItemListingFolderId,
@@ -2284,7 +2285,7 @@ export async function runSyncConfigJobWith(
     const now = Date.now();
     const needsReauth = error instanceof SyncAuthError;
     const errorMessage = error instanceof Error ? error.message : String(error);
-    const decision = decideFailureNotification(
+    const decided = decideFailureNotification(
       {
         errorSince: config.errorSince,
         failureNotifiedAt: config.failureNotifiedAt,
@@ -2292,6 +2293,14 @@ export async function runSyncConfigJobWith(
       },
       { now, needsReauth },
     );
+    // A notice nobody is given is not one told: an owner who can no longer
+    // open the project hears nothing, and the episode stays untold, so the
+    // first failed run after they may read again tells them, however old the
+    // failure is by then.
+    const decision =
+      decided.notify && !(await ownerMayBeToldOf(sql, adapter, config))
+        ? { ...decided, notify: false }
+        : decided;
     await updateSyncConfigStatusRow(sql, adapter.configTable, {
       configId: config.id,
       organizationId: config.organizationId,
@@ -2347,6 +2356,31 @@ export async function runSyncConfigJobWith(
     });
   } finally {
     clearInterval(heartbeat);
+  }
+}
+
+/**
+ * Whether a failed run may tell the config's owner ({@link ownerMayBeToldOfSync}).
+ * A question that cannot be answered is a no: the run still stamps its failure,
+ * stamps nobody as told, and the next failed run asks again.
+ */
+async function ownerMayBeToldOf(
+  sql: Sql,
+  adapter: SyncProviderAdapter,
+  config: SyncConfigRow,
+): Promise<boolean> {
+  try {
+    return await ownerMayBeToldOfSync(sql, {
+      organizationId: config.organizationId,
+      ownerUserId: config.userId,
+      projectId: typeof config.projectId === 'string' ? config.projectId : null,
+    });
+  } catch (error) {
+    console.error(
+      `[${adapter.displayName} sync] could not ask whether the owner of config ${config.id} can be told:`,
+      error instanceof Error ? error.message : error,
+    );
+    return false;
   }
 }
 
