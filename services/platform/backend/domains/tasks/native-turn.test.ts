@@ -230,6 +230,24 @@ describe('classifyNativeFailure — what a failed turn is to the run ledger [TAS
       'upstream said no',
     );
   });
+
+  it('keeps the provider’s sentence when the failure arrives as text, as a refused stream does', () => {
+    const sentence =
+      'API Error: 400 Prefill context too large for available memory (kv_len=23040)';
+    expect(classifyNativeFailure(sentence)).toEqual({
+      code: 'harness_error',
+      reason: sentence,
+    });
+  });
+
+  it.each([[''], ['   '], [undefined], [null]])(
+    'answers the generic sentence only when nothing was said (%j)',
+    (nothing) => {
+      expect(classifyNativeFailure(nothing).reason).toBe(
+        'the model response failed',
+      );
+    },
+  );
 });
 
 describe('failureOfRefusal [TASK-R34]', () => {
@@ -268,6 +286,27 @@ describe('failureOfRefusal [TASK-R34]', () => {
         >,
       ).code,
     ).toBe('model_capacity');
+  });
+
+  it('keeps the provider’s sentence of a failed stream as the run’s reason, whatever its class', () => {
+    // The turn caught the provider's error and carries its sentence as the
+    // outcome's reason; the run must show that sentence, not a generic one
+    // (one customer: 68 of 109 failed runs read "the model response failed").
+    for (const sentence of [
+      '429 rate limit exceeded',
+      'API Error: 400 Prefill context too large for available memory (kv_len=23040)',
+      'The model provider answered 500: upstream connect error',
+    ]) {
+      expect(
+        failureOfRefusal(
+          // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- narrowed by the test's own construction
+          refused('stream', sentence, true) as Extract<
+            TurnOutcome,
+            { status: 'refused' }
+          >,
+        ).reason,
+      ).toBe(sentence);
+    }
   });
 });
 

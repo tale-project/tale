@@ -1155,20 +1155,28 @@ const STDERR_RING_CHARS = 4_096;
 const STDERR_TAIL_CHARS = 600;
 
 /**
- * The last lines of a harness's stderr, fit for a run's failure reason:
- * terminal escapes and control characters out, whitespace folded, anything
- * shaped like a bearer token or an API key redacted (a CLI echoing its
- * config must never put a credential on a run row), cut to the tail.
+ * A harness's own words, fit for a run's failure reason: terminal escapes and
+ * control characters out, whitespace folded, anything shaped like a bearer
+ * token or an API key redacted (a CLI echoing its config must never put a
+ * credential on a run row).
  */
+function plainHarnessText(text: string): string {
+  return (
+    text
+      // oxlint-disable-next-line no-control-regex -- terminal escapes are exactly what is stripped here
+      .replace(/\u001b\[[0-9;?]*[ -/]*[@-~]/g, '')
+      // oxlint-disable-next-line no-control-regex -- control characters other than whitespace
+      .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '')
+      .replace(/\b(?:Bearer\s+)?(?:sk-|key-)[A-Za-z0-9_-]{8,}\b/g, '[redacted]')
+      .replace(/\s+/g, ' ')
+      .trim()
+  );
+}
+
+/** The last lines of a harness's stderr, fit for a run's failure reason
+ * ({@link plainHarnessText}), cut to the tail. */
 export function harnessOutputTail(stderr: string): string {
-  const plain = stderr
-    // oxlint-disable-next-line no-control-regex -- terminal escapes are exactly what is stripped here
-    .replace(/\u001b\[[0-9;?]*[ -/]*[@-~]/g, '')
-    // oxlint-disable-next-line no-control-regex -- control characters other than whitespace
-    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '')
-    .replace(/\b(?:Bearer\s+)?(?:sk-|key-)[A-Za-z0-9_-]{8,}\b/g, '[redacted]')
-    .replace(/\s+/g, ' ')
-    .trim();
+  const plain = plainHarnessText(stderr);
   return plain.length > STDERR_TAIL_CHARS
     ? `…${plain.slice(-STDERR_TAIL_CHARS)}`
     : plain;
@@ -1373,6 +1381,56 @@ export function classifyHarnessEnd(window: HarnessEndWindow): {
     return { errored: true, reason: EMPTY_ANSWER_REASON, emptyAnswer: true };
   }
   return { errored: false, emptyAnswer: false };
+}
+
+/** How much of a harness's own error a run's reason quotes. */
+const NAMED_ERROR_MAX = 500;
+
+/**
+ * {@link classifyHarnessEnd}, where a harness that died without a final event
+ * also names the last error it reported on its stream. OpenCode reports a
+ * provider failure as an `error` event, retries (its parser drops the held end
+ * once a new step starts) and may then die with exit code 1 and nothing on
+ * stderr: the message stays in the window's `harnessError`, but the crash
+ * reading above never reads it, so such a run said only "exited unexpectedly".
+ * The error goes before the stderr tail, cut to its head like a finished
+ * turn's error is: the run row is a status row, not a log store.
+ *
+ * A separate function, not a change of the body above: the released
+ * automation flow keeps a byte-bound copy of `classifyHarnessEnd`
+ * (`tests/guards/automation-legacy-agent-flow.test.ts`), as it does of the
+ * rest of its helpers, and {@link classifyProviderExecFailure} is kept apart
+ * for the same reason. The task lane and the automation agent host read this.
+ */
+export function classifyHarnessEndNamingError(
+  window: HarnessEndWindow,
+): ReturnType<typeof classifyHarnessEnd> {
+  const classified = classifyHarnessEnd(window);
+  // Only the crash reading: an exit with no final event, which is not a
+  // replay gap (the one other errored end that has none).
+  if (
+    !classified.errored ||
+    classified.reason === undefined ||
+    window.ended !== undefined ||
+    !window.exited ||
+    unreplayableExecResult(window.execResult)
+  )
+    return classified;
+  const reported = plainHarnessText(window.harnessError ?? '');
+  if (reported === '') return classified;
+  const named = ` Last error it reported: ${
+    reported.length <= NAMED_ERROR_MAX
+      ? reported
+      : `${reported.slice(0, NAMED_ERROR_MAX)} …`
+  }`;
+  const tailAt = classified.reason.indexOf(' Last output: ');
+  return {
+    ...classified,
+    reason:
+      tailAt === -1
+        ? `${classified.reason}${named}`
+        : `${classified.reason.slice(0, tailAt)}${named}${classified.reason.slice(tailAt)}`,
+  };
 }
 
 /**

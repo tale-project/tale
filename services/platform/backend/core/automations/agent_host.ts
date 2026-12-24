@@ -39,7 +39,7 @@ import { traceSandboxPhase } from '../../tracing';
 import {
   buildExternalTurnExec,
   classifyProviderExecFailure,
-  classifyHarnessEnd,
+  classifyHarnessEndNamingError,
   sandboxEndOf,
   harnessRequiresSubscriptionAccountId,
   isSpendRefusal,
@@ -2953,7 +2953,8 @@ async function continueOrSettle(
     .catch((err) =>
       console.warn('[agent-host] final progress write failed:', err),
     );
-  const { errored, reason: classifiedReason } = classifyHarnessEnd(window);
+  const { errored, reason: classifiedReason } =
+    classifyHarnessEndNamingError(window);
   const execFailure = classifyProviderExecFailure(
     window.ended === undefined ? window.execResult?.errorMessage : undefined,
   );

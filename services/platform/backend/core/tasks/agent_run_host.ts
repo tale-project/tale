@@ -44,6 +44,7 @@ import {
   buildExternalTurnExec,
   classifyProviderExecFailure,
   classifyHarnessEnd,
+  classifyHarnessEndNamingError,
   sandboxEndOf,
   harnessRequiresSubscriptionAccountId,
   isSpendRefusal,
@@ -2234,7 +2235,7 @@ async function continueOrSettle(
     });
     return;
   }
-  const classified = classifyHarnessEnd(window);
+  const classified = classifyHarnessEndNamingError(window);
   const execFailure = classifyProviderExecFailure(
     window.ended === undefined ? window.execResult?.errorMessage : undefined,
   );

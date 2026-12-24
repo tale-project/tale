@@ -235,3 +235,46 @@ describe('an automation agent turn the sandbox ended', () => {
     expect(agentFailureCodeOf('resource_exhausted')).toBe('turn_crashed');
   });
 });
+
+describe('an automation agent turn whose harness died after naming an error', () => {
+  it('quotes the last error it reported in the run reason', async () => {
+    // OpenCode reports a provider timeout as an `error` event, retries (a new
+    // `step_start`) and dies with exit code 1 and nothing on stderr.
+    io.stdout = ndjson([
+      { type: 'step_start', sessionID: 'ses_1' },
+      {
+        type: 'error',
+        error: {
+          name: 'APIError',
+          data: {
+            message: 'Timed out waiting for response headers after 300000ms',
+            statusCode: 504,
+          },
+        },
+      },
+      { type: 'step_start', sessionID: 'ses_1' },
+    ]);
+    io.result = {
+      status: 'failed',
+      exitCode: 1,
+      durationMs: 1_500_000,
+      stdoutBase64: '',
+      stderrBase64: '',
+      truncated: { stdout: false, stderr: false },
+    };
+    const { ctx, mutations } = makeCtx();
+
+    await driveWorkflowAgentTurnImpl(ctx, { ...KEYS, harness: 'opencode' });
+
+    const settled = called(mutations, 'recordAgentTurnSettled');
+    expect(settled).toHaveLength(1);
+    expect(settled[0]?.args).toMatchObject({
+      execId: KEYS.execId,
+      result: {
+        errored: true,
+        reason:
+          'The harness exited unexpectedly (exit code 1) without completing the turn. Last error it reported: Timed out waiting for response headers after 300000ms',
+      },
+    });
+  });
+});

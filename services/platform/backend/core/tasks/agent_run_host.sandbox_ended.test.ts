@@ -285,3 +285,43 @@ describe('a task agent turn the sandbox ended as stalled', () => {
     expect(failedMarks(mutations)[0]?.args.failureCode).toBe('harness_error');
   });
 });
+
+describe('a task agent turn whose harness died after naming an error', () => {
+  it('quotes the last error it reported in the run reason', async () => {
+    // OpenCode reports a provider timeout as an `error` event, retries (a new
+    // `step_start`) and dies with exit code 1 and nothing on stderr: the run
+    // used to say only "exited unexpectedly (exit code 1)".
+    io.stdout = ndjson([
+      { type: 'step_start', sessionID: 'ses_1' },
+      {
+        type: 'error',
+        error: {
+          name: 'APIError',
+          data: {
+            message: 'Timed out waiting for response headers after 300000ms',
+            statusCode: 504,
+          },
+        },
+      },
+      { type: 'step_start', sessionID: 'ses_1' },
+    ]);
+    io.result = {
+      status: 'failed',
+      exitCode: 1,
+      durationMs: 1_500_000,
+      stdoutBase64: '',
+      stderrBase64: '',
+      truncated: { stdout: false, stderr: false },
+    };
+    const { ctx, mutations } = makeCtx({ status: 'running', execId: 'exec-1' });
+
+    await driveTaskAgentTurnImpl(ctx, { ...KEYS, harness: 'opencode' });
+
+    const failed = failedMarks(mutations);
+    expect(failed).toHaveLength(1);
+    expect(failed[0]?.args).toMatchObject({ failureCode: 'harness_error' });
+    expect(String(failed[0]?.args.error)).toBe(
+      'The harness exited unexpectedly (exit code 1) without completing the turn. Last error it reported: Timed out waiting for response headers after 300000ms',
+    );
+  });
+});

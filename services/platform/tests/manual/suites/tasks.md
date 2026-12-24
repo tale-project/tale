@@ -1051,6 +1051,11 @@ otherwise. Mark them **ENVIRONMENT** without a runnable harness.
   provider's own sentence and status as its reason (e.g. **… must be passed
   back to the API. (API status 400)**) — never the agent's last narration
   sentence.
+  A harness that reported an error and then died without a final event (OpenCode
+  after a provider timeout, say) quotes that error — **… without completing the
+  turn. Last error it reported: …** — before any stderr lines, and a native run
+  whose model stream the provider refused keeps the provider's sentence (never
+  the generic **the model response failed**).
 - [ ] `TASK-B7` · **A task page that leads nowhere** — Open
   `/dashboard/{org}/tasks/{taskId}` for a task that was deleted, for an id
   that never existed, and for a task in a project you cannot read → Once the
