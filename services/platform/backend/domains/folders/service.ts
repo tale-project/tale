@@ -337,7 +337,7 @@ export async function createFolder(
     WHERE org_id = ${auth.organizationId}
       AND parent_id IS NOT DISTINCT FROM ${args.parentId ?? null}
       AND project_id IS NOT DISTINCT FROM ${effectiveProjectId}
-      AND lower(name) = ${name.toLowerCase()}
+      AND lower(name) = lower(${name})
     LIMIT 1
   `;
   if (sibling.length > 0) {
@@ -581,7 +581,7 @@ export async function renameFolder(
     WHERE org_id = ${auth.organizationId}
       AND parent_id IS NOT DISTINCT FROM ${folder.parentId}
       AND project_id IS NOT DISTINCT FROM ${folder.projectId}
-      AND lower(name) = ${trimmed.toLowerCase()}
+      AND lower(name) = lower(${trimmed})
       AND id <> ${folderId}
     LIMIT 1
   `;

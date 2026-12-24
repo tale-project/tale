@@ -193,7 +193,7 @@ export async function resolveSetupFolderId(
     WHERE org_id = ${args.organizationId}
       AND project_id = ${args.projectId}
       AND parent_id IS NULL
-      AND lower(name) = ${args.setupFolderName.trim().toLowerCase()}
+      AND lower(name) = lower(${args.setupFolderName.trim()})
     LIMIT 1
   `;
   const folderId = rows[0]?.id;
