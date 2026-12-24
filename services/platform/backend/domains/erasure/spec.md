@@ -145,9 +145,13 @@ counts them with the person's runs, and a held one among the held.
   name and id in other people's mentions of them, and the rest (`service.ts`). An integration
   lane covers the hand-over of reviews; the guard does not read it.
 - **The waiting period** before an approved request runs, and the receipt's states.
-- **A sync run that is already under way** when an erasure starts is not stopped by it: it goes
-  on filing what it reads as the person, after their connection and syncs are deleted, until it
-  ends. `ERASE-R11` covers the runs that start later.
+- **A sync run that is already under way** when an erasure starts is not stopped by it: it keeps
+  the token it holds and goes on filing what it reads as the person, after their connection and
+  syncs are deleted, until it ends. A run of a library sync (OneDrive, Google Drive or WebDAV, not
+  a project's) that was claimed before the erasure and has not begun to import also writes its sync
+  row again when it does, so that row, now under the erased person's id, outlives the erasure; a
+  project's run in the same place finds its row gone and stops. `ERASE-R11` covers the runs that
+  start later.
 - **A request that takes too long**: one still running more than 35 minutes after it started
   is marked as failed with a message, and the audit log records it
   (`recoverStuckErasureRequests` in `service.ts`). Only the integration lane holds this; its
