@@ -167,6 +167,11 @@ describe('the member of a project’s sync, asked at each run [ODRIVE-R20]', () 
     expect(SYNC_MEMBER_GONE).toMatch(
       /unticked, its files move to the library, where every member can read them/,
     );
+    // The box also deletes what people added to the project by hand: an admin
+    // who reads only this sentence must know to move such files out first.
+    expect(SYNC_MEMBER_GONE).toMatch(
+      /also deletes the files people added by hand, so anything to keep must move out first/,
+    );
     // The first member's syncs hold their folders until their projects are
     // gone, so the delete comes before the next member is named.
     expect(SYNC_MEMBER_GONE.indexOf('deletes the project')).toBeLessThan(
