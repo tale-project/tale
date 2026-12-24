@@ -115,10 +115,11 @@ A server knows a file by its path, so a synced folder that was renamed or moved,
 mounted at the moment, and one that was deleted look alike, and so does a tree that lists empty. Such a
 run fails with a sentence that says what to do; the sync stays and the documents stay. When the folder
 is back at its path, or files return, the next run heals it. Stopping the sync (documents stay) or
-deleting its folder (documents go) is how its owner says the files are gone for good; a project's
-sync has no folder of its own, so for it the sentence names the stop alone. A project's sync made
-with its folder's id is not at the mercy of a rename (WDSRC-R36); a tree that lists empty fails it
-the same way.
+deleting its folder (documents go) is how its owner says the files are gone for good. A project's
+sync has no folder of its own to delete and no screen that stops it, so for a tree that lists
+empty its sentence says to archive the project, which stops the sync trying, and does not say to
+stop the sync or to delete a sync folder. A project's sync made with its folder's id is not at the
+mercy of a rename (WDSRC-R36); a tree that lists empty fails it the same way.
 
 - **Example**: Ada's encrypted share is not mounted after the NAS rebooted → her sync fails with
   "not found on the server … nothing was removed"; once she unlocks the share the next run succeeds
@@ -644,9 +645,13 @@ documents it has. A library sync is made for one address and fails when the conn
   that the folder is empty for good.
 - **Undecided: should removing a member delete their saved server connection?** The address, the
   user name and the sealed password stay with a member who is removed, disabled or demoted. No run
-  uses them while the member may not sync into the project (ODRIVE-R20), and an erasure deletes
-  them, but a member who is added again finds the NAS connected, and their projects' syncs go on.
-  The drives' saved grants are kept the same way.
+  of a project's sync uses them while the member may not sync into the project (ODRIVE-R20), and
+  the automation's run refuses a removed or disabled member before it opens them. A member who is
+  still active but lost the role or the teams is refused later: the automation's run opens their
+  connection and lists the base folder on the server first, and only then fails with
+  `FOLDER_PROJECTS_MEMBER_CANNOT_SYNC` (CONN-R45). An erasure deletes them, but a member who is
+  added again finds the NAS connected, and their projects' syncs go on. The drives' saved grants
+  are kept the same way.
 - **Undecided: what should erasing a project sync's owner leave?** Erasing a member deletes every
   sync that runs under their connection, a project's included, and removes every document they
   created, which is every file that sync mirrored: the project loses its whole server folder at
