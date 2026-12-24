@@ -312,7 +312,7 @@ dashboard URL (`/dashboard/AbCd…/chat`).
   `NODE_EXTRA_CA_CERTS` (or `TALE_EXTRA_CA_CERTS_B64`) as well. Remove the
   container with `docker rm -f qa-nas` afterwards.
 - **A WebDAV server that gives its folders an id** — automations F246–F251
-  and B49–B56 and projects F90–F92, F94–F96, B45 and B46 turn the folders of one
+  and B49–B56 and projects F90–F92, F94–F98, B45 and B46 turn the folders of one
   server folder into projects, and a folder is followed through a rename by the
   id its server gives it, by its project and by the project's sync. The Apache `mod_dav` above gives none: a run against it
   fails with **The server gives its folders no id** (AUTO-B51). A folder the
@@ -326,7 +326,10 @@ dashboard URL (`/dashboard/AbCd…/chat`).
   The boxes about whose connection a pass opens (automations F252, F253 and
   B57–B61) also need three seats in the first organization: an
   Admin, a Developer who is neither that Admin nor the member, and the member
-  who connects the NAS, who is an Editor. AUTO-B60 names a second member who
+  who connects the NAS, who is an Editor. Projects F97 needs two of them: the
+  Editor, whom the Admin names in AUTO-F252's automation and whose connection
+  the projects' syncs run under, and the Admin, who changes the Editor's role
+  and seat, since nobody changes their own. AUTO-B60 names a second member who
   connected the NAS too, and AUTO-B59 and AUTO-B61 a WebDAV sync of the same
   server into the library (Knowledge › Documents › From a WebDAV server).
   Name the host in `TALE_WEBDAV_SOURCE_HOSTS` as for the Apache server. Rename
