@@ -4,7 +4,8 @@
 
 An admin can file a request to erase the data of one person, for example after that person
 asked for it. The request leaves a receipt that shows how far it got. These rules cover what
-stops an erasure, what a retry does, and what an erasure does to the work the person started.
+stops an erasure, what a retry does, what an erasure does to the work the person started, and
+what it ends before it deletes their documents.
 Who can file and approve a request, and the full list of what is erased, are not covered; see
 Not yet.
 
@@ -83,6 +84,19 @@ hand-over fails, the person's name is still removed.
 - **Example**: A task was waiting for Noah's review when his data is erased → the review goes
   to the next reviewer, and the task no longer shows Noah's name.
 
+### ERASE-R11 · An erasure ends the person's cloud connection and syncs before their documents
+
+A sync files what it reads as the member whose connection it runs under, and an erasure leaves
+the member's seat as it is, so the member may still sync into a project. The erasure therefore
+deletes the person's OneDrive, Google Drive and WebDAV connections first, so that a sync run
+that starts later finds no connection to run under, then their syncs, so that none is started,
+and only then their documents. The receipt counts the connections, the syncs and the documents
+as separate rows.
+
+- **Example**: Noah is an editor and lends his NAS connection to forty project syncs. Ada's
+  erasure of Noah deletes the connection and the forty syncs, then the files they brought in →
+  no sync starts afterwards and fills a project with Noah's files again.
+
 ## Filing a request
 
 ### ERASE-R7 · A request states one of the listed reasons
@@ -131,6 +145,9 @@ counts them with the person's runs, and a held one among the held.
   name and id in other people's mentions of them, and the rest (`service.ts`). An integration
   lane covers the hand-over of reviews; the guard does not read it.
 - **The waiting period** before an approved request runs, and the receipt's states.
+- **A sync run that is already under way** when an erasure starts is not stopped by it: it goes
+  on filing what it reads as the person, after their connection and syncs are deleted, until it
+  ends. `ERASE-R11` covers the runs that start later.
 - **A request that takes too long**: one still running more than 35 minutes after it started
   is marked as failed with a message, and the audit log records it
   (`recoverStuckErasureRequests` in `service.ts`). Only the integration lane holds this; its
