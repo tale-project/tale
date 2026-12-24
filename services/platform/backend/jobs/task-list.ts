@@ -135,9 +135,12 @@ export interface TaskContext {
   readonly jobId?: string;
   /**
    * Aborted when pg-boss gives up on the job: it ran past its queue's
-   * `expireInSeconds` (pg-boss then fails it and schedules any retry), or
-   * the worker is shutting down. A handler that can outlast its budget stops
-   * on it, so a retry never runs beside the attempt it replaces.
+   * `expireInSeconds` (pg-boss then fails it and schedules any retry), or the
+   * worker's drain ran out with the job still running, when the process is
+   * about to exit. A handler that can outlast its budget stops on it, so a
+   * retry never runs beside the attempt it replaces. A handler that should
+   * stop as soon as a shutdown begins listens to `processShutdown.signal`
+   * too ({@link jobOrShutdownSignal}).
    */
   readonly signal: AbortSignal;
 }
@@ -307,12 +310,16 @@ async function readAgentRepositoryAccess(
  * the boundary.
  */
 /**
- * The signal a turn's drive window ends on: the job's own (pg-boss gave up
- * on it) or the process's shutdown. A window ended either way leaves the
- * turn running and hands it to its next window, which another process
- * drains.
+ * The signal a long job's work ends on: the job's own (pg-boss gave up on it,
+ * and aborts it on a stop only after the whole drain) or the process's
+ * shutdown (aborted as the shutdown begins). A turn's drive window ended
+ * either way leaves the turn running and hands it to its next window, which
+ * another process drains. A WebDAV sync run ended either way finishes the file
+ * in hand, begins no other and stamps that it stopped, which a run that waited
+ * for the job's own signal could not: it would start files until the drain
+ * ran out and be cut in the middle of one.
  */
-function driveWindowSignal(context: TaskContext | undefined): AbortSignal {
+function jobOrShutdownSignal(context: TaskContext | undefined): AbortSignal {
   return context === undefined
     ? processShutdown.signal
     : AbortSignal.any([context.signal, processShutdown.signal]);
@@ -1514,13 +1521,12 @@ export function createTaskList(deps: TaskDeps): BackendTaskList {
           configId: z.string().min(1),
         })
         .parse(payload);
-      // pg-boss aborts the signal at the queue's time limit: the run stops
-      // starting files and goes on at the next scan.
-      await runWebdavSyncConfigJob(
-        deps.sql,
-        input,
-        context === undefined ? {} : { signal: context.signal },
-      );
+      // The run stops starting files at the queue's time limit (pg-boss
+      // aborts the job's signal) and as soon as the worker begins to shut
+      // down, and goes on at the next scan.
+      await runWebdavSyncConfigJob(deps.sql, input, {
+        signal: jobOrShutdownSignal(context),
+      });
     },
     'websites.scan_due': async () => {
       await runWebsitesScanDue(deps.sql);
@@ -1639,7 +1645,7 @@ export function createTaskList(deps: TaskDeps): BackendTaskList {
         // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- reused 0.4 host; every ctx facility it touches is covered by agentTurnShimHandlers
         shim as unknown as Parameters<typeof driveTaskAgentTurnImpl>[0],
         input,
-        { signal: driveWindowSignal(context) },
+        { signal: jobOrShutdownSignal(context) },
       );
     },
 
@@ -2010,7 +2016,7 @@ export function createTaskList(deps: TaskDeps): BackendTaskList {
         // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- reused 0.4 host; every ctx facility it touches is covered by automationShimHandlers
         shim as unknown as Parameters<typeof driveWorkflowAgentTurnImpl>[0],
         input,
-        { signal: driveWindowSignal(context) },
+        { signal: jobOrShutdownSignal(context) },
       );
     },
     'automation.agent_keep_place': async (payload) => {
