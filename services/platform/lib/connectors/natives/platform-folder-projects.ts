@@ -891,10 +891,14 @@ async function syncFolder(
     }
     return { ...head, projectId: project.id, action };
   } catch (error) {
+    // The path is the server's text: one line, whatever it was called, and one
+    // string, so that a percent sign in it is no directive of the console's
+    // format and cannot swallow the reason that follows.
     console.warn(
-      // The path is the server's text: one line, whatever it was called.
-      `[folder-projects] folder "${sanitizeUntrustedField(folder.path, ROW_ERROR_MAX)}" failed:`,
-      error instanceof Error ? error.message : String(error),
+      `[folder-projects] folder "${sanitizeUntrustedField(folder.path, ROW_ERROR_MAX)}" failed: ${sanitizeUntrustedField(
+        error instanceof Error ? error.message : String(error),
+        ROW_ERROR_MAX,
+      )}`,
     );
     return failed(UNEXPECTED);
   }

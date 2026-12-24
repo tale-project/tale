@@ -1045,6 +1045,26 @@ describe('a folder’s project is made, and named after the folder [CONN-R37]', 
     expect(lines[0]).not.toMatch(/[\p{Cc}\u202A-\u202E]/u);
   });
 
+  it('writes the path and the reason as one string, so that a percent sign in a name is no directive of the console [CONN-R40]', async () => {
+    const world = newWorld({
+      folders: [folderOf('Acme %s %c %d %j %% GmbH', '9')],
+    });
+    const h = harness(world);
+    h.runFor().createProject.mockRejectedValueOnce(
+      new Error('insert %s failed\nforged line'),
+    );
+    await refusalOf(h.sync());
+
+    // With a second argument the console would read the path's `%s` as a place
+    // for the reason and `%c` as a style that swallows it.
+    expect(warn.mock.calls).toHaveLength(1);
+    expect(warn.mock.calls[0]).toHaveLength(1);
+    const line = String(warn.mock.calls[0]?.[0]);
+    expect(line).toContain('Acme %s %c %d %j %% GmbH');
+    expect(line).toContain('insert %s failed forged line');
+    expect(line).not.toMatch(/[\p{Cc}\u202A-\u202E]/u);
+  });
+
   it('reports a project the platform refused, with the platform’s sentence [CONN-R37]', async () => {
     const world = newWorld({ folders: [ACME, BETA] });
     const h = harness(world);
@@ -1419,8 +1439,7 @@ describe('one folder’s failure never stops the others [CONN-R40]', () => {
     expect(failed?.error).toContain('server log');
     expect(failed?.error).not.toContain('hunter2');
     expect(warn).toHaveBeenCalledWith(
-      expect.stringContaining('/Clients/Acme AG'),
-      expect.stringContaining('insert failed'),
+      expect.stringMatching(/\/Clients\/Acme AG.*insert failed/),
     );
   });
 
