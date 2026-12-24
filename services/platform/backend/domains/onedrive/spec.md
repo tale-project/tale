@@ -234,8 +234,12 @@ member, for everyone who can open the project, so each run asks again what regis
 asked (WDSRC-R20): that the member has a seat that is not disabled, a role that adds files to the
 knowledge base, and a place in the project's teams. When they have not, the run fails before the
 server is asked anything, with the sentence that says which and that nothing was removed, and
-removes nothing. The sync goes on by itself at the first run after they may again. The notice of
-that failure goes only to a member who can still open the project. A library sync is not asked: it
+removes nothing. A run that is going asks again at every heartbeat, five minutes apart: when they
+may no longer, it finishes the file in hand, begins no other, removes nothing and fails with the
+same sentence. A question that cannot be answered leaves the run going and is asked again. The sync
+goes on by itself at the first run after they may again. The notice of that failure goes only to a
+member who can still open the project, and a notice nobody was given is not counted as told: the
+first failed run after they may read the project again tells them. A library sync is not asked: it
 runs as it did.
 
 - **Example**: Mia leaves the organization, and Alpha's sync runs under her connection → Alpha's next
@@ -289,6 +293,9 @@ lets go of what it kept for it. The drives' syncs run as they did.
   ledger.
 - **A run already under way when its project is archived** finishes: the pause is decided when a run
   starts, and the run does not look again between files.
+- **A member who disconnects their server connection during a run** does not stop it: the run
+  holds the password it opened with until it ends, six hours at most, and the next run is refused
+  (ODRIVE-R20 asks whether the member may sync, not whether the connection is still theirs to use).
 - **A single file synced into a project**: only a folder can be registered for a project today, and
   nothing in the engine gives a project's file sync a rule of its own.
 - **A person's folder that holds a mirror** is taken for the sync's, and is removed once it holds

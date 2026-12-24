@@ -1618,6 +1618,19 @@ async function listProviderDocumentRefs(
   return refs;
 }
 
+/**
+ * The reason a run's own signal is aborted with when the member whose
+ * connection a project's sync runs under may no longer sync into the project,
+ * as the heartbeat found while the run went on. The run ends with its message,
+ * which is the sentence that says why ({@link reconcileFolderWith}).
+ */
+class SyncOwnerRefusedError extends Error {
+  constructor(sentence: string) {
+    super(sentence);
+    this.name = 'SyncOwnerRefusedError';
+  }
+}
+
 /** Sync a folder config: shared import pipeline + prune of departed files. */
 async function reconcileFolderWith(
   sql: Sql,
@@ -1658,6 +1671,16 @@ async function reconcileFolderWith(
     userId: args.userId,
     ...(args.signal !== undefined ? { signal: args.signal } : {}),
   });
+
+  // The member may no longer sync into the project (asked again while the run
+  // went on): the run ends here with the sentence that says so, and removes
+  // nothing, as a run that is refused at its start does.
+  if (
+    args.signal?.aborted === true &&
+    args.signal.reason instanceof SyncOwnerRefusedError
+  ) {
+    throw args.signal.reason;
+  }
 
   const deleted = await pruneDepartedFolderDocuments(sql, adapter, {
     organizationId: args.organizationId,
@@ -2202,6 +2225,16 @@ export async function runSyncConfigJobWith(
   // stamp during a run, so a folder sync that merely took longer than that
   // (large folder, slow tenant) was re-claimed by the next cron tick and ran
   // twice concurrently — racing createDocument into duplicate documents.
+  //
+  // The same tick asks a project's sync again whether its member may still sync
+  // into the project: a first fill can run for hours, and a seat, a role or a
+  // team that goes meanwhile would otherwise be noticed only by the next run.
+  // A "no" aborts the run's own guard, so the run begins no other file and ends
+  // with the sentence that says why.
+  const ownerGuard =
+    typeof config.projectId === 'string' && adapter.ownerRefusal !== undefined
+      ? new AbortController()
+      : null;
   const heartbeat = setInterval(() => {
     renewSyncClaim(sql, adapter.configTable, payload).catch(
       (error: unknown) => {
@@ -2211,8 +2244,17 @@ export async function runSyncConfigJobWith(
         );
       },
     );
+    if (ownerGuard !== null) {
+      void stopIfOwnerRefused(sql, adapter, config, ownerGuard);
+    }
   }, opts.heartbeatMs ?? SYNC_CLAIM_HEARTBEAT_MS);
   heartbeat.unref();
+  const runSignal =
+    ownerGuard === null
+      ? opts.signal
+      : opts.signal === undefined
+        ? ownerGuard.signal
+        : AbortSignal.any([opts.signal, ownerGuard.signal]);
 
   // An open failure episode ends only with a run that reaches the source
   // again — a re-import that reactivated the row kept it open on purpose.
@@ -2222,7 +2264,7 @@ export async function runSyncConfigJobWith(
       sql,
       adapter,
       config,
-      opts.signal !== undefined ? { signal: opts.signal } : {},
+      runSignal !== undefined ? { signal: runSignal } : {},
     );
     const contentChanged = result.created > 0 || result.deleted > 0;
     const stopped = result.stopped === true;
@@ -2367,6 +2409,43 @@ export async function runSyncConfigJobWith(
     });
   } finally {
     clearInterval(heartbeat);
+  }
+}
+
+/**
+ * Ask again, in the middle of a run, whether the member a project's sync runs
+ * under may still sync into the project, and tell the run to stop at the file
+ * in hand when they may not: the guard aborts with the refusal, which the run
+ * ends with. A question that cannot be answered leaves the run going and is
+ * asked again at the next heartbeat.
+ */
+async function stopIfOwnerRefused(
+  sql: Sql,
+  adapter: SyncProviderAdapter,
+  config: SyncConfigRow,
+  guard: AbortController,
+): Promise<void> {
+  if (
+    guard.signal.aborted ||
+    adapter.ownerRefusal === undefined ||
+    typeof config.projectId !== 'string'
+  ) {
+    return;
+  }
+  try {
+    const refusal = await adapter.ownerRefusal(sql, {
+      organizationId: config.organizationId,
+      userId: config.userId,
+      projectId: config.projectId,
+    });
+    if (refusal !== null && !guard.signal.aborted) {
+      guard.abort(new SyncOwnerRefusedError(refusal));
+    }
+  } catch (error) {
+    console.warn(
+      `[${adapter.displayName} sync] could not ask again whether the member of config ${config.id} may still sync:`,
+      error instanceof Error ? error.message : error,
+    );
   }
 }
 
