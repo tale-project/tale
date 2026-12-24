@@ -203,9 +203,10 @@ export interface SyncProviderAdapter {
    * hand and begins no other), so a member who left the organization, lost the
    * role that adds files or lost the project's teams no longer reads their
    * server for the project, nor files as themselves in it; `null` lets the run
-   * go on. A throw is a fault, not a refusal: the run goes on and the question
-   * is asked again at the next heartbeat. Absent, no such question is asked,
-   * as for every sync of the library.
+   * go on. A throw is a fault, not a refusal: at its start it fails the run as
+   * any fault does; in a run that is going the run goes on and the question is
+   * asked again at the next heartbeat. Absent, no such question is asked, as
+   * for every sync of the library.
    */
   ownerRefusal?: (
     sql: Sql,
@@ -1676,15 +1677,23 @@ async function reconcileFolderWith(
   });
 
   // The member may no longer sync into the project (asked again while the run
-  // went on): the run ends with the sentence that says so. Asked here, it
-  // removes nothing, as a run that is refused at its start does.
-  const refusal = (): SyncOwnerRefusedError | null =>
+  // went on): the run ends here with the sentence that says so, and removes
+  // nothing, as a run that is refused at its start does. What it had filed by
+  // then stays, and the open pages are told of it, since the failure that ends
+  // the run announces no content. An answer that comes later, while what left
+  // the folder is being removed, does not end this run in the middle of that:
+  // the removal was begun while the member might, and the next run is refused.
+  if (
     args.signal?.aborted === true &&
     args.signal.reason instanceof SyncOwnerRefusedError
-      ? args.signal.reason
-      : null;
-  const refusedBeforeThePrune = refusal();
-  if (refusedBeforeThePrune !== null) throw refusedBeforeThePrune;
+  ) {
+    await emitSyncRunHints(sql, {
+      organizationId: args.organizationId,
+      contentChanged: importResult.successCount > 0,
+      healthChanged: false,
+    });
+    throw args.signal.reason;
+  }
 
   const deleted = await pruneDepartedFolderDocuments(sql, adapter, {
     organizationId: args.organizationId,
@@ -1694,12 +1703,6 @@ async function reconcileFolderWith(
     ...(args.projectId !== undefined ? { projectId: args.projectId } : {}),
     currentItemIds: new Set(args.files.map((f) => f.id)),
   });
-
-  // The answer may have come while the prune was going: what had left the
-  // folder is removed by now, and the run still ends with the sentence, not as
-  // a run that stopped.
-  const refusedDuringThePrune = refusal();
-  if (refusedDuringThePrune !== null) throw refusedDuringThePrune;
 
   // A run told to stop before it had read every file says it stopped instead
   // of stamping a success: what it read is kept, what left the folder was

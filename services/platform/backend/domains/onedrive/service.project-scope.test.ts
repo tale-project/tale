@@ -1742,7 +1742,10 @@ describe('the run of a project’s sync whose member may no longer sync into it 
     describe('with the job’s own signal beside the run’s guard, as production always has', () => {
       /** A run with a job signal the test fires at `jobAbortAt` ms (never when
        * null) and a member who is refused from the first heartbeat (1.2 s). */
-      const withJobSignal = async (jobAbortAt: number | null) => {
+      const withJobSignal = async (
+        jobAbortAt: number | null,
+        heartbeatMs = HEARTBEAT_MS,
+      ) => {
         const filed: string[] = [];
         const job = new AbortController();
         const ownerRefusal = allowedAtTheStart().mockResolvedValue(REFUSAL);
@@ -1756,7 +1759,7 @@ describe('the run of a project’s sync whose member may no longer sync into it 
           sql,
           adapter,
           { organizationId: 'org-1', configId: 'cfg-1' },
-          { heartbeatMs: HEARTBEAT_MS, signal: job.signal },
+          { heartbeatMs, signal: job.signal },
         );
         if (jobAbortAt !== null) {
           await vi.advanceTimersByTimeAsync(jobAbortAt);
@@ -1764,7 +1767,11 @@ describe('the run of a project’s sync whose member may no longer sync into it 
         }
         await vi.advanceTimersByTimeAsync(10_000);
         await running;
-        return { filed, stamp: outcomeStamp(statements)?.values.slice(0, 4) };
+        return {
+          filed,
+          ownerRefusal,
+          stamp: outcomeStamp(statements)?.values.slice(0, 4),
+        };
       };
 
       it('ends with the member’s sentence when the refusal comes first and the job’s signal never fires', async () => {
@@ -1782,9 +1789,12 @@ describe('the run of a project’s sync whose member may no longer sync into it 
         expect(stamp).toEqual(['error', expect.any(Number), 'error', REFUSAL]);
       });
 
-      it('ends as a run that stopped when the job’s signal comes first: the time limit is what stopped it, and the next run is refused', async () => {
-        const { stamp } = await withJobSignal(500);
+      it('ends as a run that stopped when the job’s signal comes first, though the refusal follows while the file in hand is still read: the next run is refused', async () => {
+        // 0.5 s: the job's abort; 0.7 s: the heartbeat's refusal; 1 s: the
+        // file in hand ends and the run stops.
+        const { stamp, ownerRefusal } = await withJobSignal(500, 700);
 
+        expect(ownerRefusal).toHaveBeenCalledTimes(2);
         expect(stamp).toEqual(['active', expect.any(Number), 'stopped', null]);
       });
     });
@@ -1837,10 +1847,10 @@ describe('the run of a project’s sync whose member may no longer sync into it 
       await running;
     });
 
-    it('fails with the member’s sentence when the answer comes while the run is already removing what left the folder, and that removal is done', async () => {
+    it('finishes a removal the answer comes in the middle of and ends as the run would have, without a sentence that says nothing was removed: the next run is refused', async () => {
       // The import is over at once; the prune of the departed mirror takes
       // 2 s of the clock, and the heartbeat's refusal arrives at 1.2 s.
-      vi.mocked(purgeDocument).mockImplementation(async () => {
+      vi.mocked(purgeDocument).mockImplementationOnce(async () => {
         await new Promise((resolve) => setTimeout(resolve, 2_000));
       });
       const ownerRefusal = allowedAtTheStart().mockResolvedValue(REFUSAL);
@@ -1868,12 +1878,33 @@ describe('the run of a project’s sync whose member may no longer sync into it 
       ]);
 
       expect(purgeDocument).toHaveBeenCalledOnce();
+      expect(ownerRefusal).toHaveBeenCalledTimes(2);
+      // The heartbeat's answer came during the removal: the run is not marked
+      // stopped (it had read every file) and says nothing that is not true.
       expect(outcomeStamp(statements)?.values.slice(0, 4)).toEqual([
-        'error',
+        'active',
         expect.any(Number),
-        'error',
-        REFUSAL,
+        'success',
+        null,
       ]);
+    });
+
+    it('tells the open pages of the files it had filed before the refusal ended it', async () => {
+      const filed: string[] = [];
+      const { adapter } = trackedAdapter({
+        ownerRefusal: allowedAtTheStart().mockResolvedValue(REFUSAL),
+        runImport: slowImport(filed),
+        listFolderContents: THREE_FILES,
+      });
+
+      await goOn(adapter);
+
+      expect(filed).toEqual(['a.txt', 'b.txt']);
+      expect(emitHintInTx).toHaveBeenCalledWith(expect.anything(), {
+        orgId: 'org-1',
+        entity: 'document',
+        entityId: null,
+      });
     });
   });
 });

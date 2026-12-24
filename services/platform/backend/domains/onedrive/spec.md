@@ -247,9 +247,9 @@ server is asked anything, with the sentence that says which and that nothing was
 removes nothing. A run that is going asks again at every heartbeat, five minutes apart: when they
 may no longer, it finishes the file in hand, begins no other, removes nothing and fails with the
 same sentence. The one exception is a run that is already removing what left the folder when the
-answer comes: it completes that removal and then fails with the sentence. A question that cannot be
-answered leaves the run going and is asked again. The sync goes on by itself at the first run after
-they may again. The notice of that failure goes only to a member who can still open the project, and
+answer comes: it completes that removal and ends as it would have, and the next run is refused. A
+question that cannot be answered leaves the run going and is asked again. The sync goes on by itself
+at the first run after they may again. The notice of that failure goes only to a member who can still open the project, and
 a notice nobody was given is not counted as told: the first failed run after they may read the
 project again tells them. A library sync is not asked: it runs as it did. A project that is deleted
 while its run is going ends the run the same way at the next heartbeat, with the sentence that says
