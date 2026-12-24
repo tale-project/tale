@@ -28,6 +28,46 @@ import { isSourceUnchanged, sourceFingerprint } from './source_fingerprint';
 /** The most a log line says of a name or an answer the source supplied. */
 const LOG_TEXT_CHARS = 200;
 
+/** The most a log line says of one error's stack. */
+const LOG_STACK_CHARS = 1000;
+
+/** How many causes under an error a log line follows. */
+const LOG_CAUSE_DEPTH = 3;
+
+/**
+ * What a failure says, as one line of text for the log. An error gives its
+ * stack (the frames say which call threw, and a stack opens with the
+ * message), or its message when it has no stack, and each cause under it that
+ * is an error too; anything else that was thrown gives its own text. The
+ * message may hold a name or a server's answer, which the source wrote, so
+ * every part passes the sanitiser, which leaves no line break in it.
+ */
+function failureText(failure: unknown): string {
+  if (!(failure instanceof Error)) {
+    return sanitizeUntrustedField(String(failure), LOG_TEXT_CHARS);
+  }
+  const chain: Error[] = [];
+  let link: unknown = failure;
+  while (
+    link instanceof Error &&
+    !chain.includes(link) &&
+    chain.length <= LOG_CAUSE_DEPTH
+  ) {
+    chain.push(link);
+    link = link.cause;
+  }
+  return chain
+    .map((error) =>
+      sanitizeUntrustedField(
+        typeof error.stack === 'string' && error.stack !== ''
+          ? error.stack
+          : error.message,
+        LOG_STACK_CHARS,
+      ),
+    )
+    .join(' | caused by: ');
+}
+
 /** What names a source in the pipeline's output. */
 export interface ImportSourceDescriptor<P extends string> {
   /** The `app.documents.source_provider` every imported document carries. */
@@ -310,11 +350,10 @@ export async function importFilesFrom<P extends string>(
             args.destinationFolderId,
           );
         } catch (error) {
+          // One string: the console reads a percent sign in the first of two
+          // arguments as a directive, and a folder name may hold one.
           console.warn(
-            `[importFiles] could not create the sync root for "${sanitizeUntrustedField(target.itemName, LOG_TEXT_CHARS)}":`,
-            error instanceof Error
-              ? sanitizeUntrustedField(error.message, LOG_TEXT_CHARS)
-              : 'Unknown error',
+            `[importFiles] could not create the sync root for "${sanitizeUntrustedField(target.itemName, LOG_TEXT_CHARS)}": ${failureText(error)}`,
           );
         }
       }
@@ -527,12 +566,10 @@ export async function importFilesFrom<P extends string>(
       if (grant.ended !== undefined) break;
       // The file's name and a server's answer are the source's own text, and
       // the source may be a share anyone with write access names things on:
-      // one line, whatever either held.
+      // one line, whatever either held, and one string, so that a percent
+      // sign in the name is no directive of the console's format.
       console.error(
-        `[${descriptor.logTag}] Failed ${sanitizeUntrustedField(item.name, LOG_TEXT_CHARS)}:`,
-        error instanceof Error
-          ? sanitizeUntrustedField(error.message, LOG_TEXT_CHARS)
-          : 'Unknown error',
+        `[${descriptor.logTag}] Failed ${sanitizeUntrustedField(item.name, LOG_TEXT_CHARS)}: ${failureText(error)}`,
       );
       results.push({
         fileId: item.id,
