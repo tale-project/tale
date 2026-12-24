@@ -64,11 +64,11 @@ clean.
 
 ### ODRIVE-R7 · The owner of a sync is told at once when its account must be reconnected
 
-The notice of a failing sync, this one and the one of ODRIVE-R8, quotes the synced folder's name and
-the run's reason cleaned, for every provider: the drives' as well as the WebDAV source's. The name
-loses its control characters and the marks that redraw the text beside it, its double quotes become
-single ones and it is cut at 80 characters, and the reason goes through the same cleaning, so that a
-name or a sentence a server chose cannot pass for Tale's own words.
+The notice quotes the synced folder's name cleaned, for every provider: the drives' as well as the
+WebDAV source's. The name loses its control characters and the marks that redraw the text beside it,
+its double quotes become single ones and it is cut at 80 characters, so that a name a server chose
+cannot pass for Tale's own words. The notice of ODRIVE-R8 also quotes the run's reason, which goes
+through the same cleaning.
 
 - **Example**: Mia's Microsoft access is withdrawn. Her sync runs → she gets a notification
   that the account must be reconnected.
