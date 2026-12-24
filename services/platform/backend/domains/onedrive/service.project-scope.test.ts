@@ -218,6 +218,39 @@ function jobSql(
 const outcomeStamp = (statements: Statement[]): Statement | undefined =>
   statements.find(named('UPDATE app.webdav_sync_configs SET status ='));
 
+/** A mirror of the project's sync, whose file `externalItemId` names. */
+const mirror = (id: string, externalItemId: string) => ({
+  id,
+  externalItemId,
+  fileRef: `blob-${id}`,
+  folderId: null,
+  projectId: 'proj-1',
+  historyFiles: [],
+  contentHash: null,
+  metadata: { sourceMode: 'auto', syncConfigId: 'cfg-1' },
+});
+/** The folder lists `f-1` only: this mirror's file left it, this one's did
+ * not. */
+const DEPARTED = mirror('doc-departed', 'left');
+const LISTED = mirror('doc-listed', 'f-1');
+/** A database that holds these mirrors in the project, for a run that reads
+ * them to decide what left the folder. */
+const holding =
+  (docs: Record<string, unknown>[]) =>
+  (s: Statement): unknown[] | undefined => {
+    if (s.text.includes('created_by AS "createdBy"')) {
+      const row = docs.find((doc) => doc.id === s.values[0]);
+      return row === undefined ? [] : [{ ...row, createdBy: null }];
+    }
+    if (
+      s.text.includes('FROM app.documents') &&
+      s.text.includes('source_provider = $')
+    ) {
+      return docs;
+    }
+    return undefined;
+  };
+
 beforeEach(() => {
   vi.clearAllMocks();
 });
@@ -1522,39 +1555,177 @@ describe('the run of a project’s sync whose member may no longer sync into it 
       expect(errors).toHaveBeenCalledOnce();
     });
   });
+
+  describe('a member who stops being allowed while a run is going', () => {
+    const FILE_MS = 1_000;
+    const HEARTBEAT_MS = 1_200;
+    const NAMES = ['a.txt', 'b.txt', 'c.txt'];
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    /** An import that files three files, one a second, and begins none once it
+     * is told to stop: as the pipeline's loop does. */
+    const slowImport = (filed: string[]) =>
+      vi.fn<SyncProviderAdapter['runImport']>(async (_sql, args) => {
+        for (const name of NAMES) {
+          if (args.signal?.aborted === true) break;
+          await new Promise((resolve) => setTimeout(resolve, FILE_MS));
+          filed.push(name);
+        }
+        return {
+          success: true,
+          successCount: filed.length,
+          failedCount: 0,
+          skippedCount: 0,
+          results: filed.map((name) => ({
+            fileId: name,
+            fileName: name,
+            status: 'success' as const,
+          })),
+        };
+      });
+    /** A run of the sync, left to go on for ten seconds of the clock. */
+    const goOn = async (
+      adapter: SyncProviderAdapter,
+      config: SyncConfigRow = PROJECT_CONFIG,
+      docs: Record<string, unknown>[] = [],
+    ) => {
+      const { sql, statements } = jobSql(config, holding(docs));
+      const running = runSyncConfigJobWith(
+        sql,
+        adapter,
+        { organizationId: 'org-1', configId: 'cfg-1' },
+        { heartbeatMs: HEARTBEAT_MS },
+      );
+      await vi.advanceTimersByTimeAsync(10_000);
+      await running;
+      return statements;
+    };
+    const allowedAtTheStart = () =>
+      vi
+        .fn<NonNullable<SyncProviderAdapter['ownerRefusal']>>()
+        .mockResolvedValueOnce(null);
+
+    it('stops at the file in hand, fails with the sentence that says why, and removes nothing', async () => {
+      const filed: string[] = [];
+      const ownerRefusal = allowedAtTheStart().mockResolvedValue(REFUSAL);
+      const { adapter } = trackedAdapter({
+        ownerRefusal,
+        runImport: slowImport(filed),
+      });
+
+      const statements = await goOn(adapter, PROJECT_CONFIG, [
+        DEPARTED,
+        LISTED,
+      ]);
+
+      // Asked at the start, and again at the first heartbeat (1.2 s), while the
+      // second file was being read: that file is finished and no third begins.
+      expect(ownerRefusal).toHaveBeenCalledTimes(2);
+      expect(filed).toEqual(['a.txt', 'b.txt']);
+      expect(outcomeStamp(statements)?.values.slice(0, 4)).toEqual([
+        'error',
+        expect.any(Number),
+        'error',
+        REFUSAL,
+      ]);
+      // Not even what left the folder: the member may not run it any more.
+      expect(purgeDocument).not.toHaveBeenCalled();
+    });
+
+    it('goes on to the end while the member is still allowed, asking again at the heartbeat', async () => {
+      const filed: string[] = [];
+      const ownerRefusal = vi
+        .fn<NonNullable<SyncProviderAdapter['ownerRefusal']>>()
+        .mockResolvedValue(null);
+      const { adapter } = trackedAdapter({
+        ownerRefusal,
+        runImport: slowImport(filed),
+      });
+
+      const statements = await goOn(adapter);
+
+      expect(filed).toEqual(NAMES);
+      // At the start, and at the heartbeats at 1.2 s and 2.4 s of a run that
+      // ends at 3 s.
+      expect(ownerRefusal).toHaveBeenCalledTimes(3);
+      expect(outcomeStamp(statements)?.values[2]).toBe('success');
+    });
+
+    it('goes on when the question cannot be answered, says so in the log and asks again at the next heartbeat', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const filed: string[] = [];
+      const ownerRefusal = allowedAtTheStart().mockRejectedValue(
+        new Error('the database is restarting'),
+      );
+      const { adapter } = trackedAdapter({
+        ownerRefusal,
+        runImport: slowImport(filed),
+      });
+
+      const statements = await goOn(adapter);
+
+      expect(filed).toEqual(NAMES);
+      expect(outcomeStamp(statements)?.values[2]).toBe('success');
+      // Both heartbeats asked and both said they could not be answered.
+      expect(warn).toHaveBeenCalledTimes(2);
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining('config cfg-1'),
+        'the database is restarting',
+      );
+    });
+
+    it('asks nothing of a library sync, at the start or at a heartbeat', async () => {
+      const filed: string[] = [];
+      const ownerRefusal = vi
+        .fn<NonNullable<SyncProviderAdapter['ownerRefusal']>>()
+        .mockResolvedValue(REFUSAL);
+      const { adapter } = trackedAdapter({
+        ownerRefusal,
+        runImport: slowImport(filed),
+      });
+
+      await goOn(adapter, LIBRARY_CONFIG);
+
+      expect(ownerRefusal).not.toHaveBeenCalled();
+      expect(filed).toEqual(NAMES);
+    });
+
+    it('is not mistaken for a stop at the time limit: the sentence is the member’s, and the job’s own signal still stops a run as before', async () => {
+      const filed: string[] = [];
+      const job = new AbortController();
+      const { adapter } = trackedAdapter({
+        ownerRefusal: allowedAtTheStart().mockResolvedValue(null),
+        runImport: slowImport(filed),
+      });
+      const { sql, statements } = jobSql(PROJECT_CONFIG);
+      const running = runSyncConfigJobWith(
+        sql,
+        adapter,
+        { organizationId: 'org-1', configId: 'cfg-1' },
+        { heartbeatMs: HEARTBEAT_MS, signal: job.signal },
+      );
+      await vi.advanceTimersByTimeAsync(1_200);
+      job.abort();
+      await vi.advanceTimersByTimeAsync(10_000);
+      await running;
+
+      expect(filed).toEqual(['a.txt', 'b.txt']);
+      expect(outcomeStamp(statements)?.values.slice(0, 4)).toEqual([
+        'active',
+        expect.any(Number),
+        'stopped',
+        null,
+      ]);
+    });
+  });
 });
 
 describe('a run that reaches its time limit [ODRIVE-R21]', () => {
-  /** A mirror of the sync, whose file `externalItemId` names. */
-  const mirror = (id: string, externalItemId: string) => ({
-    id,
-    externalItemId,
-    fileRef: `blob-${id}`,
-    folderId: null,
-    projectId: 'proj-1',
-    historyFiles: [],
-    contentHash: null,
-    metadata: { sourceMode: 'auto', syncConfigId: 'cfg-1' },
-  });
-  /** The folder lists `f-1` only: this mirror's file left it, this one's did
-   * not. */
-  const DEPARTED = mirror('doc-departed', 'left');
-  const LISTED = mirror('doc-listed', 'f-1');
-  const holding =
-    (docs: Record<string, unknown>[]) =>
-    (s: Statement): unknown[] | undefined => {
-      if (s.text.includes('created_by AS "createdBy"')) {
-        const row = docs.find((doc) => doc.id === s.values[0]);
-        return row === undefined ? [] : [{ ...row, createdBy: null }];
-      }
-      if (
-        s.text.includes('FROM app.documents') &&
-        s.text.includes('source_provider = $')
-      ) {
-        return docs;
-      }
-      return undefined;
-    };
   /** An import that read a file and was told to stop at its end. */
   const stoppingImport = (controller: AbortController) =>
     vi.fn<SyncProviderAdapter['runImport']>(() => {
