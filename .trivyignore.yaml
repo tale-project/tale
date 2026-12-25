@@ -63,3 +63,23 @@ misconfigurations:
       (services/sandbox/src/buildkitd.ts): the spawner launches it, probes its
       gRPC endpoint for readiness, and tears it down. Liveness is owned by the
       spawner, not a docker HEALTHCHECK.
+
+vulnerabilities:
+  # domutils before 4.1.0: getFeed() multiplies media objects
+  # (GHSA-67qx-9g9r-35qr) and removeSubsets() is quadratic
+  # (GHSA-42h4-gpjh-8xhf). Bun audit ignores the same two in security.yml.
+  - id: CVE-2026-145164
+    purls:
+      - 'pkg:npm/domutils@3.2.2'
+    statement: |
+      domutils comes in through htmlparser2 10 alone, which takes 3.x only. Its
+      production caller, mailparser through html-to-text, uses parseDocument,
+      which reaches neither function. mailparser drops html-to-text from 3.15.11,
+      published 2026-12-25: move to it once it has aged, and delete these entries.
+    expired_at: 2027-01-08
+  - id: CVE-2026-145165
+    purls:
+      - 'pkg:npm/domutils@3.2.2'
+    statement: |
+      As for CVE-2026-145164.
+    expired_at: 2027-01-08
