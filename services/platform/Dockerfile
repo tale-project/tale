@@ -287,15 +287,27 @@ RUN ln -s /usr/local/bin/bun /usr/local/bin/bunx
 
 WORKDIR /app
 
-ARG SOPS_VERSION=3.9.4
+# SOPS encrypts and decrypts the provider secrets, so its release binary is
+# checked against the digests below, copied from the release's
+# `sops-v<version>.checksums.txt`. Bump the version and both digests together.
+ARG SOPS_VERSION=3.13.3
 # Only the group and user creation may fail; their `|| true`s are braced so
-# a failed package install or SOPS download above them still fails the build.
+# a failed package install, SOPS download or SOPS checksum above them still
+# fails the build.
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt,sharing=locked \
     apt-get -o Acquire::Retries=3 update \
     && apt-get install -y --no-install-recommends \
     curl tini gosu postgresql-client ca-certificates iptables iproute2 \
-    && curl -fsSL "https://github.com/getsops/sops/releases/download/v${SOPS_VERSION}/sops-v${SOPS_VERSION}.linux.$(dpkg --print-architecture)" -o /usr/local/bin/sops && chmod +x /usr/local/bin/sops \
+    && SOPS_ARCH="$(dpkg --print-architecture)" \
+    && case "$SOPS_ARCH" in \
+        amd64) SOPS_SHA256="e5bec3346a873ae91d871550f3e698c1aad962aff462a080e40f25fde17fef6b" ;; \
+        arm64) SOPS_SHA256="53b0abacd38ef1b12a66d6c100956691b9cefce018d91f81e73ddf7438b94d77" ;; \
+        *) echo "Unsupported arch for sops: $SOPS_ARCH" >&2; exit 1 ;; \
+       esac \
+    && curl -fsSL "https://github.com/getsops/sops/releases/download/v${SOPS_VERSION}/sops-v${SOPS_VERSION}.linux.${SOPS_ARCH}" -o /usr/local/bin/sops \
+    && echo "${SOPS_SHA256}  /usr/local/bin/sops" | sha256sum -c - \
+    && chmod +x /usr/local/bin/sops \
     && mkdir -p /usr/local/share/ca-certificates \
     && chmod 755 /usr/local/share/ca-certificates \
     && { groupadd --system --gid 1001 app || true; } \

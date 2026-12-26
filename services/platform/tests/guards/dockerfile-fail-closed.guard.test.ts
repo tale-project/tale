@@ -195,9 +195,13 @@ afterEach(() => {
  * A scratch directory whose `bin` holds a recording double for each of
  * `commands`: each appends `<name> <args>` to the call log (`CALL_LOG`),
  * then exits 1 when that line matches one of the sh `case` patterns in
- * `failing`, else 0.
+ * `failing`, else 0. A command named in `outputs` prints that line first.
  */
-function recordingDoubles(commands: string[], failing: string[]) {
+function recordingDoubles(
+  commands: string[],
+  failing: string[],
+  outputs: Record<string, string> = {},
+) {
   const dir = mkdtempSync(path.join(tmpdir(), 'dockerfile-fail-closed-'));
   tempDirs.push(dir);
   const bin = path.join(dir, 'bin');
@@ -210,6 +214,7 @@ function recordingDoubles(commands: string[], failing: string[]) {
       [
         '#!/bin/sh',
         `printf '%s\\n' "${name} $*" >> "$CALL_LOG"`,
+        ...(name in outputs ? [`printf '%s\\n' '${outputs[name]}'`] : []),
         `case "${name} $*" in`,
         ...failing.map((pattern) => `  ${pattern}) exit 1 ;;`),
         'esac',
@@ -237,8 +242,9 @@ function runWithDoubles(
   command: string,
   commands: string[],
   failing: string[] = [],
+  outputs: Record<string, string> = {},
 ) {
-  const doubles = recordingDoubles(commands, failing);
+  const doubles = recordingDoubles(commands, failing, outputs);
   let redirects = 0;
   const contained = command.replace(
     /(>>?)\s*(\/(?!dev\/null\b)\S+)/g,
@@ -804,38 +810,57 @@ describe('platform runner: system packages fail closed', () => {
     'apt-get',
     'curl',
     'dpkg',
+    'sha256sum',
     'chmod',
     'mkdir',
     'groupadd',
     'useradd',
     'rm',
   ];
+  const run = (failing: string[] = [], arch = 'amd64') =>
+    runWithDoubles(command, commands, failing, { dpkg: arch });
 
-  it('installs, fetches SOPS, creates the app user, then cleans up', () => {
-    const result = runWithDoubles(command, commands);
+  it.each(['amd64', 'arm64'])(
+    'installs, fetches and checks SOPS, creates the app user, then cleans up (%s)',
+    (arch) => {
+      const result = run([], arch);
+      expect(result.error).toBeUndefined();
+      expect(result.status).toBe(0);
+      expect(result.calls.map((call) => call.split(' ')[0])).toEqual([
+        'apt-get',
+        'apt-get',
+        'dpkg',
+        'curl',
+        'sha256sum',
+        'chmod',
+        'mkdir',
+        'chmod',
+        'groupadd',
+        'useradd',
+        'mkdir',
+        'chmod',
+        'rm',
+      ]);
+      expect(result.calls.find((call) => call.startsWith('curl '))).toContain(
+        `.linux.${arch} `,
+      );
+    },
+  );
+
+  it('refuses an architecture it has no SOPS digest for', () => {
+    const result = run([], 'riscv64');
     expect(result.error).toBeUndefined();
-    expect(result.status).toBe(0);
-    expect(result.calls.map((call) => call.split(' ')[0])).toEqual([
-      'apt-get',
-      'apt-get',
-      'dpkg',
-      'curl',
-      'chmod',
-      'mkdir',
-      'chmod',
-      'groupadd',
-      'useradd',
-      'mkdir',
-      'chmod',
-      'rm',
-    ]);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('Unsupported arch for sops: riscv64');
+    expect(result.calls.some((call) => call.startsWith('curl '))).toBe(false);
   });
 
   it.each([
     ['the package install', '"apt-get install "*'],
     ['the SOPS download', '"curl "*'],
+    ['the SOPS checksum', '"sha256sum "*'],
   ])('fails the build when %s fails', (_step, pattern) => {
-    const result = runWithDoubles(command, commands, [pattern]);
+    const result = run([pattern]);
     expect(result.error).toBeUndefined();
     expect(result.status).toBe(1);
     expect(result.calls.some((call) => call.startsWith('groupadd'))).toBe(
@@ -844,11 +869,8 @@ describe('platform runner: system packages fail closed', () => {
   });
 
   it('tolerates the app group and user already existing', () => {
-    const passing = runWithDoubles(command, commands);
-    const result = runWithDoubles(command, commands, [
-      '"groupadd "*',
-      '"useradd "*',
-    ]);
+    const passing = run();
+    const result = run(['"groupadd "*', '"useradd "*']);
     expect(result.error).toBeUndefined();
     expect(result.status).toBe(0);
     expect(result.calls).toEqual(passing.calls);
