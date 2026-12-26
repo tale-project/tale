@@ -235,6 +235,11 @@ differ.
   command above plus `--generate-hashes`, with the versions of
   `document-python-requirements.txt` (without their hashes) as constraints.
   Regenerate it whenever that file changes a version both contain.
+  hermes-agent 0.19.0 requires exactly PyJWT 2.13.0, which has known
+  advisories: put `pyjwt==2.15.0` in a file passed with `--overrides`. The build
+  installs the lock with `--no-deps` and accepts that single mismatch from
+  `pip check`. Once a Hermes release requires a fixed PyJWT, drop the override,
+  `--no-deps` and the `pip check` comparison in the Dockerfile.
 - **Vision tool**: [`vision-python-requirements.txt`](vision-python-requirements.txt),
   compiled the same way from `pillow==<PILLOW_VERSION>` without constraints.
 

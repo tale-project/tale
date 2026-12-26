@@ -460,13 +460,21 @@ RUN set -eux; \
 # finds only through PYTHONPATH). A private install prefix contains only
 # Hermes's additions; the final COPY restores their ordinary /usr/local
 # locations without copying the document bytes again.
+# hermes-agent pins PyJWT to a release with known advisories, so the lock
+# carries a newer one and pip installs it without resolving. `pip check` then
+# has to report that one mismatch and nothing else: a missing package, another
+# conflict or a Hermes release that lifts its pin fails the build.
 FROM python:3.12-slim-bookworm@sha256:34386ef0cb081344d7ec1c103ba398e6e9f64e9ab3a1509accc92a4e24a07258 AS hermes-build
 COPY --from=document-python-build /opt/tale-document-python/ /usr/local/
 ARG HERMES_AGENT_VERSION=0.19.0
 COPY services/sandbox-runtime/hermes-python-requirements.txt /tmp/hermes-python-requirements.txt
-RUN pip install --no-cache-dir --require-hashes --only-binary=:all: \
+RUN pip install --no-cache-dir --no-deps --require-hashes --only-binary=:all: \
       --prefix /opt/tale-hermes -r /tmp/hermes-python-requirements.txt \
-    && PYTHONPATH=/opt/tale-hermes/lib/python3.12/site-packages /opt/tale-hermes/bin/hermes --version
+    && export PYTHONPATH=/opt/tale-hermes/lib/python3.12/site-packages \
+    && { pip check > /tmp/hermes-pip-check || true; } \
+    && echo "hermes-agent ${HERMES_AGENT_VERSION} has requirement PyJWT[crypto]==2.13.0, but you have pyjwt 2.15.0." \
+      | diff - /tmp/hermes-pip-check \
+    && /opt/tale-hermes/bin/hermes --version
 
 FROM harness-base AS gemini-build
 # Since 0.60.0 the CLI requires root-owned system settings and ancestors.

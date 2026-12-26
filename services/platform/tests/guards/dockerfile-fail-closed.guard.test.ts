@@ -1216,6 +1216,28 @@ describe('sandbox-runtime: package installs are pinned by hash', () => {
     expect(shared.length).toBeGreaterThan(0);
     expect(shared).toEqual(shared.map(([name]) => [name, documents.get(name)]));
   });
+
+  // hermes-agent pins a PyJWT with known advisories (CVE-2026-102268 and
+  // CVE-2026-101918, fixed in 2.14.0 and 2.15.0); the lock overrides it.
+  describe('the PyJWT that overrides the pin of hermes-agent', () => {
+    const pyjwt = requirements('hermes-python-requirements.txt').get('pyjwt');
+    const command = runCommand(
+      SANDBOX_RUNTIME_DOCKERFILE,
+      'hermes-build',
+      '--prefix /opt/tale-hermes',
+    );
+
+    it('is a release with the fixes', () => {
+      const [major = 0, minor = 0] = (pyjwt ?? '').split('.').map(Number);
+      expect(major > 2 || (major === 2 && minor >= 15)).toBe(true);
+    });
+
+    it('is the only mismatch the build accepts from pip check', () => {
+      expect(command).toMatch(/\bpip install\b[^&]* --no-deps /);
+      expect(command).toContain(`but you have pyjwt ${pyjwt}." `);
+      expect(command).toMatch(/\| diff - \/tmp\/hermes-pip-check\s+&& /);
+    });
+  });
 });
 
 describe('sandbox-runtime: the container engine install fails closed', () => {
