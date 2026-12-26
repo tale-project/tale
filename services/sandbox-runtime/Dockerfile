@@ -564,7 +564,7 @@ RUN --mount=type=cache,id=tale-sandbox-node-gyp-${TARGETARCH},target=/root/.cach
 
 # Isolate the vision dependency pin from document tools and every harness.
 FROM python:3.12-slim-bookworm@sha256:34386ef0cb081344d7ec1c103ba398e6e9f64e9ab3a1509accc92a4e24a07258 AS vision-build
-ARG PILLOW_VERSION=12.3.0
+ARG PILLOW_VERSION=13.0.0
 COPY services/sandbox-runtime/vision-python-requirements.txt /tmp/vision-python-requirements.txt
 RUN python3 -m venv /opt/tale-vision \
     && /opt/tale-vision/bin/pip install --no-cache-dir --require-hashes --only-binary=:all: \

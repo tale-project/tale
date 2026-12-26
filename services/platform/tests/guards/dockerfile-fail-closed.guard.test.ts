@@ -1241,6 +1241,13 @@ describe('sandbox-runtime: package installs are pinned by hash', () => {
     },
   );
 
+  // Pillow before 13.0.0 has known advisories (CVE-2026-112398 among them), and
+  // the vision tool opens images a session was given.
+  it('locks the vision tool to a Pillow with the fixes', () => {
+    const pillow = requirements('vision-python-requirements.txt').get('pillow');
+    expect(Number(pillow?.split('.')[0])).toBeGreaterThanOrEqual(13);
+  });
+
   // Hermes installs over the document libraries: a second version of one of
   // them would shadow the locked one in the shared environment.
   it('locks Hermes to the document libraries it shares', () => {
