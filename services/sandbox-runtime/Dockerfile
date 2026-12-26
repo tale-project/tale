@@ -441,7 +441,7 @@ RUN set -eux; \
 
 # gh CLI (pinned) for the issue→PR workflow (GITHUB_TOKEN env auth).
 FROM harness-base AS gh-build
-ARG GH_VERSION=2.62.0
+ARG GH_VERSION=2.108.0
 RUN set -eux; \
     case "${TARGETARCH:-amd64}" in \
       amd64) GH_ARCH=amd64 ;; \

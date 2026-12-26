@@ -1019,6 +1019,27 @@ describe('sandbox-runtime: independently cached toolchains', () => {
 });
 
 /**
+ * The gh release binary carries the Go toolchain and modules it was built
+ * with, so only a newer gh release clears an advisory in either. gh 2.89.0 is
+ * the first built with a google.golang.org/grpc that has the fix for
+ * CVE-2026-33186 (1.79.3); its Go is also past the fix for CVE-2025-68121.
+ */
+describe('sandbox-runtime: the gh release is past its known advisories', () => {
+  it('pins gh 2.89.0 or newer', () => {
+    const pin = instructions(SANDBOX_RUNTIME_DOCKERFILE).find(
+      (item) => item.keyword === 'ARG' && item.args.startsWith('GH_VERSION='),
+    )?.args;
+    const [, major, minor] =
+      /^GH_VERSION=(\d+)\.(\d+)\.\d+$/.exec(pin ?? '') ?? [];
+    expect(major, `not an exact release: ${pin}`).toBeDefined();
+    expect(Number(major)).toBeGreaterThanOrEqual(2);
+    if (Number(major) === 2) {
+      expect(Number(minor)).toBeGreaterThanOrEqual(89);
+    }
+  });
+});
+
+/**
  * A version alone does not fix what a registry serves, and says nothing about
  * the package's dependencies. Every npm and pip install of the image therefore
  * takes a committed lock whose hashes the installer checks. The version ARG
