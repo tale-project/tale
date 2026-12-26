@@ -1099,6 +1099,20 @@ describe('every image the Dockerfiles pull is pinned by digest', () => {
     ).toEqual([]);
   });
 
+  /**
+   * The spawner image ships this binary, so the Go release that built it is
+   * ours to answer for. The 27 line is built with Go 1.22 and the 28 line ended
+   * on Go 1.25.3; CVE-2025-68121 (crypto/tls session resumption) is fixed from
+   * Go 1.24.13 and 1.25.7, which only the 29 line and later carry.
+   */
+  test('the sandbox takes its docker CLI from a line built with a fixed Go', () => {
+    const lines = pulledImages(
+      readFileSync(join(repository, 'services/sandbox/Dockerfile'), 'utf8'),
+    ).flatMap((image) => /^docker:(\d+)[^@]*-cli@/.exec(image)?.[1] ?? []);
+    expect(lines).toHaveLength(1);
+    expect(Number(lines[0])).toBeGreaterThanOrEqual(29);
+  });
+
   test('Renovate pins and keeps current the digest of every Dockerfile image', async () => {
     const config = JSON.parse(
       await readFile(join(repository, '.github/renovate.json'), 'utf8'),

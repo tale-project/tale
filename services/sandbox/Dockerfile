@@ -44,7 +44,7 @@ RUN set -eux; \
 # the CLI's major line and the digest is what BuildKit pulls. The line takes no
 # build argument: it used to, but beside a digest a changed argument would
 # silently change nothing. Renovate moves tag and digest together.
-FROM docker:27-cli@sha256:851f91d241214e7c6db86513b270d58776379aacc5eb9c4a87e5b47115e3065c AS docker-cli
+FROM docker:29-cli@sha256:cc8dfc3346c62e18fef4a763004e6a4a09edbe23c2796b5a531bc416fea27439 AS docker-cli
 
 # =============================================================================
 # Stage 1: BUILDER — install full deps (incl. devDeps) for typecheck/tests
