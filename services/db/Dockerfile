@@ -61,6 +61,20 @@ RUN set -eux; \
     rm -rf /var/lib/apt/lists/* /var/cache/apt/* /tmp/* /var/tmp/*; \
     apt-get clean
 
+# Drop privileges with util-linux's setpriv instead of the base's gosu, a Go
+# binary whose latest release still embeds an outdated standard library. Like
+# gosu, the replacement sets the user, its groups and HOME, then execs. A base
+# whose scripts no longer hold this exact call fails the build here rather
+# than at the first start. docker-entrypoint.test.ts runs this step.
+RUN set -eux; \
+    for script in docker-entrypoint.sh docker-ensure-initdb.sh; do \
+        grep -qF 'exec gosu postgres "$BASH_SOURCE" "$@"' "/usr/local/bin/${script}"; \
+        sed -i 's|exec gosu postgres |exec env HOME=/var/lib/postgresql setpriv --reuid=postgres --regid=postgres --init-groups |' "/usr/local/bin/${script}"; \
+        if grep -n gosu "/usr/local/bin/${script}"; then exit 1; fi; \
+    done; \
+    rm /usr/local/bin/gosu; \
+    test "$(setpriv --reuid=postgres --regid=postgres --init-groups id -un)" = postgres
+
 # =============================================================================
 # Stage 2: RUNTIME — fresh layer with only cleaned files
 # =============================================================================
@@ -137,7 +151,6 @@ ENV LANG=en_US.utf8 \
     PGDATA=/var/lib/postgresql/data \
     PG_MAJOR=16 \
     PG_VERSION_MAJOR=16 \
-    GOSU_VERSION=1.19 \
     PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/lib/postgresql/16/bin
 
 # Set Tale-specific environment variables

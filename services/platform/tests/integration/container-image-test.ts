@@ -205,7 +205,7 @@ async function main(): Promise<number> {
         r.pass(`${svc}: root (expected — gosu to app at runtime)`);
         break;
       case 'db':
-        r.pass(`${svc}: root (expected — gosu to postgres at runtime)`);
+        r.pass(`${svc}: root (expected — setpriv to postgres at runtime)`);
         break;
       case 'proxy':
         r.pass(`${svc}: base Caddy image (acceptable)`);
@@ -227,6 +227,26 @@ async function main(): Promise<number> {
         else r.fail(`${svc}: image must not run as root`);
         break;
     }
+  }
+
+  // The database image drops root with setpriv; the base's gosu must stay out.
+  header('Checking database privilege drop');
+  {
+    const probe = await capture([
+      'docker',
+      'run',
+      '--rm',
+      '--network',
+      'none',
+      '--entrypoint=',
+      images.get('db')!,
+      'sh',
+      '-c',
+      'if command -v gosu; then exit 1; fi; setpriv --reuid=postgres --regid=postgres --init-groups id -un',
+    ]);
+    if (probe.exitCode === 0 && probe.stdout.trim() === 'postgres')
+      r.pass('db: setpriv drops to postgres and gosu is absent');
+    else r.fail(`db: privilege drop check failed: ${probe.combined}`);
   }
 
   header('Checking offline document tools');
