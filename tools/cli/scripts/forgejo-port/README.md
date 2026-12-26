@@ -3,7 +3,8 @@
 Turns the workflows under `.github/` into the ones Forgejo's runner runs under `.forgejo/`.
 It is a function of text: the files go in, the generated files, the checks a pull request
 waits for and the list of what Forgejo would refuse come out. No workflow under `.github/` is
-changed until the cut-over, which adds one condition to one of them (`github --write`, below).
+changed until the cut-over, which adds one condition to each of two of them (`github --write`,
+below).
 
 The unit tests of `@tale/cli` run the port over the workflows as they are today. They fail a
 change when the generator crashes on a workflow, when `declared-checks.yml` no longer lists the
@@ -49,15 +50,18 @@ until `--force` is given.
 | Release candidate | the `candidate-source` and `candidate-gate` jobs, `run-name`, and every condition on them | the candidate runs are GitHub's dispatch, which only the release lane on GitHub receives |
 | Conditions | folded by what the port knows (the events the workflow has, the jobs it lost, the size of a matrix); a job or step that can never run is removed; a condition that called `always()`, `cancelled()`, `failure()` or `success()` still calls one when it folds to true | Forgejo evaluates `if` on the runner, so a skipped job still takes a runner; an `if:` that calls no status function waits for its `needs` to succeed |
 | Scope | the `ci-scope` step is replaced by what it answers when a run owes everything (below); Security runs on every pull request | the answer is then a function of the event, and the files a pull request touches need GitHub's API |
-| Readiness | each `CI ready (…)` job runs `forgejo-port/ready.ts`, which hands a pull request's needs to Tale's own policy (`../ci-ready.ts`) | the check a pull request waits for is the one GitHub's pull request waits for |
+| Readiness | each `CI ready (…)` job sets up the Bun of Tale's toolchain action (the manifest's `toolchain`: its pinned `oven-sh/setup-bun` and `bun-version` default) and runs `forgejo-port/ready.ts`, which hands a pull request's needs to Tale's own policy (`../ci-ready.ts`) | the check a pull request waits for is the one GitHub's pull request waits for; GitHub's version runs on `actions/github-script`, and the lane's machines hold no Bun |
 | Services | `services:` become `docker run` steps on the loopback address; a service's `credentials` and `volumes` are not carried over and are reported as warnings | a runner in host mode never starts them |
 | Matrix | `strategy.job-total` is written as the number; rows whose runner the pool does not serve are removed | the runner leaves `job-total` empty, and a label it does not serve falls back to a Docker image instead of waiting |
 | Runner | a `runs-on` that takes its label from a repository variable (`vars.LINUX_RUNNER`, `vars.LINUX_TEST_RUNNER`), with or without the fork guard, is written as the label it falls back to, when the pool serves it | the label must be known when the file is generated, and a pull request from a fork is not validated on Forgejo |
+| Lane | each GitHub label the lane serves (`ubuntu-latest`, `ubuntu-24.04`), in a `runs-on` or a matrix row, is written as the lane's: `tale-ci`, or `tale-ci-large` for a job whose `NODE_OPTIONS` give Node more heap than the standard machine holds (4096 MiB) | the runner Macs' lane `ci` names its own labels, one per machine size (ops `config/runners.yml`), and Type check's 8 GiB heap does not fit the standard machine's 6 GiB |
+| Browser tests | a lane's `turbo run test:browser` gets `--concurrency=1`: the workspaces run one after the other | Vitest opens a Chromium page per CPU but one in each workspace, and `--maxWorkers` does not reach its browser pool: a machine of 8 CPUs and 12 GiB cannot hold both at once, and a test that waits for a lazy chunk times out |
 | Actions | each external action is kept, replaced, dropped or refused from one table (`actions.ts`) | the node mirrors every action a workflow pins; the artifact actions have Forgejo forks; the runner cache is per instance |
-| Registry | CI images go to `git.tale.dev` with the token of the secret `CI_PACKAGES_TOKEN`; BuildKit's `type=gha` cache becomes a registry cache written by pushes to main | the job token can log in but cannot push a package |
+| Trivy's install | a job that runs `aquasecurity/trivy-action` or `setup-trivy` gets git config in its `env` that resets the `http.extraheader` of github.com | the install clones `aquasecurity/trivy` from github.com with the job token, which is Forgejo's, and GitHub refuses a token it does not know even for a public repository; the clone is anonymous instead |
+| Registry | CI images go to `git.tale.dev` with the token of the secret `CI_PACKAGES_TOKEN`; BuildKit's `type=gha` cache becomes a registry cache written by pushes to main. No ported workflow logs in today: `build.yml`, the one that pushes, waits for a lane that may | the job token can log in but cannot push a package |
 | Link check | `lint:links` runs with `LINT_LINKS_BASE` set to the merge base with the branch a pull request targets (`main` or a release line) and to the commit before it on a push, and the Format job fetches the whole history | GitHub checks a pull request out as a merge commit, so `HEAD^1` is the base there; a Forgejo run checks out the pull request's head, so `HEAD^1` would hide a page retired in an earlier commit of it |
-| Release feed | `GITHUB_TOKEN` handed to a build becomes the secret `CI_GITHUB_TOKEN` | the web site's release feed calls api.github.com, which does not know Forgejo's token |
-| Publisher | `publish-packages.yml` pushes to the Forgejo repository and runs on a `v*.*.*` tag as well | the push mirror makes GitHub's refs exactly Forgejo's, so snapshots and pins must be made there |
+| Release feed | a build that GitHub hands `GITHUB_TOKEN` gets `GITHUB_TOKEN: ''` and `TALE_RELEASES_SNAPSHOT: committed` (the manifest names no `githubApiTokenSecret`): it keeps the committed release snapshot and calls api.github.com not at all; with a secret named, the token becomes that secret | the web site's release feed calls api.github.com, which refuses Forgejo's token, and Forgejo's runner puts the job token in every step's `GITHUB_TOKEN`, which only a step's own `env` overrides; the lane holds no credential, and its machines share one address, which GitHub's limit for unsigned calls (60 an hour) would fail at random, four pages a build |
+| Publisher | `publish-packages.yml` pushes to the Forgejo repository and runs on a `v*.*.*` tag as well, once it is ported (it waits for the trusted lane, below) | Forgejo is the source, and the sync carries its `main`, `dist/*` branches and tags to GitHub by fast-forward and never forces: snapshots and pins made on GitHub would part the two |
 
 The rules are in `rules.ts`, `scope.ts`, `triggers.ts`, `actions.ts`, `cache.ts` and
 `workflow-rules.ts`; the folder is `expression.ts` and `workflow.ts`; `manifest.ts` is the
@@ -69,15 +73,24 @@ Every suite of every workflow, whatever files it touches: listing them would tak
 so its scope steps answer that it owes everything. Each pull request lands on its own once its
 `CI ready (…)` checks pass, as on GitHub.
 
-## What the node must hold
+## What the lane must hold
+
+The ported jobs run on the runner Macs' lane `ci` (ops `config/runners.yml`): a per-job Linux
+virtual machine on an Apple silicon Mac, registered on `tale/tale` alone, with no credential of the
+fleet. A job runs natively on arm64; an amd64 program runs through Rosetta once the lane has it.
 
 | Of | What the generated workflows need |
 | --- | --- |
 | Mirrors (the instance resolves `uses:` at itself) | `actions/checkout`, `actions/setup-node`, `aquasecurity/trivy-action`, `astral-sh/setup-uv`, `docker/bake-action`, `docker/build-push-action`, `docker/login-action`, `docker/setup-buildx-action`, `dorny/paths-filter`, `forgejo/download-artifact`, `forgejo/upload-artifact`, `oven-sh/setup-bun`; and the pins those actions resolve before a job starts: `aquasecurity/setup-trivy`, `actions/cache` |
-| Runner labels | `ubuntu-latest` and `ubuntu-24.04`, in host mode |
-| Runner image | Bun, Node, git, jq, Docker with buildx and compose, and passwordless `sudo` for the runner's user; 4 CPUs, 16 GiB of memory (Type check gives Node a 6 GiB heap) and 80 GiB of disk (Build reclaims space down to 40 GiB free before it pulls the images) |
-| Secrets of the repository | `CI_PACKAGES_TOKEN`, a token that may write packages (the job's own token logs in to the registry but cannot push), and `CI_GITHUB_TOKEN`, a read-only GitHub token for the web site's release feed |
-| Registry | `git.tale.dev`, where CI images are pushed under `tale/tale/` |
+| Runner labels | `tale-ci` (the standard machine: 4 CPUs, 6 GiB of memory, 80 GiB of disk) and `tale-ci-large` (8 CPUs, 12 GiB, 150 GiB: Type check, whose Node heap is 8 GiB); a job that names a label no Mac offers waits for one |
+| Runner image | Node (JavaScript actions run in host mode), git, jq, Docker with buildx and compose, and passwordless `sudo` for the runner's user; each job sets up its own Bun |
+| amd64 programs | Rosetta, registered as the x86_64 `binfmt_misc` handler so containers use it too: the CLI's `linux` row runs its x64 binary, Checks' backend integration and docs screenshots build `tale-db` for `linux/amd64` and run the object store's amd64-only pin. Without it those jobs fail; every other job runs natively on arm64 |
+| Secrets of the repository | none: the lane holds no credential, and no ported workflow reads a secret but the job's own token |
+
+`build.yml` and `publish-packages.yml` wait for a lane that may push: the first builds the CI images
+and pushes them to `git.tale.dev` with `CI_PACKAGES_TOKEN`, the second pushes the package
+snapshots. Each moves with the trusted lane (ops `BL-2690`, `BL-2691`), and the registry and its
+secret come back to this table with it.
 
 `report` prints the actions the generated files use; `check` holds the Mirrors row to them.
 
@@ -93,6 +106,8 @@ so its scope steps answer that it owes everything. Each pull request lands on it
 | `workspace-upgrade.yml` | github | upgrades a workspace from the published releases, resolved through GitHub's release API |
 | `issue-labeler.yml` | later | labels issues with GitHub's REST API; Forgejo's labels API takes ids |
 | `cleanup-pr-images.yml` | later | deletes a closed pull request's image tags through GHCR's API |
+| `build.yml` | later | builds the CI images and pushes them to a registry: the lane holds no credential and publishes nothing, and its machines are arm64 while the images are amd64 |
+| `publish-packages.yml` | later | pushes the package snapshots' branches and tags, a publication: the lane publishes nothing |
 | `sandbox-incus-e2e.yml` | later | builds an Incus node with a ZFS pool on the runner, which needs a virtual machine |
 | `cli-incus-e2e.yml` | later | builds the same Incus node as the sandbox's lab, which needs a virtual machine |
 | `cli.yml` | port | ported without its manual `release` job and without the macOS and Windows rows |
@@ -100,7 +115,10 @@ so its scope steps answer that it owes everything. Each pull request lands on it
 
 `github` prints the two edits GitHub's own copies need: `publish-packages.yml` publishes
 nothing and `release-tag.yml` tags nothing while the repository variable `TALE_SOURCE` is
-`forgejo`, because the mirror deletes a ref only GitHub made.
+`forgejo`, because the sync carries Forgejo's refs to GitHub by fast-forward alone and a ref
+GitHub made itself would part the two for good. No workflow then runs the release gate before a
+tag: a person pushes the tag to Forgejo after the gate (`.github/RELEASING.md`, step 4) until a
+Forgejo workflow tags behind it, with the lane that may push.
 
 ## Checks
 
@@ -156,7 +174,7 @@ check.
    Mirrors row lists every action the files use.
 2. `generate --write` in a branch of the Forgejo repository; read the diff, in particular the
    comments that describe GitHub's behaviour.
-3. `github --write` in a branch of the GitHub repository, merged before the push mirror is
-   switched on; set the repository variable `TALE_SOURCE` to `forgejo` when it is.
+3. `github --write` in the same branch: the sync carries the edit to GitHub's copy, where it is
+   neutral until the repository variable `TALE_SOURCE` is `forgejo`, set once the sync runs.
 4. The ops repository's `docs/guides/tale-cutover.md` has the rest: the accounts, the
    secrets, the checks main requires and the order.

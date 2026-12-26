@@ -27,6 +27,9 @@ defaults:
 jobs:
   tag:
     name: Tag
+    # Release tags are pushed to Forgejo, and the sync creates each tag GitHub lacks and
+    # never moves one: a tag pushed here first would hold another commit for good.
+    if: vars.TALE_SOURCE != 'forgejo'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     # Only main may deploy to this environment, and only it holds

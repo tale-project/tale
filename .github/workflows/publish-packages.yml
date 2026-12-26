@@ -57,6 +57,9 @@ concurrency:
 jobs:
   publish:
     name: Publish ${{ matrix.package }}
+    # Forgejo publishes the snapshots and the sync carries them to GitHub by fast-forward
+    # alone: a snapshot made here would part GitHub's branch from Forgejo's for good.
+    if: vars.TALE_SOURCE != 'forgejo'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

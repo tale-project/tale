@@ -7,11 +7,19 @@
  * here, each with why, so a reviewer reads the whole list in one place.
  */
 
-import { Scalar, YAMLMap, isMap, visit } from 'yaml';
+import { Pair, Scalar, YAMLMap, isMap, visit } from 'yaml';
 import type { Document } from 'yaml';
 
 import { jobKnowledge, type Rule } from './context';
-import { parseUses, stepLists, stringOf } from './workflow';
+import {
+  jobIds,
+  jobOf,
+  parseUses,
+  rootOf,
+  stepLists,
+  stepsOf,
+  stringOf,
+} from './workflow';
 
 /**
  * Forgejo's own builds of the artifact actions. The upstream v4+ clients refuse every
@@ -179,6 +187,89 @@ export const rewriteActions: Rule = (doc, context) => {
         detail: `removed \`${parsed.name}\`: ${disposition.why}`,
       });
     }
+  }
+};
+
+// --- github.com without the job token -----------------------------------------
+
+/** The actions that clone a repository from github.com with the job token unless told otherwise. */
+const CLONES_GITHUB: ReadonlySet<string> = new Set([
+  'aquasecurity/setup-trivy',
+  'aquasecurity/trivy-action',
+]);
+
+/**
+ * git config of command scope, given through the environment: an empty `http.extraheader`
+ * resets the headers a repository's own config set for the same URL.
+ */
+const NO_GITHUB_HEADER = [
+  ['GIT_CONFIG_COUNT', '1'],
+  ['GIT_CONFIG_KEY_0', 'http.https://github.com/.extraheader'],
+  ['GIT_CONFIG_VALUE_0', ''],
+] as const;
+
+const NO_GITHUB_HEADER_COMMENT =
+  ' Trivy is installed from a clone of github.com that is handed the job token, which is\n' +
+  " Forgejo's here: GitHub refuses it, even for a public repository. An empty extraheader\n" +
+  ' for github.com resets it, so the clone is anonymous.';
+
+/**
+ * `trivy-action` installs Trivy through `setup-trivy`, which clones `aquasecurity/trivy` from
+ * github.com and hands `actions/checkout` the job token (`token-setup-trivy` defaults to
+ * `github.token`). On Forgejo that token is Forgejo's, and GitHub refuses a token it does not
+ * know even for a public repository: the install fails, and the job with it. Checkout keeps
+ * the token in the new repository's config as an `http.extraheader` of github.com; an empty
+ * one in the job's environment comes after that and resets it. The key names github.com
+ * alone, so the checkout of this instance's own repository keeps its token.
+ */
+export const anonymousGithubClone: Rule = (doc, context) => {
+  const { file, report } = context;
+  const rootEnv = rootOf(doc).get('env');
+  for (const id of jobIds(doc)) {
+    const job = jobOf(doc, id);
+    const clones = (job && stepsOf(job))?.items.some((step) => {
+      const uses = usesOf(step);
+      const parsed = uses === undefined ? undefined : parseUses(uses);
+      return parsed?.kind === 'remote' && CLONES_GITHUB.has(parsed.name);
+    });
+    if (!job || !clones) continue;
+    const own = job.get('env');
+    if (
+      (own !== undefined && !isMap(own)) ||
+      [rootEnv, own].some((env) => isMap(env) && env.has('GIT_CONFIG_COUNT'))
+    ) {
+      report.warnings.push({
+        file,
+        at: `jobs.${id}.env`,
+        rule: 'anchor',
+        detail:
+          'sets git config of its own, or an `env` that is not a map: the clone of github.com would carry the job token',
+      });
+      continue;
+    }
+    const env = isMap(own) ? own : new YAMLMap();
+    for (const [name, value] of NO_GITHUB_HEADER) {
+      const key = new Scalar(name);
+      if (name === 'GIT_CONFIG_COUNT')
+        key.commentBefore = NO_GITHUB_HEADER_COMMENT;
+      const node = new Scalar(value);
+      if (name !== 'GIT_CONFIG_KEY_0') node.type = Scalar.QUOTE_SINGLE;
+      env.items.push(new Pair(key, node));
+    }
+    if (!isMap(own)) {
+      // Before the steps it is for, not after them at the end of the job.
+      const steps = job.items.findIndex(
+        (pair) => stringOf(pair.key) === 'steps',
+      );
+      job.items.splice(steps, 0, new Pair(new Scalar('env'), env));
+    }
+    report.changes.push({
+      file,
+      at: `jobs.${id}.env`,
+      rule: 'github-clone',
+      detail:
+        "resets github.com's `http.extraheader`: Trivy's install clones GitHub with the job token, which is Forgejo's and refused there",
+    });
   }
 };
 

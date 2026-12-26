@@ -2,7 +2,6 @@
 # the readiness job of each ported workflow, as Forgejo names its status. The ops
 # repository declares them as the checks Forgejo's protection of main requires.
 # Generated: bun tools/cli/scripts/forgejo-port.ts checks --write
-- Build / CI ready (Build)
 - CLI / CI ready (CLI)
 - Checks / CI ready (Checks)
 - Commitlint / CI ready (Commitlint)

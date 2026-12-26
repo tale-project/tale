@@ -175,6 +175,23 @@ jobs:
       job('upload', `      - uses: actions/upload-artifact@${SHA}\n`),
     ),
   },
+  anonymousGithubClone: {
+    rules: ['github-clone'],
+    text: ['GIT_CONFIG_KEY_0: http.https://github.com/.extraheader'],
+    source: workflow(
+      job('scan', `      - uses: aquasecurity/trivy-action@${SHA}\n`),
+    ),
+  },
+  browserOneAtATime: {
+    rules: ['browser-concurrency'],
+    text: ['turbo run test:browser --concurrency=1'],
+    source: workflow(
+      job('browser', '      - run: bunx turbo run test:browser\n'),
+    ),
+    manifest: {
+      lane: { standard: 'small', large: 'big', standardHeapMiB: 4096 },
+    },
+  },
   buildCache: {
     rules: ['build-cache'],
     source: workflow(
@@ -305,4 +322,53 @@ describe('the rules a workflow is ported by', () => {
       for (const fragment of row.text ?? [])
         expect(text, fragment).toContain(fragment);
     });
+});
+
+describe('the Bun a readiness job sets up', () => {
+  const READY = workflow(
+    job('lint', '      - run: echo lint\n') +
+      `
+  ci-ready:
+    name: CI ready (W)
+    needs: [lint]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@${SHA}
+`,
+  );
+  const TOOLCHAIN = `name: Setup turbo
+inputs:
+  bun-version:
+    default: '1.4.2'
+runs:
+  using: composite
+  steps:
+    - uses: oven-sh/setup-bun@${SHA} # v2
+      with:
+        bun-version: \${{ inputs.bun-version }}
+`;
+  const port = (composite: string) =>
+    generate(
+      {
+        workflows: new Map([['w.yml', READY]]),
+        actions: new Map([['setup-turbo', composite]]),
+        files: new Map([[SCRIPT, '#!/bin/sh\n']]),
+      },
+      { ...MANIFEST, toolchain: 'setup-turbo' },
+    );
+
+  test("is the manifest's toolchain's own", () => {
+    const generated = port(TOOLCHAIN);
+    expect(generated.problems).toEqual([]);
+    const text = generated.files.get('.forgejo/workflows/w.yml') ?? '';
+    expect(text).toContain(`uses: oven-sh/setup-bun@${SHA} # v2`);
+    expect(text).toContain("bun-version: '1.4.2'");
+  });
+
+  test('a toolchain that sets up no Bun is a problem, not a readiness job without one', () => {
+    expect(port(COMPOSITE).problems.map((problem) => problem.file)).toEqual([
+      '.github/actions/setup-turbo/action.yml',
+    ]);
+  });
 });

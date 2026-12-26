@@ -11,9 +11,16 @@ import type { Rule } from './context';
 import { portWorkflow } from './port';
 import { emptyReport } from './workflow';
 import {
+  browserLocale,
+  typecheckFewAtOnce,
+  browserRetries,
+  summaryUploadBestEffort,
+  browserOneAtATime,
+  bunSetupOf,
   dropForeignRows,
   dropJobs,
   githubApiToken,
+  laneRunner,
   lintLinksBase,
   movePaths,
   ownPath,
@@ -26,6 +33,25 @@ import {
 } from './workflow-rules';
 
 const SHA = 'a'.repeat(40);
+
+/** A toolchain composite as Tale's setup-turbo has it: a Bun version input and a pinned setup-bun step. */
+const TOOLCHAIN = `name: Setup toolchain
+inputs:
+  bun-version:
+    description: Bun version
+    default: '1.4.2'
+runs:
+  using: composite
+  steps:
+    - name: Setup Node
+      uses: actions/setup-node@${SHA} # v7
+    - name: Setup Bun
+      uses: oven-sh/setup-bun@${'b'.repeat(40)} # v2
+      with:
+        bun-version: \${{ inputs.bun-version }}
+`;
+
+const BUN = bunSetupOf(TOOLCHAIN, 'action.yml');
 
 function run(
   source: string,
@@ -77,7 +103,7 @@ jobs:
 `;
 
   test("judges a pull request's needs with Tale's policy", () => {
-    const { text, jobs } = run(SOURCE, [readyJob], 'checks.yml', [
+    const { text, jobs } = run(SOURCE, [readyJob(BUN)], 'checks.yml', [
       recordRemoved,
     ]);
     expect(jobs).toEqual(['lint', 'ci-ready']);
@@ -92,10 +118,35 @@ jobs:
     expect(text).toContain(`uses: actions/checkout@${SHA} # v6`);
     expect(text).not.toContain('permissions');
     expect(text).not.toContain('ci-ready/action.yml');
+    const steps = (
+      parse(text) as {
+        jobs: {
+          'ci-ready': {
+            steps: { name: string; uses?: string; with?: object }[];
+          };
+        };
+      }
+    ).jobs['ci-ready'].steps;
+    expect(steps.map((step) => step.name)).toEqual([
+      'Checkout verdict policy',
+      'Setup Bun',
+      'Evaluate native workflow',
+    ]);
+    expect(steps[1]?.uses).toBe(`oven-sh/setup-bun@${'b'.repeat(40)}`);
+    expect(steps[1]?.with).toEqual({ 'bun-version': '1.4.2' });
+    expect(text).toContain(`uses: oven-sh/setup-bun@${'b'.repeat(40)} # v2`);
+  });
+
+  test('with no toolchain to copy, runs the Bun the runner holds', () => {
+    const { text } = run(SOURCE, [readyJob(undefined)], 'checks.yml');
+    expect(text).not.toContain('setup-bun');
+    expect(text).toContain('run: bun tools/cli/scripts/forgejo-port/ready.ts');
   });
 
   test('says which jobs of the GitHub workflow are gone, and what each would have reported to a pull request', () => {
-    const { text } = run(SOURCE, [readyJob], 'checks.yml', [recordRemoved]);
+    const { text } = run(SOURCE, [readyJob(BUN)], 'checks.yml', [
+      recordRemoved,
+    ]);
     const recorded = /CI_PORT_REMOVED: \|\n([\s\S]*?)\n\s*run:/.exec(text);
     expect(JSON.parse(recorded?.[1] ?? 'null')).toEqual({
       'candidate-source': { result: 'skipped', outputs: {} },
@@ -113,16 +164,35 @@ jobs:
     steps:
       - run: echo
 `;
-    expect(run(odd, [readyJob]).text).toContain('Something else');
+    expect(run(odd, [readyJob(BUN)]).text).toContain('Something else');
     const noCheckout = SOURCE.replace(
       / {6}- name: Checkout verdict policy[\s\S]*?cone-mode: false\n/,
       '',
     );
     expect(
-      run(noCheckout, [readyJob], 'checks.yml').report.warnings.map(
+      run(noCheckout, [readyJob(BUN)], 'checks.yml').report.warnings.map(
         (w) => w.rule,
       ),
     ).toEqual(['ready']);
+  });
+});
+
+describe('bunSetupOf', () => {
+  test("finds the toolchain's pinned setup-bun and its Bun version", () => {
+    expect(BUN?.version).toBe('1.4.2');
+    expect(BUN?.uses.value).toBe(`oven-sh/setup-bun@${'b'.repeat(40)}`);
+  });
+
+  test('finds nothing without the step or without the version', () => {
+    expect(
+      bunSetupOf(
+        TOOLCHAIN.replace(/ {4}- name: Setup Bun[\s\S]*$/, ''),
+        'action.yml',
+      ),
+    ).toBeUndefined();
+    expect(
+      bunSetupOf(TOOLCHAIN.replace("    default: '1.4.2'\n", ''), 'action.yml'),
+    ).toBeUndefined();
   });
 });
 
@@ -250,6 +320,315 @@ jobs:
     const { text, report } = run(source(runsOn), [plainRunner(LABELS)]);
     expect(runsOnOf(text)).toBe(runsOn);
     expect(report.changes).toEqual([]);
+  });
+});
+
+describe('laneRunner', () => {
+  const LANE = {
+    standard: 'tale-ci',
+    large: 'tale-ci-large',
+    standardHeapMiB: 4096,
+  };
+  const SERVED = ['ubuntu-latest', 'ubuntu-24.04'];
+  const SOURCE = `name: Checks
+on:
+  pull_request:
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo lint
+  typecheck:
+    runs-on: ubuntu-24.04
+    env:
+      NODE_OPTIONS: --max-old-space-size=8192
+    steps:
+      - run: echo typecheck
+  small:
+    runs-on: ubuntu-latest
+    env:
+      NODE_OPTIONS: --max-old-space-size=4096
+    steps:
+      - run: echo small
+  mac:
+    runs-on: macos-latest
+    steps:
+      - run: echo mac
+  build:
+    runs-on: \${{ matrix.os }}
+    strategy:
+      matrix:
+        include:
+          - os: ubuntu-latest
+            platform: linux
+          - os: windows-latest
+            platform: windows
+    steps:
+      - run: echo build
+`;
+  type Jobs = Record<
+    string,
+    {
+      'runs-on': string;
+      strategy?: { matrix: { include: { os: string }[] } };
+    }
+  >;
+  const jobsOf = (text: string): Jobs => (parse(text) as { jobs: Jobs }).jobs;
+
+  test("names the lane's standard label for each label it serves", () => {
+    const { text, report } = run(SOURCE, [laneRunner(LANE, SERVED)]);
+    const jobs = jobsOf(text);
+    expect(jobs.lint?.['runs-on']).toBe('tale-ci');
+    expect(jobs.small?.['runs-on']).toBe('tale-ci');
+    expect(
+      report.changes.filter((change) => change.rule === 'lane-label'),
+    ).toHaveLength(4);
+  });
+
+  test('names the large label for a job whose heap the standard machine does not hold', () => {
+    const { text, report } = run(SOURCE, [laneRunner(LANE, SERVED)]);
+    expect(jobsOf(text).typecheck?.['runs-on']).toBe('tale-ci-large');
+    expect(
+      report.changes.find((change) => change.at === 'jobs.typecheck.runs-on')
+        ?.detail,
+    ).toContain('8192 MiB');
+  });
+
+  test('rewrites the matrix rows it serves and leaves the others for the validation', () => {
+    const { text } = run(SOURCE, [laneRunner(LANE, SERVED)]);
+    expect(
+      jobsOf(text).build?.strategy?.matrix.include.map((row) => row.os),
+    ).toEqual(['tale-ci', 'windows-latest']);
+  });
+
+  test('leaves a label it does not serve alone', () => {
+    const { text } = run(SOURCE, [laneRunner(LANE, SERVED)]);
+    expect(jobsOf(text).mac?.['runs-on']).toBe('macos-latest');
+  });
+
+  test('reads the heap at the workflow, at each step and as Node does, the last flag winning', () => {
+    const source = `name: Heaps
+on:
+  pull_request:
+env:
+  NODE_OPTIONS: --max-old-space-size=2048
+jobs:
+  step-heavy:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo build
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
+  repeated:
+    runs-on: ubuntu-latest
+    env:
+      NODE_OPTIONS: --max-old-space-size=8192 --max-old-space-size=3072
+    steps:
+      - run: echo small
+  workflow-only:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo default
+  underscores:
+    runs-on: ubuntu-latest
+    env:
+      NODE_OPTIONS: --max_old_space_size=8192
+    steps:
+      - run: echo build
+  spaced:
+    runs-on: ubuntu-latest
+    env:
+      NODE_OPTIONS: --enable-source-maps --max-old-space-size 6144
+    steps:
+      - run: echo build
+`;
+    const jobs = jobsOf(run(source, [laneRunner(LANE, SERVED)]).text);
+    expect(jobs['step-heavy']?.['runs-on']).toBe('tale-ci-large');
+    expect(jobs.repeated?.['runs-on']).toBe('tale-ci');
+    expect(jobs['workflow-only']?.['runs-on']).toBe('tale-ci');
+    // V8 takes `_` for `-` in a flag's name, and its value after a space.
+    expect(jobs.underscores?.['runs-on']).toBe('tale-ci-large');
+    expect(jobs.spaced?.['runs-on']).toBe('tale-ci-large');
+  });
+});
+
+describe('browserOneAtATime', () => {
+  const source = (command: string) => `name: Checks
+on:
+  pull_request:
+jobs:
+  test-browser:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Inspect cached browser prerequisites
+        run: bun scripts/ci-task-cache.ts test:browser
+      - name: Run browser-mode component tests
+        run: ${command}
+`;
+  const runsOf = (text: string): string[] =>
+    (
+      parse(text) as { jobs: { 'test-browser': { steps: { run: string }[] } } }
+    ).jobs['test-browser'].steps.map((step) => step.run);
+
+  test("runs the workspaces' browser projects one after the other, and says why", () => {
+    const { text, report } = run(
+      source('bunx turbo run test:browser --output-logs=errors-only'),
+      [browserOneAtATime],
+    );
+    expect(runsOf(text)).toEqual([
+      'bun scripts/ci-task-cache.ts test:browser',
+      'bunx turbo run test:browser --concurrency=1 --output-logs=errors-only',
+    ]);
+    expect(text).toContain('# One workspace at a time');
+    expect(report.changes.map((change) => change.rule)).toEqual([
+      'browser-concurrency',
+    ]);
+  });
+
+  test('leaves a run that sets its own concurrency, and another task, alone', () => {
+    for (const command of [
+      'bunx turbo run test:browser --concurrency=2',
+      'bunx turbo run test:browser-smoke',
+    ]) {
+      const { text, report } = run(source(command), [browserOneAtATime]);
+      expect(runsOf(text)[1]).toBe(command);
+      expect(report.changes).toEqual([]);
+    }
+  });
+});
+
+describe('browserLocale', () => {
+  const source = (env: string) => `
+jobs:
+  test-browser:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Run browser-mode component tests${env}
+        run: bunx turbo run test:browser --output-logs=errors-only
+`;
+  const envOf = (text: string): Record<string, string> | undefined =>
+    (
+      parse(text) as {
+        jobs: { 'test-browser': { steps: { env?: Record<string, string> }[] } };
+      }
+    ).jobs['test-browser'].steps[0]?.env;
+
+  test('gives the browser run a real locale, and says why', () => {
+    const { text, report } = run(source(''), [browserLocale]);
+    expect(envOf(text)).toEqual({ LANG: 'en_US.UTF-8' });
+    expect(text).toContain('# A lane job starts with no LANG');
+    expect(report.changes.map((change) => change.rule)).toEqual([
+      'browser-locale',
+    ]);
+  });
+
+  test('adds to an env the step has, and keeps a locale it names', () => {
+    const { text } = run(source('\n        env:\n          CI: "1"'), [
+      browserLocale,
+    ]);
+    expect(envOf(text)).toEqual({ CI: '1', LANG: 'en_US.UTF-8' });
+    const kept = run(source('\n        env:\n          LANG: de_CH.UTF-8'), [
+      browserLocale,
+    ]);
+    expect(envOf(kept.text)).toEqual({ LANG: 'de_CH.UTF-8' });
+    expect(kept.report.changes).toEqual([]);
+  });
+});
+
+describe('typecheckFewAtOnce', () => {
+  const source = (command: string) => `
+jobs:
+  typecheck:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Run TypeScript type check
+        run: ${command}
+`;
+
+  test('runs the type checks two at a time, and says why', () => {
+    const { text, report } = run(
+      source('bunx turbo run typecheck --summarize'),
+      [typecheckFewAtOnce],
+    );
+    expect(text).toContain(
+      'run: bunx turbo run typecheck --concurrency=2 --summarize',
+    );
+    expect(text).toContain("# The lane's machine has 12 GiB");
+    expect(report.changes.map((change) => change.rule)).toEqual([
+      'typecheck-concurrency',
+    ]);
+  });
+
+  test('keeps a concurrency the command names', () => {
+    const { report } = run(source('bunx turbo run typecheck --concurrency=1'), [
+      typecheckFewAtOnce,
+    ]);
+    expect(report.changes).toEqual([]);
+  });
+});
+
+describe('browserRetries', () => {
+  const source = (command: string) => `
+jobs:
+  test-browser:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Run browser-mode component tests
+        run: ${command}
+`;
+
+  test("retries a failed browser test twice, after turbo's own flags", () => {
+    const { text, report } = run(
+      source('bunx turbo run test:browser --concurrency=1 --summarize'),
+      [browserRetries],
+    );
+    expect(text).toContain(
+      'run: bunx turbo run test:browser --concurrency=1 --summarize -- --retry=2',
+    );
+    expect(report.changes.map((change) => change.rule)).toEqual([
+      'browser-retries',
+    ]);
+  });
+
+  test('keeps a retry the command names, and leaves other runs', () => {
+    expect(
+      run(source('bunx turbo run test:browser -- --retry=1'), [browserRetries])
+        .report.changes,
+    ).toEqual([]);
+    expect(
+      run(source('bunx turbo run test:ui'), [browserRetries]).report.changes,
+    ).toEqual([]);
+  });
+});
+
+describe('summaryUploadBestEffort', () => {
+  const source = (name: string) => `
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Upload
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: ${name}
+          path: x
+`;
+
+  test('lets the Turbo summary upload fail without failing the job', () => {
+    const { text, report } = run(source('turbo-lint-1-1'), [
+      summaryUploadBestEffort,
+    ]);
+    expect(text).toContain('continue-on-error: true');
+    expect(report.changes.map((change) => change.rule)).toEqual([
+      'summary-upload-best-effort',
+    ]);
+  });
+
+  test('keeps every other upload as it is', () => {
+    expect(
+      run(source('coverage'), [summaryUploadBestEffort]).report.changes,
+    ).toEqual([]);
   });
 });
 
@@ -599,6 +978,58 @@ jobs:
     const { text } = run(source, [githubApiToken('CI_GITHUB_TOKEN')]);
     expect(text).toContain('GITHUB_TOKEN: ${{ secrets.CI_GITHUB_TOKEN }}');
     expect(text.match(/secrets\.GITHUB_TOKEN/g)).toHaveLength(1);
+  });
+
+  test("with no GitHub token to hand, a build keeps the committed release snapshot and empties Forgejo's job token, a publisher keeps the job token", () => {
+    const source = `name: B
+on:
+  push:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - run: bunx turbo run build
+        env:
+          # fetch-releases calls api.github.com, so hand it the workflow token.
+          GITHUB_TOKEN: \${{ secrets.GITHUB_TOKEN }}
+      - run: bunx turbo run test
+        env:
+          GITHUB_TOKEN: \${{ secrets.GITHUB_TOKEN }}
+          CI: 'true'
+      - run: bun publish.ts
+        env:
+          GITHUB_TOKEN: \${{ secrets.GITHUB_TOKEN }}
+`;
+    const { text, report } = run(source, [githubApiToken(undefined)]);
+    const steps = (
+      parse(text) as {
+        jobs: { build: { steps: { env?: Record<string, string> }[] } };
+      }
+    ).jobs.build.steps;
+    // Forgejo's runner puts the job token in every step's GITHUB_TOKEN; only the step's
+    // own env comes after it, so the step empties it rather than leaving it out.
+    expect(steps[0]?.env).toEqual({
+      GITHUB_TOKEN: '',
+      TALE_RELEASES_SNAPSHOT: 'committed',
+    });
+    expect(steps[1]?.env).toEqual({
+      GITHUB_TOKEN: '',
+      CI: 'true',
+      TALE_RELEASES_SNAPSHOT: 'committed',
+    });
+    expect(steps[2]?.env).toEqual({
+      GITHUB_TOKEN: '${{ secrets.GITHUB_TOKEN }}',
+    });
+    expect(text).toContain("GITHUB_TOKEN: ''");
+    expect(text).not.toContain('hand it the workflow token');
+    expect(text.match(/GitHub\n\s*# refuses it: emptied here/g)).toHaveLength(
+      2,
+    );
+    expect(text).not.toContain('CI_GITHUB_TOKEN');
+    expect(report.changes.map((change) => change.rule)).toEqual([
+      'github-api-token',
+      'github-api-token',
+    ]);
   });
 
   test('a workflow names its own copy, and moved paths are written once', () => {

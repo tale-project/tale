@@ -593,6 +593,12 @@ describe('tale-pi-run runs node itself on a node-script CLI', () => {
     { encoding: 'utf8' },
   );
   const nodeTest = PYTHON !== null && nodeBin.status === 0 ? test : test.skip;
+  // The wrapper runs the runtime image's own node and takes the PATH's only
+  // where that one is missing. A CI host can carry the image's path too.
+  const node =
+    spawnSync('/opt/node/bin/node', ['--version']).status === 0
+      ? '/opt/node/bin/node'
+      : nodeBin.stdout;
 
   nodeTest(
     "with no `env` between: the exec's program is node, on the CLI's script as PATH finds it",
@@ -628,7 +634,7 @@ fs.writeFileSync(out + '.stdin', fs.readFileSync(0));
       const seen = JSON.parse(
         readFileSync(join(root, 'records', 'n.node'), 'utf8'),
       );
-      expect(realpathSync(seen.exe)).toBe(realpathSync(nodeBin.stdout));
+      expect(realpathSync(seen.exe)).toBe(realpathSync(node));
       // node by its absolute path, never a name `env` looked up.
       expect(seen.argv0.startsWith('/')).toBe(true);
       expect(realpathSync(seen.script)).toBe(realpathSync(script));

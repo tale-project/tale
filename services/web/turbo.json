@@ -61,6 +61,7 @@
       ]
     },
     "build": {
+      "env": ["TALE_RELEASES_SNAPSHOT"],
       "outputs": [
         "$TURBO_EXTENDS$",
         "dist-ssr/**",

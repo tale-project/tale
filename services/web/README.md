@@ -95,6 +95,10 @@ of the box. Set these at deploy time (compose, systemd, K8s), or via a local
 - `GITHUB_TOKEN` / `GH_TOKEN` — optional, build-time only: raises the GitHub
   API rate limit for `fetch-releases`. The runtime release feed is always
   unauthenticated, so no deployment needs a token.
+- `TALE_RELEASES_SNAPSHOT` — optional, build-time only: `committed` makes
+  `fetch-releases` keep the committed snapshot and call nothing, for a runner
+  that holds no GitHub token and shares its address with others (Forgejo's CI
+  lane). Any other non-empty value fails the build.
 
 ## Changelog data
 

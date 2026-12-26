@@ -1,0 +1,27 @@
+# Written by `deploykit gen runner-labels` from config/runners.yml of tale-project/ops, never by hand.
+#
+# What a job of this repository may name in `runs-on`, on each forge: a label of `labels`, as a plain string, or a form
+# of `legacy` until the phase that retires it. A step that builds an image names its platforms, but in a workflow of
+# `builds` until its phase. `vocabulary` is the SHA-256 of the file this copy is written from: `deploykit runners audit`
+# holds this repository to that file, and this copy to the one it writes.
+schemaVersion: 1
+repository: tale
+vocabulary: 7b1f1d500a1957517e57f5e2010b94c0f9b703ee49b4db14eb6b6af9f58aaae7
+phase: P0
+github:
+  labels: [tale-ci, tale-ci-large, tale-macos, tale-windows, tale-windows-x64]
+  legacy:
+    - {runsOn: ubuntu-24.04, retires: P5}
+    - {runsOn: ubuntu-24.04-arm, retires: P4}
+    - {runsOn: ubuntu-latest, retires: P4}
+    - {runsOn: macos-latest, retires: P4}
+    - {runsOn: windows-latest, retires: P4}
+    - {runsOn: windows-11-arm, retires: P4}
+    - {runsOn: ubicloud-standard-4, retires: P5}
+    - {runsOn: ubicloud-standard-8, retires: P5}
+  builds:
+    - {workflow: .github/workflows/build.yml, retires: P4}
+forgejo:
+  labels: [tale-ci, tale-ci-large, tale-macos, tale-windows, tale-windows-x64]
+  legacy: []
+  builds: []

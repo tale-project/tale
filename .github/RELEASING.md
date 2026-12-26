@@ -292,6 +292,14 @@ git tag vX.Y.Z <sha>
 git push origin refs/tags/vX.Y.Z
 ```
 
+While the repository variable `TALE_SOURCE` is `forgejo`, Forgejo is the source and the sync
+carries its tags to GitHub, so the Release tag workflow tags nothing: a tag it pushed to GitHub
+first would hold another commit there for good. Tag by hand then, after the same gate, and push
+the tag to Forgejo (`git push https://git.tale.dev/tale/tale.git refs/tags/vX.Y.Z`); the sync
+carries it to GitHub. No workflow runs the gate for you in that mode, so tag only a candidate
+whose gate answered `eligible`. A Forgejo workflow that tags behind the gate moves with the
+lane that may push (`tools/cli/scripts/forgejo-port/README.md`).
+
 The tag starts `release.yml` either way. It builds both architectures from the tag, runs its
 container test gate, then publishes the manifests, the GitHub release, the CLI binaries and the
 package tags. Prepare validates the version's authored notes before anything is built, so a

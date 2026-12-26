@@ -10,6 +10,7 @@
 import { isMap } from 'yaml';
 
 import {
+  anonymousGithubClone,
   externalActions,
   registryLogin,
   rewriteActions,
@@ -29,9 +30,16 @@ import {
   type Report,
 } from './workflow';
 import {
+  browserLocale,
+  typecheckFewAtOnce,
+  browserRetries,
+  summaryUploadBestEffort,
+  browserOneAtATime,
+  bunSetupOf,
   dropForeignRows,
   dropJobs,
   githubApiToken,
+  laneRunner,
   lintLinksBase,
   movePaths,
   ownPath,
@@ -41,6 +49,7 @@ import {
   readyJob,
   recordRemoved,
   runUrls,
+  type BunSetup,
 } from './workflow-rules';
 
 export interface Sources {
@@ -86,6 +95,7 @@ const HEADER = (from: string): string =>
 function rulesFor(
   plan: Extract<Plan, { kind: 'port' }>,
   manifest: Manifest,
+  bun: BunSetup | undefined,
 ): Rule[] {
   const moves = [
     ...manifest.scripts.map((script) => ({ from: script.from, to: script.to })),
@@ -101,8 +111,19 @@ function rulesFor(
     ...DEFAULT_RULES,
     dropForeignRows(manifest.labels),
     plainRunner(manifest.labels),
-    readyJob,
+    readyJob(bun),
+    ...(manifest.lane
+      ? [
+          laneRunner(manifest.lane, manifest.labels),
+          browserOneAtATime,
+          browserLocale,
+          typecheckFewAtOnce,
+          browserRetries,
+          summaryUploadBestEffort,
+        ]
+      : []),
     rewriteActions,
+    anonymousGithubClone,
     buildCache,
     registryLogin(manifest.registry),
     rewriteLocalActions({
@@ -119,6 +140,13 @@ function rulesFor(
   ];
 }
 
+/** The labels a generated file may name: the lane's, or GitHub's own when there is no lane. */
+function labelsOf(manifest: Manifest): readonly string[] {
+  return manifest.lane
+    ? [manifest.lane.standard, manifest.lane.large]
+    : manifest.labels;
+}
+
 export function generate(
   sources: Sources,
   manifest: Manifest = MANIFEST,
@@ -129,6 +157,22 @@ export function generate(
   const outcomes: WorkflowOutcome[] = [];
   const checks: string[] = [];
 
+  const toolchain = manifest.toolchain;
+  const toolchainSource =
+    toolchain === undefined ? undefined : sources.actions.get(toolchain);
+  const toolchainFile = `.github/actions/${toolchain}/action.yml`;
+  const bun =
+    toolchainSource === undefined
+      ? undefined
+      : bunSetupOf(toolchainSource, toolchainFile);
+  if (toolchain !== undefined && bun === undefined)
+    problems.push({
+      file: toolchainFile,
+      at: '',
+      message:
+        'is the toolchain the manifest names and sets up no pinned Bun with a `bun-version` default: the readiness jobs would run a Bun the runner does not hold',
+    });
+
   for (const [file, source] of [...sources.workflows].toSorted(([a], [b]) =>
     a.localeCompare(b),
   )) {
@@ -138,7 +182,7 @@ export function generate(
       continue;
     }
     const ported = portWorkflow(source, file, report, {
-      rules: rulesFor(plan, manifest),
+      rules: rulesFor(plan, manifest, bun),
       after: [recordRemoved],
       triggers: { dropEvents: plan.dropEvents ?? [] },
     });
@@ -152,7 +196,9 @@ export function generate(
       removed: ported.removed,
       events: ported.events,
     });
-    problems.push(...validateWorkflow(text, path, { labels: manifest.labels }));
+    problems.push(
+      ...validateWorkflow(text, path, { labels: labelsOf(manifest) }),
+    );
     const doc = readWorkflow(ported.text, file);
     const name = isMap(doc.contents)
       ? stringOf(doc.contents.get('name'))
