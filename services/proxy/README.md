@@ -65,6 +65,7 @@ Malformed request bodies need a sender fix:
 | Error | Cause |
 | --- | --- |
 | `400 BODY_LENGTH_MISMATCH` | An HTTP/2 body ended before its declared `Content-Length`. |
+| `413 BODY_TOO_LARGE` | The body is over the proxy's own cap: 64 MB on `/api/v1`, or `WEBDAV_MAX_PUT_BYTES` on `/dav`, which answers in plain text. |
 | `400 BODY_CHUNK_MALFORMED` | HTTP/1.1 chunk framing is invalid, such as a non-hexadecimal size or missing CRLF. |
 
 The `handle_errors` rules apply these body refusals on every path. Retrying the

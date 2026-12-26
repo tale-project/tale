@@ -755,6 +755,33 @@ describe('blob-backend parity (the deployment cannot accept an upload without it
     );
   });
 
+  test('a body over the cap of the proxy itself keeps the shape of its door', () => {
+    // Caddy refuses a declared length over `request_body max_size` before the
+    // backend sees the request, with an empty 413 unless the site handles it.
+    // The API reference promises JSON; WebDAV answers plain text.
+    const caddyfile = readFileSync(
+      resolve(repoRoot, 'services/proxy/Caddyfile'),
+      'utf8',
+    ).replaceAll('\r\n', '\n');
+    const start = caddyfile.indexOf('\n\thandle_errors 413 {\n');
+    expect(start).toBeGreaterThan(-1);
+    const block = caddyfile.slice(start, caddyfile.indexOf('\n\t}\n', start));
+    const dav = block.indexOf('\n\t\thandle @davTooLarge {\n');
+    const others = block.indexOf('\n\t\thandle {\n');
+    expect(dav).toBeGreaterThan(-1);
+    expect(others).toBeGreaterThan(dav);
+    expect(block.slice(dav, others)).toContain(
+      'respond "Request body too large" 413',
+    );
+    const api = block.slice(others);
+    expect(api).toContain('import edge_json_refusal');
+    const body = /respond `([^`]+)` 413/.exec(api)?.[1];
+    expect(JSON.parse(body ?? 'null')).toMatchObject({
+      code: 'BODY_TOO_LARGE',
+      requestId: '{http.request.uuid}',
+    });
+  });
+
   test('the CLI refuses to boot the store on a default credential', () => {
     // `tale deploy` auto-generates OBJECT_STORE_SECRET_KEY into .env; the
     // `:?` form makes a missing one fail the compose up instead of silently

@@ -357,6 +357,25 @@
 	}
 	encode @notWebSocket gzip zstd
 
+	# A body past the proxy's own `request_body` cap (64MB on `/api/v1`,
+	# WEBDAV_MAX_PUT_BYTES on `/dav`). Since 2.11.8 Caddy refuses a declared
+	# length over the cap itself, before the request reaches the backend, and
+	# would answer an empty 413 where the backend's own used to arrive. Each
+	# door keeps the shape its backend answers: plain text on WebDAV, the
+	# JSON envelope the API reference promises everywhere else. A 413 the
+	# backend sends is a response, not an error, and never comes through here.
+	handle_errors 413 {
+		@davTooLarge expression `path("/dav/*") || {http.request.uri}.matches("(?i)^(/[^/?]+)?/dav/")`
+		handle @davTooLarge {
+			header Cache-Control no-store
+			respond "Request body too large" 413
+		}
+		handle {
+			import edge_json_refusal
+			respond `{"error":"The request body exceeds the size limit of this server","code":"BODY_TOO_LARGE","requestId":"{http.request.uuid}"}` 413
+		}
+	}
+
 	# What a 502/503/504 answers depends on who asked. During a deployment
 	# there is a brief window when the old platform loses its DB connection
 	# and the new one is not ready yet: a browser navigation gets the

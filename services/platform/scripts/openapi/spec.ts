@@ -8677,7 +8677,8 @@ id the platform did use is on the response for you to record. An
 keeps byte for byte, so one it cannot keep is refused (400 \`INVALID_HEADER\`) — on the operations that declare the header (a run start, a chat send; the webhook doors read it as a delivery id under their own rule); an operation that does not declare it ignores the header, its at-most-once guard being the natural key its body names
 instead. Every response the platform answers also names the contract it
 implements in \`X-Tale-Api-Version\`; a refusal answered at the edge — a
-dot-segment 404, a body shorter than its declared length (400
+dot-segment 404, a body over the edge's own 64 MB cap (413
+\`BODY_TOO_LARGE\`), a body shorter than its declared length (400
 \`BODY_LENGTH_MISMATCH\`), a malformed HTTP/1.1 chunked body (400
 \`BODY_CHUNK_MALFORMED\`), a 502/503/504 while the platform restarts
 (\`UPSTREAM_UNAVAILABLE\`) — carries a fresh id of its own and no version
