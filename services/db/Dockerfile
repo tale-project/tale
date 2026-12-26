@@ -98,6 +98,25 @@ RUN set -eux; \
     rm -rf /var/lib/apt/lists/* /var/cache/apt/* /tmp/* /var/tmp/*; \
     apt-get clean
 
+# Remove the Python packages the base installs with pip: barman, a backup tool
+# Tale never runs, and its cloud SDKs, whose vulnerabilities the image would
+# otherwise carry (PyJWT among them). apt does not track them, so no purge
+# reaches them. Their commands go too, found by their Python shebang. The build
+# stops when a package is left, as when a new base installs it elsewhere under
+# /usr/local. dockerfile-python-packages.test.ts runs this step.
+RUN set -eux; \
+    rm -rf /usr/local/lib/python3* \
+           /usr/local/share/man/man1/barman* \
+           /usr/local/share/man/man5/barman*; \
+    for command in /usr/local/bin/*; do \
+        if head -c 128 "$command" | grep -aq '^#!.*python'; then rm "$command"; fi; \
+    done; \
+    left="$(find /usr/local \( -name '*.dist-info' -o -name '*.egg-info' -o -name 'barman*' \))"; \
+    if [ -n "$left" ]; then \
+        echo "Python packages left in the image: $left" >&2; \
+        exit 1; \
+    fi
+
 # Drop privileges with util-linux's setpriv instead of the base's gosu, a Go
 # binary whose latest release still embeds an outdated standard library. Like
 # gosu, the replacement sets the user, its groups and HOME, then execs. A base
