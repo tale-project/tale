@@ -39,6 +39,43 @@ FROM paradedb/paradedb:0.22.6-pg16@sha256:01853b8a310fa5d283c15643aeb7b2507341b5
 
 USER root
 
+# Debian security fixes the pinned base predates. Each entry is
+# <package>=<first fixed version>: apt installs Debian's current version, and
+# the build stops when one is still older than its minimum. Raising a minimum
+# also invalidates this layer, so a cached build cannot keep the old package.
+# Only the named packages move: a general upgrade would take PostgreSQL along,
+# and a newer base would change pg_search under existing BM25 indexes. Drop an
+# entry once the base ships its minimum.
+RUN set -eux; \
+    minimums=" \
+      libssl3t64=3.5.5-1~deb13u2 \
+      openssl=3.5.5-1~deb13u2 \
+      openssl-provider-legacy=3.5.5-1~deb13u2 \
+      libbrotli1=1.1.0-2+deb13u1 \
+      libgnutls30t64=3.8.9-3+deb13u4 \
+      libperl5.40=5.40.1-6+deb13u1 \
+      perl=5.40.1-6+deb13u1 \
+      perl-base=5.40.1-6+deb13u1 \
+      perl-modules-5.40=5.40.1-6+deb13u1 \
+      libmariadb3=1:11.8.8-1 \
+      mariadb-common=1:11.8.8-1 \
+    "; \
+    packages=""; \
+    for entry in $minimums; do packages="$packages ${entry%%=*}"; done; \
+    apt-get -o Acquire::Retries=3 update; \
+    DEBIAN_FRONTEND=noninteractive apt-get -o Dpkg::Options::=--force-confold \
+      install -y --only-upgrade --no-install-recommends $packages; \
+    for entry in $minimums; do \
+      package="${entry%%=*}"; \
+      minimum="${entry#*=}"; \
+      installed="$(dpkg-query -W -f='${Version}' "$package")"; \
+      if ! dpkg --compare-versions "$installed" ge "$minimum"; then \
+        echo "$package $installed is older than the fixed $minimum" >&2; \
+        exit 1; \
+      fi; \
+    done; \
+    rm -rf /var/lib/apt/lists/*
+
 # Strip components not used by Tale:
 #   - pg_search.so.dbg : 888 MB debug symbols (never needed in production)
 #   - libllvm19 files  : 127 MB JIT compiler (JIT not configured)
