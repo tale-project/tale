@@ -68,6 +68,7 @@ type Workflow = {
       types?: string[];
     } | null
   >;
+  permissions?: Record<string, string>;
   jobs: Record<string, Job>;
 };
 const yaml = async (relative: string) =>
@@ -78,6 +79,21 @@ const actions = async (name: string): Promise<Step[]> =>
   (await yaml(`.github/actions/${name}/action.yml`)).runs.steps;
 
 describe('nine complete native merge gates', () => {
+  test('Checks defaults its token to read-only and no job widens it to write', async () => {
+    const file = await workflow('checks');
+    expect(file.permissions).toEqual({ contents: 'read' });
+    for (const [id, job] of Object.entries(file.jobs)) {
+      // A job's own block replaces the default, so each one is held to it too.
+      const scopes = Object.values(job.permissions ?? {});
+      expect({
+        id,
+        beyondRead: scopes.filter(
+          (access) => !['read', 'none'].includes(access),
+        ),
+      }).toEqual({ id, beyondRead: [] });
+    }
+  });
+
   test('unique direct contexts cover every actual job, including explicit event-only lanes', async () => {
     const names: string[] = [];
     for (const [stem, expected] of Object.entries(CI_JOBS)) {
