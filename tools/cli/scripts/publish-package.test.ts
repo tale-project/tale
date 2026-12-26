@@ -482,6 +482,7 @@ test('a package tag holding other bytes is refused, never moved', () => {
 
 type Step = { name?: string; run?: string; env?: Record<string, string> };
 type Workflow = {
+  permissions?: Record<string, string>;
   on: {
     push: { branches?: string[]; tags?: string[] };
     workflow_dispatch: { inputs: Record<string, unknown> };
@@ -501,6 +502,15 @@ const workflowFile = (name: string) =>
   parse(
     readFileSync(join(repository, '.github/workflows', name), 'utf8'),
   ) as Workflow;
+
+test('Publish packages reads by default and only its publish job may write', () => {
+  const publication = workflowFile('publish-packages.yml');
+  expect(publication.permissions).toEqual({ contents: 'read' });
+  // The job pushes the dist branches and package tags, and nothing else.
+  expect(
+    Object.entries(publication.jobs).map(([id, job]) => [id, job.permissions]),
+  ).toEqual([['publish', { contents: 'write' }]]);
+});
 
 test('Publish packages pins a version only when dispatched for a release tag and its commit', () => {
   const publication = workflowFile('publish-packages.yml');

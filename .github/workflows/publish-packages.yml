@@ -54,6 +54,9 @@ concurrency:
   group: ${{ github.workflow }}-${{ inputs.release_tag || github.ref }}
   cancel-in-progress: false
 
+permissions:
+  contents: read
+
 jobs:
   publish:
     name: Publish ${{ matrix.package }}
@@ -62,6 +65,7 @@ jobs:
     if: vars.TALE_SOURCE != 'forgejo'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # Publish snapshot pushes the dist branches and the package tags.
     permissions:
       contents: write
     strategy:
