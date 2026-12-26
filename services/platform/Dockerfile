@@ -291,6 +291,9 @@ WORKDIR /app
 # checked against the digests below, copied from the release's
 # `sops-v<version>.checksums.txt`. Bump the version and both digests together.
 ARG SOPS_VERSION=3.13.3
+# curl brings in libbrotli1 and accepts any version of it, so the install refuses
+# one older than Debian 12's fix for CVE-2026-111497. Raising the minimum also
+# retires the cached layer.
 # Only the group and user creation may fail; their `|| true`s are braced so
 # a failed package install, SOPS download or SOPS checksum above them still
 # fails the build.
@@ -299,6 +302,10 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     apt-get -o Acquire::Retries=3 update \
     && apt-get install -y --no-install-recommends \
     curl tini gosu postgresql-client ca-certificates iptables iproute2 \
+    && BROTLI_VERSION="$(dpkg-query -W -f='${Version}' libbrotli1)" \
+    && if ! dpkg --compare-versions "$BROTLI_VERSION" ge '1.0.9-2+deb12u1'; then \
+        echo "libbrotli1 $BROTLI_VERSION is older than the fixed 1.0.9-2+deb12u1" >&2; exit 1; \
+       fi \
     && SOPS_ARCH="$(dpkg --print-architecture)" \
     && case "$SOPS_ARCH" in \
         amd64) SOPS_SHA256="e5bec3346a873ae91d871550f3e698c1aad962aff462a080e40f25fde17fef6b" ;; \

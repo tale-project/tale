@@ -810,6 +810,7 @@ describe('platform runner: system packages fail closed', () => {
     'apt-get',
     'curl',
     'dpkg',
+    'dpkg-query',
     'sha256sum',
     'chmod',
     'mkdir',
@@ -818,7 +819,10 @@ describe('platform runner: system packages fail closed', () => {
     'rm',
   ];
   const run = (failing: string[] = [], arch = 'amd64') =>
-    runWithDoubles(command, commands, failing, { dpkg: arch });
+    runWithDoubles(command, commands, failing, {
+      dpkg: arch,
+      'dpkg-query': 'installed',
+    });
 
   it.each(['amd64', 'arm64'])(
     'installs, fetches and checks SOPS, creates the app user, then cleans up (%s)',
@@ -829,6 +833,8 @@ describe('platform runner: system packages fail closed', () => {
       expect(result.calls.map((call) => call.split(' ')[0])).toEqual([
         'apt-get',
         'apt-get',
+        'dpkg-query',
+        'dpkg',
         'dpkg',
         'curl',
         'sha256sum',
@@ -855,8 +861,22 @@ describe('platform runner: system packages fail closed', () => {
     expect(result.calls.some((call) => call.startsWith('curl '))).toBe(false);
   });
 
+  it('refuses a libbrotli1 older than its security fix', () => {
+    const check = 'dpkg --compare-versions installed ge 1.0.9-2+deb12u1';
+    expect(run().calls).toContain(check);
+    const result = run([`"${check}"`]);
+    expect(result.error).toBeUndefined();
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(
+      'libbrotli1 installed is older than the fixed 1.0.9-2+deb12u1',
+    );
+    // Nothing after the check ran.
+    expect(result.calls.at(-1)).toBe(check);
+  });
+
   it.each([
     ['the package install', '"apt-get install "*'],
+    ['the libbrotli1 version query', '"dpkg-query "*'],
     ['the SOPS download', '"curl "*'],
     ['the SOPS checksum', '"sha256sum "*'],
   ])('fails the build when %s fails', (_step, pattern) => {
