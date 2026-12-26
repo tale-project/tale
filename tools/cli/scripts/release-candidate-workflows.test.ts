@@ -42,6 +42,7 @@ type Job = {
   needs?: string | string[];
   uses?: string;
   if?: string;
+  permissions?: Record<string, string>;
   with?: Record<string, unknown>;
   steps?: Step[];
   strategy?: {
@@ -56,6 +57,7 @@ type Workflow = {
   on: Record<string, unknown>;
   'run-name'?: string;
   concurrency?: { group: string; 'cancel-in-progress': string | boolean };
+  permissions?: Record<string, string>;
   jobs: Record<string, Job>;
 };
 const workflow = async (stem: string) =>
@@ -1167,6 +1169,21 @@ test('the shared source descriptor binds the full admission graph and event-spec
         .digest('hex'),
       path,
     ).toBe(digest);
+});
+
+test('the candidate source workflow defaults to the read its callers grant', async () => {
+  const read = { contents: 'read' };
+  const source = await workflow('release-candidate-source');
+  expect(source.permissions).toEqual(read);
+  expect(source.jobs.source?.permissions).toEqual(read);
+  // GitHub refuses a called workflow that asks for more than its caller grants.
+  for (const stem of ['build', ...sourceWorkflows]) {
+    const caller = (await workflow(stem)).jobs['candidate-source'];
+    expect(caller?.uses, stem).toBe(
+      './.github/workflows/release-candidate-source.yml',
+    );
+    expect(caller?.permissions, stem).toEqual(read);
+  }
 });
 
 test('helper hashes survive an autocrlf checkout only with the repository attributes', async () => {

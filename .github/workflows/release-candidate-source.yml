@@ -17,6 +17,9 @@ on:
       candidate_sha:
         value: ${{ jobs.source.outputs.candidate_sha }}
 
+permissions:
+  contents: read
+
 jobs:
   source:
     name: Resolve source
