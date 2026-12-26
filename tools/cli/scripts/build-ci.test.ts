@@ -24,6 +24,7 @@ type Workflow = {
     push: { paths: string[] };
     pull_request?: { paths: string[] };
   };
+  permissions?: Record<string, string>;
   jobs: Record<string, Job>;
 };
 const repository = fileURLToPath(new URL('../../..', import.meta.url));
@@ -290,6 +291,18 @@ describe('container build boundaries', () => {
         );
     },
   );
+
+  test('the workflow token is read-only by default and every job declares its own grants', async () => {
+    const build = await workflow();
+    expect(build.permissions).toEqual({ contents: 'read' });
+    // A job's block replaces the default, so one without a block is an
+    // unreviewed grant rather than a deliberate one.
+    expect(
+      Object.entries(build.jobs)
+        .filter(([, job]) => typeof job.permissions !== 'object')
+        .map(([id]) => id),
+    ).toEqual([]);
+  });
 
   test('GHA export lookups use the repository API token without unsupported import parameters', async () => {
     const build = await workflow();

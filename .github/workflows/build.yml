@@ -70,6 +70,11 @@ concurrency:
   group: ${{ github.workflow }}-${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'repository_dispatch') && format('candidate-{0}', inputs.candidate_sha || github.event.client_payload.candidate_sha) || github.ref }}
   cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' && github.event_name != 'repository_dispatch' && !(github.event_name == 'push' && github.ref == 'refs/heads/main') }}
 
+# The default for a job that declares no permissions of its own. A job's block
+# replaces it, so each job names every scope it needs, `contents: read` too.
+permissions:
+  contents: read
+
 env:
   REGISTRY: ghcr.io
   # The org.opencontainers.image.* metadata every pushed image carries, without
