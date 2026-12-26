@@ -1,0 +1,8 @@
+{
+  "name": "tale-sandbox-gemini-cli",
+  "private": true,
+  "description": "Gemini CLI, baked into the sandbox runtime image",
+  "dependencies": {
+    "@google/gemini-cli": "0.62.0"
+  }
+}

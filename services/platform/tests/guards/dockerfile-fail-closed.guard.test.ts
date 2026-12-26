@@ -996,6 +996,185 @@ describe('sandbox-runtime: independently cached toolchains', () => {
   });
 });
 
+/**
+ * A version alone does not fix what a registry serves, and says nothing about
+ * the package's dependencies. Every npm and pip install of the image therefore
+ * takes a committed lock whose hashes the installer checks. The version ARG
+ * beside a lock is what the container test and a reader go by, so a lock that
+ * moved without its ARG (or the reverse) fails here.
+ */
+describe('sandbox-runtime: package installs are pinned by hash', () => {
+  const source = instructions(SANDBOX_RUNTIME_DOCKERFILE);
+  const runtimeRoot = path.dirname(SANDBOX_RUNTIME_DOCKERFILE);
+
+  /** Stages that still install by version alone; no other may join them. */
+  const UNHASHED_STAGES = ['pi-build', 'openclaw-build', 'qwen-build'];
+
+  const npmLocks = [
+    [
+      'claude-build',
+      'CLAUDE_CODE_VERSION',
+      'claude-code',
+      '@anthropic-ai/claude-code',
+    ],
+    [
+      'playwright-build',
+      'PLAYWRIGHT_MCP_VERSION',
+      'playwright-mcp',
+      '@playwright/mcp',
+    ],
+    ['gemini-build', 'GEMINI_CLI_VERSION', 'gemini-cli', '@google/gemini-cli'],
+    ['codex-build', 'CODEX_VERSION', 'codex', '@openai/codex'],
+  ] as const;
+
+  const pythonLocks = [
+    [
+      'hermes-build',
+      'HERMES_AGENT_VERSION',
+      'hermes-python-requirements.txt',
+      'hermes-agent',
+    ],
+    [
+      'vision-build',
+      'PILLOW_VERSION',
+      'vision-python-requirements.txt',
+      'pillow',
+    ],
+  ] as const;
+
+  const manifestSchema = z.object({
+    dependencies: z.record(z.string(), z.string()),
+  });
+  const lockSchema = z.object({
+    packages: z.record(
+      z.string(),
+      z.object({
+        version: z.string().optional(),
+        resolved: z.string().optional(),
+        integrity: z.string().optional(),
+        dependencies: z.record(z.string(), z.string()).optional(),
+      }),
+    ),
+  });
+
+  /** The npm and pip install commands of a RUN that check no hash. */
+  function unhashedInstalls(run: string): string[] {
+    return run
+      .split(/&&|\|\||;|\n/)
+      .map((command) => command.trim())
+      .filter(
+        (command) =>
+          /\bnpm\s+(?:install|i|add)\b/.test(command) ||
+          (/\bpip3?\s+install\b/.test(command) &&
+            !(
+              command.includes('--require-hashes') &&
+              command.includes('--only-binary=:all:')
+            )),
+      );
+  }
+
+  function pinnedVersion(pin: string): string | undefined {
+    return source
+      .find((item) => item.keyword === 'ARG' && item.args.startsWith(`${pin}=`))
+      ?.args.slice(pin.length + 1);
+  }
+
+  /** Whether `stage` copies `file` in from the build context. */
+  function copiesIn(stage: string, file: string): boolean {
+    return source.some(
+      (item) =>
+        item.stage === stage &&
+        item.keyword === 'COPY' &&
+        item.args.split(/\s+/).includes(`services/sandbox-runtime/${file}`),
+    );
+  }
+
+  /** Name to version of a hashed requirements file; throws on any other line. */
+  function requirements(file: string): Map<string, string> {
+    const pins = new Map<string, string>();
+    for (const line of readFileSync(path.join(runtimeRoot, file), 'utf8').split(
+      '\n',
+    )) {
+      if (line === '' || line.startsWith('#')) continue;
+      const match = /^([\w.-]+)==(\S+)(?: --hash=sha256:[a-f0-9]{64})+$/.exec(
+        line,
+      );
+      if (!match) throw new Error(`${file}: not a hashed pin: ${line}`);
+      // PyPI reads case and runs of `-`, `_` and `.` in a name as one.
+      pins.set(match[1].toLowerCase().replace(/[-_.]+/g, '-'), match[2]);
+    }
+    return pins;
+  }
+
+  it.each([
+    ['npm install -g --prefix /opt/agents "x@1.0.0"', 1],
+    ['npm ci --prefix /opt/agents/lib && npm cache clean --force', 0],
+    ['pip install --no-cache-dir "x==1.0.0"', 1],
+    ['python3 -m pip install --require-hashes -r x.txt', 1],
+    ['pip install --require-hashes --only-binary=:all: -r x.txt', 0],
+  ])('tells a hashed install from an unhashed one: %s', (run, count) => {
+    expect(unhashedInstalls(run)).toHaveLength(count);
+  });
+
+  it('installs no package by version alone outside the listed stages', () => {
+    const stages = source
+      .filter(
+        (item) =>
+          item.keyword === 'RUN' && unhashedInstalls(item.args).length > 0,
+      )
+      .map((item) => item.stage);
+    expect(stages).toEqual(UNHASHED_STAGES);
+  });
+
+  it.each(npmLocks)(
+    '%s installs the lock that %s names',
+    (stage, pin, directory, name) => {
+      const files = ['package.json', 'package-lock.json'].map(
+        (file) => `harness-node/${directory}/${file}`,
+      );
+      for (const file of files) expect(copiesIn(stage, file)).toBe(true);
+      const [manifest, lock] = files.map((file) =>
+        JSON.parse(readFileSync(path.join(runtimeRoot, file), 'utf8')),
+      );
+      const expected = { [name]: pinnedVersion(pin) };
+      expect(manifestSchema.parse(manifest).dependencies).toEqual(expected);
+      const { '': root, ...packages } = lockSchema.parse(lock).packages;
+      expect(root.dependencies).toEqual(expected);
+      expect(packages[`node_modules/${name}`]?.version).toBe(
+        pinnedVersion(pin),
+      );
+      expect(
+        Object.entries(packages)
+          .filter(
+            ([, entry]) =>
+              !entry.integrity?.startsWith('sha512-') ||
+              !entry.resolved?.startsWith('https://registry.npmjs.org/'),
+          )
+          .map(([key]) => key),
+      ).toEqual([]);
+    },
+  );
+
+  it.each(pythonLocks)(
+    '%s installs the lock that %s names',
+    (stage, pin, file, name) => {
+      expect(copiesIn(stage, file)).toBe(true);
+      expect(requirements(file).get(name)).toBe(pinnedVersion(pin));
+    },
+  );
+
+  // Hermes installs over the document libraries: a second version of one of
+  // them would shadow the locked one in the shared environment.
+  it('locks Hermes to the document libraries it shares', () => {
+    const documents = requirements('document-python-requirements.txt');
+    const shared = [...requirements('hermes-python-requirements.txt')].filter(
+      ([name]) => documents.has(name),
+    );
+    expect(shared.length).toBeGreaterThan(0);
+    expect(shared).toEqual(shared.map(([name]) => [name, documents.get(name)]));
+  });
+});
+
 describe('sandbox-runtime: the container engine install fails closed', () => {
   const command = runCommand(
     SANDBOX_RUNTIME_DOCKERFILE,

@@ -206,6 +206,22 @@ const OUTSIDE_READS = [
       'tests/guards/dockerfile-fail-closed.guard.test.ts and backend/core/node_only/sandbox/session_credentials.test.ts',
   },
   {
+    path: 'services/sandbox-runtime/document-python-requirements.txt',
+    readers: 'tests/guards/dockerfile-fail-closed.guard.test.ts',
+  },
+  {
+    path: 'services/sandbox-runtime/harness-node',
+    readers: 'tests/guards/dockerfile-fail-closed.guard.test.ts',
+  },
+  {
+    path: 'services/sandbox-runtime/hermes-python-requirements.txt',
+    readers: 'tests/guards/dockerfile-fail-closed.guard.test.ts',
+  },
+  {
+    path: 'services/sandbox-runtime/vision-python-requirements.txt',
+    readers: 'tests/guards/dockerfile-fail-closed.guard.test.ts',
+  },
+  {
     // Run under /bin/sh, not imported: the git credential helper, on the
     // host map the broker writes.
     path: 'services/sandbox-runtime/tale-git-credential',

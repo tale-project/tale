@@ -1,0 +1,8 @@
+{
+  "name": "tale-sandbox-codex",
+  "private": true,
+  "description": "OpenAI Codex CLI, baked into the sandbox runtime image",
+  "dependencies": {
+    "@openai/codex": "0.160.0"
+  }
+}

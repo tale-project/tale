@@ -1,0 +1,8 @@
+{
+  "name": "tale-sandbox-claude-code",
+  "private": true,
+  "description": "Claude Code, baked into the sandbox runtime image",
+  "dependencies": {
+    "@anthropic-ai/claude-code": "2.1.285"
+  }
+}

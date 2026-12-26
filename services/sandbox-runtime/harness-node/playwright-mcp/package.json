@@ -1,0 +1,8 @@
+{
+  "name": "tale-sandbox-playwright-mcp",
+  "private": true,
+  "description": "Playwright MCP, baked into the sandbox runtime image",
+  "dependencies": {
+    "@playwright/mcp": "0.0.41"
+  }
+}

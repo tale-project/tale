@@ -218,6 +218,29 @@ they refresh the session copy, without it they fail while the baked library
 keeps working. OCR is not baked: the pdf skill's pytesseract route needs a
 tesseract binary the image does not carry.
 
+The coding agents install from locks too, so a build checks every package
+against a recorded hash. pi, OpenClaw and Qwen Code are the exceptions: they
+still install by version alone. A lock and its version `ARG` in the Dockerfile
+change together, and `dockerfile-fail-closed.guard.test.ts` fails when they
+differ.
+
+- **Claude Code, Playwright MCP, Gemini CLI, Codex**: one npm lock each in
+  [`harness-node/`](harness-node/). Set the version in its `package.json` and
+  the `ARG`, then run
+  `npx npm@11 install --package-lock-only --ignore-scripts --install-strategy=shallow --before <date>`
+  in that directory. Unlike the document libraries, these packages run their
+  install scripts.
+- **Hermes**: [`hermes-python-requirements.txt`](hermes-python-requirements.txt).
+  Compile `hermes-agent==<HERMES_AGENT_VERSION>` with the `uv pip compile`
+  command above plus `--generate-hashes`, with the versions of
+  `document-python-requirements.txt` (without their hashes) as constraints.
+  Regenerate it whenever that file changes a version both contain.
+- **Vision tool**: [`vision-python-requirements.txt`](vision-python-requirements.txt),
+  compiled the same way from `pillow==<PILLOW_VERSION>` without constraints.
+
+Write each Python package and its hashes on one line, and keep the file's
+opening comment.
+
 Both default and agent sessions can import these libraries without installing
 packages during a run. Existing per-session dependencies remain on the Python
 path, and application-specific bootstrap checks can stay as a fallback.

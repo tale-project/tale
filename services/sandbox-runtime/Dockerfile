@@ -321,20 +321,36 @@ RUN if getent group redsocks >/dev/null; then \
     fi
 
 # --- independent coding-agent and browser installs -------------------------
+# A stage with a lock in harness-node/ installs exactly that lock: `npm ci`
+# checks every tarball against its integrity hash, and the shallow strategy
+# gives the nested layout of `npm install -g`. The command is linked into
+# /opt/agents/bin by hand, and npm's manifest, lock and .bin are removed because
+# every stage would otherwise bring its own copy to the same runtime paths.
+# The version ARG states the lock's version; a guard test keeps the two equal.
 FROM harness-base AS claude-build
 # 2.x required: the claude_code adapter passes --include-partial-messages,
 # which 1.0.x rejects (exit 1 before the agent even starts). 2.1.280 is the
 # first release that knows Claude Opus 5.5 (2.1.257: Claude Fable 5.1).
 ARG CLAUDE_CODE_VERSION=2.1.285
+COPY services/sandbox-runtime/harness-node/claude-code/package.json services/sandbox-runtime/harness-node/claude-code/package-lock.json /opt/agents/lib/
 RUN --mount=type=cache,id=tale-sandbox-node-gyp-${TARGETARCH},target=/root/.cache/node-gyp,sharing=locked \
-    npm install -g --prefix /opt/agents "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" \
+    npm ci --prefix /opt/agents/lib --install-strategy=shallow --omit=dev --no-audit --no-fund \
+    && mkdir -p /opt/agents/bin \
+    && ln -s ../lib/node_modules/@anthropic-ai/claude-code/bin/claude.exe /opt/agents/bin/claude \
+    && rm -rf /opt/agents/lib/package.json /opt/agents/lib/package-lock.json \
+         /opt/agents/lib/node_modules/.package-lock.json /opt/agents/lib/node_modules/.bin \
     && npm cache clean --force \
     && claude --version
 
 FROM harness-base AS playwright-build
 ARG PLAYWRIGHT_MCP_VERSION=0.0.41
+COPY services/sandbox-runtime/harness-node/playwright-mcp/package.json services/sandbox-runtime/harness-node/playwright-mcp/package-lock.json /opt/agents/lib/
 RUN --mount=type=cache,id=tale-sandbox-node-gyp-${TARGETARCH},target=/root/.cache/node-gyp,sharing=locked \
-    npm install -g --prefix /opt/agents "@playwright/mcp@${PLAYWRIGHT_MCP_VERSION}" \
+    npm ci --prefix /opt/agents/lib --install-strategy=shallow --omit=dev --no-audit --no-fund \
+    && mkdir -p /opt/agents/bin \
+    && ln -s ../lib/node_modules/@playwright/mcp/cli.js /opt/agents/bin/mcp-server-playwright \
+    && rm -rf /opt/agents/lib/package.json /opt/agents/lib/package-lock.json \
+         /opt/agents/lib/node_modules/.package-lock.json /opt/agents/lib/node_modules/.bin \
     && npm cache clean --force
 
 # Chromium for Playwright MCP (system deps already apt-installed above) —
@@ -447,7 +463,9 @@ RUN set -eux; \
 FROM python:3.12-slim-bookworm@sha256:34386ef0cb081344d7ec1c103ba398e6e9f64e9ab3a1509accc92a4e24a07258 AS hermes-build
 COPY --from=document-python-build /opt/tale-document-python/ /usr/local/
 ARG HERMES_AGENT_VERSION=0.19.0
-RUN pip install --no-cache-dir --prefix /opt/tale-hermes "hermes-agent==${HERMES_AGENT_VERSION}" \
+COPY services/sandbox-runtime/hermes-python-requirements.txt /tmp/hermes-python-requirements.txt
+RUN pip install --no-cache-dir --require-hashes --only-binary=:all: \
+      --prefix /opt/tale-hermes -r /tmp/hermes-python-requirements.txt \
     && PYTHONPATH=/opt/tale-hermes/lib/python3.12/site-packages /opt/tale-hermes/bin/hermes --version
 
 FROM harness-base AS gemini-build
@@ -458,8 +476,13 @@ FROM harness-base AS gemini-build
 # `capabilities.resume: false` until a release carries the resume fix
 # (google-gemini/gemini-cli#29365).
 ARG GEMINI_CLI_VERSION=0.62.0
+COPY services/sandbox-runtime/harness-node/gemini-cli/package.json services/sandbox-runtime/harness-node/gemini-cli/package-lock.json /opt/agents/lib/
 RUN --mount=type=cache,id=tale-sandbox-node-gyp-${TARGETARCH},target=/root/.cache/node-gyp,sharing=locked \
-    npm install -g --prefix /opt/agents "@google/gemini-cli@${GEMINI_CLI_VERSION}" \
+    npm ci --prefix /opt/agents/lib --install-strategy=shallow --omit=dev --no-audit --no-fund \
+    && mkdir -p /opt/agents/bin \
+    && ln -s ../lib/node_modules/@google/gemini-cli/bundle/gemini.js /opt/agents/bin/gemini \
+    && rm -rf /opt/agents/lib/package.json /opt/agents/lib/package-lock.json \
+         /opt/agents/lib/node_modules/.package-lock.json /opt/agents/lib/node_modules/.bin \
     && npm cache clean --force \
     && gemini --version
 
@@ -471,9 +494,14 @@ RUN --mount=type=cache,id=tale-sandbox-node-gyp-${TARGETARCH},target=/root/.cach
 # that launcher resolves it.
 FROM harness-base AS codex-build
 ARG CODEX_VERSION=0.160.0
+COPY services/sandbox-runtime/harness-node/codex/package.json services/sandbox-runtime/harness-node/codex/package-lock.json /opt/agents/lib/
 COPY services/sandbox-runtime/codex-launcher.in /tmp/codex-launcher.in
 RUN --mount=type=cache,id=tale-sandbox-node-gyp-${TARGETARCH},target=/root/.cache/node-gyp,sharing=locked \
-    npm install -g --prefix /opt/agents "@openai/codex@${CODEX_VERSION}" \
+    npm ci --prefix /opt/agents/lib --install-strategy=shallow --omit=dev --no-audit --no-fund \
+    && mkdir -p /opt/agents/bin \
+    && ln -s ../lib/node_modules/@openai/codex/bin/codex.js /opt/agents/bin/codex \
+    && rm -rf /opt/agents/lib/package.json /opt/agents/lib/package-lock.json \
+         /opt/agents/lib/node_modules/.package-lock.json /opt/agents/lib/node_modules/.bin \
     && npm cache clean --force \
     && codex_root="$(realpath /opt/agents/lib/node_modules/@openai/codex)" \
     && codex_bin="$(node -e ' \
@@ -526,8 +554,10 @@ RUN --mount=type=cache,id=tale-sandbox-node-gyp-${TARGETARCH},target=/root/.cach
 # Isolate the vision dependency pin from document tools and every harness.
 FROM python:3.12-slim-bookworm@sha256:34386ef0cb081344d7ec1c103ba398e6e9f64e9ab3a1509accc92a4e24a07258 AS vision-build
 ARG PILLOW_VERSION=12.3.0
+COPY services/sandbox-runtime/vision-python-requirements.txt /tmp/vision-python-requirements.txt
 RUN python3 -m venv /opt/tale-vision \
-    && /opt/tale-vision/bin/pip install --no-cache-dir "Pillow==${PILLOW_VERSION}" \
+    && /opt/tale-vision/bin/pip install --no-cache-dir --require-hashes --only-binary=:all: \
+         -r /tmp/vision-python-requirements.txt \
     && printf '#!/bin/sh\nexec /opt/tale-vision/bin/python -E -s /opt/tale-vision/cli.py "$@"\n' \
        > /usr/local/bin/tale-vision
 
