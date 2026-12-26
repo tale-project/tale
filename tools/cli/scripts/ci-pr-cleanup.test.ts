@@ -20,7 +20,15 @@ const workflow = parse(
     ),
     'utf8',
   ),
-) as { jobs: { delete: { steps: { name: string; run: string }[] } } };
+) as {
+  permissions: Record<string, string>;
+  jobs: {
+    delete: {
+      permissions?: Record<string, string>;
+      steps: { name: string; run: string }[];
+    };
+  };
+};
 const command = workflow.jobs.delete.steps.find(
   (step) => step.name === 'Delete PR-tagged versions',
 )!.run;
@@ -44,6 +52,11 @@ type Scenario = {
 const version = (id: number | string, tags = [ownTag]): Version => ({
   id,
   metadata: { container: { tags } },
+});
+
+test('only the deleting job may write packages; the workflow default is read-only', () => {
+  expect(workflow.permissions).toEqual({ contents: 'read' });
+  expect(workflow.jobs.delete.permissions).toEqual({ packages: 'write' });
 });
 
 test('cleanup rechecks version ownership before deletion and awaits every bounded worker', () => {
