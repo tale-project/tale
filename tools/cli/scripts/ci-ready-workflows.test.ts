@@ -78,6 +78,23 @@ const workflow = async (stem: string): Promise<Workflow> =>
 const actions = async (name: string): Promise<Step[]> =>
   (await yaml(`.github/actions/${name}/action.yml`)).runs.steps;
 
+test('Security defaults to a read-only token and grants write only to the SARIF upload', async () => {
+  const file = await workflow('security');
+  // A job added without its own permissions inherits this, not the repository's default.
+  expect(file.permissions).toEqual({ contents: 'read' });
+  const writes = Object.entries(file.jobs).flatMap(([id, job]) =>
+    Object.entries(job.permissions ?? {})
+      .filter(([, access]) => access !== 'read')
+      .map(([scope, access]) => `${id}: ${scope} ${access}`),
+  );
+  expect(writes).toEqual(['trivy-fs: security-events write']);
+  expect(
+    file.jobs['trivy-fs']!.steps?.some((step) =>
+      step.uses?.startsWith('github/codeql-action/upload-sarif@'),
+    ),
+  ).toBe(true);
+});
+
 describe('nine complete native merge gates', () => {
   test('Checks defaults its token to read-only and no job widens it to write', async () => {
     const file = await workflow('checks');
