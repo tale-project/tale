@@ -18,6 +18,12 @@ on:
         type: boolean
         default: false
 
+# The default for a job that declares none. A job that writes lists every scope
+# it needs: its own block replaces this one
+# (tools/cli/scripts/release-workflow-permissions.test.ts).
+permissions:
+  contents: read
+
 # One group for every tag, so two releases never publish at once and a later one
 # repoints `latest` only after the earlier one has published. Releases must not
 # cancel mid-flight (partial manifests would break deploys). How many releases a
