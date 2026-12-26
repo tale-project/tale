@@ -86,7 +86,11 @@ ENV NODE_ENV=production \
 
 WORKDIR /app
 
+# curl (the health check) brings in libssh2 and GnuTLS. Refuse versions older than
+# their Debian 13 security fixes; raising a floor also retires the cached layer.
 RUN apt-get update && apt-get install -y --no-install-recommends curl tini ca-certificates \
+    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libssh2-1t64)" ge '1.11.1-1+deb13u1' \
+    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libgnutls30t64)" ge '3.8.9-3+deb13u4' \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --system --gid 1001 app \
     && useradd --system --uid 1001 --gid app app

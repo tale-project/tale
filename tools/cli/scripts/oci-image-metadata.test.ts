@@ -1177,6 +1177,58 @@ describe('every image the Dockerfiles pull is pinned by digest', () => {
 });
 
 /**
+ * The site images install curl for their health checks, and curl brings in
+ * libssh2 and GnuTLS. A build that reuses an old apt layer keeps the versions of
+ * the day it was made, so the install itself refuses anything older than the
+ * Debian 13 security fixes. Raising a floor also changes the instruction, which
+ * retires every cached layer below it.
+ */
+describe('the site images refuse packages older than their security fix', () => {
+  const SITES = ['web', 'docs', 'ui-docs'];
+  const FLOORS: Record<string, string> = {
+    'libssh2-1t64': '1.11.1-1+deb13u1',
+    libgnutls30t64: '3.8.9-3+deb13u4',
+  };
+
+  /** The floors the final stage's curl install does not enforce. */
+  function missingFloors(text: string): string[] {
+    const install = finalStage(text).find(
+      ({ keyword, args }) =>
+        keyword === 'RUN' && /apt-get install\b[^&]*\scurl\s/.test(args),
+    );
+    const commands = new Set(
+      (install?.args ?? '')
+        .split('&&')
+        .map((command) => command.trim().replace(/\s+/g, ' ')),
+    );
+    return Object.entries(FLOORS)
+      .filter(
+        ([name, floor]) =>
+          !commands.has(
+            `dpkg --compare-versions "$(dpkg-query -W -f='\${Version}' ${name})" ge '${floor}'`,
+          ),
+      )
+      .map(([name]) => name);
+  }
+
+  test.each(SITES)('%s: the install checks every floor', (service) => {
+    expect(missingFloors(dockerfile(service))).toEqual([]);
+  });
+
+  test('the check itself refuses a lower floor and an install without one', () => {
+    const web = dockerfile('web');
+    expect(
+      missingFloors(web.replace(FLOORS['libssh2-1t64']!, '1.11.1-1')),
+    ).toEqual(['libssh2-1t64']);
+    expect(
+      missingFloors(
+        'FROM debian\nRUN apt-get install -y curl tini && rm -rf /tmp/x',
+      ),
+    ).toEqual(Object.keys(FLOORS));
+  });
+});
+
+/**
  * Incus runs `/init` as PID 1 and halts a container with SIGPWR, or with
  * SIGRTMIN+3 when PID 1 blocks it. Each stack image ships dumb-init 1.2.5 with
  * MAXSIG raised from 31 to 64 at `/init`, so the runtime can rewrite either to
