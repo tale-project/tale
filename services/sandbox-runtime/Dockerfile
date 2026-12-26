@@ -51,7 +51,7 @@ RUN bun services/sandbox-runtime/build-gemini-settings.ts /gemini-settings
 # the Node addon runnerd makes itself non-dumpable with before it reads its
 # token (daemon/nondumpable/tale-nondumpable.c), against the headers of the
 # runtime's own Node.
-FROM debian:bookworm-slim@sha256:7c7b2c966bc9ee8cedfeef67e0e279108992c77681fa595db4a9d65c06ccc587 AS exec-shim-build
+FROM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c AS exec-shim-build
 RUN apt-get update \
     && apt-get install -y --no-install-recommends gcc libc6-dev \
     && rm -rf /var/lib/apt/lists/*

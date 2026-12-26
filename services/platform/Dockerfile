@@ -22,7 +22,7 @@ FROM node:22.21.1-bookworm-slim@sha256:25b3eb23a00590b7499f2a2ce939322727fcce1b1
 # ============================================================================
 # Shared build/install base — no source or installed dependencies
 # ============================================================================
-FROM debian:bookworm-slim@sha256:7c7b2c966bc9ee8cedfeef67e0e279108992c77681fa595db4a9d65c06ccc587 AS bun-base
+FROM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c AS bun-base
 
 COPY --from=bun-bin /usr/local/bin/bun /usr/local/bin/bun
 RUN ln -s /usr/local/bin/bun /usr/local/bin/bunx
@@ -278,7 +278,7 @@ RUN HUSKY=0 bun install --production \
 # + its Deno JS runtime, the bgutil PO-token plugin), which used to live in
 # the retired Convex image.
 # ============================================================================
-FROM debian:bookworm-slim@sha256:7c7b2c966bc9ee8cedfeef67e0e279108992c77681fa595db4a9d65c06ccc587 AS runner
+FROM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c AS runner
 
 COPY --from=bun-bin /usr/local/bin/bun /usr/local/bin/bun
 # Node runs the 0.5 backend roles (api/worker); Bun keeps running server.ts.

@@ -36,7 +36,7 @@ FROM moby/buildkit:v0.33.1@sha256:cec9f139f45e93c5c69c60f8b07cfad9f43f4ef6b6a6cd
 # docker-entrypoint.sh. Trivy AVD-DS-0002 (root) + AVD-DS-0026 (no HEALTHCHECK,
 # the spawner owns liveness) are suppressed by path in .trivyignore.yaml — the
 # same single source the other sandbox-tier images use.
-FROM debian:bookworm-slim@sha256:7c7b2c966bc9ee8cedfeef67e0e279108992c77681fa595db4a9d65c06ccc587
+FROM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c
 
 # The buildkit daemon + buildctl + the bundled OCI runtime, copied verbatim from
 # the official image (static Go binaries, so they run on debian unchanged).
@@ -50,9 +50,12 @@ COPY --from=buildkit /usr/bin/buildkitd /usr/bin/buildctl /usr/bin/buildkit-runc
 #               owner-match loop-breaker needs a stable non-root owner)
 # - tini:       reap redsocks + the runc/build shims buildkitd forks (PID 1)
 # - ca-certificates: registry TLS trust for image pulls
+# perl-base comes with the base image: refuse a base older than its Debian 12
+# security fix.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
       redsocks iptables iproute2 util-linux tini ca-certificates \
+    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' perl-base)" ge '5.36.0-7+deb12u4' \
     && rm -rf /var/lib/apt/lists/*
 
 # Shipped read-only base. The live --config (/etc/buildkit/buildkitd.toml) is

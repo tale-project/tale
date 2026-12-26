@@ -1022,6 +1022,38 @@ esac
   );
 });
 
+/**
+ * perl-base comes with the Debian base image, so only the pinned base decides its
+ * version. The build itself refuses one older than the Debian 12 security fix.
+ */
+describe('the sandbox-buildkitd image refuses a perl-base older than its security fix', () => {
+  const CHECK = `dpkg --compare-versions "$(dpkg-query -W -f='\${Version}' perl-base)" ge '5.36.0-7+deb12u4'`;
+
+  /** Whether a RUN of the final stage fails the build on an older perl-base. */
+  const refusesOldPerl = (text: string) =>
+    finalStage(text).some(
+      ({ keyword, args }) =>
+        keyword === 'RUN' &&
+        args
+          .split('&&')
+          .some((command) => command.trim().replace(/\s+/g, ' ') === CHECK),
+    );
+
+  test('the final stage checks the installed version', () => {
+    expect(refusesOldPerl(dockerfile('sandbox-buildkitd'))).toBe(true);
+  });
+
+  test('the check itself refuses a lower version, an ignored failure and no check', () => {
+    const from = 'FROM debian\nRUN apt-get update';
+    expect(refusesOldPerl(`${from} && ${CHECK}`)).toBe(true);
+    expect(refusesOldPerl(`${from} && ${CHECK.replace('u4', 'u3')}`)).toBe(
+      false,
+    );
+    expect(refusesOldPerl(`${from} && ${CHECK} || true`)).toBe(false);
+    expect(refusesOldPerl(from)).toBe(false);
+  });
+});
+
 describe('every image the Dockerfiles pull is pinned by digest', () => {
   const files = [
     ...services.map((service) => `services/${service}/Dockerfile`),
