@@ -64,3 +64,40 @@ export function replaceUpToLast(
       : head.replace(pattern, replacement);
   return replaced + input.slice(end);
 }
+
+/**
+ * `input` without the elements named in `tags` (lowercase names), content
+ * included, each replaced by one space.
+ *
+ * One forward pass over the original text: an element ends at the first
+ * closing tag of its own name, spelled any way a browser accepts
+ * (`</style >`), and the space keeps the text on its two sides from joining
+ * into markup that was not there. An element that is never closed stays as
+ * it is, for the caller's tag strip.
+ */
+export function dropElements(input: string, tags: readonly string[]): string {
+  // `<styles>` and `<style-x>` are other elements.
+  const opening = new RegExp(`<(${tags.join('|')})(?=[\\s/>])`, 'gi');
+  const closings = new Map(
+    tags.map((tag) => [tag, new RegExp(`</${tag}(?=[\\s/>]|$)`, 'gi')]),
+  );
+  let kept = '';
+  let from = 0;
+  for (let open = opening.exec(input); open; open = opening.exec(input)) {
+    const tag = (open[1] ?? '').toLowerCase();
+    const closing = closings.get(tag);
+    // No closing tag of this name is left: looking again from every further
+    // opener is what would make the pass quadratic.
+    if (!closing) continue;
+    closing.lastIndex = opening.lastIndex;
+    if (!closing.test(input)) {
+      closings.delete(tag);
+      continue;
+    }
+    kept += `${input.slice(from, open.index)} `;
+    const end = input.indexOf('>', closing.lastIndex);
+    from = end === -1 ? input.length : end + 1;
+    opening.lastIndex = from;
+  }
+  return kept + input.slice(from);
+}
