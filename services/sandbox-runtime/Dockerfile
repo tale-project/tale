@@ -133,6 +133,8 @@ RUN python3 -m compileall -q -j0 --invalidation-mode unchecked-hash \
 # headless (installed here because read-only-root + non-root can't add them
 # at runtime), and ca-certificates + curl for HTTPS to pypi/npm via the egress
 # proxy and the engine's signing key below.
+# curl and the font libraries bring in Brotli. Refuse a version older than its
+# Debian 12 security fix; raising the floor also retires the cached layer.
 RUN apt-get update && apt-get install -y --no-install-recommends \
       fonts-dejavu-core \
       fontconfig \
@@ -147,6 +149,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       # site) render glyphs instead of tofu boxes in screenshots and documents.
       fonts-noto-cjk \
       fonts-noto-color-emoji \
+    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libbrotli1)" ge '1.0.9-2+deb12u1' \
     && rm -rf /var/lib/apt/lists/* \
     && fc-cache -f
 
