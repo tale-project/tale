@@ -991,6 +991,21 @@ describe('sandbox-runtime: independently cached toolchains', () => {
     },
   );
 
+  // Cursor ships its npm packages inside a prebuilt archive, so no lock file
+  // here shows their versions. 2026.12.23 is checked to bundle piscina 4.9.4,
+  // which fixes CVE-2026-102992; 2026.10.01 bundled 4.9.3. The container test
+  // reads the installed package itself.
+  it('pins a Cursor release that bundles the patched piscina', () => {
+    const pin = source.find(
+      (item) =>
+        item.keyword === 'ARG' && item.args.startsWith('CURSOR_AGENT_VERSION='),
+    )?.args;
+    const released = /=(\d{4}\.\d{2}\.\d{2})-[0-9a-f]+$/.exec(pin ?? '')?.[1];
+    expect(released).toBeDefined();
+    // Zero-padded dates order as text.
+    expect((released ?? '') >= '2026.12.23').toBe(true);
+  });
+
   it.each(['document-python-build', 'document-node-build'])(
     'installs %s outside the OS chain, as layers of their own',
     (stage) => {

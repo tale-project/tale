@@ -420,7 +420,7 @@ RUN set -eux; \
 # Cursor Agent CLI (pinned). downloads.cursor.com serves versioned tarballs;
 # do NOT use cursor.com/install (non-reproducible + auto-update).
 FROM harness-base AS cursor-build
-ARG CURSOR_AGENT_VERSION=2026.10.01-e373342
+ARG CURSOR_AGENT_VERSION=2026.12.23-045d656
 RUN set -eux; \
     case "${TARGETARCH:-amd64}" in \
       amd64) CUR_ARCH=x64 ;; \

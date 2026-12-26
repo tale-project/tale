@@ -458,6 +458,18 @@ await assertOk(
   10001,
   'head -n1 "$(command -v codex)" | grep -qx "#!/bin/sh"',
 );
+// Cursor's prebuilt archive carries its own npm packages, which no lock file
+// here pins. piscina before 4.9.4 has CVE-2026-102992; a release that moves to
+// another major, or drops the package, needs this check reviewed.
+await assertOk(
+  'cursor bundles piscina 4.x at 4.9.4 or later',
+  10001,
+  `node -e '
+const { version } = require("/opt/agents/cursor/node_modules/piscina/package.json");
+const [major, minor, patch] = version.split(".").map(Number);
+process.exit(major === 4 && (minor > 9 || (minor === 9 && patch >= 4)) ? 0 : 1);
+'`,
+);
 await assertOk(
   'tale-qwen-run wrapper present',
   10001,
