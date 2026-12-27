@@ -3,7 +3,7 @@
 import type { Sql } from 'postgres';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { mayConnectAgentIn } from '../../auth/api-key-create-gate.ts';
+import { mayHoldApiKeyIn } from '../../auth/api-key-create-gate.ts';
 import type { Auth } from '../../auth/auth.ts';
 import { createAuditLog } from '../audit_logs/service.ts';
 import { notifyUser } from '../collab/service.ts';
@@ -29,7 +29,7 @@ vi.mock('../../auth/api-key-create-gate.ts', async (importOriginal) => ({
   ...(await importOriginal<
     typeof import('../../auth/api-key-create-gate.ts')
   >()),
-  mayConnectAgentIn: vi.fn(() => Promise.resolve(true)),
+  mayHoldApiKeyIn: vi.fn(() => Promise.resolve(true)),
 }));
 vi.mock('../audit_logs/service.ts', () => ({
   createAuditLog: vi.fn(() => Promise.resolve('audit-1')),
@@ -168,7 +168,7 @@ const statementsMatching = (statements: Statement[], fragment: string) =>
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.mocked(mayConnectAgentIn).mockReset().mockResolvedValue(true);
+  vi.mocked(mayHoldApiKeyIn).mockReset().mockResolvedValue(true);
 });
 
 describe('createOwnedApiKey — who may make a key for someone else', () => {
@@ -639,7 +639,7 @@ describe('createOwnedApiKey — your own key, from a session bound here [APIKEY-
     // The create rule, read for this organization alone, with the live
     // seat: before the mint and again where the key is bound.
     expect(
-      vi.mocked(mayConnectAgentIn).mock.calls.map((call) => call[1]),
+      vi.mocked(mayHoldApiKeyIn).mock.calls.map((call) => call[1]),
     ).toEqual([
       { organizationId: ORG, userId: 'dev', role: 'developer' },
       { organizationId: ORG, userId: 'dev', role: 'developer' },
@@ -700,7 +700,7 @@ describe('createOwnedApiKey — your own key, from a session bound here [APIKEY-
   });
 
   it('refuses a member the create rule does not admit in this organization', async () => {
-    vi.mocked(mayConnectAgentIn).mockResolvedValue(false);
+    vi.mocked(mayHoldApiKeyIn).mockResolvedValue(false);
     for (const userId of ['mia', 'gone', 'stranger']) {
       const { sql } = fakeSql({ members: MEMBERS });
       const { auth, createApiKey } = fakeAuth();
@@ -723,14 +723,14 @@ describe('createOwnedApiKey — your own key, from a session bound here [APIKEY-
     }
     // A disabled seat and no seat at all are never asked about.
     expect(
-      vi.mocked(mayConnectAgentIn).mock.calls.map((call) => call[1]),
+      vi.mocked(mayHoldApiKeyIn).mock.calls.map((call) => call[1]),
     ).toEqual([{ organizationId: ORG, userId: 'mia', role: 'member' }]);
   });
 
   it('makes none for a member who lost the right while it was minted', async () => {
     const { sql, statements } = fakeSql({ members: MEMBERS });
     const { auth } = fakeAuth(() => {
-      vi.mocked(mayConnectAgentIn).mockResolvedValue(false);
+      vi.mocked(mayHoldApiKeyIn).mockResolvedValue(false);
       return Promise.resolve({
         id: 'key-new',
         key: 'tale_secretABCD',

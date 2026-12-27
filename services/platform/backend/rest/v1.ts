@@ -13,6 +13,10 @@ import {
 } from '../auth/agent-oauth-config.ts';
 import { agentIssuer, looksLikeJwt } from '../auth/agent-token.ts';
 import {
+  apiKeyNotAdmittedMessage,
+  mayHoldApiKeyIn,
+} from '../auth/api-key-create-gate.ts';
+import {
   API_KEY_RATE_LIMIT,
   loadTrustedProxies,
   type Auth,
@@ -480,6 +484,33 @@ export function createRestV1Routes(deps: {
         {
           error: `Organization "${resolved.orgSlug}" has blocked this API key; it works only in the organizations listed.`,
           code: 'API_KEY_BLOCKED',
+          data: {
+            organizations: await listSelectableOrganizations(
+              deps.sql,
+              session.user.id,
+              apiKeyId,
+            ),
+          },
+        },
+        403,
+      );
+    }
+
+    // A person's own key works only where its holder may hold one, judged
+    // for this organization on every call (APIKEY-R14): a role or grant in
+    // another organization never lets it in here. Asked after the block, so
+    // a blocked key hears of the block.
+    if (
+      !(await mayHoldApiKeyIn(deps.sql, {
+        organizationId: resolved.organizationId,
+        userId: session.user.id,
+        role: member.role,
+      }))
+    ) {
+      return c.json(
+        {
+          error: `${apiKeyNotAdmittedMessage(resolved.orgSlug)} The key works only in the organizations listed.`,
+          code: 'API_KEY_NOT_ADMITTED',
           data: {
             organizations: await listSelectableOrganizations(
               deps.sql,

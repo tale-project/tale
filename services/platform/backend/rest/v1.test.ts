@@ -61,6 +61,11 @@ function fakeSql(
     /** The personal keys organizations blocked, as `<org id>|<key id>`
      * (`app.api_key_org_blocks`); a listed org's slug is its id. */
     blocked?: Set<string>;
+    /** The org ids where a person holds a live key-using grant, which lets a
+     * plain member hold a key there (APIKEY-R14); every org unless given. */
+    grantedIn?: Set<string>;
+    /** Roles by org id, over the plain `member` of each. */
+    seatRoles?: Record<string, string>;
   } = {},
 ): {
   sql: Sql;
@@ -72,7 +77,11 @@ function fakeSql(
   const queries: { text: string; values: unknown[] }[] = [];
   const memberOf = new Set(world.memberOf ?? ['org-1']);
   const slugless = world.slugless ?? new Set<string>();
+  const seatRole = (organizationId: string) =>
+    world.seatRoles?.[organizationId] ?? 'member';
   const tag = (strings: TemplateStringsArray, ...values: unknown[]) => {
+    // `sql(list)` builds a fragment; the fake hands the list back as is.
+    if (!('raw' in strings)) return strings;
     const text = strings.join('$?').replace(/\s+/g, ' ').trim();
     queries.push({ text, values });
     if (world.outage?.test(text)) {
@@ -108,11 +117,19 @@ function fakeSql(
           .map((block) => ({ slug: block.split('|')[0] })),
       );
     }
+    if (text.includes('FROM app.competence_records')) {
+      const asked = values[1];
+      return Promise.resolve(
+        (Array.isArray(asked) ? asked.map(String) : [])
+          .filter((id) => world.grantedIn?.has(id) ?? true)
+          .map((organizationId) => ({ organizationId })),
+      );
+    }
     if (text.includes('FROM "member" WHERE "userId"')) {
       return Promise.resolve(
         [...memberOf].map((organizationId) => ({
           organizationId,
-          role: 'member',
+          role: seatRole(organizationId),
         })),
       );
     }
@@ -120,7 +137,7 @@ function fakeSql(
       return Promise.resolve(
         [...memberOf].map((organizationId) => ({
           organizationId,
-          role: 'member',
+          role: seatRole(organizationId),
           name: `Org ${organizationId}`,
           slug: slugless.has(organizationId) ? null : organizationId,
         })),
@@ -153,7 +170,9 @@ function fakeSql(
                 id: 'm-1',
                 organizationId,
                 userId: userId ?? 'user-1',
-                role: world.roles?.[String(userId)] ?? 'member',
+                role:
+                  world.roles?.[String(userId)] ??
+                  seatRole(String(organizationId)),
               },
             ]
           : [],
@@ -873,6 +892,7 @@ describe('/api/v1 door — a personal key an organization blocked', () => {
           text.includes('rate_limits') ||
           text.includes('api_key_owners') ||
           text.includes('api_key_org_blocks') ||
+          text.includes('competence_records') ||
           text.includes('"member"') ||
           text.includes('"organization"'),
       ),
@@ -926,6 +946,143 @@ describe('/api/v1 door — a personal key an organization blocked', () => {
     expect(
       queries.some(({ text }) => text.includes('api_key_org_blocks')),
     ).toBe(false);
+  });
+});
+
+/**
+ * APIKEY-R14: a person's own key works in an organization only while its
+ * holder may hold a key there: an Owner, Admin or Developer role there, or a
+ * live key-using grant there. The regression under test: an Admin of one
+ * organization used their key in another where they are a plain member no
+ * Admin granted anything.
+ */
+describe('/api/v1 door — a personal key where its holder may not hold one', () => {
+  const orgs = {
+    'org-1': { id: 'org-1', slug: 'org-1' },
+    'org-2': { id: 'org-2', slug: 'org-2' },
+    'org-3': { id: 'org-3', slug: 'org-3' },
+  };
+  /** An Admin of org-1 and an ungranted member of org-2. */
+  const adminInOne = {
+    organizations: orgs,
+    memberOf: new Set(['org-1', 'org-2']),
+    seatRoles: { 'org-1': 'admin' },
+    grantedIn: new Set<string>(),
+  };
+  const onlyOrg1 = [{ slug: 'org-1', name: 'Org org-1' }];
+  const probe = (sql: Sql, slug?: string) =>
+    door(sql, fakeAuth().auth).request(
+      'http://localhost/probe',
+      bearer(GOOD_KEY, slug ? { 'x-organization-slug': slug } : {}),
+    );
+
+  it('refuses an Admin of one organization in another where they are an ungranted member, listing where the key works [APIKEY-R14]', async () => {
+    const { sql } = fakeSql(new Set(), adminInOne);
+    const res = await probe(sql, 'org-2');
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({
+      error:
+        'Organization "org-2" does not admit this API key: there, its holder needs the Owner, Admin or Developer role, or a competence an Admin grants for one: Call models over the API, Export notifications, or Act for another member. The key works only in the organizations listed.',
+      code: 'API_KEY_NOT_ADMITTED',
+      data: { organizations: onlyOrg1 },
+    });
+    expect((await probe(sql, 'org-1')).status).toBe(200);
+  });
+
+  it.each(['owner', 'admin', 'developer'])(
+    'lets the key of a %s there in [APIKEY-R14]',
+    async (role) => {
+      const { sql } = fakeSql(new Set(), {
+        ...adminInOne,
+        seatRoles: { 'org-2': role },
+      });
+      expect((await probe(sql, 'org-2')).status).toBe(200);
+    },
+  );
+
+  it('follows a grant from the next call: given it lets the key in, revoked it stops it [APIKEY-R14]', async () => {
+    const grantedIn = new Set<string>();
+    const { sql } = fakeSql(new Set(), { ...adminInOne, grantedIn });
+    expect((await probe(sql, 'org-2')).status).toBe(403);
+    grantedIn.add('org-2');
+    expect((await probe(sql, 'org-2')).status).toBe(200);
+    grantedIn.delete('org-2');
+    expect((await probe(sql, 'org-2')).status).toBe(403);
+  });
+
+  it('refuses it without a slug in the one organization its holder belongs to, listing none [APIKEY-R14]', async () => {
+    const { sql } = fakeSql(new Set(), {
+      memberOf: new Set(['org-1']),
+      grantedIn: new Set(),
+    });
+    const res = await probe(sql);
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({
+      code: 'API_KEY_NOT_ADMITTED',
+      data: { organizations: [] },
+    });
+  });
+
+  it('lists only where the key works in every other refusal [APIKEY-R14]', async () => {
+    const { sql } = fakeSql(new Set(), adminInOne);
+    for (const [slug, code] of [
+      [undefined, 'ORG_SLUG_REQUIRED'],
+      ['no-such-org', 'ORG_SLUG_INVALID'],
+      ['Not A Slug!', 'ORG_SLUG_INVALID'],
+      ['org-3', 'ORG_FORBIDDEN'],
+    ] as const) {
+      const res = await probe(sql, slug);
+      expect(await res.json()).toMatchObject({
+        code,
+        data: { organizations: onlyOrg1 },
+      });
+    }
+  });
+
+  it('says so when a multi-organization key works in none of them [APIKEY-R14]', async () => {
+    const { sql } = fakeSql(new Set(), { ...adminInOne, seatRoles: {} });
+    const res = await probe(sql);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({
+      error:
+        'Send X-Organization-Slug: the key holder belongs to 2 organizations, and this key works in none of them',
+      code: 'ORG_SLUG_REQUIRED',
+      data: { organizations: [] },
+    });
+  });
+
+  it('answers the block first for a key that is both blocked and not admitted [APIKEY-R14]', async () => {
+    const { sql } = fakeSql(new Set(), {
+      ...adminInOne,
+      blocked: new Set(['org-2|key-1']),
+    });
+    const res = await probe(sql, 'org-2');
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({
+      code: 'API_KEY_BLOCKED',
+      data: { organizations: onlyOrg1 },
+    });
+  });
+
+  it('refuses it on the MCP endpoint too [APIKEY-R14]', async () => {
+    const { sql } = fakeSql(new Set(), adminInOne);
+    const res = await door(sql, fakeAuth().auth).request(
+      'http://localhost/mcp',
+      {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${GOOD_KEY}`,
+          'x-organization-slug': 'org-2',
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+      },
+    );
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({
+      code: 'API_KEY_NOT_ADMITTED',
+      data: { organizations: onlyOrg1 },
+    });
   });
 });
 
@@ -1551,6 +1708,8 @@ describe('/api/v1 door — a key bound to one organization', () => {
     const staying = fakeSql(new Set(), {
       keyOwners: { 'key-1': binding('member') },
       roles: { 'admin-1': 'admin' },
+      // An Admin's making it is its admission: Mia needs no grant.
+      grantedIn: new Set(),
     });
     const res = await boundDoor(staying.sql, auth).request(
       'http://localhost/probe',
@@ -1595,6 +1754,21 @@ describe('/api/v1 door — a key bound to one organization', () => {
       role: 'member',
       userEmail: 'mia@example.com',
       owner: 'member',
+    });
+
+    // The right to hold a key is asked of her on every call (APIKEY-R14).
+    const ungranted = fakeSql(new Set(), {
+      keyOwners: { 'key-1': binding('member', { createdBy: 'mia' }) },
+      grantedIn: new Set(),
+    });
+    const notAdmitted = await boundDoor(ungranted.sql, auth).request(
+      'http://localhost/probe',
+      bearer(GOOD_KEY),
+    );
+    expect(notAdmitted.status).toBe(403);
+    expect(await notAdmitted.json()).toMatchObject({
+      code: 'API_KEY_NOT_ADMITTED',
+      data: { organizations: [] },
     });
 
     const gone = fakeSql(new Set(), {

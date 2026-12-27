@@ -200,6 +200,7 @@ Chaque refus arrive dans le format d’erreur de l’interface appelée, si bien
 | --- | --- |
 | `401 UNAUTHORIZED` | Envoie la clé en `Authorization: Bearer`, jamais en `x-api-key`. Pour Claude Code, définis `ANTHROPIC_AUTH_TOKEN` et retire `ANTHROPIC_API_KEY` ; pour les SDK Anthropic, passe la clé en `auth_token` ou `authToken`. Une clé révoquée ou expirée répond aussi `401`. |
 | `400 ORG_SLUG_REQUIRED` | Tu appartiens à plusieurs organisations. Envoie `X-Organization-Slug`. |
+| `403 API_KEY_NOT_ADMITTED` | Ta clé personnelle ne fonctionne pas dans cette organisation. Demande à l’un de ses admins de t’attribuer **Appeler les modèles par l'API** ([Où ta clé fonctionne](/fr/platform/admin/api-keys#where-your-key-works)). |
 | `403 MODEL_API_DISABLED` | L’organisation n’a pas activé les endpoints. Adresse-toi à un admin. |
 | `403 MODEL_API_FORBIDDEN` | Ton rôle ne peut pas les appeler. Demande à un admin de t’attribuer **Appeler les modèles par l'API**. |
 | `404 MODEL_API_MODEL_UNKNOWN` | L’identifiant ne figure pas dans ta liste. Copie-en un depuis `GET /api/v1/openai/models` ou l’onglet **Modèles**, slug du fournisseur compris. |

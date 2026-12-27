@@ -8,7 +8,7 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { mayConnectAgentIn } from '../../auth/api-key-create-gate.ts';
+import { mayHoldApiKeyIn } from '../../auth/api-key-create-gate.ts';
 import {
   evaluateTwoFactorEnforcement,
   type TwoFactorEnforcement,
@@ -20,7 +20,7 @@ import {
 import { recordingSql } from './test-helpers.ts';
 
 vi.mock('../../auth/api-key-create-gate.ts', () => ({
-  mayConnectAgentIn: vi.fn(),
+  mayHoldApiKeyIn: vi.fn(),
 }));
 vi.mock('../two_factor/service.ts', () => ({
   evaluateTwoFactorEnforcement: vi.fn(),
@@ -82,7 +82,7 @@ const read = (
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.mocked(mayConnectAgentIn).mockResolvedValue(true);
+  vi.mocked(mayHoldApiKeyIn).mockResolvedValue(true);
   vi.mocked(evaluateTwoFactorEnforcement).mockResolvedValue(enforcement('ok'));
 });
 
@@ -142,7 +142,7 @@ describe('the organizations of the person', () => {
   ];
 
   it('lists those they may connect an agent to first, then by name, with the most their role lets them allow', async () => {
-    vi.mocked(mayConnectAgentIn).mockImplementation((_sql, args) =>
+    vi.mocked(mayHoldApiKeyIn).mockImplementation((_sql, args) =>
       Promise.resolve(args.role !== 'member'),
     );
     const { sql } = world({ memberships: MEMBERSHIPS });
@@ -168,7 +168,7 @@ describe('the organizations of the person', () => {
   });
 
   it('says why one may not: a switched-off seat, or a role that holds no key and no competence grants it', async () => {
-    vi.mocked(mayConnectAgentIn).mockResolvedValue(false);
+    vi.mocked(mayHoldApiKeyIn).mockResolvedValue(false);
     const { sql } = world({ memberships: MEMBERSHIPS });
     const { organizations } = await read(sql);
     const reasons = Object.fromEntries(
@@ -189,7 +189,7 @@ describe('the organizations of the person', () => {
   it('asks the gate that connects whether a switched-off seat may, never: that one is refused without asking', async () => {
     const { sql } = world({ memberships: MEMBERSHIPS });
     await read(sql);
-    const asked = vi.mocked(mayConnectAgentIn).mock.calls.map((call) => ({
+    const asked = vi.mocked(mayHoldApiKeyIn).mock.calls.map((call) => ({
       organizationId: call[1].organizationId,
       userId: call[1].userId,
       role: call[1].role,

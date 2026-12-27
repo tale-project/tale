@@ -19,6 +19,9 @@ export const REST_ERROR_CODES = [
   // A member's own key that an Owner or Admin blocked in this organization
   // (APIKEY-R11); `data.organizations` lists where it still works.
   'API_KEY_BLOCKED',
+  // A person's own key where its holder may not hold one (APIKEY-R14);
+  // `data.organizations` lists where it still works.
+  'API_KEY_NOT_ADMITTED',
   'API_KEY_SCOPE_FORBIDDEN',
   'ATTACHMENT_NOT_FOUND',
   'ATTACHMENT_NOT_OWNED',

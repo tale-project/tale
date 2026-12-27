@@ -4,7 +4,7 @@
  * The REST door in front of the model endpoints, wired as the app wires it:
  * the key holder's Bearer key (a revoked or expired key is no key), the
  * organization header a multi-organization key must send, a person's own
- * key the organization blocked, and the refused `x-api-key` — each answered
+ * key the organization blocked or does not admit, and the refused `x-api-key` — each answered
  * in the wire's own error shape, so an OpenAI or Anthropic SDK reads the
  * refusal where it looks for one.
  */
@@ -30,10 +30,15 @@ const GOOD_KEY = 'tale_good';
 const MULTI_ORG_KEY = 'tale_multi';
 /** user-1's own key `key-blocked`, which org-1 blocked (APIKEY-R11). */
 const BLOCKED_KEY = 'tale_blocked';
+/** user-3's own key: a plain member of org-1 with no grant (APIKEY-R14). */
+const UNADMITTED_KEY = 'tale_unadmitted';
 
-/** Membership answers for the door: user-1 is in org-1; user-2 in two. */
+/** Membership answers for the door: user-1 is in org-1; user-2 in two;
+ * user-3 is a plain member of org-1. */
 function fakeSql(): Sql {
   const tag = (strings: TemplateStringsArray, ...values: unknown[]) => {
+    // `sql(list)` builds a fragment; the fake hands the list back as is.
+    if (!('raw' in strings)) return strings;
     const text = strings.join('$?').replace(/\s+/g, ' ').trim();
     if (text.includes('INSERT INTO app.rate_limits')) {
       return Promise.resolve([{ value: '1' }]);
@@ -58,11 +63,12 @@ function fakeSql(): Sql {
       (value) => value === 'user-1' || value === 'user-2',
     );
     const orgs = user === 'user-2' ? ['org-1', 'org-2'] : ['org-1'];
+    const role = values.includes('user-3') ? 'member' : 'developer';
     if (text.includes('FROM "member" m JOIN "organization" o')) {
       return Promise.resolve(
         orgs.map((organizationId) => ({
           organizationId,
-          role: 'developer',
+          role,
           name: organizationId,
           slug: organizationId,
         })),
@@ -77,13 +83,13 @@ function fakeSql(): Sql {
           id: 'm-1',
           organizationId: 'org-1',
           userId: 'user-1',
-          role: 'developer',
+          role,
         },
       ]);
     }
     if (text.includes('FROM "member" WHERE "userId"')) {
       return Promise.resolve(
-        orgs.map((organizationId) => ({ organizationId, role: 'developer' })),
+        orgs.map((organizationId) => ({ organizationId, role })),
       );
     }
     return Promise.resolve([]);
@@ -112,6 +118,12 @@ function fakeAuth(): Auth {
       return Promise.resolve({
         user: { id: 'user-1', email: 'dev@example.com' },
         session: { id: 'key-blocked' },
+      });
+    }
+    if (key === UNADMITTED_KEY) {
+      return Promise.resolve({
+        user: { id: 'user-3', email: 'member@example.com' },
+        session: { id: 'key-3' },
       });
     }
     return Promise.resolve(null);
@@ -230,6 +242,33 @@ describe('the REST door in front of the model endpoints', () => {
     expect(models.status).not.toBe(401);
     const passed = (await models.json()) as { error?: { code?: string } };
     expect(passed.error?.code).not.toBe('API_KEY_BLOCKED');
+  });
+
+  it('refuses a person’s own key where they may hold none, in either wire’s shape [APIKEY-R14]', async () => {
+    const call = (path: string) =>
+      app().request(`http://localhost/api/v1/${path}`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${UNADMITTED_KEY}` },
+        body: '{}',
+      });
+    const openai = await call('openai/chat/completions');
+    expect(openai.status).toBe(403);
+    expect(await openai.json()).toEqual({
+      error: {
+        message: expect.stringContaining(
+          'Organization "org-1" does not admit this API key',
+        ) as string,
+        type: 'permission_error',
+        param: null,
+        code: 'API_KEY_NOT_ADMITTED',
+      },
+    });
+    const anthropic = await call('anthropic/v1/messages');
+    expect(anthropic.status).toBe(403);
+    expect(await anthropic.json()).toMatchObject({
+      type: 'error',
+      error: { type: 'permission_error', code: 'API_KEY_NOT_ADMITTED' },
+    });
   });
 
   it('refuses x-api-key on the Anthropic endpoint, naming the auth token to use', async () => {

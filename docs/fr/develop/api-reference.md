@@ -58,9 +58,13 @@ Une personne appartenant à une seule organisation peut omettre l'en-tête d'org
 | Plusieurs appartenances, aucun slug | `400 ORG_SLUG_REQUIRED` |
 | Slug inconnu, ou valeur qui ne peut pas être un slug | `404 ORG_SLUG_INVALID` |
 | Organisation existante sans appartenance, ou avec une appartenance désactivée | `403 ORG_FORBIDDEN` |
-| Appartenance valide | La requête continue avec cette organisation et ce rôle |
+| Appartenance, mais clé personnelle qu’un propriétaire ou un admin y a bloquée | `403 API_KEY_BLOCKED` |
+| Appartenance, mais clé personnelle dont le détenteur ne peut pas y détenir de clé | `403 API_KEY_NOT_ADMITTED` (contrat 3.54.0) |
+| Appartenance valide qui admet la clé | La requête continue avec cette organisation et ce rôle |
 
-Chacun de ces trois refus liste dans `data.organizations` les organisations que tu peux sélectionner, sous forme de paires `slug` et `name`. Les appartenances désactivées en sont exclues, ainsi que les organisations qui ont bloqué cette clé ; s'il n'en reste aucune, la liste est vide. Relance la requête avec l'un des slugs listés.
+Chacun de ces refus liste dans `data.organizations` les organisations que tu peux sélectionner, sous forme de paires `slug` et `name`. Les appartenances désactivées en sont exclues, ainsi que les organisations qui ont bloqué cette clé ou ne l’admettent pas ; s'il n'en reste aucune, la liste est vide. Relance la requête avec l'un des slugs listés.
+
+Une clé personnelle ne fonctionne dans une organisation que tant que son détenteur y est propriétaire, admin ou développeur, ou y a une attribution active de `tale:models.api`, `tale:notifications.export` ou `tale:rest.act-as` ; un rôle dans une autre organisation ne compte pas. Tale le vérifie à chaque requête : une attribution, comme sa révocation, compte dès la suivante ([Où ta clé fonctionne](/fr/platform/admin/api-keys#where-your-key-works)).
 
 `GET /api/v1/me` renvoie aussi les appartenances sous `organizations` ; pour une clé qui ne fonctionne que dans une organisation, c’est cette seule organisation, avec le rôle avec lequel la clé agit. `key.expiresAt` est un horodatage Unix en millisecondes, ou `null` pour une clé sans expiration. Renouvelle les identifiants des traitements autonomes avant que l'expiration provoque `401`. `key.name` identifie la clé utilisée, et `key.owner.kind` indique à qui elle appartient : `user` pour la clé personnelle d’une personne, `member`, `team`, `project` ou `organization`, avec l’équipe ou le projet sous `key.owner.team` et `key.owner.project`. La clé d’une équipe, d’un projet ou de l’organisation n’a pas d’adresse : son `user.email` est vide.
 
@@ -1276,6 +1280,7 @@ Sur la route Anthropic, qui ajoute l’en-tête `request-id` :
 
 | Statut | `code` | Signification |
 | --- | --- | --- |
+| **403** | `API_KEY_NOT_ADMITTED` | Le détenteur de la clé personnelle ne peut pas détenir de clé dans cette organisation ([Authentification](#authentification)). |
 | **403** | `MODEL_API_DISABLED` | L’organisation n’a pas activé les endpoints. |
 | **403** | `MODEL_API_FORBIDDEN` | Le rôle du détenteur de la clé ne peut pas les appeler, et il n’a pas d’attribution `tale:models.api` active. |
 | **403** | `MODEL_API_MODEL_FORBIDDEN` | L’accès aux modèles de l’organisation bloque ce modèle pour le détenteur de la clé. |

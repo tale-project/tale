@@ -5,7 +5,7 @@ import type { Sql, TransactionSql } from 'postgres';
 import { API_KEY_HINT_ENTITY } from '../../../lib/shared/hint-entities.ts';
 import {
   API_KEY_CREATE_FORBIDDEN_MESSAGE,
-  mayConnectAgentIn,
+  mayHoldApiKeyIn,
 } from '../../auth/api-key-create-gate.ts';
 import type { Auth } from '../../auth/auth.ts';
 import {
@@ -175,7 +175,7 @@ async function resolveOwnKeyOwner(
     seat === null ||
     seat.role === 'disabled' ||
     // The rule a coding agent's connection to one organization is held to.
-    !(await mayConnectAgentIn(db, { organizationId, userId, role: seat.role }))
+    !(await mayHoldApiKeyIn(db, { organizationId, userId, role: seat.role }))
   ) {
     throw new ApiKeyError(
       'API_KEY_CREATE_FORBIDDEN',
@@ -346,7 +346,7 @@ export async function createOwnedApiKey(
   const others = othersKeyOwner(args.actor, args.owner);
   if (others === null) {
     // Any other session makes its person's own key at the api-key plugin's
-    // door, where it works in every organization they belong to.
+    // door; it works in each of their organizations that admits it.
     if (args.sessionBoundHere !== true) {
       throw new ApiKeyError(
         'API_KEY_MEMBER_SELF',
@@ -679,7 +679,7 @@ const LISTED_KEY_LIMIT = 1000;
 
 /**
  * The keys a person sees on the organization's API settings: their own
- * keys (which work in every organization they belong to), the keys made for
+ * keys (which work in each organization that admits them), the keys made for
  * them in this organization, and — for an Owner or Admin — every key bound
  * to this organization: the members', the teams', the projects' and the
  * organization's own. An Owner or Admin who asks for all keys also gets the

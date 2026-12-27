@@ -6,7 +6,7 @@ import type { Sql } from 'postgres';
 import { z } from 'zod';
 
 import {
-  mayConnectAgentIn,
+  mayHoldApiKeyIn,
   mayCreateApiKeys,
 } from '../../auth/api-key-create-gate.ts';
 import type { Auth } from '../../auth/auth.ts';
@@ -502,7 +502,7 @@ export function createGovernanceRoutes(deps: {
     const organizationId = c.get('orgId');
     const [mayCreate, holdsKeys] = await Promise.all([
       sessionOrganizationId(session) === organizationId
-        ? mayConnectAgentIn(deps.sql, {
+        ? mayHoldApiKeyIn(deps.sql, {
             organizationId,
             userId: user.id,
             role: c.get('orgMember').role,

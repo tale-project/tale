@@ -909,5 +909,19 @@
  * model endpoints answer the code in their own error shape, without the
  * list); the key keeps working there, and works here again once the block
  * is lifted.
+ *
+ * 3.54.0 — 2026-12-27: a person's own API key works in an organization only
+ * while its holder may hold one there: an Owner, Admin or Developer role in
+ * that organization, or a live grant there of a competence used with a key
+ * (`tale:models.api`, `tale:notifications.export`, `tale:rest.act-as`).
+ * Every other request of such a key that resolves to the organization, on
+ * the REST routes, the MCP server and the model endpoints alike, answers
+ * 403 `API_KEY_NOT_ADMITTED`, listing under `data.organizations` the
+ * organizations where the key works (the model endpoints answer the code in
+ * their own error shape, without the list; a key its holder made after a
+ * single sign-on lists none). A role in another organization used to be
+ * enough. The role or grant given here lets the same key in from the next
+ * call. Keys an Owner or Admin made for a member, and a team's, a project's
+ * and the organization's keys, are unaffected.
  */
-export const API_CONTRACT_VERSION = '3.53.0';
+export const API_CONTRACT_VERSION = '3.54.0';

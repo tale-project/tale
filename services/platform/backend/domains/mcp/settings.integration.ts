@@ -21,6 +21,7 @@ import type { Sql } from 'postgres';
 import { z } from 'zod';
 
 import {
+  grantKeyCompetence,
   type RecordCheck,
   signUpUser,
 } from '../../integration-lane-helpers.ts';
@@ -83,19 +84,16 @@ export async function checkMcpSettingsConfig(
     return minted.success ? minted.data.key : '';
   };
   const ownerKey = await mint(owner.cookie, 'itest-mcp-settings');
-  // A member's key, made the way one arises: minted while a developer,
-  // used once the person is a member.
+  // A member's key: they hold a competence that is used with one, so the
+  // door lets it in and their role decides (APIKEY-R14).
   const member = await signUpUser(base, 'mcp-settings-member');
   await sql`
     INSERT INTO "member" ("id", "organizationId", "userId", "role", "createdAt")
-    VALUES (gen_random_uuid(), ${org.id}, ${member.userId}, 'developer',
+    VALUES (gen_random_uuid(), ${org.id}, ${member.userId}, 'member',
             ${new Date()})
   `;
+  await grantKeyCompetence(sql, { orgId: org.id, userId: member.userId });
   const memberKey = await mint(member.cookie, 'itest-mcp-settings-member');
-  await sql`
-    UPDATE "member" SET "role" = 'member'
-    WHERE "organizationId" = ${org.id} AND "userId" = ${member.userId}
-  `;
 
   let rpcId = 7000;
   const tool = async (

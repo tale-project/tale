@@ -1,6 +1,10 @@
 import type { Sql } from 'postgres';
 
 import {
+  apiKeyNotAdmittedMessage,
+  mayHoldApiKeyIn,
+} from '../auth/api-key-create-gate.ts';
+import {
   findOrganizationMember,
   isAdminRole,
   roleRank,
@@ -20,7 +24,8 @@ import type { ApiKeyOwner } from '../domains/api_keys/owners.ts';
  * a key never carries more authority than the person who made it could
  * hand out today. A member's key its member made for themselves (from a
  * session bound to this organization) hands out nothing but their own live
- * role, so it acts for as long as they stay. A key that is not a person
+ * role, so it acts for as long as they stay and may hold a key here
+ * (APIKEY-R14). A key that is not a person
  * acts as its identity, with the role it was made with.
  */
 export type BoundKeyCaller =
@@ -38,7 +43,7 @@ export type BoundKeyCaller =
       ok: false;
       status: 401 | 403;
       message: string;
-      code: 'UNAUTHORIZED' | 'ORG_FORBIDDEN';
+      code: 'UNAUTHORIZED' | 'ORG_FORBIDDEN' | 'API_KEY_NOT_ADMITTED';
       organizations: { slug: string; name: string }[];
     };
 
@@ -113,6 +118,25 @@ export async function resolveBoundKeyCaller(
         message:
           'This key no longer works: whoever made it is no longer an Owner or Admin above the member it acts as.',
         code: 'ORG_FORBIDDEN',
+        organizations: [],
+      };
+    }
+    // The key a member made for themselves takes the right to hold one here,
+    // asked on every call: a grant revoked stops it at the next one. It
+    // works in no other organization, so the refusal lists none.
+    if (
+      ownKey &&
+      !(await mayHoldApiKeyIn(sql, {
+        organizationId: owner.organizationId,
+        userId: member.userId,
+        role: member.role,
+      }))
+    ) {
+      return {
+        ok: false,
+        status: 403,
+        message: apiKeyNotAdmittedMessage(org.slug),
+        code: 'API_KEY_NOT_ADMITTED',
         organizations: [],
       };
     }

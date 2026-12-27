@@ -4,6 +4,8 @@ import { randomUUID } from 'node:crypto';
 import type { Sql } from 'postgres';
 import { z } from 'zod';
 
+import { grantKeyCompetence } from '../integration-lane-helpers.ts';
+
 const refusal = z.object({
   error: z.string(),
   code: z.string(),
@@ -28,8 +30,8 @@ const me = z.looseObject({
  * to carry them, so a typo answered what was wrong and never what to send.
  *
  * `holder` is a throwaway user with no membership yet: the lane gives it
- * two live memberships and a disabled one, so the suite's shared user
- * stays single-organization for the REST lanes around this one.
+ * two live memberships its key works in and a disabled one, so the suite's
+ * shared user stays single-organization for the REST lanes around this one.
  */
 export async function checkOrgSlugRefusals(
   sql: Sql,
@@ -68,6 +70,10 @@ export async function checkOrgSlugRefusals(
               ${new Date()})
     `;
   }
+
+  // A Member's key works where they hold a competence used with one
+  // (APIKEY-R14), so both live memberships are listed.
+  await grantKeyCompetence(sql, { orgId: alpha.id, userId: holder.userId });
 
   const minted = z.object({ key: z.string() }).safeParse(
     await (

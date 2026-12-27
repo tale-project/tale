@@ -58,9 +58,13 @@ A user with exactly one organization can omit the organization header. With seve
 | Several memberships, no slug | `400 ORG_SLUG_REQUIRED` |
 | Unknown slug, or a value that cannot be a slug | `404 ORG_SLUG_INVALID` |
 | Existing organization without membership, or with a disabled one | `403 ORG_FORBIDDEN` |
-| Valid membership | Request proceeds under that organization and role |
+| Membership, but a personal key an Owner or Admin blocked there | `403 API_KEY_BLOCKED` |
+| Membership, but a personal key whose holder may not hold one there | `403 API_KEY_NOT_ADMITTED` (contract 3.54.0) |
+| Valid membership that admits the key | Request proceeds under that organization and role |
 
-Each of the three refusals lists the organizations you can select in `data.organizations`, as `slug` and `name` pairs. Disabled memberships are left out, and so are the organizations that blocked this key, so the list is empty when none remains. Retry with one of the listed slugs.
+Each of these refusals lists the organizations you can select in `data.organizations`, as `slug` and `name` pairs. Disabled memberships are left out, and so are the organizations that blocked this key or don't admit it, so the list is empty when none remains. Retry with one of the listed slugs.
+
+A personal key works in an organization only while its holder is an Owner, Admin, or Developer there, or holds a live `tale:models.api`, `tale:notifications.export`, or `tale:rest.act-as` grant there; a role in another organization doesn't count. The check runs on every request, so a grant or its revocation counts from the next one ([Where your key works](/platform/admin/api-keys#where-your-key-works)).
 
 `GET /api/v1/me` also returns the membership list as `organizations`; for a key that works in one organization only, that is the one organization, with the role the key acts with. Its `key.expiresAt` is epoch milliseconds, or `null` for a non-expiring key: rotate unattended credentials before expiry causes `401`. `key.name` identifies the credential in use, and `key.owner.kind` says whose it is: `user` for a person's own key, `member`, `team`, `project`, or `organization`, with the team or project under `key.owner.team` and `key.owner.project`. A team's, a project's, or the organization's key has no address, so its `user.email` is empty.
 
@@ -1105,6 +1109,7 @@ On the Anthropic route, which also sets a `request-id` header:
 
 | Status | `code` | Meaning |
 | --- | --- | --- |
+| **403** | `API_KEY_NOT_ADMITTED` | The personal key's holder may not hold a key in this organization ([Authentication](#authentication)). |
 | **403** | `MODEL_API_DISABLED` | The organization has not turned the endpoints on. |
 | **403** | `MODEL_API_FORBIDDEN` | The key holder's role cannot call them, and the holder has no live `tale:models.api` grant. |
 | **403** | `MODEL_API_MODEL_FORBIDDEN` | The organization's model access blocks the model for the key holder. |

@@ -15,6 +15,7 @@ import { buildSessionCookie } from '../core/enterprise_sso/login/finish_login.ts
 import { createSsoUserSession } from '../domains/sso/service.ts';
 import {
   cookieHeaderFrom,
+  grantKeyCompetence,
   ITEST_PASSWORD,
 } from '../integration-lane-helpers.ts';
 import type { Auth } from './auth.ts';
@@ -227,6 +228,36 @@ export async function checkOrganizationSessionAuthority(
     WHERE user_id = ${userId} AND org_id = ${orgA}
       AND type = 'api_key_created'
   `;
+  // The right to hold the key is judged on every call (APIKEY-R14): losing
+  // the role refuses the next one, naming no organization, and a grant here
+  // lets the one after in.
+  const ownSeatRole = async (role: string) => {
+    await sql`
+      UPDATE "member" SET "role" = ${role}
+      WHERE "organizationId" = ${orgA} AND "userId" = ${userId}
+    `;
+  };
+  await ownSeatRole('member');
+  const ownDemoted = await meWith();
+  const ownDemotedBody = z
+    .looseObject({
+      code: z.string(),
+      data: z.looseObject({ organizations: z.array(z.unknown()) }),
+    })
+    .safeParse(await ownDemoted.json().catch(() => null));
+  const ownGrantId = await grantKeyCompetence(sql, { orgId: orgA, userId });
+  const ownGranted = await meWith();
+  await sql`DELETE FROM app.competence_records WHERE id = ${ownGrantId}`;
+  await ownSeatRole('owner');
+  record(
+    'auth authority: a key made after single sign-on stops once its person may hold none here, and a grant restores it (APIKEY-R14)',
+    ownDemoted.status === 403 &&
+      ownDemotedBody.success &&
+      ownDemotedBody.data.code === 'API_KEY_NOT_ADMITTED' &&
+      ownDemotedBody.data.data.organizations.length === 0 &&
+      ownGranted.status === 200,
+    `demoted=${ownDemoted.status}/${ownDemotedBody.success ? ownDemotedBody.data.code : '?'} (want 403 API_KEY_NOT_ADMITTED), granted=${ownGranted.status} (want 200)`,
+  );
   const ownEnded = await fetch(
     `${base}/api/app/api-keys/${encodeURIComponent(ownId)}?orgId=${encodeURIComponent(orgA)}`,
     { method: 'DELETE', headers: { cookie: ownCookie, origin: base } },

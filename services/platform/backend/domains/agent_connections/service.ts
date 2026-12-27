@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import type { Sql, TransactionSql } from 'postgres';
 
 import { AGENT_CONNECTION_HINT_ENTITY } from '../../../lib/shared/hint-entities.ts';
-import { mayConnectAgentIn } from '../../auth/api-key-create-gate.ts';
+import { mayHoldApiKeyIn } from '../../auth/api-key-create-gate.ts';
 import { isAdminRole } from '../../auth/membership.ts';
 import {
   splitEmailForAudit,
@@ -293,7 +293,7 @@ export async function readAgentConnectionAccess(
   args: { organizationId: string; userId: string; role: string },
 ): Promise<{ mayConnect: boolean; holdsConnection: boolean }> {
   const [mayConnect, held] = await Promise.all([
-    mayConnectAgentIn(db, { ...args, role: args.role.toLowerCase() }),
+    mayHoldApiKeyIn(db, { ...args, role: args.role.toLowerCase() }),
     db<{ id: string }[]>`
       SELECT id FROM app.agent_connections
       WHERE org_id = ${args.organizationId} AND user_id = ${args.userId}

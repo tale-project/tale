@@ -1243,6 +1243,17 @@ Restore any toggled setting after the run.
   API** offers no **Create API key**, and the same org-door request answers
   403 `API_KEY_CREATE_FORBIDDEN`; signed in to B with a password, the
   personal-key door still makes the key.
+- [ ] `SET-B52` · **A role elsewhere lets no key in here** — as a person who
+  is an Admin of organization B and a Member of A without a competence, make
+  a key in B after a password sign-in (SET-F32) → `GET /api/v1/me` with the
+  key and B's `X-Organization-Slug` answers 200; with A's slug it answers
+  403 `API_KEY_NOT_ADMITTED`, naming the roles and competences it takes and
+  listing B alone. `POST /api/v1/mcp` and `GET /api/v1/openai/models` with
+  A's slug answer the same code, the second in the OpenAI error shape. As
+  A's Admin grant them **Export notifications** (**Settings → Governance →
+  Competences**) → the same call to A answers 200 with the role `member`;
+  revoke it → the next call answers 403 again, and B still answers 200. A
+  key A's Admin makes for them there (SET-F77) answers 200 without a grant.
 - [ ] `SET-B48` · **Who may block a member's own key** — as an Admin, open an
   Owner's row actions → **Personal API keys** → The Owner's keys are listed
   with no **Block**, under a note that only an Owner can block them
@@ -1450,8 +1461,8 @@ Restore any toggled setting after the run.
   → 403 with code `API_KEY_CREATE_FORBIDDEN`, and no key named `probe` exists.
   Have an Admin grant **Export notifications** → after a reload **API** shows
   **REST** alone, without **Models**, and **Create API key** there makes a key.
-  Revoke the grant → the key keeps working with the Member's role, and a
-  second create is refused again; **REST** stays, listing the key without
+  Revoke the grant → the key's next call answers 403
+  `API_KEY_NOT_ADMITTED`, and a second create is refused again; **REST** stays, listing the key without
   **Create API key**, until the Member revokes it.
 - [ ] `SET-B28` · **Workspace cleanup's bounds** — `/dashboard/{org}/settings/sandboxes`
   → **Days without use** (`sandboxes.cleanup.unusedDays`) → `0`, `3651` or

@@ -200,6 +200,7 @@ Every refusal comes in the error shape of the interface you called, so your SDK 
 | --- | --- |
 | `401 UNAUTHORIZED` | Send the key as `Authorization: Bearer`, never as `x-api-key`. For Claude Code, set `ANTHROPIC_AUTH_TOKEN` and unset `ANTHROPIC_API_KEY`; for the Anthropic SDKs, pass the key as `auth_token` or `authToken`. A revoked or expired key answers `401` too. |
 | `400 ORG_SLUG_REQUIRED` | You belong to several organizations. Send `X-Organization-Slug`. |
+| `403 API_KEY_NOT_ADMITTED` | Your personal key doesn't work in this organization. Ask one of its Admins to grant **Call models over the API** ([Where your key works](/platform/admin/api-keys#where-your-key-works)). |
 | `403 MODEL_API_DISABLED` | The organization has not turned the endpoints on. Ask an Admin. |
 | `403 MODEL_API_FORBIDDEN` | Your role cannot call them. Ask an Admin to grant **Call models over the API**. |
 | `404 MODEL_API_MODEL_UNKNOWN` | The id is not on your list. Copy one from `GET /api/v1/openai/models` or the **Models** tab, provider slug included. |

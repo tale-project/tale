@@ -19,6 +19,7 @@ import { randomUUID } from 'node:crypto';
 import type { Sql } from 'postgres';
 import { z } from 'zod';
 
+import { grantKeyCompetence } from '../../integration-lane-helpers.ts';
 import {
   RATE_LIMITS,
   setRateLimitClockForTests,
@@ -64,26 +65,13 @@ export async function checkVersionDoors(
     return minted.success ? minted.data.key : '';
   };
   const ownerKey = await mintKey(cookie, `itest-doors-owner-${suffix}`);
-  // A member's key arises in production from a developer later moved to a
-  // lower role: seat the member as a developer for the create, then back.
-  const seat = await sql<{ role: string }[]>`
-    SELECT "role" FROM "member"
-    WHERE "organizationId" = ${orgId} AND "userId" = ${member.userId}
-  `;
-  const seatRole = seat[0]?.role ?? 'member';
-  await sql`
-    UPDATE "member" SET "role" = 'developer'
-    WHERE "organizationId" = ${orgId} AND "userId" = ${member.userId}
-  `;
-  let memberKey = '';
-  try {
-    memberKey = await mintKey(member.cookie, `itest-doors-member-${suffix}`);
-  } finally {
-    await sql`
-      UPDATE "member" SET "role" = ${seatRole}
-      WHERE "organizationId" = ${orgId} AND "userId" = ${member.userId}
-    `;
-  }
+  // The member holds a competence that is used with a key, so the door lets
+  // their key in and their role decides (APIKEY-R14).
+  await grantKeyCompetence(sql, { orgId, userId: member.userId });
+  const memberKey = await mintKey(
+    member.cookie,
+    `itest-doors-member-${suffix}`,
+  );
 
   let rpcId = 900;
   /** One MCP tool call: whether it was refused, and the JSON it answered. */

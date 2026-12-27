@@ -17,14 +17,14 @@ import {
   agentConsentGate,
   agentConsentReferenceId,
 } from './agent-consent.ts';
-import { mayConnectAgentIn } from './api-key-create-gate.ts';
+import { mayHoldApiKeyIn } from './api-key-create-gate.ts';
 import { findOrganizationMember } from './membership.ts';
 
 vi.mock('./membership.ts', () => ({
   findOrganizationMember: vi.fn(),
 }));
 vi.mock('./api-key-create-gate.ts', () => ({
-  mayConnectAgentIn: vi.fn(),
+  mayHoldApiKeyIn: vi.fn(),
 }));
 vi.mock('../domains/two_factor/service.ts', () => ({
   evaluateTwoFactorEnforcement: vi.fn(),
@@ -117,7 +117,7 @@ beforeEach(() => {
     userId: 'user-ada',
     role: 'developer',
   });
-  vi.mocked(mayConnectAgentIn).mockResolvedValue(true);
+  vi.mocked(mayHoldApiKeyIn).mockResolvedValue(true);
   vi.mocked(evaluateTwoFactorEnforcement).mockResolvedValue({
     decision: 'allow',
   } as never);
@@ -264,14 +264,14 @@ describe('connecting an agent to an organization [AGCONN-R7]', () => {
   });
 
   it('refuses a person who may not connect an agent in this organization, asking about this organization and role', async () => {
-    vi.mocked(mayConnectAgentIn).mockResolvedValueOnce(false);
+    vi.mocked(mayHoldApiKeyIn).mockResolvedValueOnce(false);
     const { handle, deps } = setup();
     const answer = await agentConsentGate(consent(choose()), deps, handle);
     expect(await refusal(answer)).toMatchObject({
       status: 403,
       code: 'AGENT_CONNECT_FORBIDDEN',
     });
-    expect(mayConnectAgentIn).toHaveBeenCalledWith(deps.sql, {
+    expect(mayHoldApiKeyIn).toHaveBeenCalledWith(deps.sql, {
       organizationId: ORG,
       userId: 'user-ada',
       role: 'developer',

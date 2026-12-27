@@ -26,7 +26,7 @@ import {
   connectAgent,
 } from '../domains/agent_connections/service.ts';
 import { evaluateTwoFactorEnforcement } from '../domains/two_factor/service.ts';
-import { mayConnectAgentIn } from './api-key-create-gate.ts';
+import { mayHoldApiKeyIn } from './api-key-create-gate.ts';
 import { findOrganizationMember } from './membership.ts';
 
 /**
@@ -247,7 +247,7 @@ export async function agentConsentGate(
     );
   }
   if (
-    !(await mayConnectAgentIn(deps.sql, {
+    !(await mayHoldApiKeyIn(deps.sql, {
       organizationId,
       userId: user.id,
       role,

@@ -8,7 +8,7 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { mayConnectAgentIn } from '../../auth/api-key-create-gate.ts';
+import { mayHoldApiKeyIn } from '../../auth/api-key-create-gate.ts';
 import { emitHintInTx } from '../../realtime/outbox.ts';
 import { createAuditLog } from '../audit_logs/service.ts';
 import { endAgentConnectionsAndTellInTx } from './end-and-tell.ts';
@@ -24,7 +24,7 @@ import {
 import { recordingSql } from './test-helpers.ts';
 
 vi.mock('../../auth/api-key-create-gate.ts', () => ({
-  mayConnectAgentIn: vi.fn(() => Promise.resolve(false)),
+  mayHoldApiKeyIn: vi.fn(() => Promise.resolve(false)),
 }));
 vi.mock('../audit_logs/service.ts', () => ({
   createAuditLog: vi.fn(() => Promise.resolve('audit-1')),
@@ -285,7 +285,7 @@ describe('listing the connections of an organization [AGCONN-R1]', () => {
 
 describe('what a person has to do with agents in an organization [AGCONN-R23]', () => {
   const access = (role: string, held: boolean, mayConnect = false) => {
-    vi.mocked(mayConnectAgentIn).mockResolvedValue(mayConnect);
+    vi.mocked(mayHoldApiKeyIn).mockResolvedValue(mayConnect);
     const { sql, statements } = recordingSql(() =>
       held ? [{ id: 'conn-1' }] : [],
     );
@@ -299,7 +299,7 @@ describe('what a person has to do with agents in an organization [AGCONN-R23]', 
   it('says whether the person may connect an agent here, by the consent gate’s own rule for this organization and the role they hold in it', async () => {
     const may = await access('Developer', false, true);
     expect(may.answer).toEqual({ mayConnect: true, holdsConnection: false });
-    expect(vi.mocked(mayConnectAgentIn).mock.calls[0]?.[1]).toEqual({
+    expect(vi.mocked(mayHoldApiKeyIn).mock.calls[0]?.[1]).toEqual({
       organizationId: 'org-1',
       userId: 'user-ada',
       role: 'developer',

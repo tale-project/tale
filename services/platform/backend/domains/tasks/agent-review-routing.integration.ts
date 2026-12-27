@@ -14,6 +14,7 @@ import {
 } from '@tale/shared/schemas/task-review';
 import type { Sql, TransactionSql } from 'postgres';
 
+import { grantKeyCompetence } from '../../integration-lane-helpers.ts';
 import { clearOrgConfigCaches } from '../../lib/org-config.ts';
 import { pgTaskStore } from '../connectors/task-store.ts';
 import {
@@ -780,6 +781,8 @@ export async function checkAgentTaskReviewRouting(
     const roles = await sql<
       { role: string }[]
     >`SELECT role FROM "member" WHERE "organizationId" = ${ctx.orgId} AND "userId" = ${ctx.userId}`;
+    // The key stays admitted while its holder is a Member (APIKEY-R14).
+    const keyGrantId = await grantKeyCompetence(sql, ctx);
     await sql`UPDATE "member" SET role = 'member' WHERE "organizationId" = ${ctx.orgId} AND "userId" = ${ctx.userId}`;
     try {
       const changed = await json(`tasks/${memberCard}`, {
@@ -825,6 +828,7 @@ export async function checkAgentTaskReviewRouting(
       );
     } finally {
       await sql`UPDATE "member" SET role = ${roles[0]?.role ?? 'owner'} WHERE "organizationId" = ${ctx.orgId} AND "userId" = ${ctx.userId}`;
+      await sql`DELETE FROM app.competence_records WHERE id = ${keyGrantId}`;
     }
     await configure(reviewer, null);
 

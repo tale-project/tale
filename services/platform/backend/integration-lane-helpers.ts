@@ -51,6 +51,30 @@ export function everyLaneRequired(
   return env.ITEST_REQUIRE_ALL_LANES === '1';
 }
 
+/**
+ * Grant a member the right to hold a personal API key in one organization
+ * (APIKEY-R14) through the competence that opens least else, Export
+ * notifications: a lane that proves what a door refuses a lower role's key
+ * needs the key let in first. Answers the grant's id, or '' when the member
+ * already held a live one.
+ */
+export async function grantKeyCompetence(
+  sql: Sql,
+  seat: { orgId: string; userId: string },
+): Promise<string> {
+  const rows = await sql<{ id: string }[]>`
+    INSERT INTO app.competence_records (
+      org_id, user_id, competence, granted_by, granted_at_ms
+    ) VALUES (
+      ${seat.orgId}, ${seat.userId}, 'tale:notifications.export',
+      ${seat.userId}, ${Date.now()}
+    )
+    ON CONFLICT DO NOTHING
+    RETURNING id
+  `;
+  return rows[0]?.id ?? '';
+}
+
 /** The lane names `ITEST_LANES` asks for, or null for the full run. */
 export function requestedLanes(
   env: NodeJS.ProcessEnv = process.env,

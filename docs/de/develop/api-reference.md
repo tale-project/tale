@@ -58,9 +58,13 @@ Bei genau einer Organisation ist der Organisations-Header optional. Mit mehreren
 | Mehrere Mitgliedschaften, kein Slug | `400 ORG_SLUG_REQUIRED` |
 | Unbekannter Slug oder ein Wert, der kein Slug sein kann | `404 ORG_SLUG_INVALID` |
 | Vorhandene Organisation ohne Mitgliedschaft oder mit deaktivierter Mitgliedschaft | `403 ORG_FORBIDDEN` |
-| Gültige Mitgliedschaft | Anfrage läuft mit Organisation und Rolle weiter |
+| Mitgliedschaft, aber ein persönlicher Schlüssel, den ein Inhaber oder Admin dort blockiert hat | `403 API_KEY_BLOCKED` |
+| Mitgliedschaft, aber ein persönlicher Schlüssel, dessen Inhaber dort keinen haben darf | `403 API_KEY_NOT_ADMITTED` (Vertrag 3.54.0) |
+| Gültige Mitgliedschaft, die den Schlüssel zulässt | Anfrage läuft mit Organisation und Rolle weiter |
 
-Jede dieser drei Ablehnungen nennt in `data.organizations` die Organisationen, die du wählen kannst, jeweils als Paar aus `slug` und `name`. Deaktivierte Mitgliedschaften fehlen darin, ebenso die Organisationen, die diesen Schlüssel gesperrt haben; bleibt keine übrig, ist die Liste leer. Wiederhole die Anfrage mit einem der genannten Slugs.
+Jede dieser Ablehnungen nennt in `data.organizations` die Organisationen, die du wählen kannst, jeweils als Paar aus `slug` und `name`. Deaktivierte Mitgliedschaften fehlen darin, ebenso die Organisationen, die diesen Schlüssel blockiert haben oder nicht zulassen; bleibt keine übrig, ist die Liste leer. Wiederhole die Anfrage mit einem der genannten Slugs.
+
+Ein persönlicher Schlüssel funktioniert in einer Organisation nur, solange die Person, der er gehört, dort Inhaber, Admin oder Entwickler ist oder dort eine gültige Zuweisung von `tale:models.api`, `tale:notifications.export` oder `tale:rest.act-as` hat; eine Rolle in einer anderen Organisation zählt nicht. Tale prüft das bei jeder Anfrage, daher wirken eine Zuweisung und ihr Widerruf ab der nächsten ([Wo dein Schlüssel funktioniert](/de/platform/admin/api-keys#where-your-key-works)).
 
 `GET /api/v1/me` liefert die Mitgliedschaften auch als `organizations`; bei einem Schlüssel, der nur in einer Organisation gilt, ist das diese eine Organisation, mit der Rolle, als die der Schlüssel handelt. `key.expiresAt` enthält Unixzeit in Millisekunden oder `null` bei unbegrenzter Gültigkeit. Rotiere unbeaufsichtigte Zugangsdaten vor dem Ablauf, bevor `401` den Dienst unterbricht. `key.name` benennt den verwendeten Schlüssel, und `key.owner.kind` sagt, wem er gehört: `user` für den eigenen Schlüssel einer Person, `member`, `team`, `project` oder `organization`, mit dem Team oder Projekt unter `key.owner.team` und `key.owner.project`. Der Schlüssel eines Teams, eines Projekts oder der Organisation hat keine Adresse, deshalb ist sein `user.email` leer.
 
@@ -1132,6 +1136,7 @@ Auf der Anthropic-Route, die zusätzlich den Header `request-id` setzt:
 
 | Status | `code` | Bedeutung |
 | --- | --- | --- |
+| **403** | `API_KEY_NOT_ADMITTED` | Die Person, der der persönliche Schlüssel gehört, darf in dieser Organisation keinen haben ([Authentifizierung](#authentifizierung)). |
 | **403** | `MODEL_API_DISABLED` | Die Organisation hat die Endpunkte nicht eingeschaltet. |
 | **403** | `MODEL_API_FORBIDDEN` | Die Rolle des Schlüsselinhabers darf sie nicht aufrufen, und er hat keine gültige `tale:models.api`-Zuweisung. |
 | **403** | `MODEL_API_MODEL_FORBIDDEN` | Der Modellzugriff der Organisation sperrt das Modell für den Schlüsselinhaber. |

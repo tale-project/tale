@@ -1,5 +1,6 @@
 import type { Sql, TransactionSql } from 'postgres';
 
+import { organizationsAdmittingApiKeys } from '../../auth/api-key-create-gate.ts';
 import {
   findOrganizationMember,
   getUserOrganizations,
@@ -126,23 +127,30 @@ export interface SelectableOrganization {
  * 404 alike say what to send, not only what was wrong. Nothing beyond the
  * caller's own memberships is revealed.
  *
- * Given the personal key that asks, the list leaves out the organizations
- * that blocked that key (APIKEY-R11): it names only where the key works, the
- * same as the `API_KEY_BLOCKED` refusal does, so no refusal can send a
- * client to an organization that would answer it 403 `API_KEY_BLOCKED`.
+ * Given the personal key that asks, the list names only where that key works:
+ * it leaves out the organizations that blocked it (APIKEY-R11) and those
+ * where its holder may not hold a key (APIKEY-R14), so no refusal can send a
+ * client to an organization that would answer it 403 `API_KEY_BLOCKED` or
+ * `API_KEY_NOT_ADMITTED`.
  */
 export async function listSelectableOrganizations(
   sql: Sql,
   userId: string,
   apiKeyId?: string,
 ): Promise<SelectableOrganization[]> {
-  const organizations = (await listUserOrganizations(sql, userId)).flatMap(
-    (org) =>
+  const memberships = await listUserOrganizations(sql, userId);
+  const selectable = (orgs: typeof memberships) =>
+    orgs.flatMap((org) =>
       org.slug === undefined ? [] : [{ slug: org.slug, name: org.name }],
-  );
-  if (apiKeyId === undefined) return organizations;
-  const blocking = await listBlockingOrgSlugs(sql, apiKeyId);
-  return organizations.filter((org) => !blocking.has(org.slug));
+    );
+  if (apiKeyId === undefined) return selectable(memberships);
+  const [admitting, blocking] = await Promise.all([
+    organizationsAdmittingApiKeys(sql, userId, memberships),
+    listBlockingOrgSlugs(sql, apiKeyId),
+  ]);
+  return selectable(
+    memberships.filter((org) => admitting.has(org.organizationId)),
+  ).filter((org) => !blocking.has(org.slug));
 }
 
 export async function getOrganization(
@@ -290,7 +298,9 @@ export async function resolveUserOrganization(
       const organizations = await selectable();
       throw new OrganizationError(
         'ORG_SLUG_REQUIRED',
-        `Send X-Organization-Slug: the key holder belongs to ${memberships.length} organizations (${organizations.map((org) => org.slug).join(', ')})`,
+        organizations.length === 0
+          ? `Send X-Organization-Slug: the key holder belongs to ${memberships.length} organizations, and this key works in none of them`
+          : `Send X-Organization-Slug: the key holder belongs to ${memberships.length} organizations (${organizations.map((org) => org.slug).join(', ')})`,
         400,
         { organizations },
       );

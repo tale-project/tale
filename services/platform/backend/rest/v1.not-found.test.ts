@@ -31,7 +31,7 @@ function fakeSql(): Sql {
       return Promise.resolve([{ value: '1' }]);
     }
     if (text.includes('FROM "member" WHERE "userId"')) {
-      return Promise.resolve([{ organizationId: 'org-1', role: 'member' }]);
+      return Promise.resolve([{ organizationId: 'org-1', role: 'developer' }]);
     }
     if (text.includes('FROM "organization" WHERE "id"')) {
       return Promise.resolve([{ slug: 'acme' }]);
@@ -42,7 +42,7 @@ function fakeSql(): Sql {
           id: 'm-1',
           organizationId: 'org-1',
           userId: 'user-1',
-          role: 'member',
+          role: 'developer',
         },
       ]);
     }

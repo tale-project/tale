@@ -43,10 +43,14 @@ function fakeSql(world: {
   roles?: Record<string, string>;
   /** Whether the key's team or project still exists. */
   targetExists?: boolean;
+  /** Whether org-1 granted the member a key-using competence. */
+  granted?: boolean;
 }): { sql: Sql; statements: string[] } {
   const statements: string[] = [];
   const roles = world.roles ?? { ada: 'admin', mia: 'member' };
   const tag = (strings: TemplateStringsArray, ...values: unknown[]) => {
+    // `sql(list)` builds a fragment; the fake hands the list back as is.
+    if (!('raw' in strings)) return strings;
     const text = strings.join('?').replace(/\s+/g, ' ').trim();
     statements.push(text);
     if (text.includes('FROM "organization"')) {
@@ -68,6 +72,11 @@ function fakeSql(world: {
     }
     if (text.startsWith('SELECT "email" FROM "user"')) {
       return Promise.resolve([{ email: `${String(values[0])}@example.test` }]);
+    }
+    if (text.includes('FROM app.competence_records')) {
+      return Promise.resolve(
+        world.granted === true ? [{ organizationId: 'org-1' }] : [],
+      );
     }
     if (text.includes('FROM "team"') || text.includes('FROM app.projects')) {
       return Promise.resolve(
@@ -169,7 +178,7 @@ describe('resolveBoundKeyCaller', () => {
     ).resolves.toMatchObject({ ok: true, role: 'admin', userId: 'mia' });
   });
 
-  it('keeps the key a member made for themselves acting as them while they stay, whatever their role [APIKEY-R13]', async () => {
+  it('keeps the key a member made for themselves acting as them while they stay and may hold a key here [APIKEY-R13]', async () => {
     const args = {
       owner: owner('member', { createdBy: 'mia' }),
       userId: KEY_USER,
@@ -178,7 +187,10 @@ describe('resolveBoundKeyCaller', () => {
     // No Owner or Admin above Mia made it: none is asked about, and none
     // has to stay.
     for (const role of ['member', 'developer', 'admin', 'owner']) {
-      const { sql, statements } = fakeSql({ roles: { mia: role } });
+      const { sql, statements } = fakeSql({
+        roles: { mia: role },
+        granted: role === 'member',
+      });
       await expect(resolveBoundKeyCaller(sql, args)).resolves.toEqual({
         ok: true,
         organizationId: 'org-1',
@@ -201,6 +213,42 @@ describe('resolveBoundKeyCaller', () => {
         code: 'ORG_FORBIDDEN',
         organizations: [],
       });
+    }
+  });
+
+  it('refuses the key a member made for themselves once they may hold none here, listing no organization [APIKEY-R14]', async () => {
+    for (const role of ['member', 'editor']) {
+      await expect(
+        resolveBoundKeyCaller(fakeSql({ roles: { mia: role } }).sql, {
+          owner: owner('member', { createdBy: 'mia' }),
+          userId: KEY_USER,
+          orgSlugHeader: undefined,
+        }),
+      ).resolves.toEqual({
+        ok: false,
+        status: 403,
+        message: expect.stringContaining(
+          'Organization "acme" does not admit this API key',
+        ) as string,
+        code: 'API_KEY_NOT_ADMITTED',
+        organizations: [],
+      });
+    }
+  });
+
+  it('never asks about the right for a key an Owner or Admin made, or one that is no person [APIKEY-R14]', async () => {
+    for (const kind of ['member', 'team', 'project', 'organization'] as const) {
+      const { sql, statements } = fakeSql({});
+      await expect(
+        resolveBoundKeyCaller(sql, {
+          owner: owner(kind),
+          userId: KEY_USER,
+          orgSlugHeader: undefined,
+        }),
+      ).resolves.toMatchObject({ ok: true });
+      expect(
+        statements.some((text) => text.includes('competence_records')),
+      ).toBe(false);
     }
   });
 

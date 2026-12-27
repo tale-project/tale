@@ -82,6 +82,7 @@ import { createSql } from './db/sql.ts';
 import { checkAgentConnections } from './domains/agent_connections/agent-connections.integration.ts';
 import { checkAgentLifecycle } from './domains/agent_connections/agent-lifecycle.integration.ts';
 import { checkImageHoldIdentity } from './domains/agent_tools/image-billing.integration.ts';
+import { checkApiKeyAdmission } from './domains/api_keys/admission.integration.ts';
 import { checkApiKeyOrgBlocks } from './domains/api_keys/blocks.integration.ts';
 import { checkApiKeyOwners } from './domains/api_keys/owners.integration.ts';
 import { checkApprovalDecisionResume } from './domains/approvals/decide-resume.integration.ts';
@@ -228,6 +229,7 @@ import { checkVideoLinkComposerChips } from './domains/video_links/composer-chip
 import { checkRenderFailedCreate } from './domains/websites/render-failed-create.integration.ts';
 import { closeServerGracefully } from './http-shutdown.ts';
 import {
+  grantKeyCompetence,
   AUDIT_WRITE_ORDER,
   awaitOrgScaffold,
   connectSse,
@@ -808,36 +810,19 @@ async function signUpOrgMember(
 }
 
 /**
- * Run `mint` — an API-key create over HTTP — with `seat.userId` seated as a
- * developer of `seat.orgId`, then put their role back. The create gate
- * admits owners, admins, developers and the holders of a competence that is
- * used with a key; a lane that proves a door refuses a lower role's key makes
- * that key the way one arises in production, from a developer later moved
- * to a lower role.
+ * Run `mint` — an API-key create over HTTP — once `seat.userId` holds a
+ * competence in `seat.orgId` that is used with a key. The create gate and
+ * the REST door admit owners, admins, developers and the holders of such a
+ * competence (APIKEY-R14); a lane that proves a door refuses a lower role's
+ * key keeps the grant, so the key is let in and the role is what refuses.
  */
 async function asKeyCreator<T>(
   sql: Sql,
   seat: { orgId: string; userId: string },
   mint: () => Promise<T>,
 ): Promise<T> {
-  const rows = await sql<{ role: string }[]>`
-    SELECT "role" FROM "member"
-    WHERE "organizationId" = ${seat.orgId} AND "userId" = ${seat.userId}
-  `;
-  const role = rows[0]?.role;
-  if (role === undefined) return await mint();
-  await sql`
-    UPDATE "member" SET "role" = 'developer'
-    WHERE "organizationId" = ${seat.orgId} AND "userId" = ${seat.userId}
-  `;
-  try {
-    return await mint();
-  } finally {
-    await sql`
-      UPDATE "member" SET "role" = ${role}
-      WHERE "organizationId" = ${seat.orgId} AND "userId" = ${seat.userId}
-    `;
-  }
+  await grantKeyCompetence(sql, seat);
+  return await mint();
 }
 
 async function checkAuthAndSse(
@@ -67219,6 +67204,10 @@ async function main(): Promise<void> {
       [
         'checkApiKeyOwners',
         () => checkApiKeyOwners(sql, baseUrl, authCtx, record),
+      ],
+      [
+        'checkApiKeyAdmission',
+        () => checkApiKeyAdmission(sql, baseUrl, authCtx, record),
       ],
       [
         'checkApiKeyOrgBlocks',

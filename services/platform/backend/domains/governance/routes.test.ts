@@ -29,7 +29,7 @@ const {
   getSandboxDeploymentLimits,
   getUserTeamIds,
   listModelApiModels,
-  mayConnectAgentIn,
+  mayHoldApiKeyIn,
   mayCreateApiKeys,
   restoreSoftDeletedRow,
   syncRagDocumentScope,
@@ -49,7 +49,7 @@ const {
   getSandboxDeploymentLimits: vi.fn(),
   getUserTeamIds: vi.fn(),
   listModelApiModels: vi.fn(),
-  mayConnectAgentIn: vi.fn(),
+  mayHoldApiKeyIn: vi.fn(),
   mayCreateApiKeys: vi.fn(),
   restoreSoftDeletedRow: vi.fn(),
   syncRagDocumentScope: vi.fn(),
@@ -74,7 +74,7 @@ vi.mock('../sandbox/limits.ts', () => ({ getSandboxDeploymentLimits }));
 vi.mock('../sandbox/unused-rule.ts', () => ({ recordUnusedWorkspaceRule }));
 vi.mock('../model_api/models.ts', () => ({ listModelApiModels }));
 vi.mock('../../auth/api-key-create-gate.ts', () => ({
-  mayConnectAgentIn,
+  mayHoldApiKeyIn,
   mayCreateApiKeys,
 }));
 vi.mock('../../auth/membership.ts', async (importOriginal) => ({
@@ -743,7 +743,7 @@ describe('GET /my/api-keys', () => {
       caller.role = 'member';
       caller.realm = null;
       mayCreateApiKeys.mockReset().mockResolvedValue(mayCreate);
-      mayConnectAgentIn.mockReset();
+      mayHoldApiKeyIn.mockReset();
       const keyReads: { text: string; values: unknown[] }[] = [];
       const sql = (async (
         strings: TemplateStringsArray,
@@ -763,7 +763,7 @@ describe('GET /my/api-keys', () => {
       // which only their binding names, the key authenticating as an
       // identity of its own.
       expect(mayCreateApiKeys).toHaveBeenCalledWith(expect.anything(), 'u1');
-      expect(mayConnectAgentIn).not.toHaveBeenCalled();
+      expect(mayHoldApiKeyIn).not.toHaveBeenCalled();
       expect(keyReads.map((read) => read.values)).toEqual([['u1', 'o1', 'u1']]);
       // Two probes, each on its own index: the person's own keys, then the
       // keys made for them here.
@@ -781,7 +781,7 @@ describe('GET /my/api-keys', () => {
       caller.role = 'developer';
       caller.realm = 'o1';
       mayCreateApiKeys.mockReset();
-      mayConnectAgentIn.mockReset().mockResolvedValue(mayCreate);
+      mayHoldApiKeyIn.mockReset().mockResolvedValue(mayCreate);
       const sql = (async () => []) as never;
       const res = await createGovernanceRoutes({
         sql,
@@ -790,7 +790,7 @@ describe('GET /my/api-keys', () => {
       expect(await res.json()).toEqual({ mayCreate, holdsKeys: false });
       // A role or a grant in another organization never counts: a key made
       // from this session works here alone.
-      expect(mayConnectAgentIn).toHaveBeenCalledWith(expect.anything(), {
+      expect(mayHoldApiKeyIn).toHaveBeenCalledWith(expect.anything(), {
         organizationId: 'o1',
         userId: 'u1',
         role: 'developer',

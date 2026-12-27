@@ -227,8 +227,8 @@ const contactPatchBody = blankStringsAsNull(
   contactFieldsSchema.extend(expectedUpdatedAtField),
 );
 
-/** Whose key it is: a person's own (`user`, every organization they belong
- * to), one made for a member, or a team's, a project's or the
+/** Whose key it is: a person's own (`user`, each of their organizations that
+ * admits it), one made for a member, or a team's, a project's or the
  * organization's own — the last four work in one organization only. */
 interface KeyOwnerFacts {
   kind: 'user' | 'member' | 'team' | 'project' | 'organization';

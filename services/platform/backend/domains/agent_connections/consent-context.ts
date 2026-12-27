@@ -9,7 +9,7 @@ import {
   scopeCeilingForRole,
   scopesOf,
 } from '../../../lib/shared/agent-access.ts';
-import { mayConnectAgentIn } from '../../auth/api-key-create-gate.ts';
+import { mayHoldApiKeyIn } from '../../auth/api-key-create-gate.ts';
 import { evaluateTwoFactorEnforcement } from '../two_factor/service.ts';
 import {
   type AgentClientIdentity,
@@ -131,7 +131,7 @@ export async function readAgentConsentContext(
     const seat =
       role === 'disabled'
         ? false
-        : await mayConnectAgentIn(sql, {
+        : await mayHoldApiKeyIn(sql, {
             organizationId: membership.id,
             userId: args.userId,
             role,

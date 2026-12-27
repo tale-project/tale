@@ -3,8 +3,8 @@
 > **Prefix** `APIKEY-` · **Docs** [`admin/api-keys`](../../../../../docs/en/platform/admin/api-keys.md)
 
 An API key lets a program call Tale's REST API, its MCP server and its model endpoints. A person
-can make their own key, which works wherever they are a member — or, signed in through single
-sign-on or an authenticating proxy, in that one organization. An Owner or Admin can also make a
+can make their own key, which works in each of their organizations that lets them hold one — or,
+signed in through single sign-on or an authenticating proxy, in that one organization. An Owner or Admin can also make a
 key for another member, for a team, for a project or for the organization itself; such a key
 works in that one organization only. These rules cover who can make which key, what a key acts
 as and reaches, when it stops working, who sees it, and whose limits its spend counts toward.
@@ -14,7 +14,7 @@ A project's own limit, which binds its keys too, is the governance spec's (`GOV-
 
 | Key for          | Who makes it                  | Acts as                              | Works in                         |
 | ---------------- | ----------------------------- | ------------------------------------ | -------------------------------- |
-| Yourself         | anyone the create rule admits | you, with your role                  | every organization you belong to |
+| Yourself         | anyone the create rule admits | you, with your role                  | every organization of yours that admits it (`APIKEY-R14`) |
 | Yourself, signed in through single sign-on or a proxy | anyone the create rule admits here | you, with your role here | this organization |
 | Another member   | an Owner or Admin             | that member, with their role         | this organization                |
 | A team           | an Owner or Admin             | its own identity, with a chosen role | this organization                |
@@ -56,9 +56,10 @@ below you, and whenever it leaves someone out it says why.
 ### APIKEY-R13 · A key you make while signed in through single sign-on works here alone
 
 A sign-in through single sign-on or an authenticating proxy covers one organization, and never
-makes a key that works in every organization (`ORG_FORBIDDEN` at the personal-key door). The key
+makes a key that works in several organizations (`ORG_FORBIDDEN` at the personal-key door). The key
 its person makes for themselves is bound to that organization instead: it acts as them, with
-their live role, while they stay an active member there, since no one above them made it.
+their live role, while they stay an active member there who may hold a key (`APIKEY-R14`), since
+no one above them made it.
 Whether they may make one is the create rule read for this organization alone — Owner, Admin or
 Developer here, or a live grant here of a competence used with a key — checked again as the key
 is bound (`API_KEY_CREATE_FORBIDDEN`). They get no notification of their own key; they see it in
@@ -66,8 +67,8 @@ their list and end it there, and an Owner or Admin sees and ends it like every k
 except that an Admin ends no Owner's own key: an Admin acts on nothing of a role above theirs
 (`APIKEY-R3`). The key shares its person's request budget, like every key of theirs, while a key an
 Owner or Admin made for someone has a budget of its own. Such a session ends none of the person's
-keys that work everywhere (`ORG_FORBIDDEN` at the personal-key door), so their list offers no way
-to. A password sign-in still makes a key that works everywhere, at the personal-key door
+keys that are not bound here (`ORG_FORBIDDEN` at the personal-key door), so their list offers no
+way to. A password sign-in still makes a key bound to no organization, at the personal-key door
 (`API_KEY_MEMBER_SELF` at the organization's).
 
 - **Example**: Ada, an admin of Acme and Beta, signs in to Acme through single sign-on and creates
@@ -88,6 +89,28 @@ included.
   Finance team can. She cannot make it an Admin.
 
 ## What a key reaches
+
+### APIKEY-R14 · Your own key works only where you may hold one
+
+Each organization decides for itself who may hold a key there: its Owners, Admins and Developers,
+and a member holding a live grant there of a competence used with a key (Call models over the API,
+Export notifications, Act for another member) while their seat is not disabled. A role or a grant
+in another organization never counts. Every call of a person's own key is judged by this rule on
+REST, the MCP server and the model endpoints, so a role or grant given or taken away counts from
+the next call, with no new key. Where the holder may hold none, the call is refused
+(`API_KEY_NOT_ADMITTED`): the answer names the roles and competences it takes and lists the
+organizations where the key works. Membership is judged first, then a block (`APIKEY-R11`), then
+this right. The key someone made for themselves after single sign-on (`APIKEY-R13`) is judged the
+same way in its one organization, and its refusal lists none. A key an Owner or Admin made for a
+member (`APIKEY-R2`), and a team's, a project's or the organization's key, never is: an Owner or
+Admin there decided on it. Making a key of your own takes the right in at least one of your
+organizations, since the key belongs to you; connecting a coding agent takes it in the
+organization you connect to (`AGCONN-R7`).
+
+- **Example**: Mia is an Admin of Beta and a Member of Acme without a grant. Her own key works in
+  Beta; its call to Acme is refused with `API_KEY_NOT_ADMITTED`, listing `beta`. Ada grants her
+  Export notifications in Acme → the next call works, as a Member; Ada revokes it → the call
+  after that is refused again.
 
 ### APIKEY-R5 · A key made for others works in its own organization alone
 
@@ -168,8 +191,8 @@ list is refused (`INVALID_QUERY`).
 
 ### APIKEY-R11 · An Owner or Admin blocks a member's own key in this organization alone
 
-A person's own key works in every organization they belong to. An Owner or Admin of one of them
-can block it there, from the member's row in Settings > Members: its next request against that
+A person's own key works in each of their organizations that admits it (`APIKEY-R14`). An Owner or
+Admin of one of them can block it there, from the member's row in Settings > Members: its next request against that
 organization is refused (`API_KEY_BLOCKED`, which lists the organizations it still works in;
 the door's other refusals for the key list only those too), while the block does not reach the holder's other organizations and the holder keeps it. The same
 roles lift the block. An Admin cannot block an Owner's key or lift its block, an Owner can do
@@ -201,12 +224,15 @@ an active user.
 
 ## Not yet
 
+- **Showing where a key is not admitted**: Settings > API, `GET /me`, All keys in this
+  organization and a member's Personal API keys do not yet say that a key's holder may hold none
+  here (`APIKEY-R14`); the refused call does.
 - **Renaming a key, or changing its role or expiry** after it is made: make a new key and end the
   old one.
 - **Revoking a key, or blocking it here, stops what it would start, not what it started**: a run
   in flight, a REST message already accepted or an answer already streaming finishes and spends
   as the key.
-- **Where a blocked key still works, on the model endpoints**: their refusal keeps the code and
+- **Where a refused key still works, on the model endpoints**: their refusal keeps the code and
   the message in the interface's own error shape but drops the list of organizations, which
   only REST and MCP return.
 - **What a project's key starts in its project**: an agent run or an automation it starts there

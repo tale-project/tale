@@ -8606,11 +8606,18 @@ endpoints, \`GET /me\`, \`GET /projects\` and the routes under
 \`API_KEY_SCOPE_FORBIDDEN\`. \`GET /api/v1/me\` names whose key it is, as
 \`key.owner\`.
 
-A person's own key — \`key.owner\` \`user\` — works in every organization
-they belong to, unless an Owner or Admin of one has blocked it there: every
-request that resolves to that organization then answers 403
-\`API_KEY_BLOCKED\`, listing under \`data.organizations\` the organizations
-where the key still works.
+A person's own key — \`key.owner\` \`user\` — works in each organization
+they belong to where they may hold one: as its Owner, Admin or Developer,
+or with a live grant there of \`tale:models.api\`,
+\`tale:notifications.export\` or \`tale:rest.act-as\`. A role or grant in
+another organization never counts. Anywhere else, every request that
+resolves to the organization answers 403 \`API_KEY_NOT_ADMITTED\`; the role
+or grant, once given there, lets the same key in from the next request. An
+Owner or Admin can also block such a key in their organization: its
+requests there answer 403 \`API_KEY_BLOCKED\`. Both refusals list under
+\`data.organizations\` the organizations where the key works. A key its
+holder made for themselves after a single sign-on works in that one
+organization, under the same right, and its refusal lists none.
 
 ## Requests
 
@@ -8704,7 +8711,8 @@ UTF-16 code units\`, \`must be one of "a", "b"\` — and a refused \`limit\` or
 too, so branch on \`path\` and the \`code\`, never on the sentence. The door's own refusals are
 \`UNAUTHORIZED\`, \`ORG_SLUG_REQUIRED\`, \`ORG_SLUG_INVALID\`,
 \`ORG_FORBIDDEN\`, \`API_KEY_BLOCKED\` (a person's own key the organization
-blocked), \`API_KEY_SCOPE_FORBIDDEN\` (a project's key outside its
+blocked), \`API_KEY_NOT_ADMITTED\` (a person's own key where its holder may
+hold none), \`API_KEY_SCOPE_FORBIDDEN\` (a project's key outside its
 project), \`INVALID_URL\` (a NUL in the URL), \`URI_TOO_LONG\`,
 \`INVALID_QUERY\`, \`INVALID_LIMIT\`, \`INVALID_CURSOR\`, \`INVALID_BODY\`,
 \`BODY_TOO_LARGE\`, \`METHOD_NOT_ALLOWED\`, \`NOT_FOUND\`, \`RATE_LIMITED\`,
@@ -9859,7 +9867,7 @@ curl -H "Authorization: Bearer <api-key>" \\
                 owner: {
                   type: 'object',
                   description:
-                    'Whose key it is. `user`: a person’s own key, working in every organization they belong to. `member`: a key an Owner or Admin made for that member, working in this organization only. `team`, `project`, `organization`: a key that is not a person — it acts as its own identity with the role it was made with (`organization.role`), in this organization only; a team’s key sees what that team sees, and a project’s key reaches its project alone (any other route answers 403 `API_KEY_SCOPE_FORBIDDEN`). A key bound to one organization needs no `X-Organization-Slug`; one naming another organization answers 403 `ORG_FORBIDDEN`',
+                    'Whose key it is. `user`: a person’s own key, working in each organization they belong to where they may hold one (403 `API_KEY_NOT_ADMITTED` elsewhere). `member`: a key an Owner or Admin made for that member, working in this organization only. `team`, `project`, `organization`: a key that is not a person — it acts as its own identity with the role it was made with (`organization.role`), in this organization only; a team’s key sees what that team sees, and a project’s key reaches its project alone (any other route answers 403 `API_KEY_SCOPE_FORBIDDEN`). A key bound to one organization needs no `X-Organization-Slug`; one naming another organization answers 403 `ORG_FORBIDDEN`',
                   required: ['kind', 'team', 'project'],
                   additionalProperties: false,
                   properties: {
