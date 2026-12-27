@@ -484,10 +484,23 @@ export const dispatchServingAgentSchema = z.object({
 });
 export type DispatchServingAgent = z.infer<typeof dispatchServingAgentSchema>;
 
-/** The agents other projects' dispatches put to work on a board now. */
+/** An agent of another project that a board's tasks name: assigned or
+ * reviewing there, or one that acted, commented or ran there. The board
+ * names it whether or not a dispatch serves it now, and offers it nowhere. */
+export const dispatchHistoryAgentSchema = z.object({
+  agentId: z.string(),
+  name: z.string(),
+});
+export type DispatchHistoryAgent = z.infer<typeof dispatchHistoryAgentSchema>;
+
+/** The other projects' agents a board names: those their dispatches put to
+ * work on it now, and those only its history holds. */
 export const dispatchServingAgentsSchema = z.object({
   agents: z.array(dispatchServingAgentSchema),
+  /** Absent from an older backend. */
+  history: z.array(dispatchHistoryAgentSchema).default([]),
 });
+export type DispatchServingAgents = z.infer<typeof dispatchServingAgentsSchema>;
 
 /**
  * What a project's dispatch is doing, as the app's Dispatch page, the REST

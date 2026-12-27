@@ -7,7 +7,7 @@
  * actually serve them.
  */
 
-import type { DispatchServingAgent } from '@tale/shared/schemas/project-dispatch';
+import type { DispatchServingAgents } from '@tale/shared/schemas/project-dispatch';
 import type {
   ProjectChatAgent,
   SetProjectChatAgentInput,
@@ -228,12 +228,13 @@ export interface ProjectsContract {
     args: { organizationId: string; projectId: string };
     returns: { orgWide: boolean; userIds: string[] };
   };
-  /** The agents other projects' dispatches put to work on this project's
-   * board now: the board names them and offers them to assign and review. */
+  /** The other projects' agents this project's board names: those their
+   * dispatches put to work on it now, which it also offers to assign and
+   * review, and those only its history holds. */
   'projects/queries:listServingAgents': {
     kind: 'query';
     args: { organizationId: string; projectId: string };
-    returns: DispatchServingAgent[];
+    returns: DispatchServingAgents;
   };
   'projects/queries:listProjectAgents': {
     kind: 'query';

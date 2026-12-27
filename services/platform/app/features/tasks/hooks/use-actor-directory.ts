@@ -1,4 +1,7 @@
-import type { DispatchServingAgent } from '@tale/shared/schemas/project-dispatch';
+import type {
+  DispatchHistoryAgent,
+  DispatchServingAgent,
+} from '@tale/shared/schemas/project-dispatch';
 import { useLocale } from '@tale/ui/i18n/locale-provider';
 import { createElement, useMemo, type ReactNode } from 'react';
 
@@ -90,6 +93,7 @@ export interface AssignableActor {
 // renders when a context has no project (and thus no agents) to draw from.
 const EMPTY_AGENT_LIST: AssignableActor[] = [];
 const EMPTY_SERVING: readonly DispatchServingAgent[] = [];
+const EMPTY_HISTORY: readonly DispatchHistoryAgent[] = [];
 const EMPTY_CATALOG = new Map<string, TaskActorCatalogEntry>();
 
 /**
@@ -98,8 +102,10 @@ const EMPTY_CATALOG = new Map<string, TaskActorCatalogEntry>();
  * human-readable display names, and exposes the assignable member/agent lists
  * for the assignee picker. Members come from the org directory; agents are
  * the PROJECT's user-created instances (`projectAgents` rows, from the
- * project Agents tab), so without a `projectId` no agent is assignable and a
- * historical/foreign agent actor reads as a deleted agent. A person the
+ * project Agents tab) and those other projects' dispatches put to work on its
+ * board; another project's agent the board's history holds is named but not
+ * assignable. Without a `projectId` no agent is assignable and every agent
+ * actor reads as a deleted agent. A person the
  * directory does not name reads as a former member once it has answered;
  * no actor is ever named by its raw id. The retired workflow catalog stays
  * empty until automations grow a task-side directory.
@@ -179,7 +185,10 @@ export function useActorDirectory(organizationId: string, projectId?: string) {
       ? { organizationId, projectId }
       : 'skip',
   );
-  const servingAgents = serving.data ?? EMPTY_SERVING;
+  const servingAgents = serving.data?.agents ?? EMPTY_SERVING;
+  // Another project's agents only the board's history holds: they are named,
+  // never offered (the dispatch is off, or no longer reaches the board).
+  const historyAgents = serving.data?.history ?? EMPTY_HISTORY;
   // An empty list is "no agent here" only once both reads settle: the
   // board's own agents and those serving it.
   const agentsLoading = ownAgentsLoading || serving.isLoading;
@@ -216,10 +225,17 @@ export function useActorDirectory(organizationId: string, projectId?: string) {
     ];
   }, [projectAgents, servingAgents]);
   const agentCatalog = useMemo(() => {
-    if (projectAgents.length === 0 && servingAgents.length === 0) {
+    if (
+      projectAgents.length === 0 &&
+      servingAgents.length === 0 &&
+      historyAgents.length === 0
+    ) {
       return EMPTY_CATALOG;
     }
     const map = new Map<string, TaskActorCatalogEntry>();
+    for (const agent of historyAgents) {
+      map.set(agent.agentId, { name: agent.name });
+    }
     for (const agent of servingAgents) {
       map.set(agent.agentId, { name: agent.name });
     }
@@ -234,7 +250,7 @@ export function useActorDirectory(organizationId: string, projectId?: string) {
       });
     }
     return map;
-  }, [projectAgents, servingAgents]);
+  }, [projectAgents, servingAgents, historyAgents]);
   const workflowCatalog = EMPTY_CATALOG;
 
   // The people the resolvers name: a listed member, by display name or else

@@ -1,7 +1,8 @@
 import {
   DISPATCH_DEFAULTS,
   DISPATCH_RUNS_LISTED,
-  type DispatchServingAgent,
+  type DispatchHistoryAgent,
+  type DispatchServingAgents,
   type DispatchAgentRun,
   type DispatchAgentRunCounts,
   type DispatchIdleReason,
@@ -63,14 +64,56 @@ export type { DispatchAgentRun, ProjectDispatchStatus };
 
 const PASSES_SHOWN = 20;
 
-/** The agents other projects' dispatches put to work on this project's
- * board now (`agentsServingProject`), for anyone who reads the project: the
- * board names them and offers them to assign and to review. */
+/**
+ * Other projects' agents this board's tasks name: an assignee, a reviewer, or
+ * one that acted, commented or ran there. History keeps their names when no
+ * dispatch serves the board any more (`TASK-R100`), so only a deleted agent
+ * reads as deleted.
+ */
+async function boardHistoryAgents(
+  sql: Sql,
+  args: { organizationId: string; projectId: string },
+): Promise<DispatchHistoryAgent[]> {
+  return sql<DispatchHistoryAgent[]>`
+    SELECT a.id AS "agentId", a.name
+    FROM app.project_agents a
+    WHERE a.org_id = ${args.organizationId}
+      AND a.project_id <> ${args.projectId}
+      AND a.id IN (
+        WITH board AS (
+          SELECT id, assignee_type, assignee_id, reviewer_agent_id
+          FROM app.tasks
+          WHERE org_id = ${args.organizationId}
+            AND project_id = ${args.projectId}
+        )
+        SELECT assignee_id FROM board WHERE assignee_type = 'agent'
+        UNION
+        SELECT reviewer_agent_id FROM board WHERE reviewer_agent_id IS NOT NULL
+        UNION
+        SELECT x.actor_id FROM board b
+        JOIN app.task_activity x ON x.task_id = b.id
+        WHERE x.actor_type = 'agent'
+        UNION
+        SELECT m.author_id FROM board b
+        JOIN app.task_discussion_message_meta m ON m.task_id = b.id
+        WHERE m.author_type = 'agent'
+        UNION
+        SELECT r.agent_id FROM board b
+        JOIN app.project_agent_runs r ON r.task_id = b.id
+      )
+    ORDER BY a.name, a.id
+  `;
+}
+
+/** The other projects' agents this project's board names, for anyone who
+ * reads the project: those their dispatches put to work on it now
+ * (`agentsServingProject`), which it also offers to assign and to review, and
+ * those only its history holds, which it only names. */
 export async function readAgentsServingProject(
   sql: Sql,
   auth: ProjectAuthContext,
   projectId: string,
-): Promise<{ agents: DispatchServingAgent[] }> {
+): Promise<DispatchServingAgents> {
   const project = await loadProjectOrThrow(sql, projectId);
   assertReadable(project, auth);
   const agents = await agentsServingProject(sql, {
@@ -82,10 +125,16 @@ export async function readAgentsServingProject(
     auth,
     agents.map((agent) => agent.projectId),
   );
+  const serving = new Set(agents.map((agent) => agent.agentId));
+  const history = await boardHistoryAgents(sql, {
+    organizationId: auth.organizationId,
+    projectId,
+  });
   return {
     agents: agents.map((agent) =>
       withReadableName(readable, agent, 'projectName'),
     ),
+    history: history.filter((agent) => !serving.has(agent.agentId)),
   };
 }
 

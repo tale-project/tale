@@ -984,7 +984,9 @@ a few To do tasks.
   reads the same in German and French. On Billing's board, the task the agent
   took names it by its name, and the assignee list of another Billing task
   offers it with **From … dispatch** (`tasks.assignee.servedFrom`); typing `@`
-  in a comment there does not offer it.
+  in a comment there does not offer it. Switch this project's dispatch off and
+  reload Billing → the task the agent took and its history still name it, never
+  as a deleted agent, and no assignee list offers it; switch dispatch back on.
 - [ ] `PROJ-F73` · **Saving again serves a skipped board on your right** —
   With the dispatch of `PROJ-F71` saved last by a second administrator who
   then loses Editor access to Billing (so **Boards it serves** reads Billing

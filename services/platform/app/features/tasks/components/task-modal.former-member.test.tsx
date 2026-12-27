@@ -105,7 +105,7 @@ vi.mock('@/app/hooks/use-backend-query', () => ({
       'members/queries:listByOrganization': state.members,
       'automations/queries:listAutomations': [],
       'projects/queries:listProjectAgents': [],
-      'projects/queries:listServingAgents': [],
+      'projects/queries:listServingAgents': { agents: [], history: [] },
       'projects/queries:listAccessibleUserIds': { orgWide: true, userIds: [] },
     };
     return { data: answers[name], isLoading: false };

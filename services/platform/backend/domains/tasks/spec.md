@@ -985,6 +985,17 @@ work, on its own board or another (`TASK-R75`). The boards it lists still name i
   Coder finishes a Development task → the review goes to Development's default reviewer, not to
   the dispatch's Reviewer.
 
+### TASK-R100 · A board's history names other projects' agents while they exist
+
+A task keeps naming another project's agent — as its assignee or reviewer, and in its activity,
+comments and runs — after the dispatch that served the board is switched off, or no longer lists
+or reaches it. The board offers that agent nowhere (`TASK-R81`). Only a deleted agent reads as a
+deleted agent.
+
+- **Example**: Development's dispatch serves Billing, and its Coder worked "Fix the importer"
+  there. Ada switches the dispatch off → the task still names the Coder as its assignee and in
+  its history, and Billing's assignee list no longer offers the Coder.
+
 ### TASK-R82 · A run on a served board reads only what its starter may read
 
 On a board another project's dispatch serves, a run a person or an API key started — with Start

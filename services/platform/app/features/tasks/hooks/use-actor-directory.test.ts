@@ -97,16 +97,20 @@ let accessScope: { orgWide: boolean; userIds: string[] } | undefined;
  * project is gone or out of reach. */
 let projectRead: { canEdit: boolean } | null | undefined;
 
-/** What `listServingAgents` answers: the agents other projects' dispatches
- * put to work on this board. */
+/** What `listServingAgents` answers: the other projects' agents this board
+ * names — those their dispatches put to work on it, and those only its
+ * history holds. */
 let servingAgents:
-  | Array<{
-      agentId: string;
-      name: string;
-      tools: string[];
-      projectId: string;
-      projectName: string;
-    }>
+  | {
+      agents: Array<{
+        agentId: string;
+        name: string;
+        tools: string[];
+        projectId: string;
+        projectName: string;
+      }>;
+      history: Array<{ agentId: string; name: string }>;
+    }
   | undefined;
 /** Whether `listServingAgents` is still being read. */
 let servingLoading = false;
@@ -210,15 +214,18 @@ describe('useActorDirectory — members + project-agent instances', () => {
   });
 
   it('names and offers the agents another project’s dispatch puts to work on this board [TASK-R76]', () => {
-    servingAgents = [
-      {
-        agentId: 'coder',
-        name: 'Coder',
-        tools: ['task_comment'],
-        projectId: 'development',
-        projectName: 'Development',
-      },
-    ];
+    servingAgents = {
+      agents: [
+        {
+          agentId: 'coder',
+          name: 'Coder',
+          tools: ['task_comment'],
+          projectId: 'development',
+          projectName: 'Development',
+        },
+      ],
+      history: [],
+    };
     try {
       const { result } = renderHook(() => useActorDirectory('org-1', 'proj-1'));
       expect(result.current.agents).toContainEqual({
@@ -233,6 +240,32 @@ describe('useActorDirectory — members + project-agent instances', () => {
         isAgent: true,
       });
       expect(result.current.resolveAssigneeId('coder')).toBe('Coder');
+    } finally {
+      servingAgents = undefined;
+    }
+  });
+
+  it('names, and never offers, another project’s agent only the board’s history holds [TASK-R100]', () => {
+    // The serving dispatch is switched off: none of its agents is put to work
+    // here, yet what one did on this board stays named.
+    servingAgents = {
+      agents: [],
+      history: [{ agentId: 'coder', name: 'Coder' }],
+    };
+    try {
+      for (const projectId of ['proj-1', 'proj-empty']) {
+        const { result } = renderHook(() =>
+          useActorDirectory('org-1', projectId),
+        );
+        expect(result.current.agents.map((agent) => agent.id)).not.toContain(
+          'coder',
+        );
+        expect(result.current.resolveActor('agent', 'coder')).toMatchObject({
+          name: 'Coder',
+          isAgent: true,
+        });
+        expect(result.current.resolveAssigneeId('coder')).toBe('Coder');
+      }
     } finally {
       servingAgents = undefined;
     }

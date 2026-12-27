@@ -27,7 +27,7 @@ const data = vi.hoisted(() => ({
   project: { canEdit: true },
   memberRead: vi.fn(),
   agentRead: vi.fn(),
-  serving: [],
+  serving: { agents: [], history: [] },
   servingRead: vi.fn(),
   backendRead: vi.fn(),
   standardRead: vi.fn(),
