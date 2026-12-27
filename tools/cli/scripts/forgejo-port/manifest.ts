@@ -158,15 +158,6 @@ export const MANIFEST: Manifest = {
         },
       ],
     },
-    'docs-screenshots.yml': {
-      kind: 'port',
-      dropEvents: [
-        {
-          name: 'push',
-          why: 'a push to a `docs-screenshots/` branch proves a change to the workflow on GitHub, which dispatches only a workflow its default branch holds; here a push is one to main and the workflow is dispatched',
-        },
-      ],
-    },
     'build.yml': { kind: 'later', why: IMAGES_OFF_LANE },
     'publish-packages.yml': {
       kind: 'later',
@@ -185,10 +176,6 @@ export const MANIFEST: Manifest = {
       kind: 'github',
       why: 'it pushes a release tag with a deploy key that a GitHub environment holds, on a repository dispatch only GitHub can send',
     },
-    'scorecard.yml': {
-      kind: 'github',
-      why: "OpenSSF Scorecard publishes to GitHub with GitHub's OIDC identity",
-    },
     'load.yml': {
       kind: 'github',
       why: 'a manual load test of the whole stack, which GitHub-hosted runners serve as they are',
@@ -204,14 +191,6 @@ export const MANIFEST: Manifest = {
     'cli-incus-e2e.yml': {
       kind: 'later',
       why: "it builds an Incus node with a ZFS pool on the runner, as the sandbox's Incus lab does, which needs a runner that is a virtual machine",
-    },
-    'issue-labeler.yml': {
-      kind: 'later',
-      why: "it labels issues with github-script and GitHub's REST API; Forgejo's labels API takes ids, not names",
-    },
-    'cleanup-pr-images.yml': {
-      kind: 'later',
-      why: "it deletes a closed pull request's image tags through GHCR's API; Forgejo's registry needs its own cleanup (a package cleanup rule of the organization, or the package API with a token)",
     },
   },
 };

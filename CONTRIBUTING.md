@@ -2,13 +2,13 @@
 
 Start with a local instance, reproduce the behavior you want to change, and keep
 the code, tests and documentation together. The complete working contract lives in
-[`AGENTS.md`](../AGENTS.md), [`.agents/repo.md`](../.agents/repo.md) and
-[`.agents/train.md`](../.agents/train.md) (how a change lands).
+[`AGENTS.md`](AGENTS.md), [`.agents/repo.md`](.agents/repo.md) and
+[`.agents/train.md`](.agents/train.md) (how a change lands).
 
 ## Run the product locally
 
 Install Bun, a compatible Node.js runtime and Docker with Compose. The
-[contributor setup guide](../docs/en/develop/contributor-setup.md) gives the exact
+[contributor setup guide](docs/en/develop/contributor-setup.md) gives the exact
 prerequisites, local login and startup troubleshooting.
 
 From the repository root:
@@ -71,15 +71,15 @@ workflow contract tests and inspect actual job logs; a Turbo cache hit replays a
 result.
 
 For performance or memory work, run `bun run test:performance` and read the
-[measurement and coverage guide](../scripts/performance/README.md). It reports
+[measurement and coverage guide](scripts/performance/README.md). It reports
 representative hot paths and explicit gaps; it does not replace integration or
 browser tests, and timing results are never cached or used as CI thresholds. For
-how a deployment holds a crowd, run the [load harness](../tools/load/README.md)
+how a deployment holds a crowd, run the [load harness](tools/load/README.md)
 against a throwaway stack (locally, or with the dispatch-only **Load** workflow).
 
 Browser changes also need the relevant Playwright or manual flow. Database
 changes need the real-Postgres integration check described by the
-[migration skill](../.agents/skills/create-migration/SKILL.md). Passing unit tests
+[migration skill](.agents/skills/create-migration/SKILL.md). Passing unit tests
 alone does not verify a deployment, a migration or a user journey.
 
 ## Include docs and translations
@@ -87,10 +87,10 @@ alone does not verify a deployment, a migration or a user journey.
 Document anything a person can see, configure or call. Product guides and UI
 catalogs ship English, German and French together, including labels, captions and
 links. Component guides currently have English bodies and runnable English demos;
-follow [their content contract](../services/ui-docs/content/README.md). Follow the
-[docs contract](../docs/AGENTS.md),
-[writing skill](../.agents/skills/write-docs/SKILL.md) and
-[translation skill](../.agents/skills/write-translations/SKILL.md).
+follow [their content contract](services/ui-docs/content/README.md). Follow the
+[docs contract](docs/AGENTS.md),
+[writing skill](.agents/skills/write-docs/SKILL.md) and
+[translation skill](.agents/skills/write-translations/SKILL.md).
 
 Use reproducible captures for documentation screenshots. Change a documented
 command, path or configuration pattern and update its README or skill in the same
@@ -102,17 +102,17 @@ Work on a branch from the line your change belongs to and open a pull request in
 it: a fix, a test, docs or ci change about what `main` already ships, or a minor
 or patch dependency update branches from `main`; anything else from `release/0.6`,
 the feature line
-([how a change lands](../.agents/train.md)). Describe the problem, the resulting
+([how a change lands](.agents/train.md)). Describe the problem, the resulting
 behavior and the checks you actually ran. Use a Conventional Commit
 style PR title; squash merging uses it for the final commit. The repository’s PR
 template lists the remaining review requirements.
 
 ## Report a problem
 
-Use the [issue templates](ISSUE_TEMPLATE) for bugs, features, improvements and docs.
+Use the [issue templates](.forgejo/ISSUE_TEMPLATE) for bugs, features, improvements and docs.
 Include a minimal reproduction, the version, the relevant error code and what you
 expected. Remove credentials and personal data from logs and screenshots.
 
 For questions, use [Discussions](https://github.com/tale-project/tale/discussions).
-Report security vulnerabilities privately through the repository’s **Security**
-tab and **Report a vulnerability** action.
+Report security vulnerabilities privately, as the
+[security policy](SECURITY.md) says.

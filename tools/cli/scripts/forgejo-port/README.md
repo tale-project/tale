@@ -24,6 +24,10 @@ and the generator is not run again. Until then it stays current with `.github/` 
 re-run, which is why it names no job or step that Tale edits daily: a workflow is ported by
 rules that find what to change from what it says.
 
+The cut-over is made (#5591). `.forgejo/workflows/docs-screenshots.yml` and
+`issue-labeler.yml` have no source under `.github/` any more, so `generate --write --force`
+would delete them.
+
 ## Commands
 
 ```sh
@@ -101,23 +105,19 @@ secret come back to this table with it.
 | `release.yml` | github | the release lane: its jobs and runs are what the release adopter reads, it builds arm64 images, signs the macOS and Windows binaries and creates the GitHub release |
 | `release-candidate-source.yml`, `release-candidate-receipt.yml` | github | reusable workflows of the candidate dispatch, which only GitHub can send |
 | `release-tag.yml` | github | pushes a release tag with a deploy key that a GitHub environment holds, on a repository dispatch only GitHub can send |
-| `scorecard.yml` | github | OpenSSF Scorecard publishes with GitHub's OIDC identity |
 | `load.yml` | github | a manual load test GitHub-hosted runners serve as it is |
 | `workspace-upgrade.yml` | github | upgrades a workspace from the published releases, resolved through GitHub's release API |
-| `issue-labeler.yml` | later | labels issues with GitHub's REST API; Forgejo's labels API takes ids |
-| `cleanup-pr-images.yml` | later | deletes a closed pull request's image tags through GHCR's API |
 | `build.yml` | later | builds the CI images and pushes them to a registry: the lane holds no credential and publishes nothing, and its machines are arm64 while the images are amd64 |
 | `publish-packages.yml` | later | pushes the package snapshots' branches and tags, a publication: the lane publishes nothing |
 | `sandbox-incus-e2e.yml` | later | builds an Incus node with a ZFS pool on the runner, which needs a virtual machine |
 | `cli-incus-e2e.yml` | later | builds the same Incus node as the sandbox's lab, which needs a virtual machine |
 | `cli.yml` | port | ported without its manual `release` job and without the macOS and Windows rows |
-| `docs-screenshots.yml` | port | ported without its push to a `docs-screenshots/` branch, which proves a change to it on GitHub before the default branch holds it |
 
 `github` prints the two edits GitHub's own copies need: `publish-packages.yml` publishes
 nothing and `release-tag.yml` tags nothing while the repository variable `TALE_SOURCE` is
 `forgejo`, because the sync carries Forgejo's refs to GitHub by fast-forward alone and a ref
 GitHub made itself would part the two for good. No workflow then runs the release gate before a
-tag: a person pushes the tag to Forgejo after the gate (`.github/RELEASING.md`, step 4) until a
+tag: a person pushes the tag to Forgejo after the gate (`RELEASING.md`, step 4) until a
 Forgejo workflow tags behind it, with the lane that may push.
 
 ## Checks

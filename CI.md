@@ -4,12 +4,6 @@ Optimize both time to feedback and total runner work. Inspect job queue time sep
 from step duration before adding shards: a short test behind a large setup cost usually
 needs fewer runners, while a long CPU-bound suite can benefit from more slices.
 
-The cumulative audit records [135 retained implemented improvements](CI-improvements.json)
-since `c8f31b2b9`: 85 authored here, 45 integrated from concurrent upstream work and five
-combining both. Each entry records before/after behavior, changed paths, source commits
-and proof. Repeated patterns across workflows count once; suggestions and retained
-baseline behavior do not count.
-
 ## Recovering a canceled workflow tail
 
 A required `CI ready` job uses `always()` so it can explicitly reject canceled or
@@ -67,8 +61,7 @@ Set it to `tale-hetzner` to use the organization's self-hosted runners of that l
 go back to GitHub-hosted runners without a code change. The suites that hold time budgets — the platform's
 and the workspaces' unit lanes, the UI shards, `Performance`, `Browser`, the Playwright jobs of
 `e2e` and the `Opengrep` scan — take their runner from `LINUX_TEST_RUNNER` instead, so they keep the dedicated CPUs of
-`ubuntu-latest` while self-hosted machines are shared by many jobs at once. The `docs-screenshots`
-capture runs the platform and a browser as those Playwright jobs do and takes the same runner. A pull request from a
+`ubuntu-latest` while self-hosted machines are shared by many jobs at once. A pull request from a
 fork always runs on `ubuntu-latest`, so code from outside never reaches a self-hosted machine. Each self-hosted runner
 has a Docker daemon of its own that is emptied after every job, so jobs keep the fixed ports,
 container names and prune steps they use on hosted runners. The release and its tag, the Incus end-to-end
@@ -197,7 +190,7 @@ GitHub-hosted runners.
   candidate's checkout, and pushes the version tag at an `eligible` candidate with the deploy
   key that only its `release` environment holds; a deploy key's push starts Release.
   `tools/cli/scripts/release-tag-workflow.test.ts` runs the job step by step against a local
-  remote. `.github/RELEASING.md` step 4 says how to ask for a tag and how the key is set up.
+  remote. [`RELEASING.md`](RELEASING.md) step 4 says how to ask for a tag and how the key is set up.
 - **CLI** runs source tests on native Linux, macOS and Windows rows. Cross-compilation rows
   still generate and build their binaries; repeating the same source suite on the same
   host OS adds no platform coverage. Cross legs use a proven CLI-only frozen install
@@ -360,7 +353,7 @@ inputs. Uploads use attempt-specific names, and shards validate and download the
 successful build's immutable artifact ID. Failed-only reruns reuse that original ID;
 full reruns publish a new artifact.
 
-Build and Release share [pull-ci-images.sh](scripts/pull-ci-images.sh), which validates
+Build and Release share [pull-ci-images.sh](.github/scripts/pull-ci-images.sh), which validates
 all receipts before Docker work, uses three bounded workers and checks source revision
 labels before tagging. Candidate image gates fetch only that helper from the exact
 trusted workflow commit into an isolated sparse checkout, preserving an older
@@ -398,8 +391,7 @@ Historical API snapshots still come from `git show` and fetch on demand from thi
 repository. An anonymous partial clone reproduced the full-checkout notes byte for byte
 without retained checkout credentials or installed dependencies.
 
-Scorecard remains informational and runs weekly, manually and when branch protections
-change. Blocking source and dependency security gates retain their triggers.
+Blocking source and dependency security gates retain their triggers.
 
 **Workspace upgrade** (`workspace-upgrade.yml`) is informational too and runs nightly and
 manually. It builds the CLI from the checked-out source, stamped with the newest published
@@ -479,9 +471,7 @@ minutes the job had and left the runtime probe too little to finish.
 
 CLI publication downloads exactly five binary artifacts, validates the complete nonempty
 set and refuses symlinks before checksumming. It rechecks the prepared release source
-before upload and bounds readiness waits within the job budget. PR image cleanup deletes
-only versions whose every tag belongs to the closed PR, rechecks tags before deletion and
-joins every bounded worker. Shared main, release, candidate and other-PR tags survive.
+before upload and bounds readiness waits within the job budget.
 
 Security retains each advisory retry and scanner result independently of SARIF publishing.
 Blocking Trivy checks still run after informational reporting failures; reporting and
@@ -496,7 +486,7 @@ addresses once, includes active requests in URL caps and reports interrupted res
 bodies. Startup failures reject promptly, keep bounded diagnostics and terminate wedged
 children. These changes apply to the E2E helper, not the product's ingestion crawler.
 
-See [the repo contract](../.agents/repo.md#a-green-check-is-not-always-a-run) before
+See [the repo contract](.agents/repo.md#a-green-check-is-not-always-a-run) before
 interpreting a green cached result. Backend integration always executes its strict lanes;
 performance measurements and Playwright journeys are never replayed as tests.
 Its shared database, session and process state requires serial lanes. The disposable
@@ -972,7 +962,7 @@ review remains a separate obligation; a CI readiness result does not certify it.
 
 ### Landing on main
 
-How a change lands is [the merge trains' contract](../.agents/train.md): two release lines,
+How a change lands is [the merge trains' contract](.agents/train.md): two release lines,
 `main` (stable, 0.5.x) and `release/0.6` (feature, 0.6.x), the trains `train` and `feature-train`
 that carry the autonomous development cycle's work into them, and the pull requests of its own
 beside them. What CI does for each:
@@ -1008,12 +998,15 @@ The complete [release-candidate gate](RELEASING.md) remains required before tagg
 
 ## Forgejo
 
-`tools/cli/scripts/forgejo-port/` turns these workflows into the ones Forgejo's runner runs. It
-is applied once, when the repository moves to Forgejo, and changes no workflow here until then;
-the cut-over adds two conditions, to the `publish` job of `publish-packages.yml` and the `tag`
-job of `release-tag.yml`, so that they publish and tag nothing once Forgejo is the source.
-The unit tests of `@tale/cli` run the port over
-these workflows. They fail a change when the generator crashes on a workflow, when
+Pull requests and `main` are checked on Forgejo by `.forgejo/workflows/`, which
+`tools/cli/scripts/forgejo-port/` made from the workflows under `.github/workflows/` when the
+repository moved (#5591). The files under `.forgejo/` are edited by hand. The workflows under
+`.github/workflows/` serve the release lane on GitHub and what only GitHub runs; the port added
+two conditions to them, on the `publish` job of `publish-packages.yml` and the `tag` job of
+`release-tag.yml`, so that they publish and tag nothing while the repository variable
+`TALE_SOURCE` is `forgejo`.
+The unit tests of `@tale/cli` still run the port over
+those workflows. They fail a change when the generator crashes on a workflow, when
 `declared-checks.yml` no longer lists the `CI ready (…)` checks the workflows define (a change
 that adds, renames or removes one runs `bun tools/cli/scripts/forgejo-port.ts checks --write`),
 or when a composite action or a script the port names is renamed or removed.
@@ -1021,5 +1014,5 @@ or when a composite action or a script the port names is renamed or removed.
 On Forgejo too a pull request runs its whole suite and lands on its own: which files it touches
 would take GitHub's API to list, so the port's scope answers that it owes everything, Security
 included. The
-[README](../tools/cli/scripts/forgejo-port/README.md) says what the port does and what stays on
+[README](tools/cli/scripts/forgejo-port/README.md) says what the port does and what stays on
 GitHub; `bun tools/cli/scripts/forgejo-port.ts report` shows it on the workflows as they are.

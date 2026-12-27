@@ -4,7 +4,7 @@ How a change reaches `main` and the feature line in `tale/tale` on Forgejo
 (`https://git.tale.dev/tale/tale`): the two release lines, the merge trains that feed them, and
 the pull requests that go beside them. [`AGENTS.md`](../AGENTS.md) defers to this file on how a
 change lands; [`repo.md`](repo.md) holds the rest of the contract, and
-[`.github/CI.md`](../.github/CI.md#landing-on-main) what each lane's checks run. Read it before
+[`CI.md`](../CI.md#landing-on-main) what each lane's checks run. Read it before
 you push a branch, open a pull request or touch a train, and read
 [Not yet in force](#not-yet-in-force) before you rely on any rule below.
 
@@ -78,7 +78,7 @@ The autonomous development cycle's tasks open no pull request of their own:
 4. The task's branch is deleted. The full CI runs once for the whole train, on its pull request.
 
 **A Renovate update rides a train too.** Renovate's pull requests target `main`
-(`.github/renovate.json` names no base branch), and none is merged: the Development board's
+(`renovate.json` names no base branch), and none is merged: the Development board's
 Renovate intake makes each one a task (`source:renovate`). Its Coder carries the update onto a
 branch from `train` (from `feature-train` for a major upgrade that changes behaviour) and never
 pushes to `renovate/*`; the Reviewer squashes it onto that train under the update's own
@@ -168,7 +168,7 @@ both intents (the feature line's change on top of the fix); one that cannot be r
 nothing is pushed, and the Lead decides (`Needs a decision:`).
 
 When the feature line becomes stable with its release (the hub's Lead proposes it as an issue;
-[`.github/RELEASING.md`](../.github/RELEASING.md) says how the release goes), `main` takes the
+[`RELEASING.md`](../RELEASING.md) says how the release goes), `main` takes the
 feature line's commits and `release/0.7` opens as the next feature line. Whether 0.5.x then ends,
 or goes on as the backport line `release/0.5` that ops's `release/*` rule names, is not decided
 yet. Every text in this repository and in ops that names `release/0.6` changes in that step.
@@ -201,7 +201,7 @@ A person's change and an R2 change a person makes do not ride a train:
 ## Releases
 
 A release tags one validated candidate on `main`: the full SHA of a squash merge or of a train's
-last commit, never a commit inside a train. [`.github/RELEASING.md`](../.github/RELEASING.md) says
+last commit, never a commit inside a train. [`RELEASING.md`](../RELEASING.md) says
 how and from where. No train role pushes a tag; on Forgejo the declared tag rules let only the
 `release` account push `v*.*.*` and `[0-9]*.*.*`.
 

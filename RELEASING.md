@@ -7,7 +7,7 @@ whose validation and gate have passed.
 
 **Two lines.** Since 2026-10-30 `main` is the stable line (0.5.x) and `release/0.6` the feature
 line (0.6.x): `main` plus the feature work, kept current with `main` as it moves
-([the merge trains](../.agents/train.md)). Everything below releases the stable line from
+([the merge trains](.agents/train.md)). Everything below releases the stable line from
 `main`, as before; its next version raises the latest tag's patch number. The feature line is
 not released yet: the candidate gate, `release.yml` (which points `latest` at the highest
 published version) and Ops's release adoption read one line and have to learn the second first. When a person decides the feature line is stable, its
@@ -27,7 +27,7 @@ that ops's `release/*` rule names is not decided yet.
 
 Before choosing the candidate, merge a reviewed `.github/release-notes/vX.Y.Z.md` for the intended
 version. Lead with **Highlights** describing verified user outcomes, followed by **Upgrade notes**
-with operator actions and compatibility constraints. The [authoring guide](release-notes/README.md)
+with operator actions and compatibility constraints. The [authoring guide](.github/release-notes/README.md)
 has the structure. Generated API contract notes and the PR list follow these sections.
 
 Run `bun tools/cli/scripts/release-notes.ts --version vX.Y.Z` on the checkout you intend to select,

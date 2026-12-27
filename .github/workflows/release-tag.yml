@@ -1,6 +1,6 @@
 name: Release tag
 
-# Tags a release candidate the release gate calls eligible (.github/RELEASING.md,
+# Tags a release candidate the release gate calls eligible (RELEASING.md,
 # step 4). The tag is pushed with a deploy key that only this workflow's
 # environment holds: the agents' write role cannot create a release tag, so they
 # ask this workflow, which tags only an eligible commit of main.

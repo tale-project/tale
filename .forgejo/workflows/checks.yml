@@ -22,6 +22,11 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+# The runner VMs have no IPv6 route, and Node gives each address 250 ms to connect before it tries the next: on a busy
+# link every attempt can run out, and a download fails with ETIMEDOUT.
+env:
+  NODE_OPTIONS: --network-family-autoselection-attempt-timeout=5000
+
 jobs:
   # Only candidates need remote source validation; ordinary jobs keep their event SHA.
   format:
@@ -133,7 +138,7 @@ jobs:
     # through to each task's tsc. Programs, strictness and every other gate
     # are unchanged.
     env:
-      NODE_OPTIONS: --max-old-space-size=8192
+      NODE_OPTIONS: --max-old-space-size=8192 --network-family-autoselection-attempt-timeout=5000
 
     steps:
       - name: Checkout

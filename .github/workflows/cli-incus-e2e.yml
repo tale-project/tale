@@ -17,7 +17,7 @@ name: CLI Incus E2E
 # .github/ci-scope.yml. While the runtime is experimental the verdict blocks
 # only for the paths of `cli-incus-required` (the Incus runtime, its client
 # and this workflow); on the rest of the filter it is reported, not required
-# (.github/CI.md).
+# (CI.md).
 
 on:
   pull_request:

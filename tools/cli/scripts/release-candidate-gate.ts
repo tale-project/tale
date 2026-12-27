@@ -1,5 +1,5 @@
 /**
- * The release lane's publish gate (.github/RELEASING.md): may `vX.Y.Z` be
+ * The release lane's publish gate (RELEASING.md): may `vX.Y.Z` be
  * tagged at this exact commit on main, now? It reads GitHub and nothing else —
  * it never tags, dispatches, re-runs or cancels — and it answers for the SHA
  * it is given, never for a newer head of main.
@@ -1042,7 +1042,7 @@ export async function gate({
   if (!validation) {
     if (candidates.complete)
       reasons.blocked.push(
-        `no main-branch Release candidate run validated ${sha}: dispatch build.yml for it (.github/RELEASING.md)`,
+        `no main-branch Release candidate run validated ${sha}: dispatch build.yml for it (RELEASING.md)`,
       );
   } else if (
     candidates.complete &&

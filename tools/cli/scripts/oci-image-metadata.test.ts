@@ -1223,7 +1223,7 @@ describe('every image the Dockerfiles pull is pinned by digest', () => {
 
   test('Renovate pins and keeps current the digest of every Dockerfile image', async () => {
     const config = JSON.parse(
-      await readFile(join(repository, '.github/renovate.json'), 'utf8'),
+      await readFile(join(repository, 'renovate.json'), 'utf8'),
     ) as {
       packageRules?: { matchManagers?: string[]; pinDigests?: boolean }[];
     };

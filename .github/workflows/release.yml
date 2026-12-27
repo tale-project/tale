@@ -120,7 +120,7 @@ jobs:
 
       # Shape only. The maintainers' run before the tag also compares the
       # Upgrade notes with the release's migrations and API contract
-      # (.github/RELEASING.md); this checkout has no history to compare, and
+      # (RELEASING.md); this checkout has no history to compare, and
       # after the tag a refusal costs the version.
       - name: Validate authored release notes before building
         if: steps.version.outputs.sites_only != 'true'

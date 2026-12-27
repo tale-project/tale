@@ -5,7 +5,7 @@ name: Build
 # on that job's checkout AND pass the version/ref via build-args from the
 # workflow rather than reading `.git` from inside the build context.
 
-# A release candidate (.github/RELEASING.md) is one full commit SHA on main
+# A release candidate (RELEASING.md) is one full commit SHA on main
 # that a release is meant to ship. A maintainer dispatches it from the Actions
 # tab or with `gh workflow run build.yml -f candidate_sha=<sha>`; a token that
 # may push but not dispatch workflows sends a `release-candidate` repository
@@ -226,9 +226,8 @@ jobs:
           echo "Services to scan: ${SCANNABLE}"
 
       # CI image tag shared across build/smoke/validate/scan jobs. PR runs use
-      # `pr-{n}-sha-{fullsha}` so every source commit has an unambiguous tag that
-      # cleanup-pr-images.yml can wipe by prefix when the PR closes. Pushes to
-      # main lack a PR number and fall back to `sha-…`. A
+      # `pr-{n}-sha-{fullsha}` so every source commit has an unambiguous tag.
+      # Pushes to main lack a PR number and fall back to `sha-…`. A
       # release candidate's images are `candidate-sha-{fullsha}`: only its own
       # runs write that tag, and its jobs pull the recorded digests anyway.
       - name: Compute image tag
@@ -291,8 +290,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Compose-stack services. Keep in sync with build.yml (smoke/validate
-        # pull loops) and cleanup-pr-images.yml matrix.
+        # Compose-stack services. Keep in sync with the smoke/validate pull
+        # loops of build.yml.
         service:
           [
             db,
@@ -1418,7 +1417,7 @@ jobs:
 
   # ---------------------------------------------------------------------------
   # Release candidate gate — the verdict the release lane reads before it tags
-  # (.github/RELEASING.md). Candidate runs only; it runs after every job it
+  # (RELEASING.md). Candidate runs only; it runs after every job it
   # needs whatever their result, and passes only if each one succeeded against
   # the pinned SHA: a skipped or cancelled job fails the gate, it never passes
   # by omission. Its receipt names the source, this run and the digest of

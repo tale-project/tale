@@ -52,5 +52,5 @@ and do not compare, so compare before tagging. The package workflow's maintained
 from `main` with `--source-root <released checkout>`; it reads that checkout's notes without
 executing its scripts or Bun configuration. At publication the release puts the authored sections
 first, then generated API contract notes and GitHub's PR list. Release names remain
-version-based. Follow [Releasing Tale](../RELEASING.md) for candidate validation, tagging and
+version-based. Follow [Releasing Tale](../../RELEASING.md) for candidate validation, tagging and
 recovery.

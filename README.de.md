@@ -1,8 +1,8 @@
 <div align="center">
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/logo-dark.svg">
-  <img alt="Tale" src=".github/assets/logo-light.svg" width="150">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-dark.svg">
+  <img alt="Tale" src="docs/assets/logo-light.svg" width="150">
 </picture>
 
 [![Build](https://github.com/tale-project/tale/actions/workflows/build.yml/badge.svg?branch=main&event=push)](https://github.com/tale-project/tale/actions/workflows/build.yml)
@@ -28,31 +28,31 @@ Betreibe Tale auf eigener Infrastruktur oder nutze den verwalteten Cloud-Dienst.
 <table>
   <tr>
     <td width="50%" valign="top">
-      <a href="services/docs/public/images/platform/projects-task-board.webp"><img src=".github/assets/readme-gallery-tasks.webp" alt="Das Task-Board des Projekts Website relaunch gruppiert Karten nach Status." width="100%"></a>
+      <a href="services/docs/public/images/platform/projects-task-board.webp"><img src="docs/assets/readme-gallery-tasks.webp" alt="Das Task-Board des Projekts Website relaunch gruppiert Karten nach Status." width="100%"></a>
       <br><a href="https://docs.tale.dev/de/platform/projects/tasks"><b>Projektaufgaben</b></a><br><sub>Organisiere die Arbeit und prüfe ihren Fortschritt.</sub>
     </td>
     <td width="50%" valign="top">
-      <a href="services/docs/public/images/platform/project-agents-models.webp"><img src=".github/assets/readme-gallery-project-agents.webp" alt="Der Agents-Tab des Projekts zeigt benannte Agents mit Laufzeit und Modell." width="100%"></a>
+      <a href="services/docs/public/images/platform/project-agents-models.webp"><img src="docs/assets/readme-gallery-project-agents.webp" alt="Der Agents-Tab des Projekts zeigt benannte Agents mit Laufzeit und Modell." width="100%"></a>
       <br><a href="https://docs.tale.dev/de/platform/projects/project-agents"><b>Projekt-Agents</b></a><br><sub>Wähle Anweisungen, Laufzeit, Modell und Tools.</sub>
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <a href="services/docs/public/images/platform/automation-editor-canvas.webp"><img src=".github/assets/readme-gallery-workflow-editor.webp" alt="Der Automatisierungseditor zeigt verbundene Schritte und die Einstellungen der ausgewählten Node." width="100%"></a>
+      <a href="services/docs/public/images/platform/automation-editor-canvas.webp"><img src="docs/assets/readme-gallery-workflow-editor.webp" alt="Der Automatisierungseditor zeigt verbundene Schritte und die Einstellungen der ausgewählten Node." width="100%"></a>
       <br><a href="https://docs.tale.dev/de/platform/automations/editor"><b>Workflow-Editor</b></a><br><sub>Prüfe Schritte, Testeingaben und Laufprotokolle.</sub>
     </td>
     <td width="50%" valign="top">
-      <a href="services/docs/public/images/platform/chat-arena-split.webp"><img src=".github/assets/readme-gallery-chat-arena.webp" alt="Arena zeigt zwei Antworten auf denselben Prompt und die Bewertungsaktionen." width="100%"></a>
+      <a href="services/docs/public/images/platform/chat-arena-split.webp"><img src="docs/assets/readme-gallery-chat-arena.webp" alt="Arena zeigt zwei Antworten auf denselben Prompt und die Bewertungsaktionen." width="100%"></a>
       <br><a href="https://docs.tale.dev/de/platform/chat/arena-mode"><b>Chat und Arena</b></a><br><sub>Vergleiche zwei Modellantworten nebeneinander.</sub>
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <a href="services/docs/public/images/platform/connectors-add-credential.webp"><img src=".github/assets/readme-gallery-connectors.webp" alt="Der Dialog zum Hinzufügen von Zugangsdaten zeigt die verfügbaren Konnektoren." width="100%"></a>
+      <a href="services/docs/public/images/platform/connectors-add-credential.webp"><img src="docs/assets/readme-gallery-connectors.webp" alt="Der Dialog zum Hinzufügen von Zugangsdaten zeigt die verfügbaren Konnektoren." width="100%"></a>
       <br><a href="https://docs.tale.dev/de/platform/connectors/overview"><b>Konnektoren</b></a><br><sub>Wähle die Dienste für deinen Arbeitsbereich.</sub>
     </td>
     <td width="50%" valign="top">
-      <a href="services/docs/public/images/platform/governance-guardrails.webp"><img src=".github/assets/readme-gallery-guardrails.webp" alt="Die Guardrails-Einstellungen zeigen den Richtlinienstatus und die verfügbaren Einstellungen." width="100%"></a>
+      <a href="services/docs/public/images/platform/governance-guardrails.webp"><img src="docs/assets/readme-gallery-guardrails.webp" alt="Die Guardrails-Einstellungen zeigen den Richtlinienstatus und die verfügbaren Einstellungen." width="100%"></a>
       <br><a href="https://docs.tale.dev/de/platform/admin/governance/guardrails"><b>Governance</b></a><br><sub>Prüfe Inhaltssicherheit und Datenrichtlinien.</sub>
     </td>
   </tr>
@@ -159,7 +159,7 @@ Du baust eine Oberfläche mit Tales Komponenten? Der [Design-System-Leitfaden](h
 
 ## Mitwirken und Hilfe finden
 
-Lies vor Codeänderungen [CONTRIBUTING.md](.github/CONTRIBUTING.md) und den [Repository-Vertrag](AGENTS.md). Führe vor einem Pull Request `bun run check` aus. Weitere Prüfungen richten sich nach deiner Änderung und stehen im Beitragsleitfaden.
+Lies vor Codeänderungen [CONTRIBUTING.md](CONTRIBUTING.md) und den [Repository-Vertrag](AGENTS.md). Führe vor einem Pull Request `bun run check` aus. Weitere Prüfungen richten sich nach deiner Änderung und stehen im Beitragsleitfaden.
 
 - Stelle Fragen in [GitHub Discussions](https://github.com/tale-project/tale/discussions).
 - Melde reproduzierbare Fehler in [GitHub Issues](https://github.com/tale-project/tale/issues), mit Version, Schritten sowie erwartetem und tatsächlichem Ergebnis.

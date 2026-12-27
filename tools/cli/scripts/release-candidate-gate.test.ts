@@ -107,7 +107,7 @@ function passing(): Scenario {
     ),
     // The push Build run main merges starved (#3951): not a candidate check.
     run('.github/workflows/build.yml', 'cancelled'),
-    run('.github/workflows/scorecard.yml', 'failure'),
+    run('.github/workflows/load.yml', 'failure'),
   ];
   const validation = candidateRun('success');
   return {
@@ -210,7 +210,7 @@ function pagedRerunScenario(
       run(
         lane === 'candidate'
           ? '.github/workflows/build.yml'
-          : '.github/workflows/scorecard.yml',
+          : '.github/workflows/load.yml',
         'success',
         {
           event: lane === 'candidate' ? 'workflow_dispatch' : 'push',
@@ -1172,7 +1172,7 @@ describe('where C reached main', () => {
       stale.html_url,
     ]);
     expect(blocked.report.reasons).toEqual([
-      `no main-branch Release candidate run validated ${CANDIDATE}: dispatch build.yml for it (.github/RELEASING.md)`,
+      `no main-branch Release candidate run validated ${CANDIDATE}: dispatch build.yml for it (RELEASING.md)`,
     ]);
     // The same SHA dispatched again, after it reached main.
     const fresh = candidateRun('success', {
@@ -1676,7 +1676,7 @@ describe('release candidate gate', () => {
     expect(report.state).toBe('blocked');
     expect(report.validation).toEqual([]);
     expect(report.reasons).toEqual([
-      `no main-branch Release candidate run validated ${CANDIDATE}: dispatch build.yml for it (.github/RELEASING.md)`,
+      `no main-branch Release candidate run validated ${CANDIDATE}: dispatch build.yml for it (RELEASING.md)`,
     ]);
   });
 

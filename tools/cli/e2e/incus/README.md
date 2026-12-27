@@ -12,7 +12,7 @@ node is the one `services/sandbox/e2e/incus/lab.sh` builds (`install`, `storage`
 `registry`: Zabbly's pinned Incus, a ZFS pool on a file, a pinnable server certificate, a
 local registry on `127.0.0.1:5000`). `CI ready (CLI Incus E2E)` reports the run; while the
 runtime is experimental it blocks a pull request only on the paths the runtime owns
-(`.github/CI.md`, "CLI Incus E2E").
+(`CI.md`, "CLI Incus E2E").
 
 ## The lab
 

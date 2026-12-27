@@ -124,7 +124,6 @@
         "$TURBO_ROOT$/services/platform/tests/integration/container-session-manager-test.ts",
         "$TURBO_ROOT$/.github/workflows/build.yml",
         "$TURBO_ROOT$/.github/workflows/checks.yml",
-        "$TURBO_ROOT$/.github/workflows/cleanup-pr-images.yml",
         "$TURBO_ROOT$/.github/workflows/commitlint.yml",
         "$TURBO_ROOT$/.github/workflows/e2e.yml",
         "$TURBO_ROOT$/.github/workflows/release-candidate-receipt.yml",
@@ -185,7 +184,6 @@
         "!$TURBO_ROOT$/configs/platform/**/.turbo/**",
         "!$TURBO_ROOT$/configs/platform/**/*.tsbuildinfo",
         "$TURBO_ROOT$/.github/scripts/pull-ci-images.sh",
-        "$TURBO_ROOT$/.github/workflows/scorecard.yml",
         "$TURBO_ROOT$/.github/workflows/*.yml",
         "$TURBO_ROOT$/.github/workflows/*.yaml",
         "$TURBO_ROOT$/.github/ci-scope.yml",
@@ -197,7 +195,7 @@
         "$TURBO_ROOT$/tools/plop/templates/service/docker/Dockerfile.hbs",
         "$TURBO_ROOT$/tools/plop/templates/service/react/Dockerfile.hbs",
         "$TURBO_ROOT$/tools/plop/templates/service/react/package.json.hbs",
-        "$TURBO_ROOT$/.github/renovate.json"
+        "$TURBO_ROOT$/renovate.json"
       ],
       "dependsOn": ["generate", "transit"]
     },

@@ -192,15 +192,15 @@ Tale is a monorepo on Bun workspaces; every workspace script runs through
   autonomous development cycle's work into them, and a person's change goes beside them as a pull
   request of its own, branched from the line it belongs to. [`train.md`](train.md) holds the
   branches, who moves each, how a train departs, lands and is repaired, and what is not yet in force
-  on Forgejo; [the CI guide](../.github/CI.md#landing-on-main) what each lane's checks run.
+  on Forgejo; [the CI guide](../CI.md#landing-on-main) what each lane's checks run.
 - **A release tags one validated candidate** — a version tag goes only on the full `main` SHA
   whose `build.yml` candidate run and release gate
   (`tools/cli/scripts/release-candidate-gate.ts`) passed, and merging never freezes for it:
-  [`.github/RELEASING.md`](../.github/RELEASING.md). An agent asks `release-tag.yml` for the
+  [`RELEASING.md`](../RELEASING.md). An agent asks `release-tag.yml` for the
   tag, which runs the gate again and pushes it with a deploy key no agent holds. That is the stable line's release; the
   feature line's from `release/0.6` waits until the release lane knows two lines. No per-day limit holds a release back;
   a red `main` does, so read and repair it first
-  ([a release that has to go out](../.github/RELEASING.md#a-release-that-has-to-go-out)).
+  ([a release that has to go out](../RELEASING.md#a-release-that-has-to-go-out)).
 - **No conflict markers** — `bun run lint:conflicts` (`scripts/check-conflict-markers.ts`)
   refuses a `<<<<<<<`, `|||||||` or `>>>>>>>` line in any tracked text file: the pre-commit hook
   runs it on the staged files, CI's Format job and `bun run check` on the whole tree. Markdown and
@@ -236,7 +236,7 @@ Tale is a monorepo on Bun workspaces; every workspace script runs through
 
 The nine workflow-specific **CI ready** terminal jobs judge complete native PR dependencies
 and validated scope. Their source contract, conditional limits and
-separate required-check activation procedure are in [`.github/CI.md`](../.github/CI.md).
+separate required-check activation procedure are in [`CI.md`](../CI.md).
 They do not replace independent review or the release-candidate gate.
 
 Most CI check jobs use `setup-turbo` plus a root script, so many results are **replays**:
@@ -254,7 +254,7 @@ cacheable, and the fix is the determinism, not the cache.
 For a candidate whose source C differs from workflow H, Turbo's summary `scm.sha`
 uses the CI environment's H. Verify C from the checkout log and the cache action's
 actual `git rev-parse HEAD` source key; keep task cache HIT/MISS evidence separate
-from source identity. [The CI guide](../.github/CI.md) records the upstream behavior
+from source identity. [The CI guide](../CI.md) records the upstream behavior
 and the observed C/H proof.
 
 The stable **Unit** check aggregates two platform unit shards and a separate job for
@@ -280,7 +280,7 @@ Local shared caches keep their existing policy. Chromium caches use the installe
 runner OS and architecture. E2E and cold Browser jobs install its headless shell and
 native dependencies; a Browser task whose complete executable prerequisite graph has
 verified local hits can skip provisioning while still running its normal Turbo command.
-The probe and verdict disable archive eviction to keep those hits available. See [the CI scheduling guide](../.github/CI.md).
+The probe and verdict disable archive eviction to keep those hits available. See [the CI scheduling guide](../CI.md).
 
 Web E2E's SEO step runs the workspace script directly against its browser-tested build:
 release fetching rewrites a tracked snapshot, so another Turbo prerequisite invocation
@@ -366,11 +366,11 @@ own files), then list the outside files as `$TURBO_ROOT$/<path>`:
 - [`tools/cli/turbo.json`](../tools/cli/turbo.json) hashes the shared root
   `.github/release-candidate-contract.json` through CLI transit for lint/typecheck/test
   and directly for its source-reading tests. The candidate contract refresh script
-  and existing graph guard own its admission assertions; `.github/RELEASING.md`
+  and existing graph guard own its admission assertions; `RELEASING.md`
   describes the reviewed Ops digest transition. It also gives `@tale/cli`'s tests the CLI install
   pages; the CI files `scripts/deployment-ci.test.ts` and the candidate graph suite
   (`scripts/release-candidate-workflows.test.ts`) check: the `build.yml`, `checks.yml`,
-  `cleanup-pr-images.yml`, `commitlint.yml`, `e2e.yml`, `sast.yml`, `security.yml` and both
+  `commitlint.yml`, `e2e.yml`, `sast.yml`, `security.yml` and both
   `release-candidate-*` workflows and the `setup-cli` action, plus the container image harness used to prove fork
   build coverage; the files the compose parity
   suite reads: `compose.yml`, the proxy's `Caddyfile`, `Caddyfile.switch` and entrypoint, the
@@ -383,7 +383,7 @@ own files), then list the outside files as `$TURBO_ROOT$/<path>`:
   `LICENSE`, both published packages’ manifests and READMEs, `publish-packages.yml` and
   `release.yml`.
   The image metadata suite reads every service `Dockerfile`, both plop service Dockerfile
-  templates, `.github/renovate.json` and the dumb-init patch (`patches/dumb-init/`).
+  templates, `renovate.json` and the dumb-init patch (`patches/dumb-init/`).
   Its guard is `tools/cli/src/lib/config/platform-docs.test.ts`.
 
 These guards ask `turbo --dry=json` whether the files are hashed. Each also reads its
@@ -445,7 +445,7 @@ fail. Native dependencies are installed for every E2E runner and cold Browser ru
 fully cached Browser prerequisites use the guarded exception above.
 Shared setup pins Node from the production image and hashes actual Bun/Node/OS/architecture/
 distribution identity. Keep unknown or forced Browser plans on the cold path.
-The [CI guide](../.github/CI.md) documents task cache boundaries and the four-way
+The [CI guide](../CI.md) documents task cache boundaries and the four-way
 UI and platform Playwright matrices, including their required release evidence.
 
 ## Skills index
@@ -673,7 +673,7 @@ xlsx,odt}.ts`) still reach the catch-all as `failed` + `indexer_error` and are r
   times (2026-09, round g). Paying it down means wrapping those throws in
   `ExtractionError('malformed')` the way `pdf.ts` does.
 - **No `/.well-known/security.txt`** — nothing serves RFC 9116's disclosure channel; the path
-  falls to the SPA tier's JSON 404 while the contact exists only in `.github/SECURITY.md`
+  falls to the SPA tier's JSON 404 while the contact exists only in `SECURITY.md`
   (2026-09, round g). Paying it down means an env-gated route in `server.ts` ahead of the SPA
   fallback (`SECURITY_CONTACT` = `mailto:`/`https:`/`tel:`, optional `SECURITY_POLICY_URL`,
   `Expires` under a year, `Canonical`), its `.env.example` block and environment-reference row,

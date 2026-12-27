@@ -20,7 +20,7 @@
 #     -f release_tag=v0.5.25 -f source_sha=<the commit v0.5.25 names>
 #
 # A tag run never moves the dist branches, and a published tag never moves.
-# See scripts/publish-package.ts, packages/ui/README.md and .github/RELEASING.md.
+# See scripts/publish-package.ts, packages/ui/README.md and RELEASING.md.
 # =============================================================================
 
 name: Publish packages
@@ -129,7 +129,7 @@ jobs:
           persist-credentials: false
 
       # Release's Prepare refuses a version without valid authored notes, and
-      # that version is never released (.github/RELEASING.md). Refuse it here
+      # that version is never released (RELEASING.md). Refuse it here
       # as well, at the released commit and before anything is pushed, so no
       # package tag names it and notes added later cannot stand in for it.
       # Shape only, as in Prepare, so it refuses exactly what Release refuses.

@@ -3,8 +3,9 @@
 ## Reporting a vulnerability
 
 Please do **not** open a public issue for a security problem. Report it privately
-through GitHub: the repository's **Security** tab → **Report a vulnerability**.
-If you cannot use GitHub, email `security@tale.dev`.
+through GitHub's
+[private vulnerability reporting](https://github.com/tale-project/tale/security/advisories/new)
+on `tale-project/tale`. If you cannot use GitHub, email `security@tale.dev`.
 
 Include what you can — the affected component, reproduction steps, and impact.
 Reporters are credited in the resulting advisory if they wish.
