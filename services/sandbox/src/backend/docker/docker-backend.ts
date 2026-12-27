@@ -21,6 +21,7 @@ import {
 } from '../../spawn-util.ts';
 import type { SpawnerConfig } from '../../types.ts';
 import type { HostBackend, HealthResult, SweepOptions } from '../types.ts';
+import { fenceSessionNetwork } from './session-network-fence.ts';
 
 /** What a `docker version` call says about the daemon. A call that found no
  * docker CLI slot in time never reached it: that answer is transient, so the
@@ -94,6 +95,8 @@ export async function checkLiveRestore(
 }
 
 export interface DockerBackendDeps {
+  /** Refuses new connections from the sandbox network, or throws. */
+  fence?: (cfg: SpawnerConfig) => Promise<void>;
   /** The lock + boot sweep `init` runs. */
   boot?: (cfg: SpawnerConfig) => Promise<void>;
   sweep?: typeof dockerSweepOrphans;
@@ -116,6 +119,7 @@ async function bootHost(cfg: SpawnerConfig): Promise<void> {
 
 export class DockerBackend implements HostBackend {
   readonly kind = 'docker' as const;
+  private readonly fence: (cfg: SpawnerConfig) => Promise<void>;
   private readonly boot: (cfg: SpawnerConfig) => Promise<void>;
   private readonly sweep: typeof dockerSweepOrphans;
   private readonly now: () => number;
@@ -130,6 +134,7 @@ export class DockerBackend implements HostBackend {
     private readonly cfg: SpawnerConfig,
     deps: DockerBackendDeps = {},
   ) {
+    this.fence = deps.fence ?? ((config) => fenceSessionNetwork(config));
     this.boot = deps.boot ?? bootHost;
     this.sweep = deps.sweep ?? dockerSweepOrphans;
     this.now = deps.now ?? Date.now;
@@ -138,10 +143,16 @@ export class DockerBackend implements HostBackend {
   }
 
   async init(): Promise<void> {
-    // Throwing here is fatal (server.ts exits 1). The first periodic sweep
-    // runs the legacy one-shot half once more: the boot sweep's listing
-    // reads a daemon that did not answer as an empty list, and one extra
-    // listing per boot is cheaper than trusting it for an hour.
+    // Throwing here is fatal (server.ts exits 1), and the server listens only
+    // afterwards: no session finds the spawner open while the fence goes up.
+    // A connected device keeps its network open: its sessions reach the
+    // platform through the relays its spawner serves there, and its own API
+    // listens on loopback alone.
+    if (this.cfg.deviceConfigPath === null) await this.fence(this.cfg);
+    // The first periodic sweep runs the legacy one-shot half once more: the
+    // boot sweep's listing reads a daemon that did not answer as an empty
+    // list, and one extra listing per boot is cheaper than trusting it for an
+    // hour.
     await this.boot(this.cfg);
   }
 

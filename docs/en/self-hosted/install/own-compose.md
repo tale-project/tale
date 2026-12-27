@@ -88,7 +88,7 @@ services:
       PORT: '3005'
       TALE_CONFIG_DIR: /app/data
       DATABASE_URL: ${DATABASE_URL:-postgresql://tale:${DB_PASSWORD:?required}@db:5432/tale_app}
-      SANDBOX_URL: http://sandbox:8003
+      SANDBOX_URL: http://sandbox-spawner:8003
       SANDBOX_HTTP_API_BASE_URL: http://backend-api:3005
       OBJECT_STORE_ENDPOINT: ${OBJECT_STORE_ENDPOINT-http://object-store:9000}
     env_file: [.env]
@@ -113,7 +113,7 @@ services:
       TALE_ROLE: worker
       TALE_CONFIG_DIR: /app/data
       DATABASE_URL: ${DATABASE_URL:-postgresql://tale:${DB_PASSWORD:?required}@db:5432/tale_app}
-      SANDBOX_URL: http://sandbox:8003
+      SANDBOX_URL: http://sandbox-spawner:8003
       SANDBOX_HTTP_API_BASE_URL: http://backend-api:3005
       OBJECT_STORE_ENDPOINT: ${OBJECT_STORE_ENDPOINT-http://object-store:9000}
     env_file: [.env]
@@ -143,7 +143,7 @@ Explicit `environment` entries override `env_file`. The fragment therefore prese
 | `backend-api` | API replicas on the application and sandbox networks, reachable on port 3005. |
 | `knowledge-db` | The knowledge Postgres target, or use `KNOWLEDGE_DATABASE_URL`. |
 | `object-store` | Bundled MinIO on the application network. |
-| `sandbox` | Spawner reachable by the backend on port 8003. |
+| `sandbox-spawner` | Spawner reachable by the backend on port 8003. Give the `sandbox` service this alias on the application network only: on the sandbox network the spawner refuses every new connection. |
 | `sandbox-egress` | Egress proxy reachable by sandbox sessions on port 3128. |
 | `sandbox-llm-gateway` / `llm-gateway` | Gateway reachable from backend and sandbox sessions on port 8080. |
 | `bgutil-provider` | Token sidecar reachable by the worker on port 4416. |
@@ -161,7 +161,7 @@ Configure `BACKEND_UPSTREAM=backend-api:3005` on the proxy. For bundled file sto
 | Bundled object storage | `object-store-data:/data` and MinIO `command: server /data`. |
 | Proxy certificates and state | `caddy-data:/data`, `caddy-config:/config`. |
 | Gateway state | `llm-gateway-data:/app/data`. |
-| Spawner | `/var/run/docker.sock` and `/var/lib/tale-sandbox` mounted at the same host/container paths. Docker-socket access gives control over the host daemon. |
+| Spawner | `/var/run/docker.sock` and `/var/lib/tale-sandbox` mounted at the same host/container paths. Docker-socket access gives control over the host daemon. `cap_add: [NET_ADMIN]` for the rule that refuses new connections from the sandbox network; the spawner does not start without it. |
 | Backend roles | `cap_add: [NET_ADMIN]` for the shipped entrypoint's network fence. |
 | Egress service | The shipped restricted capability set after dropping all others: `NET_ADMIN`, `DAC_OVERRIDE`, `CHOWN`, `SETUID`, `SETGID`, `NET_BIND_SERVICE` and `KILL`. Without `KILL` the root supervisor cannot signal tinyproxy after it has dropped to `nobody`, so a stop waits out the grace period and ends in exit 137 instead of draining. |
 | Egress IPv6 | `sysctls` with `net.ipv6.conf.all.disable_ipv6: '1'` and `net.ipv6.conf.default.disable_ipv6: '1'`, as in the shipped stack. The egress firewall fails closed: it needs working IPv6 firewall support or IPv6 disabled for the default and every interface, and a container cannot write those sysctls itself through a read-only `/proc/sys`. Without them the proxy refuses to start on a kernel without the `ip6_tables` module; see [Sandbox infrastructure](/self-hosted/configuration/environment-reference#sandbox-infrastructure). |

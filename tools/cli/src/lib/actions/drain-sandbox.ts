@@ -15,8 +15,7 @@
  * The control channel is an exec of `bun /app/src/control-cli.ts
  * drain|drain-status` in the sandbox container, through the deployment's
  * runtime (`docker exec` on Docker) — the spawner's control routes
- * are HMAC-gated like every other route (they share the listener that sits on
- * the sandbox network every session container reaches), and the signed client
+ * are HMAC-gated like every other route, and the signed client
  * shipped in the spawner image signs with the SANDBOX_TOKEN the container
  * already holds. So the shared secret never crosses this process, its argv, or
  * its logs — the same shape as the backend tier's control door

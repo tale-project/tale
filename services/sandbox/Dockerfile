@@ -84,9 +84,12 @@ WORKDIR /app
 # require >=1.44); pull the official static CLI binary instead.
 COPY --from=docker-cli /usr/local/bin/docker /usr/local/bin/docker
 
+# iptables: the Docker backend refuses new connections from the sandbox network
+# at boot (src/backend/docker/session-network-fence.ts), or does not start.
 RUN apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates \
       curl \
+      iptables \
     && rm -rf /var/lib/apt/lists/* \
     && rm -rf /usr/share/doc/* /usr/share/man/* /usr/share/info/*
 

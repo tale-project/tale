@@ -724,8 +724,10 @@ describe('the Incus shape of the sandbox service', () => {
       SANDBOX_INCUS_CLIENT_KEY_FILE: '/run/secrets/incus/client.key',
       SANDBOX_INCUS_SERVER_CERT_FILE: '/run/secrets/incus/server.crt',
     });
-    expect(omit(sandbox, 'volumes', 'environment')).toEqual(
-      omit(plain.compose.services.sandbox, 'volumes', 'environment'),
+    // The network fence is the Docker backend's alone, and so is its capability.
+    expect(sandbox.cap_add ?? []).not.toContain('NET_ADMIN');
+    expect(omit(sandbox, 'volumes', 'environment', 'cap_add')).toEqual(
+      omit(plain.compose.services.sandbox, 'volumes', 'environment', 'cap_add'),
     );
     expect(incus.compose.services['backend-api'].ports).toEqual([
       '10.200.50.2:3005:3005',

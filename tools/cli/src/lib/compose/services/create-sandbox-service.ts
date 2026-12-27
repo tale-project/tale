@@ -10,19 +10,21 @@ import { BUILDKITD_MIRROR_IMAGE, DEFAULT_LOGGING, imageRef } from '../types';
  * SECURITY: mounts /var/run/docker.sock so it can spawn sibling containers.
  * docker.sock = host root; this is the explicit security boundary the
  * sandbox plan accepts. The spawner accepts only HMAC-signed typed JSON
- * over HTTP (reachable only on the `internal` network), and the docker
+ * over HTTP (from the `internal` network only, see below), and the docker
  * argv builder validates every identifier with strict regexes so a
  * malformed input never reaches `docker run` (see
  * services/sandbox/src/docker-args.ts).
  *
  * Joined to BOTH networks:
- *   - `internal` — so the platform container can reach it on
- *     http://sandbox:8003.
- *   - `sandbox` — so the per-call runtime containers it spawns can be
- *     attached to the internal-only egress bridge.
+ *   - `internal` — so the backend can reach it on
+ *     http://sandbox-spawner:8003, a name only this network has.
+ *   - `sandbox` — so it can call the sessions it starts there. At boot it
+ *     refuses every new connection arriving from this network (NET_ADMIN) and
+ *     does not start when it cannot
+ *     (services/sandbox/src/backend/docker/session-network-fence.ts).
  *
- * Single container (blue-green dropped): the backend addresses it by the bare
- * `sandbox` alias on `internal` (the compose service-key alias), and it talks
+ * Single container (blue-green dropped): the backend addresses it by the
+ * `sandbox-spawner` alias on `internal`, and it talks
  * to its egress sidecar via the bare `sandbox-egress` alias on the shared
  * sandbox network. A deploy rolls it in place after draining via /v1/drain
  * (drainSandbox, deploy.ts).
@@ -37,7 +39,7 @@ import { BUILDKITD_MIRROR_IMAGE, DEFAULT_LOGGING, imageRef } from '../types';
  * instances, not sibling containers. This generator keeps the Docker shape
  * (compose.yml says the same). A managed deployment that declares `sandbox`
  * (`tale deploy prepare`) gets the Incus shape from the CLI instead: it drops
- * the socket and session-root mounts, mounts the three PEM files
+ * the socket and session-root mounts and NET_ADMIN, mounts the three PEM files
  * (SANDBOX_INCUS_*_FILE) read-only from `<stateDirectory>/sandbox-incus`, and
  * publishes the backend API and the LLM gateway on the declared address
  * (deployment/runtime-sandbox.ts).
@@ -70,7 +72,7 @@ export function createSandboxService(config: ServiceConfig): ComposeService {
     stop_grace_period: '30s',
     // NOTE: no published `ports` here. The backend (in-container, stateful
     // compose) reaches the spawner via the `internal` Docker network at
-    // http://sandbox:8003 — publishing a host-side port is unnecessary
+    // http://sandbox-spawner:8003 — publishing a host-side port is unnecessary
     // attack surface in production (the spawner mounts /var/run/docker.sock,
     // so any reachable peer is effectively host-root). The dev compose
     // generator overlays `127.0.0.1:8003:8003` so that `bun dev` with the backend
@@ -141,6 +143,9 @@ export function createSandboxService(config: ServiceConfig): ComposeService {
       // with compose.yml).
       '${PLATFORM_SHARED_CONFIG:-config-data}:/app/platform-config:ro',
     ],
+    // For the rule that refuses new connections from the sandbox network.
+    // Lockstep with compose.yml.
+    cap_add: ['NET_ADMIN'],
     restart: 'unless-stopped',
     // Each probe is a runc exec of curl, every 30 s, so a booting spawner
     // reads healthy up to 30 s after it starts. No `start_interval`: Docker
@@ -157,8 +162,12 @@ export function createSandboxService(config: ServiceConfig): ComposeService {
       'sandbox-egress': { condition: 'service_healthy' },
     },
     logging: DEFAULT_LOGGING,
-    // The backend reaches the spawner on `internal` via the bare `sandbox`
-    // compose service-key alias (single container — blue-green dropped).
-    networks: ['internal', 'sandbox'],
+    // `sandbox` (the service key) resolves on both networks, and the address
+    // on the sandbox network refuses the backend: it uses the alias that
+    // exists on `internal` alone.
+    networks: {
+      internal: { aliases: ['sandbox-spawner'] },
+      sandbox: {},
+    },
   };
 }

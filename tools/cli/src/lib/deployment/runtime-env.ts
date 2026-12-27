@@ -257,7 +257,6 @@ export function prepareRuntimeEnvironment(
       '0',
     METRICS_BEARER_TOKEN:
       extras.METRICS_BEARER_TOKEN ?? previous.METRICS_BEARER_TOKEN ?? '',
-    SANDBOX_URL: 'http://sandbox:8003',
   };
   try {
     parseOrgSessionCutoverAt(environment.TALE_ORG_SESSION_CUTOVER_AT);
@@ -273,6 +272,9 @@ export function prepareRuntimeEnvironment(
   // carried already means none and stays byte-for-byte.
   if (!options.additionalOrigins?.length && environment.ADDITIONAL_SITE_URLS)
     delete environment.ADDITIONAL_SITE_URLS;
+  // The compose file being applied names its own spawner: a value an earlier
+  // apply wrote could name one this release does not have.
+  delete environment.SANDBOX_URL;
   // The creator list likewise: without a declaration the variable goes, and
   // the edge refuses organization creation for everyone again. A set-but-
   // empty value would mean "nobody" to the backend, so it is never left

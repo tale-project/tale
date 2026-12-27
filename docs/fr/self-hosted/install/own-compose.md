@@ -88,7 +88,7 @@ services:
       PORT: '3005'
       TALE_CONFIG_DIR: /app/data
       DATABASE_URL: ${DATABASE_URL:-postgresql://tale:${DB_PASSWORD:?required}@db:5432/tale_app}
-      SANDBOX_URL: http://sandbox:8003
+      SANDBOX_URL: http://sandbox-spawner:8003
       SANDBOX_HTTP_API_BASE_URL: http://backend-api:3005
       OBJECT_STORE_ENDPOINT: ${OBJECT_STORE_ENDPOINT-http://object-store:9000}
     env_file: [.env]
@@ -113,7 +113,7 @@ services:
       TALE_ROLE: worker
       TALE_CONFIG_DIR: /app/data
       DATABASE_URL: ${DATABASE_URL:-postgresql://tale:${DB_PASSWORD:?required}@db:5432/tale_app}
-      SANDBOX_URL: http://sandbox:8003
+      SANDBOX_URL: http://sandbox-spawner:8003
       SANDBOX_HTTP_API_BASE_URL: http://backend-api:3005
       OBJECT_STORE_ENDPOINT: ${OBJECT_STORE_ENDPOINT-http://object-store:9000}
     env_file: [.env]
@@ -143,7 +143,7 @@ Les entrées `environment` remplacent `env_file`. Le fragment conserve donc les 
 | `backend-api` | Réplicas API sur les réseaux applicatif et sandbox, port 3005. |
 | `knowledge-db` | Postgres de connaissances, ou une cible définie par `KNOWLEDGE_DATABASE_URL`. |
 | `object-store` | MinIO fourni sur le réseau applicatif. |
-| `sandbox` | Spawner accessible au backend sur le port 8003. |
+| `sandbox-spawner` | Spawner accessible au backend sur le port 8003. Donne cet alias au service `sandbox` sur le réseau applicatif uniquement : sur le réseau sandbox, le spawner refuse toute nouvelle connexion. |
 | `sandbox-egress` | Proxy de sortie accessible aux sessions sur le port 3128. |
 | `sandbox-llm-gateway` / `llm-gateway` | Passerelle accessible au backend et aux sessions sur le port 8080. |
 | `bgutil-provider` | Fournisseur de jetons accessible au worker sur le port 4416. |
@@ -161,7 +161,7 @@ Configure `BACKEND_UPSTREAM=backend-api:3005` sur le proxy. Pour le stockage fou
 | Stockage objet fourni | `object-store-data:/data` et MinIO `command: server /data`. |
 | Certificats et état du proxy | `caddy-data:/data`, `caddy-config:/config`. |
 | État de passerelle | `llm-gateway-data:/app/data`. |
-| Spawner | `/var/run/docker.sock` et `/var/lib/tale-sandbox` montés aux mêmes chemins hôte/conteneur. Le socket Docker donne le contrôle du daemon de l’hôte. |
+| Spawner | `/var/run/docker.sock` et `/var/lib/tale-sandbox` montés aux mêmes chemins hôte/conteneur. Le socket Docker donne le contrôle du daemon de l’hôte. `cap_add: [NET_ADMIN]` pour la règle qui refuse les nouvelles connexions venant du réseau sandbox ; sans elle, le spawner ne démarre pas. |
 | Rôles backend | `cap_add: [NET_ADMIN]` pour le filtrage réseau du point d’entrée fourni. |
 | Service de sortie | Après retrait de toutes les autres capacités : `NET_ADMIN`, `DAC_OVERRIDE`, `CHOWN`, `SETUID`, `SETGID`, `NET_BIND_SERVICE` et `KILL`. Sans `KILL`, le superviseur root ne peut plus signaler tinyproxy une fois passé à `nobody` : un arrêt attend la fin du délai de grâce et se termine en exit 137 au lieu de se vider proprement. |
 | IPv6 de sortie | `sysctls` avec `net.ipv6.conf.all.disable_ipv6: '1'` et `net.ipv6.conf.default.disable_ipv6: '1'`, comme dans le stack fourni. Le pare-feu egress fonctionne en fail-closed : il exige un pare-feu IPv6 fonctionnel ou IPv6 désactivé pour la valeur par défaut et chaque interface, et un conteneur ne peut pas écrire ces sysctls lui-même à travers un `/proc/sys` en lecture seule. Sans elles, le proxy refuse de démarrer sur un noyau sans le module `ip6_tables` ; voir [Infrastructure sandbox](/fr/self-hosted/configuration/environment-reference#sandbox-infrastructure). |

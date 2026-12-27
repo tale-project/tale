@@ -443,7 +443,7 @@ services:
       # Where THIS process reaches the sandbox spawner. session_client.ts
       # defaults to localhost:8003 (host bun-dev); without the compose
       # default a container worker cannot start an agent run.
-      SANDBOX_URL: ${SANDBOX_URL:-http://sandbox:8003}
+      SANDBOX_URL: ${SANDBOX_URL:-http://sandbox-spawner:8003}
       SANDBOX_AGENT_PROFILE: ${SANDBOX_AGENT_PROFILE:-agent}
       TALE_SANDBOX_CLAUDE_EFFORT: ${TALE_SANDBOX_CLAUDE_EFFORT:-}
       # Where a sandbox CONTAINER reaches this backend: the in-sandbox
@@ -517,7 +517,7 @@ services:
       TALE_ROLE: worker
       DATABASE_URL: ${DATABASE_URL:-postgresql://${POSTGRES_USER:-tale}:${DB_PASSWORD:-tale_dev_password}@db:5432/${APP_DB_NAME:-tale_app}}
       TALE_CONFIG_DIR: /app/data
-      SANDBOX_URL: ${SANDBOX_URL:-http://sandbox:8003}
+      SANDBOX_URL: ${SANDBOX_URL:-http://sandbox-spawner:8003}
       SANDBOX_AGENT_PROFILE: ${SANDBOX_AGENT_PROFILE:-agent}
       TALE_SANDBOX_CLAUDE_EFFORT: ${TALE_SANDBOX_CLAUDE_EFFORT:-}
       # The worker DISPATCHES connector bodies too (automation nodes), so it
@@ -803,9 +803,10 @@ services:
   # Tale Sandbox Spawner — thin stateless docker-run service for artifact_run
   # ----------------------------------------------------------------------------
   # Mounts /var/run/docker.sock to spawn ephemeral sibling containers per call.
-  # Reachable only on the `internal` bridge by the platform/backend services;
-  # joined to `sandbox` only to issue `docker run` (the runtime containers
-  # themselves attach to `sandbox` for egress via tinyproxy).
+  # The backend reaches it on the `internal` bridge, as `sandbox-spawner`: a
+  # name only that network has. It joins `sandbox` to call the sessions it
+  # starts there, and at boot refuses every new connection arriving from that
+  # network (NET_ADMIN below); it does not start when it cannot.
   #
   # SECURITY: docker.sock = host root. Explicit threat acceptance per plan
   # "Security model". Spawner accepts only HMAC-signed typed JSON over HTTP;
@@ -821,9 +822,9 @@ services:
   # Incus instances, not sibling containers. This file keeps the Docker shape.
   # A managed deployment that declares `sandbox` (`tale deploy prepare`) gets
   # the Incus shape from the CLI instead: it drops the socket and session-root
-  # mounts, mounts the three PEM files (SANDBOX_INCUS_*_FILE) read-only from
-  # `<stateDirectory>/sandbox-incus`, and publishes the backend API and the LLM
-  # gateway on the declared address
+  # mounts and NET_ADMIN, mounts the three PEM files (SANDBOX_INCUS_*_FILE)
+  # read-only from `<stateDirectory>/sandbox-incus`, and publishes the backend
+  # API and the LLM gateway on the declared address
   # (tools/cli/src/lib/deployment/runtime-sandbox.ts).
   # ============================================================================
   sandbox:
@@ -836,7 +837,7 @@ services:
     # Loopback-only port mapping. The spawner mounts /var/run/docker.sock,
     # so an unauthenticated request on this port = remote root via docker.
     # The backend reaches the spawner through the `internal` Docker network
-    # (http://sandbox:8003) — the published port is only for `bun dev`
+    # (http://sandbox-spawner:8003) — the published port is only for `bun dev`
     # running the backend on the host. NEVER publish on 0.0.0.0.
     ports:
       - '127.0.0.1:8003:8003'
@@ -889,6 +890,11 @@ services:
       # tier from deployment.json (same config volume the backend/platform
       # services share).
       - ${PLATFORM_SHARED_CONFIG:-config-data}:/app/platform-config:ro
+    # For the rule that refuses new connections from the sandbox network
+    # (services/sandbox/src/backend/docker/session-network-fence.ts). Without
+    # it the spawner refuses to start.
+    cap_add:
+      - NET_ADMIN
     # Graceful shutdown: let the spawner drain in-flight executions before
     # SIGKILL. Mirrors the CLI generator (create-sandbox-service.ts: 30s);
     # without it `docker compose up` gets Docker's 10s default.
@@ -925,8 +931,12 @@ services:
         max-size: '10m'
         max-file: '3'
     networks:
-      - internal
-      - sandbox
+      internal:
+        # `sandbox` resolves on both networks, and the address on the sandbox
+        # network refuses the backend: this name exists on `internal` alone.
+        aliases:
+          - sandbox-spawner
+      sandbox: {}
 
   # ============================================================================
   # Tale LLM Gateway (maximhq/bifrost core, OSS Apache-2.0) for sandbox AGENT SESSIONS

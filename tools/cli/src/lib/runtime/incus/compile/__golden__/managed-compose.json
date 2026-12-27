@@ -217,7 +217,7 @@
         "environment.SANDBOX_AGENT_PROFILE": "agent",
         "environment.SANDBOX_HTTP_API_BASE_URL": "http://backend-api:3005",
         "environment.SANDBOX_INCUS_PROJECT": "tale-sessions",
-        "environment.SANDBOX_URL": "http://sandbox:8003",
+        "environment.SANDBOX_URL": "http://sandbox-spawner:8003",
         "environment.SITE_URL": "https://demo.tale.dev",
         "environment.TALE_CONFIG_DIR": "/app/data",
         "environment.TALE_ROLE": "api",
@@ -306,7 +306,7 @@
         "environment.SANDBOX_AGENT_PROFILE": "agent",
         "environment.SANDBOX_HTTP_API_BASE_URL": "http://backend-api:3005",
         "environment.SANDBOX_INCUS_PROJECT": "tale-sessions",
-        "environment.SANDBOX_URL": "http://sandbox:8003",
+        "environment.SANDBOX_URL": "http://sandbox-spawner:8003",
         "environment.SITE_URL": "https://demo.tale.dev",
         "environment.TALE_CONFIG_DIR": "/app/data",
         "environment.TALE_ROLE": "worker",
@@ -1242,7 +1242,8 @@
       "proxy": ["10.30.2.4"],
       "sandbox": ["10.30.2.11"],
       "sandbox-egress": ["10.30.2.10"],
-      "sandbox-llm-gateway": ["10.30.2.9"]
+      "sandbox-llm-gateway": ["10.30.2.9"],
+      "sandbox-spawner": ["10.30.2.11"]
     },
     "sessions": {
       "backend-api": ["10.30.2.5"],

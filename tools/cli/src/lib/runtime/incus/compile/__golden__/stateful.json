@@ -870,7 +870,8 @@
       "proxy": ["10.30.1.4"],
       "sandbox": ["10.30.1.11"],
       "sandbox-egress": ["10.30.1.10"],
-      "sandbox-llm-gateway": ["10.30.1.9"]
+      "sandbox-llm-gateway": ["10.30.1.9"],
+      "sandbox-spawner": ["10.30.1.11"]
     },
     "sessions": {
       "backend-api": ["10.30.1.5"],

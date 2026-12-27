@@ -156,6 +156,7 @@ test('the legacy one-shot sweep runs at the first tick after boot and then hourl
   );
   const boot = mock(async () => {});
   const backend = new DockerBackend(loadConfig(), {
+    fence: async () => {},
     boot,
     sweep,
     sweepPackageCaches: async () => 0,

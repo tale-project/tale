@@ -284,6 +284,40 @@ async function migrateRenamedEnvVars(
   Object.assign(existing, updates);
 }
 
+/** The `SANDBOX_URL` every `.env` was generated with before the spawner got a
+ * name of its own on the internal network. */
+const FORMER_SPAWNER_URL = 'http://sandbox:8003';
+
+/**
+ * Take the former generated `SANDBOX_URL` out of `.env`, so that the compose
+ * file's own default applies. `sandbox` resolves on the sandbox network too,
+ * where the spawner refuses new connections. A value an operator chose stays.
+ * Mutates `existing` like `migrateRenamedEnvVars`.
+ */
+async function dropFormerSpawnerUrl(
+  envPath: string,
+  existing: Record<string, string>,
+  dryRun: boolean,
+): Promise<void> {
+  if (existing.SANDBOX_URL !== FORMER_SPAWNER_URL) return;
+  if (dryRun) {
+    logger.info(
+      '[DRY-RUN] Would remove the former default SANDBOX_URL from .env.',
+    );
+  } else {
+    const content = await readFile(envPath, 'utf-8');
+    await writeFile(
+      envPath,
+      content.replace(/^[ \t]*SANDBOX_URL[ \t]*=.*(?:\r?\n|$)/gm, ''),
+      'utf-8',
+    );
+    logger.info(
+      'Removed the former default SANDBOX_URL from .env; the compose file sets it.',
+    );
+  }
+  delete existing.SANDBOX_URL;
+}
+
 /**
  * Configure the production domain + TLS ahead of a deploy. `tale init` leaves a
  * local default (localhost + self-signed); deploy is where a real domain is
@@ -339,6 +373,7 @@ export async function ensureEnv(
     // Carry forward any renamed vars before computing what's "missing", so a
     // rename isn't mistaken for a fresh required secret and regenerated.
     await migrateRenamedEnvVars(envPath, existing, dryRun);
+    await dropFormerSpawnerUrl(envPath, existing, dryRun);
 
     // Split required vars by who can satisfy them:
     //   - User-supplied: needs human input (HOST, TLS choice). Non-TTY
@@ -768,10 +803,8 @@ function generateEnvContent(config: EnvConfig): string {
     '# by setting a new value and restarting both `platform` and `sandbox`.',
     `SANDBOX_TOKEN=${config.sandboxToken}`,
     '# Where the backend (api + worker) reaches the sandbox spawner. The',
-    '# session_client host-dev default is http://localhost:8003; a container',
-    '# worker without this hits that default and every agent run dies with',
-    '# "fetch failed". Compose and the entrypoint also default this.',
-    'SANDBOX_URL=http://sandbox:8003',
+    '# compose file sets the address of its own; set this only to override it.',
+    '# SANDBOX_URL=',
     '',
     '# ============================================================================',
     '# Audit Log Privacy (security / compliance)',

@@ -36,7 +36,7 @@ env_normalize_common() {
   # twin on the operational host — so nothing exports it any more.
 
   # Cross-service URLs (Docker service names by default; override in .env).
-  export SANDBOX_URL="${SANDBOX_URL:-http://sandbox:8003}"
+  export SANDBOX_URL="${SANDBOX_URL:-http://sandbox-spawner:8003}"
   # Where the web tier reaches the application backend: the public /status
   # page probes it and server.ts asks it for the answers only a database can
   # give. Their in-code default is the host-dev loopback (`bun dev`), which

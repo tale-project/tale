@@ -583,7 +583,7 @@ class ExecStreamIdleError extends Error {
 
 function getSpawnerUrl(): string {
   // Host bun-dev default. Container api/worker MUST set SANDBOX_URL
-  // (compose / entrypoint default http://sandbox:8003) or every session call
+  // (compose / entrypoint default http://sandbox-spawner:8003) or every session call
   // goes to localhost inside the container and fails — as
   // SpawnerUnreachableError, which names this URL so the mistake is readable.
   return process.env.SANDBOX_URL ?? 'http://localhost:8003';

@@ -245,8 +245,9 @@ const probeHealth = makeHealthProbe(
 
 /** The status and its code are for every caller: probes carry no signature.
  * The detail (the backend's version and error, the disks, the runtime image)
- * describes the host, and every session container can reach this route, so
- * only a signed call reads it. A signature that does not verify is refused
+ * describes the host, and not every backend keeps sessions away from this
+ * route (the Docker backend does, session-network-fence.ts), so only a signed
+ * call reads it. A signature that does not verify is refused
  * like on any other route rather than answered as unsigned. */
 async function handleHealth(req: Request): Promise<Response> {
   const signed = req.headers.has(SIGNATURE_HEADER);

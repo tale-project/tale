@@ -512,6 +512,37 @@ describe('the managed environment file keeps what no shape owns', () => {
     };
   }
 
+  test('leaves the spawner address to the compose file, also after an apply that wrote one', async () => {
+    const fixture = runtimeFixture();
+    fixtures.push(fixture);
+    const options = {
+      ...fixture.options,
+      stateDirectory: join(realpathSync(fixture.directory), 'state'),
+    };
+    mkdirSync(join(options.stateDirectory, 'src'), { recursive: true });
+    const first = prepareRuntimeEnvironment(
+      options,
+      fixture.revision,
+      false,
+      true,
+      'docker',
+    );
+    absent(first.environment, 'SANDBOX_URL');
+    writeFileSync(join(options.stateDirectory, 'secrets.env'), first.secrets);
+    writeFileSync(
+      join(options.stateDirectory, 'src/.env'),
+      `${first.environment}SANDBOX_URL='http://sandbox:8003'\n`,
+    );
+    const second = prepareRuntimeEnvironment(
+      options,
+      fixture.revision,
+      true,
+      true,
+      'docker',
+    );
+    absent(second.environment, 'SANDBOX_URL');
+  });
+
   test('keeps the Docker declarations byte for byte under the Docker shape', async () => {
     const declared = {
       SANDBOX_BACKEND: 'docker',

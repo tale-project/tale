@@ -75,14 +75,26 @@ identity refuses the helper; setup never pulls a separate image.
 Every route except an unsigned `GET /health` is HMAC-signed with the shared
 `SANDBOX_TOKEN` (`src/auth.ts`, verified by `src/request-auth.ts`). The token is
 **required**: the spawner refuses to start without it — it holds the host docker
-socket and sits on the sandbox network every session container shares, so there
-is no unsigned mode. `tale deploy` and `bun run dev` mint it into `.env`;
-`compose.dev.yml` carries an insecure dev default for the dockerized dev stack.
+socket, so there is no unsigned mode. `tale deploy` and `bun run dev` mint it
+into `.env`; `compose.dev.yml` carries an insecure dev default for the
+dockerized dev stack.
 
 Probes call `GET /health` without a signature and read only
 `{ "status": "ok" | "starting" | "unhealthy" }`, with 200 or 503. A signed call
 also gets the backend's version or error, `disks` and `runtimeImage`; a
 signature that does not verify is a 401.
+
+The Docker backend also refuses every new connection that arrives from the
+sandbox network, on every port
+(`src/backend/docker/session-network-fence.ts`). It installs the rule at boot
+and exits when it cannot, so the container needs `cap_add: [NET_ADMIN]`. The
+spawner's own calls to its sessions are unaffected. The backend reaches it as
+`http://sandbox-spawner:8003`, an alias that exists on the `internal` network
+only. A connected device's spawner installs no such rule: it serves the relays
+its sessions use on that network, and its own API listens on loopback. The
+package's `dev` script sets `SANDBOX_SKIP_NETWORK_FENCE=1`, because a spawner
+running on the host has no interface of its own there; never set it in a
+container.
 
 The deploy's drain (`tale deploy` → `drainSandbox`) calls the control routes
 through the signed client from **inside** the container, so the secret never

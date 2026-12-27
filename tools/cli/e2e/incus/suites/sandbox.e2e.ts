@@ -101,7 +101,7 @@ describe('sandbox', () => {
     deployed(lab);
     globalThis.fetch = relayed;
     const spawner = new SpawnerApi(
-      'http://sandbox:8003',
+      'http://sandbox-spawner:8003',
       secret('SANDBOX_TOKEN'),
     );
     api = spawner;

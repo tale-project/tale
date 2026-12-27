@@ -445,7 +445,8 @@ async function main(): Promise<number> {
     );
   }
 
-  // 6. Sandbox session API end-to-end probe
+  // 6. Who reaches the sandbox spawner, then its session API end to end
+  await spawnerReachabilityProbe();
   await sandboxSessionProbe();
 
   // Exercise shutdown after all sessions finish: a TCP health check cannot
@@ -619,6 +620,113 @@ function dumpSandboxResponse(httpCode: string, responseBody: string): void {
       .join('\n'),
   );
   console.log('');
+}
+
+/** One TCP connection from inside a container: `connected`, or the error code
+ * it failed with. `connected`/`ECONNREFUSED` tell an open port from a refused
+ * one; anything else (a name that does not resolve, no route) is reported as
+ * it is, so a broken probe never passes for a refusal. */
+async function connectFrom(
+  dockerArgs: string[],
+  host: string,
+  port: number,
+): Promise<string> {
+  const script = `const s=require('net').connect(${port},'${host}');const end=(m)=>{console.log(m);process.exit(0)};s.on('connect',()=>end('connected'));s.on('error',(e)=>end(e.code));setTimeout(()=>end('timeout'),5000)`;
+  const probe = await capture(['docker', ...dockerArgs, '-e', script]);
+  return probe.exitCode === 0
+    ? probe.stdout.trim()
+    : `probe failed (exit ${probe.exitCode}): ${probe.stderr.trim()}`;
+}
+
+/** The backend reaches the spawner by the name that exists on `internal`
+ * alone; nothing on the sandbox network opens a connection to it; and it does
+ * not start when it cannot refuse them. */
+async function spawnerReachabilityProbe(): Promise<void> {
+  header('Sandbox spawner reachability');
+  const spawner = await compose.containerName('sandbox');
+  const image = await compose.imageFor('sandbox');
+
+  for (const service of ['backend-api', 'backend-worker']) {
+    const backend = await compose.containerName(service);
+    const probe = await capture([
+      'docker',
+      'exec',
+      backend,
+      'sh',
+      '-c',
+      'curl -sS -o /dev/null -w "%{http_code}" --max-time 10 "$SANDBOX_URL/health"',
+    ]);
+    if (probe.exitCode === 0 && probe.stdout.trim() === '200') {
+      r.pass(`${service} reaches the spawner at its SANDBOX_URL`);
+    } else {
+      r.fail(
+        `${service} does not reach the spawner at its SANDBOX_URL: ${probe.stdout} ${probe.stderr}`,
+      );
+    }
+  }
+
+  const inspected = await capture([
+    'docker',
+    'inspect',
+    '--format',
+    `{{(index .NetworkSettings.Networks "${SANDBOX_NET}").IPAddress}}`,
+    spawner,
+  ]);
+  const address = inspected.stdout.trim();
+  // The same place a session is: a container on the sandbox network alone.
+  const peer = [
+    'run',
+    '--rm',
+    `--network=${SANDBOX_NET}`,
+    '--entrypoint=bun',
+    image,
+  ];
+  for (const port of [8003, 8004]) {
+    const outcome = address
+      ? await connectFrom(peer, address, port)
+      : 'the spawner has no address on the sandbox network';
+    if (outcome === 'ECONNREFUSED') {
+      r.pass(`The sandbox network cannot connect to the spawner on ${port}`);
+    } else {
+      r.fail(
+        `The sandbox network must be refused by the spawner on ${port}, got: ${outcome}`,
+      );
+    }
+  }
+  // The control: a refusal above means the rule only when the port is open.
+  const own = await connectFrom(['exec', spawner, 'bun'], '127.0.0.1', 8003);
+  if (own === 'connected') {
+    r.pass('The spawner listens on 8003 behind the refusal');
+  } else {
+    r.fail(`The spawner does not listen on 8003: ${own}`);
+  }
+
+  // The same container without the capability must exit, not serve.
+  const unfenced = await capture([
+    'docker',
+    'run',
+    '--rm',
+    '--cap-drop=NET_ADMIN',
+    `--network=${SANDBOX_NET}`,
+    '--volume=/var/run/docker.sock:/var/run/docker.sock',
+    '--env=SANDBOX_TOKEN=smoke-unfenced-spawner-token-0123456789',
+    `--env=SANDBOX_EGRESS_NETWORK=${SANDBOX_NET}`,
+    '--entrypoint=timeout',
+    image,
+    '60',
+    'bun',
+    'src/server.ts',
+  ]);
+  if (
+    unfenced.exitCode === 1 &&
+    `${unfenced.stdout}${unfenced.stderr}`.includes('sandbox network fence:')
+  ) {
+    r.pass('The spawner refuses to start when it cannot install the rule');
+  } else {
+    r.fail(
+      `The spawner without NET_ADMIN must exit 1 and name the fence, got exit ${unfenced.exitCode}: ${unfenced.stderr.slice(-2000)}`,
+    );
+  }
 }
 
 async function sandboxSessionProbe(): Promise<void> {

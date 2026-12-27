@@ -777,8 +777,8 @@ export function loadConfig(): SpawnerConfig {
     process.env.SANDBOX_HOST_SESSION_ROOT ?? '/var/lib/tale-sandbox/sessions';
 
   // SANDBOX_TOKEN is REQUIRED — fail closed. The spawner holds the host docker
-  // socket and is reachable from every session container on the shared sandbox
-  // network, so it must never boot with HMAC verification off; an unset secret
+  // socket, so it must never boot with HMAC verification off, whatever the
+  // network in front of it refuses; an unset secret
   // is a hard failure, not a bypass. Trimmed so a whitespace-only value is
   // treated as unset (otherwise it would enable HMAC with a trivially weak
   // space key) — consistent with numEnv/userEnv above and the client side
@@ -787,7 +787,7 @@ export function loadConfig(): SpawnerConfig {
   if (sandboxToken.length === 0) {
     throw new Error(
       'SANDBOX_TOKEN is required: the sandbox spawner refuses to start without the shared HMAC ' +
-        'secret (it holds the host docker socket and is reachable from every session container). ' +
+        'secret (it holds the host docker socket). ' +
         '`tale deploy` and `bun run dev` mint it into .env; for a hand-rolled compose stack set ' +
         'SANDBOX_TOKEN=$(openssl rand -hex 32) in .env (compose.dev.yml carries an insecure dev default).',
     );

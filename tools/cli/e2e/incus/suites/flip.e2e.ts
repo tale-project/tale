@@ -71,7 +71,7 @@ describe('flip', () => {
     // A session of the stack's own spawner calls the backend through its
     // stable name (the switch) while each flip runs: one exec per flip,
     // since the spawner bounds an exec (SANDBOX_MAX_TIMEOUT_MS, 5 min).
-    spawner = new SpawnerApi('http://sandbox:8003', sandboxToken(w));
+    spawner = new SpawnerApi('http://sandbox-spawner:8003', sandboxToken(w));
     const api = spawner;
     globalThis.fetch = relayThroughSpawner(w);
     try {

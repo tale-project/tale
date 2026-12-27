@@ -153,13 +153,13 @@ describe('deriveDomainTls', () => {
 });
 
 describe('ensureEnv — fresh defaults and the audit pepper', () => {
-  test('a fresh .env points the backend at the in-compose sandbox spawner', async () => {
+  test('a fresh .env leaves the spawner address to the compose file', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'tale-env-sandbox-url-'));
     try {
       const res = await ensureEnv({ deployDir: dir });
       expect(res.success).toBe(true);
       const env = readFileSync(join(dir, '.env'), 'utf-8');
-      expect(env).toMatch(/^SANDBOX_URL=http:\/\/sandbox:8003$/m);
+      expect(env).not.toMatch(/^SANDBOX_URL=/m);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -286,6 +286,45 @@ describe('ensureEnv — LLM_GATEWAY_* → SANDBOX_LLM_GATEWAY_* rename migration
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('ensureEnv — the former default SANDBOX_URL', () => {
+  async function run(line: string, dryRun = false) {
+    const dir = mkdtempSync(join(tmpdir(), 'tale-env-spawner-url-'));
+    try {
+      expect((await ensureEnv({ deployDir: dir })).success).toBe(true);
+      const file = join(dir, '.env');
+      const generated = readFileSync(file, 'utf-8');
+      const before = `# kept\n${line}\n${generated}`;
+      writeFileSync(file, before, 'utf-8');
+      const res = await ensureEnv({ deployDir: dir, dryRun });
+      expect(res.success).toBe(true);
+      expect(res.regeneratedAutoSecrets ?? []).toEqual([]);
+      return { generated, before, after: readFileSync(file, 'utf-8') };
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  test('goes, and nothing else does', async () => {
+    const { generated, after } = await run('SANDBOX_URL=http://sandbox:8003');
+    expect(after).toBe(`# kept\n${generated}`);
+  });
+
+  test('stays when an operator chose another address', async () => {
+    const { before, after } = await run(
+      'SANDBOX_URL=http://spawner.example:8003',
+    );
+    expect(after).toBe(before);
+  });
+
+  test('stays in a dry run', async () => {
+    const { before, after } = await run(
+      'SANDBOX_URL=http://sandbox:8003',
+      true,
+    );
+    expect(after).toBe(before);
   });
 });
 

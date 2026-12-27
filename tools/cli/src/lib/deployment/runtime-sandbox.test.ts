@@ -319,6 +319,17 @@ describe('the Incus shape on the Incus runtime', () => {
     expect(environment?.SANDBOX_EGRESS_PROXY).toBe(DECLARED.egressProxy);
   });
 
+  test('drops the capability of the Docker network fence alone, and refuses a bundle that has it', () => {
+    const compose = dockerShaped();
+    compose.services.sandbox!.cap_add = ['NET_ADMIN', 'SYS_PTRACE'];
+    applyIncusShape(compose, bundle, { publish: false });
+    expect(compose.services.sandbox?.cap_add).toEqual(['SYS_PTRACE']);
+    compose.services.sandbox!.cap_add = ['NET_ADMIN'];
+    expect(() =>
+      assertSandboxShape(compose, bundle, bundle.image, { publish: false }),
+    ).toThrow('capabilities differ');
+  });
+
   test('a published port is refused where nothing is published, and its absence where it is', () => {
     const compose = dockerShaped();
     applyIncusShape(compose, bundle, { publish: false });

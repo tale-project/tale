@@ -1131,7 +1131,9 @@ describe('DockerSessionBackend.destroySession hands the workspace to the trash',
     await mkdir(join(root, '.pins'));
     await writeFile(join(root, '.pins', 'stopped.pinned'), '1\n');
 
-    const host = new DockerBackend(rootedConfig(root));
+    const host = new DockerBackend(rootedConfig(root), {
+      fence: async () => {},
+    });
     await host.init();
     try {
       // Nothing here starts a pass: the boot did.

@@ -168,7 +168,7 @@ case "${TALE_ROLE:-web}" in
     # exec before that, and session_client.ts falls through to
     # http://localhost:8003 — nobody listens there in-container, so every
     # agent start dies in ~20ms with TypeError: fetch failed.
-    export SANDBOX_URL="${SANDBOX_URL:-http://sandbox:8003}"
+    export SANDBOX_URL="${SANDBOX_URL:-http://sandbox-spawner:8003}"
     # --experimental-transform-types + the resolve hook let the backend
     # import the shared pure modules (extensionless specifiers, non-erasable
     # TS) from the sibling trees unchanged.

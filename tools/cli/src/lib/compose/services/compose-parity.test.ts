@@ -232,6 +232,12 @@ describe('SSRF egress-firewall cap parity (NET_ADMIN — R1.17 guard)', () => {
     expect(compose.services['backend-worker']?.cap_add).toContain('NET_ADMIN');
   });
 
+  test('the spawner has NET_ADMIN for its sandbox-network fence in both compose pipelines', () => {
+    // Without it the spawner refuses to start (session-network-fence.ts).
+    expect(compose.services['sandbox']?.cap_add).toEqual(['NET_ADMIN']);
+    expect(createSandboxService(config).cap_add).toEqual(['NET_ADMIN']);
+  });
+
   test('compose.yml keeps NET_ADMIN on the sandbox-egress proxy', () => {
     expect(compose.services['sandbox-egress']?.cap_add).toContain('NET_ADMIN');
   });
@@ -384,17 +390,31 @@ describe('sandbox spawner URL parity', () => {
   // session_client.ts defaults to localhost:8003 (host bun-dev). A container
   // worker without SANDBOX_URL dies on every agent start with "fetch failed".
   // Both compose pipelines and the backend entrypoint must default it.
-  test('both pipelines point the backend tier at the sandbox alias', () => {
+  const spawnerUrl = '${SANDBOX_URL:-http://sandbox-spawner:8003}';
+
+  test('both pipelines point the backend tier at the spawner alias', () => {
     for (const tier of ['backend-api', 'backend-worker'] as const) {
-      expect(compose.services[tier]?.environment?.SANDBOX_URL).toContain(
-        'sandbox:8003',
-      );
+      expect(compose.services[tier]?.environment?.SANDBOX_URL).toBe(spawnerUrl);
     }
     for (const service of [
       createBackendApiService(config),
       createBackendWorkerService(config),
     ]) {
-      expect(service.environment?.SANDBOX_URL).toContain('sandbox:8003');
+      expect(service.environment?.SANDBOX_URL).toBe(spawnerUrl);
+    }
+  });
+
+  // backend-api is on both networks, and the spawner refuses new connections
+  // on the sandbox one: the name must resolve on `internal` alone.
+  test('the spawner alias exists on the internal network only, in both pipelines', () => {
+    for (const service of [
+      compose.services['sandbox'],
+      createSandboxService(config),
+    ]) {
+      expect(service?.networks).toEqual({
+        internal: { aliases: ['sandbox-spawner'] },
+        sandbox: {},
+      });
     }
   });
 
@@ -426,7 +446,7 @@ describe('sandbox spawner URL parity', () => {
       'utf8',
     );
     expect(entrypoint).toContain(
-      'SANDBOX_URL="${SANDBOX_URL:-http://sandbox:8003}"',
+      'SANDBOX_URL="${SANDBOX_URL:-http://sandbox-spawner:8003}"',
     );
   });
 });

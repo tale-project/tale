@@ -262,6 +262,12 @@ export function incusSandboxVariables(
 
 const environmentSchema = z.record(z.string(), z.unknown());
 
+/** What the Docker backend refuses the sessions' connections with. */
+const NETWORK_FENCE_CAPABILITY = 'NET_ADMIN';
+const capabilitiesOf = (
+  service: ComposeDocument['services'][string],
+): string[] => z.array(z.string()).parse(service.cap_add ?? []);
+
 /** Where the services sessions dial are reached: published on the declared
  * address (a Docker-hosted stack), or at their addresses in the Incus address
  * plan, which publishes nothing (the Incus runtime). */
@@ -305,6 +311,12 @@ export function applyIncusShape(
       (mount) => mount !== DOCKER_SOCKET_MOUNT && mount !== SESSION_ROOT_MOUNT,
     ),
   ];
+  // The spawner uses it only to fence the Docker sandbox network.
+  const capabilities = capabilitiesOf(service).filter(
+    (capability) => capability !== NETWORK_FENCE_CAPABILITY,
+  );
+  if (capabilities.length > 0) service.cap_add = capabilities;
+  else delete service.cap_add;
   if (shape.publish) {
     const ports = sandboxPorts(sandbox.address);
     compose.services['backend-api'].ports = ports['backend-api'];
@@ -362,6 +374,10 @@ export function assertSandboxShape(
   must(
     JSON.stringify(volumes) === JSON.stringify(INCUS_SANDBOX_MOUNTS),
     'Runtime sandbox mounts differ from the Incus shape.',
+  );
+  must(
+    !capabilitiesOf(service).includes(NETWORK_FENCE_CAPABILITY),
+    'Runtime sandbox capabilities differ from the Incus shape.',
   );
   const expected = literals(sandbox);
   must(
