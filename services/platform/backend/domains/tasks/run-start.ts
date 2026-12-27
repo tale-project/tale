@@ -1,3 +1,4 @@
+import { isSerializationFailure } from '@tale/shared/db/retry';
 import type { Sql, TransactionSql } from 'postgres';
 
 import { readGovernancePolicyForOrg } from '../../lib/org-config.ts';
@@ -15,7 +16,9 @@ export async function taskAutomationEnabled(
     organizationId,
     'task_automation',
     { strict: true },
-  ).catch(() => {
+  ).catch((error: unknown) => {
+    // Rerun by the caller's transaction, never a policy refusal.
+    if (isSerializationFailure(error)) throw error;
     throw new TaskError(
       'TASK_AUTOMATION_UNAVAILABLE',
       'Task automation policy is unavailable; restore valid configuration before starting work',

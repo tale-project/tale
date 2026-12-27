@@ -423,6 +423,14 @@ describe('independent source-bound task decision', () => {
       expect(addTaskReviewFeedback).not.toHaveBeenCalled();
     },
   );
+  it('hands a transaction conflict in the policy read back to be rerun [#4921]', async () => {
+    const conflict = Object.assign(new Error('could not serialize access'), {
+      code: '40001',
+    });
+    vi.mocked(readGovernancePolicyForOrg).mockRejectedValue(conflict);
+    await expect(fixture().call()).rejects.toBe(conflict);
+    expect(applyAgentTaskReviewStatusTrusted).not.toHaveBeenCalled();
+  });
   it('does not add feedback when shared completion preconditions refuse', async () => {
     vi.mocked(applyAgentTaskReviewStatusTrusted).mockRejectedValue(
       Object.assign(new Error('Live question'), { code: 'TASK_REVIEW_BUSY' }),

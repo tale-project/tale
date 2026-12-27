@@ -1,3 +1,4 @@
+import { isSerializationFailure } from '@tale/shared/db/retry';
 import {
   taskAgentReviewInputSchema,
   taskAgentReviewReceiptSchema,
@@ -206,7 +207,9 @@ async function validatePendingAgentReview(
     auth.organizationId,
     'review_policy',
     { strict: true },
-  ).catch(() => {
+  ).catch((error: unknown) => {
+    // Rerun by the caller's transaction, never a policy refusal.
+    if (isSerializationFailure(error)) throw error;
     throw new TaskError(
       'TASK_REVIEW_POLICY_UNAVAILABLE',
       'The review policy is unavailable; restore valid configuration before deciding',

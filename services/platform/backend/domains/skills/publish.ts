@@ -1,3 +1,4 @@
+import { isSerializationFailure } from '@tale/shared/db/retry';
 import {
   type OrgWideAudienceMode,
   skillOrgWideModeOf,
@@ -57,6 +58,8 @@ async function skillSharingMode(
       }),
     );
   } catch (error) {
+    // Rerun by the caller's transaction, never an unreadable policy.
+    if (isSerializationFailure(error)) throw error;
     console.error(
       `[skills] ${organizationId}: the skill sharing policy cannot be read, so only owners, admins and members granted ${SKILL_PUBLISH_CAPABILITY} may share a skill with the whole organization until it is restored:`,
       error,

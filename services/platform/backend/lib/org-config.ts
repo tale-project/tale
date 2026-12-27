@@ -1,5 +1,6 @@
 import { stat } from 'node:fs/promises';
 
+import { isSerializationFailure } from '@tale/shared/db/retry';
 import {
   POLICY_READ_SCHEMAS as POLICY_SCHEMAS,
   policyTypeToFileBase,
@@ -215,7 +216,11 @@ export async function readGovernancePolicyForOrg<T extends FilePolicyType>(
       ? await resolveOrgSlug(sql, organizationId, { fresh: true })
       : await resolveOrgSlug(sql, organizationId);
   } catch (error) {
-    if (options.strict) throw governanceReadError();
+    // A lost serializable snapshot says nothing about the configuration: the
+    // transaction wrapper reruns on the SQLSTATE, which must reach it.
+    if (options.strict && !isSerializationFailure(error)) {
+      throw governanceReadError();
+    }
     throw error;
   }
   if (!slug) {

@@ -131,6 +131,16 @@ describe('resolveSkillPublishing [SKILL-R7]', () => {
     expect(error).toHaveBeenCalled();
     error.mockRestore();
   });
+
+  it('hands a transaction conflict in the policy read back to be rerun [#4921]', async () => {
+    const conflict = Object.assign(new Error('could not serialize access'), {
+      code: '40001',
+    });
+    vi.mocked(readGovernancePolicyForOrg).mockRejectedValue(conflict);
+    await expect(resolveSkillPublishing(sql, caller('editor'))).rejects.toBe(
+      conflict,
+    );
+  });
 });
 
 describe('maySkillPublishOrgWide [SKILL-R7]', () => {

@@ -1,3 +1,4 @@
+import { isSerializationFailure } from '@tale/shared/db/retry';
 import type { StandardAgentConfig } from '@tale/shared/schemas/governance';
 import type { Sql, TransactionSql } from 'postgres';
 
@@ -127,6 +128,8 @@ async function readStandardAgentPolicy(
     );
     return policy ?? { enabled: true };
   } catch (error) {
+    // Rerun by the caller's transaction, never an unreadable policy.
+    if (isSerializationFailure(error)) throw error;
     console.warn(
       `[standard-agent] policy unreadable for organization ${organizationId}:`,
       error instanceof Error ? error.message : error,

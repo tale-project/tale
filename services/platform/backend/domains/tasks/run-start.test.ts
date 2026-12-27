@@ -54,6 +54,40 @@ describe('task automation start policy', () => {
       status: 409,
     });
   });
+
+  // Through the real policy reader: a refusal here would hide the SQLSTATE
+  // `transactSerializable` reruns on, and refuse a start nothing forbids.
+  it.each(['40001', '40P01'])(
+    'hands a transaction conflict (%s) back to be rerun [#4921]',
+    async (code) => {
+      const conflict = Object.assign(new Error('could not serialize access'), {
+        code,
+      });
+      const losing = vi
+        .fn()
+        .mockRejectedValue(conflict) as unknown as TransactionSql;
+      await expect(taskAutomationEnabled(losing, 'synthetic')).rejects.toBe(
+        conflict,
+      );
+      await expect(mentionAutomationEnabled(losing, 'synthetic')).rejects.toBe(
+        conflict,
+      );
+    },
+  );
+
+  it('still refuses when the organization cannot be read for another reason', async () => {
+    const failing = vi
+      .fn()
+      .mockRejectedValue(
+        Object.assign(new Error('permission denied'), { code: '42501' }),
+      ) as unknown as TransactionSql;
+    await expect(
+      taskAutomationEnabled(failing, 'synthetic'),
+    ).rejects.toMatchObject({
+      code: 'TASK_AUTOMATION_UNAVAILABLE',
+      status: 409,
+    });
+  });
 });
 
 describe('the switch an @mention reads', () => {

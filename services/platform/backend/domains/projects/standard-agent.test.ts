@@ -600,6 +600,17 @@ describe('standardAgentServingForKick — the policy, at every start', () => {
     expect(warn).toHaveBeenCalledTimes(1);
     warn.mockRestore();
   });
+
+  it('hands a transaction conflict in the policy read back to be rerun [#4921]', async () => {
+    const conflict = Object.assign(new Error('could not serialize access'), {
+      code: '40001',
+    });
+    readGovernancePolicyForOrg.mockRejectedValue(conflict);
+
+    await expect(
+      standardAgentServingForKick(fakeTx(managedRow).tx, args),
+    ).rejects.toBe(conflict);
+  });
 });
 
 describe('ensureStandardAgent — the door a Member hands a project work through', () => {
