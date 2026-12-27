@@ -495,13 +495,13 @@ Restore any toggled setting after the run.
   the key answers 403 `ORG_FORBIDDEN` ("whoever made it is no longer an Owner
   or Admin above the member"); remove that Admin instead → the key is revoked
   with the reason `maker_removed`.
-- [ ] `SET-F103` · **Block a member's own key here** — with a Developer who
+- [ ] `SET-F103` · **Block a member's own keys here** — with a Developer who
   belongs to this organization and a second one and holds a key they made
   for themselves after a password sign-in (SET-F32), as an Owner or Admin
   open `/dashboard/{org}/settings/members` → the Developer's row actions →
   **Personal API keys** (`settings.apiKeys.memberKeys.action`) → **Block**
   (`settings.apiKeys.memberKeys.block`) → **Block key**
-  (`settings.apiKeys.memberKeys.blockDialog.confirm`) → The row turns from
+  (`settings.apiKeys.memberKeys.blockDialog.confirm`) → Every row turns from
   **Works here** (`settings.apiKeys.memberKeys.works`) to **Blocked here**
   (`settings.apiKeys.memberKeys.blocked`), naming you and the day
   (`settings.apiKeys.memberKeys.blockedBy`). `GET /api/v1/me` with the key and
@@ -510,15 +510,17 @@ Restore any toggled setting after the run.
   organization's slug it answers 200. `POST /api/v1/mcp` and
   `GET /api/v1/openai/models` with the key and this organization's slug
   answer 403 `API_KEY_BLOCKED` too, the second in the OpenAI error shape.
-  Signed in as the Developer, the bell shows **Your API key was blocked in
-  this organization** (`inbox.apiKeyBlockedForYou`), and
-  `/dashboard/{org}/settings/api/rest` still lists the key, marked **Blocked
-  in this organization** (`settings.apiKeys.owner.blockedHere`). The audit
+  Signed in as the Developer, create another key → it answers 403
+  `API_KEY_BLOCKED` here and 200 in the second organization. The bell shows
+  **Your API keys were blocked in this organization**
+  (`inbox.apiKeyBlockedForYou`), and
+  `/dashboard/{org}/settings/api/rest` still lists both keys, each marked
+  **Blocked in this organization** (`settings.apiKeys.owner.blockedHere`). The audit
   log (**Settings → Governance → Logs**) shows one **API key blocked**
   (`settings.logs.audit.actionLabels.api_key.blocked`) row by you, naming the
-  key by its name and masked ends, never its secret. **Lift block**
-  (`settings.apiKeys.memberKeys.unblock`) → the key answers 200 here again,
-  the bell says **The block on your API key was lifted in this organization**
+  Developer. **Lift block**
+  (`settings.apiKeys.memberKeys.unblock`) → both keys answer 200 here again,
+  the bell says **The block on your API keys was lifted in this organization**
   (`inbox.apiKeyUnblockedForYou`), and the log adds **API key block lifted**
   (`settings.logs.audit.actionLabels.api_key.unblocked`). Repeat with Deutsch
   and Français → the dialog, its confirmations, the toasts, the bell and the
@@ -1264,9 +1266,11 @@ Restore any toggled setting after the run.
   no row does. A key an Admin made for a member (SET-F77), one a member made
   for themselves after a single sign-on (SET-F111), and one that belongs to
   a team, a project or the organization (SET-F78) are not listed, and their
-  `PUT …/block` answers 404 `API_KEY_NOT_FOUND`: they are ended, not
-  blocked. A holder whose key is blocked can still make a new key of their
-  own, which works here.
+  `PUT …/block` answers 404 `API_KEY_NOT_FOUND`: they name nobody
+  to block. When an Owner blocked a Developer, `DELETE
+  /api/app/api-keys/members/{userId}/block` from an Admin's session answers
+  403 `API_KEY_BLOCK_FORBIDDEN` and the block stays; an Owner's session lifts
+  it.
 - [ ] `SET-B7` · **API key edge cases** — Create with a blank **Key name**;
   after SET-F32's revoke, call a REST endpoint with the revoked key (e.g.
   `curl -H "Authorization: Bearer <key>"` against the API) → The blank name is

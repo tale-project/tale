@@ -58,11 +58,11 @@ Bei genau einer Organisation ist der Organisations-Header optional. Mit mehreren
 | Mehrere Mitgliedschaften, kein Slug | `400 ORG_SLUG_REQUIRED` |
 | Unbekannter Slug oder ein Wert, der kein Slug sein kann | `404 ORG_SLUG_INVALID` |
 | Vorhandene Organisation ohne Mitgliedschaft oder mit deaktivierter Mitgliedschaft | `403 ORG_FORBIDDEN` |
-| Mitgliedschaft, aber ein persönlicher Schlüssel, den ein Inhaber oder Admin dort blockiert hat | `403 API_KEY_BLOCKED` |
+| Mitgliedschaft, aber ein persönlicher Schlüssel, dessen Besitzer ein Inhaber oder Admin dort blockiert hat | `403 API_KEY_BLOCKED` |
 | Mitgliedschaft, aber ein persönlicher Schlüssel, dessen Inhaber dort keinen haben darf | `403 API_KEY_NOT_ADMITTED` (Vertrag 3.54.0) |
 | Gültige Mitgliedschaft, die den Schlüssel zulässt | Anfrage läuft mit Organisation und Rolle weiter |
 
-Jede dieser Ablehnungen nennt in `data.organizations` die Organisationen, die du wählen kannst, jeweils als Paar aus `slug` und `name`. Deaktivierte Mitgliedschaften fehlen darin, ebenso die Organisationen, die diesen Schlüssel blockiert haben oder nicht zulassen; bleibt keine übrig, ist die Liste leer. Wiederhole die Anfrage mit einem der genannten Slugs.
+Jede dieser Ablehnungen nennt in `data.organizations` die Organisationen, die du wählen kannst, jeweils als Paar aus `slug` und `name`. Deaktivierte Mitgliedschaften fehlen darin, ebenso die Organisationen, die seinen Besitzer blockiert haben oder den Schlüssel nicht zulassen; bleibt keine übrig, ist die Liste leer. Wiederhole die Anfrage mit einem der genannten Slugs.
 
 Ein persönlicher Schlüssel funktioniert in einer Organisation nur, solange die Person, der er gehört, dort Inhaber, Admin oder Entwickler ist oder dort eine gültige Zuweisung von `tale:models.api`, `tale:notifications.export` oder `tale:rest.act-as` hat; eine Rolle in einer anderen Organisation zählt nicht. Tale prüft das bei jeder Anfrage, daher wirken eine Zuweisung und ihr Widerruf ab der nächsten ([Wo dein Schlüssel funktioniert](/de/platform/admin/api-keys#where-your-key-works)).
 

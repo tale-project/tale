@@ -60,6 +60,8 @@ interface World {
   bindings?: Record<string, Record<string, unknown>>;
   /** Rows the key list answers. */
   listed?: Record<string, unknown>[];
+  /** The people whose own keys ORG blocked; a function is asked each time. */
+  blocked?: string[] | (() => string[]);
   /** Statements that fail, by a fragment of their text. */
   failing?: string[];
 }
@@ -80,6 +82,16 @@ function fakeSql(world: World = {}): { sql: Sql; statements: Statement[] } {
         role === undefined
           ? []
           : [{ id: `m-${String(userId)}`, organizationId, userId, role }],
+      );
+    }
+    if (text.startsWith('SELECT 1 AS one FROM app.api_key_holder_org_blocks')) {
+      const [organizationId, holder] = values;
+      const blocked =
+        typeof world.blocked === 'function' ? world.blocked() : world.blocked;
+      return Promise.resolve(
+        organizationId === ORG && blocked?.includes(String(holder))
+          ? [{ one: 1 }]
+          : [],
       );
     }
     if (text.startsWith('SELECT "name", "email" FROM "user"')) {
@@ -258,6 +270,90 @@ describe('createOwnedApiKey — who may make a key for someone else', () => {
       });
     }
     expect(createApiKey).not.toHaveBeenCalled();
+  });
+});
+
+describe('createOwnedApiKey — a maker this organization blocked [APIKEY-R11]', () => {
+  it('makes no key here, for themselves or for anyone else, and mints nothing', async () => {
+    const owners = [
+      { kind: 'self' },
+      { kind: 'member', userId: 'mia' },
+      { kind: 'team', teamId: 'finance', role: 'member' },
+      { kind: 'project', projectId: 'p-1', role: 'member' },
+      { kind: 'organization', role: 'member' },
+    ] as const;
+    for (const owner of owners) {
+      const { sql, statements } = fakeSql({
+        members: MEMBERS,
+        teams: ['finance'],
+        projects: { 'p-1': { archivedAt: null } },
+        blocked: ['ada'],
+      });
+      const { auth, createApiKey } = fakeAuth();
+      await expect(
+        createOwnedApiKey(
+          { sql, auth },
+          {
+            organizationId: ORG,
+            actor: ADMIN,
+            name: 'Sync',
+            owner,
+            sessionBoundHere: true,
+          },
+        ),
+      ).rejects.toMatchObject({ code: 'API_KEY_BLOCKED', status: 403 });
+      expect(createApiKey).not.toHaveBeenCalled();
+      expect(statementsMatching(statements, 'INSERT INTO')).toEqual([]);
+    }
+  });
+
+  it('still lets an Admin make a key for a blocked member', async () => {
+    const { sql } = fakeSql({ members: MEMBERS, blocked: ['mia'] });
+    const { auth } = fakeAuth();
+    await expect(
+      createOwnedApiKey(
+        { sql, auth },
+        {
+          organizationId: ORG,
+          actor: ADMIN,
+          name: 'Sync',
+          owner: { kind: 'member', userId: 'mia' },
+        },
+      ),
+    ).resolves.toMatchObject({ id: 'key-new' });
+  });
+
+  it('binds nothing when the block lands while the key is minted', async () => {
+    let minted = false;
+    const { sql, statements } = fakeSql({
+      members: MEMBERS,
+      blocked: () => (minted ? ['ada'] : []),
+    });
+    const { auth, createApiKey } = fakeAuth(() => {
+      minted = true;
+      return Promise.resolve({
+        id: 'key-new',
+        key: 'tale_secretABCD',
+        start: 'tale_s',
+        expiresAt: null,
+      });
+    });
+    await expect(
+      createOwnedApiKey(
+        { sql, auth },
+        {
+          organizationId: ORG,
+          actor: ADMIN,
+          name: 'Sync',
+          owner: { kind: 'organization', role: 'member' },
+        },
+      ),
+    ).rejects.toMatchObject({ code: 'API_KEY_BLOCKED', status: 403 });
+    expect(createApiKey).toHaveBeenCalledTimes(1);
+    expect(
+      statementsMatching(statements, 'INSERT INTO app.api_key_owners'),
+    ).toEqual([]);
+    expect(audited()).toEqual([]);
   });
 });
 
@@ -807,14 +903,15 @@ describe('listApiKeysForViewer', () => {
         userId: 'mia',
         role,
       });
-      // This organization's blocks (APIKEY-R11), the bound member's role
-      // here, then the holder's membership here, are joined first.
-      expect(statements[0]?.values.slice(0, 3)).toEqual([ORG, ORG, ORG]);
-      expect(statements[0]?.values.slice(3, 6)).toEqual(['mia', ORG, admin]);
+      // This organization's blocks in either table (APIKEY-R11), the bound
+      // member's role here, then the holder's membership here, are joined
+      // first.
+      expect(statements[0]?.values.slice(0, 4)).toEqual([ORG, ORG, ORG, ORG]);
+      expect(statements[0]?.values.slice(4, 7)).toEqual(['mia', ORG, admin]);
       // A member's keys are the ones made for them here.
-      expect(statements[0]?.values[6]).toBe('mia');
+      expect(statements[0]?.values[7]).toBe('mia');
       // The members' own keys stay out of the keys a viewer manages.
-      expect(statements[0]?.values[7]).toBe(false);
+      expect(statements[0]?.values[8]).toBe(false);
     }
   });
 
@@ -834,8 +931,8 @@ describe('listApiKeysForViewer', () => {
       );
       const [statement] = statements;
       // Only a member of this organization's own key joins, by its holder.
-      expect(statement?.values[2]).toBe(ORG);
-      expect(statement?.values[7]).toBe(everyKey);
+      expect(statement?.values[3]).toBe(ORG);
+      expect(statement?.values[8]).toBe(everyKey);
       // Only while it can act here: no disabled member's key, and no
       // disabled or expired key.
       expect(statement?.text).toContain(`lower(m."role") <> 'disabled'`);
@@ -963,9 +1060,11 @@ describe('listApiKeysForViewer', () => {
       ['own', true],
       ['other', false],
     ]);
-    // Only a personal key reads as blocked: a bound key is ended instead.
+    // The keys a person made for themselves read as blocked, bound here or
+    // not; a key made for them or for no person never does.
+    expect(statements[0]?.text).toContain('b.blocked AS "blockedHere"');
     expect(statements[0]?.text).toContain(
-      '(o.api_key_id IS NULL AND b.api_key_id IS NOT NULL) AS "blockedHere"',
+      `CASE WHEN o.api_key_id IS NULL THEN k."referenceId" WHEN o.owner_kind = 'member' AND o.created_by = o.principal_user_id THEN o.principal_user_id END AS user_id`,
     );
   });
 
@@ -988,21 +1087,25 @@ describe('listApiKeysForViewer', () => {
     expect(all).toMatchObject([
       { id: 'own', owner: { kind: 'user' }, blockedHere: true },
     ]);
-    // Another member's own key joins only while no block of this
-    // organization names it: the block of that key here, and nothing else,
-    // keeps it out, so the holder's other keys stay listed and a lifted
-    // block lists it again. The viewer's own keys and the keys bound here
-    // never ask.
+    // Another member's own key joins only while this organization blocks
+    // them in neither table; a lifted block lists their keys again. The
+    // viewer's own keys and the keys bound here never ask.
     const text = ada.statements[0]?.text ?? '';
-    expect(text).toContain(
-      'LEFT JOIN app.api_key_org_blocks b ON b.org_id = ? AND b.api_key_id = k."id"',
-    );
-    expect(ada.statements[0]?.values[0]).toBe(ORG);
+    for (const table of [
+      'api_key_holder_org_blocks hb',
+      'api_key_org_blocks kb',
+    ]) {
+      const alias = table.split(' ')[1] ?? '';
+      expect(text).toContain(
+        `FROM app.${table} WHERE ${alias}.org_id = ? AND ${alias}.holder_user_id = holder.user_id`,
+      );
+    }
+    expect(ada.statements[0]?.values.slice(0, 2)).toEqual([ORG, ORG]);
     const where = text.slice(text.indexOf(' WHERE ('));
     const memberBranch = where.indexOf('OR (?::boolean AND lower(m."role")');
     expect(memberBranch).toBeGreaterThan(0);
-    expect(where.slice(memberBranch)).toContain('AND b.api_key_id IS NULL)');
-    expect(where.slice(0, memberBranch)).not.toContain('b.api_key_id');
+    expect(where.slice(memberBranch)).toContain('AND NOT b.blocked)');
+    expect(where.slice(0, memberBranch)).not.toContain('b.blocked');
   });
 });
 

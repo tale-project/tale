@@ -28,13 +28,13 @@ vi.mock('../auth/auth.ts', () => ({
 
 const GOOD_KEY = 'tale_good';
 const MULTI_ORG_KEY = 'tale_multi';
-/** user-1's own key `key-blocked`, which org-1 blocked (APIKEY-R11). */
+/** The own key of user-4, whom org-1 blocked (APIKEY-R11). */
 const BLOCKED_KEY = 'tale_blocked';
 /** user-3's own key: a plain member of org-1 with no grant (APIKEY-R14). */
 const UNADMITTED_KEY = 'tale_unadmitted';
 
 /** Membership answers for the door: user-1 is in org-1; user-2 in two;
- * user-3 is a plain member of org-1. */
+ * user-3 is a plain member of org-1; user-4 is blocked there. */
 function fakeSql(): Sql {
   const tag = (strings: TemplateStringsArray, ...values: unknown[]) => {
     // `sql(list)` builds a fragment; the fake hands the list back as is.
@@ -46,18 +46,14 @@ function fakeSql(): Sql {
     if (text.includes('FROM app.rate_limits')) {
       return Promise.resolve([{ value: '0', ts: String(Date.now()) }]);
     }
-    if (text.startsWith('SELECT 1 AS one FROM app.api_key_org_blocks')) {
-      const [organizationId, keyId] = values;
+    if (text.startsWith('SELECT 1 AS one FROM app.api_key_holder_org_blocks')) {
+      const [organizationId, holder] = values;
       return Promise.resolve(
-        organizationId === 'org-1' && keyId === 'key-blocked'
-          ? [{ one: 1 }]
-          : [],
+        organizationId === 'org-1' && holder === 'user-4' ? [{ one: 1 }] : [],
       );
     }
-    if (text.startsWith('SELECT o."slug" FROM app.api_key_org_blocks')) {
-      return Promise.resolve(
-        values[0] === 'key-blocked' ? [{ slug: 'org-1' }] : [],
-      );
+    if (text.startsWith('SELECT o."slug" FROM "organization" o')) {
+      return Promise.resolve(values[0] === 'user-4' ? [{ slug: 'org-1' }] : []);
     }
     const user = values.find(
       (value) => value === 'user-1' || value === 'user-2',
@@ -116,8 +112,8 @@ function fakeAuth(): Auth {
     }
     if (key === BLOCKED_KEY) {
       return Promise.resolve({
-        user: { id: 'user-1', email: 'dev@example.com' },
-        session: { id: 'key-blocked' },
+        user: { id: 'user-4', email: 'blocked@example.com' },
+        session: { id: 'key-4' },
       });
     }
     if (key === UNADMITTED_KEY) {
@@ -233,8 +229,8 @@ describe('the REST door in front of the model endpoints', () => {
       error: { type: 'permission_error', code: 'API_KEY_BLOCKED' },
     });
 
-    // The holder's other key, which no block names, passes the door: what
-    // it gets is the model route's own answer.
+    // The key of someone no block names passes the door: what it gets is
+    // the model route's own answer.
     const models = await app().request(
       'http://localhost/api/v1/openai/models',
       { headers: { authorization: `Bearer ${GOOD_KEY}` } },

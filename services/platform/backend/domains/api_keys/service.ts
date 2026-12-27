@@ -20,6 +20,7 @@ import {
 import { emitHintInTx } from '../../realtime/outbox.ts';
 import { createAuditLog } from '../audit_logs/service.ts';
 import { notifyUser } from '../collab/service.ts';
+import { isApiKeyHolderBlockedInOrg } from './block-check.ts';
 import {
   type ApiKeyOwnerKind,
   isServiceKeyRole,
@@ -288,6 +289,23 @@ async function resolveOwner(
   return { kind: 'organization', role: owner.role };
 }
 
+/** Someone whose own keys this organization blocked makes no key here, for
+ * themselves or for anyone else (APIKEY-R11): either would be a way around
+ * the block. */
+async function assertMakerNotBlocked(
+  db: Db,
+  organizationId: string,
+  userId: string,
+): Promise<void> {
+  if (await isApiKeyHolderBlockedInOrg(db, organizationId, userId)) {
+    throw new ApiKeyError(
+      'API_KEY_BLOCKED',
+      'This organization has blocked your API keys, so you cannot make one here.',
+      403,
+    );
+  }
+}
+
 /** The maker's live role, read where the binding is written: one demoted
  * while the key was minted makes none. */
 async function liveMakerRole(
@@ -370,6 +388,7 @@ export async function createOwnedApiKey(
     );
   }
   assertExpiresIn(args.expiresIn);
+  await assertMakerNotBlocked(sql, args.organizationId, args.actor.userId);
   const owner =
     others === null
       ? await resolveOwnKeyOwner(sql, args.organizationId, args.actor.userId)
@@ -426,9 +445,10 @@ export async function createOwnedApiKey(
     await transactSerializable(sql, async (tx) => {
       // What the key is bound to is checked again in the transaction that
       // binds it: a member removed, a team or project deleted, the maker
-      // demoted, or — for the maker's own key — their right to a key lost
-      // while the key was minted refuses it, and the catch below removes
-      // the key again.
+      // demoted or blocked, or — for the maker's own key — their right to a
+      // key lost while the key was minted refuses it, and the catch below
+      // removes the key again.
+      await assertMakerNotBlocked(tx, args.organizationId, args.actor.userId);
       if (others === null) {
         await resolveOwnKeyOwner(tx, args.organizationId, args.actor.userId);
       } else {
@@ -614,9 +634,10 @@ export interface ListedApiKey {
   /** Who made a key bound to this organization; null for a person's own. */
   createdBy: { userId: string; name: string | null } | null;
   canRevoke: boolean;
-  /** Whether this organization has blocked the viewer's own key here
-   * (APIKEY-R11); always false for a key bound to an organization, and for
-   * another member's own key, which every key lists only while unblocked. */
+  /** Whether this organization has blocked the key's holder here
+   * (APIKEY-R11): true for a key they made for themselves, bound here or
+   * not; false for every other key. Another member's personal key is listed
+   * only while unblocked. */
   blockedHere: boolean;
 }
 
@@ -711,13 +732,31 @@ export async function listApiKeysForViewer(
            mu."name" AS "memberName", mu."email" AS "memberEmail",
            t."name" AS "teamName", p.name AS "projectName",
            cu."name" AS "createdByName",
-           (o.api_key_id IS NULL AND b.api_key_id IS NOT NULL) AS "blockedHere",
+           b.blocked AS "blockedHere",
            hu."name" AS "holderName", hu."email" AS "holderEmail",
            pm."role" AS "principalRole"
     FROM "apikey" k
     LEFT JOIN app.api_key_owners o ON o.api_key_id = k."id"
-    LEFT JOIN app.api_key_org_blocks b
-      ON b.org_id = ${viewer.organizationId} AND b.api_key_id = k."id"
+    -- A block names the holder and covers the keys they made for themselves;
+    -- a row of either table blocks (block-check.ts).
+    CROSS JOIN LATERAL (
+      SELECT CASE
+        WHEN o.api_key_id IS NULL THEN k."referenceId"
+        WHEN o.owner_kind = 'member' AND o.created_by = o.principal_user_id
+          THEN o.principal_user_id
+      END AS user_id
+    ) holder
+    CROSS JOIN LATERAL (
+      SELECT EXISTS (
+        SELECT 1 FROM app.api_key_holder_org_blocks hb
+        WHERE hb.org_id = ${viewer.organizationId}
+          AND hb.holder_user_id = holder.user_id
+      ) OR EXISTS (
+        SELECT 1 FROM app.api_key_org_blocks kb
+        WHERE kb.org_id = ${viewer.organizationId}
+          AND kb.holder_user_id = holder.user_id
+      ) AS blocked
+    ) b
     LEFT JOIN "user" mu
       ON o.owner_kind = 'member' AND mu."id" = o.principal_user_id
     LEFT JOIN "member" pm
@@ -741,12 +780,12 @@ export async function listApiKeysForViewer(
                     AND o.principal_user_id = ${viewer.userId})))
        -- A member's own key, while it can act here: a disabled member is
        -- refused at the door, and so are a disabled and an expired key and
-       -- a key this organization blocked (APIKEY-R11).
+       -- the keys of a holder this organization blocked (APIKEY-R11).
        OR (${everyKey}::boolean
            AND lower(m."role") <> 'disabled'
            AND k."enabled" IS NOT FALSE
            AND (k."expiresAt" IS NULL OR k."expiresAt" > now())
-           AND b.api_key_id IS NULL)
+           AND NOT b.blocked)
     ORDER BY k."createdAt" ASC, k."id" ASC
     LIMIT ${LISTED_KEY_LIMIT}
   `;

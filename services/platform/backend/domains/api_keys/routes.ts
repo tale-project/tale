@@ -11,7 +11,11 @@ import {
   nodePeerAddress,
 } from '../../core/lib/utils/client_ip.ts';
 import { invalidBodyResponse } from '../../lib/invalid-body-response.ts';
-import { listMemberPersonalApiKeys, setPersonalApiKeyBlock } from './blocks.ts';
+import {
+  type ApiKeyBlockTarget,
+  listMemberPersonalApiKeys,
+  setApiKeyHolderBlock,
+} from './blocks.ts';
 import { SERVICE_KEY_ROLES } from './owners.ts';
 import {
   API_KEY_LIST_SCOPES,
@@ -40,8 +44,10 @@ import {
  *  - `DELETE /:keyId` ends a key bound to this organization. A person's own
  *    key is ended at the plugin's `/api/auth/api-key/delete`.
  *  - `GET /members/:userId/personal` lists a member's own keys with this
- *    organization's block on each, and `PUT` / `DELETE /:keyId/block`
- *    block one here or lift the block (Owners and Admins, APIKEY-R11).
+ *    organization's block on them, and `PUT` / `DELETE
+ *    /members/:userId/block` block every key they make for themselves here,
+ *    or lift the block (Owners and Admins, APIKEY-R11). `PUT` / `DELETE
+ *    /:keyId/block` is the deprecated form: it acts on the key's holder.
  */
 
 const ownerSchema = z.discriminatedUnion('kind', [
@@ -198,12 +204,16 @@ export function createApiKeyRoutes(deps: {
     }
   });
 
-  const setBlock = async (c: Context<OrgEnv>, blocked: boolean) => {
+  const setBlock = async (
+    c: Context<OrgEnv>,
+    target: ApiKeyBlockTarget,
+    blocked: boolean,
+  ) => {
     try {
-      const { changed } = await setPersonalApiKeyBlock(deps, {
+      const { changed } = await setApiKeyHolderBlock(deps, {
         organizationId: c.get('orgId'),
         actor: await actorOf(c),
-        keyId: c.req.param('keyId') ?? '',
+        target,
         blocked,
       });
       return c.json({ ok: true, blocked, changed });
@@ -211,8 +221,19 @@ export function createApiKeyRoutes(deps: {
       return refusal(c, error);
     }
   };
-  app.put('/:keyId/block', (c) => setBlock(c, true));
-  app.delete('/:keyId/block', (c) => setBlock(c, false));
+  app.put('/members/:userId/block', (c) =>
+    setBlock(c, { memberUserId: c.req.param('userId') }, true),
+  );
+  app.delete('/members/:userId/block', (c) =>
+    setBlock(c, { memberUserId: c.req.param('userId') }, false),
+  );
+  // Deprecated: a block names the holder, whichever of their keys is given.
+  app.put('/:keyId/block', (c) =>
+    setBlock(c, { keyId: c.req.param('keyId') }, true),
+  );
+  app.delete('/:keyId/block', (c) =>
+    setBlock(c, { keyId: c.req.param('keyId') }, false),
+  );
 
   return app;
 }

@@ -127,26 +127,26 @@ export interface SelectableOrganization {
  * 404 alike say what to send, not only what was wrong. Nothing beyond the
  * caller's own memberships is revealed.
  *
- * Given the personal key that asks, the list names only where that key works:
- * it leaves out the organizations that blocked it (APIKEY-R11) and those
- * where its holder may not hold a key (APIKEY-R14), so no refusal can send a
- * client to an organization that would answer it 403 `API_KEY_BLOCKED` or
- * `API_KEY_NOT_ADMITTED`.
+ * Asked for a personal key, the list names only where that key works: it
+ * leaves out the organizations that blocked its holder's own keys
+ * (APIKEY-R11) and those where its holder may not hold a key (APIKEY-R14),
+ * so no refusal can send a client to an organization that would answer it
+ * 403 `API_KEY_BLOCKED` or `API_KEY_NOT_ADMITTED`.
  */
 export async function listSelectableOrganizations(
   sql: Sql,
   userId: string,
-  apiKeyId?: string,
+  options: { forPersonalKey?: boolean } = {},
 ): Promise<SelectableOrganization[]> {
   const memberships = await listUserOrganizations(sql, userId);
   const selectable = (orgs: typeof memberships) =>
     orgs.flatMap((org) =>
       org.slug === undefined ? [] : [{ slug: org.slug, name: org.name }],
     );
-  if (apiKeyId === undefined) return selectable(memberships);
+  if (options.forPersonalKey !== true) return selectable(memberships);
   const [admitting, blocking] = await Promise.all([
     organizationsAdmittingApiKeys(sql, userId, memberships),
-    listBlockingOrgSlugs(sql, apiKeyId),
+    listBlockingOrgSlugs(sql, userId),
   ]);
   return selectable(
     memberships.filter((org) => admitting.has(org.organizationId)),
@@ -230,12 +230,14 @@ export async function resolveUserOrganization(
     userId: string;
     orgSlug?: string;
     requireExplicitOrgSlug?: boolean;
-    /** The personal key that asks; its refusals list only where it works. */
-    apiKeyId?: string;
+    /** A personal key asks: its refusals list only where it works. */
+    forPersonalKey?: boolean;
   },
 ): Promise<ResolvedUserOrganization> {
   const selectable = () =>
-    listSelectableOrganizations(sql, args.userId, args.apiKeyId);
+    listSelectableOrganizations(sql, args.userId, {
+      forPersonalKey: args.forPersonalKey === true,
+    });
   if (args.orgSlug) {
     const orgs = await sql<{ id: string; slug: string | null }[]>`
       SELECT "id", "slug" FROM "organization"

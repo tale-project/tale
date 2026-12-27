@@ -77,9 +77,9 @@ export type NotificationType =
   // organization (`api_keys/service.ts`): the member hears of a credential
   // in their name, and can revoke it. Bell only — nothing waits on them.
   | 'api_key_created'
-  // An Owner or Admin blocked the member's own API key in this organization,
-  // or lifted the block (`api_keys/blocks.ts`): the holder hears that the
-  // key stopped, or works again, here. Bell only — nothing waits on them.
+  // An Owner or Admin blocked the member's own API keys in this organization,
+  // or lifted the block (`api_keys/blocks.ts`): the holder hears that their
+  // keys stopped, or work again, here. Bell only — nothing waits on them.
   | 'api_key_blocked'
   | 'api_key_unblocked'
   // A coding agent the member connected was disconnected by something other

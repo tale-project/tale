@@ -923,5 +923,15 @@
  * enough. The role or grant given here lets the same key in from the next
  * call. Keys an Owner or Admin made for a member, and a team's, a project's
  * and the organization's keys, are unaffected.
+ *
+ * 3.55.0 — 2026-12-27: an organization's block names the person, not one
+ * key. While an Owner or Admin blocks a member, every key the member made
+ * for themselves answers 403 `API_KEY_BLOCKED` there, the keys they make
+ * after the block included; so does the key they made there after a single
+ * sign-on, which used to be ended instead and whose refusal lists no
+ * organization. Lifting the block lets all of them in again. A key blocked
+ * before this version blocks its holder. Keys an Owner or Admin made for a
+ * member, and a team's, a project's and the organization's keys, are
+ * unaffected.
  */
-export const API_CONTRACT_VERSION = '3.54.0';
+export const API_CONTRACT_VERSION = '3.55.0';

@@ -6,16 +6,20 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { emitHintInTx } from '../../realtime/outbox.ts';
 import { createAuditLog } from '../audit_logs/service.ts';
 import { notifyUser } from '../collab/service.ts';
-import { isApiKeyBlockedInOrg, listBlockingOrgSlugs } from './block-check.ts';
-import { listMemberPersonalApiKeys, setPersonalApiKeyBlock } from './blocks.ts';
+import {
+  isApiKeyHolderBlockedInOrg,
+  listBlockingOrgSlugs,
+} from './block-check.ts';
+import { listMemberPersonalApiKeys, setApiKeyHolderBlock } from './blocks.ts';
 import type { ApiKeyActor } from './service.ts';
 
 /**
  * An organization's blocks on its members' own API keys (APIKEY-R11): who
- * may block or free a key, that a block holds in its organization only, the
- * audit row and the holder's notice of each change, and the list an Owner
- * or Admin reads. Driven against a scripted database that keeps the blocks
- * table, so a block, its repeat and its lift are read back as they stand.
+ * may block or free a member, that a block covers every key they make for
+ * themselves in its organization only, who may lift it, the audit row and
+ * the holder's notice of each change, and the list an Owner or Admin reads.
+ * Driven against a scripted database that keeps both block tables, so a
+ * block, its repeat and its lift are read back as they stand.
  */
 
 vi.mock('../audit_logs/service.ts', () => ({
@@ -52,8 +56,9 @@ interface Key {
 }
 
 interface Block {
-  holder: string;
   by: string;
+  /** The role it was placed with; null when the audit log told none. */
+  role: string | null;
   at: number;
 }
 
@@ -61,8 +66,10 @@ interface World {
   /** Member roles in ORG, by user id. */
   members?: Record<string, string>;
   keys?: Record<string, Key>;
-  /** The blocks table, keyed `<org id>|<key id>`. */
+  /** The holders' blocks, keyed `<org id>|<user id>`. */
   blocks?: Map<string, Block>;
+  /** Rows of the per-key table before it, keyed `<org id>|<user id>`. */
+  legacy?: Map<string, Omit<Block, 'role'>>;
   users?: Record<string, string>;
 }
 
@@ -73,10 +80,14 @@ function fakeSql(state: World = {}): {
   sql: Sql;
   statements: Statement[];
   blocks: Map<string, Block>;
+  legacy: Map<string, Omit<Block, 'role'>>;
 } {
   const statements: Statement[] = [];
   const blocks = state.blocks ?? new Map<string, Block>();
+  const legacy = state.legacy ?? new Map<string, Omit<Block, 'role'>>();
   const keys = state.keys ?? {};
+  const at = (organizationId: unknown, holder: unknown) =>
+    `${String(organizationId)}|${String(holder)}`;
   const tag = (strings: TemplateStringsArray, ...values: unknown[]) => {
     const text = strings.join('?').replace(/\s+/g, ' ').trim();
     statements.push({ text, values });
@@ -96,19 +107,31 @@ function fakeSql(state: World = {}): {
       return Promise.resolve(
         key === undefined || key.bound === true
           ? []
+          : [{ holderUserId: key.holder }],
+      );
+    }
+    if (text.includes('b.blocked_at_ms AS "blockedAtMs"')) {
+      const id = at(values[0], values[1]);
+      const old = legacy.get(id);
+      const block =
+        blocks.get(id) ??
+        (old === undefined ? undefined : { ...old, role: null });
+      return Promise.resolve(
+        block === undefined
+          ? []
           : [
               {
-                id,
-                name: key.name,
-                start: key.start,
-                suffix: key.suffix,
-                holderUserId: key.holder,
+                blockedBy: block.by,
+                blockedByRole: block.role,
+                // postgres.js reads a bigint as a string.
+                blockedAtMs: String(block.at),
+                blockedByName: state.users?.[block.by] ?? null,
               },
             ],
       );
     }
-    if (text.includes('b.blocked_at_ms AS "blockedAtMs"')) {
-      const [organizationId, holder] = values;
+    if (text.startsWith('SELECT k."id", k."name"')) {
+      const [holder] = values;
       // The query's own filters, as Postgres applies them: a key turned off
       // or expired is left out only when the query asks for that.
       const onlyLive =
@@ -125,7 +148,6 @@ function fakeSql(state: World = {}): {
                   key.expiresAt.getTime() > Date.now())),
           )
           .map(([id, key]) => {
-            const block = blocks.get(`${String(organizationId)}|${id}`);
             const row: Record<string, unknown> = {
               id,
               name: key.name,
@@ -135,11 +157,6 @@ function fakeSql(state: World = {}): {
               enabled: key.enabled ?? true,
               expiresAt: key.expiresAt ?? null,
               createdAt: CREATED,
-              // postgres.js reads a bigint as a string.
-              blockedAtMs: block === undefined ? null : String(block.at),
-              blockedBy: block?.by ?? null,
-              blockedByName:
-                block === undefined ? null : (state.users?.[block.by] ?? null),
             };
             // Only what the query selects comes back.
             if (text.includes('k."lastRequest"')) row.lastRequest = LAST_USED;
@@ -147,38 +164,34 @@ function fakeSql(state: World = {}): {
           }),
       );
     }
-    if (text.startsWith('INSERT INTO app.api_key_org_blocks')) {
-      const [organizationId, keyId, holder, by, at] = values;
-      const id = `${String(organizationId)}|${String(keyId)}`;
-      if (blocks.has(id)) return Promise.resolve([]);
-      blocks.set(id, {
-        holder: String(holder),
+    if (text.startsWith('INSERT INTO app.api_key_holder_org_blocks')) {
+      const [organizationId, holder, by, role, placedAt] = values;
+      blocks.set(at(organizationId, holder), {
         by: String(by),
-        at: Number(at),
+        role: String(role),
+        at: Number(placedAt),
       });
-      return Promise.resolve([{ api_key_id: keyId }]);
+      return Promise.resolve([]);
+    }
+    if (text.startsWith('DELETE FROM app.api_key_holder_org_blocks')) {
+      blocks.delete(at(values[0], values[1]));
+      return Promise.resolve([]);
     }
     if (text.startsWith('DELETE FROM app.api_key_org_blocks')) {
-      const [organizationId, keyId] = values;
+      legacy.delete(at(values[0], values[1]));
+      return Promise.resolve([]);
+    }
+    if (text.startsWith('SELECT 1 AS one FROM app.api_key_holder_org_blocks')) {
+      const id = at(values[0], values[1]);
       return Promise.resolve(
-        blocks.delete(`${String(organizationId)}|${String(keyId)}`)
-          ? [{ api_key_id: keyId }]
-          : [],
+        blocks.has(id) || legacy.has(id) ? [{ one: 1 }] : [],
       );
     }
-    if (text.startsWith('SELECT 1 AS one FROM app.api_key_org_blocks')) {
-      const [organizationId, keyId] = values;
+    if (text.startsWith('SELECT o."slug" FROM "organization" o')) {
+      const [holder] = values;
       return Promise.resolve(
-        blocks.has(`${String(organizationId)}|${String(keyId)}`)
-          ? [{ one: 1 }]
-          : [],
-      );
-    }
-    if (text.startsWith('SELECT o."slug" FROM app.api_key_org_blocks')) {
-      const [keyId] = values;
-      return Promise.resolve(
-        [...blocks.keys()]
-          .filter((id) => id.endsWith(`|${String(keyId)}`))
+        [...blocks.keys(), ...legacy.keys()]
+          .filter((id) => id.endsWith(`|${String(holder)}`))
           .map((id) => ({ slug: SLUGS[id.split('|')[0] ?? ''] ?? null })),
       );
     }
@@ -189,7 +202,7 @@ function fakeSql(state: World = {}): {
       callback(tag),
   });
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a template-tag stand-in for postgres.js
-  return { sql: sql as unknown as Sql, statements, blocks };
+  return { sql: sql as unknown as Sql, statements, blocks, legacy };
 }
 
 const MEMBERS: Record<string, string> = {
@@ -258,42 +271,56 @@ function world(blocks?: Map<string, Block>): World {
 
 const audited = () => vi.mocked(createAuditLog).mock.calls.map((c) => c[1]);
 const writes = (statements: Statement[]) =>
-  statements.filter(
-    (s) =>
-      s.text.startsWith('INSERT INTO app.api_key_org_blocks') ||
-      s.text.startsWith('DELETE FROM app.api_key_org_blocks'),
+  statements.filter((s) =>
+    /^(INSERT INTO|DELETE FROM) app\.api_key_(holder_)?org_blocks/.test(s.text),
   );
+
+/** Block a member here, or lift their block, as `userId`. */
+const setBlock = (
+  sql: Sql,
+  userId: string,
+  memberUserId: string,
+  blocked: boolean,
+) =>
+  setApiKeyHolderBlock(
+    { sql },
+    {
+      organizationId: ORG,
+      actor: actor(userId),
+      target: { memberUserId },
+      blocked,
+    },
+  );
+const placed = (by: string, role: string | null, at = 1): Block => ({
+  by,
+  role,
+  at,
+});
 
 beforeEach(() => {
   vi.clearAllMocks();
 });
 
-describe('setPersonalApiKeyBlock — blocking a member’s own key here', () => {
-  it('blocks it in this organization only: one audit row by its masked ends, a hint, and the holder is told [APIKEY-R11]', async () => {
+describe('setApiKeyHolderBlock — blocking a member’s own keys here', () => {
+  it('blocks the member in this organization only: one audit row, a hint, and the holder is told [APIKEY-R11]', async () => {
     const { sql, blocks } = fakeSql(world());
 
-    await expect(
-      setPersonalApiKeyBlock(
-        { sql },
-        {
-          organizationId: ORG,
-          actor: actor('ada'),
-          keyId: 'key-mia',
-          blocked: true,
-        },
-      ),
-    ).resolves.toEqual({ changed: true });
-
-    expect(blocks.get(`${ORG}|key-mia`)).toMatchObject({
-      holder: 'mia',
-      by: 'ada',
+    await expect(setBlock(sql, 'ada', 'mia', true)).resolves.toEqual({
+      changed: true,
     });
-    await expect(isApiKeyBlockedInOrg(sql, ORG, 'key-mia')).resolves.toBe(true);
-    // The holder's other organization still lets the key in.
-    await expect(isApiKeyBlockedInOrg(sql, OTHER_ORG, 'key-mia')).resolves.toBe(
-      false,
+
+    expect(blocks.get(`${ORG}|mia`)).toMatchObject({
+      by: 'ada',
+      role: 'admin',
+    });
+    await expect(isApiKeyHolderBlockedInOrg(sql, ORG, 'mia')).resolves.toBe(
+      true,
     );
-    await expect(listBlockingOrgSlugs(sql, 'key-mia')).resolves.toEqual(
+    // The holder's other organization still lets their keys in.
+    await expect(
+      isApiKeyHolderBlockedInOrg(sql, OTHER_ORG, 'mia'),
+    ).resolves.toBe(false);
+    await expect(listBlockingOrgSlugs(sql, 'mia')).resolves.toEqual(
       new Set(['acme']),
     );
 
@@ -305,23 +332,22 @@ describe('setPersonalApiKeyBlock — blocking a member’s own key here', () => 
         actorType: 'user',
         action: 'api_key.blocked',
         category: 'security',
-        resourceType: 'api_key',
-        resourceId: 'key-mia',
-        resourceName: 'CI deploy',
+        resourceType: 'user',
+        resourceId: 'mia',
         newState: {
-          name: 'CI deploy',
-          start: 'tale_ab',
-          suffix: 'wxyz',
           holderUserId: 'mia',
           blocked: true,
+          blockedBy: 'ada',
+          blockedByRole: 'admin',
         },
         status: 'success',
       }),
     ]);
+    expect(audited()[0]).not.toHaveProperty('previousState');
     expect(emitHintInTx).toHaveBeenCalledWith(expect.anything(), {
       orgId: ORG,
       entity: 'api_key',
-      entityId: 'key-mia',
+      entityId: 'mia',
     });
     expect(notifyUser).toHaveBeenCalledTimes(1);
     expect(notifyUser).toHaveBeenCalledWith(
@@ -332,158 +358,155 @@ describe('setPersonalApiKeyBlock — blocking a member’s own key here', () => 
         type: 'api_key_blocked',
         titleKey: 'apiKeyBlockedForYou',
         bodyKey: 'apiKeyBlockedForYouBody',
-        params: { name: 'Ada', keyName: 'CI deploy', apiKeys: true },
-        resourceType: 'api_key',
-        resourceId: 'key-mia',
+        params: { name: 'Ada', apiKeys: true },
+        resourceType: 'user',
+        resourceId: 'mia',
         actorId: 'ada',
       }),
     );
   });
 
-  it('names a key without a name by its start in the holder’s notice [APIKEY-R11]', async () => {
-    const { sql } = fakeSql(world());
-    await setPersonalApiKeyBlock(
-      { sql },
-      {
-        organizationId: ORG,
-        actor: actor('ada'),
-        keyId: 'key-mia-2',
-        blocked: true,
-      },
-    );
-    expect(notifyUser).toHaveBeenCalledWith(
-      sql,
-      expect.objectContaining({
-        params: { name: 'Ada', keyName: 'tale_cd', apiKeys: true },
-      }),
-    );
-  });
+  it('covers a key the member makes after the block [APIKEY-R11]', async () => {
+    const keys = { ...KEYS };
+    const { sql } = fakeSql({ ...world(), keys });
+    await setBlock(sql, 'ada', 'mia', true);
+    keys['key-mia-new'] = {
+      name: 'Made afterwards',
+      start: 'tale_nw',
+      suffix: null,
+      holder: 'mia',
+    };
 
-  it.each([
-    ['an Owner', 'olav', 'an Admin’s', 'key-ines'],
-    ['an Owner', 'olav', 'another Owner’s', 'key-oona'],
-    ['an Owner', 'olav', 'a disabled member’s', 'key-gone'],
-    ['an Admin', 'ada', 'another Admin’s', 'key-ines'],
-  ])(
-    '%s (%s) may block %s key [APIKEY-R11]',
-    async (_who, userId, _whose, keyId) => {
-      const { sql, blocks } = fakeSql(world());
-      await expect(
-        setPersonalApiKeyBlock(
-          { sql },
-          { organizationId: ORG, actor: actor(userId), keyId, blocked: true },
-        ),
-      ).resolves.toEqual({ changed: true });
-      expect(blocks.has(`${ORG}|${keyId}`)).toBe(true);
-    },
-  );
-
-  it('refuses an Admin on an Owner’s key, and writes nothing [APIKEY-R11]', async () => {
-    const { sql, statements, blocks } = fakeSql(world());
-    await expect(
-      setPersonalApiKeyBlock(
-        { sql },
-        {
-          organizationId: ORG,
-          actor: actor('ada'),
-          keyId: 'key-olav',
-          blocked: true,
-        },
-      ),
-    ).rejects.toMatchObject({ code: 'API_KEY_BLOCK_FORBIDDEN', status: 403 });
-    expect(writes(statements)).toEqual([]);
-    expect(blocks.size).toBe(0);
-    expect(createAuditLog).not.toHaveBeenCalled();
-    expect(notifyUser).not.toHaveBeenCalled();
-  });
-
-  it.each(['mia', 'dev', 'gone'])(
-    'refuses a %s who is no Owner or Admin before reading the key [APIKEY-R11]',
-    async (userId) => {
-      const { sql, statements } = fakeSql(world());
-      await expect(
-        setPersonalApiKeyBlock(
-          { sql },
-          {
-            organizationId: ORG,
-            actor: actor(userId),
-            keyId: 'key-ines',
-            blocked: true,
-          },
-        ),
-      ).rejects.toMatchObject({ code: 'API_KEY_BLOCK_FORBIDDEN', status: 403 });
-      expect(statements.some((s) => s.text.includes('"apikey"'))).toBe(false);
-      expect(createAuditLog).not.toHaveBeenCalled();
-    },
-  );
-
-  it('refuses an Admin’s own key: it is ended in their own key settings [APIKEY-R11]', async () => {
-    const { sql, statements } = fakeSql(world());
-    await expect(
-      setPersonalApiKeyBlock(
-        { sql },
-        {
-          organizationId: ORG,
-          actor: actor('ada'),
-          keyId: 'key-ada',
-          blocked: true,
-        },
-      ),
-    ).rejects.toMatchObject({ code: 'API_KEY_BLOCK_FORBIDDEN', status: 403 });
-    expect(writes(statements)).toEqual([]);
-  });
-
-  it.each([
-    ['a key bound to an organization', 'key-bound'],
-    ['the key of someone who is no member here', 'key-stranger'],
-    ['a key that does not exist', 'key-none'],
-  ])('answers %s as not found [APIKEY-R11]', async (_what, keyId) => {
-    const { sql, statements } = fakeSql(world());
-    await expect(
-      setPersonalApiKeyBlock(
-        { sql },
-        { organizationId: ORG, actor: actor('olav'), keyId, blocked: true },
-      ),
-    ).rejects.toMatchObject({ code: 'API_KEY_NOT_FOUND', status: 404 });
-    expect(writes(statements)).toEqual([]);
-    expect(createAuditLog).not.toHaveBeenCalled();
-  });
-
-  it('answers as not found the key a member made after a sign-in that covers this organization alone, which is bound here and ended, not blocked [APIKEY-R11]', async () => {
-    // Such a key carries a binding to this organization (`APIKEY-R13`):
-    // a key for its member, whose maker is that member.
-    const { sql, statements } = fakeSql({
-      ...world(),
-      keys: {
-        ...KEYS,
-        'key-mia-here': {
-          name: 'Here only',
-          start: 'tale_hr',
-          suffix: 'here',
-          holder: 'mia',
-          bound: true,
-        },
-      },
-    });
-    await expect(
-      setPersonalApiKeyBlock(
-        { sql },
-        {
-          organizationId: ORG,
-          actor: actor('ada'),
-          keyId: 'key-mia-here',
-          blocked: true,
-        },
-      ),
-    ).rejects.toMatchObject({ code: 'API_KEY_NOT_FOUND', status: 404 });
     const listed = await listMemberPersonalApiKeys(sql, {
       organizationId: ORG,
       actor: actor('ada'),
       memberUserId: 'mia',
     });
-    expect(listed.keys.map((key) => key.id)).toEqual(['key-mia', 'key-mia-2']);
+    const later = listed.keys.find((key) => key.id === 'key-mia-new');
+    expect(later?.blocked).toMatchObject({ by: { userId: 'ada' } });
+  });
+
+  it('acts on the holder when the deprecated route names one of their keys [APIKEY-R11]', async () => {
+    const { sql, blocks } = fakeSql(world());
+    const byKey = (keyId: string, blocked: boolean) =>
+      setApiKeyHolderBlock(
+        { sql },
+        {
+          organizationId: ORG,
+          actor: actor('ada'),
+          target: { keyId },
+          blocked,
+        },
+      );
+    await expect(byKey('key-mia', true)).resolves.toEqual({ changed: true });
+    expect([...blocks.keys()]).toEqual([`${ORG}|mia`]);
+    // Another key of the same person: they are blocked already.
+    await expect(byKey('key-mia-2', true)).resolves.toEqual({ changed: false });
+    await expect(byKey('key-mia-2', false)).resolves.toEqual({ changed: true });
+    expect(blocks.size).toBe(0);
+  });
+
+  it.each([
+    ['an Owner', 'olav', 'an Admin', 'ines'],
+    ['an Owner', 'olav', 'another Owner', 'oona'],
+    ['an Owner', 'olav', 'a disabled member', 'gone'],
+    ['an Admin', 'ada', 'another Admin', 'ines'],
+  ])(
+    '%s (%s) may block %s [APIKEY-R11]',
+    async (_who, userId, _whom, holder) => {
+      const { sql, blocks } = fakeSql(world());
+      await expect(setBlock(sql, userId, holder, true)).resolves.toEqual({
+        changed: true,
+      });
+      expect(blocks.has(`${ORG}|${holder}`)).toBe(true);
+    },
+  );
+
+  it.each([
+    ['an Admin on an Owner', 'ada', 'olav'],
+    ['an Admin on themselves', 'ada', 'ada'],
+    ['an Owner on themselves', 'olav', 'olav'],
+  ])(
+    'refuses %s, to block and to lift, and writes nothing [APIKEY-R11]',
+    async (_what, userId, holder) => {
+      const { sql, statements } = fakeSql(
+        world(new Map([[`${ORG}|${holder}`, placed('oona', 'owner')]])),
+      );
+      for (const blocked of [true, false]) {
+        await expect(
+          setBlock(sql, userId, holder, blocked),
+        ).rejects.toMatchObject({
+          code: 'API_KEY_BLOCK_FORBIDDEN',
+          status: 403,
+        });
+      }
+      expect(writes(statements)).toEqual([]);
+      expect(createAuditLog).not.toHaveBeenCalled();
+      expect(notifyUser).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['mia', 'dev', 'gone'])(
+    'refuses %s, who is no Owner or Admin, before reading the key [APIKEY-R11]',
+    async (userId) => {
+      const { sql, statements } = fakeSql(world());
+      for (const target of [{ keyId: 'key-ines' }, { memberUserId: 'ines' }]) {
+        await expect(
+          setApiKeyHolderBlock(
+            { sql },
+            {
+              organizationId: ORG,
+              actor: actor(userId),
+              target,
+              blocked: true,
+            },
+          ),
+        ).rejects.toMatchObject({
+          code: 'API_KEY_BLOCK_FORBIDDEN',
+          status: 403,
+        });
+      }
+      expect(statements).toEqual([]);
+      expect(createAuditLog).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ['a key bound to an organization', { keyId: 'key-bound' }, 'KEY'],
+    ['the key of no member here', { keyId: 'key-stranger' }, 'KEY'],
+    ['a key that does not exist', { keyId: 'key-none' }, 'KEY'],
+    ['someone who is no member here', { memberUserId: 'stranger' }, 'MEMBER'],
+  ])('answers %s as not found [APIKEY-R11]', async (_what, target, what) => {
+    const { sql, statements } = fakeSql(world());
+    await expect(
+      setApiKeyHolderBlock(
+        { sql },
+        { organizationId: ORG, actor: actor('olav'), target, blocked: true },
+      ),
+    ).rejects.toMatchObject({
+      code: what === 'KEY' ? 'API_KEY_NOT_FOUND' : 'API_KEY_MEMBER_NOT_FOUND',
+      status: 404,
+    });
     expect(writes(statements)).toEqual([]);
-    // Both reads of a key leave out every key with a binding.
+    expect(createAuditLog).not.toHaveBeenCalled();
+  });
+
+  it('reads no key with a binding as a member’s personal key [APIKEY-R11]', async () => {
+    const { sql, statements } = fakeSql(world());
+    await setApiKeyHolderBlock(
+      { sql },
+      {
+        organizationId: ORG,
+        actor: actor('ada'),
+        target: { keyId: 'key-mia' },
+        blocked: true,
+      },
+    );
+    await listMemberPersonalApiKeys(sql, {
+      organizationId: ORG,
+      actor: actor('ada'),
+      memberUserId: 'mia',
+    });
     const keyReads = statements.filter((s) =>
       s.text.includes('FROM "apikey" k'),
     );
@@ -496,26 +519,16 @@ describe('setPersonalApiKeyBlock — blocking a member’s own key here', () => 
     }
   });
 
-  it('lifts a block: one audit row, a hint, and the holder is told the key works here again [APIKEY-R11]', async () => {
+  it('lifts a block: one audit row, a hint, and the holder is told their keys work here again [APIKEY-R11]', async () => {
     const { sql, blocks } = fakeSql(
-      world(
-        new Map([[`${ORG}|key-mia`, { holder: 'mia', by: 'olav', at: 1 }]]),
-      ),
+      world(new Map([[`${ORG}|mia`, placed('ines', 'admin')]])),
     );
-    await expect(
-      setPersonalApiKeyBlock(
-        { sql },
-        {
-          organizationId: ORG,
-          actor: actor('ada'),
-          keyId: 'key-mia',
-          blocked: false,
-        },
-      ),
-    ).resolves.toEqual({ changed: true });
+    await expect(setBlock(sql, 'ada', 'mia', false)).resolves.toEqual({
+      changed: true,
+    });
 
     expect(blocks.size).toBe(0);
-    await expect(isApiKeyBlockedInOrg(sql, ORG, 'key-mia')).resolves.toBe(
+    await expect(isApiKeyHolderBlockedInOrg(sql, ORG, 'mia')).resolves.toBe(
       false,
     );
     expect(audited()).toEqual([
@@ -523,14 +536,13 @@ describe('setPersonalApiKeyBlock — blocking a member’s own key here', () => 
         actorId: 'ada',
         action: 'api_key.unblocked',
         category: 'security',
-        resourceType: 'api_key',
-        resourceId: 'key-mia',
+        resourceType: 'user',
+        resourceId: 'mia',
         previousState: {
-          name: 'CI deploy',
-          start: 'tale_ab',
-          suffix: 'wxyz',
           holderUserId: 'mia',
           blocked: true,
+          blockedBy: 'ines',
+          blockedByRole: 'admin',
         },
       }),
     ]);
@@ -542,38 +554,91 @@ describe('setPersonalApiKeyBlock — blocking a member’s own key here', () => 
         type: 'api_key_unblocked',
         titleKey: 'apiKeyUnblockedForYou',
         bodyKey: 'apiKeyUnblockedForYouBody',
-        params: { name: 'Ada', keyName: 'CI deploy', apiKeys: true },
+        params: { name: 'Ada', apiKeys: true },
       }),
     );
   });
 
-  it('refuses an Admin who lifts the block on an Owner’s key [APIKEY-R11]', async () => {
-    const { sql, blocks } = fakeSql(
-      world(
-        new Map([[`${ORG}|key-olav`, { holder: 'olav', by: 'oona', at: 1 }]]),
-      ),
+  it.each([
+    ['an Owner placed', 'owner'],
+    ['whose placer’s role is unknown', null],
+  ])(
+    'holds a block %s against an Admin, and an Owner lifts it [APIKEY-R11]',
+    async (_what, role) => {
+      const { sql, blocks, statements } = fakeSql(
+        world(new Map([[`${ORG}|mia`, placed('olav', role)]])),
+      );
+      await expect(setBlock(sql, 'ada', 'mia', false)).rejects.toMatchObject({
+        code: 'API_KEY_BLOCK_FORBIDDEN',
+        status: 403,
+      });
+      // Nor does blocking again hand the block to the Admin.
+      await expect(setBlock(sql, 'ada', 'mia', true)).resolves.toEqual({
+        changed: false,
+      });
+      expect(writes(statements)).toEqual([]);
+      expect(createAuditLog).not.toHaveBeenCalled();
+
+      await expect(setBlock(sql, 'oona', 'mia', false)).resolves.toEqual({
+        changed: true,
+      });
+      expect(blocks.size).toBe(0);
+    },
+  );
+
+  it('lets an Owner take over an Admin’s block: audited with the earlier placer, the holder not told twice [APIKEY-R11]', async () => {
+    const { sql, blocks } = fakeSql(world());
+    await setBlock(sql, 'ada', 'mia', true);
+    await expect(setBlock(sql, 'olav', 'mia', true)).resolves.toEqual({
+      changed: true,
+    });
+
+    expect(blocks.get(`${ORG}|mia`)).toMatchObject({
+      by: 'olav',
+      role: 'owner',
+    });
+    expect(audited()[1]).toMatchObject({
+      action: 'api_key.blocked',
+      previousState: { blockedBy: 'ada', blockedByRole: 'admin' },
+      newState: { blockedBy: 'olav', blockedByRole: 'owner' },
+    });
+    expect(notifyUser).toHaveBeenCalledTimes(1);
+    await expect(setBlock(sql, 'ada', 'mia', false)).rejects.toMatchObject({
+      code: 'API_KEY_BLOCK_FORBIDDEN',
+    });
+  });
+
+  it('honours a row a previous image wrote per key, as an Owner’s, and lifts it from both tables [APIKEY-R11]', async () => {
+    const { sql, blocks, legacy } = fakeSql({
+      ...world(new Map([[`${ORG}|mia`, placed('olav', 'owner')]])),
+      legacy: new Map([
+        [`${ORG}|mia`, { by: 'ada', at: 1 }],
+        [`${ORG}|dev`, { by: 'ada', at: 1 }],
+      ]),
+    });
+    await expect(isApiKeyHolderBlockedInOrg(sql, ORG, 'dev')).resolves.toBe(
+      true,
     );
-    await expect(
-      setPersonalApiKeyBlock(
-        { sql },
-        {
-          organizationId: ORG,
-          actor: actor('ada'),
-          keyId: 'key-olav',
-          blocked: false,
-        },
-      ),
-    ).rejects.toMatchObject({ code: 'API_KEY_BLOCK_FORBIDDEN', status: 403 });
-    expect(blocks.has(`${ORG}|key-olav`)).toBe(true);
+    await expect(listBlockingOrgSlugs(sql, 'dev')).resolves.toEqual(
+      new Set(['acme']),
+    );
+    await expect(setBlock(sql, 'ada', 'dev', false)).rejects.toMatchObject({
+      code: 'API_KEY_BLOCK_FORBIDDEN',
+    });
+    for (const holder of ['dev', 'mia']) {
+      await expect(setBlock(sql, 'olav', holder, false)).resolves.toEqual({
+        changed: true,
+      });
+      await expect(isApiKeyHolderBlockedInOrg(sql, ORG, holder)).resolves.toBe(
+        false,
+      );
+    }
+    expect(blocks.size + legacy.size).toBe(0);
   });
 
   it('changes and writes nothing on a repeated block or lift [APIKEY-R11]', async () => {
     const { sql } = fakeSql(world());
-    const set = (blocked: boolean) =>
-      setPersonalApiKeyBlock(
-        { sql },
-        { organizationId: ORG, actor: actor('ada'), keyId: 'key-mia', blocked },
-      );
+    const set = (blocked: boolean) => setBlock(sql, 'ada', 'mia', blocked);
 
     await expect(set(true)).resolves.toEqual({ changed: true });
     await expect(set(true)).resolves.toEqual({ changed: false });
@@ -593,18 +658,10 @@ describe('setPersonalApiKeyBlock — blocking a member’s own key here', () => 
     vi.mocked(notifyUser).mockRejectedValueOnce(new Error('bell down'));
     const { sql, blocks } = fakeSql(world());
 
-    await expect(
-      setPersonalApiKeyBlock(
-        { sql },
-        {
-          organizationId: ORG,
-          actor: actor('ada'),
-          keyId: 'key-mia',
-          blocked: true,
-        },
-      ),
-    ).resolves.toEqual({ changed: true });
-    expect(blocks.has(`${ORG}|key-mia`)).toBe(true);
+    await expect(setBlock(sql, 'ada', 'mia', true)).resolves.toEqual({
+      changed: true,
+    });
+    expect(blocks.has(`${ORG}|mia`)).toBe(true);
     expect(errors).toHaveBeenCalledWith(
       '[api-keys] failed to notify the holder of a block change',
       'bell down',
@@ -614,16 +671,20 @@ describe('setPersonalApiKeyBlock — blocking a member’s own key here', () => 
 });
 
 describe('listMemberPersonalApiKeys — a member’s own keys, as this organization sees them', () => {
-  it('lists each key with this organization’s block on it, for an Admin who may block them [APIKEY-R11]', async () => {
+  it('lists the keys and this organization’s block on the member, for an Admin who may block them [APIKEY-R11]', async () => {
     const { sql } = fakeSql(
       world(
         new Map([
-          [`${ORG}|key-mia`, { holder: 'mia', by: 'ada', at: 1_790_000_000 }],
-          // Blocked elsewhere: here the key works.
-          [`${OTHER_ORG}|key-mia-2`, { holder: 'mia', by: 'olav', at: 2 }],
+          [`${ORG}|mia`, placed('ada', 'admin', 1_790_000_000)],
+          // Blocked elsewhere: here their keys work.
+          [`${OTHER_ORG}|dev`, placed('olav', 'owner')],
         ]),
       ),
     );
+    const block = {
+      at: 1_790_000_000,
+      by: { userId: 'ada', name: 'Ada', role: 'admin' },
+    };
 
     await expect(
       listMemberPersonalApiKeys(sql, {
@@ -642,13 +703,50 @@ describe('listMemberPersonalApiKeys — a member’s own keys, as this organizat
           enabled: true,
           expiresAt: null,
           createdAt: CREATED.getTime(),
-          blocked: { at: 1_790_000_000, by: { userId: 'ada', name: 'Ada' } },
+          blocked: block,
         },
-        expect.objectContaining({ id: 'key-mia-2', blocked: null }),
+        expect.objectContaining({ id: 'key-mia-2', blocked: block }),
       ],
+      blocked: block,
       canBlock: true,
+      canLift: true,
+    });
+    await expect(
+      listMemberPersonalApiKeys(sql, {
+        organizationId: ORG,
+        actor: actor('ada'),
+        memberUserId: 'dev',
+      }),
+    ).resolves.toEqual({
+      keys: [],
+      blocked: null,
+      canBlock: true,
+      canLift: false,
     });
   });
+
+  it.each([
+    ['an Admin', 'ada', false],
+    ['an Owner', 'oona', true],
+  ])(
+    'tells %s whether they may lift an Owner’s block [APIKEY-R11]',
+    async (_who, viewer, canLift) => {
+      const { sql } = fakeSql(
+        world(new Map([[`${ORG}|mia`, placed('olav', 'owner')]])),
+      );
+      await expect(
+        listMemberPersonalApiKeys(sql, {
+          organizationId: ORG,
+          actor: actor(viewer),
+          memberUserId: 'mia',
+        }),
+      ).resolves.toMatchObject({
+        blocked: { by: { userId: 'olav', role: 'owner' } },
+        canBlock: true,
+        canLift,
+      });
+    },
+  );
 
   it('leaves out a key turned off or expired, which works nowhere [APIKEY-R11]', async () => {
     const { sql } = fakeSql({

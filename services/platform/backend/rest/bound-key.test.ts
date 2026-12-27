@@ -45,6 +45,8 @@ function fakeSql(world: {
   targetExists?: boolean;
   /** Whether org-1 granted the member a key-using competence. */
   granted?: boolean;
+  /** The people whose own keys org-1 blocked. */
+  blocked?: string[];
 }): { sql: Sql; statements: string[] } {
   const statements: string[] = [];
   const roles = world.roles ?? { ada: 'admin', mia: 'member' };
@@ -72,6 +74,14 @@ function fakeSql(world: {
     }
     if (text.startsWith('SELECT "email" FROM "user"')) {
       return Promise.resolve([{ email: `${String(values[0])}@example.test` }]);
+    }
+    if (text.startsWith('SELECT 1 AS one FROM app.api_key_holder_org_blocks')) {
+      const [organizationId, holder] = values;
+      return Promise.resolve(
+        organizationId === 'org-1' && world.blocked?.includes(String(holder))
+          ? [{ one: 1 }]
+          : [],
+      );
     }
     if (text.includes('FROM app.competence_records')) {
       return Promise.resolve(
@@ -233,6 +243,42 @@ describe('resolveBoundKeyCaller', () => {
         code: 'API_KEY_NOT_ADMITTED',
         organizations: [],
       });
+    }
+  });
+
+  it('refuses the key a blocked member made for themselves, before asking about the right, listing no organization [APIKEY-R11]', async () => {
+    const { sql, statements } = fakeSql({
+      roles: { mia: 'member' },
+      blocked: ['mia'],
+    });
+    await expect(
+      resolveBoundKeyCaller(sql, {
+        owner: owner('member', { createdBy: 'mia' }),
+        userId: KEY_USER,
+        orgSlugHeader: undefined,
+      }),
+    ).resolves.toEqual({
+      ok: false,
+      status: 403,
+      message: 'Organization "acme" has blocked this API key.',
+      code: 'API_KEY_BLOCKED',
+      organizations: [],
+    });
+    expect(statements.some((text) => text.includes('competence_records'))).toBe(
+      false,
+    );
+  });
+
+  it('keeps the keys others hold working when their member or their maker is blocked [APIKEY-R11]', async () => {
+    for (const kind of ['member', 'team', 'project', 'organization'] as const) {
+      const { sql } = fakeSql({ blocked: ['mia', 'ada'] });
+      await expect(
+        resolveBoundKeyCaller(sql, {
+          owner: owner(kind),
+          userId: KEY_USER,
+          orgSlugHeader: undefined,
+        }),
+      ).resolves.toMatchObject({ ok: true });
     }
   });
 

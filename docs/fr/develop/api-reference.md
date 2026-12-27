@@ -58,11 +58,11 @@ Une personne appartenant à une seule organisation peut omettre l'en-tête d'org
 | Plusieurs appartenances, aucun slug | `400 ORG_SLUG_REQUIRED` |
 | Slug inconnu, ou valeur qui ne peut pas être un slug | `404 ORG_SLUG_INVALID` |
 | Organisation existante sans appartenance, ou avec une appartenance désactivée | `403 ORG_FORBIDDEN` |
-| Appartenance, mais clé personnelle qu’un propriétaire ou un admin y a bloquée | `403 API_KEY_BLOCKED` |
+| Appartenance, mais clé personnelle dont un propriétaire ou un admin y a bloqué le titulaire | `403 API_KEY_BLOCKED` |
 | Appartenance, mais clé personnelle dont le détenteur ne peut pas y détenir de clé | `403 API_KEY_NOT_ADMITTED` (contrat 3.54.0) |
 | Appartenance valide qui admet la clé | La requête continue avec cette organisation et ce rôle |
 
-Chacun de ces refus liste dans `data.organizations` les organisations que tu peux sélectionner, sous forme de paires `slug` et `name`. Les appartenances désactivées en sont exclues, ainsi que les organisations qui ont bloqué cette clé ou ne l’admettent pas ; s'il n'en reste aucune, la liste est vide. Relance la requête avec l'un des slugs listés.
+Chacun de ces refus liste dans `data.organizations` les organisations que tu peux sélectionner, sous forme de paires `slug` et `name`. Les appartenances désactivées en sont exclues, ainsi que les organisations qui ont bloqué son titulaire ou n’admettent pas la clé ; s'il n'en reste aucune, la liste est vide. Relance la requête avec l'un des slugs listés.
 
 Une clé personnelle ne fonctionne dans une organisation que tant que son détenteur y est propriétaire, admin ou développeur, ou y a une attribution active de `tale:models.api`, `tale:notifications.export` ou `tale:rest.act-as` ; un rôle dans une autre organisation ne compte pas. Tale le vérifie à chaque requête : une attribution, comme sa révocation, compte dès la suivante ([Où ta clé fonctionne](/fr/platform/admin/api-keys#where-your-key-works)).
 

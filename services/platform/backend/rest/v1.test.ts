@@ -58,8 +58,9 @@ function fakeSql(
     keyOwners?: Record<string, object>;
     /** Member roles by user id; anyone else a member is a `member`. */
     roles?: Record<string, string>;
-    /** The personal keys organizations blocked, as `<org id>|<key id>`
-     * (`app.api_key_org_blocks`); a listed org's slug is its id. */
+    /** The people whose own keys organizations blocked, as
+     * `<org id>|<user id>` (`app.api_key_holder_org_blocks`); a listed org's
+     * slug is its id. */
     blocked?: Set<string>;
     /** The org ids where a person holds a live key-using grant, which lets a
      * plain member hold a key there (APIKEY-R14); every org unless given. */
@@ -101,19 +102,19 @@ function fakeSql(
       const owner = world.keyOwners?.[String(values[0])];
       return Promise.resolve(owner === undefined ? [] : [owner]);
     }
-    if (text.startsWith('SELECT 1 AS one FROM app.api_key_org_blocks')) {
-      const [organizationId, keyId] = values;
+    if (text.startsWith('SELECT 1 AS one FROM app.api_key_holder_org_blocks')) {
+      const [organizationId, holder] = values;
       return Promise.resolve(
-        world.blocked?.has(`${String(organizationId)}|${String(keyId)}`)
+        world.blocked?.has(`${String(organizationId)}|${String(holder)}`)
           ? [{ one: 1 }]
           : [],
       );
     }
-    if (text.startsWith('SELECT o."slug" FROM app.api_key_org_blocks')) {
-      const [keyId] = values;
+    if (text.startsWith('SELECT o."slug" FROM "organization" o')) {
+      const [holder] = values;
       return Promise.resolve(
         [...(world.blocked ?? [])]
-          .filter((block) => block.endsWith(`|${String(keyId)}`))
+          .filter((block) => block.endsWith(`|${String(holder)}`))
           .map((block) => ({ slug: block.split('|')[0] })),
       );
     }
@@ -723,12 +724,12 @@ describe('/api/v1 door — a slug refusal lists the slugs the key holder may sen
 });
 
 /**
- * APIKEY-R11: an Owner or Admin can block a member's own key in their
- * organization. The door refuses it there, and there only: the same key
- * still opens the holder's other organizations, and opens this one again
- * once the block is lifted.
+ * APIKEY-R11: an Owner or Admin can block a member's own keys in their
+ * organization. The door refuses every one of them there, and there only:
+ * the same key still opens the holder's other organizations, and opens this
+ * one again once the block is lifted.
  */
-describe('/api/v1 door — a personal key an organization blocked', () => {
+describe('/api/v1 door — the personal keys of someone an organization blocked', () => {
   const orgs = {
     'org-1': { id: 'org-1', slug: 'org-1' },
     'org-2': { id: 'org-2', slug: 'org-2' },
@@ -739,7 +740,7 @@ describe('/api/v1 door — a personal key an organization blocked', () => {
     const { sql } = fakeSql(new Set(), {
       organizations: orgs,
       memberOf: new Set(['org-1', 'org-2', 'org-3']),
-      blocked: new Set(['org-1|key-1', 'org-3|key-1', 'org-2|key-9']),
+      blocked: new Set(['org-1|user-1', 'org-3|user-1', 'org-2|user-9']),
     });
     const { auth } = fakeAuth();
     const res = await door(sql, auth).request(
@@ -762,7 +763,7 @@ describe('/api/v1 door — a personal key an organization blocked', () => {
     const { sql } = fakeSql(new Set(), {
       organizations: orgs,
       memberOf: new Set(['org-1', 'org-2']),
-      blocked: new Set(['org-1|key-1']),
+      blocked: new Set(['org-1|user-1']),
     });
     const { auth } = fakeAuth();
     const app = door(sql, auth);
@@ -813,7 +814,7 @@ describe('/api/v1 door — a personal key an organization blocked', () => {
     const { sql } = fakeSql(new Set(), {
       organizations: orgs,
       memberOf: new Set(['org-1', 'org-2']),
-      blocked: new Set(['org-1|key-1']),
+      blocked: new Set(['org-1|user-1']),
     });
     const { auth } = fakeAuth();
     const res = await door(sql, auth).request(
@@ -828,7 +829,7 @@ describe('/api/v1 door — a personal key an organization blocked', () => {
   });
 
   it('lets it in again once the block is lifted [APIKEY-R11]', async () => {
-    const blocked = new Set(['org-1|key-1']);
+    const blocked = new Set(['org-1|user-1']);
     const { sql } = fakeSql(new Set(), {
       organizations: orgs,
       memberOf: new Set(['org-1', 'org-2']),
@@ -842,7 +843,7 @@ describe('/api/v1 door — a personal key an organization blocked', () => {
         bearer(GOOD_KEY, { 'x-organization-slug': 'org-1' }),
       );
     expect((await call()).status).toBe(403);
-    blocked.delete('org-1|key-1');
+    blocked.delete('org-1|user-1');
     expect((await call()).status).toBe(200);
   });
 
@@ -850,7 +851,7 @@ describe('/api/v1 door — a personal key an organization blocked', () => {
     const { sql } = fakeSql(new Set(), {
       organizations: orgs,
       memberOf: new Set(['org-1']),
-      blocked: new Set(['org-1|key-1']),
+      blocked: new Set(['org-1|user-1']),
     });
     const { auth } = fakeAuth();
     const res = await door(sql, auth).request(
@@ -868,7 +869,7 @@ describe('/api/v1 door — a personal key an organization blocked', () => {
     const { sql, queries } = fakeSql(new Set(), {
       organizations: orgs,
       memberOf: new Set(['org-1', 'org-2']),
-      blocked: new Set(['org-1|key-1']),
+      blocked: new Set(['org-1|user-1']),
     });
     const { auth } = fakeAuth();
     const res = await door(sql, auth).request('http://localhost/mcp', {
@@ -903,7 +904,7 @@ describe('/api/v1 door — a personal key an organization blocked', () => {
     const { sql } = fakeSql(new Set(), {
       organizations: orgs,
       memberOf: new Set(['org-2']),
-      blocked: new Set(['org-1|key-1']),
+      blocked: new Set(['org-1|user-1']),
     });
     const { auth } = fakeAuth();
     const res = await door(sql, auth).request(
@@ -935,7 +936,7 @@ describe('/api/v1 door — a personal key an organization blocked', () => {
         },
       },
       // A row naming it, as no route writes one, changes nothing.
-      blocked: new Set(['org-1|key-1']),
+      blocked: new Set(['org-1|user-1']),
     });
     const { auth } = fakeAuth();
     const res = await door(sql, auth).request(
@@ -1054,7 +1055,7 @@ describe('/api/v1 door — a personal key where its holder may not hold one', ()
   it('answers the block first for a key that is both blocked and not admitted [APIKEY-R14]', async () => {
     const { sql } = fakeSql(new Set(), {
       ...adminInOne,
-      blocked: new Set(['org-2|key-1']),
+      blocked: new Set(['org-2|user-1']),
     });
     const res = await probe(sql, 'org-2');
     expect(res.status).toBe(403);

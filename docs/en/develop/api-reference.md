@@ -58,11 +58,11 @@ A user with exactly one organization can omit the organization header. With seve
 | Several memberships, no slug | `400 ORG_SLUG_REQUIRED` |
 | Unknown slug, or a value that cannot be a slug | `404 ORG_SLUG_INVALID` |
 | Existing organization without membership, or with a disabled one | `403 ORG_FORBIDDEN` |
-| Membership, but a personal key an Owner or Admin blocked there | `403 API_KEY_BLOCKED` |
+| Membership, but a personal key whose holder an Owner or Admin blocked there | `403 API_KEY_BLOCKED` |
 | Membership, but a personal key whose holder may not hold one there | `403 API_KEY_NOT_ADMITTED` (contract 3.54.0) |
 | Valid membership that admits the key | Request proceeds under that organization and role |
 
-Each of these refusals lists the organizations you can select in `data.organizations`, as `slug` and `name` pairs. Disabled memberships are left out, and so are the organizations that blocked this key or don't admit it, so the list is empty when none remains. Retry with one of the listed slugs.
+Each of these refusals lists the organizations you can select in `data.organizations`, as `slug` and `name` pairs. Disabled memberships are left out, and so are the organizations that blocked its holder or don't admit the key, so the list is empty when none remains. Retry with one of the listed slugs.
 
 A personal key works in an organization only while its holder is an Owner, Admin, or Developer there, or holds a live `tale:models.api`, `tale:notifications.export`, or `tale:rest.act-as` grant there; a role in another organization doesn't count. The check runs on every request, so a grant or its revocation counts from the next one ([Where your key works](/platform/admin/api-keys#where-your-key-works)).
 

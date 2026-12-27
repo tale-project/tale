@@ -9,6 +9,7 @@ import {
   isAdminRole,
   roleRank,
 } from '../auth/membership.ts';
+import { isApiKeyHolderBlockedInOrg } from '../domains/api_keys/block-check.ts';
 import type { ApiKeyOwner } from '../domains/api_keys/owners.ts';
 
 /**
@@ -24,8 +25,9 @@ import type { ApiKeyOwner } from '../domains/api_keys/owners.ts';
  * a key never carries more authority than the person who made it could
  * hand out today. A member's key its member made for themselves (from a
  * session bound to this organization) hands out nothing but their own live
- * role, so it acts for as long as they stay and may hold a key here
- * (APIKEY-R14). A key that is not a person
+ * role, so it acts for as long as they stay, may hold a key here
+ * (APIKEY-R14) and this organization has not blocked their own keys
+ * (APIKEY-R11). A key that is not a person
  * acts as its identity, with the role it was made with.
  */
 export type BoundKeyCaller =
@@ -43,7 +45,11 @@ export type BoundKeyCaller =
       ok: false;
       status: 401 | 403;
       message: string;
-      code: 'UNAUTHORIZED' | 'ORG_FORBIDDEN' | 'API_KEY_NOT_ADMITTED';
+      code:
+        | 'UNAUTHORIZED'
+        | 'ORG_FORBIDDEN'
+        | 'API_KEY_BLOCKED'
+        | 'API_KEY_NOT_ADMITTED';
       organizations: { slug: string; name: string }[];
     };
 
@@ -118,6 +124,24 @@ export async function resolveBoundKeyCaller(
         message:
           'This key no longer works: whoever made it is no longer an Owner or Admin above the member it acts as.',
         code: 'ORG_FORBIDDEN',
+        organizations: [],
+      };
+    }
+    // A block on a member's own keys covers the one they made here for
+    // themselves. It works in no other organization, so none is listed.
+    if (
+      ownKey &&
+      (await isApiKeyHolderBlockedInOrg(
+        sql,
+        owner.organizationId,
+        member.userId,
+      ))
+    ) {
+      return {
+        ok: false,
+        status: 403,
+        message: `Organization "${org.slug}" has blocked this API key.`,
+        code: 'API_KEY_BLOCKED',
         organizations: [],
       };
     }

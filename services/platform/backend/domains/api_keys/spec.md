@@ -166,46 +166,60 @@ Owner or Admin also sees every key bound to the organization, and a member's own
 member's row in Settings > Members; a member sees the keys made for them here. A key bound to an
 organization is ended at that organization's door, never through a person's own key settings
 (`API_KEY_ORGANIZATION_MANAGED`), and the audit log names who made and who ended it. A member's
-own key is theirs alone to end; an Owner or Admin blocks it in their organization instead
+own key is theirs alone to end; an Owner or Admin blocks the member in their organization instead
 (`APIKEY-R11`), or cuts it off here by disabling or removing the member.
 
 An Owner or Admin can also list every key that works here (**All keys in this organization**,
 `GET /api/app/api-keys?scope=all`). It adds each member's own key, marked as a personal key, with
 its holder's name and e-mail. Such a row is read-only, since only its holder ends it, and shows no
 last use: the key may have been used in another organization, and nothing records its use here
-alone. A disabled or expired key, a former or disabled member's key, and a member's own key this
-organization blocked (`APIKEY-R11`) are not listed, since none of them can act here; a blocked key
-stays in its member's row, where the block is lifted, and the viewer's own blocked key keeps its
-place and its mark. Anyone else who asks for every key gets the keys they see already; any other
+alone. A disabled or expired key, a former or disabled member's key, and the own keys of a member
+this organization blocked (`APIKEY-R11`) are not listed, since none of them can act here; they
+stay in the member's row, where the block is lifted, and the viewer's own blocked keys keep their
+place and their mark. Anyone else who asks for every key gets the keys they see already; any other
 list is refused (`INVALID_QUERY`).
 
 - **Example**: Mia opens Settings > API > REST → she sees her own keys and "Billing sync", and
   can end it; she does not see the Finance team's key.
 - **Example**: Ada, an admin, picks All keys in this organization → she also sees Mia's own key
   "Laptop", with Mia's name and e-mail; it offers no way to end it.
-- **Example**: Ada blocks Mia's "Laptop" here → All keys in this organization no longer lists it,
+- **Example**: Ada blocks Mia here → All keys in this organization no longer lists Mia's "Laptop",
   while Mia's own list still shows it, marked as blocked in this organization; Ada lifts the block
   → it is listed again.
-- **Example**: Olav, the owner, blocks Ada's own key "Sync" here → Ada's All keys in this
-  organization still lists it, marked as blocked in this organization.
+- **Example**: Olav, the owner, blocks Ada here → Ada's All keys in this organization still lists
+  her own key "Sync", marked as blocked in this organization.
 
-### APIKEY-R11 · An Owner or Admin blocks a member's own key in this organization alone
+### APIKEY-R11 · An Owner or Admin blocks a member's own keys in this organization alone
 
 A person's own key works in each of their organizations that admits it (`APIKEY-R14`). An Owner or
-Admin of one of them can block it there, from the member's row in Settings > Members: its next request against that
-organization is refused (`API_KEY_BLOCKED`, which lists the organizations it still works in;
-the door's other refusals for the key list only those too), while the block does not reach the holder's other organizations and the holder keeps it. The same
-roles lift the block. An Admin cannot block an Owner's key or lift its block, an Owner can do
-both on anyone's, and nobody blocks their own key, which they can end
-(`API_KEY_BLOCK_FORBIDDEN`). A key bound to an organization, the key its holder made after single
-sign-on included (`APIKEY-R13`), is ended, not blocked (`API_KEY_NOT_FOUND`). Each block and each
-lift is one audit row naming who did it and the key by its masked ends; the holder is told in the
-bell, and their own key list marks the key as blocked in that organization. Blocking or lifting
-again changes nothing and records nothing.
+Admin of one of them can block the person there, from the member's row in Settings > Members. The
+block names the person, not a key: from the next request on, the organization refuses every key
+they made for themselves (`API_KEY_BLOCKED`), the keys they make later and the key they made here
+after single sign-on (`APIKEY-R13`) included. The refusal lists the organizations the key still
+works in, and the door's other refusals for the key list only those too; the refusal of a key made
+after single sign-on lists none. While blocked, the person makes no key in the organization, for
+themselves or for anyone or anything else (`API_KEY_BLOCKED`). The keys they made for others
+before keep working. They can still make a personal key, which serves their other organizations and
+is refused here.
 
-- **Example**: Ada, an Admin of Acme, blocks Mia's own key "CI deploy" → its next call to Acme
-  is refused with `API_KEY_BLOCKED`, it still works in Beta, Mia's other organization, and Mia's
-  bell says that Ada blocked it in Acme.
+The block never reaches the person's other organizations. It outlasts their leaving and rejoining
+this one, and goes with the organization. Nobody blocks themselves, and an Admin does not block an
+Owner. A block holds against anyone ranked below the person who placed it: an Owner lifts any
+block, an Admin only one that an Admin placed on someone they may block; when the placer's role is
+unknown, the block counts as an Owner's (`API_KEY_BLOCK_FORBIDDEN`). An Owner who blocks someone
+an Admin blocked takes the block over. A block is set on a member (`API_KEY_MEMBER_NOT_FOUND`
+otherwise). Set through a personal key, it acts on that key's holder; a key bound to an
+organization, one made after single sign-on included, names nobody to block (`API_KEY_NOT_FOUND`).
+Each block and each lift is one audit row naming who did it and whom it holds for; the holder is told in the bell, and their own key list
+marks each of their keys as blocked in that organization. Lifting the block lets all of them in
+again. Blocking or lifting again changes nothing and records nothing.
+
+- **Example**: Ada, an Admin of Acme, blocks Mia → the next call of Mia's own key "CI deploy" to
+  Acme is refused with `API_KEY_BLOCKED`, it still works in Beta, Mia's other organization, and
+  Mia's bell says that Ada blocked her API keys in Acme.
+- **Example**: Mia then makes a new personal key "CI deploy 2" → Acme refuses it too, and Beta
+  accepts it.
+- **Example**: Olav, Acme's owner, blocks Mia → Ada cannot lift the block; Olav can.
 
 ## Whose limits a key's spend counts toward
 
@@ -237,8 +251,8 @@ an active user.
   only REST and MCP return.
 - **What a project's key starts in its project**: an agent run or an automation it starts there
   runs with that agent's or automation's own equipment, which may reach beyond the project.
-- **A blocked holder can make a new key of their own**: the block holds for the key it names, and
-  a new personal key works in the organization until it is blocked too.
+- **The Personal API keys dialog still speaks of one key**: its **Block** and **Lift block** sit on
+  a key's row and act on the person, so every row changes with it.
 - **The live-schema proof**: the binding table's constraints and the cascades, and the blocks
-  table, are proven against Postgres by the `backend:integration` check, not by a test named
-  here.
+  table with the move of the earlier per-key blocks into it, are proven against Postgres by the
+  `backend:integration` check, not by a test named here.

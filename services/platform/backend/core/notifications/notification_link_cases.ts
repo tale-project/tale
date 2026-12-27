@@ -163,18 +163,14 @@ export const PERSONAL_LINK_CASES: Record<
     },
     path: `/dashboard/${ORG}/settings/api/rest`,
   },
-  // The member's API keys, where the key blocked here is marked so.
+  // The member's API keys, where the keys blocked here are marked so.
   api_key_blocked: {
-    row: {
-      params: { name: 'Sam Rivera', keyName: 'CI deploy', apiKeys: true },
-    },
+    row: { params: { name: 'Sam Rivera', apiKeys: true } },
     path: `/dashboard/${ORG}/settings/api/rest`,
   },
-  // The member's API keys, where the key works here again.
+  // The member's API keys, which work here again.
   api_key_unblocked: {
-    row: {
-      params: { name: 'Sam Rivera', keyName: 'CI deploy', apiKeys: true },
-    },
+    row: { params: { name: 'Sam Rivera', apiKeys: true } },
     path: `/dashboard/${ORG}/settings/api/rest`,
   },
   // The connected agents, where the member sees which of theirs was

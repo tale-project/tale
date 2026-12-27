@@ -8613,11 +8613,13 @@ or with a live grant there of \`tale:models.api\`,
 another organization never counts. Anywhere else, every request that
 resolves to the organization answers 403 \`API_KEY_NOT_ADMITTED\`; the role
 or grant, once given there, lets the same key in from the next request. An
-Owner or Admin can also block such a key in their organization: its
-requests there answer 403 \`API_KEY_BLOCKED\`. Both refusals list under
-\`data.organizations\` the organizations where the key works. A key its
-holder made for themselves after a single sign-on works in that one
-organization, under the same right, and its refusal lists none.
+Owner or Admin can also block a member in their organization: requests
+there with any key the member made for themselves, before or after the
+block, answer 403 \`API_KEY_BLOCKED\` until it is lifted. Both refusals
+list under \`data.organizations\` the organizations where the key works. A
+key its holder made for themselves after a single sign-on works in that one
+organization, under the same right and the same block, and its refusals
+list none.
 
 ## Requests
 
@@ -8710,8 +8712,8 @@ UTF-16 code units\`, \`must be one of "a", "b"\` — and a refused \`limit\` or
 \`cursor\` (\`INVALID_LIMIT\`, \`INVALID_CURSOR\`) names its parameter there
 too, so branch on \`path\` and the \`code\`, never on the sentence. The door's own refusals are
 \`UNAUTHORIZED\`, \`ORG_SLUG_REQUIRED\`, \`ORG_SLUG_INVALID\`,
-\`ORG_FORBIDDEN\`, \`API_KEY_BLOCKED\` (a person's own key the organization
-blocked), \`API_KEY_NOT_ADMITTED\` (a person's own key where its holder may
+\`ORG_FORBIDDEN\`, \`API_KEY_BLOCKED\` (a person's own key where the
+organization blocked its holder), \`API_KEY_NOT_ADMITTED\` (a person's own key where its holder may
 hold none), \`API_KEY_SCOPE_FORBIDDEN\` (a project's key outside its
 project), \`INVALID_URL\` (a NUL in the URL), \`URI_TOO_LONG\`,
 \`INVALID_QUERY\`, \`INVALID_LIMIT\`, \`INVALID_CURSOR\`, \`INVALID_BODY\`,

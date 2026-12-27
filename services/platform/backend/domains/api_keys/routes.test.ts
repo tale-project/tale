@@ -19,7 +19,7 @@ const service = vi.hoisted(() => ({
 }));
 const blocks = vi.hoisted(() => ({
   listMemberPersonalApiKeys: vi.fn(),
-  setPersonalApiKeyBlock: vi.fn(),
+  setApiKeyHolderBlock: vi.fn(),
 }));
 /** The organization the request's session is bound to: none for a password
  * sign-in, this one after single sign-on or a proxy. */
@@ -234,7 +234,9 @@ describe('GET /api/app/api-keys/members/:userId/personal', () => {
   it('lists a member’s own keys as the signed-in Owner or Admin may see them [APIKEY-R11]', async () => {
     const answer = {
       keys: [{ id: 'key-1', blocked: null }],
+      blocked: null,
       canBlock: true,
+      canLift: false,
     };
     blocks.listMemberPersonalApiKeys.mockResolvedValueOnce(answer);
     const res = await app().request('/members/mia%2Fk/personal');
@@ -264,9 +266,54 @@ describe('GET /api/app/api-keys/members/:userId/personal', () => {
   });
 });
 
-describe('PUT and DELETE /api/app/api-keys/:keyId/block', () => {
-  it('blocks the key here as the signed-in member, and lifts the block [APIKEY-R11]', async () => {
-    blocks.setPersonalApiKeyBlock.mockResolvedValue({ changed: true });
+describe('PUT and DELETE /api/app/api-keys/members/:userId/block', () => {
+  it('blocks the member here as the signed-in Owner or Admin, and lifts the block [APIKEY-R11]', async () => {
+    blocks.setApiKeyHolderBlock.mockResolvedValue({ changed: true });
+    for (const [method, blocked] of [
+      ['PUT', true],
+      ['DELETE', false],
+    ] as const) {
+      const res = await app().request('/members/mia%2Fk/block', {
+        method,
+        headers: { 'user-agent': 'probe' },
+      });
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ ok: true, blocked, changed: true });
+      expect(blocks.setApiKeyHolderBlock.mock.lastCall?.[1]).toEqual({
+        organizationId: 'org-1',
+        actor: {
+          userId: 'ada',
+          email: 'ada@example.test',
+          name: 'Ada',
+          role: 'admin',
+          userAgent: 'probe',
+        },
+        target: { memberUserId: 'mia/k' },
+        blocked,
+      });
+    }
+  });
+
+  it('answers a refused lift with its code and status [APIKEY-R11]', async () => {
+    blocks.setApiKeyHolderBlock.mockRejectedValueOnce(
+      new ApiKeyError(
+        'API_KEY_BLOCK_FORBIDDEN',
+        'An Owner placed this block; only an Owner can lift it.',
+        403,
+      ),
+    );
+    const res = await app().request('/members/mia/block', { method: 'DELETE' });
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({
+      error: 'API_KEY_BLOCK_FORBIDDEN',
+      message: 'An Owner placed this block; only an Owner can lift it.',
+    });
+  });
+});
+
+describe('PUT and DELETE /api/app/api-keys/:keyId/block (deprecated)', () => {
+  it('names the key whose holder is blocked or freed [APIKEY-R11]', async () => {
+    blocks.setApiKeyHolderBlock.mockResolvedValue({ changed: true });
     const blocked = await app().request('/key%2F1/block', {
       method: 'PUT',
       headers: { 'user-agent': 'probe' },
@@ -277,7 +324,7 @@ describe('PUT and DELETE /api/app/api-keys/:keyId/block', () => {
       blocked: true,
       changed: true,
     });
-    expect(blocks.setPersonalApiKeyBlock.mock.calls[0]?.[1]).toEqual({
+    expect(blocks.setApiKeyHolderBlock.mock.calls[0]?.[1]).toEqual({
       organizationId: 'org-1',
       actor: {
         userId: 'ada',
@@ -286,7 +333,7 @@ describe('PUT and DELETE /api/app/api-keys/:keyId/block', () => {
         role: 'admin',
         userAgent: 'probe',
       },
-      keyId: 'key/1',
+      target: { keyId: 'key/1' },
       blocked: true,
     });
 
@@ -297,8 +344,8 @@ describe('PUT and DELETE /api/app/api-keys/:keyId/block', () => {
       blocked: false,
       changed: true,
     });
-    expect(blocks.setPersonalApiKeyBlock.mock.calls[1]?.[1]).toMatchObject({
-      keyId: 'key-1',
+    expect(blocks.setApiKeyHolderBlock.mock.calls[1]?.[1]).toMatchObject({
+      target: { keyId: 'key-1' },
       blocked: false,
     });
     // Ending a key bound here is another door, and stays untouched.
@@ -306,7 +353,7 @@ describe('PUT and DELETE /api/app/api-keys/:keyId/block', () => {
   });
 
   it('says when a repeated block changed nothing [APIKEY-R11]', async () => {
-    blocks.setPersonalApiKeyBlock.mockResolvedValueOnce({ changed: false });
+    blocks.setApiKeyHolderBlock.mockResolvedValueOnce({ changed: false });
     const res = await app().request('/key-1/block', { method: 'PUT' });
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
@@ -317,7 +364,7 @@ describe('PUT and DELETE /api/app/api-keys/:keyId/block', () => {
   });
 
   it('answers a refused block and a key that is no member’s own key here with their code and status [APIKEY-R11]', async () => {
-    blocks.setPersonalApiKeyBlock.mockRejectedValueOnce(
+    blocks.setApiKeyHolderBlock.mockRejectedValueOnce(
       new ApiKeyError(
         'API_KEY_BLOCK_FORBIDDEN',
         "An Admin cannot block or free an Owner's API keys.",
@@ -331,7 +378,7 @@ describe('PUT and DELETE /api/app/api-keys/:keyId/block', () => {
       message: "An Admin cannot block or free an Owner's API keys.",
     });
 
-    blocks.setPersonalApiKeyBlock.mockRejectedValueOnce(
+    blocks.setApiKeyHolderBlock.mockRejectedValueOnce(
       new ApiKeyError('API_KEY_NOT_FOUND', 'API key not found.', 404),
     );
     const bound = await app().request('/key-bound/block', {
