@@ -560,7 +560,7 @@ export async function updateRawDevice(
   });
   try {
     const { release } = await resolveRelease({ version });
-    const handle = await installBinary(release, { requireChecksum: true });
+    const handle = await installBinary(release);
     try {
       await restartService(raw.service, host);
     } catch (err) {

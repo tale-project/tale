@@ -96,7 +96,8 @@ tale backup
 it with the corresponding platform version and encryption secrets.
 
 `tale update` changes the CLI and project files, staying in the current `x.y` line
-unless you select another version. `tale deploy` rolls application containers;
+unless you select another version. It installs a download only when its SHA-256 is
+the one the release's `tale_checksums.txt` lists. `tale deploy` rolls application containers;
 `--stop` also permits stop-gated updates with downtime. Blue-green rollout does not
 make every operation downtime-free.
 

@@ -27,6 +27,8 @@ tale update --version <target-version> --dry-run
 tale update --version <target-version>
 ```
 
+Before the CLI runs a downloaded version, it compares the file's SHA-256 with the `tale_checksums.txt` of that release. If the checksum differs, or the release has no checksum for your platform, the CLI refuses the version and keeps the current binary. Releases up to v0.2.84 have no checksum file, so `tale update` cannot install them.
+
 The update replaces the CLI and synchronizes workspace templates, leaving running containers alone. If file synchronization fails, it attempts to return the binary to the workspace's prior version. Review the resulting files and output before deploying.
 
 ## Preview and deploy
