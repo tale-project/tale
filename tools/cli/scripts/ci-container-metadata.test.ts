@@ -228,7 +228,7 @@ elif args[:2] == ['image', 'inspect']:
             print('{'); sys.exit(0)
         gateway = 'tale-sandbox-llm-gateway:' in args[-1]
         case = os.environ.get('GATEWAY_CASE') if gateway else ''
-        size = (301*1024*1024 if case == 'size' else int(os.environ['GATEWAY_SIZE'])) if gateway else 1024*1024
+        size = (411*1024*1024 if case == 'size' else int(os.environ['GATEWAY_SIZE'])) if gateway else 1024*1024
         if gateway:
             with open(os.environ['PROOF_DIR'] + '/gateway-size', 'w') as stream: stream.write(str(size))
         print(json.dumps(dict(Config=dict(Labels={'org.opencontainers.image.source':'source'}, User=case if case in ('root', 'root:app', '0:10001') else '10001', Env=json.loads(os.environ['SECRET']) if os.environ['SECRET'].startswith('[') else [os.environ['SECRET']] if os.environ['SECRET'] else [], Healthcheck=dict(Test=['NONE'] if case == 'health' else ['CMD', 'true'])), Size=size)))
@@ -343,7 +343,7 @@ test.skipIf(process.platform === 'win32')(
     const result = await imageHarness(directory);
     expect(result.exit, result.stdout + result.stderr).toBe(0);
     expect(result.stdout).toContain(
-      'sandbox-llm-gateway: 255 MB ≤ 300 MB budget',
+      'sandbox-llm-gateway: 255 MB ≤ 410 MB budget',
     );
     const calls: string[][] = (await readFile(join(directory, 'calls'), 'utf8'))
       .trim()
@@ -425,14 +425,14 @@ test
   },
 );
 
-test.skipIf(process.platform === 'win32').each([255, 300])(
+test.skipIf(process.platform === 'win32').each([351, 410])(
   'the measured gateway and budget edge pass at %i MiB with all image checks',
   async (size) => {
     const directory = await fixture();
     const result = await imageHarness(directory, '', '', '', '', size);
     expect(result.exit, result.stdout + result.stderr).toBe(0);
     expect(result.stdout).toContain(
-      `sandbox-llm-gateway: ${size} MB ≤ 300 MB budget`,
+      `sandbox-llm-gateway: ${size} MB ≤ 410 MB budget`,
     );
     expect(result.stdout).toContain('Tests: 50');
     expect(result.stdout).toContain('Passed: 50');
@@ -465,7 +465,7 @@ test.skipIf(process.platform === 'win32').each([
     );
     expect(result.exit, result.stdout + result.stderr).toBe(0);
     expect(result.stdout).toContain(
-      `sandbox-llm-gateway: ${sizeMb} MB ≤ 300 MB budget`,
+      `sandbox-llm-gateway: ${sizeMb} MB ≤ 410 MB budget`,
     );
     expect(result.stdout).toContain('Tests: 50');
     expect(result.stdout).toContain('Passed: 50');
@@ -477,7 +477,7 @@ test.skipIf(process.platform === 'win32').each([
 test.skipIf(process.platform === 'win32').each([
   ['root', 'sandbox-llm-gateway: image must not run as root'],
   ['health', 'sandbox-llm-gateway: no HEALTHCHECK instruction'],
-  ['size', 'sandbox-llm-gateway: 301 MB exceeds 300 MB budget'],
+  ['size', 'sandbox-llm-gateway: 411 MB exceeds 410 MB budget'],
 ])(
   'gateway validation catches %s before reporting all images accepted',
   async (policy, diagnostic) => {

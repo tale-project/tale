@@ -47,7 +47,10 @@ RUN set -eux; \
 # served, and billed, an abandoned whole answer to its end, and a prefill a
 # stream was waiting on). Its datasheet-backed request reshaping leaves the
 # per-(org, model) custom records alone; it applies to standard providers.
-FROM maximhq/bifrost:v2.2.4@sha256:5f8215163cea192451f4b2ee5e0b583874ffe9435a5ab733e08c07aaf38ace57
+# Do not go below v2.8.0: earlier releases embed outdated Go modules. From
+# there on, a gateway without an admin account wants the setup token on every
+# management call.
+FROM maximhq/bifrost:v2.8.0@sha256:0aabbad1f76822d03071470fc1fdd05957392f5568080b74410f5a852123afc5
 
 # The base image ships busybox wget but no curl.
 HEALTHCHECK --interval=10s --timeout=5s --start-period=15s --retries=3 \

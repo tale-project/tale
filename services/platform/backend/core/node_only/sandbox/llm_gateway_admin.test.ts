@@ -1688,7 +1688,7 @@ describe('provisionProviders — management-plane auth', () => {
     }
   });
 
-  it('sends the password in no header but Basic auth: the setup token rides only the bootstrap body', async () => {
+  it('sends the setup token, which is the password, on every management call: a gateway without an admin account refuses even reads without it', async () => {
     vi.stubEnv('SANDBOX_LLM_GATEWAY_ADMIN_PASSWORD', 'pw-1');
     const calls = stubGateway({ keyExists: false });
     const mod = await loadModule();
@@ -1696,10 +1696,11 @@ describe('provisionProviders — management-plane auth', () => {
     await mod.applyGatewayConfig();
     expect(calls.length).toBeGreaterThan(0);
     for (const call of calls) {
-      expect(Object.keys(call.headers).sort()).toEqual([
-        'authorization',
-        'content-type',
-      ]);
+      expect(call.headers).toEqual({
+        authorization: basicFor('pw-1'),
+        'content-type': 'application/json',
+        'x-bifrost-setup-token': 'pw-1',
+      });
     }
   });
 
@@ -2646,8 +2647,9 @@ describe('applyGatewayConfig', () => {
       // password is sent to establish it — the gateway hashes it on store. A
       // freshly minted secret is policy-compliant by construction, so the
       // gateway's >= v1.6.9 strength check passes. The same password is the
-      // setup token the gateway (>= v2.2) demands before it creates its first
-      // admin account; its image derives the token from it.
+      // setup token the gateway demands before it creates its first admin
+      // account; its image derives the token from it. The pinned gateway takes
+      // it from the header, the v2.2 line only from this field.
       auth_config: {
         is_enabled: true,
         admin_username: 'admin',

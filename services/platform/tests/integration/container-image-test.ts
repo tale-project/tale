@@ -44,9 +44,10 @@ const SIZE_BUDGETS: Record<string, number> = {
   platform: 2900,
   db: 1200,
   proxy: 100,
-  // Docker .Size measured 255 MiB in Build37264873673; ~17% headroom.
-  // Registry gzip layers are 86.45 MiB, a different metric from this guard.
-  'sandbox-llm-gateway': 300,
+  // The layers of the pinned Bifrost v2.8.0 base unpack to 351 MiB on amd64
+  // (v2.2.4: 256 MiB, where Docker .Size measured 255); ~17% headroom. Its
+  // gzip layers in the registry are 124 MiB, a different metric from this guard.
+  'sandbox-llm-gateway': 410,
   sandbox: 320,
   'sandbox-egress': 80,
   // Debian-slim + the verbatim BuildKit static binaries + redsocks/iptables —

@@ -180,6 +180,12 @@ Le spawner Docker refuse désormais toute nouvelle session avec HTTP 429 `host_d
 
 Vérifie l’espace libre avant le déploiement. Le seuil par défaut est un vingtième de ce disque, au moins 2 GiB et au plus 20 GiB. Libère de l’espace sans mettre tes données en danger ou choisis délibérément un autre seuil. `SANDBOX_MIN_FREE_DISK=0` désactive cette protection ; tu dois alors éviter toi-même que le disque se remplisse. Le spawner peut supprimer les caches de build inutilisés d’organisations arrêtées, mais interrompt cette récupération pendant six heures après trois suppressions consécutives apportant chacune moins de 1 MiB. Ne compte pas sur ces suppressions pour sauver un hôte plein. Consulte la [référence d’environnement](/fr/self-hosted/configuration/environment-reference) pour la configuration et les limites de récupération.
 
+## Bifrost 2.2 → 2.8 : une passerelle de modèles neuve exige son jeton de configuration
+
+Une version postérieure à 0.5.115 fait passer la passerelle de modèles (`sandbox-llm-gateway`) de Bifrost 2.2 à Bifrost 2.8 ; ses notes de version signalent ce changement. À son premier démarrage, la nouvelle passerelle migre son stockage sur place et conserve ses fournisseurs, clés, budgets et compte d’administration ; rien n’est à faire à la main. `tale deploy` prend d’abord un snapshot du stockage. La section suivante le décrit et explique aussi comment copier le stockage toi-même.
+
+Une passerelle sans compte d’administration refuse désormais tout appel de gestion dépourvu de son jeton de configuration, même en lecture. Le backend de la même version l’envoie ; un backend plus ancien ne le fait pas et ne peut pas configurer une passerelle neuve et vide de cette version. Utilise le backend et la passerelle de la même version.
+
 ## Bifrost 1.6 → 2.2 : le stockage de la passerelle de modèles est migré
 
 Une version postérieure à 0.5.64 fait passer la passerelle de modèles (`sandbox-llm-gateway`) de Bifrost 1.6 à Bifrost 2.2 ; ses notes de version signalent ce changement. À son premier démarrage, la nouvelle passerelle migre sur place son stockage dans `llm-gateway-data` et conserve ses fournisseurs, clés, budgets et compte d’administration ; rien n’est à faire à la main. La migration indexe aussi le journal des requêtes de la passerelle, si bien que ce démarrage peut durer plus longtemps sur une instance à long historique de requêtes.

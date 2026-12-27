@@ -184,6 +184,12 @@ Der Docker-Spawner verweigert jetzt jede neue Session mit HTTP 429 `host_disk`, 
 
 Prüfe den freien Speicherplatz vor der Bereitstellung. Standardmäßig bleibt ein Zwanzigstel dieses Datenträgers frei, mindestens 2 GiB und höchstens 20 GiB. Gib Speicherplatz sicher frei oder konfiguriere bewusst einen anderen Mindestwert. `SANDBOX_MIN_FREE_DISK=0` schaltet diesen Schutz ab; du bist dann selbst dafür verantwortlich, dass der Datenträger nicht vollläuft. Der Spawner kann ungenutzte Build-Caches gestoppter Organisationen entfernen, pausiert aber nach drei aufeinanderfolgenden Entfernungen mit jeweils weniger als 1 MiB Gewinn für sechs Stunden. Verlasse dich bei einem vollen Host nicht auf diese Entfernung. Konfiguration und Grenzen der Wiederherstellung stehen in der [Umgebungsreferenz](/de/self-hosted/configuration/environment-reference).
 
+## Bifrost 2.2 → 2.8: Ein neues Modell-Gateway verlangt sein Setup-Token
+
+Ein Release nach 0.5.115 stellt das Modell-Gateway (`sandbox-llm-gateway`) von Bifrost 2.2 auf Bifrost 2.8 um; seine Release Notes nennen den Wechsel. Das neue Gateway migriert seinen Speicher beim ersten Start an Ort und Stelle und behält Anbieter, Schlüssel, Budgets und Admin-Konto; von Hand ist nichts zu tun. `tale deploy` erstellt vorher einen Snapshot des Speichers. Der nächste Abschnitt beschreibt ihn und auch, wie du den Speicher selbst kopierst.
+
+Ein Gateway ohne Admin-Konto lehnt jetzt jeden Verwaltungsaufruf ohne sein Setup-Token ab, auch lesende. Das Backend desselben Releases sendet es; ein älteres Backend tut das nicht und kann ein neues, leeres Gateway dieses Releases nicht einrichten. Betreibe Backend und Gateway mit demselben Release.
+
 ## Bifrost 1.6 → 2.2: Der Speicher des Modell-Gateways wird migriert
 
 Ein Release nach 0.5.64 stellt das Modell-Gateway (`sandbox-llm-gateway`) von Bifrost 1.6 auf Bifrost 2.2 um; seine Release Notes nennen den Wechsel. Beim ersten Start migriert das neue Gateway seinen Speicher in `llm-gateway-data` an Ort und Stelle und behält Anbieter, Schlüssel, Budgets und Admin-Konto; von Hand ist nichts zu tun. Die Migration indiziert auch das Anfrageprotokoll des Gateways, daher kann dieser Start bei einer Instanz mit langer Anfragehistorie länger dauern.

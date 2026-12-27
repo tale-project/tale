@@ -180,6 +180,12 @@ The Docker spawner now refuses every new session with HTTP 429 `host_disk` when 
 
 Check free space before deploying. The default floor is a twentieth of that disk, at least 2 GiB and at most 20 GiB. Free space safely or deliberately configure another floor; `SANDBOX_MIN_FREE_DISK=0` disables this protection and leaves disk exhaustion to the operator. The spawner can remove unused stopped organizations’ build caches, but pauses relief for six hours after three consecutive removals each gain less than 1 MiB. Do not rely on cache removal to rescue a full host. See the [environment reference](/self-hosted/configuration/environment-reference) for configuration and recovery limits.
 
+## Bifrost 2.2 → 2.8: a new model gateway asks for its setup token
+
+A release after 0.5.115 moves the model gateway (`sandbox-llm-gateway`) from Bifrost 2.2 to Bifrost 2.8; its release notes list the move. The new gateway migrates its store in place on its first start and keeps its providers, keys, budgets and admin account; there is nothing to do by hand. `tale deploy` takes a snapshot of the store first, as the next section describes, along with how to copy it yourself.
+
+A gateway without an admin account now refuses every management call that lacks its setup token, reads included. The backend of the same release sends it; an older backend does not, and cannot set up a new, empty gateway of this release. Run the backend and the gateway from the same release.
+
 ## Bifrost 1.6 → 2.2: the model gateway's store is migrated
 
 A release after 0.5.64 moves the model gateway (`sandbox-llm-gateway`) from Bifrost 1.6 to Bifrost 2.2; its release notes list the move. On its first start, the new gateway migrates its store in `llm-gateway-data` in place and keeps its providers, keys, budgets and admin account; nothing needs to be done by hand. The migration also indexes the gateway's request log, so that start can take longer on an instance with a long request history.

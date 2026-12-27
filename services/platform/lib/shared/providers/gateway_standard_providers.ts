@@ -1,7 +1,9 @@
 /**
  * Provider names the sandbox LLM gateway serves with a BUILT-IN implementation
  * (its own base URL + request shaping). Mirrors the gateway's
- * `StandardProviders` (maximhq/bifrost core/schemas/bifrost.go @ core/v1.5.13).
+ * `StandardProviders` (maximhq/bifrost core/schemas/bifrost.go) as of
+ * core/v1.5.13; the pinned gateway (core/v1.18.0) reserves more names, whose
+ * connectors keep their org-scoped custom records here.
  * This is NOT an allowlist of permitted providers — any connector can be
  * provisioned; it is the set the gateway RESERVES: it rejects
  * `custom_provider_config` on these names (400) and overriding their

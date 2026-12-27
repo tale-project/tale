@@ -2,7 +2,7 @@
 
 // Sandbox LLM-gateway management client. The platform is the source of truth
 // for provider credentials + model catalogs; the gateway (pinned
-// maximhq/bifrost, management API verified against v2.2.4) is a derived
+// maximhq/bifrost, management API verified against v2.8.0) is a derived
 // cache. This module:
 //   - provisions/reconciles an org's providers + upstream keys into the
 //     gateway,
@@ -291,12 +291,16 @@ function managementHeaders(): Record<string, string> {
     'base64',
   );
   // The gateway's setup token is this same password (the gateway image sets
-  // it so: services/sandbox-llm-gateway/docker-entrypoint.sh). The pinned
-  // gateway reads the token only from the body of the request that creates
-  // its first admin (applyGatewayConfig), so no header carries a second copy.
+  // it so: services/sandbox-llm-gateway/docker-entrypoint.sh). Until its
+  // first admin exists, the gateway answers no /api/* call without the token
+  // in this header, not even the config read that precedes the bootstrap;
+  // afterwards it ignores the header. A header carries one byte per
+  // character, so the password goes as its UTF-8 bytes: `fetch` throws on a
+  // character outside Latin-1.
   return {
     'content-type': 'application/json',
     authorization: `Basic ${basic}`,
+    'x-bifrost-setup-token': Buffer.from(password, 'utf8').toString('latin1'),
   };
 }
 
@@ -2282,12 +2286,13 @@ async function verifyGatewayConfig(): Promise<void> {
   // gateway hashes the stored password itself (bcrypt); managementHeaders()
   // sends the plaintext as Basic.
   //
-  // That bootstrap also carries the gateway's setup token (Bifrost >= v2.2
-  // refuses to create its first admin account without it, 403). The gateway
-  // image always sets the token to this same password (a BIFROST_SETUP_TOKEN
-  // given to the container is replaced), so the one secret proves the
-  // platform may claim a fresh gateway; once the account exists the gateway
-  // ignores the field, and the preserve-stored apply leaves it out.
+  // That bootstrap also carries the gateway's setup token in its body: the
+  // Bifrost 2.2 line, which a deployment may go back to, reads it only there
+  // (403 without it); the pinned one takes managementHeaders()' header. The
+  // gateway image always sets the token to this same password (a
+  // BIFROST_SETUP_TOKEN given to the container is replaced), so the one secret
+  // proves the platform may claim a fresh gateway; once the account exists the
+  // gateway ignores the field, and the preserve-stored apply leaves it out.
   const authAlreadyEnabled = cfg.auth_config?.is_enabled === true;
   const password = requireGatewayAdminPassword();
   const body: Record<string, unknown> = {
