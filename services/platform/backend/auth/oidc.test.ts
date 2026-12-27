@@ -568,6 +568,19 @@ describe('authorizeRedirectFor — an unknown client', () => {
     );
   });
 
+  it("names the problem for the library's newer wording too", () => {
+    const corrected = authorizeRedirectFor({
+      requestUrl:
+        'https://tale.example.com/api/auth/oauth2/authorize?response_type=code&client_id=nope&redirect_uri=https%3A%2F%2Fapp.example.test%2Fcb&scope=openid&state=x',
+      location:
+        'https://tale.example.com/api/auth/error?error=invalid_client&error_description=client+not+found',
+    });
+    const target = new URL(corrected ?? '');
+    expect(target.searchParams.get('error_description')).toBe(
+      'client_id names no registered client',
+    );
+  });
+
   it('leaves the answer alone when the client_id really was missing or blank', () => {
     expect(
       authorizeRedirectFor({

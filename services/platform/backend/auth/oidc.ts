@@ -304,11 +304,19 @@ export function oauthRefusalFor(input: {
   return null;
 }
 
+/** What the provider library says at authorize for an unknown client:
+ * "client_id is required" up to 1.7.7, "client not found" from 1.7.16. */
+const UNKNOWN_CLIENT_DESCRIPTIONS = new Set([
+  'client_id is required',
+  'client not found',
+]);
+
 /**
  * The authorization endpoint's redirect to the error page, corrected for
- * an unknown client: the provider library answers "client_id is required"
- * both when the parameter is missing and when it names no registered
- * client, so a developer whose client_id was present and mistyped was sent
+ * an unknown client: the provider library names neither the parameter nor
+ * the problem well (before 1.7.16 it said "client_id is required" both
+ * when the parameter was missing and when it named no registered
+ * client), so a developer whose client_id was present and mistyped was sent
  * to re-check the one thing that was right. When the request DID carry a
  * client_id, the description names the real problem; the error code
  * (`invalid_client`) and the page stay the library's. Null when the
@@ -333,7 +341,9 @@ export function authorizeRedirectFor(input: {
   if (
     !target.pathname.endsWith(OIDC_ERROR_PAGE_PATH) ||
     target.searchParams.get('error') !== 'invalid_client' ||
-    target.searchParams.get('error_description') !== 'client_id is required'
+    !UNKNOWN_CLIENT_DESCRIPTIONS.has(
+      target.searchParams.get('error_description') ?? '',
+    )
   ) {
     return null;
   }
