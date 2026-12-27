@@ -250,7 +250,7 @@ after 30 s, 1, 2, 5 and then every 10 minutes. Session containers run with
 create's whole budget. A create that finds the image gone (an
 `image prune` on an idle host removes it, since stopped sessions keep no
 container) restarts the warmup and answers `429 runtime_image` instead of
-`502`. `GET /health` reports the image's state (`unchecked`, `pulling`, `ready`
+`502`. A signed `GET /health` reports the image's state (`unchecked`, `pulling`, `ready`
 or `missing`, with the last error) without turning unhealthy over it.
 Device-placed creates follow the target device's readiness.
 

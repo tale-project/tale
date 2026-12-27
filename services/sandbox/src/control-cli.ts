@@ -1,4 +1,5 @@
-// Signed control client for the deploy's in-container drain calls.
+// Signed control client for calls made inside the spawner's container: the
+// deploy's drain, and an operator reading the health detail.
 //
 // `tale deploy` reaches the spawner's control routes from INSIDE the container
 // (`docker exec <spawner> bun /app/src/control-cli.ts drain|drain-status`, see
@@ -12,6 +13,7 @@
 //
 //   bun src/control-cli.ts drain          → {"draining":true}
 //   bun src/control-cli.ts drain-status   → {"draining":…,"sessions":n,"sessionIds":[…]}
+//   bun src/control-cli.ts health         → {"status":"ok","dockerServerVersion":…,"disks":…,"runtimeImage":…}
 //
 // stdout: the response body. Exit 0 on 2xx, 1 on any other status, 2 on a
 // usage error or a missing token.
@@ -36,6 +38,7 @@ import {
 export const CONTROL_COMMANDS = {
   drain: { method: 'POST', path: '/v1/drain' },
   'drain-status': { method: 'GET', path: '/v1/drain-status' },
+  health: { method: 'GET', path: '/health' },
 } as const;
 
 export type ControlCommand = keyof typeof CONTROL_COMMANDS;

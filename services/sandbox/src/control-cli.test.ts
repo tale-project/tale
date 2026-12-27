@@ -79,6 +79,23 @@ describe('signedControlHeaders', () => {
     ).toEqual({ ok: false, reason: 'bad_signature' });
   });
 
+  test('signs the health GET, which answers its detail to a signed caller only', () => {
+    const now = 1_700_000_000_000;
+    const headers = signedControlHeaders('health', TOKEN, now, 'nonce-3');
+    expect(
+      verify(
+        'GET',
+        '/health',
+        '',
+        headers['x-tale-sandbox-signature'] ?? null,
+        headers['x-tale-sandbox-timestamp'] ?? null,
+        headers['x-tale-sandbox-nonce'] ?? null,
+        TOKEN,
+        now,
+      ),
+    ).toEqual({ ok: true });
+  });
+
   test('mints a fresh random nonce per call by default', () => {
     const a = signedControlHeaders('drain', TOKEN);
     const b = signedControlHeaders('drain', TOKEN);
@@ -87,9 +104,10 @@ describe('signedControlHeaders', () => {
 });
 
 describe('isControlCommand', () => {
-  test('accepts only the two deploy commands', () => {
+  test('accepts only the known commands', () => {
     expect(isControlCommand('drain')).toBe(true);
     expect(isControlCommand('drain-status')).toBe(true);
+    expect(isControlCommand('health')).toBe(true);
     expect(isControlCommand('sessions')).toBe(false);
     expect(isControlCommand('')).toBe(false);
     expect(isControlCommand('__proto__')).toBe(false);

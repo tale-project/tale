@@ -194,18 +194,76 @@ describe('session HTTP routes', () => {
     }
   });
 
-  test('health reports where the runtime image stands without failing on it', async () => {
+  /** GET /health, signed with `token` when one is given. */
+  const getHealth = (token?: string) => {
+    const timestamp = String(Date.now());
+    const nonce = crypto.randomUUID();
+    return router(
+      new Request('http://sandbox/health', {
+        headers:
+          token === undefined
+            ? {}
+            : {
+                [SIGNATURE_HEADER]: sign(
+                  'GET',
+                  '/health',
+                  timestamp,
+                  '',
+                  token,
+                  nonce,
+                ),
+                [TIMESTAMP_HEADER]: timestamp,
+                [NONCE_HEADER]: nonce,
+              },
+      }),
+    );
+  };
+
+  // One test for both outcomes, unhealthy first: the probe's result is cached
+  // for a minute in this module's spawner, except a transient failure's.
+  test('health tells an unsigned caller its status only and a signed one the detail', async () => {
     const health = spyOn(DockerBackend.prototype, 'health').mockResolvedValue({
-      ok: true,
-      detail: '27.0.0',
+      ok: false,
+      error: 'Cannot connect to the Docker daemon at unix:///secret.sock',
+      transient: true,
     });
     try {
-      const response = await router(new Request('http://sandbox/health'));
-      expect(response.status).toBe(200);
-      expect(await response.json()).toMatchObject({
+      const down = await getHealth();
+      expect(down.status).toBe(503);
+      expect(await down.json()).toEqual({ status: 'unhealthy' });
+      const downSigned = await getHealth('route-test-secret');
+      expect(downSigned.status).toBe(503);
+      expect(await downSigned.json()).toEqual({
+        status: 'unhealthy',
+        error: 'Cannot connect to the Docker daemon at unix:///secret.sock',
+      });
+
+      health.mockResolvedValue({ ok: true, detail: '27.0.0' });
+      const up = await getHealth();
+      expect(up.status).toBe(200);
+      expect(await up.json()).toEqual({ status: 'ok' });
+      // A missing runtime image is reported without failing the probe.
+      const upSigned = await getHealth('route-test-secret');
+      expect(upSigned.status).toBe(200);
+      const detail = await upSigned.json();
+      expect(detail).toMatchObject({
         status: 'ok',
+        dockerServerVersion: '27.0.0',
         runtimeImage: { state: expect.any(String), lastError: null },
       });
+      expect(detail).toHaveProperty('disks');
+    } finally {
+      health.mockRestore();
+    }
+  });
+
+  test('health refuses a signature that does not verify, without probing', async () => {
+    const health = spyOn(DockerBackend.prototype, 'health');
+    try {
+      const refused = await getHealth('tenant-guess');
+      expect(refused.status).toBe(401);
+      expect(await refused.json()).toEqual({ error: 'unauthorized' });
+      expect(health).not.toHaveBeenCalled();
     } finally {
       health.mockRestore();
     }

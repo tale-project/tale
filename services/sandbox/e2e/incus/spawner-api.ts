@@ -215,18 +215,9 @@ export class SpawnerApi {
     });
   }
 
-  /** The one unsigned route. */
+  /** Signed: an unsigned call reads the status alone. */
   async health(timeoutMs = 10_000): Promise<Reply> {
-    const response = await fetch(`${this.baseUrl}/health`, {
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-    const text = await response.text();
-    return {
-      status: response.status,
-      headers: response.headers,
-      text,
-      json: parseJson(text),
-    };
+    return this.call('GET', '/health', { timeoutMs });
   }
 
   // ---- sessions ------------------------------------------------------------

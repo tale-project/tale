@@ -2,7 +2,9 @@
 //
 // Routes:
 //   GET  /health                       — 200 once boot adoption has run and
-//                                        the docker daemon is reachable.
+//                                        the docker daemon is reachable. Only
+//                                        a signed call reads more than the
+//                                        status.
 //   POST /v1/drain, GET /v1/drain-status — HMAC-auth, in-place rolling-deploy
 //                                        control (control-routes.ts).
 //   POST/GET/DELETE /v1/sessions[...]  — HMAC-auth, persistent session API
@@ -18,12 +20,14 @@
 //   DELETE /v1/organizations/:id       — HMAC-auth, a deleted organization's
 //                                        remaining sessions and caches.
 //
-// Every route but /health is verified against the REQUIRED shared secret
-// (request-auth.ts; loadConfig fails closed without SANDBOX_TOKEN).
+// Every route but an unsigned GET /health is verified against the REQUIRED
+// shared secret (request-auth.ts; loadConfig fails closed without
+// SANDBOX_TOKEN).
 //
 // Every sandbox run is a session; the per-org session budgets live platform-side
 // (governance `sandbox_quota`), bounded by the host cap `SANDBOX_MAX_SESSIONS`.
 
+import { SIGNATURE_HEADER } from './auth.ts';
 import { loadBackends } from './backend/index.ts';
 import type { SessionBackend } from './backend/types.ts';
 import { CapacityReader } from './capacity.ts';
@@ -239,7 +243,17 @@ const probeHealth = makeHealthProbe(
   HEALTH_PROBE_TTL_MS,
 );
 
-async function handleHealth(): Promise<Response> {
+/** The status and its code are for every caller: probes carry no signature.
+ * The detail (the backend's version and error, the disks, the runtime image)
+ * describes the host, and every session container can reach this route, so
+ * only a signed call reads it. A signature that does not verify is refused
+ * like on any other route rather than answered as unsigned. */
+async function handleHealth(req: Request): Promise<Response> {
+  const signed = req.headers.has(SIGNATURE_HEADER);
+  if (signed) {
+    const verified = await auth.readAndAuth(req);
+    if ('error' in verified) return verified.error;
+  }
   // Ready means adopted. The listener opens before boot adoption so session
   // calls meet a 503 rather than a refused connection, but every probe of
   // this route (Docker's healthcheck, a Kubernetes readiness probe, the CLI's
@@ -251,8 +265,12 @@ async function handleHealth(): Promise<Response> {
   }
   const health = await probeHealth();
   if (!health.ok) {
-    return jsonResponse({ status: 'unhealthy', error: health.error }, 503);
+    return jsonResponse(
+      { status: 'unhealthy', ...(signed ? { error: health.error } : {}) },
+      503,
+    );
   }
+  if (!signed) return jsonResponse({ status: 'ok' }, 200);
   // `dockerServerVersion` is preserved as the field name for the docker
   // backend (the compose healthcheck only checks HTTP 200, not the body).
   return jsonResponse(
@@ -587,7 +605,7 @@ async function handleSessionRoutes(
 export async function router(req: Request): Promise<Response> {
   const url = new URL(req.url);
   if (req.method === 'GET' && url.pathname === '/health') {
-    return handleHealth();
+    return handleHealth(req);
   }
   if (bootAdoption.pending() && dependsOnAdoption(req.method, url.pathname)) {
     return unavailableSessionResponse();

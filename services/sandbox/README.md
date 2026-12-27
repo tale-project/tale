@@ -52,7 +52,7 @@ host that lost the image (an `image prune` while no session ran) fails a create
 at once; that create restarts the warmup and answers the same `429
 runtime_image`. A pull that fails is retried after 30 s, 1, 2, 5 and then every
 10 minutes, and creates wait meanwhile (`Retry-After` follows the next pull,
-5–60 s). `GET /health` reports `runtimeImage: { state, lastError,
+5–60 s). A signed `GET /health` reports `runtimeImage: { state, lastError,
 nextAttemptAtMs }` with `state` one of `unchecked`, `pulling`, `ready` or
 `missing`; a missing image never makes the spawner unhealthy. Docker probes
 `GET /health` with `curl` (a runc exec each time) every 30 s, so a booting
@@ -72,12 +72,17 @@ identity refuses the helper; setup never pulls a separate image.
 
 ## Authentication
 
-Every route except `GET /health` is HMAC-signed with the shared `SANDBOX_TOKEN`
-(`src/auth.ts`, verified by `src/request-auth.ts`). The token is **required**:
-the spawner refuses to start without it — it holds the host docker socket and
-sits on the sandbox network every session container shares, so there is no
-unsigned mode. `tale deploy` and `bun run dev` mint it into `.env`;
+Every route except an unsigned `GET /health` is HMAC-signed with the shared
+`SANDBOX_TOKEN` (`src/auth.ts`, verified by `src/request-auth.ts`). The token is
+**required**: the spawner refuses to start without it — it holds the host docker
+socket and sits on the sandbox network every session container shares, so there
+is no unsigned mode. `tale deploy` and `bun run dev` mint it into `.env`;
 `compose.dev.yml` carries an insecure dev default for the dockerized dev stack.
+
+Probes call `GET /health` without a signature and read only
+`{ "status": "ok" | "starting" | "unhealthy" }`, with 200 or 503. A signed call
+also gets the backend's version or error, `disks` and `runtimeImage`; a
+signature that does not verify is a 401.
 
 The deploy's drain (`tale deploy` → `drainSandbox`) calls the control routes
 through the signed client from **inside** the container, so the secret never
@@ -86,6 +91,13 @@ leaves it:
 ```bash
 docker exec tale-sandbox bun /app/src/control-cli.ts drain          # refuse new sessions
 docker exec tale-sandbox bun /app/src/control-cli.ts drain-status   # {draining, sessions, sessionIds}
+```
+
+The same client reads the health detail; when the spawner is not healthy it
+prints the answer to stderr and exits 1:
+
+```bash
+docker exec tale-sandbox bun /app/src/control-cli.ts health         # {status, dockerServerVersion, disks, runtimeImage}
 ```
 
 ## Capacity observations
@@ -621,7 +633,7 @@ verification closes admission. Either mount is verified with the daemon once
 per process and again only when its free space cannot be read or its kernel
 mount entry changes; a failed verification is retried after 30 seconds, the
 delay doubling up to 10 minutes while the daemon keeps refuting the mount.
-`/health.disks` reports each monitor as ready or
+`disks` in the signed `/health` answer reports each monitor as ready or
 unavailable. Separately mounted volumes or containerd stores need their own
 monitoring. These checks do not
 enforce per-session disk quotas; those require a quota-capable storage backend.
