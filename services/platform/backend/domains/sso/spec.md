@@ -235,3 +235,25 @@ connection instead of using another organization's provider.
   sends the provider no logout (OIDC RP-initiated logout, SAML single logout), so the next
   **Continue with SSO** may sign the person straight back in through the provider's own session
   (#5137).
+- **Group links in place of team sync** (#5412). Decided, and not what Tale does today: until
+  the parts below are built, `SSO-R6` to `SSO-R8` hold. Each part replaces the rules it changes
+  together with their tests; `SSO-R9` stays, for what a link grants and removes.
+  - **Linking a group to a team** (#5710): an admin links one group of the identity provider, by
+    its stable ID, to a team that exists. The ID is the object ID for Entra ID, the team's id for
+    a trusted proxy, and the value the groups claim sends for SAML and OIDC. A link to a team
+    that SCIM manages is refused, and deleting a team deletes its links.
+  - **Removing a link** (#5710): the memberships that link alone granted end at once. One that
+    another link still grants, or that an admin granted, stays.
+  - **Signing in** (#5711): a person joins the teams linked to the groups they hold, nested
+    groups in Entra ID included, and leaves a team the links gave them only when no linked group
+    still grants it. A group without a link is ignored, a team is never found by its name, and
+    no sign-in creates or deletes a team. A new link reaches each person at their next sign-in.
+    Trusted headers follow the same links. The switch **Sync IdP groups to teams** and
+    **Exclude groups** no longer apply.
+  - **Teams the old sync created** (#5712): none is deleted automatically. They become ordinary
+    teams of the admins, who review them once: link the team to a group, keep it as it is, or
+    delete it after seeing what it is shared with.
+  - **Removing a member a link granted** (#5713): an admin can, and is warned that the next
+    sign-in adds the person back while they hold the group.
+  - **SCIM** does not follow group links: the identity provider decides which groups it pushes
+    (#5138).
