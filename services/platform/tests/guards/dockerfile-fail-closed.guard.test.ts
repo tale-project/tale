@@ -1259,24 +1259,40 @@ describe('sandbox-runtime: package installs are pinned by hash', () => {
     expect(shared).toEqual(shared.map(([name]) => [name, documents.get(name)]));
   });
 
-  // hermes-agent pins a PyJWT with known advisories (CVE-2026-102268 and
-  // CVE-2026-101918, fixed in 2.14.0 and 2.15.0); the lock overrides it.
-  describe('the PyJWT that overrides the pin of hermes-agent', () => {
-    const pyjwt = requirements('hermes-python-requirements.txt').get('pyjwt');
+  // Pillow before 13.0.0 overflows the heap when it saves a TIFF to memory
+  // (CVE-2026-112393).
+  it.each([
+    'document-python-requirements.txt',
+    'hermes-python-requirements.txt',
+  ])('locks a Pillow without the TIFF heap overflow in %s', (file) => {
+    const major = Number(requirements(file).get('pillow')?.split('.')[0]);
+    expect(major).toBeGreaterThanOrEqual(13);
+  });
+
+  // hermes-agent pins a Pillow (see above) and a PyJWT with known advisories
+  // (CVE-2026-102268 and CVE-2026-101918, fixed in 2.14.0 and 2.15.0); the lock
+  // overrides both.
+  describe('the releases that override the pins of hermes-agent', () => {
+    const hermes = requirements('hermes-python-requirements.txt');
     const command = runCommand(
       SANDBOX_RUNTIME_DOCKERFILE,
       'hermes-build',
       '--prefix /opt/tale-hermes',
     );
 
-    it('is a release with the fixes', () => {
-      const [major = 0, minor = 0] = (pyjwt ?? '').split('.').map(Number);
+    it('hold a PyJWT with the fixes', () => {
+      const [major = 0, minor = 0] = (hermes.get('pyjwt') ?? '')
+        .split('.')
+        .map(Number);
       expect(major > 2 || (major === 2 && minor >= 15)).toBe(true);
     });
 
-    it('is the only mismatch the build accepts from pip check', () => {
+    it('are the only mismatches the build accepts from pip check', () => {
       expect(command).toMatch(/\bpip install\b[^&]* --no-deps /);
-      expect(command).toContain(`but you have pyjwt ${pyjwt}." `);
+      const accepted = [...command.matchAll(/but you have (\S+) (\S+)\." /g)];
+      expect(accepted.map(([, name, version]) => [name, version])).toEqual(
+        ['pillow', 'pyjwt'].map((name) => [name, hermes.get(name)]),
+      );
       expect(command).toMatch(/\| diff - \/tmp\/hermes-pip-check\s+&& /);
     });
   });

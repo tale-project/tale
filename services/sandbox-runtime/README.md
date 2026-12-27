@@ -187,9 +187,11 @@ the transitive libraries and Linux amd64/arm64 wheels. Image builds require
 those hashes and refuse source distributions. Hermes installs into the same
 environment afterwards and pins some of these libraries itself (PyYAML, Pillow,
 requests, certifi, cryptography, packaging), so resolve the lock against its
-pins; the vision tool's isolated Pillow environment is separate. To update it,
+pins, except Pillow: Hermes pins a vulnerable release, and both locks override
+it. The vision tool's isolated Pillow environment is separate. To update it,
 compile `hermes-agent==<HERMES_AGENT_VERSION>` for Python 3.12 into a constraints
-file, compile the direct libraries against it with
+file with `--overrides <file>`, a file that holds `pillow==<version>`, then
+compile the direct libraries against it with
 `uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_36 --only-binary :all: --exclude-newer <date> -c <constraints>`
 (the aarch64 resolution must match), and hash every cp312 manylinux wheel of
 each pinned version for both architectures, one line per package. Versions
@@ -233,13 +235,15 @@ differ.
 - **Hermes**: [`hermes-python-requirements.txt`](hermes-python-requirements.txt).
   Compile `hermes-agent==<HERMES_AGENT_VERSION>` with the `uv pip compile`
   command above plus `--generate-hashes`, with the versions of
-  `document-python-requirements.txt` (without their hashes) as constraints.
-  Regenerate it whenever that file changes a version both contain.
-  hermes-agent 0.19.0 requires exactly PyJWT 2.13.0, which has known
-  advisories: put `pyjwt==2.15.0` in a file passed with `--overrides`. The build
-  installs the lock with `--no-deps` and accepts that single mismatch from
-  `pip check`. Once a Hermes release requires a fixed PyJWT, drop the override,
-  `--no-deps` and the `pip check` comparison in the Dockerfile.
+  `document-python-requirements.txt` (without their hashes) as constraints and
+  the same `--overrides` file. Regenerate it whenever that file changes a version
+  both contain. hermes-agent 0.19.0 requires exactly Pillow 12.2.0 and PyJWT
+  2.13.0, which have known advisories: the `--overrides` file holds
+  `pillow==13.0.0` and `pyjwt==2.15.0`. The build installs the lock with
+  `--no-deps` and accepts those two mismatches from `pip check`. Once a Hermes
+  release requires a fixed version of one, drop its override and its line in the
+  Dockerfile's `pip check` comparison; without any left, drop `--no-deps` and the
+  comparison too.
 - **Vision tool**: [`vision-python-requirements.txt`](vision-python-requirements.txt),
   compiled the same way from `pillow==<PILLOW_VERSION>` without constraints.
 
