@@ -95,6 +95,27 @@ test('Security defaults to a read-only token and grants write only to the SARIF 
   ).toBe(true);
 });
 
+test('E2E defaults to a read-only token and each job keeps exactly the access it uses', async () => {
+  const file = await workflow('e2e');
+  // A job added without its own permissions inherits this, not the repository's default.
+  expect(file.permissions).toEqual({ contents: 'read' });
+  const read = { contents: 'read' };
+  expect(
+    Object.fromEntries(
+      Object.entries(file.jobs).map(([id, job]) => [id, job.permissions]),
+    ),
+  ).toEqual({
+    'pr-scope': { contents: 'read', 'pull-requests': 'read' },
+    'candidate-source': read,
+    scope: read,
+    build: read,
+    e2e: read,
+    'static-sites': read,
+    'candidate-gate': {},
+    'ci-ready': read,
+  });
+});
+
 describe('nine complete native merge gates', () => {
   test('Checks defaults its token to read-only and no job widens it to write', async () => {
     const file = await workflow('checks');
