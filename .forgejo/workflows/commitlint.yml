@@ -27,7 +27,7 @@ jobs:
     name: Lint commits
     if: "!cancelled()"
     runs-on: tale-ci
-    timeout-minutes: 5
+    timeout-minutes: 20
     permissions:
       contents: read
 

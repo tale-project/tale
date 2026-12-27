@@ -145,7 +145,7 @@ jobs:
     name: Trivy filesystem scan
     if: "!cancelled()"
     runs-on: tale-ci
-    timeout-minutes: 10
+    timeout-minutes: 20
     permissions:
       contents: read
       security-events: write

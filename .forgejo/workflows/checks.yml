@@ -33,7 +33,7 @@ jobs:
     if: "!cancelled()"
     name: Format
     runs-on: tale-ci
-    timeout-minutes: 10
+    timeout-minutes: 20
     permissions:
       contents: read
 
@@ -47,6 +47,10 @@ jobs:
           # head here, not as a merge commit, so a page one of its earlier commits retired is only seen from
           # the whole history.
           fetch-depth: 0
+          # The whole history without the old file contents: a full clone is some
+          # 800 MiB and takes minutes on the runners, longer when jobs run side by
+          # side. lint:links fetches the few old files it reads (below).
+          filter: blob:none
 
       - name: Setup toolchain
         uses: ./.forgejo/actions/setup-turbo
@@ -76,7 +80,17 @@ jobs:
       # without a redirect (tools/lint-links). Reads the whole tree and its
       # history, so it runs outside turbo's cache.
       - name: Refuse links that do not land
+        env:
+          GIT_TOKEN: ${{ github.token }}
         run: |
+          # The checkout holds no old file contents, and keeps no credential: git
+          # fetches what lint:links reads of the base with the job's token, handed
+          # to this step's git alone.
+          export GIT_CONFIG_COUNT=1
+          export GIT_CONFIG_KEY_0="http.${GITHUB_SERVER_URL}/.extraheader"
+          GIT_CONFIG_VALUE_0="Authorization: Basic $(printf 'x-access-token:%s' "$GIT_TOKEN" | base64 -w0)"
+          export GIT_CONFIG_VALUE_0
+          unset GIT_TOKEN
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
             base="$(git merge-base HEAD "origin/$GITHUB_BASE_REF")"
           else
@@ -88,7 +102,7 @@ jobs:
     if: "!cancelled()"
     name: Lint
     runs-on: tale-ci
-    timeout-minutes: 10
+    timeout-minutes: 20
     permissions:
       contents: read
 
@@ -523,7 +537,7 @@ jobs:
     if: "!cancelled()"
     name: Knip
     runs-on: tale-ci
-    timeout-minutes: 10
+    timeout-minutes: 20
     permissions:
       contents: read
 
