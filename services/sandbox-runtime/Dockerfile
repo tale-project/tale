@@ -499,7 +499,7 @@ RUN pip install --no-cache-dir --no-deps --require-hashes --only-binary=:all: \
     && export PYTHONPATH=/opt/tale-hermes/lib/python3.12/site-packages \
     && { pip check > /tmp/hermes-pip-check || true; } \
     && printf '%s\n' \
-      "hermes-agent ${HERMES_AGENT_VERSION} has requirement certifi==2026.5.20, but you have certifi 2026.10.18." \
+      "hermes-agent ${HERMES_AGENT_VERSION} has requirement certifi==2026.5.20, but you have certifi 2026.10.19." \
       "hermes-agent ${HERMES_AGENT_VERSION} has requirement cryptography==46.0.7, but you have cryptography 50.0.0." \
       "hermes-agent ${HERMES_AGENT_VERSION} has requirement Pillow==12.2.0, but you have pillow 13.0.0." \
       "hermes-agent ${HERMES_AGENT_VERSION} has requirement PyJWT[crypto]==2.13.0, but you have pyjwt 2.15.0." \

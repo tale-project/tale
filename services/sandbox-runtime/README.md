@@ -241,7 +241,7 @@ together, and `dockerfile-fail-closed.guard.test.ts` fails when they differ.
   the same `--overrides` file. Regenerate it whenever that file changes a version
   both contain. hermes-agent 0.19.0 requires exactly Pillow 12.2.0 and PyJWT
   2.13.0, certifi 2026.5.20 and cryptography 46.0.7 as well, which all have
-  known advisories: the `--overrides` file holds `certifi==2026.10.18`,
+  known advisories: the `--overrides` file holds `certifi==2026.10.19`,
   `cryptography==50.0.0`, `pillow==13.0.0` and `pyjwt==2.15.0`. The build
   installs the lock with `--no-deps` and accepts those four mismatches from
   `pip check`. Once a Hermes release requires a fixed version of one, drop its

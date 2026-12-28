@@ -1339,7 +1339,8 @@ describe('sandbox-runtime: package installs are pinned by hash', () => {
   });
 
   // certifi before 2026.10.18 and cryptography before 50.0.0 have known
-  // advisories (CVE-2026-144304 and CVE-2026-69247 among them).
+  // advisories (CVE-2026-144304 and CVE-2026-69247 among them). certifi
+  // 2026.10.18 dropped every emSign root; 2026.10.19 restores the unaffected.
   it.each([
     'document-python-requirements.txt',
     'hermes-python-requirements.txt',
@@ -1350,7 +1351,7 @@ describe('sandbox-runtime: package installs are pinned by hash', () => {
       .split('.')
       .map(Number);
     expect(year * 10_000 + month * 100 + day).toBeGreaterThanOrEqual(
-      2026_10_18,
+      2026_10_19,
     );
     const major = Number(requirements(file).get('cryptography')?.split('.')[0]);
     expect(major).toBeGreaterThanOrEqual(50);
