@@ -24430,18 +24430,46 @@ async function checkOneLiveRunPerTask(
   const gate = new Promise<void>((resolve) => {
     releaseA = resolve;
   });
+  let mintedA: () => void = () => {};
+  const minted = new Promise<void>((resolve) => {
+    mintedA = resolve;
+  });
   let heldRunId = '';
+  let holderPid = 0;
   const held = sql.begin(async (tx) => {
+    const [backend] = await tx<
+      { pid: number }[]
+    >`SELECT pg_backend_pid() AS pid`;
+    holderPid = backend?.pid ?? 0;
     heldRunId = (await insertLive(tx, 'exec-one-live-a'))[0]?.id ?? '';
+    mintedA();
     await gate;
   });
-  await new Promise((resolve) => setTimeout(resolve, 150));
+  // B starts only once A's row is in: a kick that inserts first wins the
+  // index, and A's plain insert is the one refused. A failed mint ends here.
+  await Promise.race([minted, held]);
   // B: the kick under READ COMMITTED — its probe cannot see A's row; its
   // insert blocks on the index until A commits.
   const kicked = sql.begin((tx) => kickAgentRun(tx, kickArgs));
-  await new Promise((resolve) => setTimeout(resolve, 300));
-  releaseA();
-  await held;
+  // A commits only once B waits for it AT the insert: released earlier, B's
+  // probe would see A's row and the index would never be asked.
+  let kickParked = false;
+  try {
+    kickParked = await Promise.race([
+      waitFor(async () => {
+        const waiting = await sql<{ pid: number }[]>`
+          SELECT pid FROM pg_stat_activity
+          WHERE ${holderPid}::int = ANY(pg_blocking_pids(pid))
+            AND query LIKE '%INSERT INTO app.project_agent_runs%'
+        `;
+        return waiting.length > 0;
+      }, 20_000),
+      kicked.then(() => false),
+    ]);
+  } finally {
+    releaseA();
+    await held;
+  }
   const outcome = await kicked;
 
   // A raw second live insert is refused by the index itself.
@@ -24464,13 +24492,14 @@ async function checkOneLiveRunPerTask(
   `;
   record(
     'one live run per task: a read-committed kick racing a held mint reuses the winner',
-    outcome.reused &&
+    kickParked &&
+      outcome.reused &&
       outcome.runId === heldRunId &&
       liveRows.length === 1 &&
       liveRows[0]?.id === heldRunId &&
       turnJobs[0]?.count === '0' &&
       rawRefused === '23505',
-    `kick reused=${outcome.reused} (want true, winner=${outcome.runId === heldRunId}), live rows=${liveRows.length} (want 1), turn jobs for winner=${turnJobs[0]?.count} (want 0), raw twin=${rawRefused || 'accepted'} (want 23505)`,
+    `kick parked at its insert=${kickParked} (want true), reused=${outcome.reused} (want true, winner=${outcome.runId === heldRunId}), live rows=${liveRows.length} (want 1), turn jobs for winner=${turnJobs[0]?.count} (want 0), raw twin=${rawRefused || 'accepted'} (want 23505)`,
   );
 
   // A person closing the card through a human door CANCELS its live run
