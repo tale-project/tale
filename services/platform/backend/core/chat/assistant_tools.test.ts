@@ -1539,7 +1539,7 @@ describe('web_fetch', () => {
       'The server answered 429 (too many requests), so the page was not read.',
     ],
   ])(
-    'tells the model what a 429 said, for %s [CHAT-R51]',
+    'tells the model what a 429 said, for %s [CHAT-R52]',
     async (_case, headers, message) => {
       safeFetchMock.mockResolvedValueOnce({
         status: 429,

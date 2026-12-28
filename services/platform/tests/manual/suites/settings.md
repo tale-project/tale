@@ -760,7 +760,7 @@ Restore any toggled setting after the run.
   (`settings.enterpriseSso.roleMapping.removeRule`) deletes only that row.
   With an IdP at hand, a user matching two rules signs in with the higher
   rule's role.
-- [ ] `SET-F114` · **Group role rules match by ID** —
+- [ ] `SET-F115` · **Group role rules match by ID** —
   `/dashboard/{org}/settings/enterprise-sso`, Entra, **Auto-assign roles from
   the IdP** on, and a `connection.yml` that holds a group rule without
   `matchBy` → The older rule shows
@@ -1276,7 +1276,7 @@ Restore any toggled setting after the run.
   API** offers no **Create API key**, and the same org-door request answers
   403 `API_KEY_CREATE_FORBIDDEN`; signed in to B with a password, the
   personal-key door still makes the key.
-- [ ] `SET-B52` · **A role elsewhere lets no key in here** — as a person who
+- [ ] `SET-B54` · **A role elsewhere lets no key in here** — as a person who
   is an Admin of organization B and a Member of A without a competence, make
   a key in B after a password sign-in (SET-F32) → `GET /api/v1/me` with the
   key and B's `X-Organization-Slug` answers 200; with A's slug it answers

@@ -677,7 +677,7 @@ session.
 - **Example**: The check the sandboxed browser meets asks it for a CAPTCHA → nothing is solved,
   and the step reads that the site asks for a CAPTCHA.
 
-### CHAT-R51 · A site that answers "too many requests" is not asked again at once
+### CHAT-R52 · A site that answers "too many requests" is not asked again at once
 
 A plain read that meets `429 Too Many Requests` reads nothing and is not asked again: the site
 asked for a wait, and another outbound proxy would be a way around it. The step says the site

@@ -47,7 +47,7 @@ off, no role is touched.
 - **Example**: The provider maps Mia's group to Editor, and she is a Member. She signs in →
   she is an Editor.
 
-### SSO-R24 · A group role rule matches the group's ID, and an older rule by name waits for review
+### SSO-R24 · A group role rule matches by group ID; older rules by name await review
 
 A group rule names one group by the stable ID the provider gives it: the object ID at Entra, or
 the value the groups claim or attribute sends. A group that only shares the name does not match.
