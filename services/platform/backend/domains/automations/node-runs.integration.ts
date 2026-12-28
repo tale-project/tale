@@ -481,28 +481,18 @@ export async function checkAutomationNodeRuns(
     request: fromTwo,
     canStartLive: false,
   });
-  const fork = await sql.begin((tx) =>
-    replayRunInTx(tx, {
+  // The fork's step job commits with it, and the suite's worker takes it at
+  // once. What the fork was born with is read before that commit.
+  const { fork, forkRun, forkRows } = await sql.begin(async (tx) => {
+    const started = await replayRunInTx(tx, {
       organizationId: orgId,
       sourceRunId: runId,
       request: fromTwo,
       startedBy: userId,
       canStartLive: false,
       idempotencyKey: 'fork-1',
-    }),
-  );
-  const forkAgain = await sql.begin((tx) =>
-    replayRunInTx(tx, {
-      organizationId: orgId,
-      sourceRunId: runId,
-      request: fromTwo,
-      startedBy: userId,
-      canStartLive: false,
-      idempotencyKey: 'fork-1',
-    }),
-  );
-  const forkRun = (
-    await sql<
+    });
+    const runs = await tx<
       {
         replayOf: string | null;
         kind: string | null;
@@ -513,15 +503,45 @@ export async function checkAutomationNodeRuns(
     >`
       SELECT replay_of_run_id AS "replayOf", replay_kind AS kind,
              replay_from_node AS "fromNode", checkpoints, input
-      FROM app.automation_runs WHERE id = ${fork?.runId ?? ''}
-    `
-  )[0];
-  const forkRows = await sql<{ path: string; reused: string | null }[]>`
-    SELECT path, record -> 'meta' -> 'reused' ->> 'runId' AS reused
-    FROM app.automation_node_runs
-    WHERE run_id = ${fork?.runId ?? ''} AND item_index = -1 AND pass = -1
-    ORDER BY path
-  `;
+      FROM app.automation_runs WHERE id = ${started?.runId ?? ''}
+    `;
+    const rows = await tx<{ path: string; reused: string | null }[]>`
+      SELECT path, record -> 'meta' -> 'reused' ->> 'runId' AS reused
+      FROM app.automation_node_runs
+      WHERE run_id = ${started?.runId ?? ''} AND item_index = -1 AND pass = -1
+      ORDER BY path
+    `;
+    return { fork: started, forkRun: runs[0], forkRows: rows };
+  });
+  // Let the worker finish the fork before the second submit: a double submit
+  // answers with the same run however far that run has got.
+  const forkState = async () =>
+    (
+      await sql<{ status: string; ranTwo: boolean }[]>`
+        SELECT status, checkpoints -> 'nodes' -> 'two' IS NOT NULL AS "ranTwo"
+        FROM app.automation_runs WHERE id = ${fork?.runId ?? ''}
+      `
+    )[0];
+  const deadline = Date.now() + 30_000;
+  let forkDone = await forkState();
+  while (
+    forkDone?.status !== 'success' &&
+    forkDone?.status !== 'failed' &&
+    Date.now() < deadline
+  ) {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    forkDone = await forkState();
+  }
+  const forkAgain = await sql.begin((tx) =>
+    replayRunInTx(tx, {
+      organizationId: orgId,
+      sourceRunId: runId,
+      request: fromTwo,
+      startedBy: userId,
+      canStartLive: false,
+      idempotencyKey: 'fork-1',
+    }),
+  );
   record(
     'a fork is born with the steps it reuses — finished, marked, their record copied — and says what it replays; a double submit starts it once',
     plan?.refusal === undefined &&
@@ -535,9 +555,11 @@ export async function checkAutomationNodeRuns(
       forkRun.checkpoints.nodes.two === undefined &&
       forkRows.some((r) => r.path === 'one' && r.reused === runId) &&
       forkRows.some((r) => r.path === '__start' && r.reused === null) &&
+      forkDone?.status === 'success' &&
+      forkDone.ranTwo &&
       forkAgain?.duplicate === true &&
       forkAgain.runId === fork?.runId,
-    `plan=${JSON.stringify(plan?.reuse)}/${JSON.stringify(plan?.rerun.map((r) => r.nodeId))} fork=${JSON.stringify(fork)} row=${JSON.stringify({ ...forkRun, input: undefined })} rows=${JSON.stringify(forkRows)} again=${JSON.stringify(forkAgain)}`,
+    `plan=${JSON.stringify(plan?.reuse)}/${JSON.stringify(plan?.rerun.map((r) => r.nodeId))} fork=${JSON.stringify(fork)} row=${JSON.stringify({ ...forkRun, input: undefined })} rows=${JSON.stringify(forkRows)} done=${JSON.stringify(forkDone)} again=${JSON.stringify(forkAgain)}`,
   );
 
   const refusalOf = async (
@@ -559,24 +581,39 @@ export async function checkAutomationNodeRuns(
       return error instanceof AutomationError ? error.code : String(error);
     }
   };
-  const rerunWhole = await sql.begin((tx) =>
-    replayRunInTx(tx, {
+  // Born and read in one transaction, as above: committed, the worker may
+  // already have finished it.
+  const { rerunWhole, wholeRun, unfinished } = await sql.begin(async (tx) => {
+    const started = await replayRunInTx(tx, {
       organizationId: orgId,
       sourceRunId: runId,
       request: { kind: 'again' },
       startedBy: userId,
       canStartLive: false,
-    }),
-  );
-  const wholeRun = (
-    await sql<{ kind: string | null; input: unknown; nodes: number }[]>`
+    });
+    const runs = await tx<
+      { kind: string | null; input: unknown; nodes: number }[]
+    >`
       SELECT replay_kind AS kind, input,
              (SELECT count(*)::int FROM jsonb_object_keys(checkpoints -> 'nodes'))
                AS nodes
-      FROM app.automation_runs WHERE id = ${rerunWhole?.runId ?? ''}
-    `
-  )[0];
-  const unfinished = await refusalOf(rerunWhole?.runId ?? '', fromTwo);
+      FROM app.automation_runs WHERE id = ${started?.runId ?? ''}
+    `;
+    // A refusal comes before any write, so the transaction stays usable.
+    let refusal = 'started';
+    try {
+      await replayRunInTx(tx, {
+        organizationId: orgId,
+        sourceRunId: started?.runId ?? '',
+        request: fromTwo,
+        startedBy: userId,
+        canStartLive: true,
+      });
+    } catch (error) {
+      refusal = error instanceof AutomationError ? error.code : String(error);
+    }
+    return { rerunWhole: started, wholeRun: runs[0], unfinished: refusal };
+  });
   const moreReal = await refusalOf(runId, { ...fromTwo, mode: 'live' });
   const unknownStep = await refusalOf(runId, { kind: 'from', from: 'ghost' });
   record(
