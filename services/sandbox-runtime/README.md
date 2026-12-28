@@ -221,17 +221,20 @@ keeps working. OCR is not baked: the pdf skill's pytesseract route needs a
 tesseract binary the image does not carry.
 
 The coding agents install from locks too, so a build checks every package
-against a recorded hash. pi, OpenClaw and Qwen Code are the exceptions: they
+against a recorded hash. pi and Qwen Code are the exceptions: they
 still install by version alone. A lock and its version `ARG` in the Dockerfile
 change together, and `dockerfile-fail-closed.guard.test.ts` fails when they
 differ.
 
-- **Claude Code, Playwright MCP, Gemini CLI, Codex**: one npm lock each in
+- **Claude Code, Playwright MCP, Gemini CLI, Codex, OpenClaw**: one npm lock each in
   [`harness-node/`](harness-node/). Set the version in its `package.json` and
   the `ARG`, then run
   `npx npm@11 install --package-lock-only --ignore-scripts --install-strategy=shallow --before <date>`
   in that directory. Unlike the document libraries, these packages run their
-  install scripts.
+  install scripts. OpenClaw's `package.json` also holds `overrides` that lift
+  packages with known advisories to fixed releases; drop each one once OpenClaw
+  requires a fixed version itself. The `npm` it depends on bundles a `tar` that no
+  override reaches: its advisories have dated entries in `.trivyignore.yaml`.
 - **Hermes**: [`hermes-python-requirements.txt`](hermes-python-requirements.txt).
   Compile `hermes-agent==<HERMES_AGENT_VERSION>` with the `uv pip compile`
   command above plus `--generate-hashes`, with the versions of

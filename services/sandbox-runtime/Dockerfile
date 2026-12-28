@@ -569,9 +569,14 @@ RUN --mount=type=cache,id=tale-sandbox-node-gyp-${TARGETARCH},target=/root/.cach
     && pi --version
 
 FROM harness-base AS openclaw-build
-ARG OPENCLAW_VERSION=2026.9.8
+ARG OPENCLAW_VERSION=2026.11.33
+COPY services/sandbox-runtime/harness-node/openclaw/package.json services/sandbox-runtime/harness-node/openclaw/package-lock.json /opt/agents/lib/
 RUN --mount=type=cache,id=tale-sandbox-node-gyp-${TARGETARCH},target=/root/.cache/node-gyp,sharing=locked \
-    npm install -g --prefix /opt/agents "openclaw@${OPENCLAW_VERSION}" \
+    npm ci --prefix /opt/agents/lib --install-strategy=shallow --omit=dev --no-audit --no-fund \
+    && mkdir -p /opt/agents/bin \
+    && ln -s ../lib/node_modules/openclaw/openclaw.mjs /opt/agents/bin/openclaw \
+    && rm -rf /opt/agents/lib/package.json /opt/agents/lib/package-lock.json \
+         /opt/agents/lib/node_modules/.package-lock.json /opt/agents/lib/node_modules/.bin \
     && npm cache clean --force \
     && openclaw --version
 

@@ -83,3 +83,184 @@ vulnerabilities:
     statement: |
       As for CVE-2026-145164.
     expired_at: 2027-01-08
+  # tar before 8.0.2, bundled in the npm that OpenClaw depends on. The newest
+  # npm (12.2.3) still ships tar 7.5.22, and an override in our manifest does not
+  # reach a bundled package. OpenClaw's own tar is overridden to a fixed 8.x.
+  # Drop these entries once an npm release bundles tar 8.0.2 or later.
+  - id: CVE-2026-140118
+    paths:
+      - 'services/sandbox-runtime/harness-node/openclaw/package-lock.json'
+    purls:
+      - 'pkg:npm/tar@7.5.22'
+    statement: |
+      No npm release bundles a fixed tar, and OpenClaw's dependency on npm
+      cannot be dropped from outside. The copy serves only that nested npm.
+    expired_at: 2027-02-26
+  - id: CVE-2026-140119
+    paths:
+      - 'services/sandbox-runtime/harness-node/openclaw/package-lock.json'
+    purls:
+      - 'pkg:npm/tar@7.5.22'
+    statement: |
+      As for CVE-2026-140118.
+    expired_at: 2027-02-26
+  - id: CVE-2026-140229
+    paths:
+      - 'services/sandbox-runtime/harness-node/openclaw/package-lock.json'
+    purls:
+      - 'pkg:npm/tar@7.5.22'
+    statement: |
+      As for CVE-2026-140118.
+    expired_at: 2027-02-26
+  - id: CVE-2026-140230
+    paths:
+      - 'services/sandbox-runtime/harness-node/openclaw/package-lock.json'
+    purls:
+      - 'pkg:npm/tar@7.5.22'
+    statement: |
+      As for CVE-2026-140118.
+    expired_at: 2027-02-26
+  - id: CVE-2026-140231
+    paths:
+      - 'services/sandbox-runtime/harness-node/openclaw/package-lock.json'
+    purls:
+      - 'pkg:npm/tar@7.5.22'
+    statement: |
+      As for CVE-2026-140118.
+    expired_at: 2027-02-26
+  - id: CVE-2026-140234
+    paths:
+      - 'services/sandbox-runtime/harness-node/openclaw/package-lock.json'
+    purls:
+      - 'pkg:npm/tar@7.5.22'
+    statement: |
+      As for CVE-2026-140118.
+    expired_at: 2027-02-26
+  - id: CVE-2026-140235
+    paths:
+      - 'services/sandbox-runtime/harness-node/openclaw/package-lock.json'
+    purls:
+      - 'pkg:npm/tar@7.5.22'
+    statement: |
+      As for CVE-2026-140118.
+    expired_at: 2027-02-26
+  - id: CVE-2026-140236
+    paths:
+      - 'services/sandbox-runtime/harness-node/openclaw/package-lock.json'
+    purls:
+      - 'pkg:npm/tar@7.5.22'
+    statement: |
+      As for CVE-2026-140118.
+    expired_at: 2027-02-26
+  - id: CVE-2026-140238
+    paths:
+      - 'services/sandbox-runtime/harness-node/openclaw/package-lock.json'
+    purls:
+      - 'pkg:npm/tar@7.5.22'
+    statement: |
+      As for CVE-2026-140118.
+    expired_at: 2027-02-26
+  - id: CVE-2026-140239
+    paths:
+      - 'services/sandbox-runtime/harness-node/openclaw/package-lock.json'
+    purls:
+      - 'pkg:npm/tar@7.5.22'
+    statement: |
+      As for CVE-2026-140118.
+    expired_at: 2027-02-26
+  - id: CVE-2026-140240
+    paths:
+      - 'services/sandbox-runtime/harness-node/openclaw/package-lock.json'
+    purls:
+      - 'pkg:npm/tar@7.5.22'
+    statement: |
+      As for CVE-2026-140118.
+    expired_at: 2027-02-26
+  - id: CVE-2026-140241
+    paths:
+      - 'services/sandbox-runtime/harness-node/openclaw/package-lock.json'
+    purls:
+      - 'pkg:npm/tar@7.5.22'
+    statement: |
+      As for CVE-2026-140118.
+    expired_at: 2027-02-26
+  - id: CVE-2026-140242
+    paths:
+      - 'services/sandbox-runtime/harness-node/openclaw/package-lock.json'
+    purls:
+      - 'pkg:npm/tar@7.5.22'
+    statement: |
+      As for CVE-2026-140118.
+    expired_at: 2027-02-26
+  - id: CVE-2026-140244
+    paths:
+      - 'services/sandbox-runtime/harness-node/openclaw/package-lock.json'
+    purls:
+      - 'pkg:npm/tar@7.5.22'
+    statement: |
+      As for CVE-2026-140118.
+    expired_at: 2027-02-26
+  - id: CVE-2026-140245
+    paths:
+      - 'services/sandbox-runtime/harness-node/openclaw/package-lock.json'
+    purls:
+      - 'pkg:npm/tar@7.5.22'
+    statement: |
+      As for CVE-2026-140118.
+    expired_at: 2027-02-26
+  - id: CVE-2026-140246
+    paths:
+      - 'services/sandbox-runtime/harness-node/openclaw/package-lock.json'
+    purls:
+      - 'pkg:npm/tar@7.5.22'
+    statement: |
+      As for CVE-2026-140118.
+    expired_at: 2027-02-26
+  - id: CVE-2026-140247
+    paths:
+      - 'services/sandbox-runtime/harness-node/openclaw/package-lock.json'
+    purls:
+      - 'pkg:npm/tar@7.5.22'
+    statement: |
+      As for CVE-2026-140118.
+    expired_at: 2027-02-26
+  - id: CVE-2026-140248
+    paths:
+      - 'services/sandbox-runtime/harness-node/openclaw/package-lock.json'
+    purls:
+      - 'pkg:npm/tar@7.5.22'
+    statement: |
+      As for CVE-2026-140118.
+    expired_at: 2027-02-26
+  - id: CVE-2026-140249
+    paths:
+      - 'services/sandbox-runtime/harness-node/openclaw/package-lock.json'
+    purls:
+      - 'pkg:npm/tar@7.5.22'
+    statement: |
+      As for CVE-2026-140118.
+    expired_at: 2027-02-26
+  - id: CVE-2026-140250
+    paths:
+      - 'services/sandbox-runtime/harness-node/openclaw/package-lock.json'
+    purls:
+      - 'pkg:npm/tar@7.5.22'
+    statement: |
+      As for CVE-2026-140118.
+    expired_at: 2027-02-26
+  - id: CVE-2026-140251
+    paths:
+      - 'services/sandbox-runtime/harness-node/openclaw/package-lock.json'
+    purls:
+      - 'pkg:npm/tar@7.5.22'
+    statement: |
+      As for CVE-2026-140118.
+    expired_at: 2027-02-26
+  - id: CVE-2026-140252
+    paths:
+      - 'services/sandbox-runtime/harness-node/openclaw/package-lock.json'
+    purls:
+      - 'pkg:npm/tar@7.5.22'
+    statement: |
+      As for CVE-2026-140118.
+    expired_at: 2027-02-26

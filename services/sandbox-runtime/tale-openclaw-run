@@ -7,7 +7,7 @@ The platform adapter (openclaw/adapter.ts) sends ONE JSON object on stdin:
 and openclaw/parse.ts normalizes the stdout lines into AgentEvent[]. All
 human-oriented OpenClaw output stays on stderr; stdout is JSONL only.
 
-The wrapper exists because (verified openclaw 2026.9.8):
+The wrapper exists because (verified openclaw 2026.11.33):
 
   - the CLI has NO streaming output headlessly: `--json` reserves stdout for
     ONE final envelope ({payloads, meta:{durationMs, agentMeta:{sessionId,
@@ -20,8 +20,9 @@ The wrapper exists because (verified openclaw 2026.9.8):
     the prompt — staged to a per-exec file for `--message-file` (never argv:
     process lists leak argv, and a leading-dash prompt would parse as a flag);
     and the system-prompt APPEND — staged as the workspace AGENTS.md bootstrap
-    file, which OpenClaw appends to its system prompt every turn without
-    replacing its core prompt. That file is the USER's (a cloned repo's own
+    file, which OpenClaw reads every turn and adds to its prompt without
+    replacing its core prompt (a resumed session gets changed text as an
+    appended update message). That file is the USER's (a cloned repo's own
     instructions), so it is parked by an atomic rename outside the workspace
     for the turn and put back on EVERY exit path — clean end, cancel signal,
     and (via the next start) a hard kill. See AgentsMdSwap.

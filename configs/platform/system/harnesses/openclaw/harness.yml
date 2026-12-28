@@ -5,8 +5,8 @@
 #
 # The wrapper stages the config (OPENCLAW_CONFIG_PATH), the prompt
 # (--message-file) and the instructions (workspace AGENTS.md — OpenClaw
-# appends workspace bootstrap files to its system prompt every turn WITHOUT
-# replacing its core prompt; the wrapper parks any pre-existing AGENTS.md
+# reads workspace bootstrap files every turn and adds them to its prompt
+# WITHOUT replacing its core prompt; the wrapper parks any pre-existing AGENTS.md
 # outside the workspace by an atomic rename and puts it back on every exit
 # path — clean end, cancel signal, or the next start after a hard kill). The
 # resume handle is passed as OpenClaw's
@@ -42,11 +42,11 @@ exec:
   bin: tale-openclaw-run
   argv:
     - args: ['--workdir', '${workdir}']
-    # OpenClaw stores no system prompt with a session: every run reads the
-    # workspace AGENTS.md the wrapper staged and rebuilds its prompt, and a
-    # resumed session restores only the messages, so it reads this exec's
-    # instructions. Observed on 2026.9.8 against a local stand-in for the
-    # chat API.
+    # Every run reads the workspace AGENTS.md the wrapper staged. A resumed
+    # session keeps the system prompt it recorded and, when AGENTS.md changed,
+    # OpenClaw appends a "System prompt update" message with the new text, so
+    # the model reads this exec's instructions after the recorded ones.
+    # Observed on 2026.11.33 against a local stand-in for the chat API.
     - resume: { flag: '--resume', instructions: current }
   stdin:
     mode: json-envelope
@@ -80,20 +80,23 @@ exec:
                   defaults:
                     model:
                       primary: '${model}'
-            # `coding` profile: files/runtime/web/memory/session tools only
-            # — no `message` (channel delivery), no `gateway` (self-admin),
-            # and no interactive-question tool exists in this runtime.
+            # `coding` profile: files/runtime/web/memory/session tools. It
+            # still offers `message` (channel delivery) and `gateway`
+            # (self-update and restart), which have no place in a sandbox
+            # turn, so both are denied by name.
             - set:
                 tools:
                   profile: coding
+                  deny: [message, gateway]
             # Deny the NATIVE web tools on managed runs: all are ungoverned
             # (no audit / untrusted-source wrapping / metering) — web access
             # routes through the capability bridge instead. byo opts out of
-            # platform governance, so it runs native.
+            # platform governance, so it runs native. A later list replaces
+            # an earlier one, so this one repeats the two names above.
             - when: [managed]
               set:
                 tools:
-                  deny: [web_search, web_fetch, x_search]
+                  deny: [message, gateway, web_search, web_fetch, x_search]
             # MANAGED: OpenAI-compatible route on the platform gateway. The
             # apiKey rides `${TALE_GATEWAY_TOKEN}` — OpenClaw's SecretInput
             # env template — so the staged config file never contains the

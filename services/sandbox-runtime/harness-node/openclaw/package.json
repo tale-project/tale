@@ -1,0 +1,16 @@
+{
+  "name": "tale-sandbox-openclaw",
+  "private": true,
+  "description": "OpenClaw, baked into the sandbox runtime image",
+  "dependencies": {
+    "openclaw": "2026.11.33"
+  },
+  "overrides": {
+    "domutils": "^4.0.3",
+    "npm": "12.2.3",
+    "parse5": "^8.1.1",
+    "tar": "^8.0.2",
+    "undici": "^8.12.2",
+    "ws": "^8.23.0"
+  }
+}

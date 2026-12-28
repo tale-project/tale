@@ -1087,7 +1087,7 @@ describe('sandbox-runtime: package installs are pinned by hash', () => {
   const runtimeRoot = path.dirname(SANDBOX_RUNTIME_DOCKERFILE);
 
   /** Stages that still install by version alone; no other may join them. */
-  const UNHASHED_STAGES = ['pi-build', 'openclaw-build', 'qwen-build'];
+  const UNHASHED_STAGES = ['pi-build', 'qwen-build'];
 
   const npmLocks = [
     [
@@ -1104,6 +1104,7 @@ describe('sandbox-runtime: package installs are pinned by hash', () => {
     ],
     ['gemini-build', 'GEMINI_CLI_VERSION', 'gemini-cli', '@google/gemini-cli'],
     ['codex-build', 'CODEX_VERSION', 'codex', '@openai/codex'],
+    ['openclaw-build', 'OPENCLAW_VERSION', 'openclaw', 'openclaw'],
   ] as const;
 
   const pythonLocks = [
@@ -1131,10 +1132,34 @@ describe('sandbox-runtime: package installs are pinned by hash', () => {
         version: z.string().optional(),
         resolved: z.string().optional(),
         integrity: z.string().optional(),
+        inBundle: z.boolean().optional(),
         dependencies: z.record(z.string(), z.string()).optional(),
       }),
     ),
   });
+
+  type LockPackages = z.infer<typeof lockSchema>['packages'];
+
+  /**
+   * The locked packages no hash covers. A bundled package has no hash of its
+   * own: it arrives inside the tarball of a package above it, whose hash
+   * covers it, so it counts only when no such package is in the lock.
+   */
+  function unhashedPackages(packages: LockPackages): string[] {
+    const hashed = (key: string): boolean => {
+      const entry = packages[key];
+      if (!entry) return false;
+      if (entry.inBundle) {
+        const parent = key.lastIndexOf('/node_modules/');
+        return parent > 0 && hashed(key.slice(0, parent));
+      }
+      return (
+        entry.integrity?.startsWith('sha512-') === true &&
+        entry.resolved?.startsWith('https://registry.npmjs.org/') === true
+      );
+    };
+    return Object.keys(packages).filter((key) => !hashed(key));
+  }
 
   /** The npm and pip install commands of a RUN that check no hash. */
   function unhashedInstalls(run: string): string[] {
@@ -1195,6 +1220,47 @@ describe('sandbox-runtime: package installs are pinned by hash', () => {
     expect(unhashedInstalls(run)).toHaveLength(count);
   });
 
+  it('accepts a bundled package only inside a hashed one', () => {
+    const hash = {
+      integrity: 'sha512-x',
+      resolved: 'https://registry.npmjs.org/a/-/a-1.0.0.tgz',
+    };
+    expect(
+      unhashedPackages({
+        'node_modules/a': hash,
+        'node_modules/a/node_modules/b': { inBundle: true },
+        'node_modules/a/node_modules/b/node_modules/c': { inBundle: true },
+        'node_modules/a/node_modules/d': {},
+        'node_modules/a/node_modules/d/node_modules/e': { inBundle: true },
+        'node_modules/f': { inBundle: true },
+      }),
+    ).toEqual([
+      'node_modules/a/node_modules/d',
+      'node_modules/a/node_modules/d/node_modules/e',
+      'node_modules/f',
+    ]);
+  });
+
+  // CVE-2026-137199: cross-spawn before 7.1.0.
+  it('locks OpenClaw to a cross-spawn with the fix', () => {
+    const { packages } = lockSchema.parse(
+      JSON.parse(
+        readFileSync(
+          path.join(runtimeRoot, 'harness-node/openclaw/package-lock.json'),
+          'utf8',
+        ),
+      ),
+    );
+    const versions = Object.entries(packages)
+      .filter(([key]) => key.endsWith('node_modules/cross-spawn'))
+      .map(([, entry]) => entry.version ?? '');
+    expect(versions.length).toBeGreaterThan(0);
+    for (const version of versions) {
+      const [major, minor] = version.split('.').map(Number);
+      expect(major > 7 || (major === 7 && minor >= 1), version).toBe(true);
+    }
+  });
+
   it('installs no package by version alone outside the listed stages', () => {
     const stages = source
       .filter(
@@ -1222,15 +1288,7 @@ describe('sandbox-runtime: package installs are pinned by hash', () => {
       expect(packages[`node_modules/${name}`]?.version).toBe(
         pinnedVersion(pin),
       );
-      expect(
-        Object.entries(packages)
-          .filter(
-            ([, entry]) =>
-              !entry.integrity?.startsWith('sha512-') ||
-              !entry.resolved?.startsWith('https://registry.npmjs.org/'),
-          )
-          .map(([key]) => key),
-      ).toEqual([]);
+      expect(unhashedPackages(packages)).toEqual([]);
     },
   );
 
