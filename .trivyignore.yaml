@@ -65,6 +65,20 @@ misconfigurations:
       spawner, not a docker HEALTHCHECK.
 
 vulnerabilities:
+  # MiniZip in Debian 12's zlib, for the sandbox runtime image alone: build.yml
+  # scans every image with this file. For an OS package `paths` matches the scan
+  # target, "<image reference> (debian <version>)".
+  - id: CVE-2023-45853
+    paths:
+      - '**/tale-sandbox-runtime:* (debian 12.*)'
+    purls:
+      - 'pkg:deb/debian/zlib1g'
+    statement: |
+      Not affected: the flaw is in MiniZip, which Debian does not build into
+      zlib1g. Trivy matches the package version alone, and Debian 12 plans no
+      version that clears it; Debian 13 has one. The move to Debian 13 is
+      tale/tale#5742: delete this entry then.
+    expired_at: 2027-02-26
   # domutils before 4.1.0: getFeed() multiplies media objects
   # (GHSA-67qx-9g9r-35qr) and removeSubsets() is quadratic
   # (GHSA-42h4-gpjh-8xhf). Bun audit ignores the same two in security.yml.
