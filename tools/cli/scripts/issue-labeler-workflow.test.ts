@@ -1,5 +1,5 @@
 /**
- * The issue labeler (.github/workflows/issue-labeler.yml) runs on issues anyone
+ * The issue labeler (.forgejo/workflows/issue-labeler.yml) runs on issues anyone
  * may open, so its token reads by default and only the job that labels an issue
  * may write, to issues alone.
  */
@@ -18,7 +18,7 @@ type Workflow = {
 const workflow = parse(
   await readFile(
     fileURLToPath(
-      new URL('../../../.github/workflows/issue-labeler.yml', import.meta.url),
+      new URL('../../../.forgejo/workflows/issue-labeler.yml', import.meta.url),
     ),
     'utf8',
   ),
