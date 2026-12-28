@@ -79,6 +79,18 @@ vulnerabilities:
       version that clears it; Debian 13 has one. The move to Debian 13 is
       tale/tale#5742: delete this entry then.
     expired_at: 2027-02-26
+  # The same finding for the sandbox BuildKit image alone.
+  - id: CVE-2023-45853
+    paths:
+      - '**/tale-sandbox-buildkitd:* (debian 12.*)'
+    purls:
+      - 'pkg:deb/debian/zlib1g'
+    statement: |
+      Not affected: the flaw is in MiniZip, which Debian does not build into
+      zlib1g. Trivy matches the package version alone, and Debian 12 plans no
+      version that clears it; Debian 13 has one. The move to Debian 13 is
+      tale/tale#5763: delete this entry then.
+    expired_at: 2027-02-26
   # libxml2 before 2.11.0, which ffmpeg brings into the platform image. Debian 12
   # and 13 ship no fixed package (postponed and no-dsa). The entry names this one
   # version, so an update from Debian ends it.
