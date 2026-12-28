@@ -86,10 +86,15 @@ COPY --from=docker-cli /usr/local/bin/docker /usr/local/bin/docker
 
 # iptables: the Docker backend refuses new connections from the sandbox network
 # at boot (src/backend/docker/session-network-fence.ts), or does not start.
+# The pinned base ships an older perl-base, which `install` of other packages
+# leaves in place. The floor is the first Debian version with the security fixes;
+# `satisfy` fails the build when apt cannot reach it.
 RUN apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates \
       curl \
       iptables \
+    && apt-get satisfy -y --no-install-recommends \
+      "perl-base (>= 5.40.1-6+deb13u1)" \
     && rm -rf /var/lib/apt/lists/* \
     && rm -rf /usr/share/doc/* /usr/share/man/* /usr/share/info/*
 

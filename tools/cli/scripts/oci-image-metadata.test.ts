@@ -1383,6 +1383,27 @@ describe('the site images refuse packages older than their security fix', () => 
 });
 
 /**
+ * A digest-pinned base keeps the Debian packages it was built with, and
+ * `apt-get install` upgrades only what it names or needs. Where the base's
+ * tag has no newer build, the image names the first fixed version itself:
+ * `apt-get satisfy` upgrades to it or later, and fails the build when it cannot.
+ */
+describe('the images require the fixed version of a package their base ships', () => {
+  test('sandbox: the shipped stage requires the fixed perl-base', () => {
+    const runs = finalStage(dockerfile('sandbox'))
+      .filter((entry) => entry.keyword === 'RUN')
+      .map((entry) => entry.args.replace(/\s+/g, ' '));
+    expect(
+      runs.filter((run) =>
+        /^apt-get update && .*&& apt-get satisfy -y [^&|;]*"perl-base \(>= 5\.40\.1-6\+deb13u1\)"/.test(
+          run,
+        ),
+      ),
+    ).toHaveLength(1);
+  });
+});
+
+/**
  * Incus runs `/init` as PID 1 and halts a container with SIGPWR, or with
  * SIGRTMIN+3 when PID 1 blocks it. Each stack image ships dumb-init 1.2.5 with
  * MAXSIG raised from 31 to 64 at `/init`, so the runtime can rewrite either to
