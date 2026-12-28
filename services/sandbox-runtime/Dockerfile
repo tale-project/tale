@@ -583,15 +583,31 @@ RUN --mount=type=cache,id=tale-sandbox-node-gyp-${TARGETARCH},target=/root/.cach
     && openclaw --version
 
 FROM harness-base AS qwen-build
-ARG QWEN_CODE_VERSION=0.24.7
+ARG QWEN_CODE_VERSION=0.29.10
+COPY services/sandbox-runtime/harness-node/qwen-code/package.json services/sandbox-runtime/harness-node/qwen-code/package-lock.json /opt/agents/lib/
 RUN --mount=type=cache,id=tale-sandbox-node-gyp-${TARGETARCH},target=/root/.cache/node-gyp,sharing=locked \
-    npm install -g --prefix /opt/agents "@qwen-code/qwen-code@${QWEN_CODE_VERSION}" \
+    npm ci --prefix /opt/agents/lib --install-strategy=shallow --omit=dev --no-audit --no-fund \
+    && mkdir -p /opt/agents/bin \
+    # Qwen checks each shell command with a WebAssembly parser, and optimizing it
+    # takes Node 24 to about 1.9 GiB on the first command. Both flags together
+    # keep V8 on its baseline compiler (about 0.3 GiB); either alone does not.
+    && printf '%s\n' '#!/bin/sh' \
+         'exec node --no-wasm-tier-up --no-wasm-dynamic-tiering /opt/agents/lib/node_modules/@qwen-code/qwen-code/cli-entry.js "$@"' \
+         > /opt/agents/bin/qwen \
+    && chmod 755 /opt/agents/bin/qwen \
+    && rm -rf /opt/agents/lib/package.json /opt/agents/lib/package-lock.json \
+         /opt/agents/lib/node_modules/.package-lock.json /opt/agents/lib/node_modules/.bin \
     && npm cache clean --force \
-    # Qwen vendors ripgrep for every platform; keep this architecture's Linux build.
+    # Qwen ships ripgrep in one package per platform and npm installs only the
+    # matching one: fail when this architecture's build is missing or another's
+    # came along.
     && rg_arch="$(case "${TARGETARCH:-amd64}" in arm64) echo arm64 ;; *) echo x64 ;; esac)" \
-    && test -d "/opt/agents/lib/node_modules/@qwen-code/qwen-code/vendor/ripgrep/${rg_arch}-linux" \
-    && find /opt/agents/lib/node_modules/@qwen-code/qwen-code/vendor/ripgrep -mindepth 1 -maxdepth 1 \
-         -type d ! -name "${rg_arch}-linux" -exec rm -rf {} + \
+    && qwen_modules=/opt/agents/lib/node_modules/@qwen-code/qwen-code/node_modules \
+    && test "$(find /opt/agents/lib -type f \( -name rg -o -name rg.exe \))" \
+         = "${qwen_modules}/@qwen-code/native-linux-${rg_arch}/vendor/ripgrep/${rg_arch}-linux/rg" \
+    # Bun runs only the interactive terminal interface, which no session starts.
+    && test -d "${qwen_modules}/@oven" \
+    && rm -rf "${qwen_modules}/@oven" \
     && qwen --version
 
 # Isolate the vision dependency pin from document tools and every harness.

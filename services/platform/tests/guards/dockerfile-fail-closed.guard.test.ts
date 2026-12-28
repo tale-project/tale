@@ -1087,7 +1087,7 @@ describe('sandbox-runtime: package installs are pinned by hash', () => {
   const runtimeRoot = path.dirname(SANDBOX_RUNTIME_DOCKERFILE);
 
   /** Stages that still install by version alone; no other may join them. */
-  const UNHASHED_STAGES = ['pi-build', 'qwen-build'];
+  const UNHASHED_STAGES = ['pi-build'];
 
   const npmLocks = [
     [
@@ -1105,6 +1105,7 @@ describe('sandbox-runtime: package installs are pinned by hash', () => {
     ['gemini-build', 'GEMINI_CLI_VERSION', 'gemini-cli', '@google/gemini-cli'],
     ['codex-build', 'CODEX_VERSION', 'codex', '@openai/codex'],
     ['openclaw-build', 'OPENCLAW_VERSION', 'openclaw', 'openclaw'],
+    ['qwen-build', 'QWEN_CODE_VERSION', 'qwen-code', '@qwen-code/qwen-code'],
   ] as const;
 
   const pythonLocks = [

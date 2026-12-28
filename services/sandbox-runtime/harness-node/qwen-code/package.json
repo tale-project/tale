@@ -1,0 +1,8 @@
+{
+  "name": "tale-sandbox-qwen-code",
+  "private": true,
+  "description": "Qwen Code, baked into the sandbox runtime image",
+  "dependencies": {
+    "@qwen-code/qwen-code": "0.29.10"
+  }
+}
