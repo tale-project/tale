@@ -180,7 +180,7 @@ export function useRevokeApiKey(organizationId: string) {
 
 /**
  * A member's own keys, for an Owner or Admin on the member's row, with this
- * organization's block on each (APIKEY-R11). Keyed under the `api_key` hint
+ * organization's block on the member (APIKEY-R11). Keyed under the `api_key` hint
  * entity, so a block another admin sets here refreshes the open dialog.
  */
 function memberPersonalApiKeysQuery(organizationId: string, userId: string) {
@@ -210,22 +210,22 @@ export function useMemberPersonalApiKeys(
   });
 }
 
-/** Block a member's own key in this organization, or lift the block. */
-export function useSetApiKeyBlock(organizationId: string) {
+/**
+ * Block all of a member's own keys in this organization, later ones too, or
+ * lift that block.
+ */
+export function useSetMemberApiKeyBlock(
+  organizationId: string,
+  userId: string,
+) {
   const queryClient = useReactQueryClient();
 
   return useReactMutation({
-    mutationFn: async ({
-      keyId,
-      blocked,
-    }: {
-      keyId: string;
-      blocked: boolean;
-    }) => {
-      await backendFetch(`/api-keys/${encodeURIComponent(keyId)}/block`, {
-        orgId: organizationId,
-        method: blocked ? 'PUT' : 'DELETE',
-      });
+    mutationFn: async ({ blocked }: { blocked: boolean }) => {
+      await backendFetch(
+        `/api-keys/members/${encodeURIComponent(userId)}/block`,
+        { orgId: organizationId, method: blocked ? 'PUT' : 'DELETE' },
+      );
     },
     onSuccess: () => invalidateApiKeyViews(queryClient),
   });

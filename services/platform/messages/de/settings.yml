@@ -1311,29 +1311,33 @@ apiKeys:
   memberKeys:
     action: Persönliche API-Schlüssel
     title: Persönliche API-Schlüssel von {name}
-    description: Diese Schlüssel gehören {name}. Ein hier blockierter Schlüssel wird nur in dieser Organisation abgelehnt; in den anderen Organisationen von {name} gilt die Blockierung nicht.
+    description: Diese Schlüssel gehören {name}. Eine Blockierung gilt nur in dieser Organisation, nicht in den anderen Organisationen von {name}.
     works: Funktioniert hier
     blocked: Hier blockiert
     created: Hinzugefügt am {date}
-    blockedBy: Blockiert von {name} am {date}
+    blockedBy: Blockiert von {name} ({role}) am {date}
+    holderBlocked: In dieser Organisation blockiert
+    holderNotBlocked: In dieser Organisation nicht blockiert
+    covers: Eine Blockierung erfasst jeden API-Schlüssel, den {name} für sich selbst erstellt, auch später erstellte.
     block: Blockieren
     unblock: Blockierung aufheben
     empty: '{name} hat keine persönlichen API-Schlüssel.'
     cannotBlock: Nur ein Inhaber kann die API-Schlüssel eines Inhabers blockieren.
+    cannotLift: Nur ein Inhaber kann diese Blockierung aufheben.
     loadFailed: Die Schlüssel konnten nicht geladen werden.
     refreshFailed: Die Schlüssel konnten nicht aktualisiert werden; die Liste ist womöglich veraltet.
     blockDialog:
-      title: Diesen Schlüssel hier blockieren?
-      description: 'Anfragen mit "{keyName}" werden in dieser Organisation abgelehnt. In den anderen Organisationen von {name} gilt die Blockierung nicht, und {name} wird benachrichtigt.'
-      confirm: Schlüssel blockieren
+      title: Alle persönlichen API-Schlüssel von {name} hier blockieren?
+      description: Diese Organisation lehnt dann jeden API-Schlüssel ab, den {name} für sich selbst erstellt hat oder später erstellt. Bis die Blockierung aufgehoben wird, kann {name} hier keine API-Schlüssel erstellen. In den anderen Organisationen von {name} gilt die Blockierung nicht, und {name} wird benachrichtigt.
+      confirm: Alle Schlüssel blockieren
     unblockDialog:
       title: Blockierung aufheben?
-      description: 'Diese Organisation blockiert "{keyName}" nicht mehr, und {name} wird benachrichtigt.'
+      description: Diese Organisation blockiert die API-Schlüssel nicht mehr, die {name} für sich selbst erstellt hat, und {name} wird benachrichtigt.
       confirm: Blockierung aufheben
     toasts:
-      blocked: Schlüssel in dieser Organisation blockiert
+      blocked: Persönliche API-Schlüssel in dieser Organisation blockiert
       unblocked: Blockierung aufgehoben
-      blockFailed: Der Schlüssel konnte nicht blockiert werden
+      blockFailed: Die persönlichen API-Schlüssel konnten nicht blockiert werden
       unblockFailed: Die Blockierung konnte nicht aufgehoben werden
   form:
     name: Schlüsselname

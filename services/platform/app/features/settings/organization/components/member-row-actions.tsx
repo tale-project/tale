@@ -66,8 +66,8 @@ export function MemberRowActions({
         visible: canManageMembers && !isOwner && !isViewingSelf,
       },
       {
-        // A member's own keys, each of which an Owner or Admin can block
-        // here (APIKEY-R11); one's own keys are ended in one's own settings.
+        // A member's own keys, which an Owner or Admin can block here
+        // together (APIKEY-R11); one's own are ended in one's own settings.
         key: 'apiKeys',
         label: tSettings('apiKeys.memberKeys.action'),
         icon: KeyRound,

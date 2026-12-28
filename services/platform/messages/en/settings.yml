@@ -1253,29 +1253,33 @@ apiKeys:
   memberKeys:
     action: Personal API keys
     title: Personal API keys of {name}
-    description: These keys belong to {name}. A key blocked here is refused in this organization only; the block does not reach their other organizations.
+    description: These keys belong to {name}. A block holds in this organization only; it does not reach their other organizations.
     works: Works here
     blocked: Blocked here
     created: Added {date}
-    blockedBy: Blocked by {name} on {date}
+    blockedBy: Blocked by {name} ({role}) on {date}
+    holderBlocked: Blocked in this organization
+    holderNotBlocked: Not blocked in this organization
+    covers: A block covers every API key {name} makes for themselves, including keys they make later.
     block: Block
     unblock: Lift block
     empty: '{name} has no personal API keys.'
     cannotBlock: Only an Owner can block an Owner's API keys.
+    cannotLift: Only an Owner can lift this block.
     loadFailed: The keys could not be loaded.
     refreshFailed: The keys could not be refreshed; the list may be out of date.
     blockDialog:
-      title: Block this key here?
-      description: 'Requests with "{keyName}" in this organization will be refused. The block does not reach the other organizations {name} belongs to, and {name} is notified.'
-      confirm: Block key
+      title: Block all personal API keys of {name} here?
+      description: This organization will refuse every API key {name} made for themselves, and any they make later. Until the block is lifted, {name} cannot create API keys here. The block does not reach their other organizations, and {name} is notified.
+      confirm: Block all keys
     unblockDialog:
       title: Lift the block?
-      description: 'This organization no longer blocks "{keyName}", and {name} is notified.'
+      description: This organization no longer blocks the API keys {name} made for themselves, and {name} is notified.
       confirm: Lift block
     toasts:
-      blocked: Key blocked in this organization
+      blocked: Personal API keys blocked in this organization
       unblocked: Block lifted
-      blockFailed: The key could not be blocked
+      blockFailed: The personal API keys could not be blocked
       unblockFailed: The block could not be lifted
   form:
     name: Key name

@@ -17,15 +17,18 @@ import {
   type SyntheticBackend,
 } from '@/tests/utils/synthetic-backend';
 
-import type { MemberPersonalApiKey, MemberPersonalApiKeys } from '../types';
+import type {
+  ApiKeyHolderBlock,
+  MemberPersonalApiKey,
+  MemberPersonalApiKeys,
+} from '../types';
 import { MemberApiKeysDialog } from './member-api-keys-dialog';
 
 /**
  * A member's own keys on their row (APIKEY-R11), over the real hooks and
- * `backendFetch` against a closed synthetic transport: each key says whether
- * it works here, an Owner or Admin blocks it here and lifts the block after a
- * confirmation, and an Admin on an Owner's row reads the keys but cannot
- * block them.
+ * `backendFetch` against a closed synthetic transport: an Owner or Admin
+ * blocks the member here, never one key, and lifts the block after a
+ * confirmation; a viewer who may not reads who placed the block and why.
  */
 
 // The real retry policy makes four attempts before a failure settles; on a
@@ -40,8 +43,13 @@ vi.mock('@tale/ui/use-toast', () => ({
 
 const KEYS_DOOR =
   /^GET \/api\/app\/api-keys\/members\/mia\/personal\?orgId=org-1$/;
-const blockDoor = (method: 'PUT' | 'DELETE', keyId: string) =>
-  new RegExp(`^${method} /api/app/api-keys/${keyId}/block\\?orgId=org-1$`);
+const BLOCK_DOOR =
+  /^PUT \/api\/app\/api-keys\/members\/mia\/block\?orgId=org-1$/;
+const LIFT_DOOR =
+  /^DELETE \/api\/app\/api-keys\/members\/mia\/block\?orgId=org-1$/;
+const BLOCK_TITLE = 'Block all personal API keys of Mia Keller here?';
+const COVERS =
+  'A block covers every API key Mia Keller makes for themselves, including keys they make later.';
 
 function personalKey(
   overrides: Partial<MemberPersonalApiKey> = {},
@@ -55,14 +63,13 @@ function personalKey(
     enabled: true,
     expiresAt: null,
     createdAt: Date.UTC(2026, 9, 1),
-    blocked: null,
     ...overrides,
   };
 }
 
-const BLOCK = {
+const BLOCK: ApiKeyHolderBlock = {
   at: Date.UTC(2026, 9, 20),
-  by: { userId: 'ada', name: 'Ada' },
+  by: { userId: 'ada', name: 'Ada', role: 'admin' },
 };
 
 let backend: SyntheticBackend;
@@ -78,11 +85,10 @@ beforeEach(() => {
     defaultOptions: { queries: { retryDelay: 0, gcTime: Infinity } },
   });
   answer = {
-    keys: [
-      personalKey(),
-      personalKey({ id: 'key-2', name: 'Old laptop', blocked: BLOCK }),
-    ],
+    keys: [personalKey(), personalKey({ id: 'key-2', name: 'Old laptop' })],
+    blocked: null,
     canBlock: true,
+    canLift: false,
   };
   backend.on(KEYS_DOOR, () => Response.json(answer));
 });
@@ -123,82 +129,87 @@ async function keyRows() {
   return within(list).getAllByRole('listitem');
 }
 
-describe('MemberApiKeysDialog', () => {
-  it('lists the member’s own keys, each working here or blocked by whom [APIKEY-R11]', async () => {
-    await renderDialog();
-    const [working, blocked] = await keyRows();
+/** The part above the list that says whether the member is blocked here. */
+const holder = (state: 'Blocked' | 'Not blocked') =>
+  screen.findByRole('group', { name: `${state} in this organization` });
 
-    expect(within(working!).getByText('Works here')).toBeInTheDocument();
-    expect(within(working!).getByText('tale_abc … wxyz')).toBeInTheDocument();
+describe('MemberApiKeysDialog', () => {
+  it('offers one block for the member, not one per key, and says it covers later keys [APIKEY-R11]', async () => {
+    await renderDialog();
+    const rows = await keyRows();
+
+    expect(rows).toHaveLength(2);
+    for (const row of rows) {
+      expect(within(row).getByText('Works here')).toBeInTheDocument();
+      expect(within(row).queryByRole('button')).not.toBeInTheDocument();
+    }
+    expect(within(rows[0]!).getByText('tale_abc … wxyz')).toBeInTheDocument();
+    const group = await holder('Not blocked');
+    expect(within(group).getByText(COVERS)).toBeInTheDocument();
     expect(
-      within(working!).getByRole('button', { name: 'Block' }),
-    ).toBeInTheDocument();
-    expect(within(blocked!).getByText('Blocked here')).toBeInTheDocument();
-    expect(
-      within(blocked!).getByText(/^Blocked by Ada on /),
-    ).toBeInTheDocument();
-    expect(
-      within(blocked!).getByRole('button', { name: 'Lift block' }),
-    ).toBeInTheDocument();
+      within(group).getByRole('button', { name: 'Block' }),
+    ).toHaveAccessibleDescription(COVERS);
+    expect(screen.getAllByRole('button', { name: 'Block' })).toHaveLength(1);
     expect(backend.count(KEYS_DOOR)).toBe(1);
   });
 
-  it('blocks a key here only after a confirmation, then shows it blocked [APIKEY-R11]', async () => {
-    backend.on(blockDoor('PUT', 'key-1'), () => {
-      answer = {
-        ...answer,
-        keys: answer.keys.map((key) =>
-          key.id === 'key-1' ? { ...key, blocked: BLOCK } : key,
-        ),
-      };
-      return Response.json({ changed: true });
+  it('blocks the member only after a confirmation, then shows every key blocked [APIKEY-R11]', async () => {
+    backend.on(BLOCK_DOOR, () => {
+      answer = { ...answer, blocked: BLOCK, canLift: true };
+      return Response.json({ ok: true, blocked: true, changed: true });
     });
     const { user } = await renderDialog();
-    const [working] = await keyRows();
+    await keyRows();
 
-    await user.click(within(working!).getByRole('button', { name: 'Block' }));
-    const confirm = await screen.findByRole('dialog', {
-      name: 'Block this key here?',
-    });
+    await user.click(screen.getByRole('button', { name: 'Block' }));
+    const confirm = await screen.findByRole('dialog', { name: BLOCK_TITLE });
     expect(
       within(confirm).getByText(
-        'Requests with "Deploy bot" in this organization will be refused. The block does not reach the other organizations Mia Keller belongs to, and Mia Keller is notified.',
+        'This organization will refuse every API key Mia Keller made for themselves, and any they make later. Until the block is lifted, Mia Keller cannot create API keys here. The block does not reach their other organizations, and Mia Keller is notified.',
       ),
     ).toBeInTheDocument();
-    expect(backend.count(blockDoor('PUT', 'key-1'))).toBe(0);
+    expect(backend.count(BLOCK_DOOR)).toBe(0);
 
     await user.click(
-      within(confirm).getByRole('button', { name: 'Block key' }),
+      within(confirm).getByRole('button', { name: 'Block all keys' }),
     );
     await waitFor(() =>
       expect(toast).toHaveBeenCalledWith({
-        title: 'Key blocked in this organization',
+        title: 'Personal API keys blocked in this organization',
         variant: 'success',
       }),
     );
-    expect(backend.count(blockDoor('PUT', 'key-1'))).toBe(1);
+    expect(backend.count(BLOCK_DOOR)).toBe(1);
     await waitFor(() =>
       expect(
-        screen.queryByRole('dialog', { name: 'Block this key here?' }),
+        screen.queryByRole('dialog', { name: BLOCK_TITLE }),
       ).not.toBeInTheDocument(),
     );
-    // The answer refreshes the list: both keys now read as blocked here.
-    await waitFor(async () => {
-      const [first] = await keyRows();
-      expect(within(first!).getByText('Blocked here')).toBeInTheDocument();
-    });
+    const group = await holder('Blocked');
+    expect(
+      within(group).getByText(/^Blocked by Ada \(Admin\) on /),
+    ).toBeInTheDocument();
+    for (const row of await keyRows()) {
+      expect(within(row).getByText('Blocked here')).toBeInTheDocument();
+    }
+    // The button that opened the confirmation takes the focus back.
+    await waitFor(() =>
+      expect(
+        within(group).getByRole('button', { name: 'Lift block' }),
+      ).toHaveFocus(),
+    );
   });
 
-  it('lifts a block after a confirmation [APIKEY-R11]', async () => {
-    backend.on(blockDoor('DELETE', 'key-2'), () =>
-      Response.json({ changed: true }),
-    );
+  it('lifts the member’s block after a confirmation [APIKEY-R11]', async () => {
+    answer = { ...answer, blocked: BLOCK, canLift: true };
+    backend.on(LIFT_DOOR, () => {
+      answer = { ...answer, blocked: null, canLift: false };
+      return Response.json({ ok: true, blocked: false, changed: true });
+    });
     const { user } = await renderDialog();
-    const [, blocked] = await keyRows();
+    await keyRows();
 
-    await user.click(
-      within(blocked!).getByRole('button', { name: 'Lift block' }),
-    );
+    await user.click(screen.getByRole('button', { name: 'Lift block' }));
     const confirm = await screen.findByRole('dialog', {
       name: 'Lift the block?',
     });
@@ -211,78 +222,102 @@ describe('MemberApiKeysDialog', () => {
         variant: 'success',
       }),
     );
-    expect(backend.count(blockDoor('DELETE', 'key-2'))).toBe(1);
-    expect(backend.count(blockDoor('PUT', 'key-2'))).toBe(0);
+    expect(backend.count(LIFT_DOOR)).toBe(1);
+    expect(backend.count(BLOCK_DOOR)).toBe(0);
+    expect(await holder('Not blocked')).toBeInTheDocument();
+    for (const row of await keyRows()) {
+      expect(within(row).getByText('Works here')).toBeInTheDocument();
+    }
   });
 
-  it('keeps a key as it was when the block is refused, and says so [APIKEY-R11]', async () => {
-    backend.on(blockDoor('PUT', 'key-1'), () =>
+  it('shows a block the viewer cannot lift with who placed it and their role, and no button [APIKEY-R11]', async () => {
+    answer = {
+      ...answer,
+      blocked: {
+        ...BLOCK,
+        by: { userId: 'olav', name: 'Olav', role: 'owner' },
+      },
+      canLift: false,
+    };
+    await renderDialog();
+    await keyRows();
+
+    const group = await holder('Blocked');
+    expect(group).toHaveAccessibleDescription(
+      /^Blocked by Olav \(Owner\) on .* Only an Owner can lift this block\.$/,
+    );
+    expect(within(group).queryByRole('button')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Lift block' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Block' })).toBeNull();
+  });
+
+  it('names a placer who has left as a former member, with their role [APIKEY-R11]', async () => {
+    answer = {
+      ...answer,
+      blocked: { ...BLOCK, by: { userId: 'gone', name: null, role: 'admin' } },
+      canLift: true,
+    };
+    await renderDialog();
+
+    expect(
+      await screen.findByText(/^Blocked by Former member \(Admin\) on /),
+    ).toBeInTheDocument();
+  });
+
+  it('keeps the member as they were when the block is refused, and says so [APIKEY-R11]', async () => {
+    backend.on(BLOCK_DOOR, () =>
       Response.json(
         {
-          error: 'An Admin cannot block an Owner’s key.',
+          error: "An Admin cannot block or free an Owner's API keys.",
           code: 'API_KEY_BLOCK_FORBIDDEN',
         },
         { status: 403 },
       ),
     );
     const { user } = await renderDialog();
-    const [working] = await keyRows();
+    await keyRows();
 
-    await user.click(within(working!).getByRole('button', { name: 'Block' }));
-    const confirm = await screen.findByRole('dialog', {
-      name: 'Block this key here?',
-    });
+    await user.click(screen.getByRole('button', { name: 'Block' }));
+    const confirm = await screen.findByRole('dialog', { name: BLOCK_TITLE });
     await user.click(
-      within(confirm).getByRole('button', { name: 'Block key' }),
+      within(confirm).getByRole('button', { name: 'Block all keys' }),
     );
     await waitFor(() =>
       expect(toast).toHaveBeenCalledWith(
         expect.objectContaining({
-          title: 'The key could not be blocked',
+          title: 'The personal API keys could not be blocked',
           variant: 'destructive',
         }),
       ),
     );
-    // The confirmation stays for another try; cancelling it leaves the key
+    // The confirmation stays for another try; cancelling it leaves the keys
     // working here.
     await user.click(within(confirm).getByRole('button', { name: 'Cancel' }));
-    const [still] = await keyRows();
-    expect(within(still!).getByText('Works here')).toBeInTheDocument();
-    expect(backend.count(blockDoor('PUT', 'key-1'))).toBe(1);
-  });
-
-  it('names the key and what it is here to its Block and Lift block buttons [APIKEY-R11]', async () => {
-    await renderDialog();
-    const [working, blocked] = await keyRows();
-
-    expect(
-      within(working!).getByRole('button', { name: 'Block' }),
-    ).toHaveAccessibleDescription('Deploy bot Works here');
-    expect(
-      within(blocked!).getByRole('button', { name: 'Lift block' }),
-    ).toHaveAccessibleDescription('Old laptop Blocked here');
+    expect(await holder('Not blocked')).toBeInTheDocument();
+    expect(backend.count(BLOCK_DOOR)).toBe(1);
   });
 
   it('shows an Admin an Owner’s keys without a Block, and says why [APIKEY-R11]', async () => {
     answer = { ...answer, canBlock: false };
     await renderDialog();
-    const [working, blocked] = await keyRows();
+    await keyRows();
 
-    expect(within(working!).queryByRole('button')).not.toBeInTheDocument();
-    expect(within(blocked!).queryByRole('button')).not.toBeInTheDocument();
+    const group = await holder('Not blocked');
+    expect(within(group).queryByRole('button')).not.toBeInTheDocument();
     expect(
-      screen.getByText("Only an Owner can block an Owner's API keys."),
+      within(group).getByText("Only an Owner can block an Owner's API keys."),
     ).toBeInTheDocument();
   });
 
-  it('says so when the member has no keys of their own', async () => {
-    answer = { keys: [], canBlock: true };
+  it('blocks a member who has no keys of their own yet [APIKEY-R11]', async () => {
+    answer = { ...answer, keys: [] };
     await renderDialog();
 
     expect(
       await screen.findByText('Mia Keller has no personal API keys.'),
     ).toBeInTheDocument();
     expect(screen.queryByRole('list')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Block' })).toBeEnabled();
   });
 
   it('names a failed read instead of an empty list', async () => {
@@ -295,11 +330,25 @@ describe('MemberApiKeysDialog', () => {
     expect(
       screen.queryByText('Mia Keller has no personal API keys.'),
     ).not.toBeInTheDocument();
+    expect(screen.queryByRole('group')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Block' })).toBeNull();
   });
 
   describe('accessibility', () => {
-    it('passes axe audit with the keys listed', async () => {
+    it('passes axe audit with a block the viewer may place', async () => {
+      const { baseElement } = await renderDialog();
+      await keyRows();
+      await checkAccessibility(baseElement);
+    });
+
+    it('passes axe audit with a block the viewer cannot lift', async () => {
+      answer = {
+        ...answer,
+        blocked: {
+          ...BLOCK,
+          by: { userId: 'olav', name: 'Olav', role: 'owner' },
+        },
+      };
       const { baseElement } = await renderDialog();
       await keyRows();
       await checkAccessibility(baseElement);

@@ -93,13 +93,26 @@ export interface MemberPersonalApiKey {
   enabled: boolean | null;
   expiresAt: number | null;
   createdAt: number;
-  /** When and by whom this organization blocked it; null while it works. */
-  blocked: { at: number; by: { userId: string; name: string | null } } | null;
+}
+
+/** When and by whom an organization blocked a member's own keys. */
+export interface ApiKeyHolderBlock {
+  at: number;
+  by: {
+    userId: string;
+    name: string | null;
+    /** The role they placed it with: only that rank or above lifts it. */
+    role: 'owner' | 'admin';
+  };
 }
 
 /** `GET /api/app/api-keys/members/:userId/personal`. */
 export interface MemberPersonalApiKeys {
   keys: MemberPersonalApiKey[];
-  /** Whether the viewer may block and free these keys. */
+  /** This organization's block on the member's own keys, later ones too. */
+  blocked: ApiKeyHolderBlock | null;
+  /** Whether the viewer may block this member's own keys. */
   canBlock: boolean;
+  /** Whether a block stands that the viewer may lift. */
+  canLift: boolean;
 }

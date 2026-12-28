@@ -499,12 +499,17 @@ Restore any toggled setting after the run.
   belongs to this organization and a second one and holds a key they made
   for themselves after a password sign-in (SET-F32), as an Owner or Admin
   open `/dashboard/{org}/settings/members` → the Developer's row actions →
-  **Personal API keys** (`settings.apiKeys.memberKeys.action`) → **Block**
-  (`settings.apiKeys.memberKeys.block`) → **Block key**
-  (`settings.apiKeys.memberKeys.blockDialog.confirm`) → Every row turns from
-  **Works here** (`settings.apiKeys.memberKeys.works`) to **Blocked here**
-  (`settings.apiKeys.memberKeys.blocked`), naming you and the day
-  (`settings.apiKeys.memberKeys.blockedBy`). `GET /api/v1/me` with the key and
+  **Personal API keys** (`settings.apiKeys.memberKeys.action`) → the one
+  **Block** (`settings.apiKeys.memberKeys.block`), above the list, beside the
+  line that a block covers later keys too
+  (`settings.apiKeys.memberKeys.covers`) → **Block all keys**
+  (`settings.apiKeys.memberKeys.blockDialog.confirm`) → The part above the
+  list turns to **Blocked in this organization**
+  (`settings.apiKeys.memberKeys.holderBlocked`), naming you, your role and the
+  day (`settings.apiKeys.memberKeys.blockedBy`), with the focus on **Lift
+  block**, and every row turns from **Works here**
+  (`settings.apiKeys.memberKeys.works`) to **Blocked here**
+  (`settings.apiKeys.memberKeys.blocked`). `GET /api/v1/me` with the key and
   this organization's `X-Organization-Slug` answers 403 `API_KEY_BLOCKED`
   listing the second organization and not this one; with the second
   organization's slug it answers 200. `POST /api/v1/mcp` and
@@ -1295,8 +1300,12 @@ Restore any toggled setting after the run.
   `PUT …/block` answers 404 `API_KEY_NOT_FOUND`: they name nobody
   to block. When an Owner blocked a Developer, `DELETE
   /api/app/api-keys/members/{userId}/block` from an Admin's session answers
-  403 `API_KEY_BLOCK_FORBIDDEN` and the block stays; an Owner's session lifts
-  it.
+  403 `API_KEY_BLOCK_FORBIDDEN` and the block stays, and the Admin's dialog
+  for that Developer shows the Owner's name and role
+  (`settings.apiKeys.memberKeys.blockedBy`) and that only an Owner can lift
+  the block (`settings.apiKeys.memberKeys.cannotLift`), with no **Lift
+  block**; a screen reader reads all of it with the group **Blocked in this
+  organization**. An Owner's session lifts it.
 - [ ] `SET-B7` · **API key edge cases** — Create with a blank **Key name**;
   after SET-F32's revoke, call a REST endpoint with the revoked key (e.g.
   `curl -H "Authorization: Bearer <key>"` against the API) → The blank name is

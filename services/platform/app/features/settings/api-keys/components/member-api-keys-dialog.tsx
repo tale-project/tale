@@ -5,22 +5,24 @@ import { Button } from '@tale/ui/button';
 import { CatalogLoadError } from '@tale/ui/catalog/catalog-view';
 import { ConfirmDialog } from '@tale/ui/dialog/confirm-dialog';
 import { ViewDialog } from '@tale/ui/dialog/view-dialog';
+import { SkeletonBox } from '@tale/ui/skeleton';
 import { Skeletonize } from '@tale/ui/skeleton-context';
 import { Text } from '@tale/ui/text';
 import { useFormatDate } from '@tale/ui/use-format-date';
 import { useToast } from '@tale/ui/use-toast';
-import { useId, useRef, useState } from 'react';
+import { type Ref, useId, useRef, useState } from 'react';
 
+import { useRoleLabel } from '@/app/features/settings/organization/components/role-badge';
 import { failureDetail } from '@/app/lib/backend/adapters';
 import { readStateOf } from '@/app/lib/backend/read-state';
 import { useT } from '@/lib/i18n/client';
 
 import {
   useMemberPersonalApiKeys,
-  useSetApiKeyBlock,
+  useSetMemberApiKeyBlock,
 } from '../hooks/use-api-keys';
 import { maskedKey } from '../masked-key';
-import type { MemberPersonalApiKey } from '../types';
+import type { MemberPersonalApiKey, MemberPersonalApiKeys } from '../types';
 
 interface MemberApiKeysDialogProps {
   open: boolean;
@@ -42,84 +44,149 @@ const LOADING_KEYS: readonly MemberPersonalApiKey[] = [0, 1].map((index) => ({
   enabled: true,
   expiresAt: null,
   createdAt: 0,
-  blocked: null,
 }));
 
-/** What a key's badge says of it here. A block is this organization's own
- * record; a key it has not blocked works here, as anywhere its holder is a
- * member and no block names it. */
+/** What a key's badge says of it here. The block is the holder's, so every
+ *  key of one member carries the same mark. */
 const STATE = {
   blocked: { variant: 'destructive', label: 'apiKeys.memberKeys.blocked' },
   works: { variant: 'green', label: 'apiKeys.memberKeys.works' },
 } as const;
 
-interface KeyRowProps {
+function KeyRow({
+  apiKey,
+  blocked,
+}: {
   apiKey: MemberPersonalApiKey;
-  canBlock: boolean;
-  disabled: boolean;
-  onToggle: (apiKey: MemberPersonalApiKey) => void;
+  blocked: boolean;
+}) {
+  const { t } = useT('settings');
+  const { formatDate } = useFormatDate();
+  const state = blocked ? STATE.blocked : STATE.works;
+
+  return (
+    <li className="flex min-w-0 flex-col gap-1 px-4 py-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-foreground text-sm font-medium">
+          {apiKey.name || maskedKey(apiKey)}
+        </span>
+        <Badge variant={state.variant} dot>
+          {t(state.label)}
+        </Badge>
+      </div>
+      <Text as="span" variant="muted" className="font-mono text-xs">
+        {maskedKey(apiKey)}
+      </Text>
+      <Text as="span" variant="muted" className="text-xs">
+        {t('apiKeys.memberKeys.created', {
+          date: formatDate(new Date(apiKey.createdAt), 'short'),
+        })}
+      </Text>
+    </li>
+  );
 }
 
-function KeyRow({ apiKey, canBlock, disabled, onToggle }: KeyRowProps) {
+interface HolderBlockProps {
+  /** Undefined until the keys are read. */
+  data: MemberPersonalApiKeys | undefined;
+  memberName: string;
+  disabled: boolean;
+  onBlock: () => void;
+  onLift: () => void;
+  ref: Ref<HTMLDivElement>;
+}
+
+/**
+ * Whether the member is blocked here, by whom, and the one control that
+ * changes it. A viewer who may not change it reads why instead.
+ */
+function HolderBlock({
+  data,
+  memberName,
+  disabled,
+  onBlock,
+  onLift,
+  ref,
+}: HolderBlockProps) {
   const { t } = useT('settings');
   const { t: tCommon } = useT('common');
   const { formatDate } = useFormatDate();
+  const roleLabel = useRoleLabel();
   const id = useId();
-  const name = apiKey.name || maskedKey(apiKey);
-  const state = apiKey.blocked !== null ? STATE.blocked : STATE.works;
+  const block = data?.blocked ?? null;
+  const mayChange =
+    data !== undefined && (block !== null ? data.canLift : data.canBlock);
 
   return (
-    <li className="flex items-start justify-between gap-4 px-4 py-3">
+    <div
+      ref={ref}
+      tabIndex={-1}
+      role="group"
+      aria-labelledby={`${id}-state`}
+      aria-describedby={`${id}-details`}
+      className="border-border mb-4 flex items-start justify-between gap-4 rounded-lg border px-4 py-3"
+    >
       <div className="flex min-w-0 flex-col gap-1">
-        <div className="flex flex-wrap items-center gap-2">
-          <span
-            id={`${id}-name`}
-            className="text-foreground text-sm font-medium"
-          >
-            {name}
-          </span>
-          <Badge id={`${id}-state`} variant={state.variant} dot>
-            {t(state.label)}
-          </Badge>
-        </div>
-        <Text as="span" variant="muted" className="font-mono text-xs">
-          {maskedKey(apiKey)}
+        <Text as="h3" variant="label" id={`${id}-state`}>
+          <SkeletonBox>
+            {t(
+              block !== null
+                ? 'apiKeys.memberKeys.holderBlocked'
+                : 'apiKeys.memberKeys.holderNotBlocked',
+            )}
+          </SkeletonBox>
         </Text>
-        <Text as="span" variant="muted" className="text-xs">
-          {apiKey.blocked !== null
-            ? t('apiKeys.memberKeys.blockedBy', {
-                name: apiKey.blocked.by.name ?? tCommon('formerMember'),
-                date: formatDate(new Date(apiKey.blocked.at), 'short'),
-              })
-            : t('apiKeys.memberKeys.created', {
-                date: formatDate(new Date(apiKey.createdAt), 'short'),
+        <div id={`${id}-details`} className="flex flex-col gap-1">
+          {block !== null && (
+            <Text className="text-sm">
+              {t('apiKeys.memberKeys.blockedBy', {
+                name: block.by.name ?? tCommon('formerMember'),
+                role: roleLabel(block.by.role),
+                date: formatDate(new Date(block.at), 'short'),
               })}
-        </Text>
+            </Text>
+          )}
+          <Text variant="caption">
+            {t('apiKeys.memberKeys.covers', { name: memberName })}
+          </Text>
+          {data !== undefined && !mayChange && (
+            <Text variant="caption">
+              {t(
+                block !== null
+                  ? 'apiKeys.memberKeys.cannotLift'
+                  : 'apiKeys.memberKeys.cannotBlock',
+              )}
+            </Text>
+          )}
+        </div>
       </div>
-      {canBlock && (
+      {mayChange && (
+        // One button for both, so that it keeps the focus the confirmation
+        // hands back once the block is placed or lifted.
         <Button
-          variant={apiKey.blocked !== null ? 'secondary' : 'destructive'}
+          variant={block !== null ? 'secondary' : 'destructive'}
           size="sm"
           className="shrink-0"
           disabled={disabled}
-          aria-describedby={`${id}-name ${id}-state`}
-          onClick={() => onToggle(apiKey)}
+          aria-describedby={`${id}-details`}
+          onClick={block !== null ? onLift : onBlock}
         >
           {t(
-            apiKey.blocked !== null
+            block !== null
               ? 'apiKeys.memberKeys.unblock'
               : 'apiKeys.memberKeys.block',
           )}
         </Button>
       )}
-    </li>
+    </div>
   );
 }
 
 /**
- * A member's own API keys, for an Owner or Admin: each can be blocked here,
- * and here only, or freed again (APIKEY-R11). An Admin sees an Owner's keys
- * but cannot block them.
+ * A member's own API keys, for an Owner or Admin: the member can be blocked
+ * here, and here only, which stops every key they make for themselves, later
+ * ones too, or freed again (APIKEY-R11). An Admin sees an Owner's keys but
+ * cannot block them, nor lift a block an Owner placed.
  */
 export function MemberApiKeysDialog({
   open,
@@ -134,33 +201,37 @@ export function MemberApiKeysDialog({
     enabled: open,
   });
   const read = readStateOf(keys);
-  const setBlock = useSetApiKeyBlock(organizationId);
-  const [target, setTarget] = useState<MemberPersonalApiKey | null>(null);
-  const listRef = useRef<HTMLUListElement>(null);
+  const setBlock = useSetMemberApiKeyBlock(organizationId, member.userId);
+  // What the open confirmation asks. It outlives the closing, so the text
+  // does not change while the dialog fades.
+  const [blocking, setBlocking] = useState(true);
+  const [confirming, setConfirming] = useState(false);
+  const holderRef = useRef<HTMLDivElement>(null);
 
   const memberName = member.displayName || member.email || member.userId;
   const title = t('apiKeys.memberKeys.title', { name: memberName });
-  const blocking = target !== null && target.blocked === null;
-  const targetName = target ? target.name || maskedKey(target) : '';
+
+  const ask = (block: boolean) => {
+    setBlocking(block);
+    setConfirming(true);
+  };
 
   const handleConfirm = async () => {
-    if (target === null) return;
-    const blocked = target.blocked === null;
     try {
-      await setBlock.mutateAsync({ keyId: target.id, blocked });
+      await setBlock.mutateAsync({ blocked: blocking });
       toast({
         title: t(
-          blocked
+          blocking
             ? 'apiKeys.memberKeys.toasts.blocked'
             : 'apiKeys.memberKeys.toasts.unblocked',
         ),
         variant: 'success',
       });
-      setTarget(null);
+      setConfirming(false);
     } catch (error) {
       toast({
         title: t(
-          blocked
+          blocking
             ? 'apiKeys.memberKeys.toasts.blockFailed'
             : 'apiKeys.memberKeys.toasts.unblockFailed',
         ),
@@ -171,6 +242,7 @@ export function MemberApiKeysDialog({
   };
 
   const list = keys.data?.keys ?? LOADING_KEYS;
+  const blocked = (keys.data?.blocked ?? null) !== null;
 
   return (
     <>
@@ -187,8 +259,8 @@ export function MemberApiKeysDialog({
             isRetrying={read.retrying}
             onRetry={() => void keys.refetch()}
             // A retry that reads the keys takes the notice, and the focus on
-            // its button, away: hand the focus to the keys.
-            onFocusLost={() => listRef.current?.focus()}
+            // its button, away: hand the focus to what it read.
+            onFocusLost={() => holderRef.current?.focus()}
             message={t(
               read.unavailable
                 ? 'apiKeys.memberKeys.loadFailed'
@@ -196,56 +268,49 @@ export function MemberApiKeysDialog({
             )}
           />
         )}
-        {!read.unavailable &&
-          (keys.data !== undefined && keys.data.keys.length === 0 ? (
-            <Text variant="muted">
-              {t('apiKeys.memberKeys.empty', { name: memberName })}
-            </Text>
-          ) : (
-            <Skeletonize loading={keys.data === undefined} label={title}>
+        {!read.unavailable && (
+          <Skeletonize loading={keys.data === undefined} label={title}>
+            <HolderBlock
+              ref={holderRef}
+              data={keys.data}
+              memberName={memberName}
+              disabled={setBlock.isPending}
+              onBlock={() => ask(true)}
+              onLift={() => ask(false)}
+            />
+            {list.length === 0 ? (
+              <Text variant="muted">
+                {t('apiKeys.memberKeys.empty', { name: memberName })}
+              </Text>
+            ) : (
               <ul
-                ref={listRef}
-                tabIndex={-1}
                 aria-label={title}
                 className="border-border divide-border divide-y rounded-lg border"
               >
                 {list.map((apiKey) => (
-                  <KeyRow
-                    key={apiKey.id}
-                    apiKey={apiKey}
-                    canBlock={keys.data?.canBlock ?? false}
-                    // A button acts on an answer: never on the placeholder
-                    // rows, nor while a change is on its way.
-                    disabled={keys.data === undefined || setBlock.isPending}
-                    onToggle={setTarget}
-                  />
+                  <KeyRow key={apiKey.id} apiKey={apiKey} blocked={blocked} />
                 ))}
               </ul>
-            </Skeletonize>
-          ))}
-        {keys.data !== undefined && !keys.data.canBlock && (
-          <Text variant="muted" className="mt-3 text-xs">
-            {t('apiKeys.memberKeys.cannotBlock')}
-          </Text>
+            )}
+          </Skeletonize>
         )}
       </ViewDialog>
 
       <ConfirmDialog
-        open={target !== null}
-        onOpenChange={(next) => {
-          if (!next) setTarget(null);
-        }}
+        open={confirming}
+        onOpenChange={setConfirming}
         variant={blocking ? 'destructive' : 'default'}
         title={t(
           blocking
             ? 'apiKeys.memberKeys.blockDialog.title'
             : 'apiKeys.memberKeys.unblockDialog.title',
+          { name: memberName },
         )}
         description={t(
           blocking
             ? 'apiKeys.memberKeys.blockDialog.description'
             : 'apiKeys.memberKeys.unblockDialog.description',
-          { keyName: targetName, name: memberName },
+          { name: memberName },
         )}
         confirmText={t(
           blocking
