@@ -866,6 +866,19 @@ test.skipIf(process.platform === 'win32')(
   },
 );
 
+test('the receipt workflow requests no token permission, as its callers grant none', async () => {
+  const receipt = await workflow('release-candidate-receipt');
+  expect(receipt.permissions).toEqual({});
+  for (const [id, job] of Object.entries(receipt.jobs))
+    expect(job.permissions ?? receipt.permissions, id).toEqual({});
+  // GitHub refuses a called workflow that requests more than its caller grants.
+  for (const stem of sourceWorkflows)
+    expect(
+      (await workflow(stem)).jobs['candidate-gate']?.permissions,
+      stem,
+    ).toEqual({});
+});
+
 test.skipIf(process.platform === 'win32')(
   'receipt records exact attempt and refuses every failed, skipped, cancelled or missing dependency',
   async () => {

@@ -14,6 +14,10 @@ on:
         required: true
         type: string
 
+# Every caller grants `permissions: {}`, and GitHub refuses a called workflow that
+# requests more, `contents: read` included. The receipt needs no token.
+permissions: {}
+
 jobs:
   receipt:
     name: Record receipt

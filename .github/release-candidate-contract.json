@@ -148,7 +148,7 @@
   },
   "helpers": {
     ".github/workflows/release-candidate-source.yml": "d31e0b373b373cf39585a37c7ad1d9bbabc023e3d4e4502fef78068b032e9668",
-    ".github/workflows/release-candidate-receipt.yml": "37cbe33210a4ff01e3dc138031284d3364ce7034eb0ad19631c375b7f46c4c2b"
+    ".github/workflows/release-candidate-receipt.yml": "8c8e413cb1a2194c10c09b88cbb30e33cd458513b6fb6adbda42a3826b3179db"
   },
   "sourceWorkflows": {
     "checks.yml": {
@@ -4538,6 +4538,7 @@
                 "services/platform/backend/auth/oidc.ts",
                 "services/platform/backend/db/sql.ts",
                 "services/platform/backend/db/ssl.ts",
+                "services/platform/backend/domains/api_keys/block-check.ts",
                 "services/platform/backend/domains/api_keys/owners.ts",
                 "services/platform/backend/domains/api_keys/retire.ts",
                 "services/platform/backend/domains/audit_logs/**",
