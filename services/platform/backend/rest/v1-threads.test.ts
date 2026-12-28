@@ -101,6 +101,7 @@ function catalog() {
         tags: ['chat'],
       },
     ],
+    modelsWithoutTools: [],
     harnesses: [],
     voice: { ttsAvailable: false, transcriptionAvailable: false },
   });
@@ -453,6 +454,39 @@ describe('POST /threads/{id}/messages provider choice', () => {
       error: expect.stringContaining('does not serve model "model-b"'),
       code: 'CHAT_MODEL_NOT_ON_PROVIDER',
     });
+    expect(addJobInTx).not.toHaveBeenCalled();
+  });
+
+  it('refuses a model that takes no tools by that reason, and queues nothing [CHAT-R53]', async () => {
+    const listing = await listComposerModels({} as Sql, {
+      organizationId: 'org-1',
+      userId: 'user-1',
+    });
+    vi.mocked(listComposerModels).mockResolvedValue({
+      ...listing,
+      modelsWithoutTools: [
+        {
+          id: 'microsoft/phi-4',
+          label: 'Phi 4',
+          providerSlug: 'openrouter',
+          providerLabel: 'OpenRouter',
+          credential: { authMethod: 'api-key' },
+          tools: false,
+          toolsStated: true,
+          contextWindow: 16_384,
+          tags: ['chat'],
+        },
+      ],
+    });
+    for (const pin of [{}, { providerSlug: 'openrouter' }]) {
+      const { sql } = fakeSql();
+      const res = await send(sql, { model: 'microsoft/phi-4', ...pin });
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({
+        error: expect.stringContaining('microsoft/phi-4'),
+        code: 'CHAT_MODEL_TOOLS_UNSUPPORTED',
+      });
+    }
     expect(addJobInTx).not.toHaveBeenCalled();
   });
 
@@ -1369,6 +1403,7 @@ describe('POST …/messages — the 202 names the reply and bounds the turn', ()
           tags: ['chat'],
         },
       ],
+      modelsWithoutTools: [],
       harnesses: [],
       voice: { ttsAvailable: false, transcriptionAvailable: false },
     } as never);

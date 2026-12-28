@@ -48,6 +48,7 @@ import {
   type ChatAutoRefusal,
   type ModelBand,
 } from '../../../../lib/chat';
+import { statesNoTools } from '../../../../lib/shared/providers/chat_turn_models.ts';
 import type { ActionCtx } from '../ctx';
 import { internal } from '../handler_names';
 import { walkChatCatalog } from './chat_catalog';
@@ -100,7 +101,13 @@ export async function resolveChatModel(
   const excluded = new Set(args.excludeProviders);
   const hits = (
     await walkChatCatalog(ctx, args.organizationId, credentials)
-  ).filter((hit) => !excluded.has(hit.connector.name));
+  ).filter(
+    (hit) =>
+      !excluded.has(hit.connector.name) &&
+      // A turn always offers tools, so a model whose listing says it takes
+      // none is no candidate, the admin's pin included.
+      !statesNoTools(hit.entry),
+  );
   // First-wins per (connector, id): two direct credentials serving the same
   // catalog produce identical entries, so the duplicate carries nothing.
   const providerByEntry = new Map<ModelCatalogEntry, string>();

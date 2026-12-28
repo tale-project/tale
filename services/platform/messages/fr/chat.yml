@@ -604,6 +604,7 @@ errorHintCreditExhausted: Le fournisseur d'IA n'a plus de crédits. Choisis un
 errorHintMissingApiKey: Aucune clé API configurée pour ce workspace.
 errorHintModelNotFound: Le modèle sélectionné est introuvable ou indisponible.
   Contacte ton administrateur.
+errorHintModelNoTools: Ce modèle ne peut pas utiliser les outils dont le chat a besoin, comme la recherche dans les connaissances. Choisis un autre modèle.
 errorHintOutputCapTooHigh:
   Le plafond de tokens en sortie de ce modèle ne laisse
   pas de place pour le prompt (ou dépasse ce que le modèle prend en charge).

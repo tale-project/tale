@@ -146,6 +146,52 @@ describe('resolveModel', () => {
     ).rejects.toMatchObject({ data: { code: 'CHAT_MODEL_UNKNOWN' } });
   });
 
+  const phi = (provider: string, over: Record<string, unknown> = {}) => ({
+    id: 'microsoft/phi-4',
+    provider,
+    tags: ['chat'],
+    supportsTools: false,
+    supportsVision: false,
+    toolSupportStated: true,
+    contextWindow: 16_384,
+    ...over,
+  });
+
+  it('refuses a model whose listing says it takes no tools by that reason', async () => {
+    connectors({ name: 'openrouter', models: [] });
+    vi.mocked(getServableCatalog).mockResolvedValue([phi('openrouter')]);
+    const refusal = {
+      data: {
+        code: 'CHAT_MODEL_TOOLS_UNSUPPORTED',
+        message: expect.stringContaining('microsoft/phi-4'),
+      },
+    };
+    await expect(
+      resolveModel(ctx, 'org-1', 'microsoft/phi-4', 'openrouter', true),
+    ).rejects.toMatchObject(refusal);
+    await expect(
+      resolveModel(ctx, 'org-1', 'microsoft/phi-4'),
+    ).rejects.toMatchObject(refusal);
+  });
+
+  it('serves a model whose listing does not say whether it takes tools', async () => {
+    connectors({ name: 'custom', models: [] });
+    vi.mocked(getServableCatalog).mockResolvedValue([
+      phi('custom', { toolSupportStated: undefined }),
+    ]);
+    const resolved = await resolveModel(ctx, 'org-1', 'microsoft/phi-4');
+    expect(resolved.connector.name).toBe('custom');
+  });
+
+  it('without a provider, takes the connector that serves the id with tools', async () => {
+    connectors({ name: 'bare', models: [] }, { name: 'tooled', models: [] });
+    vi.mocked(getServableCatalog).mockImplementation(async (c) => [
+      phi(c.name, { supportsTools: c.name === 'tooled' }),
+    ]);
+    const resolved = await resolveModel(ctx, 'org-1', 'microsoft/phi-4');
+    expect(resolved.connector.name).toBe('tooled');
+  });
+
   it('keeps serving chat deployment names from a catalog-less credential', async () => {
     const actual =
       await vi.importActual<typeof import('./servable_catalog')>(

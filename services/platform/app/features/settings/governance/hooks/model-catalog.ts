@@ -88,6 +88,7 @@ export function useListProviders(organizationId: string): {
           displayName: model.id,
           tags: model.tags,
           supportsTools: model.supportsTools,
+          toolSupportStated: model.toolSupportStated === true,
           outputsMedia: model.outputsMedia === true,
         })),
       }));

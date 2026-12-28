@@ -23,6 +23,7 @@ function walk(answer: Partial<DirectServingWalk>): DirectServingWalk {
     unreachable: [],
     wireRefused: [],
     anthropicRefused: [],
+    toolsRefused: [],
     rows: new Map(),
     ...answer,
   };

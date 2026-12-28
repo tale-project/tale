@@ -48,6 +48,8 @@ export interface ProviderCatalogModel {
   provider: string;
   tags: string[];
   supportsTools: boolean;
+  /** The listing says whether the model takes tools. */
+  toolSupportStated?: boolean;
   supportsVision: boolean;
   contextWindow: number;
 }

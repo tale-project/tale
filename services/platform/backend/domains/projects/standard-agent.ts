@@ -14,7 +14,10 @@ import {
   harnessRunsModel,
 } from '../../../lib/shared/providers/resolve_execution.ts';
 import { getOrganizationDefaultLocale } from '../../../lib/shared/utils/get-organization-default-locale.ts';
-import type { ComposerModelOption } from '../../core/chat/composer.ts';
+import {
+  type ComposerModelOption,
+  optionAnswersChatTurns,
+} from '../../core/chat/composer.ts';
 import { catalogString } from '../../core/i18n/catalog.ts';
 import { loadHarnesses } from '../../core/lib/providers/load_system_config.ts';
 import { readGovernancePolicyForOrg } from '../../lib/org-config.ts';
@@ -153,10 +156,11 @@ function boundHarness(option: ComposerModelOption): string | undefined {
  * runtime runs a model only as `harnessFits` says it can (`harnessRunsModel`):
  * a model whose tools work only on the Responses API on a runtime that speaks
  * it, a model served through Anthropic's API on a runtime whose tools survive
- * it.
+ * it. A model whose listing says it takes no tools runs no agent, pinned or
+ * automatic.
  */
 export function chooseStandardAgentServing(
-  options: readonly ComposerModelOption[],
+  listed: readonly ComposerModelOption[],
   config: Pick<StandardAgentConfig, 'harness' | 'providerSlug' | 'modelId'>,
   eligibleHarnesses: readonly string[],
   harnessFits: ReadonlyMap<string, HarnessModelFit>,
@@ -167,6 +171,7 @@ export function chooseStandardAgentServing(
   ) {
     return { ok: false, refusal: 'harness-invalid' };
   }
+  const options = listed.filter(optionAnswersChatTurns);
   const defaultHarness = eligibleHarnesses.includes(
     STANDARD_AGENT_DEFAULT_HARNESS,
   )

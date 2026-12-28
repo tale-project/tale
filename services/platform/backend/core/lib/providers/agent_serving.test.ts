@@ -453,6 +453,38 @@ describe('non-chat catalog entries never serve agent turns', () => {
     ).rejects.toThrow(/cannot serve/);
   });
 
+  it.each([{ modelProvider: 'openrouter' }, {}])(
+    'refuses a model whose listing says it takes no tools by that reason (%o)',
+    async (pin) => {
+      credentials = { openrouter: DIRECT };
+      const listed = {
+        id: 'microsoft/phi-4',
+        provider: 'openrouter',
+        tags: ['chat'],
+        contextWindow: 16_384,
+        supportsTools: false,
+        supportsVision: false,
+      };
+      const args = {
+        organizationId: ORG,
+        model: 'microsoft/phi-4',
+        harness: 'claude-code',
+        ...pin,
+      };
+      getProviderCatalog.mockResolvedValue([
+        { ...listed, toolSupportStated: true },
+      ]);
+      await expect(
+        resolveWorkflowAgentServing(ctx, args),
+      ).rejects.toMatchObject({ code: 'CHAT_MODEL_TOOLS_UNSUPPORTED' });
+      // A listing that does not say costs the model nothing.
+      getProviderCatalog.mockResolvedValue([listed]);
+      await expect(
+        resolveWorkflowAgentServing(ctx, args),
+      ).resolves.toBeDefined();
+    },
+  );
+
   it('does not replace an exact STT reference with an equivalent chat model', async () => {
     credentials = { openrouter: DIRECT };
     getProviderCatalog.mockResolvedValue([

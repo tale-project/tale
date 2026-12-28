@@ -690,6 +690,23 @@ seconds, when it named one. Nothing of the site's own words reaches the model.
 - **Example**: The site answers `429` with no `Retry-After` → the step reads the same, and the
   assistant is told only that the request was too many.
 
+### CHAT-R53 · Chat offers only models that can take its tools
+
+Every message offers the model Tale's tools, knowledge search at least, and never runs without
+them. A model whose provider's listing says it takes no tools is therefore in no chat or agent
+model list, and Auto never picks it. A model whose listing does not say stays listed and is offered
+every tool. A message, an agent or a setting that names a model without tools is refused with that
+reason before anything is saved, and Tale never switches to another model instead. The model
+endpoints for API keys and an automation's `llm` step keep these models: they send tools only when
+the caller does.
+
+- **Example**: OpenRouter lists Phi 4 without tools → Mia does not find it in the model picker, and
+  a message sent to it through the API is refused with `CHAT_MODEL_TOOLS_UNSUPPORTED`.
+- **Example**: A company's own server lists its models without saying whether they take tools → Mia
+  finds them all in the picker.
+- **Example**: A provider answers that no endpoint supports tools → the reply says the model can't
+  use the tools chat needs and asks Mia to pick another, not that the model was not found.
+
 ## Not yet
 
 - **An organization switch for the settings tools**: Governance cannot turn off the chat's

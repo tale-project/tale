@@ -237,6 +237,7 @@ describe('shipped static model catalogs', () => {
     const family = {
       tags: ['chat'],
       supportsTools: true,
+      toolSupportStated: true,
       supportsVision: true,
       contextWindow: 1_050_000,
       maxOutputTokens: 128_000,

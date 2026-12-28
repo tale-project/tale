@@ -512,6 +512,10 @@ runFailure:
       title: Das Modell gibt es nicht
       explanation: Der Anbieter kennt dieses Modell nicht.
       fix: Wähle ein Modell aus der Liste.
+    model_no_tools:
+      title: Das Modell nimmt keine Werkzeuge an
+      explanation: Ein Agent-Schritt gibt dem Modell immer Werkzeuge, und dieses nimmt keine an.
+      fix: Wähle ein Modell, das Werkzeuge verwenden kann.
     unsupported_parameter:
       title: Das Modell lehnte eine Einstellung ab
       explanation: Dieses Modell unterstützt eine Einstellung nicht.

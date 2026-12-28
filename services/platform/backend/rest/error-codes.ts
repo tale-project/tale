@@ -56,6 +56,9 @@ export const REST_ERROR_CODES = [
   'BUDGET_EXCEEDED',
   'CHAT_MODEL_AMBIGUOUS',
   'CHAT_MODEL_NOT_ON_PROVIDER',
+  // A model whose listing says it takes no tools, named for a message, an
+  // agent, an automation's agent step or a policy: each always offers some.
+  'CHAT_MODEL_TOOLS_UNSUPPORTED',
   'CHAT_MODEL_UNKNOWN',
   'CHAT_PROVIDER_UNKNOWN',
   'CHAT_THREAD_ARCHIVED',

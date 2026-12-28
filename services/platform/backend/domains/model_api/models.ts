@@ -6,6 +6,7 @@ import type { Sql } from 'postgres';
 
 import {
   type ComposerModelOption,
+  optionAnswersChatTurns,
   servedByDirectCredential,
 } from '../../core/chat/composer.ts';
 import { resolveProvidersForOrg } from '../../core/lib/providers/org_providers.ts';
@@ -39,6 +40,8 @@ export interface ModelApiModel {
   modelId: string;
   label: string;
   vision: boolean;
+  /** A request may carry tools: false only when the model's listing says it
+   * takes none, never because a listing does not say. */
   tools: boolean;
   contextWindow: number;
   maxOutputTokens?: number;
@@ -79,7 +82,7 @@ function toModel(
     modelId: option.id,
     label: option.label,
     vision: option.vision === true,
-    tools: option.tools,
+    tools: optionAnswersChatTurns(option),
     contextWindow: option.contextWindow,
     ...(option.maxOutputTokens !== undefined
       ? { maxOutputTokens: option.maxOutputTokens }

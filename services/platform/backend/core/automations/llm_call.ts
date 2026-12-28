@@ -25,6 +25,7 @@ import type { ModelCatalogEntry } from '@tale/shared/schemas/providers';
 import { estimateCostCents } from '../../../lib/chat/turn';
 import { estimateTokens } from '../../../lib/chat/types';
 import { compileSchema } from '../../../lib/engine/core/validate/schema';
+import { modelToolsRefusal } from '../../../lib/shared/providers/chat_turn_models';
 import type { HarnessModelFit } from '../../../lib/shared/providers/resolve_execution';
 import { EmptyReplyError } from '../automations_builder/chat_wire';
 import {
@@ -113,6 +114,9 @@ export async function resolveServingTarget(
   }
   if (walk.anthropicRefused.length > 0) {
     throw new Error(`${anthropicModelsRefusal(modelId)}${detail}`);
+  }
+  if (walk.toolsRefused.length > 0) {
+    throw new Error(`${modelToolsRefusal(modelId)}${detail}`);
   }
   throw new Error(
     `no configured provider serves model "${modelId}" — an llm node's model must be listed in a connected provider's catalog and permitted by its credential${detail}`,

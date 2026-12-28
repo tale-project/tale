@@ -604,6 +604,7 @@ errorHintCreditExhausted: Der KI-Anbieter hat kein Guthaben mehr. Wähl ein
 errorHintMissingApiKey: Für diesen Arbeitsbereich ist noch kein API-Schlüssel konfiguriert.
 errorHintModelNotFound: Das ausgewählte Modell wurde nicht gefunden oder ist
   nicht verfügbar. Kontaktiere deinen Administrator.
+errorHintModelNoTools: Dieses Modell kann die Werkzeuge nicht verwenden, die der Chat braucht, etwa die Wissenssuche. Wähl ein anderes Modell.
 errorHintOutputCapTooHigh: Die maximalen Ausgabe-Tokens dieses Modells lassen
   keinen Platz für den Prompt (oder liegen über dem, was das Modell
   unterstützt). Versuche es erneut — Tale löscht einen fehlerhaften Cache-Wert

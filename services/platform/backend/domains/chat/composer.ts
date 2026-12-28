@@ -5,6 +5,7 @@ import type { Sql } from 'postgres';
 import { harnessModelFit } from '../../../lib/shared/providers/resolve_execution.ts';
 import {
   collectComposerOptions,
+  optionAnswersChatTurns,
   type ComposerModelOption,
 } from '../../core/chat/composer.ts';
 import { listConnectorSummaries } from '../../core/connector_credentials/connector_catalog.ts';
@@ -194,11 +195,13 @@ async function walkGovernedChatModels(
 }
 
 /**
- * The chat models a member may send to, as the composer lists them — each
- * provider's servable catalog (its active default credential, the
- * credential's model allowlist applied), one entry per (provider, model),
- * filtered by the member's model access. The listing the model endpoints for
- * API keys narrow to what their gateway can serve.
+ * The conversational models a member may use — each provider's servable
+ * catalog (its active default credential, the credential's model allowlist
+ * applied), one entry per (provider, model), filtered by the member's model
+ * access. The listing the model endpoints for API keys narrow to what their
+ * gateway can serve. It holds models that take no tools, which relay a
+ * caller's own request but answer no turn of Tale's: a caller that lists
+ * models for chat or an agent applies `optionAnswersChatTurns`.
  */
 export async function listGovernedChatModels(
   sql: Sql,
@@ -209,15 +212,18 @@ export async function listGovernedChatModels(
 
 /**
  * The chat models the organization serves to its members as a whole — the
- * composer's listing under the access every member has — for a choice made
- * for the organization rather than for one person: the model a shipped
- * pack is given when the one it names is not served.
+ * composer's listing, models without tools left out, under the access every
+ * member has — for a choice made for the organization rather than for one
+ * person: the model a shipped pack is given when the one it names is not
+ * served.
  */
 export async function listOrganizationChatModels(
   sql: Sql,
   organizationId: string,
 ): Promise<ComposerModelOption[]> {
-  return (await walkGovernedChatModels(sql, { organizationId })).models;
+  return (await walkGovernedChatModels(sql, { organizationId })).models.filter(
+    optionAnswersChatTurns,
+  );
 }
 
 /** One harness the managed lane can run, as the agent pickers list it. */
@@ -260,7 +266,12 @@ export async function listComposerModels(
   sql: Sql,
   args: { organizationId: string; userId: string },
 ): Promise<{
+  /** The models a chat message or an agent can be sent to. */
   models: ComposerModelOption[];
+  /** Conversational models whose listing says they take no tools: never
+   * offered for chat or an agent, but an automation's `llm` step runs on
+   * them, and a reference to one is refused by its reason. */
+  modelsWithoutTools: ComposerModelOption[];
   harnesses: ComposerHarnessRow[];
   voice: {
     ttsAvailable: boolean;
@@ -268,10 +279,11 @@ export async function listComposerModels(
     transcriptionUnavailableReason?: string;
   };
 }> {
-  const { models, ttsAvailable, shim } = await walkGovernedChatModels(
-    sql,
-    args,
-  );
+  const {
+    models: listed,
+    ttsAvailable,
+    shim,
+  } = await walkGovernedChatModels(sql, args);
   const transcription = await inspectTranscriptionModels(
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the resolver uses the shared provider and governance shim reads
     shim as unknown as Parameters<typeof inspectTranscriptionModels>[0],
@@ -279,7 +291,10 @@ export async function listComposerModels(
   );
 
   return {
-    models,
+    models: listed.filter(optionAnswersChatTurns),
+    modelsWithoutTools: listed.filter(
+      (option) => !optionAnswersChatTurns(option),
+    ),
     harnesses: listManagedHarnesses(),
     voice: {
       ttsAvailable,

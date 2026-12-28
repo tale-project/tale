@@ -333,6 +333,7 @@ beforeEach(() => {
   mocks.listChatAgents.mockResolvedValue([{ id: AGENT.id, name: AGENT.name }]);
   mocks.listComposerModels.mockResolvedValue({
     models: [MODEL, RESPONSES_MODEL],
+    modelsWithoutTools: [],
     harnesses: HARNESSES,
   });
   mocks.listProjectCapabilities.mockResolvedValue({

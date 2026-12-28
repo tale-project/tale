@@ -574,6 +574,12 @@ export const modelCatalogEntrySchema = z
      * `embedding`, `text-to-speech`, …) — open vocabulary, additive. */
     tags: z.array(z.string().min(1).max(64)),
     supportsTools: z.boolean(),
+    /** Whether `supportsTools` is a fact somebody stated (the listing
+     * publishes the model's parameters, or Tale's own catalogs describe the
+     * model) rather than an assumption about a listing that does not say.
+     * Only a stated `supportsTools: false` keeps a model out of chat; absent
+     * reads as "not said". Set by the catalog loaders, never by hand. */
+    toolSupportStated: z.boolean().optional(),
     /** Function tools require this API even when the model also accepts
      * plain text through Chat Completions. Absent preserves the provider's
      * existing tool wire. This is a model capability, not an auth method:

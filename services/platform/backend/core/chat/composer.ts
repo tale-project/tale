@@ -20,7 +20,10 @@
  * custom connectors is filesystem work.
  */
 
-import { answersChatTurns } from '../../../lib/shared/providers/chat_turn_models';
+import {
+  relaysChatRequests,
+  statesNoTools,
+} from '../../../lib/shared/providers/chat_turn_models';
 import { servedByAnthropicApi } from '../lib/providers/anthropic_api';
 import { walkChatCatalog } from '../lib/providers/chat_catalog';
 
@@ -116,6 +119,9 @@ export interface ComposerModelOption {
   vision?: boolean;
   /** The model accepts function tools (catalog `supportsTools`). */
   tools: boolean;
+  /** `tools` is what the model's listing states, not an assumption about a
+   * listing that does not say (catalog `toolSupportStated`). */
+  toolsStated?: true;
   /** Its function tools work only on the Responses API (catalog
    * `toolCallingApi`): direct chat calls it there, an agent harness only
    * when it speaks that wire, and the Chat Completions model endpoints not
@@ -133,6 +139,21 @@ export interface ComposerModelOption {
   /** The catalog's capability tags (`chat`, `vision`, …) — open vocabulary. */
   tags: readonly string[];
 }
+
+/** Whether a listed model can answer a turn of Tale's own, which always
+ * offers tools: `answersChatTurns` for an entry this projection already
+ * took. Every chat and agent listing applies it; the model endpoints for API
+ * keys and an automation's `llm` step, which send the caller's own request,
+ * do not. */
+export function optionAnswersChatTurns(
+  option: Pick<ComposerModelOption, 'tools' | 'toolsStated'>,
+): boolean {
+  return !statesNoTools({
+    supportsTools: option.tools,
+    toolSupportStated: option.toolsStated,
+  });
+}
+
 /** Whether a listed model is served by a direct credential (api-key/env) —
  * the only credentials a call outside a sandbox can use (the REST chat send,
  * the model endpoints for API keys): a subscription model runs only inside
@@ -168,10 +189,12 @@ export function collectComposerOptions(
     ) {
       ttsAvailable = true;
     }
-    // The picker lists conversational models only — a TTS or embedding
-    // entry is a capability, not something a turn can be sent to, and nor
-    // is an image generator that takes no tools.
-    if (!answersChatTurns(entry)) continue;
+    // Conversational models only: a TTS or embedding entry is a capability,
+    // not something a conversation can be sent to, and nor is an image
+    // generator that takes no tools. A text model without tools stays, for
+    // the callers that relay a request of their own; the chat listings leave
+    // it out (`optionAnswersChatTurns`).
+    if (!relaysChatRequests(entry)) continue;
     const key = `${connector.name} ${entry.id}`;
     if (byId.has(key)) continue;
     byId.set(key, {
@@ -192,6 +215,7 @@ export function collectComposerOptions(
         : {}),
       ...(entry.supportsVision ? { vision: true } : {}),
       tools: entry.supportsTools,
+      ...(entry.toolSupportStated === true ? { toolsStated: true } : {}),
       ...(entry.toolCallingApi !== undefined
         ? { toolCallingApi: entry.toolCallingApi }
         : {}),

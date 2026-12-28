@@ -10,6 +10,10 @@ import {
   type TurnFinishReason,
 } from '../../lib/chat/types.ts';
 import { decodeChatError } from '../../lib/shared/chat-errors.ts';
+import {
+  MODEL_TOOLS_UNSUPPORTED_CODE,
+  modelToolsRefusal,
+} from '../../lib/shared/providers/chat_turn_models.ts';
 import { localeTagSchema } from '../../lib/shared/utils/locale-tag.ts';
 import { isRecord } from '../../lib/utils/type-utils.ts';
 import { servedByDirectCredential } from '../core/chat/composer.ts';
@@ -294,11 +298,40 @@ export function createThreadRestRoutes(deps: { sql: Sql }): Hono<RestEnv> {
    * send is checked against the SAME projection, so the caller is held to
    * exactly what `GET /models` told them. */
   const restModels = async (c: Context<RestEnv>) => {
-    const { models } = await listComposerModels(deps.sql, {
+    const { models, modelsWithoutTools } = await listComposerModels(deps.sql, {
       organizationId: c.get('organizationId'),
       userId: c.get('userId'),
     });
-    return models.filter(servedByDirectCredential);
+    return {
+      models: models.filter(servedByDirectCredential),
+      /** Not listed: a message always offers tools. Kept so that a send
+       * naming one is refused by that reason. */
+      withoutTools: modelsWithoutTools.filter(servedByDirectCredential),
+    };
+  };
+
+  /** The 400 for a send that names a model without tools, or null. A model
+   * another provider serves with tools is only refused on the provider that
+   * was named. */
+  const refuseModelWithoutTools = (
+    c: Context<RestEnv>,
+    listing: Awaited<ReturnType<typeof restModels>>,
+    modelId: string,
+    providerSlug: string | undefined,
+  ): Response | null => {
+    const named = (model: { id: string; providerSlug: string }) =>
+      model.id === modelId &&
+      (providerSlug === undefined || model.providerSlug === providerSlug);
+    if (listing.models.some(named) || !listing.withoutTools.some(named)) {
+      return null;
+    }
+    return c.json(
+      {
+        error: `${modelToolsRefusal(modelId)} GET /api/v1/models lists the models this key can send to.`,
+        code: MODEL_TOOLS_UNSUPPORTED_CODE,
+      },
+      400,
+    );
   };
 
   /** The listing carries what a client needs to CHOOSE — context window,
@@ -321,7 +354,7 @@ export function createThreadRestRoutes(deps: { sql: Sql }): Hono<RestEnv> {
 
   app.get('/models', noQuery, async (c) => {
     try {
-      const models = await restModels(c);
+      const { models } = await restModels(c);
       const harnesses = await restHarnesses(c);
       const governance = await resolveModelGovernanceForUser(deps.sql, {
         organizationId: c.get('organizationId'),
@@ -379,7 +412,7 @@ export function createThreadRestRoutes(deps: { sql: Sql }): Hono<RestEnv> {
    * is one `GET /models` lists; otherwise the 400 naming what is wrong. */
   const refuseUnlistedProvider = (
     c: Context<RestEnv>,
-    models: Awaited<ReturnType<typeof restModels>>,
+    models: Awaited<ReturnType<typeof restModels>>['models'],
     modelId: string,
     providerSlug: string,
   ): Response | null => {
@@ -414,7 +447,7 @@ export function createThreadRestRoutes(deps: { sql: Sql }): Hono<RestEnv> {
    * channel; a model two providers serve needs the caller to pick one. */
   const resolveModelProvider = (
     c: Context<RestEnv>,
-    models: Awaited<ReturnType<typeof restModels>>,
+    models: Awaited<ReturnType<typeof restModels>>['models'],
     modelId: string,
   ): string | Response => {
     const providers = [
@@ -1004,9 +1037,17 @@ export function createThreadRestRoutes(deps: { sql: Sql }): Hono<RestEnv> {
       // Either way the pair leaves here resolved: the provider the caller
       // named, checked, or the one the listing serves the model from.
       let providerSlug: string;
-      let models: Awaited<ReturnType<typeof restModels>>;
+      let models: Awaited<ReturnType<typeof restModels>>['models'];
       try {
-        models = await restModels(c);
+        const listing = await restModels(c);
+        models = listing.models;
+        const withoutTools = refuseModelWithoutTools(
+          c,
+          listing,
+          body.model,
+          body.providerSlug,
+        );
+        if (withoutTools) return withoutTools;
         if (body.providerSlug !== undefined) {
           const refusal = refuseUnlistedProvider(
             c,

@@ -143,6 +143,7 @@ describe('GET /models', () => {
           tags: ['chat'],
         },
       ],
+      modelsWithoutTools: [],
       harnesses: [],
       voice: { ttsAvailable: false, transcriptionAvailable: false },
     });
@@ -174,6 +175,7 @@ describe('GET /models', () => {
   it('returns an empty list when no model is available', async () => {
     vi.mocked(listComposerModels).mockResolvedValue({
       models: [],
+      modelsWithoutTools: [],
       harnesses: [],
       voice: { ttsAvailable: false, transcriptionAvailable: false },
     });

@@ -600,6 +600,7 @@ errorHintCreditExhausted: The AI provider is out of credits. Pick a model from
 errorHintMissingApiKey: No API key configured for this workspace.
 errorHintModelNotFound: The selected model was not found or is unavailable.
   Contact your administrator.
+errorHintModelNoTools: This model can't use the tools chat needs, such as knowledge search. Pick another model.
 errorHintOutputCapTooHigh:
   This model's max output tokens leave no room for the
   prompt (or exceed what the model supports). Try again — Tale clears a bad

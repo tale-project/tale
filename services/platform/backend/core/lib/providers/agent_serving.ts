@@ -38,7 +38,12 @@ import {
   modelIdsEquivalent,
 } from '@tale/shared/utils/model-ref';
 
-import { answersChatTurns } from '../../../../lib/shared/providers/chat_turn_models';
+import {
+  ModelToolsRefusedError,
+  modelToolsRefusal,
+  relaysChatRequests,
+  statesNoTools,
+} from '../../../../lib/shared/providers/chat_turn_models';
 import { isStandardGatewayProvider } from '../../../../lib/shared/providers/gateway_standard_providers';
 import {
   buildHarnessTable,
@@ -268,17 +273,18 @@ function describe(error: unknown): string {
 
 /** Keep an exact non-chat reference a refusal; dialect matching must not
  * silently replace an STT model with a similarly named conversational one.
- * An image generator that takes no tools is no chat model to an agent
- * either: its turns offer tools. */
+ * A model found here may still take no tools: a caller that offers some asks
+ * `statesNoTools` and refuses it by that reason. */
 function findChatModel(
   catalog: readonly ModelCatalogEntry[],
   modelId: string,
 ): ModelCatalogEntry | undefined {
   const exact = catalog.find((candidate) => candidate.id === modelId);
-  if (exact !== undefined) return answersChatTurns(exact) ? exact : undefined;
+  if (exact !== undefined) return relaysChatRequests(exact) ? exact : undefined;
   return catalog.find(
     (candidate) =>
-      answersChatTurns(candidate) && modelIdsEquivalent(candidate.id, modelId),
+      relaysChatRequests(candidate) &&
+      modelIdsEquivalent(candidate.id, modelId),
   );
 }
 
@@ -295,6 +301,9 @@ export interface DirectServingWalk {
   /** Connectors that serve the model through Anthropic's API, which the
    * turn's harness cannot run (its yml's `anthropicModels: false`). */
   anthropicRefused: string[];
+  /** Connectors whose listing says the model takes no tools, which an agent
+   * turn always offers. Empty for a plain LLM call. */
+  toolsRefused: string[];
   rows: Map<string, unknown>;
 }
 
@@ -358,6 +367,7 @@ export async function walkDirectServing(
   const unreachable: string[] = [];
   const wireRefused: string[] = [];
   const anthropicRefused: string[] = [];
+  const toolsRefused: string[] = [];
   const rows = new Map<string, unknown>();
   for (const connector of connectors) {
     const row: unknown = await ctx.runQuery(
@@ -383,6 +393,10 @@ export async function walkDirectServing(
     }
     const entry = findChatModel(catalog, modelId);
     if (entry === undefined) continue;
+    if (fit !== undefined && statesNoTools(entry)) {
+      toolsRefused.push(connector.name);
+      continue;
+    }
     if (
       fit !== undefined &&
       !harnessRunsModel(
@@ -406,10 +420,18 @@ export async function walkDirectServing(
       unreachable,
       wireRefused,
       anthropicRefused,
+      toolsRefused,
       rows,
     };
   }
-  return { target: null, unreachable, wireRefused, anthropicRefused, rows };
+  return {
+    target: null,
+    unreachable,
+    wireRefused,
+    anthropicRefused,
+    toolsRefused,
+    rows,
+  };
 }
 
 /**
@@ -531,6 +553,9 @@ export async function resolvePinnedAgentServing(
     if (walk.anthropicRefused.length > 0) {
       throw new Error(anthropicModelsRefusal(args.model, args.harness));
     }
+    if (walk.toolsRefused.length > 0) {
+      throw new ModelToolsRefusedError(args.model);
+    }
     const detail =
       walk.unreachable.length > 0
         ? ` (the catalog for ${walk.unreachable.map((name) => `"${name}"`).join(', ')} was unreachable)`
@@ -564,6 +589,7 @@ export async function resolvePinnedAgentServing(
       `provider "${pinned}" does not list model "${args.model}" in its catalog — edit the agent's model`,
     );
   }
+  if (statesNoTools(entry)) throw new ModelToolsRefusedError(entry.id);
   if (!supportsToolCallingWire(entry, harnessGatewayWire(args.harness))) {
     throw new Error(
       `model "${entry.id}" requires the Responses API for tools; harness "${args.harness}" cannot serve it`,
@@ -652,6 +678,7 @@ export async function resolveWorkflowAgentServing(
 
   const unreachable = [...direct.unreachable];
   const refusals: string[] = [];
+  let toolsRefused = direct.toolsRefused.length > 0;
   for (const connector of connectors) {
     const row = readAgentDefaultCredentialRow(direct.rows.get(connector.name));
     if (row === null || row.status !== 'active') continue;
@@ -688,6 +715,10 @@ export async function resolveWorkflowAgentServing(
     }
     const entry = findChatModel(catalog, args.model);
     if (entry === undefined) continue;
+    if (statesNoTools(entry)) {
+      toolsRefused = true;
+      continue;
+    }
     if (!supportsToolCallingWire(entry, harnessGatewayWire(args.harness))) {
       refusals.push(
         `"${connector.name}": model "${entry.id}" requires the Responses API for tools; harness "${args.harness}" cannot serve it`,
@@ -735,6 +766,16 @@ export async function resolveWorkflowAgentServing(
   if (direct.anthropicRefused.length > 0) {
     throw new Error(
       `${anthropicModelsRefusal(args.model, args.harness)}${unreachableDetail}${refusalDetail}`,
+    );
+  }
+  if (toolsRefused) {
+    // Another connector may list the model with tools: only when every
+    // catalog was read is the model itself the reason.
+    if (unreachable.length === 0 && refusals.length === 0) {
+      throw new ModelToolsRefusedError(args.model);
+    }
+    throw new Error(
+      `${modelToolsRefusal(args.model)}${unreachableDetail}${refusalDetail}`,
     );
   }
   throw new Error(

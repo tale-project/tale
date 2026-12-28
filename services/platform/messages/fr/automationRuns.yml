@@ -512,6 +512,10 @@ runFailure:
       title: Le modèle n’existe pas
       explanation: Le fournisseur ne connaît pas ce modèle.
       fix: Choisis un modèle dans la liste.
+    model_no_tools:
+      title: Le modèle n’accepte aucun outil
+      explanation: Une étape d’agent donne toujours des outils au modèle, et celui-ci n’en accepte aucun.
+      fix: Choisis un modèle qui accepte des outils.
     unsupported_parameter:
       title: Le modèle a refusé un réglage
       explanation: Ce modèle ne prend pas en charge un réglage.

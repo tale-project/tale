@@ -67,6 +67,38 @@ export interface ChatContract {
     kind: 'action';
     args: { organizationId: string };
     returns: {
+      /** Conversational models that take no tools: only an automation's
+       * `llm` step runs on them. */
+      modelsWithoutTools: Array<{
+        reasoning?: {
+          toolsRequireOff?: boolean;
+          knob: 'effort' | 'budget-tokens';
+        };
+        vision?: boolean;
+        /** Its function tools work only on the Responses API. */
+        toolCallingApi?: 'responses';
+        /** A harness calling it reaches Anthropic's Messages API. */
+        anthropicApi?: true;
+        id: string;
+        providerSlug: string;
+        label: string;
+        providerLabel: string;
+        credential:
+          | { authMethod: 'api-key' }
+          | { authMethod: 'env' }
+          | {
+              authMethod: 'subscription-key';
+              constraints: { harness: string; execution: 'sandbox' };
+            }
+          | {
+              authMethod: 'subscription-broker';
+              constraints: { harness: string; execution: 'sandbox' };
+            }
+          | {
+              authMethod: 'device-login';
+              constraints: { harness: string; execution: 'sandbox' };
+            };
+      }>;
       models: Array<{
         reasoning?: {
           toolsRequireOff?: boolean;

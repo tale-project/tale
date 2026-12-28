@@ -23,7 +23,11 @@ import { assertSkillTeamsAssignable } from '../skills/errors.ts';
 import { maySkillPublishOrgWide } from '../skills/publish.ts';
 import { withSkillWriterLocks } from '../skills/writer-lock.ts';
 import { pgAutomationStore } from './dispatch-store.ts';
-import { bindProject, saveVersion } from './store.ts';
+import {
+  assertAgentModelsTakeTools,
+  bindProject,
+  saveVersion,
+} from './store.ts';
 
 /**
  * The pg wiring of the shared upload lane (`upload_impl.ts`): the staged
@@ -109,6 +113,12 @@ export async function uploadAutomationPg(
       // engine, so an upload learns about an unserved model (and an
       // unknown subautomation) the way a save does.
       validationStore: uploadValidationStore(sql, auth),
+      assertAgentModels: (document) =>
+        assertAgentModelsTakeTools(sql, {
+          organizationId: auth.organizationId,
+          name: nameOfDocument(document),
+          document,
+        }),
       storeSave: async (saveArgs) =>
         await saveVersion(sql, {
           organizationId: auth.organizationId,

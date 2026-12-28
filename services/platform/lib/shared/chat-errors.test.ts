@@ -236,6 +236,24 @@ describe('classifyChatErrorCode', () => {
     ).toBe('model_not_found');
   });
 
+  it('classifies a refusal of the tools as model_no_tools, ahead of its 404', () => {
+    expect(
+      classifyChatErrorCode({
+        status: 404,
+        message:
+          'The model provider answered 404: {"error":{"message":"No endpoints found that support tool use. Try disabling \\"rag_search\\".","code":404}}',
+      }),
+    ).toBe('model_no_tools');
+    expect(
+      classifyChatErrorCode({
+        data: {
+          code: 'CHAT_MODEL_TOOLS_UNSUPPORTED',
+          message: 'Model "m" takes no tools.',
+        },
+      }),
+    ).toBe('model_no_tools');
+  });
+
   it('distinguishes unreachable host from transient provider error', () => {
     expect(classifyChatErrorCode({ code: 'ECONNREFUSED' })).toBe(
       'provider_unreachable',

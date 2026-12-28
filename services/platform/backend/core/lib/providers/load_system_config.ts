@@ -264,7 +264,9 @@ export function loadProviderDefinitions(
 /**
  * Load the shipped static model catalogs (`models/<provider>/models.yml`),
  * keyed by provider slug. Every entry's `provider` must equal its directory
- * name — a catalog cannot smuggle entries for another provider.
+ * name — a catalog cannot smuggle entries for another provider. What a
+ * shipped catalog says about tools is stated, never assumed, so every entry
+ * is marked `toolSupportStated`.
  */
 export function loadStaticCatalogs(
   options: LoadSystemConfigOptions = {},
@@ -284,6 +286,7 @@ export function loadStaticCatalogs(
             `model "${entry.id}" declares provider "${entry.provider}" but lives in models/${file.stem}/`,
           );
         }
+        entry.toolSupportStated = true;
       }
       return entries;
     },

@@ -995,5 +995,18 @@
  * that password, which revokes the key. Keys made before the admin set the
  * password, and every key of a person whose password only reached its
  * rotation deadline, keep working.
+ *
+ * 3.59.0 — 2026-12-28: a model whose listing says it takes no tools is no
+ * chat model. `GET /api/v1/models` leaves it out, and naming one answers 400
+ * `CHAT_MODEL_TOOLS_UNSUPPORTED` where a message is sent, a project agent is
+ * created or changed, an automation's `agent` step is saved, or the default
+ * models or the standard agent are set; a model the saved automation or
+ * policy already names there stays saveable. Every message to such a model
+ * used to fail at the provider. `failureCode` and a message's `errorCode`
+ * gain `model_no_tools`, for a provider that refuses the tools itself; it
+ * counts toward a schedule's pause. The model endpoints for API keys keep
+ * listing these models, and refuse tools (`MODEL_API_TOOLS_UNSUPPORTED`) only
+ * for one whose listing says it takes none: a listing that does not say no
+ * longer costs a model its tools there. No request shape changes.
  */
-export const API_CONTRACT_VERSION = '3.58.0';
+export const API_CONTRACT_VERSION = '3.59.0';

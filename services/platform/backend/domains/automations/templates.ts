@@ -46,6 +46,7 @@ import { resolveModelReplacements } from './model-defaults.ts';
 import { automationVisible } from './project-visibility.ts';
 import {
   answerTriggerWrite,
+  assertAgentModelsTakeTools,
   assertTriggerValid,
   AutomationError,
   deployInTx,
@@ -671,6 +672,11 @@ export async function commitTemplateInstance(
       { connectors: prepared.missingConnectors },
     );
   }
+  await assertAgentModelsTakeTools(sql, {
+    organizationId,
+    name,
+    document: prepared.document,
+  });
   const written = await sql.begin(async (tx) => {
     const saved = await saveVersionInTx(tx, {
       organizationId,

@@ -152,3 +152,24 @@ describe('model ids', () => {
     expect(splitModelApiId('x/')).toBeNull();
   });
 });
+
+describe('models that take no tools', () => {
+  it('stay listed, and refuse tools only when the listing says so', async () => {
+    composer.listGovernedChatModels.mockResolvedValue([
+      option('openrouter', 'microsoft/phi-4', 'api-key', {
+        tools: false,
+        toolsStated: true,
+      }),
+      option('deepseek', 'unsaid', 'api-key', { tools: false }),
+    ]);
+    const models = await listModelApiModels({} as never, {
+      organizationId: 'org-1',
+      orgSlug: 'acme',
+      userId: 'user-1',
+    });
+    expect(models.map(({ modelId, tools }) => ({ modelId, tools }))).toEqual([
+      { modelId: 'microsoft/phi-4', tools: false },
+      { modelId: 'unsaid', tools: true },
+    ]);
+  });
+});

@@ -512,6 +512,10 @@ runFailure:
       title: The model doesn't exist
       explanation: The provider doesn't know this model.
       fix: Choose a model from the list.
+    model_no_tools:
+      title: The model takes no tools
+      explanation: An agent step always gives the model tools, and this model doesn't take any.
+      fix: Choose a model that takes tools.
     unsupported_parameter:
       title: The model refused a setting
       explanation: A setting isn't supported by this model.

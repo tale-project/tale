@@ -22,6 +22,7 @@ import {
   toModelOptions,
 } from '../../../lib/shared/harness-offer.ts';
 import { isAdminOrDeveloperRole } from '../../auth/membership.ts';
+import { optionAnswersChatTurns } from '../../core/chat/composer.ts';
 import { listConnectorSummaries } from '../../core/connector_credentials/connector_catalog.ts';
 import { loadHarnesses } from '../../core/lib/providers/load_system_config.ts';
 import { listAgentSecrets } from '../agent_secrets/service.ts';
@@ -118,9 +119,15 @@ async function listModels(
     const option = options[index];
     if (option === undefined) return [];
     const lane = laneOf(row.credential.authMethod);
-    const harnesses = runtimes
-      .filter((runtime) => offeredToHarness(option, runtime.harness, runtime))
-      .map((runtime) => runtime.harness);
+    // An agent always offers its tools, so a model whose listing says it
+    // takes none suits an llm step only.
+    const harnesses = optionAnswersChatTurns(row)
+      ? runtimes
+          .filter((runtime) =>
+            offeredToHarness(option, runtime.harness, runtime),
+          )
+          .map((runtime) => runtime.harness)
+      : [];
     const nodeTypes = [
       ...(lane === 'direct' ? ['llm'] : []),
       ...(harnesses.length > 0 ? ['agent'] : []),

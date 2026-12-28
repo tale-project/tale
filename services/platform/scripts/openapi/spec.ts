@@ -718,7 +718,8 @@ const runProperties: Record<string, Json> = {
       'failed the run at a write that may already have reached its service ' +
       'when the run was interrupted. The provider codes the chat surface documents ' +
       '(`credit_exhausted`, `auth_error`, `rate_limited`, ' +
-      '`provider_unreachable`, `provider_error`, `model_not_found`, …) — an ' +
+      '`provider_unreachable`, `provider_error`, `model_not_found`, ' +
+      '`model_no_tools`, …) — an ' +
       '`llm` node’s provider: the account or the provider, not the ' +
       'request. The agent codes (`harness_error`, `turn_crashed`, ' +
       '`session_gone`, `deadline`, `ask_expired`, `budget_exceeded`, …) — ' +
@@ -3763,7 +3764,8 @@ export function buildSpec(): Json {
         '(`PROJECT_AGENT_PROVIDER_UNKNOWN`) or a model it cannot call, or ' +
         'that only a subscription bound to another harness serves ' +
         '(`PROJECT_AGENT_MODEL_INVALID`) — `GET /api/v1/models` lists the ' +
-        'pairs; a tool grant outside the catalog ' +
+        'pairs; a model that takes no tools ' +
+        '(`CHAT_MODEL_TOOLS_UNSUPPORTED`); a tool grant outside the catalog ' +
         '(`PROJECT_AGENT_TOOL_UNKNOWN`), a skill the project cannot see ' +
         '(`PROJECT_AGENT_SKILL_UNKNOWN`), a connector the organization ' +
         'has not connected (`PROJECT_AGENT_CONNECTOR_UNKNOWN`), a secret ' +
@@ -6943,7 +6945,7 @@ export function buildSpec(): Json {
               minLength: 1,
               maxLength: 200,
               description:
-                'Model ID from GET /api/v1/models; never auto-selected. Checked at the door: without `providerSlug`, an id the list does not carry answers 400 `CHAT_MODEL_UNKNOWN` (and an id listed under several providers `CHAT_MODEL_AMBIGUOUS`); with a `providerSlug` the pair is judged instead — an unknown provider answers `CHAT_PROVIDER_UNKNOWN`, a listed provider that does not serve the id `CHAT_MODEL_NOT_ON_PROVIDER`.',
+                'Model ID from GET /api/v1/models; never auto-selected. Checked at the door: without `providerSlug`, an id the list does not carry answers 400 `CHAT_MODEL_UNKNOWN` (and an id listed under several providers `CHAT_MODEL_AMBIGUOUS`); with a `providerSlug` the pair is judged instead — an unknown provider answers `CHAT_PROVIDER_UNKNOWN`, a listed provider that does not serve the id `CHAT_MODEL_NOT_ON_PROVIDER`. A model whose listing says it takes no tools is not listed, and naming one answers 400 `CHAT_MODEL_TOOLS_UNSUPPORTED`: a message always offers the model tools.',
             },
             providerSlug: {
               type: 'string',
@@ -7025,7 +7027,7 @@ export function buildSpec(): Json {
             'a budget cap that binds the key holder is reached (`BUDGET_EXCEEDED`): nothing is queued, `data` names the cap — `scope`, `period`, `limitCode`, `used`, `limit`, `resetsAt` — and `Retry-After` the wait in whole seconds until its period resets',
           ),
           '400': errorResponse(
-            'Invalid body (`INVALID_BODY`), a model the list does not carry (`CHAT_MODEL_UNKNOWN`), a model listed under several providers with none named (`CHAT_MODEL_AMBIGUOUS`), an unknown providerSlug (`CHAT_PROVIDER_UNKNOWN`), or a provider that does not serve the model (`CHAT_MODEL_NOT_ON_PROVIDER`)',
+            'Invalid body (`INVALID_BODY`), a model the list does not carry (`CHAT_MODEL_UNKNOWN`), a model listed under several providers with none named (`CHAT_MODEL_AMBIGUOUS`), an unknown providerSlug (`CHAT_PROVIDER_UNKNOWN`), a provider that does not serve the model (`CHAT_MODEL_NOT_ON_PROVIDER`), or a model that takes no tools (`CHAT_MODEL_TOOLS_UNSUPPORTED`)',
           ),
         },
       },

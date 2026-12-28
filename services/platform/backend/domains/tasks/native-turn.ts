@@ -134,8 +134,10 @@ const FAILURE_BY_CHAT_ERROR: Partial<
   budget_exceeded: 'budget_exceeded',
   // The model is overloaded: the retry waits a minute, as a harness run's does.
   rate_limited: 'model_capacity',
-  // The agent's model is gone or not licensed: configuration, not a fault.
+  // The agent's model is gone, not licensed or takes no tools: configuration,
+  // not a fault.
   model_not_found: 'agent_model_missing',
+  model_no_tools: 'agent_model_missing',
   model_not_entitled: 'agent_model_missing',
   thread_busy: 'turn_crashed',
 };

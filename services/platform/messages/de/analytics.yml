@@ -322,6 +322,7 @@ chatHealth:
     model_not_entitled: Modell nicht im Tarif
     auth_error: Authentifizierungsfehler
     model_not_found: Modell nicht gefunden
+    model_no_tools: Modell ohne Werkzeuge
     unsupported_parameter: Parameter nicht unterstützt
     output_cap_too_high: Ausgabelimit zu hoch
     token_limit: Token-Limit

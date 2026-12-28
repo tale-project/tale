@@ -137,6 +137,7 @@ interface ProviderModel {
   displayName: string;
   tags: string[];
   supportsTools: boolean;
+  toolSupportStated?: boolean;
   outputsMedia?: boolean;
 }
 
@@ -506,14 +507,16 @@ function DefaultModelEditorContent({
             displayName: string;
             tags?: string[];
             supportsTools?: boolean;
+            toolSupportStated?: boolean;
             outputsMedia?: boolean;
           }) => ({
             id: m.id,
             displayName: m.displayName,
             tags: m.tags ?? [],
             // An unknown fact reads as tool-capable, as a catalog-less entry
-            // does: only a declared tool-less image generator is left out.
+            // does: only a model declared to take no tools is left out.
             supportsTools: m.supportsTools !== false,
+            toolSupportStated: m.toolSupportStated === true,
             outputsMedia: m.outputsMedia === true,
           }),
         ),

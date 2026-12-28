@@ -25,8 +25,10 @@
  * chat calls; so does a model that bills its input only (an embedding model
  * a listing does not describe reads as chat). Tool support is a SOFT filter —
  * the chat assistant ships tools, so tool-capable models are preferred, but
- * an all-`supportsTools: false` catalog (a listing that states parameters and
- * names tools for none of its models) must not make Auto unresolvable.
+ * an all-`supportsTools: false` catalog (a listing that does not say which
+ * models take tools) must not make Auto unresolvable. An entry whose listing
+ * SAYS it takes none never reaches this screen: the callers leave it out
+ * (`statesNoTools`).
  * Vision, by contrast, is HARD when the message carries images: picking a
  * blind model would silently drop the attachment.
  *

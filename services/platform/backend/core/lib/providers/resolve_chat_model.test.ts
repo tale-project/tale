@@ -453,3 +453,48 @@ describe('resolveChatModel — a provider that refused this turn', () => {
     expect(result).toEqual({ ok: false, refusal: 'no-chat-model' });
   });
 });
+
+describe('resolveChatModel — models that take no tools', () => {
+  const noTools = (stated: boolean): ModelCatalogEntry => ({
+    ...entry({ id: 'phi-4', provider: 'openrouter', tools: false }),
+    ...(stated && { toolSupportStated: true }),
+  });
+  const credentials: CredentialFacts[] = [
+    { providerSlug: 'openrouter', authMethod: 'api-key' },
+  ];
+  const pin = { providerName: 'openrouter', modelId: 'phi-4' };
+
+  it('never picks one its listing names as such, a default-model rule included', async () => {
+    mockedWalk.mockResolvedValue([
+      hit(noTools(true)),
+      hit(entry({ id: 'takes-tools', provider: 'openrouter' })),
+    ]);
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const result = await resolveChatModel(
+      fakeCtx(credentials, { defaultModel: pin }),
+      { ...BASE_ARGS, promptText: 'Hello' },
+    );
+    expect(result).toMatchObject({
+      ok: true,
+      pick: { modelId: 'takes-tools' },
+    });
+  });
+
+  it('answers with no model rather than one that would fail', async () => {
+    mockedWalk.mockResolvedValue([hit(noTools(true))]);
+    const result = await resolveChatModel(fakeCtx(credentials), {
+      ...BASE_ARGS,
+      promptText: 'Hello',
+    });
+    expect(result.ok).toBe(false);
+  });
+
+  it('still picks one whose listing does not say', async () => {
+    mockedWalk.mockResolvedValue([hit(noTools(false))]);
+    const result = await resolveChatModel(fakeCtx(credentials), {
+      ...BASE_ARGS,
+      promptText: 'Hello',
+    });
+    expect(result).toMatchObject({ ok: true, pick: { modelId: 'phi-4' } });
+  });
+});

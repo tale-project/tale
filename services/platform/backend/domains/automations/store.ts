@@ -57,6 +57,10 @@ import {
   EMITTED_EVENT_TYPES,
   isEmittedEventType,
 } from '../../../lib/shared/event-types.ts';
+import {
+  MODEL_TOOLS_UNSUPPORTED_CODE,
+  modelToolsRefusal,
+} from '../../../lib/shared/providers/chat_turn_models.ts';
 import { parseRunStarter } from '../../../lib/shared/run-starter.ts';
 import { storedTestReport } from '../../../lib/shared/schemas/automation-tests.ts';
 import { localDateIn } from '../../../lib/shared/zoned-time.ts';
@@ -103,6 +107,7 @@ import {
   dismissTriggerPausedNotifications,
 } from '../collab/service.ts';
 import { stopWorkflowSessionSlotsInTx } from '../sandbox/idle-release.ts';
+import { refusedAgentModel } from './agent-models.ts';
 import { retractAskOnTask } from './ask-retraction.ts';
 import { auditDefinitionWrite } from './audit.ts';
 import {
@@ -457,7 +462,37 @@ export async function saveVersion(
 ): Promise<SavedVersion> {
   // A name the grammar refuses is refused before a transaction opens.
   assertAutomationName(args.name);
+  await assertAgentModelsTakeTools(sql, args);
   return sql.begin((tx) => saveVersionInTx(tx, args));
+}
+
+/**
+ * Refuse a document whose `agent` step names a model that takes no tools: the
+ * step always offers some, so every run of it would fail. A model the latest
+ * version already names on an agent step stays saveable, so an older pin
+ * never blocks another edit. Asked before the transaction opens, because the
+ * answer reads provider catalogs; a door that writes something ahead of the
+ * version asks first itself.
+ */
+export async function assertAgentModelsTakeTools(
+  sql: Sql,
+  args: { organizationId: string; name: string; document: unknown },
+): Promise<void> {
+  const refused = await refusedAgentModel(
+    sql,
+    args.organizationId,
+    args.document,
+    async () =>
+      (await versionRow(sql, args.organizationId, args.name, undefined))
+        ?.document,
+  );
+  if (refused === null) return;
+  throw new AutomationError(
+    MODEL_TOOLS_UNSUPPORTED_CODE,
+    `node "${refused.nodeId}": ${modelToolsRefusal(refused.model)}`,
+    400,
+    { nodeId: refused.nodeId, model: refused.model },
+  );
 }
 
 /** {@link saveVersion} inside the caller's transaction, so a door that

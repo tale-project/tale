@@ -4,6 +4,7 @@ import {
   DEFAULT_SANDBOX_QUOTA,
   isFilePolicyType,
   isPolicyReadableByMember,
+  defaultModelsConfigSchema,
   POLICY_SCHEMAS,
   sandboxQuotaConfigSchema,
   sandboxQuotaTotal,
@@ -14,6 +15,10 @@ import {
 import type { Sql } from 'postgres';
 
 import { PROVIDER_CREDENTIAL_HINT_ENTITY } from '../../../lib/shared/hint-entities';
+import {
+  MODEL_TOOLS_UNSUPPORTED_CODE,
+  modelToolsRefusal,
+} from '../../../lib/shared/providers/chat_turn_models.ts';
 import { isAdmin } from '../../core/lib/rls/helpers/role_helpers.ts';
 import {
   readGovernancePolicyForOrg,
@@ -21,6 +26,7 @@ import {
 } from '../../lib/org-config.ts';
 import { emitHintInTx } from '../../realtime/outbox.ts';
 import { createAuditLog } from '../audit_logs/service.ts';
+import { listComposerModels } from '../chat/composer.ts';
 import { eligibleProjectAgentHarnesses } from '../projects/service.ts';
 import { getSandboxDeploymentLimits } from '../sandbox/limits.ts';
 import { recordUnusedWorkspaceRule } from '../sandbox/unused-rule.ts';
@@ -161,12 +167,90 @@ export interface CheckedGovernancePolicy {
   readonly expectedHash: string | null | undefined;
 }
 
+/** The models a policy pins for chat or the standard agent. */
+function pinnedModels(
+  policyType: FilePolicyType,
+  config: unknown,
+): { providerSlug: string; modelId: string }[] {
+  if (policyType === 'default_models') {
+    const parsed = defaultModelsConfigSchema.safeParse(config);
+    return parsed.success
+      ? parsed.data.rules.map((rule) => ({
+          providerSlug: rule.providerName,
+          modelId: rule.modelId,
+        }))
+      : [];
+  }
+  if (policyType === 'standard_agent') {
+    const parsed = standardAgentConfigSchema.safeParse(config);
+    return parsed.success &&
+      parsed.data.providerSlug !== undefined &&
+      parsed.data.modelId !== undefined
+      ? [
+          {
+            providerSlug: parsed.data.providerSlug,
+            modelId: parsed.data.modelId,
+          },
+        ]
+      : [];
+  }
+  return [];
+}
+
+/**
+ * Refuse a change that pins a model whose listing says it takes no tools:
+ * chat and the standard agent always offer theirs. A pin the saved policy
+ * already holds stays saveable, so an older rule never blocks another edit;
+ * the turn passes it over.
+ */
+async function assertPinnedModelsTakeTools(
+  sql: Sql,
+  actor: GovernancePolicyActor,
+  policyType: FilePolicyType,
+  config: unknown,
+): Promise<void> {
+  const pins = pinnedModels(policyType, config);
+  if (pins.length === 0) return;
+  const { modelsWithoutTools } = await listComposerModels(sql, {
+    organizationId: actor.organizationId,
+    userId: actor.userId,
+  });
+  const refused = pins.filter((pin) =>
+    modelsWithoutTools.some(
+      (model) =>
+        model.id === pin.modelId && model.providerSlug === pin.providerSlug,
+    ),
+  );
+  if (refused.length === 0) return;
+  const saved = pinnedModels(
+    policyType,
+    await readGovernancePolicyForOrg(sql, actor.organizationId, policyType, {
+      fresh: true,
+    }),
+  );
+  const added = refused.find(
+    (pin) =>
+      !saved.some(
+        (held) =>
+          held.modelId === pin.modelId &&
+          held.providerSlug === pin.providerSlug,
+      ),
+  );
+  if (added === undefined) return;
+  throw new GovernancePolicyError(
+    MODEL_TOOLS_UNSUPPORTED_CODE,
+    modelToolsRefusal(added.modelId),
+    400,
+    { answersMessage: true, data: { model: added.modelId } },
+  );
+}
+
 /**
  * Check one policy change as the save does, and write nothing: the policy
  * exists and has no workflow of its own, the actor is an owner or admin,
  * the expected hash is well formed, the config is the policy's own, a
- * standard agent names a runtime the managed lane can run, and the sandbox
- * budgets fit the deployment's capacity as it is now.
+ * standard agent names a runtime the managed lane can run, a model it pins
+ * takes tools, and the sandbox budgets fit the deployment's capacity as it is now.
  */
 export async function checkGovernancePolicy(
   sql: Sql,
@@ -223,6 +307,7 @@ export async function checkGovernancePolicy(
       );
     }
   }
+  await assertPinnedModelsTakeTools(sql, actor, policyType, parsed.data);
   if (policyType === 'sandbox_quota') {
     const total = sandboxQuotaTotal(
       sandboxQuotaConfigSchema.parse(parsed.data),

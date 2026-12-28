@@ -139,6 +139,9 @@ export interface UploadHost {
    * resolve against it and `llm`/`agent` models are checked against what
    * the organization serves. Absent on a bare harness. */
   validationStore?: StoreAdapter;
+  /** Refuses a document whose agent step names a model without tools. Asked
+   * before the carried skills are installed, so a refusal writes nothing. */
+  assertAgentModels?(document: Record<string, unknown>): Promise<void>;
 }
 
 function refuse(code: string, message: string): never {
@@ -471,6 +474,7 @@ export async function uploadAutomationImpl(
       );
     }
     const warnings = await validateDocument(document, host.validationStore);
+    await host.assertAgentModels?.(document);
     const taskContract = manifest?.subjects?.task;
     const settings = manifest?.settings;
     const presentation = presentationOf(manifest);
@@ -538,6 +542,7 @@ export async function uploadAutomationImpl(
     }
 
     const warnings = await validateDocument(document, host.validationStore);
+    await host.assertAgentModels?.(document);
 
     const carriedSet = new Set(carriedSlugs);
     const orgSkillSlugs = new Set(await listSkillSlugs(host.orgSlug));

@@ -138,7 +138,8 @@ export const RUN_FAILURE_CODES: readonly RunFailureCode[] = [
  * The failures a later run of the same binding cannot outwait: the author's
  * own node, a connector that refuses, a model reply that never fits the
  * schema, and the organization's provider account (a rejected or missing
- * key, spent credit, a model the provider does not serve). Only these count
+ * key, spent credit, a model the provider does not serve or that takes no
+ * tools). Only these count
  * toward a trigger's failure streak — a rate limit, an unreachable provider,
  * an agent turn that crashed or ran out of time may well pass at the next
  * occurrence, so they neither count nor break the streak.
@@ -151,6 +152,7 @@ export const PERMANENT_FAILURE_CODES = [
   'missing_api_key',
   'credit_exhausted',
   'model_not_found',
+  'model_no_tools',
 ] as const satisfies readonly RunFailureCode[];
 
 const PERMANENT_FAILURE_CODE_SET: ReadonlySet<string> = new Set(

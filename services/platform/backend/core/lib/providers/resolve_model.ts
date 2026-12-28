@@ -15,7 +15,12 @@ import type {
 } from '@tale/shared/schemas/providers';
 
 import { AppError } from '../../../../lib/shared/errors/app-error';
-import { answersChatTurns } from '../../../../lib/shared/providers/chat_turn_models';
+import {
+  MODEL_TOOLS_UNSUPPORTED_CODE,
+  modelToolsRefusal,
+  relaysChatRequests,
+  statesNoTools,
+} from '../../../../lib/shared/providers/chat_turn_models';
 import type { ActionCtx } from '../ctx';
 import { internal } from '../handler_names';
 import { directActiveCredential } from './direct_credential';
@@ -46,7 +51,12 @@ interface ResolvedModel {
  * thrown: one connector's outage must not decide a lookup another can
  * answer, and its raw error (hosts, addresses) is not a sentence for the
  * caller. A hint whose catalog cannot be read is an unmatched hint; a
- * strict choice consults its connector alone, so it refuses. */
+ * strict choice consults its connector alone, so it refuses.
+ *
+ * A model whose listing says it takes no tools cannot answer a turn, which
+ * always offers them: it is refused by that reason. The provider the caller
+ * named decides at once; without one, another provider may still list the
+ * same id with tools. */
 export async function resolveModel(
   ctx: ActionCtx,
   organizationId: string,
@@ -68,6 +78,12 @@ export async function resolveModel(
               (connector) => connector.name !== providerSlug,
             ),
           ];
+  const toolsRefused = (): AppError =>
+    new AppError({
+      code: MODEL_TOOLS_UNSUPPORTED_CODE,
+      message: modelToolsRefusal(modelId),
+    });
+  let withoutTools = false;
   const unreachable: string[] = [];
   for (const connector of ordered) {
     let allowlist: readonly string[] | undefined;
@@ -95,10 +111,14 @@ export async function resolveModel(
     // as the picker: an STT/embedding entry is not a chat token budget, and
     // an image generator that takes no tools cannot answer a turn.
     const entry = catalog.find(
-      (candidate) => candidate.id === modelId && answersChatTurns(candidate),
+      (candidate) => candidate.id === modelId && relaysChatRequests(candidate),
     );
-    if (entry) return { entry, connector };
+    if (entry === undefined) continue;
+    if (!statesNoTools(entry)) return { entry, connector };
+    if (connector.name === providerSlug) throw toolsRefused();
+    withoutTools = true;
   }
+  if (withoutTools) throw toolsRefused();
   const unreachableDetail =
     unreachable.length > 0
       ? ` (the catalog for ${unreachable.map((name) => `"${name}"`).join(', ')} was unreachable)`

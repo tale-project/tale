@@ -37,7 +37,12 @@ describe('useListProviders', () => {
   it('lists only the providers the organization has an active credential for', () => {
     catalogs = [
       catalog('deepseek', [
-        { id: 'deepseek-v4', tags: ['chat'], supportsTools: true },
+        {
+          id: 'deepseek-v4',
+          tags: ['chat'],
+          supportsTools: true,
+          toolSupportStated: true,
+        },
       ]),
       catalog('zai', [{ id: 'glm-5', tags: ['chat'] }]),
       // A shipped provider with no credential must not be offered.
@@ -59,6 +64,7 @@ describe('useListProviders', () => {
         displayName: 'deepseek-v4',
         tags: ['chat'],
         supportsTools: true,
+        toolSupportStated: true,
         outputsMedia: false,
       },
     ]);

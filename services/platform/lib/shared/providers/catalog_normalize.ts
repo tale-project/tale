@@ -146,7 +146,7 @@ function deriveTags(args: {
   // An image GENERATOR — the fact the image-generation resolver and its
   // settings picker select on. Additive: a model that also writes text keeps
   // its chat tag below; the chat Auto pick skips it on `outputsMedia`, and
-  // the chat lists skip it when it takes no tools (`answersChatTurns`).
+  // the model lists skip it when it takes no tools (`relaysChatRequests`).
   const generatesImages = args.outputModalities.includes('image');
   const tags: string[] = [];
   // OpenRouter spells the output modality PLURAL ('embeddings'); other
@@ -369,6 +369,12 @@ export function normalizeCatalogModel(
     (supportedParameters.includes('tools') ||
       supportedParameters.includes('tool_choice') ||
       (undescribed && (known?.supportsTools ?? customListing)));
+  // Whether that is a fact or an assumption: a listing that publishes the
+  // model's parameters says which it takes, and Tale's own catalogs say it for
+  // a model they know. Anything else (a custom server's window without
+  // parameters) has not said, and must not cost the model its place in chat.
+  const toolSupportStated =
+    Array.isArray(m.supported_parameters) || known !== undefined;
   const reportsReasoning =
     !isTranscription &&
     !notChat &&
@@ -443,6 +449,7 @@ export function normalizeCatalogModel(
     provider,
     tags,
     supportsTools,
+    ...(toolSupportStated && { toolSupportStated: true }),
     supportsVision,
     ...((outputsMedia || imageGenerator) && { outputsMedia: true }),
     // The named-level knob, whatever the family — see the module doc.

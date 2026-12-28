@@ -19,7 +19,8 @@ export interface LlmModelOption {
  * providers serve, from the composer roster, one entry per model id — the
  * llm walk picks the provider itself, so two providers serving the same id
  * are one choice — and direct lanes only: a subscription-served model only
- * an agent harness can use. `loaded` says the roster has answered, so an
+ * an agent harness can use. A model that takes no tools is listed too: the
+ * step sends none (chat and agents leave it out). `loaded` says the roster has answered, so an
  * empty list while it loads is never read as "nothing is served"; how the
  * read stands (`readStateOf`) says when it failed, so a picker names the
  * failure with Try again instead of "No models found" (#4765).
@@ -36,7 +37,11 @@ export function useLlmModelOptions(organizationId: string): ReadState & {
   }, [refetch]);
   const options = useMemo(() => {
     const byId = new Map<string, { label: string; providers: string[] }>();
-    for (const option of toModelOptions(roster.data?.models ?? [])) {
+    const listed = toModelOptions([
+      ...(roster.data?.models ?? []),
+      ...(roster.data?.modelsWithoutTools ?? []),
+    ]).sort((a, b) => a.label.localeCompare(b.label));
+    for (const option of listed) {
       if (option.subscription !== undefined) continue;
       const entry = byId.get(option.id);
       if (entry) entry.providers.push(option.providerLabel);

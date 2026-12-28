@@ -1,6 +1,10 @@
 import type { Sql } from 'postgres';
 
 import {
+  MODEL_TOOLS_UNSUPPORTED_CODE,
+  modelToolsRefusal,
+} from '../../../lib/shared/providers/chat_turn_models.ts';
+import {
   type HarnessModelFit,
   harnessModelFit,
   harnessRunsModel,
@@ -81,7 +85,8 @@ export function harnessRunsOption(
  * harness its credential is bound to, so it counts only for that harness;
  * an entry whose tools work only on the Responses API counts only for a
  * harness that speaks it, and an entry served through Anthropic's API only
- * for a harness that runs one (`harnessRunsModel`).
+ * for a harness that runs one (`harnessRunsModel`). A model whose listing says
+ * it takes no tools is refused by that reason: an agent always offers its own.
  */
 export async function agentModelRefusal(
   sql: Sql,
@@ -93,12 +98,24 @@ export async function agentModelRefusal(
     modelProvider?: string;
   },
 ): Promise<EquipmentRefusal | null> {
-  const { models, harnesses } = await listComposerModels(sql, {
-    organizationId: args.organizationId,
-    userId: args.userId,
-  });
+  const { models, modelsWithoutTools, harnesses } = await listComposerModels(
+    sql,
+    { organizationId: args.organizationId, userId: args.userId },
+  );
   const hint =
     'GET /api/v1/models lists the models and providers this organization can call.';
+  const named = (option: ComposerModelOption) =>
+    option.id === args.model &&
+    (args.modelProvider === undefined ||
+      option.providerSlug === args.modelProvider);
+  const candidates = models.filter(named);
+  // Before the provider check: a provider may serve nothing but such models.
+  if (candidates.length === 0 && modelsWithoutTools.some(named)) {
+    return {
+      code: MODEL_TOOLS_UNSUPPORTED_CODE,
+      message: `${modelToolsRefusal(args.model)} ${hint}`,
+    };
+  }
   if (
     args.modelProvider !== undefined &&
     !models.some((option) => option.providerSlug === args.modelProvider)
@@ -108,12 +125,6 @@ export async function agentModelRefusal(
       message: `Unknown provider "${args.modelProvider}". ${hint}`,
     };
   }
-  const candidates = models.filter(
-    (option) =>
-      option.id === args.model &&
-      (args.modelProvider === undefined ||
-        option.providerSlug === args.modelProvider),
-  );
   if (candidates.length === 0) {
     return {
       code: 'PROJECT_AGENT_MODEL_INVALID',

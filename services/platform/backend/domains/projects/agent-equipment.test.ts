@@ -54,6 +54,7 @@ beforeEach(() => {
         tags: ['chat'],
       },
     ],
+    modelsWithoutTools: [],
     harnesses: [],
     voice: { ttsAvailable: false, transcriptionAvailable: false },
   });
@@ -105,6 +106,37 @@ describe('agentModelRefusal [PROJ-R9]', () => {
         modelProvider: 'anthropic',
       }),
     ).resolves.toMatchObject({ code: 'PROJECT_AGENT_MODEL_INVALID' });
+  });
+
+  it('refuses a model that takes no tools by that reason, with or without its provider', async () => {
+    composer.listComposerModels.mockResolvedValue({
+      models: [],
+      modelsWithoutTools: [
+        {
+          id: 'microsoft/phi-4',
+          label: 'Phi 4',
+          providerSlug: 'openrouter',
+          providerLabel: 'OpenRouter',
+          credential: { authMethod: 'api-key' },
+          tools: false,
+          toolsStated: true,
+          contextWindow: 16_384,
+          tags: ['chat'],
+        },
+      ],
+      harnesses: [],
+      voice: { ttsAvailable: false, transcriptionAvailable: false },
+    });
+    for (const pin of [{}, { modelProvider: 'openrouter' }]) {
+      const refusal = await agentModelRefusal(sql, {
+        ...org,
+        harness: 'pi',
+        model: 'microsoft/phi-4',
+        ...pin,
+      });
+      expect(refusal).toMatchObject({ code: 'CHAT_MODEL_TOOLS_UNSUPPORTED' });
+      expect(refusal?.message).toContain('microsoft/phi-4');
+    }
   });
 
   it('holds a subscription-served model to the harness its credential is bound to', async () => {

@@ -31,6 +31,10 @@ import type {
   ToolCallRequest,
 } from '../../../lib/chat/tools.ts';
 import { DOCUMENT_SKILL_SLUGS } from '../../../lib/shared/document-skills.ts';
+import {
+  MODEL_TOOLS_UNSUPPORTED_CODE,
+  modelToolsRefusal,
+} from '../../../lib/shared/providers/chat_turn_models.ts';
 import { isRecord } from '../../../lib/utils/type-utils.ts';
 import { findActingMember } from '../../auth/membership.ts';
 import type { ComposerModelOption } from '../../core/chat/composer.ts';
@@ -180,15 +184,24 @@ const isAnswer = (value: unknown): value is ToolAnswer =>
 /** The model `wanted` names among those the person may use for agents. */
 function pickModel(
   models: readonly ComposerModelOption[],
+  modelsWithoutTools: readonly ComposerModelOption[],
   wanted: string,
 ): ComposerModelOption | ToolAnswer {
   const needle = wanted.toLowerCase();
-  const byId = models.filter((model) => model.id.toLowerCase() === needle);
-  const byLabel = models.filter(
-    (model) => model.label.toLowerCase() === needle,
-  );
-  const exact = byId.length > 0 ? byId : byLabel;
-  if (exact[0] !== undefined) return exact[0];
+  const exactIn = (listed: readonly ComposerModelOption[]) =>
+    listed.find((model) => model.id.toLowerCase() === needle) ??
+    listed.find((model) => model.label.toLowerCase() === needle);
+  const exact = exactIn(models);
+  if (exact !== undefined) return exact;
+  // Before the loose match: a model named exactly is refused by its reason,
+  // never answered with another whose name contains it.
+  const withoutTools = exactIn(modelsWithoutTools);
+  if (withoutTools !== undefined) {
+    return refused(
+      modelToolsRefusal(withoutTools.id),
+      models.slice(0, CLOSEST_MAX).map((model) => model.label),
+    );
+  }
   const loose = models.filter(
     (model) =>
       model.label.toLowerCase().includes(needle) ||
@@ -781,10 +794,10 @@ async function proposeCreateAgent(
     PROJECT_AGENT_INSTRUCTIONS_MAX,
   );
   if (isAnswer(instructions)) return instructions;
-  const { models, harnesses } = await listComposerModels(sql, {
-    organizationId: auth.organizationId,
-    userId: auth.userId,
-  });
+  const { models, modelsWithoutTools, harnesses } = await listComposerModels(
+    sql,
+    { organizationId: auth.organizationId, userId: auth.userId },
+  );
   const modelWanted = trimmed(input.model);
   if (modelWanted === undefined) {
     return refused(
@@ -792,7 +805,7 @@ async function proposeCreateAgent(
       models.slice(0, CLOSEST_MAX).map((model) => model.label),
     );
   }
-  const model = pickModel(models, modelWanted);
+  const model = pickModel(models, modelsWithoutTools, modelWanted);
   if (isAnswer(model)) return model;
   const runtimeWanted = trimmed(input.runtime);
   let harness: ComposerHarnessRow | undefined;
@@ -889,10 +902,10 @@ async function proposeUpdateAgent(
     PROJECT_AGENT_INSTRUCTIONS_MAX,
   );
   if (isAnswer(instructions)) return instructions;
-  const { models, harnesses } = await listComposerModels(sql, {
-    organizationId: auth.organizationId,
-    userId: auth.userId,
-  });
+  const { models, modelsWithoutTools, harnesses } = await listComposerModels(
+    sql,
+    { organizationId: auth.organizationId, userId: auth.userId },
+  );
   const labelOf = (id: string, provider: string | null): string => {
     const known = models.find(
       (model) =>
@@ -904,7 +917,7 @@ async function proposeUpdateAgent(
   let model: ComposerModelOption | undefined;
   const modelWanted = trimmed(input.model);
   if (modelWanted !== undefined) {
-    const picked = pickModel(models, modelWanted);
+    const picked = pickModel(models, modelsWithoutTools, modelWanted);
     if (isAnswer(picked)) return picked;
     if (!harnessRunsOption(picked, agent.harness, harnesses)) {
       return refused(
@@ -1223,6 +1236,7 @@ export function proposalFailureOf(code: string): ProposalFailure {
   if (code === 'PROJECT_AGENT_NAME_TAKEN') return 'nameTaken';
   if (
     code === 'PROJECT_AGENT_MODEL_INVALID' ||
+    code === MODEL_TOOLS_UNSUPPORTED_CODE ||
     code === 'PROJECT_AGENT_PROVIDER_UNKNOWN' ||
     code === 'PROJECT_AGENT_HARNESS_INVALID'
   ) {

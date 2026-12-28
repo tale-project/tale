@@ -28,6 +28,7 @@ describe('isPermanentFailureCode [AUTO-R13]', () => {
     'missing_api_key',
     'credit_exhausted',
     'model_not_found',
+    'model_no_tools',
   ])('counts %s', (code) => {
     expect(isPermanentFailureCode(code)).toBe(true);
   });

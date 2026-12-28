@@ -14,6 +14,8 @@
  * browser bundle alike.
  */
 
+import { MODEL_TOOLS_UNSUPPORTED_CODE } from './providers/chat_turn_models';
+
 /**
  * The machine marker the retired external-agent stop path wrote as the
  * message's `blockedReason`. No live path writes it anymore (chat is
@@ -36,6 +38,8 @@ export const CHAT_ERROR_CODES = [
   'model_not_entitled',
   'auth_error',
   'model_not_found',
+  // The model takes no tools, and a turn always offers some.
+  'model_no_tools',
   'unsupported_parameter',
   'output_cap_too_high',
   'token_limit',
@@ -67,6 +71,7 @@ export const CHAT_ERROR_I18N_KEY: Readonly<Record<ChatErrorCode, string>> = {
   model_not_entitled: 'errorHintModelNotEntitled',
   auth_error: 'errorHintAuthError',
   model_not_found: 'errorHintModelNotFound',
+  model_no_tools: 'errorHintModelNoTools',
   unsupported_parameter: 'errorHintUnsupportedParameter',
   output_cap_too_high: 'errorHintOutputCapTooHigh',
   token_limit: 'errorHintTokenLimit',
@@ -308,6 +313,7 @@ export function classifyChatErrorCode(error: unknown): ChatErrorCode {
   if (code === 'CHAT_MODEL_UNKNOWN' || code === 'CHAT_PROVIDER_UNAVAILABLE') {
     return 'model_not_found';
   }
+  if (code === MODEL_TOOLS_UNSUPPORTED_CODE) return 'model_no_tools';
 
   // Org has no usable provider / no API key at all — actionable setup error.
   if (
@@ -354,6 +360,13 @@ export function classifyChatErrorCode(error: unknown): ChatErrorCode {
     )
   ) {
     return 'auth_error';
+  }
+
+  // The model is there but takes no tools. OpenRouter answers it as a 404
+  // ("No endpoints found that support tool use"), so this precedes the
+  // not-found branch: the model was neither renamed nor removed.
+  if (/no endpoints found that support tool use/i.test(message)) {
+    return 'model_no_tools';
   }
 
   if (

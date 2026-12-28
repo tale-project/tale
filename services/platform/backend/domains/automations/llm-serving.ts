@@ -2,7 +2,11 @@ import type { Sql } from 'postgres';
 
 import { walkLlmServing } from '../../core/automations/llm_call.ts';
 import type { ActionCtx } from '../../core/lib/ctx.ts';
-import type { DirectServingWalk } from '../../core/lib/providers/agent_serving.ts';
+import {
+  resolveWorkflowAgentServing,
+  type AgentTurnServing,
+  type DirectServingWalk,
+} from '../../core/lib/providers/agent_serving.ts';
 import { createCtxShim } from '../../lib/ctx-shim.ts';
 import { chatShimHandlers } from '../chat/shim.ts';
 import { credentialShimHandlers } from '../provider_credentials/service.ts';
@@ -28,5 +32,23 @@ export function walkLlmServingForOrganization(
     shim as unknown as ActionCtx,
     organizationId,
     modelId,
+  );
+}
+
+/** What an `agent` step would run on, by the run's own resolver; it throws
+ * the reason when nothing serves the step. */
+export function resolveAgentServingForOrganization(
+  sql: Sql,
+  organizationId: string,
+  step: { model: string; modelProvider?: string; harness: string },
+): Promise<AgentTurnServing> {
+  const shim = createCtxShim({
+    ...chatShimHandlers(sql),
+    ...credentialShimHandlers(sql),
+  });
+  return resolveWorkflowAgentServing(
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- reused 0.4 resolver; its ctx reads (the org slug, the default credential rows) are covered by these handlers
+    shim as unknown as ActionCtx,
+    { organizationId, ...step },
   );
 }

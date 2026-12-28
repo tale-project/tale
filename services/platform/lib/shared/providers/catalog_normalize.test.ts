@@ -71,6 +71,7 @@ describe('normalizeCatalogModel', () => {
       provider: 'openrouter',
       tags: ['chat', 'vision'],
       supportsTools: true,
+      toolSupportStated: true,
       supportsVision: true,
       // A Claude gets the named-level knob like every other listing: the
       // OpenAI-compatible body it rides here has no thinking-budget
@@ -91,6 +92,7 @@ describe('normalizeCatalogModel', () => {
       provider: 'vercel-ai-gateway',
       tags: ['chat'],
       supportsTools: true,
+      toolSupportStated: true,
       supportsVision: false,
       // Non-Anthropic family → the openai-style effort parameter.
       reasoning: { knob: 'effort' },
@@ -339,6 +341,7 @@ describe('normalizeCatalogModel', () => {
       provider: 'p',
       tags: ['transcription'],
       supportsTools: false,
+      toolSupportStated: true,
       supportsVision: false,
       contextWindow: 0,
     });

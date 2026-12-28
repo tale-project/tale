@@ -27,6 +27,7 @@ vi.mock('../domains/chat/composer.ts', () => ({
           tags: ['chat'],
         },
       ],
+      modelsWithoutTools: [],
       harnesses: [],
       voice: { ttsAvailable: false, transcriptionAvailable: false },
     }),
