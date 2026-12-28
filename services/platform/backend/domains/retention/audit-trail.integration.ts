@@ -155,33 +155,32 @@ export async function checkRetentionAuditTrail(
   clearOrgConfigCaches();
 
   // The chain's oldest prefix: two real rows, then the bounds row chained
-  // onto them, then the prefix aged past the audit window — so the sweep
-  // cuts exactly there and the bounds row is left holding the anchor.
+  // onto them — so the sweep cuts exactly there and the bounds row is left
+  // holding the anchor. The two are aged past the audit window in the
+  // transaction that writes them: the sealer orders by (ts, id) with a
+  // random id, so rows of one millisecond would chain in either order.
   const prefix: string[] = [];
-  for (const step of ['one', 'two']) {
-    prefix.push(
-      await sql.begin((tx) =>
-        createAuditLog(tx, {
-          organizationId: orgId,
-          actorId: 'itest',
-          actorType: 'system',
-          action: 'itest.retention_prefix',
-          category: 'admin',
-          resourceType: 'itest',
-          resourceId: step,
-          status: 'success',
-        }),
-      ),
-    );
-  }
+  await sql.begin(async (tx) => {
+    for (const [index, step] of ['one', 'two'].entries()) {
+      const id = await createAuditLog(tx, {
+        organizationId: orgId,
+        actorId: 'itest',
+        actorType: 'system',
+        action: 'itest.retention_prefix',
+        category: 'admin',
+        resourceType: 'itest',
+        resourceId: step,
+        status: 'success',
+      });
+      await tx`
+        UPDATE app.audit_logs SET ts = ${pastAuditWindow + index} WHERE id = ${id}
+      `;
+      prefix.push(id);
+    }
+  });
   await applyRetentionBounds(sql, { organizationId: orgId, actorId: userId });
   // The worker's sealer chains the prefix and the bounds row; here, now.
   await sealAuditChainNow(sql, orgId);
-  for (const [index, id] of prefix.entries()) {
-    await sql`
-      UPDATE app.audit_logs SET ts = ${pastAuditWindow + index} WHERE id = ${id}
-    `;
-  }
   const prefixHead = await sql<{ hash: string }[]>`
     SELECT integrity_hash AS hash FROM app.audit_logs WHERE id = ${prefix[1] ?? ''}
   `;
