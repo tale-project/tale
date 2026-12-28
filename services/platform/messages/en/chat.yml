@@ -272,6 +272,7 @@ audioDurationExceeded:
   Split it into shorter segments.'
 fileTypeNotAllowed: '{names}: file type not allowed by upload policy.'
 fileTypeUnsupported: '{names}: file type not supported.'
+fileUnreadable: "{names}: couldn't be read. Check that the file still exists, then attach it again."
 fileUploaded: File uploaded
 uploadedSuccessfully: '{filename} uploaded'
 uploadFailed: Couldn't upload the file

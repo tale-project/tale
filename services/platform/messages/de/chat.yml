@@ -271,6 +271,7 @@ audioDurationExceeded: '{names}: Audio länger als das Limit von {maxHours}
   Stunden. Teile es in kürzere Segmente auf.'
 fileTypeNotAllowed: '{names}: Dateityp nicht erlaubt laut Upload-Richtlinie.'
 fileTypeUnsupported: '{names}: Dateityp nicht unterstützt.'
+fileUnreadable: '{names}: Lesen nicht möglich. Prüfe, ob die Datei noch vorhanden ist, und häng sie erneut an.'
 fileUploaded: Datei hochgeladen
 uploadedSuccessfully: '{filename} hochgeladen'
 uploadFailed: Datei konnte nicht hochgeladen werden

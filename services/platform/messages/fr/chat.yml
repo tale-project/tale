@@ -271,6 +271,7 @@ audioDurationExceeded: "{names} : l'audio dépasse la limite de {maxHours}
   heures. Découpe-le en segments plus courts."
 fileTypeNotAllowed: '{names} : type de fichier non autorisé par la politique de téléversement.'
 fileTypeUnsupported: '{names} : type de fichier non pris en charge.'
+fileUnreadable: "{names} : lecture impossible. Vérifie que le fichier existe toujours, puis joins-le à nouveau."
 fileUploaded: Fichier téléversé
 uploadedSuccessfully: '{filename} téléversé'
 uploadFailed: Échec du téléversement

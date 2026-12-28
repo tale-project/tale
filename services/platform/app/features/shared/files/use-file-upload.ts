@@ -178,9 +178,19 @@ export function useFileUpload(config: FileUploadConfig) {
       const rejectedTranscription: File[] = [];
 
       const rejectedExtension: File[] = [];
+      const rejectedUnreadable: File[] = [];
 
       for (const file of files) {
-        const mediaMime = await detectMediaMime(file);
+        // The first read of the file. It rejects when the file was moved or
+        // deleted since it was picked, which must not cost the other files.
+        let mediaMime: string | null;
+        try {
+          mediaMime = await detectMediaMime(file);
+        } catch (error) {
+          console.warn('[upload] could not read a picked file', error);
+          rejectedUnreadable.push(file);
+          continue;
+        }
         const resolvedType = mediaMime ?? resolveFileType(file.name, file.type);
         const isAllowedType =
           mergedConfig.allowedTypes.includes(resolvedType) ||
@@ -249,6 +259,14 @@ export function useFileUpload(config: FileUploadConfig) {
         );
         validFiles.length = 0;
         validFiles.push(...filtered);
+      }
+
+      if (rejectedUnreadable.length > 0) {
+        const names = rejectedUnreadable.map((f) => f.name).join(', ');
+        toast({
+          title: t('fileUnreadable', { names }),
+          variant: 'destructive',
+        });
       }
 
       if (rejectedExtension.length > 0) {
