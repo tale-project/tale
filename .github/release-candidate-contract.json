@@ -3002,7 +3002,14 @@
         {
           "path": [],
           "kind": "keys",
-          "expected": ["concurrency", "jobs", "name", "on", "run-name"]
+          "expected": [
+            "concurrency",
+            "jobs",
+            "name",
+            "on",
+            "permissions",
+            "run-name"
+          ]
         },
         {
           "path": ["concurrency"],
@@ -3031,6 +3038,13 @@
             "push": {
               "branches": ["main"]
             }
+          }
+        },
+        {
+          "path": ["permissions"],
+          "kind": "value",
+          "expected": {
+            "contents": "read"
           }
         },
         {

@@ -116,6 +116,23 @@ test('E2E defaults to a read-only token and each job keeps exactly the access it
   });
 });
 
+test('Commitlint defaults to a read-only token and no job asks for more', async () => {
+  const file = await workflow('commitlint');
+  // A job added without its own permissions inherits this, not the repository's default.
+  expect(file.permissions).toEqual({ contents: 'read' });
+  // A job's own block replaces the default, so each one is pinned too.
+  expect(
+    Object.fromEntries(
+      Object.entries(file.jobs).map(([id, job]) => [id, job.permissions]),
+    ),
+  ).toEqual({
+    'candidate-source': { contents: 'read' },
+    commitlint: { contents: 'read' },
+    'candidate-gate': {},
+    'ci-ready': { contents: 'read' },
+  });
+});
+
 describe('nine complete native merge gates', () => {
   test('Checks defaults its token to read-only and no job widens it to write', async () => {
     const file = await workflow('checks');
