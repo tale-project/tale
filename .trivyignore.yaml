@@ -112,6 +112,23 @@ vulnerabilities:
     statement: |
       As for CVE-2026-145164.
     expired_at: 2027-01-08
+  # OpenSSH before 10.4, for the sandbox runtime image alone: build.yml scans
+  # every image with this file. For an OS package `paths` matches the scan
+  # target, "<image reference> (debian <version>)". No Debian version is named:
+  # Debian 13's own package is vulnerable too.
+  - id: CVE-2026-60002
+    paths:
+      - '**/tale-sandbox-runtime:* (debian *)'
+    purls:
+      - 'pkg:deb/debian/openssh-client'
+    statement: |
+      Debian 12 has no fixed package and rates the flaw minor. SSH repository
+      access needs the client, and its guide pins a verified host key. A
+      sandbox that connects to a malicious or compromised server stays exposed,
+      so this entry ends. tale/tale#5742, the move to Debian 13, is to take the
+      fixed client from trixie-backports: delete this entry once a scan of that
+      image no longer reports the finding.
+    expired_at: 2027-02-26
   # tar before 8.0.2, bundled in the npm that OpenClaw depends on. The newest
   # npm (12.2.3) still ships tar 7.5.22, and an override in our manifest does not
   # reach a bundled package. OpenClaw's own tar is overridden to a fixed 8.x.
