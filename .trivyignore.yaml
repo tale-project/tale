@@ -411,3 +411,29 @@ vulnerabilities:
       which the image does not install. libmbedcrypto7 does not contain it.
       Debian 13 replaces the package (tale/tale#5744).
     expired_at: 2027-02-26
+
+  # ffmpeg in the platform image, for transcription and video links. Debian 12
+  # has no fixed package; Debian 13's security archive does, and #5744 moves the
+  # image there. `paths` matches the scanned image's reference, so other images
+  # still report it.
+  - id: CVE-2026-135736
+    paths:
+      - '**/tale-platform:*'
+    purls:
+      - 'pkg:deb/debian/ffmpeg'
+      - 'pkg:deb/debian/libavcodec59'
+      - 'pkg:deb/debian/libavdevice59'
+      - 'pkg:deb/debian/libavfilter8'
+      - 'pkg:deb/debian/libavformat59'
+      - 'pkg:deb/debian/libavutil57'
+      - 'pkg:deb/debian/libpostproc56'
+      - 'pkg:deb/debian/libswresample4'
+      - 'pkg:deb/debian/libswscale6'
+    statement: |
+      The flaw needs a command sent to the `deband` video filter while ffmpeg
+      runs. The platform passes ffmpeg one fixed audio filter, `silenceremove`,
+      and closes its standard input; it uses neither `deband` nor the filters
+      that send commands, `sendcmd` and `zmq`. Using any of the three in the
+      platform ends this acceptance: the scanner will not flag it. Drop this
+      entry once Debian 12 ships a fix or #5744 lands.
+    expired_at: 2027-02-26
