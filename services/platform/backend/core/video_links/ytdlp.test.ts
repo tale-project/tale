@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
@@ -17,6 +18,7 @@ import {
   nextOutboundProxy,
   resetOutboundProxiesForTests,
 } from '../../../lib/net/outbound-proxy';
+import { VIDEO_LINK_INPUT_FORMATS } from '../file_metadata/media_input_formats';
 import {
   buildAntiBotFlags,
   buildSpawnPath,
@@ -1154,25 +1156,140 @@ describe('buildSpawnPath', () => {
 });
 
 describe('ffmpegLocationFlags', () => {
-  it('defaults to the baked /usr/bin/ffmpeg', () => {
-    expect(ffmpegLocationFlags({})).toEqual([
-      '--ffmpeg-location',
-      '/usr/bin/ffmpeg',
+  const dirs: string[] = [];
+  const LIMIT = ['-format_whitelist', VIDEO_LINK_INPUT_FORMATS.join(',')];
+
+  function tempDir(prefix = 'ffmpeg-location-'): string {
+    const dir = mkdtempSync(join(tmpdir(), prefix));
+    dirs.push(dir);
+    return dir;
+  }
+
+  /** A program that prints its own name, then each argument on a line. */
+  function plantProgram(dir: string, name: string): string {
+    const file = join(dir, name);
+    writeFileSync(file, `#!/bin/sh\nprintf '%s\\n' ${name} "$@"\n`, {
+      mode: 0o755,
+    });
+    return file;
+  }
+
+  function run(program: string, args: string[]): string[] {
+    return execFileSync(program, args, { encoding: 'utf8' })
+      .trimEnd()
+      .split('\n');
+  }
+
+  /** The two programs yt-dlp finds at the location it is given. */
+  async function programs(ffmpeg: string | undefined, jobDir = tempDir()) {
+    const [flag, location] = await ffmpegLocationFlags(
+      { VIDEO_INGEST_FFMPEG_LOCATION: ffmpeg },
+      jobDir,
+    );
+    expect(flag).toBe('--ffmpeg-location');
+    expect(location).toBe(join(jobDir, '.ffmpeg', 'ffmpeg'));
+    return { ffmpeg: location, ffprobe: join(dirname(location), 'ffprobe') };
+  }
+
+  afterEach(() => {
+    for (const dir of dirs.splice(0)) {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it.each([undefined, '  '])(
+    "runs the image's ffmpeg and ffprobe when the variable is %j",
+    async (value) => {
+      const made = await programs(value);
+      expect(readFileSync(made.ffmpeg, 'utf8')).toContain(
+        "exec '/usr/bin/ffmpeg' ",
+      );
+      expect(readFileSync(made.ffprobe, 'utf8')).toContain(
+        "exec '/usr/bin/ffprobe' ",
+      );
+    },
+  );
+
+  it('limits every input of an ffmpeg call and keeps the other arguments', async () => {
+    const real = plantProgram(tempDir(), 'ffmpeg');
+    const made = await programs(real);
+    expect(
+      run(made.ffmpeg, [
+        '-y',
+        '-i',
+        'file:a b.mp4',
+        '-ss',
+        '1',
+        '-i',
+        "it's $HOME.m4a",
+        '-c',
+        'copy',
+        '*.mkv',
+      ]),
+    ).toEqual([
+      'ffmpeg',
+      '-y',
+      ...LIMIT,
+      '-i',
+      'file:a b.mp4',
+      '-ss',
+      '1',
+      ...LIMIT,
+      '-i',
+      "it's $HOME.m4a",
+      '-c',
+      'copy',
+      '*.mkv',
     ]);
   });
 
-  it('honours VIDEO_INGEST_FFMPEG_LOCATION', () => {
-    expect(
-      ffmpegLocationFlags({
-        VIDEO_INGEST_FFMPEG_LOCATION: '/opt/homebrew/bin/ffmpeg',
-      }),
-    ).toEqual(['--ffmpeg-location', '/opt/homebrew/bin/ffmpeg']);
+  it("leaves yt-dlp's version probe as it is", async () => {
+    const real = plantProgram(tempDir(), 'ffmpeg');
+    const made = await programs(real);
+    expect(run(made.ffmpeg, ['-bsfs'])).toEqual(['ffmpeg', '-bsfs']);
   });
 
-  it('falls back to the default for a blank override', () => {
-    expect(ffmpegLocationFlags({ VIDEO_INGEST_FFMPEG_LOCATION: '  ' })).toEqual(
-      ['--ffmpeg-location', '/usr/bin/ffmpeg'],
-    );
+  it('limits the input of an ffprobe call', async () => {
+    const bin = tempDir();
+    const real = plantProgram(bin, 'ffmpeg');
+    plantProgram(bin, 'ffprobe');
+    const made = await programs(real);
+    expect(run(made.ffprobe, ['-show_streams', 'file:a.mp4'])).toEqual([
+      'ffprobe',
+      ...LIMIT,
+      '-show_streams',
+      'file:a.mp4',
+    ]);
+  });
+
+  it('takes the ffprobe named like the ffmpeg, else the plain one beside it', async () => {
+    const bin = tempDir();
+    const real = plantProgram(bin, 'ffmpeg-7');
+    plantProgram(bin, 'ffprobe');
+    expect(run((await programs(real)).ffprobe, ['a'])[0]).toBe('ffprobe');
+    plantProgram(bin, 'ffprobe-7');
+    expect(run((await programs(real)).ffprobe, ['a'])[0]).toBe('ffprobe-7');
+  });
+
+  it('runs a program whose path a shell would split or expand', async () => {
+    const real = plantProgram(tempDir("it's $HOME "), 'ffmpeg');
+    expect(run((await programs(real)).ffmpeg, ['-bsfs'])).toEqual([
+      'ffmpeg',
+      '-bsfs',
+    ]);
+  });
+
+  it('can be asked again for the same job directory', async () => {
+    const real = plantProgram(tempDir(), 'ffmpeg');
+    const jobDir = tempDir();
+    await programs(real, jobDir);
+    const again = await programs(real, jobDir);
+    expect(run(again.ffmpeg, ['-i', 'a'])).toEqual([
+      'ffmpeg',
+      ...LIMIT,
+      '-i',
+      'a',
+    ]);
   });
 });
 

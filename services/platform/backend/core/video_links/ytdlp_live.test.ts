@@ -493,6 +493,7 @@ describe.skipIf(!LIVE)(
             },
           }),
         );
+        const ffmpegFlags = await ffmpegLocationFlags(process.env, dir);
         /** The toolchain's yt-dlp on that description: what it printed. */
         const ytdlp = (args: readonly string[]) =>
           new Promise<{ stdout: string; stderr: string }>((resolve, reject) => {
@@ -502,7 +503,7 @@ describe.skipIf(!LIVE)(
                 '--no-config',
                 '--ignore-config',
                 '--no-update',
-                ...ffmpegLocationFlags(process.env),
+                ...ffmpegFlags,
                 '--load-info-json',
                 info,
                 ...args,

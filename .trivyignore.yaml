@@ -79,6 +79,21 @@ vulnerabilities:
       version that clears it; Debian 13 has one. The move to Debian 13 is
       tale/tale#5742: delete this entry then.
     expired_at: 2027-02-26
+  # libxml2 before 2.11.0, which ffmpeg brings into the platform image. Debian 12
+  # and 13 ship no fixed package (postponed and no-dsa). The entry names this one
+  # version, so an update from Debian ends it.
+  - id: CVE-2026-6653
+    paths:
+      - '**/tale-platform:*'
+    purls:
+      - 'pkg:deb/debian/libxml2@2.9.14%2Bdfsg-1.3~deb12u6'
+    statement: |
+      In ffmpeg, the dash and imf input formats and the SVG decoder use the
+      library. The platform opens media from outside with a list of input
+      formats that has none of dash, imf and svg_pipe
+      (services/platform/backend/core/file_metadata/media_input_formats.ts).
+      Drop this entry once Debian ships a fixed libxml2.
+    expired_at: 2027-02-26
   # domutils before 4.1.0: getFeed() multiplies media objects
   # (GHSA-67qx-9g9r-35qr) and removeSubsets() is quadratic
   # (GHSA-42h4-gpjh-8xhf). Bun audit ignores the same two in security.yml.

@@ -251,8 +251,9 @@ be overridden by `ITEST_S3_ACCESS_KEY` / `ITEST_S3_SECRET_KEY`. Without that
 endpoint the affected probes report skips, so do not describe the result as full
 storage coverage. The transcription probe runs the real `ffmpeg` and `ffprobe`
 from `PATH`. yt-dlp does not look at `PATH`: the product hands it an explicit
-`--ffmpeg-location`, which is `VIDEO_INGEST_FFMPEG_LOCATION` or else the image's
-`/usr/bin/ffmpeg`. So the video-link probe sets that variable, when it is unset,
+`--ffmpeg-location`, two small programs that limit the input formats and then run
+`VIDEO_INGEST_FFMPEG_LOCATION` (or else the image's `/usr/bin/ffmpeg`) and the
+`ffprobe` beside it. So the video-link probe sets that variable, when it is unset,
 to the ffmpeg on `PATH`, as `bun dev` does, and a Homebrew ffmpeg needs no
 setting. Set the variable only to hand yt-dlp a different ffmpeg. A whisper check
 that fails names the job's error.

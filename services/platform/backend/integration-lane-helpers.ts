@@ -113,6 +113,33 @@ export function itestObjectStore(
   };
 }
 
+/** A real WAV file: 16-bit PCM, mono, 8 kHz, a sine of `frequencyHz`. */
+export function synthWav(frequencyHz: number, seconds = 0.6): Buffer {
+  const sampleRate = 8000;
+  const sampleCount = Math.floor(sampleRate * seconds);
+  const buffer = Buffer.alloc(44 + sampleCount * 2);
+  buffer.write('RIFF', 0);
+  buffer.writeUInt32LE(36 + sampleCount * 2, 4);
+  buffer.write('WAVE', 8);
+  buffer.write('fmt ', 12);
+  buffer.writeUInt32LE(16, 16);
+  buffer.writeUInt16LE(1, 20);
+  buffer.writeUInt16LE(1, 22);
+  buffer.writeUInt32LE(sampleRate, 24);
+  buffer.writeUInt32LE(sampleRate * 2, 28);
+  buffer.writeUInt16LE(2, 32);
+  buffer.writeUInt16LE(16, 34);
+  buffer.write('data', 36);
+  buffer.writeUInt32LE(sampleCount * 2, 40);
+  for (let i = 0; i < sampleCount; i++) {
+    const sample = Math.round(
+      Math.sin((2 * Math.PI * frequencyHz * i) / sampleRate) * 12_000,
+    );
+    buffer.writeInt16LE(sample, 44 + i * 2);
+  }
+  return buffer;
+}
+
 /**
  * The ffmpeg the video-link lane sets `VIDEO_INGEST_FFMPEG_LOCATION` to, or
  * null to leave the variable as it is.

@@ -24,8 +24,13 @@ import { promises as fs } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { inputFormatFlags, UPLOAD_INPUT_FORMATS } from './media_input_formats';
+
 const FFMPEG_BIN = 'ffmpeg';
 const FFPROBE_BIN = 'ffprobe';
+
+/** Goes before the input of every call below. */
+const INPUT_LIMIT = inputFormatFlags(UPLOAD_INPUT_FORMATS);
 
 /** 90 minutes per chunk → ~21 MB at 32 kbps Opus (safely below the 25 MB
  * OpenAI limit, with headroom for container overhead). */
@@ -117,6 +122,7 @@ async function probeDurationSec(path: string): Promise<number> {
       'format=duration',
       '-of',
       'default=noprint_wrappers=1:nokey=1',
+      ...INPUT_LIMIT,
       path,
     ],
     30_000,
@@ -172,6 +178,7 @@ export async function compressAudio(
       FFMPEG_BIN,
       [
         '-y',
+        ...INPUT_LIMIT,
         '-i',
         inputPath,
         '-vn',
@@ -234,6 +241,7 @@ export async function chunkCompressedAudio(
       FFMPEG_BIN,
       [
         '-y',
+        ...INPUT_LIMIT,
         '-i',
         inputPath,
         '-c',

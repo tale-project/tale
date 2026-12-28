@@ -65,6 +65,7 @@ import { checkSessionTrustFieldsAreServerOnly } from './auth/session-trust-field
 import { checkSessionUseUnderIdleWindow } from './auth/session-use.integration.ts';
 import { checkLapsedTeamWrites } from './auth/team-lapse.integration.ts';
 import { ASK_DEADLINE_MARGIN_MS } from './core/automations/agent_host.ts';
+import { checkMediaInputFormats } from './core/file_metadata/media_input_formats.integration.ts';
 import { buildPeriodKeyFromTimestamp } from './core/governance/helpers.ts';
 import { computeAuditHash } from './core/lib/helpers/audit_hash.ts';
 import type { SessionExecResult } from './core/node_only/sandbox/helpers/session_client.ts';
@@ -256,6 +257,7 @@ import {
   settleTeardown,
   signUpOrgOwner,
   signUpUser,
+  synthWav,
   videoLaneFfmpegLocation,
   withBuiltinCatalog,
   withCleanup,
@@ -41241,32 +41243,6 @@ async function checkTranscription(
   // pass has genuine audio — silence-strip must not eat it. Two pitches, so
   // a probe that needs DIFFERENT bytes (a real provider round-trip) does not
   // collide with the content-hash dedup the identical-bytes probe asserts.
-  const synthWav = (frequencyHz: number): Buffer => {
-    const sampleRate = 8000;
-    const seconds = 0.6;
-    const sampleCount = Math.floor(sampleRate * seconds);
-    const buffer = Buffer.alloc(44 + sampleCount * 2);
-    buffer.write('RIFF', 0);
-    buffer.writeUInt32LE(36 + sampleCount * 2, 4);
-    buffer.write('WAVE', 8);
-    buffer.write('fmt ', 12);
-    buffer.writeUInt32LE(16, 16);
-    buffer.writeUInt16LE(1, 20);
-    buffer.writeUInt16LE(1, 22);
-    buffer.writeUInt32LE(sampleRate, 24);
-    buffer.writeUInt32LE(sampleRate * 2, 28);
-    buffer.writeUInt16LE(2, 32);
-    buffer.writeUInt16LE(16, 34);
-    buffer.write('data', 36);
-    buffer.writeUInt32LE(sampleCount * 2, 40);
-    for (let i = 0; i < sampleCount; i++) {
-      const sample = Math.round(
-        Math.sin((2 * Math.PI * frequencyHz * i) / sampleRate) * 12_000,
-      );
-      buffer.writeInt16LE(sample, 44 + i * 2);
-    }
-    return buffer;
-  };
   const wav = synthWav(440);
   const wavAlt = synthWav(880);
 
@@ -41853,13 +41829,21 @@ if [[ "$*" == *" -x "* || "\${args[0]}" == "-x" ]]; then
   # Exercise the production toolchain's resolved executable, including
   # Homebrew paths on macOS; the child deliberately has a stripped PATH.
   [[ -n "$ffmpeg_bin" ]] || { echo "Missing --ffmpeg-location" >&2; exit 1; }
-  "$ffmpeg_bin" -hide_banner -loglevel error -f lavfi -i "sine=frequency=$freq:duration=2" -b:a 32k "$home_dir/whis1.mp3" || exit $?
+  # A recorded tone, not ffmpeg's own generator: the product limits what this
+  # ffmpeg may open to the formats media sites serve.
+  "$ffmpeg_bin" -hide_banner -loglevel error -i "$(dirname "$0")/tone-$freq.wav" -b:a 32k "$home_dir/whis1.mp3" || exit $?
   exit 0
 fi
 echo "ERROR: itest fake yt-dlp got unexpected args: $*" >&2
 exit 1
 `;
   await writeFile(path.join(binDir, 'yt-dlp'), fakeYtdlp, { mode: 0o755 });
+  for (const frequencyHz of [440, 660]) {
+    await writeFile(
+      path.join(binDir, `tone-${frequencyHz}.wav`),
+      synthWav(frequencyHz, 2),
+    );
+  }
   const savedBinDir = process.env.VIDEO_INGEST_BIN_DIR;
   process.env.VIDEO_INGEST_BIN_DIR = binDir;
   const savedFfmpegLocation = process.env.VIDEO_INGEST_FFMPEG_LOCATION;
@@ -66656,6 +66640,7 @@ async function main(): Promise<void> {
       ],
       ['checkWebsitesCrawl', () => checkWebsitesCrawl(sql, baseUrl, authCtx)],
       ['checkTranscription', () => checkTranscription(sql, baseUrl, authCtx)],
+      ['checkMediaInputFormats', () => checkMediaInputFormats(record)],
       ['checkVideoLinks', () => checkVideoLinks(sql, baseUrl, authCtx)],
       [
         'checkVideoLinkComposerChips',

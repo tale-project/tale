@@ -18,6 +18,8 @@
  *     is fixed by us, never derived from metadata (template injection).
  *   - `--downloader native`: avoid yt-dlp falling through to ffmpeg-as-
  *     downloader (CVE-2023-35934 cookie leak class) or aria2.
+ *   - `--ffmpeg-location` names two programs written into the job dir, which
+ *     limit the input formats and then run the real ffmpeg and ffprobe.
  *   - `env` stripped to `{ PATH, HOME: jobDir, LANG: 'C.UTF-8' }` only —
  *     no Convex secrets, no LD_*, no NODE_*.
  *   - Output file validation post-spawn: `fs.realpath` + extension
@@ -30,7 +32,7 @@ import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, promises as fs } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve as resolvePath } from 'node:path';
+import { basename, dirname, join, resolve as resolvePath } from 'node:path';
 
 import {
   nextOutboundProxy,
@@ -38,6 +40,10 @@ import {
   setOutboundProxyAside,
   type OutboundProxy,
 } from '../../../lib/net/outbound-proxy';
+import {
+  inputFormatFlags,
+  VIDEO_LINK_INPUT_FORMATS,
+} from '../file_metadata/media_input_formats';
 
 const YTDLP_BIN = 'yt-dlp';
 
@@ -89,9 +95,9 @@ const BASE_FLAGS: ReadonlyArray<string> = [
   'native',
   // NOTE: `--ffmpeg-location` used to live here, hard-pinned to
   // `/usr/bin/ffmpeg`. It moved OUT into the per-invocation
-  // `ffmpegLocationFlags(env)` so the LIVE ingest test can point yt-dlp at a
+  // `ffmpegLocationFlags(env, jobDir)` so the LIVE ingest test can point yt-dlp at a
   // self-provisioned ffmpeg (e.g. Homebrew's) discovered AFTER this array is
-  // module-cached. The production default is byte-for-byte unchanged.
+  // module-cached.
   // NOTE: the `youtube:player_client=…` extractor-arg moved out of BASE_FLAGS
   // into `buildAntiBotFlags` so it can be tuned per deployment (and combined
   // with a PO token / provider) via env without editing this cached set.
@@ -120,20 +126,71 @@ export function buildSpawnPath(env: NodeJS.ProcessEnv): string {
   return extra ? `${extra}:${base}` : base;
 }
 
+/** `value` as one word of a POSIX shell. */
+function shellWord(value: string): string {
+  return `'${value.replaceAll("'", String.raw`'\''`)}'`;
+}
+
 /**
  * `--ffmpeg-location` for yt-dlp's post-processing (subtitle convert + audio
- * extract). Passed EXPLICITLY rather than resolved via PATH, so it works even
- * when ffmpeg lives outside the pinned spawn PATH — e.g. Homebrew's
+ * extract) and the downloads it leaves to ffmpeg. yt-dlp has no option that
+ * reaches every ffmpeg and ffprobe call it makes, so it gets two small programs
+ * in `jobDir` instead: they put the input format limit before each input and
+ * then become the real program.
+ *
+ * The real ffmpeg is named EXPLICITLY rather than resolved via PATH, so it
+ * works even when it lives outside the pinned spawn PATH — e.g. Homebrew's
  * `/opt/homebrew/bin/ffmpeg` on a dev laptop. Defaults to the Dockerfile's
  * `/usr/bin/ffmpeg`; `VIDEO_INGEST_FFMPEG_LOCATION` overrides with an absolute
- * path. Built per-invocation (NOT in the cached `BASE_FLAGS`) so the live test
- * can point it at a self-provisioned ffmpeg after module load.
+ * path, and ffprobe is the one beside it. Built per-invocation (NOT in the
+ * cached `BASE_FLAGS`) so the live test can point it at a self-provisioned
+ * ffmpeg after module load.
  */
-export function ffmpegLocationFlags(env: NodeJS.ProcessEnv): string[] {
-  return [
-    '--ffmpeg-location',
-    env.VIDEO_INGEST_FFMPEG_LOCATION?.trim() || '/usr/bin/ffmpeg',
-  ];
+export async function ffmpegLocationFlags(
+  env: NodeJS.ProcessEnv,
+  jobDir: string,
+): Promise<string[]> {
+  const ffmpeg = env.VIDEO_INGEST_FFMPEG_LOCATION?.trim() || '/usr/bin/ffmpeg';
+  // As yt-dlp finds it: `ffmpeg-7` has `ffprobe-7` beside it, or else `ffprobe`.
+  const named = join(
+    dirname(ffmpeg),
+    basename(ffmpeg).replace('ffmpeg', 'ffprobe'),
+  );
+  const ffprobe =
+    named !== ffmpeg && existsSync(named)
+      ? named
+      : join(dirname(ffmpeg), 'ffprobe');
+  const limit = inputFormatFlags(VIDEO_LINK_INPUT_FORMATS)
+    .map(shellWord)
+    .join(' ');
+
+  const dir = join(jobDir, '.ffmpeg');
+  await fs.mkdir(dir, { recursive: true, mode: 0o700 });
+  // ffmpeg's limit covers the one input after it: walk the arguments once and
+  // add it before every `-i`.
+  await fs.writeFile(
+    join(dir, 'ffmpeg'),
+    `#!/bin/sh
+n=$#
+while [ "$n" -gt 0 ]; do
+  if [ "$1" = -i ]; then set -- "$@" ${limit}; fi
+  set -- "$@" "$1"
+  shift
+  n=$((n - 1))
+done
+exec ${shellWord(ffmpeg)} "$@"
+`,
+    { mode: 0o700 },
+  );
+  // ffprobe takes one input.
+  await fs.writeFile(
+    join(dir, 'ffprobe'),
+    `#!/bin/sh
+exec ${shellWord(ffprobe)} ${limit} "$@"
+`,
+    { mode: 0o700 },
+  );
+  return ['--ffmpeg-location', join(dir, 'ffmpeg')];
 }
 
 // Flags whose support depends on the installed yt-dlp version. Probed
@@ -993,18 +1050,19 @@ async function runYtdlp(
   // call probes `--help` and caches; subsequent calls are free.
   const commonFlags = await resolveSupportedFlags();
   await warnIfYtdlpBelowFloor();
+  // Read from `process.env` per call, NOT with the cached `commonFlags`, so
+  // the live test's self-provisioned ffmpeg takes effect after module load.
+  const ffmpegFlags = await ffmpegLocationFlags(process.env, jobDir);
   route.beginCall();
   for (let run = 1; ; run += 1) {
     try {
       // Anti-bot flags are rebuilt per run (cheap), for the proxy the route
       // is on. A pooled session (if provided) supplies its own cookie jar +
-      // visitor data. `ffmpegLocationFlags` is merged in per-invocation
-      // (read from `process.env`, NOT the cached `commonFlags`) so the live
-      // test's self-provisioned ffmpeg path takes effect after module load.
+      // visitor data.
       const result = await spawnYtdlp(
         [
           ...commonFlags,
-          ...ffmpegLocationFlags(process.env),
+          ...ffmpegFlags,
           ...buildAntiBotFlags(process.env, session, route.proxy),
           ...args,
         ],
