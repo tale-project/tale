@@ -343,3 +343,20 @@ vulnerabilities:
       runs with the same rights. The move to Debian 13 is tale/tale#5742: delete
       this entry then.
     expired_at: 2027-02-26
+
+  # libxml2 in Debian 12 and 13, for the sandbox runtime image alone: build.yml
+  # scans every image with this file. For an OS package `paths` matches the scan
+  # target, "<image reference> (debian <version>)".
+  - id: CVE-2026-6653
+    paths:
+      - '**/tale-sandbox-runtime:* (debian *)'
+    purls:
+      - 'pkg:deb/debian/libxml2'
+    statement: |
+      Neither Debian 12 nor Debian 13 has a fixed package or plans an advisory,
+      and Debian calls the flaw minor. So the move to Debian 13
+      (tale/tale#5742) does not remove this entry: delete it once the image's
+      Debian release ships a fix. Sandboxed code can already run its own
+      programs there, and a crash is expected to stay within its session, which
+      is not tested, so this entry ends.
+    expired_at: 2027-02-26
