@@ -6,6 +6,10 @@ managed-baseline:
   env:
     OPENCLAW_STATE_DIR: /agent/.runtime/home/.openclaw
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: node
+    TALE_HARNESS_KEYS_SCRIPT: openclaw/openclaw.mjs
+    TALE_HARNESS_KEYS_VIA: tale-openclaw-run
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login
     test","config":{"agents":{"defaults":{"workspace":"/agent/workspace","skipBootstrap":true}},"tools":{"profile":"coding","deny":["message","gateway","web_search","web_fetch","x_search"]},"models":{"providers":{"tale":{"baseUrl":"http://golden-gw:8080/openai/v1","apiKey":"${TALE_GATEWAY_TOKEN}","api":"openai-completions","models":[]}}}}}'
@@ -18,6 +22,10 @@ managed-model-opus:
   env:
     OPENCLAW_STATE_DIR: /agent/.runtime/home/.openclaw
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: node
+    TALE_HARNESS_KEYS_SCRIPT: openclaw/openclaw.mjs
+    TALE_HARNESS_KEYS_VIA: tale-openclaw-run
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login
     test","config":{"agents":{"defaults":{"workspace":"/agent/workspace","skipBootstrap":true,"model":{"primary":"tale/claude-opus-4-6"}}},"tools":{"profile":"coding","deny":["message","gateway","web_search","web_fetch","x_search"]},"models":{"providers":{"tale":{"baseUrl":"http://golden-gw:8080/openai/v1","apiKey":"${TALE_GATEWAY_TOKEN}","api":"openai-completions","models":[{"id":"claude-opus-4-6","name":"Tale
@@ -32,6 +40,10 @@ managed-model-gateway-ref:
   env:
     OPENCLAW_STATE_DIR: /agent/.runtime/home/.openclaw
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: node
+    TALE_HARNESS_KEYS_SCRIPT: openclaw/openclaw.mjs
+    TALE_HARNESS_KEYS_VIA: tale-openclaw-run
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login
     test","config":{"agents":{"defaults":{"workspace":"/agent/workspace","skipBootstrap":true,"model":{"primary":"tale/openrouter/anthropic/claude-sonnet-4.6"}}},"tools":{"profile":"coding","deny":["message","gateway","web_search","web_fetch","x_search"]},"models":{"providers":{"tale":{"baseUrl":"http://golden-gw:8080/openai/v1","apiKey":"${TALE_GATEWAY_TOKEN}","api":"openai-completions","models":[{"id":"openrouter/anthropic/claude-sonnet-4.6","name":"Tale
@@ -46,6 +58,10 @@ managed-model-default:
   env:
     OPENCLAW_STATE_DIR: /agent/.runtime/home/.openclaw
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: node
+    TALE_HARNESS_KEYS_SCRIPT: openclaw/openclaw.mjs
+    TALE_HARNESS_KEYS_VIA: tale-openclaw-run
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login
     test","config":{"agents":{"defaults":{"workspace":"/agent/workspace","skipBootstrap":true,"model":{"primary":"tale/default"}}},"tools":{"profile":"coding","deny":["message","gateway","web_search","web_fetch","x_search"]},"models":{"providers":{"tale":{"baseUrl":"http://golden-gw:8080/openai/v1","apiKey":"${TALE_GATEWAY_TOKEN}","api":"openai-completions","models":[{"id":"default","name":"Tale
@@ -60,6 +76,10 @@ managed-model-context-window:
   env:
     OPENCLAW_STATE_DIR: /agent/.runtime/home/.openclaw
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: node
+    TALE_HARNESS_KEYS_SCRIPT: openclaw/openclaw.mjs
+    TALE_HARNESS_KEYS_VIA: tale-openclaw-run
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login
     test","config":{"agents":{"defaults":{"workspace":"/agent/workspace","skipBootstrap":true,"model":{"primary":"tale/golden-local/golden-small-model"}}},"tools":{"profile":"coding","deny":["message","gateway","web_search","web_fetch","x_search"]},"models":{"providers":{"tale":{"baseUrl":"http://golden-gw:8080/openai/v1","apiKey":"${TALE_GATEWAY_TOKEN}","api":"openai-completions","models":[{"id":"golden-local/golden-small-model","name":"Tale
@@ -74,6 +94,10 @@ managed-plan:
   env:
     OPENCLAW_STATE_DIR: /agent/.runtime/home/.openclaw
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: node
+    TALE_HARNESS_KEYS_SCRIPT: openclaw/openclaw.mjs
+    TALE_HARNESS_KEYS_VIA: tale-openclaw-run
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login
     test","config":{"agents":{"defaults":{"workspace":"/agent/workspace","skipBootstrap":true}},"tools":{"profile":"coding","deny":["message","gateway","web_search","web_fetch","x_search"]},"models":{"providers":{"tale":{"baseUrl":"http://golden-gw:8080/openai/v1","apiKey":"${TALE_GATEWAY_TOKEN}","api":"openai-completions","models":[]}}}}}'
@@ -86,6 +110,10 @@ managed-act:
   env:
     OPENCLAW_STATE_DIR: /agent/.runtime/home/.openclaw
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: node
+    TALE_HARNESS_KEYS_SCRIPT: openclaw/openclaw.mjs
+    TALE_HARNESS_KEYS_VIA: tale-openclaw-run
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login
     test","config":{"agents":{"defaults":{"workspace":"/agent/workspace","skipBootstrap":true}},"tools":{"profile":"coding","deny":["message","gateway","web_search","web_fetch","x_search"]},"models":{"providers":{"tale":{"baseUrl":"http://golden-gw:8080/openai/v1","apiKey":"${TALE_GATEWAY_TOKEN}","api":"openai-completions","models":[]}}}}}'
@@ -100,6 +128,10 @@ managed-resume:
   env:
     OPENCLAW_STATE_DIR: /agent/.runtime/home/.openclaw
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: node
+    TALE_HARNESS_KEYS_SCRIPT: openclaw/openclaw.mjs
+    TALE_HARNESS_KEYS_VIA: tale-openclaw-run
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login
     test","config":{"agents":{"defaults":{"workspace":"/agent/workspace","skipBootstrap":true}},"tools":{"profile":"coding","deny":["message","gateway","web_search","web_fetch","x_search"]},"models":{"providers":{"tale":{"baseUrl":"http://golden-gw:8080/openai/v1","apiKey":"${TALE_GATEWAY_TOKEN}","api":"openai-completions","models":[]}}}}}'
@@ -112,6 +144,10 @@ managed-instructions:
   env:
     OPENCLAW_STATE_DIR: /agent/.runtime/home/.openclaw
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: node
+    TALE_HARNESS_KEYS_SCRIPT: openclaw/openclaw.mjs
+    TALE_HARNESS_KEYS_VIA: tale-openclaw-run
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login
     test","config":{"agents":{"defaults":{"workspace":"/agent/workspace","skipBootstrap":true}},"tools":{"profile":"coding","deny":["message","gateway","web_search","web_fetch","x_search"]},"models":{"providers":{"tale":{"baseUrl":"http://golden-gw:8080/openai/v1","apiKey":"${TALE_GATEWAY_TOKEN}","api":"openai-completions","models":[]}}}},"system_prompt":"Golden
@@ -125,6 +161,10 @@ managed-dirs:
   env:
     OPENCLAW_STATE_DIR: /agent/.runtime/home/.openclaw
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: node
+    TALE_HARNESS_KEYS_SCRIPT: openclaw/openclaw.mjs
+    TALE_HARNESS_KEYS_VIA: tale-openclaw-run
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login
     test","config":{"agents":{"defaults":{"workspace":"/agent/workspace","skipBootstrap":true}},"tools":{"profile":"coding","deny":["message","gateway","web_search","web_fetch","x_search"]},"models":{"providers":{"tale":{"baseUrl":"http://golden-gw:8080/openai/v1","apiKey":"${TALE_GATEWAY_TOKEN}","api":"openai-completions","models":[]}}}}}'
@@ -137,6 +177,10 @@ managed-mcp-headless-bridge:
   env:
     OPENCLAW_STATE_DIR: /agent/.runtime/home/.openclaw
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: node
+    TALE_HARNESS_KEYS_SCRIPT: openclaw/openclaw.mjs
+    TALE_HARNESS_KEYS_VIA: tale-openclaw-run
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login
     test","config":{"agents":{"defaults":{"workspace":"/agent/workspace","skipBootstrap":true}},"tools":{"profile":"coding","deny":["message","gateway","web_search","web_fetch","x_search"]},"models":{"providers":{"tale":{"baseUrl":"http://golden-gw:8080/openai/v1","apiKey":"${TALE_GATEWAY_TOKEN}","api":"openai-completions","models":[]}}},"mcp":{"servers":{"playwright":{"command":"tale-playwright-mcp","args":["--headless","--browser","chromium","--isolated","--no-sandbox","--ignore-https-errors"]},"connectors":{"command":"tale-connectors-mcp","env":{"TALE_CONNECTORS_URL":"http://platform.internal/bridge","TALE_CONNECTORS_TOKEN":"${TALE_GATEWAY_TOKEN}"},"requestTimeoutMs":330000}}}}}'
@@ -149,6 +193,10 @@ managed-mcp-bridge-only:
   env:
     OPENCLAW_STATE_DIR: /agent/.runtime/home/.openclaw
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: node
+    TALE_HARNESS_KEYS_SCRIPT: openclaw/openclaw.mjs
+    TALE_HARNESS_KEYS_VIA: tale-openclaw-run
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login
     test","config":{"agents":{"defaults":{"workspace":"/agent/workspace","skipBootstrap":true}},"tools":{"profile":"coding","deny":["message","gateway","web_search","web_fetch","x_search"]},"models":{"providers":{"tale":{"baseUrl":"http://golden-gw:8080/openai/v1","apiKey":"${TALE_GATEWAY_TOKEN}","api":"openai-completions","models":[]}}},"mcp":{"servers":{"connectors":{"command":"tale-connectors-mcp","env":{"TALE_CONNECTORS_URL":"http://platform.internal/bridge","TALE_CONNECTORS_TOKEN":"${TALE_GATEWAY_TOKEN}"},"requestTimeoutMs":330000}}}}}'
@@ -161,6 +209,10 @@ managed-vision:
   env:
     OPENCLAW_STATE_DIR: /agent/.runtime/home/.openclaw
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: node
+    TALE_HARNESS_KEYS_SCRIPT: openclaw/openclaw.mjs
+    TALE_HARNESS_KEYS_VIA: tale-openclaw-run
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login
     test","config":{"agents":{"defaults":{"workspace":"/agent/workspace","skipBootstrap":true}},"tools":{"profile":"coding","deny":["message","gateway","web_search","web_fetch","x_search"]},"models":{"providers":{"tale":{"baseUrl":"http://golden-gw:8080/openai/v1","apiKey":"${TALE_GATEWAY_TOKEN}","api":"openai-completions","models":[]}}},"mcp":{"servers":{"playwright":{"command":"tale-playwright-mcp","args":["--headless","--browser","chromium","--isolated","--no-sandbox","--ignore-https-errors"]}}}}}'
@@ -173,6 +225,10 @@ managed-vision-lane:
   env:
     OPENCLAW_STATE_DIR: /agent/.runtime/home/.openclaw
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: node
+    TALE_HARNESS_KEYS_SCRIPT: openclaw/openclaw.mjs
+    TALE_HARNESS_KEYS_VIA: tale-openclaw-run
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login
     test","config":{"agents":{"defaults":{"workspace":"/agent/workspace","skipBootstrap":true}},"tools":{"profile":"coding","deny":["message","gateway","web_search","web_fetch","x_search"]},"models":{"providers":{"tale":{"baseUrl":"http://golden-gw:8080/openai/v1","apiKey":"${TALE_GATEWAY_TOKEN}","api":"openai-completions","models":[]}}},"mcp":{"servers":{"playwright":{"command":"tale-playwright-mcp","args":["--headless","--browser","chromium","--isolated","--no-sandbox","--ignore-https-errors"]}}}}}'
@@ -185,6 +241,10 @@ managed-steer:
   env:
     OPENCLAW_STATE_DIR: /agent/.runtime/home/.openclaw
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: node
+    TALE_HARNESS_KEYS_SCRIPT: openclaw/openclaw.mjs
+    TALE_HARNESS_KEYS_VIA: tale-openclaw-run
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login
     test","config":{"agents":{"defaults":{"workspace":"/agent/workspace","skipBootstrap":true}},"tools":{"profile":"coding","deny":["message","gateway","web_search","web_fetch","x_search"]},"models":{"providers":{"tale":{"baseUrl":"http://golden-gw:8080/openai/v1","apiKey":"${TALE_GATEWAY_TOKEN}","api":"openai-completions","models":[]}}}}}'
@@ -199,6 +259,10 @@ managed-kitchen-sink:
   env:
     OPENCLAW_STATE_DIR: /agent/.runtime/home/.openclaw
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: node
+    TALE_HARNESS_KEYS_SCRIPT: openclaw/openclaw.mjs
+    TALE_HARNESS_KEYS_VIA: tale-openclaw-run
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login
     test","config":{"agents":{"defaults":{"workspace":"/agent/workspace","skipBootstrap":true,"model":{"primary":"tale/claude-opus-4-6"}}},"tools":{"profile":"coding","deny":["message","gateway","web_search","web_fetch","x_search"]},"models":{"providers":{"tale":{"baseUrl":"http://golden-gw:8080/openai/v1","apiKey":"${TALE_GATEWAY_TOKEN}","api":"openai-completions","models":[{"id":"claude-opus-4-6","name":"Tale
@@ -214,6 +278,10 @@ byo-baseline:
   env:
     GOLDEN_BYO_KEY: golden-byo-credential-secret
     OPENCLAW_STATE_DIR: /agent/.runtime/home/.openclaw
+    TALE_HARNESS_KEYS: GOLDEN_BYO_KEY
+    TALE_HARNESS_KEYS_EXE: node
+    TALE_HARNESS_KEYS_SCRIPT: openclaw/openclaw.mjs
+    TALE_HARNESS_KEYS_VIA: tale-openclaw-run
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login
     test","config":{"agents":{"defaults":{"workspace":"/agent/workspace","skipBootstrap":true}},"tools":{"profile":"coding","deny":["message","gateway"]}}}'
@@ -226,6 +294,10 @@ byo-model:
   env:
     GOLDEN_BYO_KEY: golden-byo-credential-secret
     OPENCLAW_STATE_DIR: /agent/.runtime/home/.openclaw
+    TALE_HARNESS_KEYS: GOLDEN_BYO_KEY
+    TALE_HARNESS_KEYS_EXE: node
+    TALE_HARNESS_KEYS_SCRIPT: openclaw/openclaw.mjs
+    TALE_HARNESS_KEYS_VIA: tale-openclaw-run
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login
     test","config":{"agents":{"defaults":{"workspace":"/agent/workspace","skipBootstrap":true,"model":{"primary":"claude-opus-4-6"}}},"tools":{"profile":"coding","deny":["message","gateway"]}}}'
@@ -238,6 +310,10 @@ byo-model-default:
   env:
     GOLDEN_BYO_KEY: golden-byo-credential-secret
     OPENCLAW_STATE_DIR: /agent/.runtime/home/.openclaw
+    TALE_HARNESS_KEYS: GOLDEN_BYO_KEY
+    TALE_HARNESS_KEYS_EXE: node
+    TALE_HARNESS_KEYS_SCRIPT: openclaw/openclaw.mjs
+    TALE_HARNESS_KEYS_VIA: tale-openclaw-run
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login
     test","config":{"agents":{"defaults":{"workspace":"/agent/workspace","skipBootstrap":true,"model":{"primary":"default"}}},"tools":{"profile":"coding","deny":["message","gateway"]}}}'
@@ -252,6 +328,10 @@ byo-kitchen-sink:
   env:
     GOLDEN_BYO_KEY: golden-byo-credential-secret
     OPENCLAW_STATE_DIR: /agent/.runtime/home/.openclaw
+    TALE_HARNESS_KEYS: GOLDEN_BYO_KEY
+    TALE_HARNESS_KEYS_EXE: node
+    TALE_HARNESS_KEYS_SCRIPT: openclaw/openclaw.mjs
+    TALE_HARNESS_KEYS_VIA: tale-openclaw-run
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login
     test","config":{"agents":{"defaults":{"workspace":"/agent/workspace","skipBootstrap":true,"model":{"primary":"claude-opus-4-6"}}},"tools":{"profile":"coding","deny":["message","gateway"]},"mcp":{"servers":{"playwright":{"command":"tale-playwright-mcp","args":["--headless","--browser","chromium","--isolated","--no-sandbox","--ignore-https-errors"]}}}},"system_prompt":"Golden

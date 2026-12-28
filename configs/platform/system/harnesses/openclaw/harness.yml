@@ -30,6 +30,16 @@ credentialEnvKeys:
   - OPENROUTER_API_KEY
   - GEMINI_API_KEY
   - TALE_GATEWAY_TOKEN
+# The program that takes the turn's keys on the harness guard's descriptor,
+# made non-dumpable before they enter its environment (keysGuard in
+# harnessDefinitionSchema): the name of its executable, past any wrapper.
+keysGuard:
+  # tale-openclaw-run (Python) carries the keys' descriptor on to node on the
+  # CLI's script, which takes them (checked on the pinned 2026.11.33). The
+  # wrapper turns off the CLI's respawns into a child of its own.
+  exe: [node]
+  script: openclaw/openclaw.mjs
+  via: [tale-openclaw-run]
 modelIdDialect: catalog
 promptTransport: stdin-ndjson
 capabilities:

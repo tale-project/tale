@@ -17,6 +17,9 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -27,10 +30,15 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { basename, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { EnvStore } from './env-store.ts';
 import { ExecManager } from './exec-manager.ts';
+import {
+  geminiPayload,
+  installGeminiWrapper,
+} from './gemini-settings-test-helper';
 import {
   HARNESS_GUARD_ALLOW_PTRACE_ENV,
   HARNESS_KEYS_ENV,
@@ -42,6 +50,24 @@ import {
   takeHarnessKeys,
 } from './harness-keys.ts';
 import type { RunnerdExecEvent } from './protocol.ts';
+
+/** The launcher the image's Dockerfile writes as `qwen`, on `script` instead
+ * of the image's, and the options it passes node. */
+function qwenLauncher(script: string): { text: string; options: string[] } {
+  const dockerfile = readFileSync(
+    resolve(import.meta.dir, '../../Dockerfile'),
+    'utf8',
+  );
+  const line =
+    /'(exec node (.*) )\/opt\/agents\/\S+\/cli-entry\.js( "\$@")'/.exec(
+      dockerfile,
+    );
+  if (line === null) throw new Error('the Dockerfile writes no qwen launcher');
+  const [, start = '', nodeOptions = '', end = ''] = line;
+  const options = nodeOptions.split(' ');
+  expect(options).toEqual(['--no-wasm-tier-up', '--no-wasm-dynamic-tiering']);
+  return { text: `#!/bin/sh\n${start}${script}${end}\n`, options };
+}
 
 describe('takeHarnessKeys', () => {
   test('moves the named keys onto the descriptor and preloads the guard', () => {
@@ -607,6 +633,8 @@ async function runGuarded(args: {
   keys: Buffer;
   guard?: string;
   env?: Record<string, string>;
+  /** What the program reads on stdin; nothing when absent. */
+  stdin?: string;
 }): Promise<{
   code: number | null;
   stdout: string;
@@ -626,8 +654,15 @@ async function runGuarded(args: {
       [HARNESS_KEYS_EXE_ENV]: 'node',
       ...args.env,
     },
-    stdio: ['ignore', 'pipe', 'pipe', 'ignore', 'pipe'],
+    stdio: [
+      args.stdin === undefined ? 'ignore' : 'pipe',
+      'pipe',
+      'pipe',
+      'ignore',
+      'pipe',
+    ],
   });
+  child.stdin?.end(args.stdin);
   let stdout = '';
   let stderr = '';
   child.stdout?.on('data', (chunk: Buffer) => (stdout += chunk.toString()));
@@ -867,6 +902,217 @@ describe('the harness guard', () => {
     },
   );
 
+  (REAL && PYTHON.status === 0 ? test : test.skip).each([
+    [
+      'gemini',
+      '@google/gemini-cli/bundle/gemini.js',
+      ['GEMINI_CLI_NO_RELAUNCH'],
+    ],
+    ['qwen', '@qwen-code/qwen-code/cli-entry.js', ['QWEN_CODE_NO_RELAUNCH']],
+    [
+      'openclaw',
+      'openclaw/openclaw.mjs',
+      [
+        'OPENCLAW_NO_RESPAWN',
+        'OPENCLAW_PACKAGED_COMPILE_CACHE_RESPAWNED',
+        'OPENCLAW_NODE_UPDATE_RESPAWNED',
+      ],
+    ],
+  ])(
+    "tale-%s-run carries the keys to its CLI's own script, on no argv and in no file it stages",
+    async (cli, script, noRespawn) => {
+      const root = `${ROOT}/wrapper-${cli}`;
+      const path = `${root}/lib/node_modules/${script}`;
+      for (const dir of ['bin', 'home', 'tmp', 'state', 'workspace'])
+        mkdirSync(`${root}/${dir}`, { recursive: true });
+      mkdirSync(dirname(path), { recursive: true });
+      // The CLI as npm installs it. It looks for the key itself, while the
+      // wrapper's files are staged, and reports only what it found.
+      writeFileSync(
+        path,
+        `#!/usr/bin/env node
+const fs = process.getBuiltinModule('node:fs');
+const { spawnSync } = process.getBuiltinModule('node:child_process');
+const key = process.env.TALE_TEST_KEY ?? null;
+const holds = (file) => key !== null && fs.readFileSync(file).includes(key);
+const files = fs.readdirSync(${JSON.stringify(root)}, { recursive: true, withFileTypes: true })
+  .filter((e) => e.isFile()).map((e) => e.parentPath + '/' + e.name);
+fs.writeFileSync(${JSON.stringify(`${root}/report.json`)}, JSON.stringify({
+  key,
+  files: files.length,
+  leaks: [...files, '/proc/self/cmdline', '/proc/' + process.ppid + '/cmdline'].filter(holds),
+  readable: spawnSync('cat', ['/proc/' + process.pid + '/environ']).status === 0,
+  fd: process.env.TALE_HARNESS_KEYS_FD ?? null,
+  noRespawn: ${JSON.stringify(noRespawn)}.every((name) => process.env[name]),
+  options: process.execArgv,
+}));
+console.log(JSON.stringify({ payloads: [{ text: 'hi' }], meta: {} }));
+`,
+        { mode: 0o755 },
+      );
+      // Qwen Code's launcher as the image writes it, on this run's script.
+      const launcher = cli === 'qwen' ? qwenLauncher(path) : undefined;
+      if (launcher === undefined) symlinkSync(path, `${root}/bin/${cli}`);
+      else writeFileSync(`${root}/bin/${cli}`, launcher.text, { mode: 0o755 });
+      const wrapper =
+        cli === 'gemini'
+          ? installGeminiWrapper(root)
+          : resolve(import.meta.dir, '../..', `tale-${cli}-run`);
+      const reference = '${TALE_TEST_KEY}';
+      const stdin =
+        cli === 'gemini'
+          ? geminiPayload(root, { prompt: 'p', instructions: 's' })
+          : JSON.stringify({
+              prompt: 'p',
+              system_prompt: 's',
+              settings: { mcpServers: { c: { env: { K: reference } } } },
+              config: { mcp: { servers: { c: { env: { K: reference } } } } },
+            });
+      const run = await runGuarded({
+        argv: [
+          PYTHON.stdout.trim(),
+          '-I',
+          wrapper,
+          '--workdir',
+          `${root}/workspace`,
+        ],
+        keys: Buffer.from('TALE_TEST_KEY=wrapper-secret-5552\0'),
+        env: {
+          PATH: `${root}/bin:${dirname(NODE.stdout)}:/usr/bin:/bin`,
+          HOME: `${root}/home`,
+          TMPDIR: `${root}/tmp`,
+          OPENCLAW_STATE_DIR: `${root}/state`,
+          [HARNESS_KEYS_SCRIPT_ENV]: script,
+          [HARNESS_KEYS_VIA_ENV]: `tale-${cli}-run`,
+        },
+        stdin,
+      });
+      expect({ code: run.code, acked: run.acked }).toEqual({
+        code: 0,
+        acked: true,
+      });
+      const report = JSON.parse(readFileSync(`${root}/report.json`, 'utf8'));
+      expect(report.files).toBeGreaterThan(1);
+      expect(report).toMatchObject({
+        key: 'wrapper-secret-5552',
+        leaks: [],
+        readable: false,
+        fd: null,
+        noRespawn: true,
+        // No inspector on a signal from another process of the uid.
+        // Qwen Code's node keeps its launcher's memory options too.
+        options: ['--disable-sigusr1', ...(launcher?.options ?? [])],
+      });
+    },
+    20_000,
+  );
+
+  (REAL && PYTHON.status === 0 ? test : test.skip)(
+    "hands Hermes's keys to its isolated Python wrapper (`-I <script>`), and to no other program of that Python",
+    async () => {
+      const python = PYTHON.stdout.trim();
+      const bin = `${ROOT}/py/bin`;
+      mkdirSync(bin, { recursive: true });
+      const report = [
+        `#!${python} -I`,
+        'import json, os, subprocess',
+        "read = subprocess.run(['cat', f'/proc/{os.getpid()}/environ'], capture_output=True)",
+        "print(json.dumps({'key': os.environ.get('TALE_TEST_KEY'), 'fd': os.environ.get('TALE_HARNESS_KEYS_FD'), 'readable': read.returncode == 0}))",
+        '',
+      ].join('\n');
+      for (const name of ['tale-hermes-run', 'other'])
+        writeFileSync(`${bin}/${name}`, report, { mode: 0o755 });
+      const env = {
+        [HARNESS_KEYS_EXE_ENV]: basename(realpathSync(python)),
+        [HARNESS_KEYS_SCRIPT_ENV]: 'bin/tale-hermes-run',
+      };
+      const taker = await runGuarded({
+        argv: [`${bin}/tale-hermes-run`],
+        keys: KEY,
+        env,
+      });
+      expect(taker.code).toBe(0);
+      expect(taker.acked).toBe(true);
+      expect(JSON.parse(taker.stdout)).toEqual({
+        key: 'secret',
+        fd: null,
+        readable: false,
+      });
+      // Another script, and any other option before the script.
+      for (const argv of [
+        [`${bin}/other`],
+        [python, '-E', `${bin}/tale-hermes-run`],
+      ]) {
+        const other = await runGuarded({ argv, keys: KEY, env });
+        expect(other.code).toBe(0);
+        expect(other.acked).toBe(false);
+        expect(JSON.parse(other.stdout)).toMatchObject({ key: null, fd: null });
+      }
+    },
+  );
+
+  real(
+    'keeps the keys a launcher takes (Codex, Cursor) from other processes once it becomes an execute-only program',
+    async () => {
+      // The image's CLI is root's, so its user cannot make it readable
+      // again; the kernel's rule under test is the same for this owner.
+      const bin = `${ROOT}/agents/bin`;
+      mkdirSync(bin, { recursive: true });
+      const sleeps = spawnSync(
+        'sh',
+        ['-c', 'readlink -f "$(command -v sleep)"'],
+        {
+          encoding: 'utf8',
+        },
+      ).stdout.trim();
+      const environOf = async (mode: number) => {
+        const cli = `${ROOT}/cli-${mode.toString(8)}`;
+        copyFileSync(sleeps, cli);
+        chmodSync(cli, mode);
+        const pidFile = `${ROOT}/launcher.pid`;
+        rmSync(pidFile, { force: true });
+        writeFileSync(
+          `${bin}/codex`,
+          `#!/bin/sh\necho $$ > '${pidFile}'\nexec '${cli}' "$@"\n`,
+          { mode: 0o755 },
+        );
+        const run = runGuarded({
+          argv: [`${bin}/codex`, '2'],
+          keys: KEY,
+          env: {
+            [HARNESS_KEYS_EXE_ENV]: basename(realpathSync('/bin/sh')),
+            [HARNESS_KEYS_SCRIPT_ENV]: 'agents/bin/codex',
+          },
+        });
+        const since = Date.now();
+        let pid = 0;
+        // Until the launcher became the program: its argv is then the CLI's.
+        while (Date.now() - since < 3_000) {
+          if (pid === 0 && existsSync(pidFile))
+            pid = Number(readFileSync(pidFile, 'utf8'));
+          if (
+            pid > 0 &&
+            readFileSync(`/proc/${pid}/cmdline`, 'latin1').startsWith(cli)
+          )
+            break;
+          await new Promise((r) => setTimeout(r, 10));
+        }
+        const seen = readAsSibling(pid, 'environ');
+        const { acked } = await run;
+        return { ...seen, acked };
+      };
+      const readable = await environOf(0o755);
+      expect(readable.acked).toBe(true);
+      // A readable program would show the key: the mode is what protects it.
+      expect(readable.text).toContain('TALE_TEST_KEY=secret');
+      const executeOnly = await environOf(0o111);
+      expect(executeOnly.acked).toBe(true);
+      expect(executeOnly.text).toBeUndefined();
+      expect(executeOnly.refused).toContain('Permission denied');
+    },
+    15_000,
+  );
+
   real(
     "hands Pi's keys to node running Pi's script alone, through its launcher's link",
     async () => {
@@ -890,11 +1136,24 @@ describe('the harness guard', () => {
         key: 'secret',
         script: null,
       });
+      // With node's inspector shut to signals, as the wrapper asks.
+      const shut = await runGuarded({
+        argv: ['node', '--disable-sigusr1', `${ROOT}/bin/pi`],
+        keys: KEY,
+        env,
+      });
+      expect(shut.code).toBe(0);
+      expect(shut.acked).toBe(true);
+      expect(JSON.parse(shut.stdout)).toMatchObject({ key: 'secret' });
       // Another node, before or beside Pi, and the script's `env node`
       // shebang (env is no carrier): the descriptor is closed for each.
       for (const argv of [
         NODE_REPORT,
         ['node', `${pkg}/other.js`],
+        ['node', '--disable-sigusr1', `${pkg}/other.js`],
+        ['node', '--no-warnings', `${ROOT}/bin/pi`],
+        ['node', '--disable-sigusr1', '--no-warnings', `${ROOT}/bin/pi`],
+        ['node', '--no-wasm-tier-up', `${pkg}/other.js`],
         [`${ROOT}/bin/pi`],
       ]) {
         const other = await runGuarded({ argv, keys: KEY, env });

@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/local/bin/python3 -I
 """Tale sandbox wrapper for Gemini CLI — selects system config, then runs
 `gemini --output-format stream-json` (NDJSON on stdout, passed through).
 
@@ -40,6 +40,16 @@ the only place Gemini reads a global context file from, and HOME persists
 across container starts, so nothing can remove it when the CLI exits.
 Its name carries the exec's pid instead, and the next wrapper to start
 removes every context file whose pid no longer runs.
+
+The wrapper runs as the image's own Python in isolated mode (`-I`), and
+starts Gemini CLI as the image's own node on the CLI's script, both by absolute
+path: no `env` runs between them (tale-pi-run says why). The turn's keys
+reach node on a descriptor through the harness guard (keysGuard in Gemini's
+harness.yml), which this wrapper only carries on (keysGuard.via): it holds no
+key itself. GEMINI_CLI_NO_RELAUNCH keeps the CLI in
+that one process: relaunched, it would run the turn in a child that inherits
+the keys in an environment other processes of this uid can read. The relaunch
+only raises the heap limit.
 """
 
 from __future__ import annotations
@@ -49,6 +59,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import signal
 import sys
 import tempfile
@@ -56,7 +67,10 @@ import uuid
 from pathlib import Path
 from typing import NoReturn
 
-
+# The node the CLI runs on in the runtime image.
+CLI_NODE = "/opt/node/bin/node"
+# A script node runs through `env` or by its path.
+NODE_SHEBANG = re.compile(rb"#![ \t]*(?:/usr/bin/env[ \t]+node|/\S*/node)[ \t]*\r?\n?")
 SETTINGS_DIR = Path(__file__).resolve().parent.parent / "share/tale/gemini-settings"
 BRIDGE_URL_VAR = "${TALE_GEMINI_BRIDGE_URL}"
 # tale-context-<pid of the exec that staged it>-<uuid4 hex>.md
@@ -189,6 +203,31 @@ def stdin_from(prompt: str) -> None:
         os.dup2(staged.fileno(), 0)
 
 
+def node_command(cmd: list[str], env: dict) -> list[str]:
+    """`cmd` as node itself runs it, when its program is a node script: the
+    image's node (any node on PATH where the image's is missing), on the
+    script as PATH finds it. Otherwise `cmd` as it is."""
+    path = env.get("PATH")
+    found = shutil.which(cmd[0], path=path)
+    if found is None:
+        return cmd
+    try:
+        with open(os.path.realpath(found), "rb") as script:
+            first = script.readline(256)
+    except OSError:
+        return cmd
+    if NODE_SHEBANG.fullmatch(first) is None:
+        return cmd
+    node = CLI_NODE if os.access(CLI_NODE, os.X_OK) else shutil.which("node", path=path)
+    if node is None:
+        return cmd
+    # Holding the keys, node must not open its inspector to a signal from its
+    # uid. Children do not inherit the option, as they would NODE_OPTIONS; a
+    # host without the guard may run a node that does not know it.
+    options = ["--disable-sigusr1"] if env.get("TALE_HARNESS_KEYS_FD") else []
+    return [os.path.abspath(node), *options, os.path.abspath(found), *cmd[1:]]
+
+
 def become(cmd: list[str], workdir: str, env: dict) -> NoReturn:
     """Replace this process with the CLI. Raises when the CLI cannot be
     started; never returns."""
@@ -240,6 +279,8 @@ def main() -> int:
     try:
         env = dict(os.environ)
         env["GEMINI_CLI_SYSTEM_SETTINGS_PATH"] = select_settings(settings, env)
+        # The process that took the keys runs the turn (module doc).
+        env["GEMINI_CLI_NO_RELAUNCH"] = "true"
         remove_ended_context_files(gemini_dir)
         # A unique nonexistent filename also keeps an exec without appended
         # instructions from loading another exec's context. The pid is this
@@ -280,7 +321,7 @@ def main() -> int:
         # stderr. Once `become` succeeds the CLI runs in this process, and
         # nothing below happens.
         stdin_from(prompt)
-        become(cmd, args.workdir, env)
+        become(node_command(cmd, env), args.workdir, env)
     except FileNotFoundError as exc:
         return fail(f"gemini-cli not installed or file missing: {exc}")
     except Exception as exc:  # noqa: BLE001 — surface anything as a run error

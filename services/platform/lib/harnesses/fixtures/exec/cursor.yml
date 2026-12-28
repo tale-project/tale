@@ -13,6 +13,9 @@ byo-baseline:
     - 'Golden battery prompt: fix the flaky login test'
   env:
     GOLDEN_BYO_KEY: golden-byo-credential-secret
+    TALE_HARNESS_KEYS: GOLDEN_BYO_KEY
+    TALE_HARNESS_KEYS_EXE: dash
+    TALE_HARNESS_KEYS_SCRIPT: agents/bin/agent
   cwd: /agent/workspace
   stdinMode: close
 byo-model:
@@ -32,6 +35,9 @@ byo-model:
     - 'Golden battery prompt: fix the flaky login test'
   env:
     GOLDEN_BYO_KEY: golden-byo-credential-secret
+    TALE_HARNESS_KEYS: GOLDEN_BYO_KEY
+    TALE_HARNESS_KEYS_EXE: dash
+    TALE_HARNESS_KEYS_SCRIPT: agents/bin/agent
   cwd: /agent/workspace
   stdinMode: close
 byo-model-default:
@@ -49,6 +55,9 @@ byo-model-default:
     - 'Golden battery prompt: fix the flaky login test'
   env:
     GOLDEN_BYO_KEY: golden-byo-credential-secret
+    TALE_HARNESS_KEYS: GOLDEN_BYO_KEY
+    TALE_HARNESS_KEYS_EXE: dash
+    TALE_HARNESS_KEYS_SCRIPT: agents/bin/agent
   cwd: /agent/workspace
   stdinMode: close
 byo-kitchen-sink:
@@ -70,5 +79,8 @@ byo-kitchen-sink:
     - 'Golden battery prompt: fix the flaky login test'
   env:
     GOLDEN_BYO_KEY: golden-byo-credential-secret
+    TALE_HARNESS_KEYS: GOLDEN_BYO_KEY
+    TALE_HARNESS_KEYS_EXE: dash
+    TALE_HARNESS_KEYS_SCRIPT: agents/bin/agent
   cwd: /agent/workspace
   stdinMode: close

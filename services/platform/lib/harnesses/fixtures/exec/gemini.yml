@@ -7,6 +7,10 @@ managed-baseline:
     GEMINI_API_KEY: golden-session-virtual-key
     GOOGLE_GEMINI_BASE_URL: http://golden-gw:8080/genai
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: GEMINI_API_KEY,TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: node
+    TALE_HARNESS_KEYS_SCRIPT: '@google/gemini-cli/bundle/gemini.js'
+    TALE_HARNESS_KEYS_VIA: tale-gemini-run
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login
     test","settings":{"security":{"auth":{"selectedType":"gemini-api-key"}},"privacy":{"usageStatisticsEnabled":false},"advanced":{"ignoreLocalEnv":true},"experimental":{"dynamicModelConfiguration":true},"model":{"maxSessionTurns":200},"tools":{"exclude":["google_web_search","web_fetch"]}}}'
@@ -22,6 +26,10 @@ managed-model-opus:
     GEMINI_API_KEY: golden-session-virtual-key
     GOOGLE_GEMINI_BASE_URL: http://golden-gw:8080/genai
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: GEMINI_API_KEY,TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: node
+    TALE_HARNESS_KEYS_SCRIPT: '@google/gemini-cli/bundle/gemini.js'
+    TALE_HARNESS_KEYS_VIA: tale-gemini-run
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login
     test","settings":{"security":{"auth":{"selectedType":"gemini-api-key"}},"privacy":{"usageStatisticsEnabled":false},"advanced":{"ignoreLocalEnv":true},"experimental":{"dynamicModelConfiguration":true},"model":{"maxSessionTurns":200},"tools":{"exclude":["google_web_search","web_fetch"]}}}'
@@ -37,6 +45,10 @@ managed-model-gateway-ref:
     GEMINI_API_KEY: golden-session-virtual-key
     GOOGLE_GEMINI_BASE_URL: http://golden-gw:8080/genai
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: GEMINI_API_KEY,TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: node
+    TALE_HARNESS_KEYS_SCRIPT: '@google/gemini-cli/bundle/gemini.js'
+    TALE_HARNESS_KEYS_VIA: tale-gemini-run
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login
     test","settings":{"security":{"auth":{"selectedType":"gemini-api-key"}},"privacy":{"usageStatisticsEnabled":false},"advanced":{"ignoreLocalEnv":true},"experimental":{"dynamicModelConfiguration":true},"model":{"maxSessionTurns":200},"tools":{"exclude":["google_web_search","web_fetch"]}}}'
@@ -52,6 +64,10 @@ managed-model-default:
     GEMINI_API_KEY: golden-session-virtual-key
     GOOGLE_GEMINI_BASE_URL: http://golden-gw:8080/genai
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: GEMINI_API_KEY,TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: node
+    TALE_HARNESS_KEYS_SCRIPT: '@google/gemini-cli/bundle/gemini.js'
+    TALE_HARNESS_KEYS_VIA: tale-gemini-run
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login
     test","settings":{"security":{"auth":{"selectedType":"gemini-api-key"}},"privacy":{"usageStatisticsEnabled":false},"advanced":{"ignoreLocalEnv":true},"experimental":{"dynamicModelConfiguration":true},"model":{"maxSessionTurns":200},"tools":{"exclude":["google_web_search","web_fetch"]}}}'
@@ -67,6 +83,10 @@ managed-model-context-window:
     GEMINI_API_KEY: golden-session-virtual-key
     GOOGLE_GEMINI_BASE_URL: http://golden-gw:8080/genai
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: GEMINI_API_KEY,TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: node
+    TALE_HARNESS_KEYS_SCRIPT: '@google/gemini-cli/bundle/gemini.js'
+    TALE_HARNESS_KEYS_VIA: tale-gemini-run
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login
     test","settings":{"security":{"auth":{"selectedType":"gemini-api-key"}},"privacy":{"usageStatisticsEnabled":false},"advanced":{"ignoreLocalEnv":true},"experimental":{"dynamicModelConfiguration":true},"model":{"maxSessionTurns":200},"tools":{"exclude":["google_web_search","web_fetch"]}}}'
@@ -80,6 +100,10 @@ managed-plan:
     GEMINI_API_KEY: golden-session-virtual-key
     GOOGLE_GEMINI_BASE_URL: http://golden-gw:8080/genai
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: GEMINI_API_KEY,TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: node
+    TALE_HARNESS_KEYS_SCRIPT: '@google/gemini-cli/bundle/gemini.js'
+    TALE_HARNESS_KEYS_VIA: tale-gemini-run
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login
     test","settings":{"security":{"auth":{"selectedType":"gemini-api-key"}},"privacy":{"usageStatisticsEnabled":false},"advanced":{"ignoreLocalEnv":true},"experimental":{"dynamicModelConfiguration":true},"model":{"maxSessionTurns":200},"tools":{"exclude":["google_web_search","web_fetch"]}}}'
@@ -93,6 +117,10 @@ managed-act:
     GEMINI_API_KEY: golden-session-virtual-key
     GOOGLE_GEMINI_BASE_URL: http://golden-gw:8080/genai
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: GEMINI_API_KEY,TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: node
+    TALE_HARNESS_KEYS_SCRIPT: '@google/gemini-cli/bundle/gemini.js'
+    TALE_HARNESS_KEYS_VIA: tale-gemini-run
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login
     test","settings":{"security":{"auth":{"selectedType":"gemini-api-key"}},"privacy":{"usageStatisticsEnabled":false},"advanced":{"ignoreLocalEnv":true},"experimental":{"dynamicModelConfiguration":true},"model":{"maxSessionTurns":200},"tools":{"exclude":["google_web_search","web_fetch"]}}}'
@@ -106,6 +134,10 @@ managed-instructions:
     GEMINI_API_KEY: golden-session-virtual-key
     GOOGLE_GEMINI_BASE_URL: http://golden-gw:8080/genai
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: GEMINI_API_KEY,TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: node
+    TALE_HARNESS_KEYS_SCRIPT: '@google/gemini-cli/bundle/gemini.js'
+    TALE_HARNESS_KEYS_VIA: tale-gemini-run
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login
     test","settings":{"security":{"auth":{"selectedType":"gemini-api-key"}},"privacy":{"usageStatisticsEnabled":false},"advanced":{"ignoreLocalEnv":true},"experimental":{"dynamicModelConfiguration":true},"model":{"maxSessionTurns":200},"tools":{"exclude":["google_web_search","web_fetch"]}},"system_prompt":"Golden
@@ -124,6 +156,10 @@ managed-dirs:
     GEMINI_API_KEY: golden-session-virtual-key
     GOOGLE_GEMINI_BASE_URL: http://golden-gw:8080/genai
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: GEMINI_API_KEY,TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: node
+    TALE_HARNESS_KEYS_SCRIPT: '@google/gemini-cli/bundle/gemini.js'
+    TALE_HARNESS_KEYS_VIA: tale-gemini-run
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login
     test","settings":{"security":{"auth":{"selectedType":"gemini-api-key"}},"privacy":{"usageStatisticsEnabled":false},"advanced":{"ignoreLocalEnv":true},"experimental":{"dynamicModelConfiguration":true},"model":{"maxSessionTurns":200},"tools":{"exclude":["google_web_search","web_fetch"]}}}'
@@ -137,6 +173,10 @@ managed-mcp-headless-bridge:
     GEMINI_API_KEY: golden-session-virtual-key
     GOOGLE_GEMINI_BASE_URL: http://golden-gw:8080/genai
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: GEMINI_API_KEY,TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: node
+    TALE_HARNESS_KEYS_SCRIPT: '@google/gemini-cli/bundle/gemini.js'
+    TALE_HARNESS_KEYS_VIA: tale-gemini-run
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login
     test","settings":{"security":{"auth":{"selectedType":"gemini-api-key"}},"privacy":{"usageStatisticsEnabled":false},"advanced":{"ignoreLocalEnv":true},"experimental":{"dynamicModelConfiguration":true},"model":{"maxSessionTurns":200},"tools":{"exclude":["google_web_search","web_fetch"]},"mcpServers":{"playwright":{"command":"tale-playwright-mcp","args":["--headless","--browser","chromium","--isolated","--no-sandbox","--ignore-https-errors"]},"connectors":{"command":"tale-connectors-mcp","env":{"TALE_CONNECTORS_URL":"http://platform.internal/bridge","TALE_CONNECTORS_TOKEN":"${TALE_GATEWAY_TOKEN}"}}}}}'
@@ -150,6 +190,10 @@ managed-mcp-bridge-only:
     GEMINI_API_KEY: golden-session-virtual-key
     GOOGLE_GEMINI_BASE_URL: http://golden-gw:8080/genai
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: GEMINI_API_KEY,TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: node
+    TALE_HARNESS_KEYS_SCRIPT: '@google/gemini-cli/bundle/gemini.js'
+    TALE_HARNESS_KEYS_VIA: tale-gemini-run
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login
     test","settings":{"security":{"auth":{"selectedType":"gemini-api-key"}},"privacy":{"usageStatisticsEnabled":false},"advanced":{"ignoreLocalEnv":true},"experimental":{"dynamicModelConfiguration":true},"model":{"maxSessionTurns":200},"tools":{"exclude":["google_web_search","web_fetch"]},"mcpServers":{"connectors":{"command":"tale-connectors-mcp","env":{"TALE_CONNECTORS_URL":"http://platform.internal/bridge","TALE_CONNECTORS_TOKEN":"${TALE_GATEWAY_TOKEN}"}}}}}'
@@ -163,6 +207,10 @@ managed-vision:
     GEMINI_API_KEY: golden-session-virtual-key
     GOOGLE_GEMINI_BASE_URL: http://golden-gw:8080/genai
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: GEMINI_API_KEY,TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: node
+    TALE_HARNESS_KEYS_SCRIPT: '@google/gemini-cli/bundle/gemini.js'
+    TALE_HARNESS_KEYS_VIA: tale-gemini-run
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login
     test","settings":{"security":{"auth":{"selectedType":"gemini-api-key"}},"privacy":{"usageStatisticsEnabled":false},"advanced":{"ignoreLocalEnv":true},"experimental":{"dynamicModelConfiguration":true},"model":{"maxSessionTurns":200},"tools":{"exclude":["google_web_search","web_fetch"]},"mcpServers":{"playwright":{"command":"tale-playwright-mcp","args":["--headless","--browser","chromium","--isolated","--no-sandbox","--ignore-https-errors"]}}}}'
@@ -176,6 +224,10 @@ managed-vision-lane:
     GEMINI_API_KEY: golden-session-virtual-key
     GOOGLE_GEMINI_BASE_URL: http://golden-gw:8080/genai
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: GEMINI_API_KEY,TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: node
+    TALE_HARNESS_KEYS_SCRIPT: '@google/gemini-cli/bundle/gemini.js'
+    TALE_HARNESS_KEYS_VIA: tale-gemini-run
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login
     test","settings":{"security":{"auth":{"selectedType":"gemini-api-key"}},"privacy":{"usageStatisticsEnabled":false},"advanced":{"ignoreLocalEnv":true},"experimental":{"dynamicModelConfiguration":true},"model":{"maxSessionTurns":200},"tools":{"exclude":["google_web_search","web_fetch"]},"mcpServers":{"playwright":{"command":"tale-playwright-mcp","args":["--headless","--browser","chromium","--isolated","--no-sandbox","--ignore-https-errors"]}}}}'
@@ -189,6 +241,10 @@ managed-steer:
     GEMINI_API_KEY: golden-session-virtual-key
     GOOGLE_GEMINI_BASE_URL: http://golden-gw:8080/genai
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: GEMINI_API_KEY,TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: node
+    TALE_HARNESS_KEYS_SCRIPT: '@google/gemini-cli/bundle/gemini.js'
+    TALE_HARNESS_KEYS_VIA: tale-gemini-run
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login
     test","settings":{"security":{"auth":{"selectedType":"gemini-api-key"}},"privacy":{"usageStatisticsEnabled":false},"advanced":{"ignoreLocalEnv":true},"experimental":{"dynamicModelConfiguration":true},"model":{"maxSessionTurns":200},"tools":{"exclude":["google_web_search","web_fetch"]}}}'
@@ -208,6 +264,10 @@ managed-kitchen-sink:
     GEMINI_API_KEY: golden-session-virtual-key
     GOOGLE_GEMINI_BASE_URL: http://golden-gw:8080/genai
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: GEMINI_API_KEY,TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: node
+    TALE_HARNESS_KEYS_SCRIPT: '@google/gemini-cli/bundle/gemini.js'
+    TALE_HARNESS_KEYS_VIA: tale-gemini-run
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login
     test","settings":{"security":{"auth":{"selectedType":"gemini-api-key"}},"privacy":{"usageStatisticsEnabled":false},"advanced":{"ignoreLocalEnv":true},"experimental":{"dynamicModelConfiguration":true},"model":{"maxSessionTurns":200},"tools":{"exclude":["google_web_search","web_fetch"]},"mcpServers":{"playwright":{"command":"tale-playwright-mcp","args":["--headless","--browser","chromium","--isolated","--no-sandbox","--ignore-https-errors"]},"connectors":{"command":"tale-connectors-mcp","env":{"TALE_CONNECTORS_URL":"http://platform.internal/bridge","TALE_CONNECTORS_TOKEN":"${TALE_GATEWAY_TOKEN}"}}}},"system_prompt":"Golden
@@ -220,6 +280,10 @@ byo-baseline:
     - /agent/workspace
   env:
     GOLDEN_BYO_KEY: golden-byo-credential-secret
+    TALE_HARNESS_KEYS: GOLDEN_BYO_KEY
+    TALE_HARNESS_KEYS_EXE: node
+    TALE_HARNESS_KEYS_SCRIPT: '@google/gemini-cli/bundle/gemini.js'
+    TALE_HARNESS_KEYS_VIA: tale-gemini-run
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login
     test","settings":{"privacy":{"usageStatisticsEnabled":false},"advanced":{"ignoreLocalEnv":true},"experimental":{"dynamicModelConfiguration":true},"model":{"maxSessionTurns":200}}}'
@@ -233,6 +297,10 @@ byo-model:
     - claude-opus-4-6
   env:
     GOLDEN_BYO_KEY: golden-byo-credential-secret
+    TALE_HARNESS_KEYS: GOLDEN_BYO_KEY
+    TALE_HARNESS_KEYS_EXE: node
+    TALE_HARNESS_KEYS_SCRIPT: '@google/gemini-cli/bundle/gemini.js'
+    TALE_HARNESS_KEYS_VIA: tale-gemini-run
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login
     test","settings":{"privacy":{"usageStatisticsEnabled":false},"advanced":{"ignoreLocalEnv":true},"experimental":{"dynamicModelConfiguration":true},"model":{"maxSessionTurns":200}}}'
@@ -246,6 +314,10 @@ byo-model-default:
     - default
   env:
     GOLDEN_BYO_KEY: golden-byo-credential-secret
+    TALE_HARNESS_KEYS: GOLDEN_BYO_KEY
+    TALE_HARNESS_KEYS_EXE: node
+    TALE_HARNESS_KEYS_SCRIPT: '@google/gemini-cli/bundle/gemini.js'
+    TALE_HARNESS_KEYS_VIA: tale-gemini-run
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login
     test","settings":{"privacy":{"usageStatisticsEnabled":false},"advanced":{"ignoreLocalEnv":true},"experimental":{"dynamicModelConfiguration":true},"model":{"maxSessionTurns":200}}}'
@@ -263,6 +335,10 @@ byo-kitchen-sink:
     - /agent/shared-data
   env:
     GOLDEN_BYO_KEY: golden-byo-credential-secret
+    TALE_HARNESS_KEYS: GOLDEN_BYO_KEY
+    TALE_HARNESS_KEYS_EXE: node
+    TALE_HARNESS_KEYS_SCRIPT: '@google/gemini-cli/bundle/gemini.js'
+    TALE_HARNESS_KEYS_VIA: tale-gemini-run
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login
     test","settings":{"privacy":{"usageStatisticsEnabled":false},"advanced":{"ignoreLocalEnv":true},"experimental":{"dynamicModelConfiguration":true},"model":{"maxSessionTurns":200},"mcpServers":{"playwright":{"command":"tale-playwright-mcp","args":["--headless","--browser","chromium","--isolated","--no-sandbox","--ignore-https-errors"]}}},"system_prompt":"Golden

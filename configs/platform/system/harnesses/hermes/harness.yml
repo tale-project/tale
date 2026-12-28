@@ -19,6 +19,14 @@ credentialEnvKeys:
   - OPENROUTER_API_KEY
   - ANTHROPIC_API_KEY
   - TALE_GATEWAY_TOKEN
+# The program that takes the turn's keys on the harness guard's descriptor,
+# made non-dumpable before they enter its environment (keysGuard in
+# harnessDefinitionSchema): the name of its executable, past any wrapper.
+keysGuard:
+  # Hermes runs inside its wrapper's own Python process, which therefore takes
+  # the keys: the image's python3 (3.12), running tale-hermes-run alone.
+  exe: [python3.12]
+  script: bin/tale-hermes-run
 gatewayWire: openai-chat
 modelIdDialect: catalog
 promptTransport: stdin-ndjson

@@ -22,6 +22,16 @@ credentialPolicy:
   byo: true
 credentialEnvKeys:
   - CURSOR_API_KEY
+# The program that takes the turn's keys on the harness guard's descriptor,
+# made non-dumpable before they enter its environment (keysGuard in
+# harnessDefinitionSchema): the name of its executable, past any wrapper.
+keysGuard:
+  # Our launcher (/opt/agents/bin/agent, cursor-launcher.in, run by /bin/sh:
+  # dash) takes the key and becomes the CLI's bundled node, which the image
+  # makes execute-only and root's: the kernel keeps a program its user cannot
+  # read non-dumpable.
+  exe: [dash]
+  script: agents/bin/agent
 modelIdDialect: vendor-native
 promptTransport: argv
 capabilities:

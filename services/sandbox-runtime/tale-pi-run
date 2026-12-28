@@ -207,7 +207,11 @@ def node_command(cmd: list[str], env: dict) -> list[str]:
     node = PI_NODE if os.access(PI_NODE, os.X_OK) else shutil.which("node", path=path)
     if node is None:
         return cmd
-    return [os.path.abspath(node), os.path.abspath(found), *cmd[1:]]
+    # Holding the keys, node must not open its inspector to a signal from its
+    # uid. Children do not inherit the option, as they would NODE_OPTIONS; a
+    # host without the guard may run a node that does not know it.
+    options = ["--disable-sigusr1"] if env.get("TALE_HARNESS_KEYS_FD") else []
+    return [os.path.abspath(node), *options, os.path.abspath(found), *cmd[1:]]
 
 
 def become(cmd: list[str], workdir: str, env: dict) -> NoReturn:

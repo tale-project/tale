@@ -28,6 +28,17 @@ credentialEnvKeys:
   - OPENAI_API_KEY
   - OPENAI_BASE_URL
   - TALE_GATEWAY_TOKEN
+# The program that takes the turn's keys on the harness guard's descriptor,
+# made non-dumpable before they enter its environment (keysGuard in
+# harnessDefinitionSchema): the name of its executable, past any wrapper.
+keysGuard:
+  # tale-qwen-run (Python) carries the keys' descriptor on to node on the
+  # CLI's script, which takes them (checked on the pinned 0.29.10). It skips
+  # the image's /bin/sh launcher and keeps that launcher's node options. The
+  # wrapper turns off the CLI's relaunch into a child of its own.
+  exe: [node]
+  script: '@qwen-code/qwen-code/cli-entry.js'
+  via: [tale-qwen-run]
 # The CLI sends a tool that takes no arguments (get_goal, list_agents)
 # without `parameters`, as OpenAI's chat wire allows. Translated onto
 # Anthropic's Messages API — by the gateway for an `apiFormat: anthropic`

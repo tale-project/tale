@@ -1858,8 +1858,15 @@ await assertOk(
    * wrapper). A harness that gains keysGuard must be named here. */
   const GUARDED_CLI: Record<string, string> = {
     'claude-code': 'claude',
+    codex: 'codex',
+    cursor: 'agent',
+    gemini: 'gemini',
+    // Hermes runs inside its wrapper's own Python process.
+    hermes: 'tale-hermes-run',
+    openclaw: 'openclaw',
     opencode: 'opencode',
     pi: 'pi',
+    'qwen-code': 'qwen',
   };
   const harnessesDir = join(PROJECT_ROOT, 'configs/platform/system/harnesses');
   for (const entry of readdirSync(harnessesDir, { withFileTypes: true })) {
@@ -1883,6 +1890,13 @@ await assertOk(
     const check = [
       'set -e',
       `real=$(readlink -f "$(command -v ${cli})")`,
+      // Qwen Code's `qwen` is a /bin/sh launcher; its wrapper starts the
+      // script that launcher names on node itself.
+      ...(entry.name === 'qwen-code'
+        ? [
+            `real=$(readlink -f "$(sed -n 's|^exec node .* \\(/[^ ]*\\.js\\) "$@"$|\\1|p' "$real")")`,
+          ]
+        : []),
       script === ''
         ? 'taker=$(basename "$real")'
         : [
@@ -1922,12 +1936,45 @@ await assertOk(
     }
   }
 }
+// Codex and Cursor take their keys in a launcher that becomes a program the
+// guard is not loaded into. Execute-only and root's, that program stays
+// non-dumpable, and the agent cannot make it readable again.
+for (const [cli, program] of [
+  ['codex', `$(sed -n "s|^exec '\\([^']*\\)'.*|\\1|p" /opt/agents/bin/codex)`],
+  ['agent', '/opt/agents/cursor/node'],
+] as const) {
+  await assertOk(
+    `${cli} becomes a program its user can run but neither read nor change`,
+    10001,
+    `program="${program}" && test -x "$program" && test ! -r "$program" && test ! -w "$program" && test "$(stat -c '%u %a' "$program")" = '0 111' && test ! -w "$(dirname "$program")"`,
+  );
+  await assertOk(
+    `a separate process of the uid is refused ${cli}'s environ`,
+    10001,
+    // Started with the key in its environment and held open on stdin or by
+    // its own start-up; stopped once it became the program, then read.
+    `program="${program}" && (sleep 20 | TALE_TEST_KEY=secret "$program" ${cli === 'agent' ? '-e "setTimeout(() => {}, 15000)"' : 'exec --skip-git-repo-check -'} >/dev/null 2>&1 & ) && for i in $(seq 100); do pid=$(pgrep -f "^$program" | head -n1); test -n "$pid" && break; sleep 0.1; done && test -n "$pid" && ! cat "/proc/$pid/environ" >/dev/null 2>&1 && test -d "/proc/$pid"; status=$?; pkill -f "^$program"; exit $status`,
+  );
+}
 // tale-pi-run starts Pi on the image's own node, by absolute path
 // (PI_NODE), not on a node found on PATH.
 await assertOk(
   "tale-pi-run's node is the image's",
   10001,
   `grep -q '^PI_NODE = "/opt/node/bin/node"$' /usr/local/bin/tale-pi-run && test -x /opt/node/bin/node`,
+);
+
+// tale-qwen-run reads node's options and the CLI's script from the image's
+// launcher; one it does not match would leave the turn without its keys.
+await assertOk(
+  "tale-qwen-run starts the image's Qwen Code on node, with every option",
+  10001,
+  `python3 -I -c 'import importlib.machinery, importlib.util, os
+loader = importlib.machinery.SourceFileLoader("wrapper", "/usr/local/bin/tale-qwen-run")
+wrapper = importlib.util.module_from_spec(importlib.util.spec_from_loader("wrapper", loader))
+loader.exec_module(wrapper)
+command = wrapper.node_command(["qwen"], {**os.environ, "TALE_HARNESS_KEYS_FD": "4"})
+assert command == ["/opt/node/bin/node", "--disable-sigusr1", "--no-wasm-tier-up", "--no-wasm-dynamic-tiering", "/opt/agents/lib/node_modules/@qwen-code/qwen-code/cli-entry.js"], command'`,
 );
 
 console.log('');

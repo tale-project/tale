@@ -115,6 +115,17 @@ function isNodeProgram(content: string): boolean {
   return /^#!\/usr\/bin\/env node\s*\n/.test(content);
 }
 
+/** A helper the image runs with its own Python in isolated mode
+ * (`#!/usr/local/bin/python3 -I`, for the harness guard, which a raw device
+ * does not have): on a raw device it runs with the `python3` on PATH, not
+ * isolated, so it finds a harness SDK installed for the account alone. */
+export function rawHelperContent(content: string): string {
+  return content.replace(
+    /^#!\/usr\/local\/bin\/python3 -I(?=\r?\n)/,
+    '#!/usr/bin/env python3',
+  );
+}
+
 async function exists(path: string): Promise<boolean> {
   try {
     await stat(path);
@@ -163,9 +174,13 @@ export async function layOutRawRuntime(
         ? join(staging, 'libexec', helper)
         : join(staging, name);
     await mkdir(dirname(path), { recursive: true, mode: 0o755 });
-    await writeFile(path, content, {
-      mode: name.startsWith('bin/') ? 0o755 : 0o644,
-    });
+    await writeFile(
+      path,
+      helper === null ? content : rawHelperContent(content),
+      {
+        mode: name.startsWith('bin/') ? 0o755 : 0o644,
+      },
+    );
     if (path !== join(staging, name) && helper !== null) {
       await mkdir(join(staging, 'bin'), { recursive: true, mode: 0o755 });
       await writeFile(

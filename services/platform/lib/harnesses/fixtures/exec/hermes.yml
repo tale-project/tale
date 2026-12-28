@@ -12,6 +12,9 @@ managed-baseline:
     OPENAI_API_KEY: golden-session-virtual-key
     OPENAI_BASE_URL: http://golden-gw:8080/openai/v1
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: OPENAI_API_KEY,TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: python3.12
+    TALE_HARNESS_KEYS_SCRIPT: bin/tale-hermes-run
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login test"}'
   stdinMode: close
@@ -31,6 +34,9 @@ managed-model-opus:
     OPENAI_API_KEY: golden-session-virtual-key
     OPENAI_BASE_URL: http://golden-gw:8080/openai/v1
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: OPENAI_API_KEY,TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: python3.12
+    TALE_HARNESS_KEYS_SCRIPT: bin/tale-hermes-run
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login test"}'
   stdinMode: close
@@ -50,6 +56,9 @@ managed-model-gateway-ref:
     OPENAI_API_KEY: golden-session-virtual-key
     OPENAI_BASE_URL: http://golden-gw:8080/openai/v1
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: OPENAI_API_KEY,TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: python3.12
+    TALE_HARNESS_KEYS_SCRIPT: bin/tale-hermes-run
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login test"}'
   stdinMode: close
@@ -69,6 +78,9 @@ managed-model-default:
     OPENAI_API_KEY: golden-session-virtual-key
     OPENAI_BASE_URL: http://golden-gw:8080/openai/v1
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: OPENAI_API_KEY,TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: python3.12
+    TALE_HARNESS_KEYS_SCRIPT: bin/tale-hermes-run
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login test"}'
   stdinMode: close
@@ -88,6 +100,9 @@ managed-model-context-window:
     OPENAI_API_KEY: golden-session-virtual-key
     OPENAI_BASE_URL: http://golden-gw:8080/openai/v1
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: OPENAI_API_KEY,TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: python3.12
+    TALE_HARNESS_KEYS_SCRIPT: bin/tale-hermes-run
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login test"}'
   stdinMode: close
@@ -105,6 +120,9 @@ managed-plan:
     OPENAI_API_KEY: golden-session-virtual-key
     OPENAI_BASE_URL: http://golden-gw:8080/openai/v1
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: OPENAI_API_KEY,TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: python3.12
+    TALE_HARNESS_KEYS_SCRIPT: bin/tale-hermes-run
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login test"}'
   stdinMode: close
@@ -122,6 +140,9 @@ managed-act:
     OPENAI_API_KEY: golden-session-virtual-key
     OPENAI_BASE_URL: http://golden-gw:8080/openai/v1
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: OPENAI_API_KEY,TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: python3.12
+    TALE_HARNESS_KEYS_SCRIPT: bin/tale-hermes-run
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login test"}'
   stdinMode: close
@@ -141,6 +162,9 @@ managed-resume:
     OPENAI_API_KEY: golden-session-virtual-key
     OPENAI_BASE_URL: http://golden-gw:8080/openai/v1
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: OPENAI_API_KEY,TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: python3.12
+    TALE_HARNESS_KEYS_SCRIPT: bin/tale-hermes-run
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login test"}'
   stdinMode: close
@@ -158,6 +182,9 @@ managed-instructions:
     OPENAI_API_KEY: golden-session-virtual-key
     OPENAI_BASE_URL: http://golden-gw:8080/openai/v1
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: OPENAI_API_KEY,TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: python3.12
+    TALE_HARNESS_KEYS_SCRIPT: bin/tale-hermes-run
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login
     test","system_prompt":"Golden instructions: follow the org runbook."}'
@@ -176,6 +203,9 @@ managed-dirs:
     OPENAI_API_KEY: golden-session-virtual-key
     OPENAI_BASE_URL: http://golden-gw:8080/openai/v1
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: OPENAI_API_KEY,TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: python3.12
+    TALE_HARNESS_KEYS_SCRIPT: bin/tale-hermes-run
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login test"}'
   stdinMode: close
@@ -193,6 +223,9 @@ managed-mcp-headless-bridge:
     OPENAI_API_KEY: golden-session-virtual-key
     OPENAI_BASE_URL: http://golden-gw:8080/openai/v1
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: OPENAI_API_KEY,TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: python3.12
+    TALE_HARNESS_KEYS_SCRIPT: bin/tale-hermes-run
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login test"}'
   stdinMode: close
@@ -210,6 +243,9 @@ managed-mcp-bridge-only:
     OPENAI_API_KEY: golden-session-virtual-key
     OPENAI_BASE_URL: http://golden-gw:8080/openai/v1
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: OPENAI_API_KEY,TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: python3.12
+    TALE_HARNESS_KEYS_SCRIPT: bin/tale-hermes-run
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login test"}'
   stdinMode: close
@@ -227,6 +263,9 @@ managed-vision:
     OPENAI_API_KEY: golden-session-virtual-key
     OPENAI_BASE_URL: http://golden-gw:8080/openai/v1
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: OPENAI_API_KEY,TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: python3.12
+    TALE_HARNESS_KEYS_SCRIPT: bin/tale-hermes-run
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login test"}'
   stdinMode: close
@@ -244,6 +283,9 @@ managed-vision-lane:
     OPENAI_API_KEY: golden-session-virtual-key
     OPENAI_BASE_URL: http://golden-gw:8080/openai/v1
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: OPENAI_API_KEY,TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: python3.12
+    TALE_HARNESS_KEYS_SCRIPT: bin/tale-hermes-run
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login test"}'
   stdinMode: close
@@ -261,6 +303,9 @@ managed-steer:
     OPENAI_API_KEY: golden-session-virtual-key
     OPENAI_BASE_URL: http://golden-gw:8080/openai/v1
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: OPENAI_API_KEY,TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: python3.12
+    TALE_HARNESS_KEYS_SCRIPT: bin/tale-hermes-run
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login test"}'
   stdinMode: close
@@ -282,6 +327,9 @@ managed-kitchen-sink:
     OPENAI_API_KEY: golden-session-virtual-key
     OPENAI_BASE_URL: http://golden-gw:8080/openai/v1
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: OPENAI_API_KEY,TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: python3.12
+    TALE_HARNESS_KEYS_SCRIPT: bin/tale-hermes-run
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login
     test","system_prompt":"Golden instructions: follow the org runbook."}'
@@ -298,6 +346,9 @@ byo-baseline:
     HERMES_ACCEPT_HOOKS: '1'
     HERMES_HOME: /agent/.runtime/home/.hermes
     HERMES_YOLO_MODE: '1'
+    TALE_HARNESS_KEYS: GOLDEN_BYO_KEY
+    TALE_HARNESS_KEYS_EXE: python3.12
+    TALE_HARNESS_KEYS_SCRIPT: bin/tale-hermes-run
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login test"}'
   stdinMode: close
@@ -315,6 +366,9 @@ byo-model:
     HERMES_ACCEPT_HOOKS: '1'
     HERMES_HOME: /agent/.runtime/home/.hermes
     HERMES_YOLO_MODE: '1'
+    TALE_HARNESS_KEYS: GOLDEN_BYO_KEY
+    TALE_HARNESS_KEYS_EXE: python3.12
+    TALE_HARNESS_KEYS_SCRIPT: bin/tale-hermes-run
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login test"}'
   stdinMode: close
@@ -332,6 +386,9 @@ byo-model-default:
     HERMES_ACCEPT_HOOKS: '1'
     HERMES_HOME: /agent/.runtime/home/.hermes
     HERMES_YOLO_MODE: '1'
+    TALE_HARNESS_KEYS: GOLDEN_BYO_KEY
+    TALE_HARNESS_KEYS_EXE: python3.12
+    TALE_HARNESS_KEYS_SCRIPT: bin/tale-hermes-run
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login test"}'
   stdinMode: close
@@ -351,6 +408,9 @@ byo-kitchen-sink:
     HERMES_ACCEPT_HOOKS: '1'
     HERMES_HOME: /agent/.runtime/home/.hermes
     HERMES_YOLO_MODE: '1'
+    TALE_HARNESS_KEYS: GOLDEN_BYO_KEY
+    TALE_HARNESS_KEYS_EXE: python3.12
+    TALE_HARNESS_KEYS_SCRIPT: bin/tale-hermes-run
   cwd: /agent/workspace
   stdin: '{"prompt":"Golden battery prompt: fix the flaky login
     test","system_prompt":"Golden instructions: follow the org runbook."}'

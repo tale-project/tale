@@ -446,6 +446,7 @@ RUN set -eux; \
 # do NOT use cursor.com/install (non-reproducible + auto-update).
 FROM harness-base AS cursor-build
 ARG CURSOR_AGENT_VERSION=2026.12.23-045d656
+COPY services/sandbox-runtime/cursor-launcher.in /tmp/cursor-launcher.in
 RUN set -eux; \
     case "${TARGETARCH:-amd64}" in \
       amd64) CUR_ARCH=x64 ;; \
@@ -455,11 +456,21 @@ RUN set -eux; \
     curl -fsSL -o /tmp/cursor-agent.tar.gz \
       "https://downloads.cursor.com/lab/${CURSOR_AGENT_VERSION}/linux/${CUR_ARCH}/agent-cli-package.tar.gz"; \
     mkdir -p /opt/agents/bin /opt/agents/cursor; \
-    tar -xzf /tmp/cursor-agent.tar.gz -C /opt/agents/cursor --strip-components=1; \
-    ln -sf ../cursor/cursor-agent /opt/agents/bin/agent; \
+    tar -xzf /tmp/cursor-agent.tar.gz -C /opt/agents/cursor --strip-components=1 --no-same-owner; \
+    # `agent` is a launcher of ours, which takes the harness guard's keys and
+    # becomes the bundled node. That node is root's and execute-only: the
+    # kernel keeps a program its user cannot read non-dumpable, so no process
+    # of the session's uid reads the keys from it.
+    test -x /opt/agents/cursor/node; \
+    test -f /opt/agents/cursor/index.js; \
+    sed -e 's|@CURSOR_ROOT@|/opt/agents/cursor|g' /tmp/cursor-launcher.in > /opt/agents/bin/agent; \
+    chmod 755 /opt/agents/bin/agent; \
+    chown root:root /opt/agents/cursor/node; \
+    chmod 0111 /opt/agents/cursor/node; \
+    rm /tmp/cursor-launcher.in; \
     # The package's two Node single-executable builds (about 265 MB) serve
     # only the macOS computer-use re-exec, which downloads and codesign-checks
-    # its own copy under ~/.cursor; `cursor-agent` runs the bundled node.
+    # its own copy under ~/.cursor; `agent` runs the bundled node.
     rm -f /opt/agents/cursor/cursor-agent-sea /opt/agents/cursor/cursor-agent-worker-sea; \
     rm /tmp/cursor-agent.tar.gz; \
     /opt/agents/bin/agent --version
@@ -560,6 +571,11 @@ RUN --mount=type=cache,id=tale-sandbox-node-gyp-${TARGETARCH},target=/root/.cach
          /tmp/codex-launcher.in > /opt/agents/bin/codex.direct \
     && chmod 755 /opt/agents/bin/codex.direct \
     && mv -f /opt/agents/bin/codex.direct /opt/agents/bin/codex \
+    # The launcher takes the harness guard's keys and becomes this static
+    # binary, which loads no guard. Root's and execute-only, it stays
+    # non-dumpable: the kernel keeps a program its user cannot read so.
+    && chown root:root "$codex_bin" \
+    && chmod 0111 "$codex_bin" \
     && rm /tmp/codex-launcher.in \
     && codex --version
 

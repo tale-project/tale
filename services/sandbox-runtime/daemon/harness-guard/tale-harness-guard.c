@@ -16,15 +16,17 @@
  *                          that take the keys, comma-separated.
  *   TALE_HARNESS_KEYS_SCRIPT  optional: the script an interpreter named
  *                          above must run, as the end of the real path of
- *                          its first argument (Pi runs as `node <pi>`):
- *                          any other program of that interpreter, run
- *                          earlier or beside it, leaves the keys alone.
+ *                          its first argument (Pi runs as `node <pi>`) past
+ *                          the options SCRIPT_OPTIONS names (Hermes runs as
+ *                          `python3 -I <tale-hermes-run>`): any other
+ *                          program of that interpreter, run earlier or
+ *                          beside it, leaves the keys alone.
  *   TALE_HARNESS_KEYS_VIA  the programs that carry the descriptor on to
  *                          the one that takes the keys, comma-separated: an
  *                          executable's name, or the name of the script an
  *                          interpreter runs (the real path of its first
- *                          argument, or of its second after a lone `-I`)
- *                          — runnerd's shim, Pi's tale-pi-run.
+ *                          argument past those options) — runnerd's shim,
+ *                          Pi's tale-pi-run.
  *   TALE_HARNESS_KEYS_FD   the descriptor runnerd hands the keys over on (a
  *                          socket): NAME=VALUE entries, each ended by a NUL
  *                          byte, then the end of runnerd's writing.
@@ -143,37 +145,59 @@ static int own_exe(char *exe, size_t size) {
   return 1;
 }
 
+/* The options an interpreter may get before its script, spelled exactly so.
+ * None takes a value and none runs other code. No other option is skipped: one
+ * that takes a value (`-c`, `-m`, `-X`) would make that value the "script". */
+static const char *const SCRIPT_OPTIONS[] = {
+    /* Python's isolated mode, which a wrapper's shebang passes
+     * (`#!/usr/local/bin/python3 -I` hands the interpreter `-I <script>`). */
+    "-I",
+    /* node: a signal from its uid opens no inspector in it. */
+    "--disable-sigusr1",
+    /* node: Qwen Code's WebAssembly parser stays on V8's baseline compiler,
+     * which bounds its memory (the image's launcher passes both). */
+    "--no-wasm-tier-up",
+    "--no-wasm-dynamic-tiering",
+};
+
+static int is_script_option(const char *argument) {
+  for (size_t i = 0; i < sizeof SCRIPT_OPTIONS / sizeof *SCRIPT_OPTIONS; i++)
+    if (strcmp(argument, SCRIPT_OPTIONS[i]) == 0) return 1;
+  return 0;
+}
+
+/* The script an interpreter runs: its first argument past SCRIPT_OPTIONS.
+ * NULL when there is none. */
+static const char *script_argument(int argc, char **argv) {
+  if (argv == NULL) return NULL;
+  for (int i = 1; i < argc && argv[i] != NULL; i++)
+    if (!is_script_option(argv[i])) return argv[i];
+  return NULL;
+}
+
 /* Whether this program is the one that takes the keys: its executable is
- * named, and, where a script is named, its first argument is that script. */
+ * named, and, where a script is named, it runs that script. */
 static int takes_keys(const char *exe, int argc, char **argv) {
   const char *exes = getenv(KEYS_EXE_ENV);
   if (exes == NULL || *exes == '\0') return 0;
   if (!listed(exes, base_name(exe))) return 0;
   const char *script = getenv(KEYS_SCRIPT_ENV);
   if (script == NULL || *script == '\0') return 1;
-  return argc >= 2 && argv != NULL && argv[1] != NULL &&
-         resolves_to(argv[1], script);
+  const char *runs = script_argument(argc, argv);
+  return runs != NULL && resolves_to(runs, script);
 }
 
 /* Whether this program carries the descriptor on to the one that takes the
  * keys: its executable is named among the carriers, or, for an interpreter,
- * the script it runs (the real path of its first argument, or of its second
- * where the first is `-I`: Python's isolated mode, the one option a carrier's
- * shebang passes — `#!/usr/local/bin/python3 -I` hands the interpreter
- * `-I <script>`). No other option is skipped: one that takes a value (`-c`,
- * `-m`, `-X`) would make that value the "script". */
+ * the script it runs (by the name of its real path). */
 static int carries_keys(const char *exe, int argc, char **argv) {
   const char *via = getenv(KEYS_VIA_ENV);
   if (via == NULL || *via == '\0') return 0;
   if (listed(via, base_name(exe))) return 1;
-  if (argc < 2 || argv == NULL || argv[1] == NULL) return 0;
-  int at = 1;
-  if (strcmp(argv[1], "-I") == 0) {
-    if (argc < 3 || argv[2] == NULL) return 0;
-    at = 2;
-  }
+  const char *runs = script_argument(argc, argv);
   char real[PATH_MAX];
-  return realpath(argv[at], real) != NULL && listed(via, base_name(real));
+  return runs != NULL && realpath(runs, real) != NULL &&
+         listed(via, base_name(real));
 }
 
 /* The first line of a small file, without its newline; 0 when unreadable. */

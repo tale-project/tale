@@ -656,7 +656,7 @@ it. Its log line `token=descriptor; dumpable=false` says both held. The
 staged-files manifest is signed under a key derived from the token (HKDF), not
 with the token itself.
 
-A harness CLI (Claude Code, OpenCode, Pi) holds the turn's keys: the session's
+A harness CLI holds the turn's keys: the session's
 gateway key, a person's subscription token, their own provider keys. They reach
 it the same way, on a descriptor, through the harness guard
 ([`daemon/harness-guard/tale-harness-guard.c`](daemon/harness-guard/tale-harness-guard.c),
@@ -671,10 +671,11 @@ it the same way, on a descriptor, through the harness guard
   `node` running `@earendil-works/pi-coding-agent/dist/bundle/cli.js` alone,
   never to another node. `TALE_HARNESS_KEYS_VIA` (`keysGuard.via`) names the
   wrappers that run first and carry the descriptor on: Pi's `tale-pi-run`.
-  A carrier an interpreter runs is matched by the real path of the
-  interpreter's first argument, or of its second after a lone `-I` (the
-  isolated mode a Python carrier's shebang passes); no other option is
-  skipped.
+  A script, the taker's or a carrier's, is matched by the real path of the
+  interpreter's first argument past four exact options: `-I` (the isolated
+  mode a Python wrapper's shebang passes), `--disable-sigusr1` (which the
+  wrappers pass node), and `--no-wasm-tier-up` and `--no-wasm-dynamic-tiering`
+  (which bound Qwen Code's memory). No other option is skipped.
 - **What runnerd does.** Under the shim, runnerd takes the named values out of
   the exec's environment and writes them on fd 4 (`NAME=VALUE`, NUL-ended),
   one end of a socket pair. It preloads
@@ -695,11 +696,34 @@ it the same way, on a descriptor, through the harness guard
   its end, refusing an empty or oversized (256 KiB) handover, puts the keys in
   its environment, answers runnerd and closes fd 4. Finally it drops itself
   and its variables, so the program's children start without it.
-- **What the wrapper does.** `tale-pi-run` runs as `/usr/local/bin/python3 -I`
-  (its shebang names no `env`; isolated mode reads no `PYTHON*` variable, no
-  user site-packages and no `.pth` file there, and leaves the script's own
-  directory off `sys.path`) and starts Pi as `/opt/node/bin/node` on Pi's
-  script, not through the script's `env node` shebang.
+- **What the wrapper does.** Each `tale-*-run` runs as
+  `/usr/local/bin/python3 -I` (its shebang names no `env`; isolated mode reads
+  no `PYTHON*` variable, no user site-packages and no `.pth` file there, and
+  leaves the script's own directory off `sys.path`). Those of Pi, Gemini, Qwen
+  Code and OpenClaw start their CLI as `/opt/node/bin/node --disable-sigusr1` on
+  the CLI's script, not through the script's `env node` shebang. Qwen Code's
+  `qwen` is a `/bin/sh` launcher in the image: its wrapper reads the script and
+  the two WebAssembly options from it and starts node itself, so a changed
+  launcher must keep the form `tale-qwen-run` matches (`NODE_LAUNCHER`). As for
+  runnerd, a signal from its uid then opens no inspector in it (Cursor's
+  launcher passes the option too). Pi's and Gemini's become
+  the CLI; Qwen Code's and OpenClaw's stay its parent, so they pass the
+  descriptor to it and close their own. They hold no key: what they stage names
+  a key as a `${VAR}` reference, which the CLI expands. Hermes runs inside its
+  wrapper's Python process, so that process is the taker.
+- **A CLI that starts itself again.** Its child would inherit the keys in a
+  dumpable environment, so the wrappers turn that off:
+  `GEMINI_CLI_NO_RELAUNCH`, `QWEN_CODE_NO_RELAUNCH`, and for OpenClaw
+  `OPENCLAW_NO_RESPAWN`, `OPENCLAW_PACKAGED_COMPILE_CACHE_RESPAWNED` and
+  `OPENCLAW_NODE_UPDATE_RESPAWNED`. The
+  relaunch of Gemini and Qwen Code also raised node's heap limit, which now
+  stays at node's default.
+- **A CLI the guard cannot sort.** Codex is a static binary, which loads no
+  guard, and Cursor's node gets an option before its script. A `/bin/sh`
+  launcher of the image (`/opt/agents/bin/codex`, `/opt/agents/bin/agent`) is
+  their taker and becomes the program. The kernel would make that program
+  dumpable again, so the image makes it root's and execute-only (`0111`): a
+  program its user cannot read stays non-dumpable.
 - **What the shim keeps.** It keeps no descriptor past its status pipe, and
   is dumpable again once it closed the others.
 
@@ -727,8 +751,8 @@ What the guard does not close:
 
 - **The descriptor before the flag.** Each program that holds fd 4 is
   dumpable from its exec until the guard's constructor runs: the dynamic
-  loader's start-up, once for the shim, once for each carrier (Pi's
-  `tale-pi-run`) and once for the taker. Nothing reads the keys through
+  loader's start-up, once for the shim, once for each carrier (a
+  `tale-*-run` wrapper) and once for the taker. Nothing reads the keys through
   `/proc/<pid>/fd/4` then: the descriptor is a socket, and opening it there
   answers `ENXIO`. Taking it from the process needs `pidfd_getfd` or ptrace,
   which Yama's `ptrace_scope` 1 grants a process of the uid only over its own
@@ -739,24 +763,21 @@ What the guard does not close:
 - **A program that loads no guard.** A statically linked program, or one an
   exec runs with `LD_PRELOAD` cleared, keeps fd 4 open, the keys readable on
   it, until runnerd ends the exec when the handover's 30 seconds pass.
-- **The other harnesses.** Codex, Gemini, Qwen Code, Hermes, OpenClaw and
-  Cursor still carry their keys in their environment, readable through
-  `/proc/<pid>/environ` by any process of the uid. Their golden execs carry no
-  key on argv, but their wrappers' run-time argv and staged files are not yet
-  checked. [#5552](https://github.com/tale-project/tale/issues/5552) guards
-  them.
 
-This is phase 1 of [#5549](https://github.com/tale-project/tale/issues/5549).
+Every shipped harness is guarded
+([#5549](https://github.com/tale-project/tale/issues/5549)).
 **A harness's children still inherit its keys**: a command it runs for the
 agent (its Bash tool, a hook, an MCP bridge, a dependency's install script)
 reads them in its own environment, and the shell between them holds them in its
-dumpable one. Running workspace commands at a uid of their own closes that
-([#5550](https://github.com/tale-project/tale/issues/5550)).
+dumpable one. So does a helper the harness starts for itself, for as long as it
+runs: OpenClaw's session-database reader, the `git` of Codex and Qwen Code, Qwen
+Code's `rg`, the `python3` checks of Hermes. Running workspace commands at a uid
+of their own closes that ([#5550](https://github.com/tale-project/tale/issues/5550)).
 
 Some processes keep the keys in their environment as before:
 
 - an exec on a raw host, where the image's guard and shim are not present;
-- a harness without `keysGuard` (see #5552 above);
+- a harness whose `harness.yml` declares no `keysGuard`;
 - a key variable that is set but emptied, so that it overrides one the
   session carries.
 

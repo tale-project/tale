@@ -15,6 +15,7 @@ import {
   claudeSettingsFor,
   layOutRawRuntime,
   nodeHelperLauncher,
+  rawHelperContent,
   runtimeDirName,
 } from './runtime';
 
@@ -72,6 +73,18 @@ describe('the raw device runtime', () => {
           await readFile(join(runtime.bin, 'tale-steer-hook'), 'utf8')
         ).startsWith('#!/bin/bash'),
       ).toBe(true);
+      // The image's own Python is at a path a device need not have.
+      for (const helper of [
+        'tale-gemini-run',
+        'tale-hermes-run',
+        'tale-openclaw-run',
+        'tale-pi-run',
+        'tale-qwen-run',
+      ]) {
+        expect(
+          (await readFile(join(runtime.bin, helper), 'utf8')).split('\n')[0],
+        ).toBe('#!/usr/bin/env python3');
+      }
       expect(existsSync(join(runtime.bin, 'tale-vision'))).toBe(true);
       expect(
         (await stat(join(runtime.bin, 'tale-git-credential'))).mode & 0o777,
@@ -122,6 +135,16 @@ describe('the raw device runtime', () => {
       );
     },
   );
+
+  test("changes a helper's first line alone, and only the image's Python", () => {
+    const image = '#!/usr/local/bin/python3 -I';
+    expect(rawHelperContent(`${image}\nx = "${image}"\n`)).toBe(
+      `#!/usr/bin/env python3\nx = "${image}"\n`,
+    );
+    expect(rawHelperContent(`#!/bin/sh\n${image}\n`)).toBe(
+      `#!/bin/sh\n${image}\n`,
+    );
+  });
 
   test('names a development build as such', () => {
     expect(runtimeDirName('not a version!')).toMatch(/^dev-[0-9a-f]{12}$/);

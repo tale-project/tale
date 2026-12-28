@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/local/bin/python3 -I
 """Tale sandbox wrapper for Qwen Code — stages per-exec config, then runs
 `qwen --output-format stream-json` (NDJSON on stdout, passed through).
 
@@ -49,6 +49,17 @@ top of that keeps what a workspace's other files could do out of a turn
   - QWEN_SYSTEM_MD and QWEN_WRITE_SYSTEM_MD set to 0, so a workspace .env
     (which fills only variables not already set) cannot replace the system
     prompt or write it out.
+
+The wrapper runs as the image's own Python in isolated mode (`-I`), and
+starts Qwen Code as the image's own node on the CLI's script, both by absolute
+path: no `env` runs between them (tale-pi-run says why), nor the image's
+/bin/sh launcher of Qwen Code, whose node options it reads and keeps (they
+bound the memory of the CLI's WebAssembly parser). The turn's keys
+reach node on a descriptor through the harness guard (keysGuard in Qwen Code's
+harness.yml), which this wrapper only carries on (keysGuard.via): it holds no
+key itself. QWEN_CODE_NO_RELAUNCH keeps the CLI in
+that one process: relaunched, it would run the turn in a child that inherits
+the keys in an environment other processes of this uid can read.
 """
 
 from __future__ import annotations
@@ -56,12 +67,23 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
 import sys
 import tempfile
 import uuid
+
+# The node the CLI runs on in the runtime image.
+CLI_NODE = "/opt/node/bin/node"
+# A script node runs through `env` or by its path.
+NODE_SHEBANG = re.compile(rb"#![ \t]*(?:/usr/bin/env[ \t]+node|/\S*/node)[ \t]*\r?\n?")
+# The launcher the image installs as `qwen` (Dockerfile, qwen-build): node, its
+# options and the CLI's script. The guard accepts only the options it knows.
+NODE_LAUNCHER = re.compile(
+    rb"#!/bin/sh\nexec node((?: --[a-z0-9-]+)*) (/[A-Za-z0-9._@/+-]+\.js) \"\$@\"\n?"
+)
 
 
 def emit(event: dict) -> None:
@@ -108,6 +130,50 @@ def read_stdin_payload() -> dict | None:
     if not isinstance(prompt, str) or not prompt.strip():
         return None
     return payload
+
+
+def node_command(cmd: list[str], env: dict) -> list[str]:
+    """`cmd` as node itself runs it, when its program is a node script or the
+    image's launcher of one: the image's node (any node on PATH where the
+    image's is missing), on the script as PATH finds it, or on the launcher's
+    script with the launcher's options. Otherwise `cmd` as it is."""
+    path = env.get("PATH")
+    found = shutil.which(cmd[0], path=path)
+    if found is None:
+        return cmd
+    try:
+        with open(os.path.realpath(found), "rb") as script:
+            head = script.read(1024)
+    except OSError:
+        return cmd
+    launcher = NODE_LAUNCHER.fullmatch(head)
+    if launcher is not None:
+        launch_options = launcher[1].decode("ascii").split()
+        found = launcher[2].decode("ascii")
+    elif NODE_SHEBANG.fullmatch(head.split(b"\n", 1)[0]) is not None:
+        launch_options = []
+    else:
+        return cmd
+    node = CLI_NODE if os.access(CLI_NODE, os.X_OK) else shutil.which("node", path=path)
+    if node is None:
+        return cmd
+    # Holding the keys, node must not open its inspector to a signal from its
+    # uid. Children do not inherit the option, as they would NODE_OPTIONS; a
+    # host without the guard may run a node that does not know it.
+    options = ["--disable-sigusr1"] if env.get("TALE_HARNESS_KEYS_FD") else []
+    options += launch_options
+    return [os.path.abspath(node), *options, os.path.abspath(found), *cmd[1:]]
+
+
+def keys_descriptor(env: dict) -> int | None:
+    """The descriptor the harness guard hands the turn's keys over on, which
+    the CLI's process must inherit; None when the exec has none."""
+    try:
+        fd = int(env.get("TALE_HARNESS_KEYS_FD", ""))
+        os.fstat(fd)
+    except (ValueError, OverflowError, OSError):
+        return None
+    return fd if fd > 2 else None
 
 
 def main() -> int:
@@ -184,6 +250,8 @@ def main() -> int:
         # Set, so a workspace .env cannot set them (module doc).
         env["QWEN_SYSTEM_MD"] = "0"
         env["QWEN_WRITE_SYSTEM_MD"] = "0"
+        # The process that took the keys runs the turn (module doc).
+        env["QWEN_CODE_NO_RELAUNCH"] = "true"
         # The container is the safety boundary; the CLI's yolo notice on
         # stderr is noise in the run log.
         env.setdefault("QWEN_CODE_SUPPRESS_YOLO_WARNING", "1")
@@ -210,15 +278,20 @@ def main() -> int:
         for directory in args.include_directories:
             cmd += ["--include-directories", directory]
 
+        keys_fd = keys_descriptor(env)
         proc = subprocess.Popen(
             # nosemgrep: tools.opengrep.rules.python.lang.security.audit.dangerous-subprocess-use-tainted-env-args.dangerous-subprocess-use-tainted-env-args -- fixed qwen argv plus adapter-provided flags, list-form exec (no shell); launching the agent CLI inside the sandbox is this runner's purpose, same trust model as the sibling tale-*-run launchers
-            cmd,
+            node_command(cmd, env),
             cwd=args.workdir,
             env=env,
             stdin=subprocess.PIPE,
+            pass_fds=() if keys_fd is None else (keys_fd,),
             # stdout/stderr inherit: the CLI's stream-json goes straight to the
             # platform's stdout reader; human-oriented noise stays on stderr.
         )
+        if keys_fd is not None:
+            # The CLI's alone from here on.
+            os.close(keys_fd)
         try:
             proc.stdin.write(prompt.encode("utf-8"))
             proc.stdin.close()

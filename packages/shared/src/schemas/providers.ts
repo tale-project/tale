@@ -1509,8 +1509,14 @@ export const harnessDefinitionSchema = z
      *
      * `script`, for a CLI an interpreter runs (`node`), names the script it
      * must run: the end of the real path of the interpreter's first
-     * argument, past the launcher's links. Any other program of that
-     * interpreter, run before or beside the CLI, does not get them.
+     * argument, past the launcher's links and the few options the guard
+     * knows (`SCRIPT_OPTIONS` in tale-harness-guard.c: Python's `-I`, node's
+     * `--disable-sigusr1` and Qwen Code's two WebAssembly options). Any other
+     * program of that interpreter, run
+     * before or beside the CLI, does not get them. A CLI that loads no guard
+     * (a static binary) or takes other options before its script is run by a
+     * launcher that takes the keys and becomes it; the image then makes that
+     * program execute-only, which keeps it non-dumpable.
      *
      * `via` names the wrappers the exec runs before the CLI, which carry the
      * keys' descriptor on to it: an executable's name, or the name of the

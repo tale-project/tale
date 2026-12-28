@@ -1,0 +1,12 @@
+#!/bin/sh
+# agent — the Cursor Agent CLI on the node it bundles, run directly. The
+# package's own launcher (cursor-agent) is a bash script that starts other
+# programs first (basename, a node probe); the harness guard hands the turn's
+# key to one program, so this one takes it (keysGuard in Cursor's harness.yml)
+# and becomes the CLI with that launcher's arguments: its node reads the
+# system's CA certificates, the egress proxy's among them, and opens no
+# inspector on a signal from its uid. The image build fills in the package's
+# directory (Dockerfile).
+CURSOR_INVOKED_AS=agent
+export CURSOR_INVOKED_AS
+exec '@CURSOR_ROOT@/node' --disable-sigusr1 --use-system-ca '@CURSOR_ROOT@/index.js' "$@"

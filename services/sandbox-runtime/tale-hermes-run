@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/local/bin/python3 -I
 """Tale sandbox wrapper for Hermes Agent — emits NDJSON lifecycle events on stdout.
 
 The platform adapter (hermes/adapter.ts) sends the prompt and optional system
@@ -21,6 +21,14 @@ hermes-agent 0.19.0):
     SDK's own SessionDB (state.db under HERMES_HOME, which lives in the
     standing session's HOME) and, on --resume, restores the stored
     conversation exactly the way the vendor CLI's own resume does.
+
+This process is the one that calls the model, so it is the one that takes the
+turn's keys: the harness guard hands them to it on a descriptor (keysGuard in
+Hermes's harness.yml) and makes it non-dumpable before any Python runs. Its
+shebang names the image's own Python in isolated mode (`-I`): no `env` runs
+first, and no PYTHON* variable, user site-packages (nor a `.pth` file there)
+or script directory puts code of the workspace's into the process that holds
+the keys. The SDK is installed in that Python's own site-packages.
 """
 
 from __future__ import annotations

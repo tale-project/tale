@@ -21,7 +21,7 @@ import {
   stagedInstructionsPathForExec,
 } from './exec-builder';
 import { batteryFor, GOLDEN_BYO_ENV, GOLDEN_GATEWAY } from './test-helpers';
-import type { HarnessExec, HarnessRunSpec } from './types';
+import { HARNESS_SLUGS, type HarnessExec, type HarnessRunSpec } from './types';
 
 const BYO_SECRET = GOLDEN_BYO_ENV.GOLDEN_BYO_KEY;
 
@@ -1528,13 +1528,10 @@ describe('the harness guard keeps a harness key off argv and names every one it 
     (harness) => harness.keysGuard !== undefined,
   );
 
-  it('covers Claude Code, OpenCode and Pi', () => {
-    expect(guarded.map((harness) => harness.slug).sort()).toEqual([
-      'claude-code',
-      'claude-code-compact',
-      'opencode',
-      'pi',
-    ]);
+  it('covers every shipped harness', () => {
+    expect(guarded.map((harness) => harness.slug).sort()).toEqual(
+      [...HARNESS_SLUGS].sort(),
+    );
   });
 
   it.each(guarded.map((harness) => [harness.slug, harness] as const))(
@@ -1570,15 +1567,40 @@ describe('the harness guard keeps a harness key off argv and names every one it 
     },
   );
 
-  it("names Pi's own entry, so no other node takes its keys, and its wrapper as the one carrier", () => {
-    const pi = guarded.find((harness) => harness.slug === 'pi');
-    expect(pi?.keysGuard).toEqual({
-      exe: ['node'],
-      script: '@earendil-works/pi-coding-agent/dist/bundle/cli.js',
-      via: ['tale-pi-run'],
+  it('names the script of every interpreter that takes keys, so no other program of it does, and each wrapper as the one carrier', () => {
+    const interpreted = Object.fromEntries(
+      guarded
+        .filter((harness) => harness.keysGuard?.script !== undefined)
+        .map((harness) => [harness.slug, harness.keysGuard]),
+    );
+    expect(interpreted).toEqual({
+      codex: { exe: ['dash'], script: 'agents/bin/codex' },
+      cursor: { exe: ['dash'], script: 'agents/bin/agent' },
+      gemini: {
+        exe: ['node'],
+        script: '@google/gemini-cli/bundle/gemini.js',
+        via: ['tale-gemini-run'],
+      },
+      hermes: { exe: ['python3.12'], script: 'bin/tale-hermes-run' },
+      openclaw: {
+        exe: ['node'],
+        script: 'openclaw/openclaw.mjs',
+        via: ['tale-openclaw-run'],
+      },
+      pi: {
+        exe: ['node'],
+        script: '@earendil-works/pi-coding-agent/dist/bundle/cli.js',
+        via: ['tale-pi-run'],
+      },
+      'qwen-code': {
+        exe: ['node'],
+        script: '@qwen-code/qwen-code/cli-entry.js',
+        via: ['tale-qwen-run'],
+      },
     });
     // Claude Code and OpenCode run their CLI with nothing in between.
-    for (const harness of guarded.filter((entry) => entry.slug !== 'pi'))
-      expect(harness.keysGuard?.via).toBeUndefined();
+    for (const harness of guarded)
+      if (harness.keysGuard?.script === undefined)
+        expect(harness.keysGuard?.via).toBeUndefined();
   });
 });

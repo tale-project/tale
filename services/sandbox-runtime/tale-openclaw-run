@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/local/bin/python3 -I
 """Tale sandbox wrapper for OpenClaw — stages per-exec config, runs
 `openclaw agent --local --json`, and emits NDJSON lifecycle events on stdout.
 
@@ -32,12 +32,19 @@ The wrapper exists because (verified openclaw 2026.11.33):
     conversation. The wrapper mints a fresh handle when the platform passes no
     --resume and reports it via run_start/run_end.
 
-MCP stdio child processes get ONLY the config-declared env (not the parent's),
-and OpenClaw does not env-resolve those values — so the wrapper substitutes
-`${VAR}` placeholders in mcp server env values from its own environment before
-staging (the payload crossing the exec API carries the placeholder, never the
-key). The provider apiKey stays `${TALE_GATEWAY_TOKEN}`: OpenClaw's SecretInput
-resolves that env template natively.
+The config holds no key: the provider apiKey and the MCP servers' env values
+stay `${VAR}` references, which OpenClaw expands from its own environment when
+it loads the config (verified on the pinned version, for both).
+
+The wrapper runs as the image's own Python in isolated mode (`-I`), and
+starts OpenClaw as the image's own node on the CLI's script, both by absolute
+path: no `env` runs between them (tale-pi-run says why). The turn's keys
+reach node on a descriptor through the harness guard (keysGuard in OpenClaw's
+harness.yml), which this wrapper only carries on (keysGuard.via): it holds no
+key itself. The *_RESPAWN* variables
+below keep the CLI in that one process: respawned, it would run the turn in a
+child that inherits the keys in an environment other processes of this uid can
+read.
 """
 
 from __future__ import annotations
@@ -57,7 +64,10 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any
 
-ENV_TEMPLATE_RE = re.compile(r"^\$\{([A-Z][A-Z0-9_]*)\}$")
+# The node the CLI runs on in the runtime image.
+CLI_NODE = "/opt/node/bin/node"
+# A script node runs through `env` or by its path.
+NODE_SHEBANG = re.compile(rb"#![ \t]*(?:/usr/bin/env[ \t]+node|/\S*/node)[ \t]*\r?\n?")
 
 # runnerd cancels an exec with a process-group SIGTERM and follows up with a
 # SIGKILL 5s later (exec-manager.ts); SIGINT/SIGHUP are the interactive
@@ -120,32 +130,40 @@ def read_stdin_payload() -> dict[str, Any] | None:
     return payload
 
 
-def resolve_mcp_env_templates(config: dict[str, Any]) -> None:
-    """Substitute `${VAR}` placeholders in mcp.servers.*.env values in place.
+def node_command(cmd: list[str], env: dict) -> list[str]:
+    """`cmd` as node itself runs it, when its program is a node script: the
+    image's node (any node on PATH where the image's is missing), on the
+    script as PATH finds it. Otherwise `cmd` as it is."""
+    path = env.get("PATH")
+    found = shutil.which(cmd[0], path=path)
+    if found is None:
+        return cmd
+    try:
+        with open(os.path.realpath(found), "rb") as script:
+            first = script.readline(256)
+    except OSError:
+        return cmd
+    if NODE_SHEBANG.fullmatch(first) is None:
+        return cmd
+    node = CLI_NODE if os.access(CLI_NODE, os.X_OK) else shutil.which("node", path=path)
+    if node is None:
+        return cmd
+    # Holding the keys, node must not open its inspector to a signal from its
+    # uid. Children do not inherit the option, as they would NODE_OPTIONS; a
+    # host without the guard may run a node that does not know it.
+    options = ["--disable-sigusr1"] if env.get("TALE_HARNESS_KEYS_FD") else []
+    return [os.path.abspath(node), *options, os.path.abspath(found), *cmd[1:]]
 
-    OpenClaw spawns stdio MCP servers with ONLY the declared env (no parent
-    inheritance, no template resolution), so the secret must be materialized
-    here — and only here; the config's provider apiKey keeps its `${...}`
-    template, which OpenClaw resolves natively.
-    """
-    servers = config.get("mcp", {}).get("servers", {})
-    if not isinstance(servers, dict):
-        return
-    for server in servers.values():
-        env = server.get("env") if isinstance(server, dict) else None
-        if not isinstance(env, dict):
-            continue
-        for key, value in list(env.items()):
-            if not isinstance(value, str):
-                continue
-            match = ENV_TEMPLATE_RE.match(value)
-            if match is None:
-                continue
-            resolved = os.environ.get(match.group(1))
-            if resolved is None:
-                warn(f"mcp env {key}: ${{{match.group(1)}}} is unset")
-                continue
-            env[key] = resolved
+
+def keys_descriptor(env: dict) -> int | None:
+    """The descriptor the harness guard hands the turn's keys over on, which
+    the CLI's process must inherit; None when the exec has none."""
+    try:
+        fd = int(env.get("TALE_HARNESS_KEYS_FD", ""))
+        os.fstat(fd)
+    except (ValueError, OverflowError, OSError):
+        return None
+    return fd if fd > 2 else None
 
 
 def config_primary_model(config: dict[str, Any]) -> str | None:
@@ -398,7 +416,7 @@ def install_cancel_handlers(swap: AgentsMdSwap) -> None:
     """Turn a cancel signal into a restore + `Cancelled` unwind.
 
     Handlers run in the main thread, interrupting the blocking child wait in
-    `subprocess.run` (which then kills the CLI and re-raises). The restore
+    `communicate` (main() then kills the CLI and re-raises). The restore
     happens right here, before anything else: on runnerd's cancel path a
     SIGKILL lands ~5s later and nothing runs after that.
     """
@@ -455,7 +473,6 @@ def main() -> int:
         # AGENTS.md back before this turn touches anything — with or without a
         # system prompt of its own.
         swap.recover()
-        resolve_mcp_env_templates(config)
 
         stage_dir = tempfile.mkdtemp(prefix="tale-openclaw-")
         config_path = os.path.join(stage_dir, "openclaw.json")
@@ -470,6 +487,14 @@ def main() -> int:
 
         env = dict(os.environ)
         env["OPENCLAW_CONFIG_PATH"] = config_path
+        # The process that took the keys runs the turn (module doc). The first
+        # stops the respawn for node options, the second the one that turns
+        # node's compile cache off or on, the third the one onto another node it
+        # finds when this one is below its security floor; each leaves the
+        # others running.
+        env["OPENCLAW_NO_RESPAWN"] = "1"
+        env["OPENCLAW_PACKAGED_COMPILE_CACHE_RESPAWNED"] = "1"
+        env["OPENCLAW_NODE_UPDATE_RESPAWNED"] = "1"
         state_dir = env.get("OPENCLAW_STATE_DIR")
         if state_dir:
             os.makedirs(state_dir, exist_ok=True)
@@ -490,21 +515,32 @@ def main() -> int:
             "--timeout",
             "0",
         ]
-        proc = subprocess.run(
+        keys_fd = keys_descriptor(env)
+        with subprocess.Popen(
             # nosemgrep: tools.opengrep.rules.python.lang.security.audit.dangerous-subprocess-use-tainted-env-args.dangerous-subprocess-use-tainted-env-args -- fixed openclaw argv plus adapter-provided flags, list-form exec (no shell); launching the agent CLI inside the sandbox is this runner's purpose, same trust model as the sibling tale-*-run launchers
-            cmd,
+            node_command(cmd, env),
             cwd=args.workdir,
             env=env,
             stdout=subprocess.PIPE,
+            pass_fds=() if keys_fd is None else (keys_fd,),
             text=True,
             encoding="utf-8",
-        )
+        ) as proc:
+            try:
+                if keys_fd is not None:
+                    # The CLI's alone from here on.
+                    os.close(keys_fd)
+                output, _ = proc.communicate()
+            except BaseException:
+                # A cancel unwinds through here: never wait for the CLI.
+                proc.kill()
+                raise
         try:
-            envelope = json.loads(proc.stdout or "")
+            envelope = json.loads(output or "")
         except ValueError:
             envelope = None
         if not isinstance(envelope, dict):
-            head = (proc.stdout or "").strip()[:200]
+            head = (output or "").strip()[:200]
             return fail(
                 f"openclaw exited with code {proc.returncode}"
                 + (f" — non-JSON output: {head}" if head else ""),

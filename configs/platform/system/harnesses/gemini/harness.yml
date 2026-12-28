@@ -30,6 +30,16 @@ credentialEnvKeys:
   - GOOGLE_GEMINI_BASE_URL
   - GOOGLE_GENAI_USE_VERTEXAI
   - TALE_GATEWAY_TOKEN
+# The program that takes the turn's keys on the harness guard's descriptor,
+# made non-dumpable before they enter its environment (keysGuard in
+# harnessDefinitionSchema): the name of its executable, past any wrapper.
+keysGuard:
+  # tale-gemini-run (Python) carries the keys' descriptor on and becomes node
+  # on the CLI's script, which takes them (checked on the pinned 0.62.0). The
+  # wrapper turns off the CLI's relaunch into a child of its own.
+  exe: [node]
+  script: '@google/gemini-cli/bundle/gemini.js'
+  via: [tale-gemini-run]
 modelIdDialect: vendor-native
 promptTransport: stdin-ndjson
 capabilities:

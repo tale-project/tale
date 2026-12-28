@@ -31,6 +31,9 @@ managed-baseline:
   env:
     CODEX_HOME: /agent/.runtime/home/.codex
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: dash
+    TALE_HARNESS_KEYS_SCRIPT: agents/bin/codex
   cwd: /agent/workspace
   stdin: 'Golden battery prompt: fix the flaky login test'
   stdinMode: close
@@ -69,6 +72,9 @@ managed-model-opus:
   env:
     CODEX_HOME: /agent/.runtime/home/.codex
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: dash
+    TALE_HARNESS_KEYS_SCRIPT: agents/bin/codex
   cwd: /agent/workspace
   stdin: 'Golden battery prompt: fix the flaky login test'
   stdinMode: close
@@ -107,6 +113,9 @@ managed-model-gateway-ref:
   env:
     CODEX_HOME: /agent/.runtime/home/.codex
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: dash
+    TALE_HARNESS_KEYS_SCRIPT: agents/bin/codex
   cwd: /agent/workspace
   stdin: 'Golden battery prompt: fix the flaky login test'
   stdinMode: close
@@ -145,6 +154,9 @@ managed-model-default:
   env:
     CODEX_HOME: /agent/.runtime/home/.codex
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: dash
+    TALE_HARNESS_KEYS_SCRIPT: agents/bin/codex
   cwd: /agent/workspace
   stdin: 'Golden battery prompt: fix the flaky login test'
   stdinMode: close
@@ -183,6 +195,9 @@ managed-model-context-window:
   env:
     CODEX_HOME: /agent/.runtime/home/.codex
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: dash
+    TALE_HARNESS_KEYS_SCRIPT: agents/bin/codex
   cwd: /agent/workspace
   stdin: 'Golden battery prompt: fix the flaky login test'
   stdinMode: close
@@ -219,6 +234,9 @@ managed-plan:
   env:
     CODEX_HOME: /agent/.runtime/home/.codex
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: dash
+    TALE_HARNESS_KEYS_SCRIPT: agents/bin/codex
   cwd: /agent/workspace
   stdin: 'Golden battery prompt: fix the flaky login test'
   stdinMode: close
@@ -255,6 +273,9 @@ managed-act:
   env:
     CODEX_HOME: /agent/.runtime/home/.codex
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: dash
+    TALE_HARNESS_KEYS_SCRIPT: agents/bin/codex
   cwd: /agent/workspace
   stdin: 'Golden battery prompt: fix the flaky login test'
   stdinMode: close
@@ -293,6 +314,9 @@ managed-resume:
   env:
     CODEX_HOME: /agent/.runtime/home/.codex
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: dash
+    TALE_HARNESS_KEYS_SCRIPT: agents/bin/codex
   cwd: /agent/workspace
   stdin: 'Golden battery prompt: fix the flaky login test'
   stdinMode: close
@@ -330,6 +354,9 @@ managed-instructions:
   env:
     CODEX_HOME: /agent/.runtime/home/.codex
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: dash
+    TALE_HARNESS_KEYS_SCRIPT: agents/bin/codex
   cwd: /agent/workspace
   stdin: 'Golden battery prompt: fix the flaky login test'
   stdinMode: close
@@ -366,6 +393,9 @@ managed-dirs:
   env:
     CODEX_HOME: /agent/.runtime/home/.codex
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: dash
+    TALE_HARNESS_KEYS_SCRIPT: agents/bin/codex
   cwd: /agent/workspace
   stdin: 'Golden battery prompt: fix the flaky login test'
   stdinMode: close
@@ -414,6 +444,9 @@ managed-mcp-headless-bridge:
     TALE_CONNECTORS_TOKEN: golden-session-virtual-key
     TALE_CONNECTORS_URL: http://platform.internal/bridge
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: TALE_GATEWAY_TOKEN,TALE_CONNECTORS_TOKEN
+    TALE_HARNESS_KEYS_EXE: dash
+    TALE_HARNESS_KEYS_SCRIPT: agents/bin/codex
   cwd: /agent/workspace
   stdin: 'Golden battery prompt: fix the flaky login test'
   stdinMode: close
@@ -458,6 +491,9 @@ managed-mcp-bridge-only:
     TALE_CONNECTORS_TOKEN: golden-session-virtual-key
     TALE_CONNECTORS_URL: http://platform.internal/bridge
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: TALE_GATEWAY_TOKEN,TALE_CONNECTORS_TOKEN
+    TALE_HARNESS_KEYS_EXE: dash
+    TALE_HARNESS_KEYS_SCRIPT: agents/bin/codex
   cwd: /agent/workspace
   stdin: 'Golden battery prompt: fix the flaky login test'
   stdinMode: close
@@ -498,6 +534,9 @@ managed-vision:
   env:
     CODEX_HOME: /agent/.runtime/home/.codex
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: dash
+    TALE_HARNESS_KEYS_SCRIPT: agents/bin/codex
   cwd: /agent/workspace
   stdin: 'Golden battery prompt: fix the flaky login test'
   stdinMode: close
@@ -538,6 +577,9 @@ managed-vision-lane:
   env:
     CODEX_HOME: /agent/.runtime/home/.codex
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: dash
+    TALE_HARNESS_KEYS_SCRIPT: agents/bin/codex
   cwd: /agent/workspace
   stdin: 'Golden battery prompt: fix the flaky login test'
   stdinMode: close
@@ -574,6 +616,9 @@ managed-steer:
   env:
     CODEX_HOME: /agent/.runtime/home/.codex
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: TALE_GATEWAY_TOKEN
+    TALE_HARNESS_KEYS_EXE: dash
+    TALE_HARNESS_KEYS_SCRIPT: agents/bin/codex
   cwd: /agent/workspace
   stdin: 'Golden battery prompt: fix the flaky login test'
   stdinMode: close
@@ -627,6 +672,9 @@ managed-kitchen-sink:
     TALE_CONNECTORS_TOKEN: golden-session-virtual-key
     TALE_CONNECTORS_URL: http://platform.internal/bridge
     TALE_GATEWAY_TOKEN: golden-session-virtual-key
+    TALE_HARNESS_KEYS: TALE_GATEWAY_TOKEN,TALE_CONNECTORS_TOKEN
+    TALE_HARNESS_KEYS_EXE: dash
+    TALE_HARNESS_KEYS_SCRIPT: agents/bin/codex
   cwd: /agent/workspace
   stdin: 'Golden battery prompt: fix the flaky login test'
   stdinMode: close
@@ -659,6 +707,9 @@ byo-baseline:
   env:
     CODEX_HOME: /agent/.runtime/home/.codex
     GOLDEN_BYO_KEY: golden-byo-credential-secret
+    TALE_HARNESS_KEYS: GOLDEN_BYO_KEY
+    TALE_HARNESS_KEYS_EXE: dash
+    TALE_HARNESS_KEYS_SCRIPT: agents/bin/codex
   cwd: /agent/workspace
   stdin: 'Golden battery prompt: fix the flaky login test'
   stdinMode: close
@@ -693,6 +744,9 @@ byo-model:
   env:
     CODEX_HOME: /agent/.runtime/home/.codex
     GOLDEN_BYO_KEY: golden-byo-credential-secret
+    TALE_HARNESS_KEYS: GOLDEN_BYO_KEY
+    TALE_HARNESS_KEYS_EXE: dash
+    TALE_HARNESS_KEYS_SCRIPT: agents/bin/codex
   cwd: /agent/workspace
   stdin: 'Golden battery prompt: fix the flaky login test'
   stdinMode: close
@@ -727,6 +781,9 @@ byo-model-default:
   env:
     CODEX_HOME: /agent/.runtime/home/.codex
     GOLDEN_BYO_KEY: golden-byo-credential-secret
+    TALE_HARNESS_KEYS: GOLDEN_BYO_KEY
+    TALE_HARNESS_KEYS_EXE: dash
+    TALE_HARNESS_KEYS_SCRIPT: agents/bin/codex
   cwd: /agent/workspace
   stdin: 'Golden battery prompt: fix the flaky login test'
   stdinMode: close
@@ -768,6 +825,9 @@ byo-kitchen-sink:
   env:
     CODEX_HOME: /agent/.runtime/home/.codex
     GOLDEN_BYO_KEY: golden-byo-credential-secret
+    TALE_HARNESS_KEYS: GOLDEN_BYO_KEY
+    TALE_HARNESS_KEYS_EXE: dash
+    TALE_HARNESS_KEYS_SCRIPT: agents/bin/codex
   cwd: /agent/workspace
   stdin: 'Golden battery prompt: fix the flaky login test'
   stdinMode: close

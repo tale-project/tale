@@ -27,6 +27,16 @@ credentialPolicy:
 credentialEnvKeys:
   - OPENAI_API_KEY
   - TALE_GATEWAY_TOKEN
+# The program that takes the turn's keys on the harness guard's descriptor,
+# made non-dumpable before they enter its environment (keysGuard in
+# harnessDefinitionSchema): the name of its executable, past any wrapper.
+keysGuard:
+  # The CLI is a static binary, which loads no guard. Its launcher
+  # (/opt/agents/bin/codex, codex-launcher.in, run by /bin/sh: dash) takes
+  # the keys and becomes it. The image makes the binary execute-only and
+  # root's, and the kernel keeps a program its user cannot read non-dumpable.
+  exe: [dash]
+  script: agents/bin/codex
 # The pinned CLI speaks ONLY the OpenAI Responses API to the gateway (see the
 # `wire_api` note in the exec section).
 gatewayWire: openai-responses
