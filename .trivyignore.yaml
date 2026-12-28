@@ -374,3 +374,40 @@ vulnerabilities:
       XML. The repository uses no D-Bus, and no path from outside input to the
       parser was found. Drop this entry once Debian 12 ships a fix or #5744 lands.
     expired_at: 2027-02-26
+
+  # Mbed TLS 2.28.3 in Debian 12, which ffmpeg brings into the platform image
+  # through librist4. Debian 12 has no fixed package and still lists all three
+  # as vulnerable: the reasons below are ours. build.yml scans every image with
+  # this file, so each entry names the image; for an OS package `paths` matches
+  # the scan target, "<image reference> (debian <version>)". The entries stop
+  # matching once the image moves to Debian 13 (tale/tale#5744): delete them then.
+  - id: CVE-2026-34875
+    paths:
+      - '**/tale-platform:* (debian 12.*)'
+    purls:
+      - 'pkg:deb/debian/libmbedcrypto7'
+    statement: |
+      The flaw is in the export of FFDH public keys, in Mbed TLS 3.5.0 to 3.6.5.
+      The export in 2.28.3 accepts RSA and ECC keys alone and refuses any other.
+      Debian 13 replaces the package (tale/tale#5744).
+    expired_at: 2027-02-26
+  - id: CVE-2026-34873
+    paths:
+      - '**/tale-platform:* (debian 12.*)'
+    purls:
+      - 'pkg:deb/debian/libmbedcrypto7'
+    statement: |
+      The flaw is in TLS 1.3 session resumption, from Mbed TLS 3.5.0 on. 2.28.3
+      is older, and libmbedcrypto7 holds the cryptography alone, no TLS code.
+      Debian 13 replaces the package (tale/tale#5744).
+    expired_at: 2027-02-26
+  - id: CVE-2025-47917
+    paths:
+      - '**/tale-platform:* (debian 12.*)'
+    purls:
+      - 'pkg:deb/debian/libmbedcrypto7'
+    statement: |
+      The affected function, mbedtls_x509_string_to_names(), is in libmbedx509,
+      which the image does not install. libmbedcrypto7 does not contain it.
+      Debian 13 replaces the package (tale/tale#5744).
+    expired_at: 2027-02-26
