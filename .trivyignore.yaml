@@ -309,3 +309,20 @@ vulnerabilities:
       subtitles and metadata only. Delete this entry if that changes, or with
       the move to Debian 13, which is tale/tale#5744.
     expired_at: 2027-02-26
+
+  # GLib in Debian 12, for the sandbox runtime image alone: build.yml scans
+  # every image with this file. For an OS package `paths` matches the scan
+  # target, "<image reference> (debian <version>)".
+  - id: CVE-2026-58016
+    paths:
+      - '**/tale-sandbox-runtime:* (debian 12.*)'
+    purls:
+      - 'pkg:deb/debian/libglib2.0-0'
+    statement: |
+      Debian 12 has no fixed package and calls the flaw minor; Debian 13 has the
+      fix. Malformed D-Bus introspection XML can crash the process that reads it.
+      No path was found from a document or other outside input to that parser
+      through the installed software. Sandboxed code can call it, but already
+      runs with the same rights. The move to Debian 13 is tale/tale#5742: delete
+      this entry then.
+    expired_at: 2027-02-26
