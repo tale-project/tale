@@ -165,6 +165,23 @@ describe('filterDocumentResults', () => {
       const docResults = result.filter((r) => r.type === 'file');
       expect(docResults).toEqual([orgDoc]);
     });
+
+    // What a sync of a member's WebDAV server stamps; Tale's own WebDAV door
+    // stamps `webdav`, which is another source.
+    it('filters documents from a WebDAV server by their own provider', () => {
+      const nasDoc = makeDoc('d4', 'Plan.pdf', [], {
+        sourceProvider: 'webdav_remote',
+      });
+      const viaTaleDoc = makeDoc('d5', 'Pushed.pdf', [], {
+        sourceProvider: 'webdav',
+      });
+      const result = filterDocumentResults(
+        [...documents, nasDoc, viaTaleDoc],
+        folders,
+        { ...defaultOptions, selectedSources: ['webdav_remote'] },
+      );
+      expect(result.filter((r) => r.type === 'file')).toEqual([nasDoc]);
+    });
   });
 
   describe('text search', () => {

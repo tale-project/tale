@@ -19,7 +19,10 @@
  *   signal N        the command was ended by signal N
  *
  * The shim keeps none of the command's pipes open, so they close when the
- * command and what it started close them. It ignores SIGTERM, SIGINT and
+ * command and what it started close them. Nor does it keep any descriptor
+ * past its status pipe: one a harness exec takes its keys on (fd 4,
+ * harness-keys.ts) is the command's alone, and must not stay readable
+ * through the shim, which is dumpable, for as long as the exec lasts. It ignores SIGTERM, SIGINT and
  * SIGHUP: runnerd signals the command's group and the other descendants,
  * never the shim, and a `pkill -f` aimed at the command, which matches the
  * shim's arguments too, must not take the subreaper away from what the
@@ -48,6 +51,18 @@
 #include <unistd.h>
 
 #define STATUS_FD 3
+
+/* Close every descriptor from `first` on: close_range where the kernel has
+ * it, else one by one up to the limit. The tests build the shim with
+ * TALE_SHIM_NO_CLOSE_RANGE to run the fallback on a kernel that has it. */
+static void close_from(int first) {
+#ifndef TALE_SHIM_NO_CLOSE_RANGE
+  if (close_range((unsigned int)first, ~0U, 0) == 0) return;
+#endif
+  long limit = sysconf(_SC_OPEN_MAX);
+  if (limit < 0 || limit > 1048576) limit = 1048576;
+  for (int fd = first; fd < limit; fd++) close(fd);
+}
 #define COMMAND_OOM_SCORE_ADJ 900
 
 /* Write one status line; lines are far below PIPE_BUF, so each write is
@@ -159,6 +174,12 @@ int main(int argc, char **argv) {
   char line[64];
   snprintf(line, sizeof line, "pid %d\n", (int)child);
   report(line);
+
+  close_from(STATUS_FD + 1);
+  /* The harness guard made the shim non-dumpable while it carried a harness
+   * exec's key descriptor (harness-keys.ts); it holds none now, so it is
+   * inspectable again, as every other exec's shim is. */
+  prctl(PR_SET_DUMPABLE, 1, 0, 0, 0);
 
   int devnull = open("/dev/null", O_RDWR);
   if (devnull >= 0) {

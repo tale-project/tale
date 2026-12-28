@@ -214,10 +214,12 @@ const APP_ONLY_CODES: ReadonlySet<string> = new Set<string>([
   // and carries no `teamIds`, so a project+team clash never reaches the
   // domain; a blank title is trimmed and refused at the door (`nonBlank`),
   // so the domain's own title check cannot fire; detaching a document
-  // from its project is the app's own action; and a bare file row's delete
-  // (`FILE_BOUND_TO_DOCUMENT`) is the app's files lane — REST deletes the
-  // document, never the row.
+  // from its project is the app's own action, and so is its refusal for a
+  // file the project's sync keeps (`DOCUMENT_SYNC_MANAGED`); and a bare file
+  // row's delete (`FILE_BOUND_TO_DOCUMENT`) is the app's files lane — REST
+  // deletes the document, never the row.
   'DOCUMENT_NOT_IN_PROJECT',
+  'DOCUMENT_SYNC_MANAGED',
   'DOCUMENT_SCOPE_CONFLICT',
   'DOCUMENT_TITLE_INVALID',
   'FILE_BOUND_TO_DOCUMENT',
@@ -297,6 +299,10 @@ const APP_ONLY_CODES: ReadonlySet<string> = new Set<string>([
   // native retries. REST start/review bodies carry no reviewBatchId or
   // reviewBatch, so their ordinary task kicks never check that authority.
   'TASK_REVIEW_FORBIDDEN',
+  // A label a held dispatch gate governs a task by stays on it against an
+  // agent's or an automation's intake (TASK-R88); the REST intake is a
+  // person's and is never refused it.
+  'TASK_LABEL_GATE_HELD',
   // Guarded repair admission is native-only; REST exposes no repair start.
   'TASK_REPAIR_STALE',
   'TASK_SCHEDULE_INVALID',
@@ -322,17 +328,18 @@ const APP_ONLY_CODES: ReadonlySet<string> = new Set<string>([
   // the configuration door's (`POST /api/app/tasks/{taskId}/configuration/
   // instructions`); every REST door stores such a token as plain text.
   'TASK_MENTION_INVALID',
-  // Projects: the door validates the name (`nonBlank`), description and
-  // external key (`externalKeySchema`) at the domain's own caps before the
-  // create or the PATCH reaches the cores, and the agent name and
-  // instructions the same way (`projectAgentInputSchema`), and its commit
-  // identity (`projectAgentGitIdentitySchema`); instructions and sharing
-  // are the app's settings dialogs — no REST body carries them.
+  // Projects: the door validates the name (`nonBlank`) and description at the
+  // domain's own caps before the create or the PATCH reaches the cores, and
+  // the agent name and instructions the same way (`projectAgentInputSchema`),
+  // and its commit identity (`projectAgentGitIdentitySchema`); instructions
+  // and sharing are the app's settings dialogs — no REST body carries them.
+  // The external key is validated at the door too (`externalKeySchema`), but
+  // a key of the platform's own (PROJ-R31) passes it and is refused by the
+  // domain, so that code is registered.
   'PROJECT_AGENT_GIT_IDENTITY_INVALID',
   'PROJECT_AGENT_INSTRUCTIONS_TOO_LONG',
   'PROJECT_AGENT_NAME_INVALID',
   'PROJECT_DESCRIPTION_INVALID',
-  'PROJECT_EXTERNAL_ITEM_ID_INVALID',
   'PROJECT_INSTRUCTIONS_TOO_LONG',
   'PROJECT_NAME_INVALID',
   'PROJECT_SHARING_INVALID',
@@ -341,10 +348,12 @@ const APP_ONLY_CODES: ReadonlySet<string> = new Set<string>([
   // domain's catch-all never fires from REST.
   'PRODUCT_FIELDS_INVALID',
   // Project folders: the REST get-or-create pre-checks the parent (org and
-  // project) and answers the opaque `FOLDER_NOT_FOUND`; the scope, team,
-  // parent-access and synced-tree rename refusals are the hub folder tree's,
-  // which no REST body reaches (a project folder carries no team and never
-  // syncs).
+  // project) and answers the opaque `FOLDER_NOT_FOUND`; the scope, team and
+  // parent-access refusals are the hub folder tree's, which no REST body
+  // reaches (a project folder carries no team). The synced-tree refusal is
+  // the app's: a project's synced folder is renamed and deleted only through
+  // the app's doors, REST has no rename, and its delete does not ask for the
+  // rule (`deleteFolderCascade`'s `refuseSyncedProjectTree`).
   'FOLDER_ACCESS_DENIED',
   'FOLDER_PARENT_NOT_ACCESSIBLE',
   'FOLDER_PARENT_NOT_FOUND',
@@ -386,6 +395,7 @@ const APP_ONLY_CODES: ReadonlySet<string> = new Set<string>([
   'CREDENTIAL_PATCH_EMPTY',
   'CREDENTIAL_REFRESH_FAILED',
   'CREDENTIAL_SECRET_INVALID',
+  'CREDENTIAL_SECRET_NOT_ACCEPTED',
   'CREDENTIAL_SECRET_REQUIRED',
   'CREDENTIAL_SHAPE_INVALID',
   'SYNC_CONFIG_NOT_FOUND',

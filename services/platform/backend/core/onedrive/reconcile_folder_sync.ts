@@ -16,6 +16,15 @@ export interface FolderSyncConfig {
   itemId: string;
   itemName: string;
   itemPath?: string;
+  /**
+   * The synced folder has no folder of its own where its files land: they sit
+   * at the destination's root and its subfolders directly under it. A
+   * project's sync is this — the project IS its server folder — so its
+   * `itemName` and `itemPath` name nothing in the destination, and its items
+   * carry no synced-folder name or path: the import pipeline files a sync
+   * root for the name it is given, and for none it files none.
+   */
+  rootless?: boolean;
 }
 
 /**
@@ -27,6 +36,19 @@ export function buildSyncImportItems(
   config: FolderSyncConfig,
   files: FileItem[],
 ): ImportItem[] {
+  if (config.rootless === true) {
+    return files.map((file) => ({
+      id: file.id,
+      name: file.name,
+      size: file.size,
+      relativePath: file.relativePath ?? file.name,
+      isDirectlySelected: false,
+      selectedParentId: config.itemId,
+      selectedParentName: '',
+      selectedParentPath: '',
+    }));
+  }
+
   const root = config.itemPath || config.itemName;
 
   return files.map((file) => ({

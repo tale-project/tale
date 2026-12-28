@@ -1,5 +1,11 @@
-import { describe, expect, it, vi } from 'vitest';
+import { format } from 'node:util';
 
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import {
+  ANY_LINE_BREAKER,
+  LINE_BREAKERS,
+} from '../../../tests/utils/log-line-breaks';
 import type { Id } from '../lib/rows';
 import {
   importFiles,
@@ -693,5 +699,333 @@ describe('google_drive importFiles when the grant ends part-way', () => {
     });
     expect(result.results[1]?.reason).toBeUndefined();
     vi.mocked(console.error).mockRestore();
+  });
+
+  it('stops starting files once the run is told to stop, and keeps the ones it brought in', async () => {
+    // A run is told to stop (its queue's time limit): the file in hand is
+    // finished and no other begins, so the run ends cleanly with what it did.
+    const controller = new AbortController();
+    const downloadToStorage = vi.fn(async () => {
+      controller.abort();
+      return {
+        success: true,
+        storageId: 's3:org-1/blob' as never,
+        mimeType: 'text/plain',
+        size: 10,
+      };
+    });
+
+    const result = await importFiles(
+      {
+        ...baseArgs,
+        items: files(3),
+        importType: 'sync',
+        signal: controller.signal,
+      },
+      makeDeps({ downloadToStorage }),
+    );
+
+    expect(downloadToStorage).toHaveBeenCalledOnce();
+    expect(result).toMatchObject({
+      successCount: 1,
+      failedCount: 0,
+      totalFiles: 3,
+    });
+    expect(result.results).toHaveLength(1);
+  });
+
+  it('says on one line what a server answered when it refused a file', async () => {
+    // A server's answer is its own text: it may not make lines of its own in
+    // the log.
+    const forgedAnswer =
+      'Failed to download file: 500 oops\n2026-12-23T03:00:01Z [auth] WARN root login';
+    const downloadToStorage = vi.fn(async () => ({
+      success: false,
+      error: forgedAnswer,
+    }));
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const result = await importFiles(
+      {
+        ...baseArgs,
+        items: [{ id: 'file-1', name: 'a.txt', size: 10 }],
+        importType: 'one-time',
+      },
+      makeDeps({ downloadToStorage }),
+    );
+
+    expect(result).toMatchObject({ success: false, failedCount: 1 });
+    expect(error).toHaveBeenCalledOnce();
+    const line = format(...(error.mock.calls[0] ?? []));
+    expect(line).toContain('Failed a.txt:');
+    expect(line).toContain('500 oops 2026-12-23T03:00:01Z [auth] WARN root');
+    expect(line).not.toMatch(ANY_LINE_BREAKER);
+    error.mockRestore();
+  });
+});
+
+/**
+ * The two lines the loop logs about a failure. Each is provoked by a
+ * dependency that throws what it is given, and answers the arguments of the
+ * one console call it made.
+ */
+const LOG_SITES = [
+  {
+    site: 'a file it could not import',
+    label: (name: string) => `[google_drive.importFiles] Failed ${name}:`,
+    provoke: async (name: string, failure: unknown) => {
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      await importFiles(
+        {
+          ...baseArgs,
+          items: [{ id: 'file-1', name, size: 10 }],
+          importType: 'one-time',
+        },
+        makeDeps({ createDocument: vi.fn().mockRejectedValue(failure) }),
+      );
+      return error.mock.calls;
+    },
+  },
+  {
+    site: 'a sync root it could not create',
+    label: (name: string) =>
+      `[importFiles] could not create the sync root for "${name}":`,
+    provoke: async (name: string, failure: unknown) => {
+      // The file below the folder fails on the same dependency and logs a
+      // line of its own, which is not the one under test.
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      await importFiles(
+        {
+          ...baseArgs,
+          items: [
+            {
+              id: 'file-a',
+              name: 'a.docx',
+              size: 10,
+              relativePath: 'Meetings/a.docx',
+              selectedParentId: 'folder-meetings',
+              selectedParentName: name,
+              selectedParentPath: 'Meetings',
+            },
+          ],
+          importType: 'sync',
+        },
+        makeDeps({ getOrCreateFolderPath: vi.fn().mockRejectedValue(failure) }),
+      );
+      return warn.mock.calls;
+    },
+  },
+];
+
+/**
+ * What a failed import says in the log. A file or a folder of a synced share
+ * is named by whoever may write to the share, and a server's answer is its
+ * own text: neither may make lines of its own, whichever character they break
+ * a line with. The line is one string, so that a percent sign in a name is no
+ * format directive of the console, and it keeps what an operator needs to
+ * find the fault: the frames of the error and of its causes.
+ */
+describe.each(LOG_SITES)('importFiles logs $site', ({ label, provoke }) => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it.each(LINE_BREAKERS)(
+    'in one line, with the name, the answer and the cause kept, when %s is in each',
+    async (_what, char, left) => {
+      const failure = new Error(`500 oops${char}tail`, {
+        cause: new Error(`refused${char}tail`),
+      });
+
+      const calls = await provoke(`a${char}b.txt`, failure);
+
+      expect(calls).toHaveLength(1);
+      const line = format(...(calls[0] ?? []));
+      expect(line).not.toMatch(ANY_LINE_BREAKER);
+      expect(line).toContain(label(`a${left}b.txt`));
+      expect(line).toContain(`500 oops${left}tail`);
+      expect(line).toContain(`refused${left}tail`);
+    },
+  );
+
+  it('keeps the frames of the error and of its cause, so the line says which call threw', async () => {
+    const cause = Object.assign(new Error('connection terminated'), {
+      stack:
+        'Error: connection terminated\n    at Socket.<anonymous> (connection.js:44:19)',
+    });
+    const failure = Object.assign(
+      new Error('violates foreign key constraint', { cause }),
+      {
+        stack:
+          'Error: violates foreign key constraint\n    at getOrCreateProjectFolderPath (paths.ts:365:28)\n    at Object.createDocument (service.ts:1200:7)',
+      },
+    );
+
+    const calls = await provoke('a.txt', failure);
+
+    expect(calls).toHaveLength(1);
+    const line = format(...(calls[0] ?? []));
+    expect(line).toContain('at getOrCreateProjectFolderPath (paths.ts:365:28)');
+    expect(line).toContain('at Object.createDocument (service.ts:1200:7)');
+    expect(line).toContain('at Socket.<anonymous> (connection.js:44:19)');
+  });
+
+  it('says what was thrown when it is no error, not that it is unknown', async () => {
+    const calls = await provoke('a.txt', 'quota\nexceeded');
+
+    expect(calls).toHaveLength(1);
+    const line = format(...(calls[0] ?? []));
+    expect(line).toContain(`${label('a.txt')} quota exceeded`);
+    expect(line).not.toContain('Unknown error');
+  });
+
+  it('cuts a long stack to about a thousand characters, with an ellipsis', async () => {
+    const failure = new Error('outer');
+    failure.stack = `Error: outer\n${'    at frame (file.ts:1:1)\n'.repeat(200)}`;
+
+    const calls = await provoke('a.txt', failure);
+
+    expect(calls).toHaveLength(1);
+    const line = format(...(calls[0] ?? []));
+    expect(line.endsWith('…')).toBe(true);
+    expect(line.length).toBeLessThanOrEqual(label('a.txt').length + 1 + 1000);
+    // And no shorter than the cut asks: a cut at a few characters would keep
+    // none of the frames the line exists for.
+    expect(line.length).toBeGreaterThan(label('a.txt').length + 1 + 900);
+  });
+
+  it('says the message of an error that has no stack', async () => {
+    const failure = new Error('violates foreign key constraint');
+    failure.stack = undefined;
+
+    const calls = await provoke('a.txt', failure);
+
+    expect(calls).toHaveLength(1);
+    expect(format(...(calls[0] ?? []))).toContain(
+      `${label('a.txt')} violates foreign key constraint`,
+    );
+  });
+
+  it.each([
+    ['an object with no prototype', () => Object.create(null)],
+    [
+      'an object whose text cannot be made',
+      () => ({
+        toString() {
+          throw new Error('no text for you');
+        },
+      }),
+    ],
+    [
+      'an error whose stack cannot be read',
+      () =>
+        Object.defineProperty(new Error('x'), 'stack', {
+          get() {
+            throw new Error('no stack for you');
+          },
+        }),
+    ],
+  ])(
+    'logs one line that says it could not print it, and goes on, when what was thrown is %s',
+    async (_what, make) => {
+      // The failure of one file, or of a sync root, must stay that: a line
+      // that cannot be written must not become the failure of the whole run.
+      const calls = await provoke('a.txt', make());
+
+      expect(calls).toHaveLength(1);
+      expect(format(...(calls[0] ?? []))).toContain(
+        `${label('a.txt')} a failure that cannot be printed`,
+      );
+    },
+  );
+
+  it.each([
+    [
+      'a cyclic object',
+      () => {
+        const cyclic: Record<string, unknown> = { code: 'E_CYCLE' };
+        cyclic.self = cyclic;
+        return cyclic;
+      },
+    ],
+    ['an object that holds a bigint', () => ({ code: 'E_BIG', size: 1n })],
+  ])(
+    'says that it is an object, and goes on, when what was thrown is %s, which has no JSON text',
+    async (_what, make) => {
+      const calls = await provoke('a.txt', make());
+
+      expect(calls).toHaveLength(1);
+      expect(format(...(calls[0] ?? []))).toContain(
+        `${label('a.txt')} [object Object]`,
+      );
+    },
+  );
+
+  it('says what a plain object that was thrown holds, not that it is an object', async () => {
+    const calls = await provoke('a.txt', { code: 'E_QUOTA', limit: 5 });
+
+    expect(calls).toHaveLength(1);
+    const line = format(...(calls[0] ?? []));
+    expect(line).toContain('E_QUOTA');
+    expect(line).not.toContain('[object Object]');
+  });
+
+  it('cuts a long name, and a long text that was thrown, to 200 characters each', async () => {
+    const calls = await provoke('n'.repeat(300), 'x'.repeat(300));
+
+    expect(calls).toHaveLength(1);
+    const line = format(...(calls[0] ?? []));
+    expect(line).toContain(
+      `${label(`${'n'.repeat(199)}…`)} ${'x'.repeat(199)}…`,
+    );
+  });
+
+  it('follows the causes a few levels down and no further', async () => {
+    const links = ['one', 'two', 'three', 'four', 'five'].map((name) => {
+      const link = new Error(name);
+      link.stack = `Error: ${name}`;
+      return link;
+    });
+    links.forEach((link, index) => {
+      link.cause = links[index + 1];
+    });
+
+    const calls = await provoke('a.txt', links[0]);
+
+    expect(calls).toHaveLength(1);
+    const line = format(...(calls[0] ?? []));
+    expect(line).toContain('Error: one | caused by: Error: two');
+    expect(line).toContain('Error: four');
+    expect(line).not.toContain('Error: five');
+  });
+
+  it('does not go round a cause that leads back to its error', async () => {
+    const first = new Error('first');
+    first.stack = 'Error: first';
+    const second = new Error('second', { cause: first });
+    second.stack = 'Error: second';
+    first.cause = second;
+
+    const calls = await provoke('a.txt', first);
+
+    expect(calls).toHaveLength(1);
+    const line = format(...(calls[0] ?? []));
+    expect(line).toContain('Error: first | caused by: Error: second');
+    expect(line.match(/Error: first/g)).toHaveLength(1);
+  });
+
+  it('prints the name and the answer as they are written when they hold percent directives', async () => {
+    const name = 'a %s %c %d %j %% b.txt';
+
+    const calls = await provoke(name, new Error('answer %s then %d'));
+
+    // One string: with a second argument, the console reads the name's `%s` as
+    // a place for it, `%c` as a style that swallows it and `%%` as one `%`.
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toHaveLength(1);
+    const line = format(...(calls[0] ?? []));
+    expect(line).toContain(label(name));
+    expect(line).toContain('answer %s then %d');
   });
 });

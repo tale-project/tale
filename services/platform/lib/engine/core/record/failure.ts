@@ -59,6 +59,16 @@ export const STEP_FAILURE_REASONS = [
   'TASK_ASSIGNEE_UNKNOWN',
   'NOTIFY_NOT_A_MEMBER',
   'NOTIFY_RUN_LIMIT',
+  'FOLDER_PROJECTS_MEMBER_UNKNOWN',
+  'FOLDER_PROJECTS_MEMBER_CANNOT_SYNC',
+  'FOLDER_PROJECTS_CONNECTION_NOT_THEIRS',
+  'FOLDER_PROJECTS_BASE_FOLDER_SYNCED',
+  'FOLDER_PROJECTS_NOT_ALLOWED',
+  'FOLDER_PROJECTS_NO_CONNECTION',
+  'FOLDER_PROJECTS_SERVER_AWAY',
+  'FOLDER_PROJECTS_LISTING_FAILED',
+  'FOLDER_PROJECTS_NO_FOLDER_IDS',
+  'FOLDER_PROJECTS_ALL_FAILED',
   'LLM_OUTPUT_INVALID',
   'LLM_PROVIDER',
   'AGENT_FAILED',
@@ -165,6 +175,33 @@ export const STEP_FAILURE_META: Readonly<
   // The first recipient the step named who is not a member.
   NOTIFY_NOT_A_MEMBER: { params: ['recipient'] },
   NOTIFY_RUN_LIMIT: { params: ['limit'] },
+  // The member the step named, who is no active member of the organization.
+  FOLDER_PROJECTS_MEMBER_UNKNOWN: { params: ['member'] },
+  // The member the step named, by their name (their id when the organization
+  // has none for them), whose rights do not reach the projects its syncs would
+  // fill. `why`: role or teams.
+  FOLDER_PROJECTS_MEMBER_CANNOT_SYNC: { params: ['member', 'why'] },
+  // The member whose own connection the step names, by their name (their id
+  // when the organization has none for them), when neither they nor an owner
+  // or admin set the automation up or started the run. `why`: started or
+  // saved; a run recorded before the cause was told carries none.
+  FOLDER_PROJECTS_CONNECTION_NOT_THEIRS: {
+    params: ['member'],
+    optional: ['why'],
+  },
+  // A sync of the library or of another project holds the base folder or a
+  // folder above it; the sync's own door's sentence is the detail.
+  FOLDER_PROJECTS_BASE_FOLDER_SYNCED: { params: [], technical: ['detail'] },
+  FOLDER_PROJECTS_NOT_ALLOWED: NONE,
+  // The platform's own sentence for what is wrong with the connection, the
+  // server's answer or the base folder: shown under technical details.
+  FOLDER_PROJECTS_NO_CONNECTION: { params: [], technical: ['detail'] },
+  FOLDER_PROJECTS_SERVER_AWAY: { params: [], technical: ['detail'] },
+  FOLDER_PROJECTS_LISTING_FAILED: { params: [], technical: ['detail'] },
+  // `why`: unsupported, missing or duplicate.
+  FOLDER_PROJECTS_NO_FOLDER_IDS: { params: ['why'] },
+  // How many folders failed and the first one's sentence.
+  FOLDER_PROJECTS_ALL_FAILED: { params: [], technical: ['detail'] },
   LLM_OUTPUT_INVALID: { params: ['model'] },
   LLM_PROVIDER: { params: ['model', 'providerCode'] },
   AGENT_FAILED: { params: ['agentCode'], optional: ['harness', 'attempts'] },
@@ -192,6 +229,8 @@ const TRANSIENT_CONNECTOR_REASONS: ReadonlySet<string> = new Set([
   'HTTP_TIMEOUT',
   'HTTP_UNREACHABLE',
   'HTTP_RATE_LIMITED',
+  // A NAS that is off for the night is no reason to pause an hourly schedule.
+  'FOLDER_PROJECTS_SERVER_AWAY',
 ]);
 
 /** A status that says the service is busy or failing on its own side. */
@@ -223,7 +262,8 @@ export function reasonFamily(reason: string, params?: FailureParams): string {
     reason.startsWith('HTTP_') ||
     reason.startsWith('KNOWLEDGE_') ||
     reason.startsWith('TASK_') ||
-    reason.startsWith('NOTIFY_')
+    reason.startsWith('NOTIFY_') ||
+    reason.startsWith('FOLDER_PROJECTS_')
   ) {
     return 'connector_error';
   }

@@ -1,6 +1,6 @@
 # Projects & tasks
 
-> **Prefix** `PROJ-` · **Reset** none · **Cost** 107 boxes
+> **Prefix** `PROJ-` · **Reset** none · **Cost** 124 boxes
 
 Exercise projects (identity edit, sharing/visibility), their tabs (files,
 threads, agents, instructions, secrets, metrics, automations), the task
@@ -461,6 +461,111 @@ projects-list row ⋯ menu.
   `zzz` → **Nothing matches your search.** (`chat.skills.searchEmpty`) → clear
   the field, press Arrow Down → focus moves to the first row; Escape closes the
   menu, and reopening shows every row again.
+- [ ] `PROJ-F90` · **After AUTO-F249's first run, open Projects and each new
+  project's Knowledge tab** (`projects.navigation.files`) → two projects named
+  exactly `Acme AG` and `Beta GmbH`, open to every member (Audience empty). Each
+  Knowledge tab holds only its own folder's files at the top level (`Offer 2026.txt` in
+  one, `Annex A.txt` in the other), with no folder named after the NAS
+  folder, each row without **Delete**; the other project's file is in
+  neither, and Knowledge › Documents lists none of them. With a real model
+  (mode B of [setup.md](../setup.md); the mock model's reply says nothing of
+  files) and the files indexed, ask the chat of `Acme AG` what `Offer 2026.txt`
+  says → the answer quotes it; ask the chat of `Beta GmbH` the same → it finds
+  nothing of it.
+- [ ] `PROJ-F91` · **Rename `Acme AG` on the NAS to `Acme AG 2027`, run the
+  automation, then the project's sync (or wait for its next scan), and open the
+  project** → the same project (same address) carries the new name; its
+  Knowledge tab holds the same file as before, `Offer 2026.txt`, the same
+  document (opening it shows no second version in its history), and the sync is
+  not marked as failed. Its tasks are untouched. In the NAS folder nothing
+  changed because of the project.
+- [ ] `PROJ-F92` · **Move the folder `Beta GmbH` out of `Clients` on the NAS
+  and run the automation with the default choice, then set `onFolderGone` to
+  `archive` in the trigger's fixed input and run it again** → the first run
+  reads `gone: 1` and the project stays unarchived with its files, and its sync,
+  run again, is marked as failed in the project's Files tab with a message that
+  begins `No folder inside "/Clients" has the id of the folder this project
+  syncs` and ends by saying to archive the project if the folder is gone for
+  good, and its dialog says Tale tries again while the project is not archived
+  (`documents.syncHealth.dialog.failedDescriptionProject`); the second run archives it: it
+  shows **Archived** (`projects.archived.badge`), its sync
+  rests, and no project of the organization is deleted. Move the folder back
+  and run again → the project is found by the folder's id and, archived, is
+  skipped, not made again.
+- [ ] `PROJ-F93` · **Delete the project `Beta GmbH` with its content (the
+  delete dialog's box `projects.settings.deleteCascadeCheckbox` ticked) while
+  its folder is still on the NAS, run the automation, and open Projects** → the
+  run makes `Beta GmbH` again as a new project (`action: created`) with its
+  own sync. After its first scan the Files tab reads
+  `projects.files.syncPartial` (one file of the server folder could not be
+  synced) in place of `projects.files.syncedFromServer`, and its warning mark
+  opens `documents.syncHealth.dialog.partialTitle`, which names `Annex A.txt`
+  and says it is a document of the library, of another project or one a
+  deleted project left behind; no bell notice comes, and the list stays empty,
+  at every scan: the tick hid the deleted project's documents at once, and the
+  retention sweep removes them for good only while **Document retention**
+  (`governance.retentionPolicy.documents.title`) is on, which the shipped
+  policy leaves off. With it on (GOV-F14; switch it off again afterwards) and
+  the nightly sweep (04:00 UTC) run, the next scan fills the project and the
+  line reads `projects.files.syncedFromServer` again. Archive a project instead
+  of deleting it → the next run skips it and nothing is made again.
+- [ ] `PROJ-F94` · **Swap the names of `Acme AG` and `Beta GmbH` on the NAS, run
+  the automation, then each project's sync** → the project that holds
+  `Offer 2026.txt` is named `Beta GmbH` now and the one that holds `Annex A.txt`
+  `Acme AG` (the NAS decides the names); each keeps its own files, none is read
+  again, and neither sync is marked as failed. Knowledge › Documents lists none
+  of them.
+- [ ] `PROJ-F95` · **With a library sync of another folder of the same server
+  in place (a folder `Shared` made beside `Clients` and synced as in KNOW-F43),
+  connect the member to the server again under another address that the
+  deployment admits (the second organization's address with `localhost` for
+  `127.0.0.1`, both named in `TALE_WEBDAV_SOURCE_HOSTS`), run the automation,
+  then each project's sync** → the run reads `unchanged` for every project and
+  `gone: 0`, no project is made again, and the project syncs read the same
+  documents through the new address and file nothing twice. The library sync,
+  made for the old address, fails with a message that names another server
+  address, and its documents stay.
+- [ ] `PROJ-F96` · **Delete the folder `Beta GmbH` on the NAS, make a new folder
+  of that name holding `Annex B.txt`, run the automation, then each project's
+  sync (or wait for its next scan)** → the run reads `created: 1` and
+  `gone: 1`: a second project named `Beta GmbH` is made and has a sync of its
+  own, and its Knowledge tab holds `Annex B.txt` alone. The first project keeps
+  its files, and its sync is marked as failed with a message that begins
+  `No folder inside "/Clients" has the id of the folder this project syncs`:
+  the new folder is not taken for the old one, and neither project holds the
+  other's files.
+- [ ] `PROJ-F97` · **With the Admin's automation of AUTO-F252 (its member is the
+  Editor of [setup.md](../setup.md)'s three seats), set up and run as in AUTO-F248
+  and AUTO-F249 once the Editor has connected the NAS, change the Editor's role
+  to Member as the Admin (Settings › Members), run a project's sync (or wait
+  for its next scan) and open the project's Files tab** → the line reads
+  `projects.files.syncFailed`, and its mark opens a dialog whose details read
+  `The role of the member whose connection this project’s sync runs under no
+  longer adds files to the knowledge base, so the sync does not run. Nothing was
+  removed.`; the project's files stay, and the next run of the automation says
+  `The member can't sync these projects`. Give the Editor their role back and
+  run the sync again → the line reads `projects.files.syncedFromServer` and
+  no file was read twice. Set the Editor's seat to Disabled and run again →
+  the details read `The member whose connection this project’s sync runs under
+  is no longer an active member of this organization` and end with the way out,
+  which names the delete dialog's box **Also delete attached files…**
+  (`projects.settings.deleteCascadeCheckbox`) as that dialog labels it, and
+  says that ticking it also deletes the files people added to the project by
+  hand; the files are still there. Enable the seat again → the next run goes
+  on.
+- [ ] `PROJ-F98` · **On the NAS, move `Offer 2026.txt` out of its folder and
+  leave the folder in place, run that project's sync (or wait for its next
+  scan) and open the project's Files tab** → the line reads
+  `projects.files.syncFailed`, and the details begin `The folder lists no files
+  on the WebDAV server, so its 1 synced document was kept` and end by saying
+  that the server or its share may only be away; `Offer 2026.txt` stays in the
+  project and opens, and a second run fails the same way. Archive the project →
+  the line still reads `projects.files.syncFailed` and its mark still opens the
+  failure: the sync only stops trying, and a failure that was open stays as it
+  was (`projects.files.syncPaused` belongs to a sync that was healthy when its
+  project was archived, PROJ-B39); the file is still there. Put the file back
+  and restore the project → the next run fills it again and the line reads
+  `projects.files.syncedFromServer`.
 
 ## Boundary & error tests
 
@@ -709,6 +814,22 @@ projects-list row ⋯ menu.
   `@agent`, `@agent-02`, `@buero-agent`, and a handle of at most 48 characters
   with no trailing hyphen; mentioning each from a task comment shows its full
   name in the field and in the chip, never an id.
+- [ ] `PROJ-B45` · **Archive `Acme AG` by hand, rename its folder on the NAS
+  and run the automation** → the row for it reads `action: skipped`, the
+  project keeps its name and receives no sync run; **Restore**
+  (`projects.rowActions.restore`) it, run the automation again, then its sync
+  (or wait for its next scan, 15 minutes at most) → it is renamed to the
+  folder's name, its sync finds the folder under its new name by the id, and the
+  files it had are the same documents, not read again.
+- [ ] `PROJ-B46` · **Rename `Clients` to `Customers` on the NAS, run the
+  automation, then wait for each project's sync (15 minutes at most)** → the
+  run fails with **The base folder couldn't be read**, each project's sync is
+  marked as failed with a message that says the folder `Clients` was not found
+  and to name its new path as the base folder of the automation, and every file
+  stays. **Name `Customers` as the `baseFolder` of the trigger's fixed input,
+  run the automation again, then wait for each project's sync** → the run reads
+  `unchanged` for both projects and makes none again, and the syncs' next runs
+  clear the failure and keep the same documents.
 
 ## Performance
 
@@ -863,7 +984,9 @@ a few To do tasks.
   reads the same in German and French. On Billing's board, the task the agent
   took names it by its name, and the assignee list of another Billing task
   offers it with **From … dispatch** (`tasks.assignee.servedFrom`); typing `@`
-  in a comment there does not offer it.
+  in a comment there does not offer it. Switch this project's dispatch off and
+  reload Billing → the task the agent took and its history still name it, never
+  as a deleted agent, and no assignee list offers it; switch dispatch back on.
 - [ ] `PROJ-F73` · **Saving again serves a skipped board on your right** —
   With the dispatch of `PROJ-F71` saved last by a second administrator who
   then loses Editor access to Billing (so **Boards it serves** reads Billing
@@ -1020,3 +1143,130 @@ reach under Settings › Connectors, one of them the default.
   only the organization skill appears in either. The run the dispatch starts
   on another such Billing task lists both.
 
+## A project filled from a server folder
+
+A project can keep the documents of one folder of a member's WebDAV server
+(a Synology NAS, Nextcloud) in step, and the project IS that folder: its
+**Files** tab holds the folder's files at the top and its subfolders directly
+under them, with no folder named for the server's, and only the people who can
+read the project find what is in it. No screen registers such a sync yet: the
+boxes below start from a project whose sync was made through its backend door
+(`createWebdavProjectSyncConfig`, as `backend:integration` does) or by the
+connector that uses it. A sync registered with the folder's id and the folder
+it sits in (what the connector does, on a server that gives its folders an id)
+is known by that id and follows a rename of the folder (PROJ-F91); one
+registered without them, as on the stand-in server that gives no id, is known
+by its path, and the boxes say where the two differ. Use the server from
+[setup.md](../setup.md) with
+`Projects/Alpha` (`Offer.txt`, and `2026` holding `Plan.txt`) and
+`Projects/Beta` (`Budget.txt`), its host named by an administrator and the
+editor connected as in KNOW-F42; give the project **Alpha** an audience of one
+team and the project **Beta** none.
+
+- [ ] `PROJ-F83` · **A server folder fills its project's root and no other
+  place** — Register Alpha's sync for `Projects/Alpha` (parent `Projects`) and
+  wait for its first run (≤ 15 min) → Alpha's **Files** tab (rail
+  **Knowledge**, `projects.navigation.files`) holds `Offer.txt` at the top and
+  a folder `2026` holding `Plan.txt`, each file with a RAG badge that reaches a
+  terminal state, and no folder `Alpha`. Above the tree a line reads
+  **Kept in step with a folder on a server** (`projects.files.syncedFromServer`)
+  beside the WebDAV server mark with sync arrows, tipped **WebDAV server
+  (synced)** (`documents.sourceType.webdavRemoteSynced`). Documents → the
+  library lists none of the files, and no folder `Alpha` or `2026`. Open Beta's
+  **Files** tab → none of Alpha's files, whatever it is asked. Sign in as a
+  member in none of Alpha's team → Alpha is not reachable, and asking the
+  assistant in a chat to search the knowledge for `Offer` finds nothing, while
+  the search box of the Documents page (by name) finds nothing for them either.
+  As a member of Alpha's team, the same chat search finds the offer, the
+  Documents search names it as Alpha's file, and the usage the answer cost is
+  booked to Alpha (Settings › Governance usage). Rename `Projects/Alpha` on the
+  server → nothing in Alpha moves or is renamed. For a sync registered without
+  the folder's id, its next run fails, saying the folder was not found, and
+  every file stays; for one registered with the id, the sync finds the folder
+  under its new name and goes on (PROJ-F91).
+- [ ] `PROJ-F84` · **The folders the sync fills are its to keep, and the
+  project says how the sync is doing** — In Alpha's **Files** tab, the `2026`
+  row offers **New folder inside** (`projects.files.newSubfolderAction`) and no
+  **Delete folder** (`projects.files.folderDeleteAction`); a folder made at the
+  top (**New folder**, `documents.folder.newFolder`) named `Notes` offers both,
+  and so does a folder made inside `2026`. In DevTools → Network, the
+  `GET /api/app/folders?projectId=…` answer marks `2026` with `inSyncedTree:
+  true` and `Notes` with nothing; sending `DELETE /api/app/folders/<id of
+  2026>` from the console answers 409 `FOLDER_SYNC_MANAGED` and every file is
+  still there (`reference/error-codes.md` says how a stale row's delete reaches
+  the toast `projects.files.folderDeleteSyncManaged`).
+  Revoke the server password and wait for a run (≤ 15 min) → the mark beside
+  the line turns into a failure glyph and the line itself reads **The server
+  connection has to be made again for the sync to resume**
+  (`projects.files.syncNeedsReconnect`; **The sync with the server folder
+  failed**, `projects.files.syncFailed`, for a failure that may pass), no longer
+  **Kept in step…**; as the sync's owner pressing it opens
+  **Sync failed**/**Reconnect needed** (`documents.syncHealth.badge.failed`,
+  `documents.syncHealth.badge.needsReauth`) naming the project, with the
+  reconnect button; as another member it names the owner to ask, and nobody
+  can rename `2026` through any door while the sync runs. The server's files
+  offer no **Remove from project** (`projects.files.detachAction`) either, and a
+  file of your own does (`reference/error-codes.md` says how a stale row's
+  removal reaches the toast `projects.files.detachSyncManaged`). In the failed
+  dialog, a member who is not the sync's owner reads to ask the owner and is
+  offered no new sync import to take the sync over
+  (`documents.syncHealth.dialog.otherNextStepProject`). No screen stops a
+  project's sync: stop it with `POST /api/app/webdav-source/sync-configs/<id>/cancel`
+  from the console, `<id>` being the `configId` that
+  `GET /api/app/folders/project-sync?projectId=…` answers → the line and its
+  mark disappear and `2026` offers its delete again. By keyboard alone the mark
+  is reached with Tab and opened with Enter, and its dialog closes with
+  Escape. Block the request `GET /api/app/folders/project-sync` (DevTools →
+  Network → block request URL) and reload → one alert above the tree reads
+  **Couldn't load how this project's sync is doing.**
+  (`projects.files.syncLoadFailed`) with **Try again**, and the files are still
+  listed; unblock it and press **Try again** → the line returns. A screen
+  reader announces the line when a run changes it.
+- [ ] `PROJ-B39` · **An archived project waits, a restored one catches up** —
+  With Alpha synced (PROJ-F83), **Archive project**
+  (`projects.settings.archiveButton`), then add `Late.txt` to the server's
+  `Projects/Alpha` and wait two scans (≤ 30 min) → Alpha still lists exactly
+  the files it had, nothing is told to anyone (no bell), the server's access
+  log shows no request from Tale for that time, and the line above the tree
+  reads **Paused while this project is archived**
+  (`projects.files.syncPaused`) beside the plain sync mark, not a failure
+  glyph. **Unarchive**, wait one scan (≤ 15 min) → `Late.txt` appears at the
+  top without anyone starting a sync, and the line reads **Kept in step…**
+  again. Archive it again while a failure is
+  open (revoke the password first) → the failure and its notice stay as they
+  were, and the restored project is not announced as a new failure.
+- [ ] `PROJ-B40` · **Deleting the project deletes its sync and nothing on the
+  server** — Delete Alpha **keeping its content** (`projects.dangerZone.*`) →
+  the project is gone, its files are now in the library and no longer change
+  when the server does (change `Offer.txt` and wait a scan), and the server
+  still holds every file. Create a library sync of `Projects/Alpha` from
+  Documents (KNOW-F43) → it registers and mirrors the folder. Repeat with
+  Beta, deleting **with its content** → the files leave Beta's list at once,
+  and the server is unchanged.
+- [ ] `PROJ-B41` · **What a person put in the project stays theirs** — In
+  Alpha, **Add file** (`projects.files.addButton`) `Notes.docx` at the root,
+  make a folder `Notes` and add a file to it, and add your own `Offer.txt` at
+  the root beside the server's. Change `Offer.txt` on the server and delete
+  `2026/Plan.txt` there, and wait a scan (≤ 15 min) → the server's `Offer.txt`
+  shows its new text and your `Offer.txt` is as you left it, beside it;
+  `Plan.txt` and its emptied folder `2026` are gone; `Notes.docx`, the folder
+  `Notes` and its file are exactly as they were, and each can still be renamed,
+  moved and deleted by hand. Put `Plan.txt` back on the server and wait a scan
+  → `2026` and `Plan.txt` return, and your files are still untouched.
+- [ ] `PROJ-B42` · **A server folder is synced once, whichever way round** —
+  With Alpha synced (PROJ-F83), open **Import from WebDAV** in Documents,
+  choose `Projects` (the folder that holds Alpha's) and **Sync import** it →
+  one destructive toast says the folder overlaps one a project already syncs
+  (`documents.webdavSource.failure.syncConflict`), nothing is registered and
+  Alpha's files are untouched. Choose `Projects/Alpha` itself, or its folder
+  `2026`, → the same toast. Choose `Projects/Beta` → it is registered and
+  mirrored into the library. A **One-time import** of the file
+  `Projects/Alpha/Offer.txt` → for a sync registered without the folder's id,
+  that file fails alone, and Alpha's `Offer.txt` stays in Alpha's files and in
+  none of the library's; for one registered with the id, the import succeeds
+  and the library holds a copy of its own, while Alpha's `Offer.txt` stays in
+  Alpha's files (the project's file has an id of its own). Delete Alpha, then
+  register a library sync of `Projects` and register a project's sync for
+  `Projects/Gamma` through the door → the door refuses it
+  (`SYNC_CONFIG_CONFLICT`), no sync is made, and the library's files are as
+  they were.

@@ -571,7 +571,8 @@ export function probeCommand(request: ProbeRequest): string[] {
  * A probe runner over a helper instance (design D-30) on the app bridge, at
  * the first helper address no instance holds, made from a `tale-proxy` image
  * the project holds; without one, from `probeImage`, pulled for the probe
- * and deleted after. The helper is deleted whatever happens.
+ * and deleted after (its alias alone when the project held the image
+ * before). The helper is deleted whatever happens.
  */
 export function helperProbes(
   context: IncusVerbContext,
@@ -584,7 +585,14 @@ export function helperProbes(
     const aliases = await client.listImageAliases();
     let alias = aliases.find((entry) => PROXY_ALIAS.test(entry.name))?.name;
     let pulled: string | undefined;
+    // The images the project held before the probe's pull: one of them is
+    // not the probe's to delete. A pull of an image the project holds
+    // already (the administrator stored it under no alias, see Incus 7.7's
+    // refusal of a restricted pull, #5555) lands on that same image, and
+    // deleting it would take the stack's own copy.
+    let held: ReadonlySet<string> = new Set();
     if (alias === undefined) {
+      held = new Set(await client.listImageFingerprints());
       const reference = parseImageReference(probeImage);
       pulled = `tale-check-probe-${randomBytes(4).toString('hex')}`;
       await client.pullOciImage(
@@ -684,7 +692,9 @@ export function helperProbes(
       if (pulled !== undefined)
         try {
           const target = (await client.getImageAlias(pulled))?.target;
-          if (target !== undefined)
+          if (target !== undefined && held.has(target))
+            await client.deleteImageAlias(pulled);
+          else if (target !== undefined)
             await client.deleteImage(target, PROBE_WAIT_MS);
         } catch (error) {
           console.warn(

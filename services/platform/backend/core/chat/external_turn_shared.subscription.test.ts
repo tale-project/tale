@@ -40,7 +40,11 @@ describe('subscription broker delivery through the real external turn builder', 
     expect(exec.env.CLAUDE_CODE_OAUTH_TOKEN).toBe('synthetic-oauth-token');
     expect(exec.env.ANTHROPIC_AUTH_TOKEN).toBe('');
     expect(exec.env.ANTHROPIC_API_KEY).toBe('');
-    expect(exec.argv.join(' ')).toContain('synthetic-session-bridge');
+    // The bridge keeps the session key, apart from the OAuth token: in the
+    // environment its --mcp-config entry names, never on argv.
+    expect(exec.env.TALE_CONNECTORS_TOKEN).toBe('synthetic-session-bridge');
+    expect(exec.argv.join(' ')).toContain('${TALE_CONNECTORS_TOKEN}');
+    expect(exec.argv.join(' ')).not.toContain('synthetic-session-bridge');
     expect(exec.argv.join(' ')).not.toContain('synthetic-oauth-token');
   });
 

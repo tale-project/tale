@@ -17,13 +17,14 @@
  * confuse a missing task-start event with a finished background task. Older
  * runtimes without checkpoints keep their seq-0 compatibility path.
  * This module owns the lane-neutral
- * core: exec construction (`buildExternalTurnExec`, with the model window
- * `resolveHarnessTurnContextWindow` reads), the window drain
+ * core: exec construction (`buildExternalTurnExec`, with the model limits
+ * `resolveHarnessTurnModelLimits` reads), the window drain
  * (`drainHarnessWindow`), end classification (`classifyHarnessEnd`), and the
  * bounded event→transcript projection (`HarnessProjection`); each host wraps it
  * with its own token mint, progress sink, and settle.
  */
 
+import type { ModelCatalogEntry } from '@tale/shared/schemas/providers';
 import { z } from 'zod';
 
 import { resolveEffectiveWindow } from '../../../lib/chat/budget';
@@ -318,20 +319,35 @@ function attributedUserId(attribution: unknown): string {
     : '';
 }
 
+/** How large a managed harness turn's model is, in tokens, as
+ * `buildExternalTurnExec` hands it to the harness: its effective context
+ * window, and the most one answer may take. Each is absent when unknown. */
+export interface HarnessTurnModelLimits {
+  readonly contextWindow?: number;
+  readonly maxOutputTokens?: number;
+  /** Beside the limits, from the same entry: the model can be told how hard
+   * to think on a turn that carries tools (`HarnessRunSpec.reasoning`). */
+  readonly reasoning?: true;
+}
+
 /**
- * The effective context window of a managed harness turn's model, in tokens:
- * what `buildExternalTurnExec` hands the harness, so a CLI that does not know
- * a foreign model (Claude Code assumes 200,000 tokens) sizes its conversation
- * to the window the model serves. It means what the chat lane means: the
- * serving connector's catalog entry (`resolveModel`, held to that connector),
+ * The limits of a managed harness turn's model, read from one catalog entry
+ * (`HarnessTurnModelLimits`), so a CLI that does not know a foreign model
+ * sizes its conversation and its answers to what the model serves: Claude
+ * Code assumes a window of 200,000 tokens, and OpenCode knows no window and
+ * asks for answers of 32,000. The window means what the chat lane means: the serving
+ * connector's catalog entry (`resolveModel`, held to that connector),
  * narrowed by the organization's context limit (`resolveEffectiveWindow`) for
  * the person the turn acts for — the run's starter, whom its spend cap binds.
+ * The output limit is the entry's `maxOutputTokens`, never more than that
+ * window.
  *
  * Best-effort by design, never a reason to fail the turn: an entry that
- * cannot be resolved answers `undefined` (the harness keeps its own sizing),
- * and an unreadable context limit leaves the catalog window standing.
+ * cannot be resolved answers no limit (the harness keeps its own sizing), an
+ * entry without an output limit answers the window alone, and an unreadable
+ * context limit leaves the catalog window standing.
  */
-export async function resolveHarnessTurnContextWindow(
+export async function resolveHarnessTurnModelLimits(
   ctx: ActionCtx,
   args: {
     organizationId: string;
@@ -344,23 +360,22 @@ export async function resolveHarnessTurnContextWindow(
     execId: string;
     kind: 'task-agent' | 'workflow-agent';
   },
-): Promise<number | undefined> {
-  let contextWindow: number;
+): Promise<HarnessTurnModelLimits> {
+  let entry: ModelCatalogEntry;
   try {
-    const { entry } = await resolveModel(
+    ({ entry } = await resolveModel(
       ctx,
       args.organizationId,
       args.modelId,
       args.providerSlug,
       true,
-    );
-    contextWindow = entry.contextWindow;
+    ));
   } catch (err) {
     console.warn(
-      `[harness-turn] ${args.execId}: no catalog window for ${args.providerSlug}/${args.modelId} — the harness sizes its conversation on its own:`,
+      `[harness-turn] ${args.execId}: no catalog entry for ${args.providerSlug}/${args.modelId} — the harness sizes its conversation and its answers on its own:`,
       err,
     );
-    return undefined;
+    return {};
   }
   let governanceMaxContext: number | null = null;
   try {
@@ -387,7 +402,23 @@ export async function resolveHarnessTurnContextWindow(
       err,
     );
   }
-  return resolveEffectiveWindow({ contextWindow, governanceMaxContext });
+  const contextWindow = resolveEffectiveWindow({
+    contextWindow: entry.contextWindow,
+    governanceMaxContext,
+  });
+  return {
+    contextWindow,
+    ...(entry.maxOutputTokens !== undefined
+      ? { maxOutputTokens: Math.min(entry.maxOutputTokens, contextWindow) }
+      : {}),
+    // A model with a reasoning knob can be told how hard to think — except
+    // where its endpoint refuses any effort beside tools, which an agent
+    // turn always carries.
+    ...(entry.reasoning !== undefined &&
+    entry.reasoning.toolsRequireOff !== true
+      ? { reasoning: true as const }
+      : {}),
+  };
 }
 
 /** Build the harness exec for a managed external turn. */
@@ -395,9 +426,16 @@ export function buildExternalTurnExec(args: {
   harness: string;
   gatewayModel: string;
   /** The model's effective context window in tokens, when resolved
-   * (`resolveHarnessTurnContextWindow`); absent leaves the harness to size
+   * (`resolveHarnessTurnModelLimits`); absent leaves the harness to size
    * its conversation on its own. */
   contextWindow?: number;
+  /** The most tokens one answer of the model may take, when resolved
+   * (`resolveHarnessTurnModelLimits`); absent leaves the harness to cap its
+   * answers on its own. */
+  maxOutputTokens?: number;
+  /** The model can be told how hard to think on a turn with tools
+   * (`resolveHarnessTurnModelLimits`); absent counts as no. */
+  reasoning?: boolean;
   serving: ExternalTurnServing;
   instructions: string;
   prompt: string;
@@ -410,8 +448,10 @@ export function buildExternalTurnExec(args: {
    * call, and — with `polyfillReads` — the one image reads route through
    * instead of the (text-only) serving model. The turn's own gateway key
    * authenticates the vision calls, so the caller must have included this
-   * model in the key's allowed set. */
-  vision?: { model: string; polyfillReads: boolean };
+   * model in the key's allowed set. Without a `model` (no vision model is
+   * reachable) `polyfillReads` still keeps a text-only model's own PDF and
+   * image reads from reaching it: see {@link turnVisionSpec}. */
+  vision?: { model?: string; polyfillReads: boolean };
   /** Extra per-exec env under the harness's own (the Tier-2 broker's git
    * credential + author identity) — the harness env wins on collision, so a
    * connector token can never shadow a credential/config key the harness
@@ -428,6 +468,10 @@ export function buildExternalTurnExec(args: {
     ...(args.contextWindow !== undefined
       ? { contextWindow: args.contextWindow }
       : {}),
+    ...(args.maxOutputTokens !== undefined
+      ? { maxOutputTokens: args.maxOutputTokens }
+      : {}),
+    ...(args.reasoning === true ? { reasoning: true } : {}),
     // BOTH lanes run the managed env shell — the capability bridge, the
     // vision/steering hooks, and the managed model-pin slots all read the
     // gateway pair. A subscription turn substitutes its session bridge
@@ -1111,20 +1155,28 @@ const STDERR_RING_CHARS = 4_096;
 const STDERR_TAIL_CHARS = 600;
 
 /**
- * The last lines of a harness's stderr, fit for a run's failure reason:
- * terminal escapes and control characters out, whitespace folded, anything
- * shaped like a bearer token or an API key redacted (a CLI echoing its
- * config must never put a credential on a run row), cut to the tail.
+ * A harness's own words, fit for a run's failure reason: terminal escapes and
+ * control characters out, whitespace folded, anything shaped like a bearer
+ * token or an API key redacted (a CLI echoing its config must never put a
+ * credential on a run row).
  */
+function plainHarnessText(text: string): string {
+  return (
+    text
+      // oxlint-disable-next-line no-control-regex -- terminal escapes are exactly what is stripped here
+      .replace(/\u001b\[[0-9;?]*[ -/]*[@-~]/g, '')
+      // oxlint-disable-next-line no-control-regex -- control characters other than whitespace
+      .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '')
+      .replace(/\b(?:Bearer\s+)?(?:sk-|key-)[A-Za-z0-9_-]{8,}\b/g, '[redacted]')
+      .replace(/\s+/g, ' ')
+      .trim()
+  );
+}
+
+/** The last lines of a harness's stderr, fit for a run's failure reason
+ * ({@link plainHarnessText}), cut to the tail. */
 export function harnessOutputTail(stderr: string): string {
-  const plain = stderr
-    // oxlint-disable-next-line no-control-regex -- terminal escapes are exactly what is stripped here
-    .replace(/\u001b\[[0-9;?]*[ -/]*[@-~]/g, '')
-    // oxlint-disable-next-line no-control-regex -- control characters other than whitespace
-    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '')
-    .replace(/\b(?:Bearer\s+)?(?:sk-|key-)[A-Za-z0-9_-]{8,}\b/g, '[redacted]')
-    .replace(/\s+/g, ' ')
-    .trim();
+  const plain = plainHarnessText(stderr);
   return plain.length > STDERR_TAIL_CHARS
     ? `…${plain.slice(-STDERR_TAIL_CHARS)}`
     : plain;
@@ -1331,6 +1383,56 @@ export function classifyHarnessEnd(window: HarnessEndWindow): {
   return { errored: false, emptyAnswer: false };
 }
 
+/** How much of a harness's own error a run's reason quotes. */
+const NAMED_ERROR_MAX = 500;
+
+/**
+ * {@link classifyHarnessEnd}, where a harness that died without a final event
+ * also names the last error it reported on its stream. OpenCode reports a
+ * provider failure as an `error` event, retries (its parser drops the held end
+ * once a new step starts) and may then die with exit code 1 and nothing on
+ * stderr: the message stays in the window's `harnessError`, but the crash
+ * reading above never reads it, so such a run said only "exited unexpectedly".
+ * The error goes before the stderr tail, cut to its head like a finished
+ * turn's error is: the run row is a status row, not a log store.
+ *
+ * A separate function, not a change of the body above: the released
+ * automation flow keeps a byte-bound copy of `classifyHarnessEnd`
+ * (`tests/guards/automation-legacy-agent-flow.test.ts`), as it does of the
+ * rest of its helpers, and {@link classifyProviderExecFailure} is kept apart
+ * for the same reason. The task lane and the automation agent host read this.
+ */
+export function classifyHarnessEndNamingError(
+  window: HarnessEndWindow,
+): ReturnType<typeof classifyHarnessEnd> {
+  const classified = classifyHarnessEnd(window);
+  // Only the crash reading: an exit with no final event, which is not a
+  // replay gap (the one other errored end that has none).
+  if (
+    !classified.errored ||
+    classified.reason === undefined ||
+    window.ended !== undefined ||
+    !window.exited ||
+    unreplayableExecResult(window.execResult)
+  )
+    return classified;
+  const reported = plainHarnessText(window.harnessError ?? '');
+  if (reported === '') return classified;
+  const named = ` Last error it reported: ${
+    reported.length <= NAMED_ERROR_MAX
+      ? reported
+      : `${reported.slice(0, NAMED_ERROR_MAX)} …`
+  }`;
+  const tailAt = classified.reason.indexOf(' Last output: ');
+  return {
+    ...classified,
+    reason:
+      tailAt === -1
+        ? `${classified.reason}${named}`
+        : `${classified.reason.slice(0, tailAt)}${named}${classified.reason.slice(tailAt)}`,
+  };
+}
+
 /**
  * Whether the sandbox, not the harness, ended a terminal window's exec, with
  * the reason such a turn settles with. Read beside {@link classifyHarnessEnd},
@@ -1361,5 +1463,27 @@ export function sandboxEndOf(
       tail !== ''
         ? `${STALLED_TURN_REASON} Last output: ${tail}`
         : STALLED_TURN_REASON,
+  };
+}
+
+/**
+ * The `vision` a lane hands {@link buildExternalTurnExec}: the lane's gateway
+ * model when one resolved, and whether the serving model's own image and PDF
+ * reads are polyfilled. A text-only serving model needs the polyfill whether
+ * or not a vision model resolved — a PDF's text needs no vision model, and an
+ * image it cannot see is refused rather than sent to it, where it would fail
+ * the turn and every retry of the same conversation — so either fact alone
+ * yields a `vision`, and neither yields none.
+ */
+export function turnVisionSpec(
+  modelRef: string | undefined,
+  polyfillReads: boolean | undefined,
+): { vision?: { model?: string; polyfillReads: boolean } } {
+  if (modelRef === undefined && polyfillReads !== true) return {};
+  return {
+    vision: {
+      ...(modelRef !== undefined ? { model: modelRef } : {}),
+      polyfillReads: polyfillReads === true,
+    },
   };
 }

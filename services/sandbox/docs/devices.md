@@ -19,6 +19,12 @@ The device dials out over HTTPS, so it works behind NAT with nothing
 listening. Code: `src/devices/` (hub, device agent, tunnel, tickets,
 placements, relay policy, device stack).
 
+A device runs its sessions in Docker containers, as below, or **raw**:
+directly on its machine, with no container, from the release's `tale` binary
+(`tale sandbox connect … --runtime raw`). Everything on this page holds for
+both; what is raw's alone — its process model, isolation, cleanup and the
+session view — is in [raw.md](raw.md).
+
 ## Hub
 
 The hub runs inside the spawner when `SANDBOX_HUB_PORT` is set (compose and
@@ -64,7 +70,9 @@ The proxy publishes the door at `<site>/sandbox/tunnel` (`services/proxy/Caddyfi
 
 - A create with `placement: 'device'` goes to the organization's
   release-compatible device with the most free slots after limiting them
-  to the observed memory headroom. Devices enforce local-host memory and disk admission
+  to the observed memory headroom. A create that names the harness its
+  turns run (`requires: { harness }`) passes over a raw device that did not
+  report that harness ([raw.md](raw.md#harnesses)). Devices enforce local-host memory and disk admission
   while retaining their configured session ceiling. Before each attempt the hub
   rechecks that the selected connection is still registered, compatible and has
   room. For a new placement, a confirmed 429 or a refusal known to occur before
@@ -156,9 +164,9 @@ HTTP exchanges multiplexed over one WebSocket (binary frames,
 
 | Type   | Frame        | Direction    | Payload                                                                 |
 | ------ | ------------ | ------------ | ----------------------------------------------------------------------- |
-| `0x01` | `HELLO`      | device → hub | protocol, release, slots, platform, held sessions, update state         |
+| `0x01` | `HELLO`      | device → hub | protocol, release, slots, platform (with `runtime`, a raw device's `isolation` and `harnesses`), held sessions, update state |
 | `0x02` | `WELCOME`    | hub → device | protocol, hub release, ids, `statusIntervalMs`                          |
-| `0x03` | `STATUS`     | device → hub | slots, running/starting, sessions, resources, update state (every 15 s, and when its sessions change) |
+| `0x03` | `STATUS`     | device → hub | slots, running/starting, sessions, resources, update state, a raw device's `harnesses` when they changed (every 15 s, and when its sessions change) |
 | `0x04` | `RENEW`      | device → hub | `{ticket}`                                                              |
 | `0x06` | `STATUS_ACK` | hub → device | `{}` — keeps the device's silence watchdog fed                          |
 | `0x10` | `OPEN`       | initiator    | request head (JSON: method, path, headers, relay)                       |
@@ -275,3 +283,30 @@ only see their own instance. A device (instance `device`) on the same Docker
 daemon as a deployment never counts or reaps the deployment's sessions, and
 the reverse. Empty (the default) keeps the pre-existing unlabelled behaviour for a
 deployment's spawner.
+
+## Sign-ins
+
+A device can hold a harness's own sign-in, so the organization's runs on it work on that
+machine's subscription (`src/devices/logins.ts`). `tale sandbox login claude-code` stores the
+long-lived token `claude setup-token` prints in `<stateDir>/logins/claude-code.json`, readable by
+the device's account alone (root's on an isolated raw device, so no sandbox's account can read
+it); `tale sandbox logout` removes it, `tale sandbox logins` lists them, and `tale sandbox
+disconnect` removes every one, whatever else it keeps. The token never leaves
+the machine:
+
+- The device reports which harnesses it holds a sign-in for, and since when, never the secret:
+  `logins` in its HELLO, and in a STATUS whenever they changed (they are read again for each).
+- A turn the platform serves on the organization's device sign-in (the provider credential
+  `device-login`) carries the sentinel `tale-device-login:<harness>` where the token goes. The
+  device swaps it for its own copy in the exec request as it passes through (`POST
+  /v1/sessions/:id/exec`), and only in the variable the harness reads its sign-in from
+  (`CLAUDE_CODE_OAUTH_TOKEN` for Claude Code). A sentinel anywhere else stays one, and on the
+  server, which holds no sign-in, the harness's authentication fails.
+- A create for such a turn names the sign-in (`requires: { login, avoidDevices }`): the hub
+  places it only on a device that holds that sign-in, and on none of `avoidDevices`, whose
+  sign-in is at its usage limit. With no such device it answers `429 device_login_unavailable`
+  rather than start the session on the server.
+
+The platform holds a sign-in that reached its usage limit until the limit resets, moves the run
+to another device's sign-in or waits for the reset (`TASK-R87` in
+`services/platform/backend/domains/tasks/spec.md`).

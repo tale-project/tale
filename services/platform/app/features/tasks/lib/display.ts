@@ -212,6 +212,8 @@ export const TASK_RUN_REFUSAL_LABEL_KEY: Record<string, string> = {
   agent_not_found: 'agentRuns.refused.agent_not_found',
   automation_disabled: 'agentRuns.refused.automation_disabled',
   budget_paused: 'agentRuns.refused.budget_paused',
+  dispatch_gate_held: 'agentRuns.refused.dispatch_gate_held',
+  dispatch_gate_held_expired: 'agentRuns.refused.dispatch_gate_held_expired',
   task_circuit_breaker: 'agentRuns.refused.task_circuit_breaker',
 };
 

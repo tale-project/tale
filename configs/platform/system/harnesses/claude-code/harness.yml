@@ -29,6 +29,12 @@ credentialEnvKeys:
   - ANTHROPIC_AUTH_TOKEN
   - ANTHROPIC_API_KEY
   - TALE_GATEWAY_TOKEN
+# The program that takes the turn's keys on the harness guard's descriptor,
+# made non-dumpable before they enter its environment (keysGuard in
+# harnessDefinitionSchema): the name of its executable, past any wrapper.
+keysGuard:
+  # The npm package's native binary, bin/claude.exe, which `claude` links to.
+  exe: [claude.exe, claude]
 gatewayWire: anthropic
 modelIdDialect: vendor-native
 promptTransport: stdin-ndjson
@@ -54,6 +60,20 @@ exec:
         - stream-json
         - '--verbose'
         - '--include-partial-messages'
+    # The working directory's own Claude Code configuration stays out of the
+    # turn. With the user source alone the CLI reads no .claude/settings.json
+    # or .claude/settings.local.json there: none of their environment, hooks,
+    # helper commands, permission rules or output style applies, and no
+    # project skills, agents or commands load. The managed settings the image
+    # installs and this exec's own flags still apply, and the user source is
+    # the session's own config dir (CLAUDE_CONFIG_DIR), where the built-in
+    # skills are linked. The repository's CLAUDE.md and .claude/rules are
+    # guidance the agent keeps: the working directory named with --add-dir,
+    # with CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD below, loads them as
+    # before. Observed on 2.1.285 against a local stand-in for the Messages
+    # API: a workspace's settings files changed nothing in the turn, and its
+    # CLAUDE.md and rules reached the model.
+    - args: ['--setting-sources', 'user', '--add-dir', '${workdir}']
     # plan: read-only exploration; the CLI denies writes and the turn ends
     # with the proposed plan (ExitPlanMode carries it in input.plan). The
     # platform gates execution — approval starts a fresh act turn that
@@ -127,7 +147,10 @@ exec:
         omitImagesOnVision: true
         bridgeEnv:
           TALE_CONNECTORS_URL: '${bridgeUrl}'
-          TALE_CONNECTORS_TOKEN: '${gateway.token}'
+          # A reference the CLI expands from its own environment (managed
+          # env below), never the key itself: --mcp-config is argv, which
+          # /proc/<pid>/cmdline and `ps` show to every user of the host.
+          TALE_CONNECTORS_TOKEN: '${TALE_CONNECTORS_TOKEN}'
     # A deny rule with a bare built-in name removes the tool from the
     # model's context entirely (verified against the permissions docs).
     # AskUserQuestion: there is NO answer path in our chat surface — the
@@ -151,6 +174,9 @@ exec:
     base:
       CLAUDE_CONFIG_DIR: /agent/.runtime/home/.claude
       CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1'
+      # The CLAUDE.md files of the --add-dir directories load (see the
+      # setting sources above).
+      CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD: '1'
     # MANAGED: Anthropic Messages route on the platform gateway; the session
     # key is a bearer token (ANTHROPIC_AUTH_TOKEN takes precedence over
     # X-Api-Key). Blank the API key so it never conflicts with the bearer
@@ -159,6 +185,9 @@ exec:
       ANTHROPIC_BASE_URL: '${gateway.baseUrl}/anthropic'
       ANTHROPIC_AUTH_TOKEN: '${gateway.token}'
       ANTHROPIC_API_KEY: ''
+      # The connectors bridge's key, which its --mcp-config entry names as
+      # ${TALE_CONNECTORS_TOKEN}: the CLI expands it from this environment.
+      TALE_CONNECTORS_TOKEN: '${gateway.token}'
       # Wait for a silent stream as long as the gateway does. On its own the
       # CLI (2.1.173) abandons a stream after 300 s without a chunk ("Stream
       # idle timeout - no chunks received") and sends the request again while
@@ -193,8 +222,9 @@ exec:
       # to ~140,000 tokens, whose cold prefill outlasted the CLI's own
       # 30-minute stream watchdog, so the turn could never be answered. With
       # this variable the CLI compacts inside min(its model window,
-      # max(100,000, value)): 131,072 compacts near 98,000, and any value up
-      # to 100,000 near 67,000 (the CLI's floor). The value is the model's
+      # max(100,000, value)): 131,072 compacts near 98,000, and on its own
+      # any value up to 100,000 near 67,000 (the CLI's floor; the variable
+      # below takes a smaller window under it). The value is the model's
       # catalog window, narrowed by the organization's context limit, and
       # only when it is below the CLI's own 200,000 (the contextWindow gate
       # below): a larger one changes nothing for a model the CLI does not
@@ -202,9 +232,38 @@ exec:
       # marker) down to the catalog's 200,000. Otherwise, and when the
       # window is unknown, the value is empty, which the CLI ignores.
       CLAUDE_CODE_AUTO_COMPACT_WINDOW: '${model.contextWindow}'
+      # The variable above cannot go below the CLI's floor, so a model that
+      # serves fewer than about 67,000 tokens still outgrew its window before
+      # the CLI compacted: a server that holds a 65,536-token model to its
+      # window refused the turn's next request (400, prompt too long), and
+      # every retry resumed the same conversation into the same refusal. The
+      # model window in that min() is the CLI's own, which for an id it does
+      # not know is 200,000 unless CLAUDE_CODE_MAX_CONTEXT_TOKENS names it, so
+      # the same value goes there too: min(65,536, max(100,000, 65,536)) is
+      # the model's own window, and the CLI compacts near 32,500 (the window,
+      # minus the smaller of max output and 20,000, minus 13,000; the image
+      # asks for 64,000 output tokens, so 20,000 of the window stay kept for
+      # the answer). Read on
+      # 2.1.285: the CLI takes this variable only for an id it does not know
+      # as Claude's, so a Claude model keeps its own window. From 100,000 up
+      # the compaction point is unchanged; what moves is the CLI's last-resort
+      # stop, which refuses to send a prompt that compaction could not shrink
+      # once it leaves less than the smaller of max output and 20,000, plus
+      # 3,000, of the window: that is now the model's window, not 200,000.
+      CLAUDE_CODE_MAX_CONTEXT_TOKENS: '${model.contextWindow}'
+      # Compaction runs between requests and cannot shrink one tool result,
+      # and the CLI lets a single Read hand over up to 25,000 tokens: on a
+      # 65,536-token window, which compaction keeps near 32,500, one such
+      # read takes the prompt past the CLI's last-resort stop (near 42,500)
+      # in a single step, and the turn fails. So below the CLI's 200,000 a
+      # Read hands over at most an eighth of the window (8,192 tokens there),
+      # and a longer file is refused with the CLI's own advice to read it in
+      # parts (offset and limit); never more than the CLI's 25,000. Empty
+      # otherwise, which leaves the CLI's 25,000.
+      CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS: '${model.readMaxTokens}'
   # The window the CLI assumes on its own for a model it does not know:
   # ${model.contextWindow} carries only a smaller one (see
-  # CLAUDE_CODE_AUTO_COMPACT_WINDOW above).
+  # CLAUDE_CODE_AUTO_COMPACT_WINDOW and CLAUDE_CODE_MAX_CONTEXT_TOKENS above).
   contextWindow:
     below: 200000
   # Vision lane (managed): the in-image tools (`tale-vision` batch CLI,
@@ -213,7 +272,9 @@ exec:
   # reads images. TALE_VISION_READ_POLYFILL is '1' only for a text-only
   # agent: the tale-vision-read-hook PreToolUse hook (registered globally in
   # managed-settings.json) fires on every Read but self-gates on it,
-  # transcribing image reads and denying native PDF reads. Env, not MCP: the
+  # transcribing image reads and denying native PDF reads. With no vision
+  # model to reach, TALE_VISION_MODEL is empty and the flag still arms the
+  # hook: a PDF's text needs no vision model, and an image is refused. Env, not MCP: the
   # hook and the tools inherit it.
   vision:
     env:

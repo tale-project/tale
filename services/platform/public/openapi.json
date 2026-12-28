@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Tale Platform API",
-    "version": "3.55.0",
+    "version": "3.57.0",
     "contact": {
       "name": "Tale",
       "url": "https://tale.dev"
@@ -12229,7 +12229,7 @@
       "post": {
         "tags": ["Projects"],
         "summary": "Create a project",
-        "description": "Requires the org editor role. `externalItemId` is an opaque caller-owned key, stored in one canonical form — NFC-normalized and trimmed, the form every lookup and duplicate check compares — and unique per organization regardless of lifecycle: a conflict against an archived project is still a 409 (delete or restore it first). A value that is blank once trimmed, or over-long, is a 400 `INVALID_BODY`. `key` (the task-identifier prefix) is derived from the name when omitted — omitted, not blank: a key that is blank once trimmed is the same 400 `INVALID_BODY` a blank `name` is; a derived key that is already taken gets a numeric suffix, and a name no key can be derived from creates the project keyless — a name-only create never fails on a key the caller did not choose. Only an EXPLICIT `key` that is taken answers 409, and one outside the 2-6 letters-and-digits rule 400 `PROJECT_KEY_INVALID`.",
+        "description": "Requires the org editor role. `externalItemId` is an opaque caller-owned key, stored in one canonical form — NFC-normalized and trimmed, the form every lookup and duplicate check compares — and unique per organization regardless of lifecycle: a conflict against an archived project is still a 409 (delete or restore it first). A value that is blank once trimmed, or over-long, is a 400 `INVALID_BODY`. A value that begins with `webdav-folder:` is the platform’s own — the key of a project that Projects from folders keeps for a folder of a NAS — and is a 400 `PROJECT_EXTERNAL_ITEM_ID_INVALID`. `key` (the task-identifier prefix) is derived from the name when omitted — omitted, not blank: a key that is blank once trimmed is the same 400 `INVALID_BODY` a blank `name` is; a derived key that is already taken gets a numeric suffix, and a name no key can be derived from creates the project keyless — a name-only create never fails on a key the caller did not choose. Only an EXPLICIT `key` that is taken answers 409, and one outside the 2-6 letters-and-digits rule 400 `PROJECT_KEY_INVALID`.",
         "operationId": "createProject",
         "security": [
           {
@@ -12276,7 +12276,7 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 256,
-                    "description": "Stored and compared after NFC normalization and trimming"
+                    "description": "Stored and compared after NFC normalization and trimming; never one that begins with `webdav-folder:`, which the platform keeps for its own projects"
                   },
                   "key": {
                     "type": "string",
@@ -12777,7 +12777,7 @@
       "patch": {
         "tags": ["Projects"],
         "summary": "Update a project — archive, restore, rename, re-describe, re-attach its externalItemId",
-        "description": "The project’s mutable surface, every field optional and at least one required. `archived: true` archives the project, `false` restores it — the same action as the app, so it requires an organization admin (403 `ROLE_FORBIDDEN` otherwise); a project already in the requested state is left unchanged, and a body that changes nothing — every field already at its value — writes nothing and leaves `updatedAt` alone. Archiving keeps the project and everything in it readable through this door and refuses every write on it (403 `PROJECT_ARCHIVED`); its `externalItemId` stays taken until the project is deleted. `name`, `description` and `externalItemId` are the identity a mirror propagates when the source record changes: for the org editor role with project edit access (403 `ROLE_FORBIDDEN` / `RBAC_FORBIDDEN` otherwise) on an active project — a body that restores and edits applies the restore first, one that edits and archives applies the archive last, and identity edits on an archived project the body does not restore answer 403 `PROJECT_ARCHIVED`. `name` is trimmed and never blank; `description: null` clears it; `externalItemId` is stored canonical (NFC, trimmed), must be free within the organization (409 `PROJECT_DUPLICATE_EXTERNAL_ID`, the key in `data`), and `null` releases it. An invisible or absent project answers the opaque 404. Answers the project as it now stands.",
+        "description": "The project’s mutable surface, every field optional and at least one required. `archived: true` archives the project, `false` restores it — the same action as the app, so it requires an organization admin (403 `ROLE_FORBIDDEN` otherwise); a project already in the requested state is left unchanged, and a body that changes nothing — every field already at its value — writes nothing and leaves `updatedAt` alone. Archiving keeps the project and everything in it readable through this door and refuses every write on it (403 `PROJECT_ARCHIVED`); its `externalItemId` stays taken until the project is deleted. `name`, `description` and `externalItemId` are the identity a mirror propagates when the source record changes: for the org editor role with project edit access (403 `ROLE_FORBIDDEN` / `RBAC_FORBIDDEN` otherwise) on an active project — a body that restores and edits applies the restore first, one that edits and archives applies the archive last, and identity edits on an archived project the body does not restore answer 403 `PROJECT_ARCHIVED`. `name` is trimmed and never blank; `description: null` clears it; `externalItemId` is stored canonical (NFC, trimmed), must be free within the organization (409 `PROJECT_DUPLICATE_EXTERNAL_ID`, the key in `data`), may not be a new value that begins with `webdav-folder:` (400 `PROJECT_EXTERNAL_ITEM_ID_INVALID`), and `null` releases it. An invisible or absent project answers the opaque 404. Answers the project as it now stands.",
         "operationId": "setProjectArchived",
         "security": [
           {
@@ -12843,7 +12843,7 @@
                     "nullable": true,
                     "minLength": 1,
                     "maxLength": 256,
-                    "description": "The caller-owned key, stored NFC-normalized and trimmed, unique per organization; `null` releases it"
+                    "description": "The caller-owned key, stored NFC-normalized and trimmed, unique per organization, never a new one that begins with `webdav-folder:`; `null` releases it"
                   },
                   "teamIds": {
                     "type": "array",
@@ -27642,7 +27642,7 @@
       "put": {
         "tags": ["Automations"],
         "summary": "Bind what starts the automation",
-        "description": "Requires the developer capability. One trigger per automation: the PUT replaces whatever was bound, and binding another kind over a live webhook revokes its URL — the response says so (`revoked`). For a webhook trigger the plaintext token is returned ONCE in this response (and again only with `rotateToken: true`); the platform stores a hash. Each kind takes its own keys — `repeat`, `cron`, `startDate`, `timezone` and `catchUp` only with `schedule`, `event` only with `event`, `rotateToken` only with `webhook`, `enabled` and `input` with any — and a key of another kind is refused like an unknown key (`INVALID_BODY`, named under `data.issues`). A rule the trigger breaks (a schedule with neither a repeat rule nor a cron, or both; a time not written HH:MM; a blank or unknown zone; a fixed input naming a field the trigger sets) answers 400 `AUTOMATION_TRIGGER_INVALID` with each problem under `data.issues` (`{path, code, message}`). The PUT is a full replace: send back the `startDate` and `input` `GET …/triggers` reads to keep them. The 200 says whether the automation has a version to run (`deployed`): binding before deploying is accepted, and such a trigger skips every occurrence as `not_deployed` — visible on `GET /api/v1/automations` — until a version is deployed. It names a schedule’s next start (`nextRunAt`) and, in `warnings`, what the deployed version would make of what the trigger sends.",
+        "description": "Requires the developer capability. One trigger per automation: the PUT replaces whatever was bound, and binding another kind over a live webhook revokes its URL — the response says so (`revoked`). For a webhook trigger the plaintext token is returned ONCE in this response (and again only with `rotateToken: true`); the platform stores a hash. Each kind takes its own keys — `repeat`, `cron`, `startDate`, `timezone` and `catchUp` only with `schedule`, `event` only with `event`, `rotateToken` only with `webhook`, `enabled` and `input` with any — and a key of another kind is refused like an unknown key (`INVALID_BODY`, named under `data.issues`). A rule the trigger breaks (a schedule with neither a repeat rule nor a cron, or both; a time not written HH:MM; a blank or unknown zone; a fixed input naming a field the trigger sets, or naming a member and differing from the one stored, in an automation with a Projects from folders step, unless the caller is that member or an owner or admin) answers 400 `AUTOMATION_TRIGGER_INVALID` with each problem under `data.issues` (`{path, code, message}`). The PUT is a full replace: send back the `startDate` and `input` `GET …/triggers` reads to keep them. The 200 says whether the automation has a version to run (`deployed`): binding before deploying is accepted, and such a trigger skips every occurrence as `not_deployed` — visible on `GET /api/v1/automations` — until a version is deployed. It names a schedule’s next start (`nextRunAt`) and, in `warnings`, what the deployed version would make of what the trigger sends.",
         "operationId": "setAutomationTrigger",
         "security": [
           {
@@ -27846,7 +27846,7 @@
             }
           },
           "400": {
-            "description": "Invalid body (`INVALID_BODY` — an unknown key, a key that belongs to another kind, each named under `data.issues`), or a trigger that breaks a rule or could never fire (`AUTOMATION_TRIGGER_INVALID`, each problem under `data.issues` as `{path, code, message}`): neither a repeat rule nor a cron, or both; a repeat rule without a time zone, with a time not written HH:MM, more than 12 times, an interval it does not offer, a day the month never has, a window whose start equals its end or in which it never runs, or a start date that is no calendar day; a cron that matches nothing (including a day no named month has, `0 0 30 2 *`); a blank time zone or one that is not an IANA zone; a fixed input that is not an object, names a field the trigger sets, or is larger than 16 KiB; an event the platform does not raise",
+            "description": "Invalid body (`INVALID_BODY` — an unknown key, a key that belongs to another kind, each named under `data.issues`), or a trigger that breaks a rule or could never fire (`AUTOMATION_TRIGGER_INVALID`, each problem under `data.issues` as `{path, code, message}`): neither a repeat rule nor a cron, or both; a repeat rule without a time zone, with a time not written HH:MM, more than 12 times, an interval it does not offer, a day the month never has, a window whose start equals its end or in which it never runs, or a start date that is no calendar day; a cron that matches nothing (including a day no named month has, `0 0 30 2 *`); a blank time zone or one that is not an IANA zone; a fixed input that is not an object, names a field the trigger sets, or is larger than 16 KiB; a fixed input that names a member and differs from the one stored, in an automation with a Projects from folders step, unless the caller is that member or an owner or admin (`input.member_not_allowed`: a person’s own NAS connection is used only by automations that person, or an admin, has set up); an event the platform does not raise",
             "content": {
               "application/json": {
                 "schema": {
@@ -45960,7 +45960,7 @@
         "description": "The version of this contract (`info.version`) the serving instance implements — semver for the wire",
         "schema": {
           "type": "string",
-          "example": "3.55.0"
+          "example": "3.57.0"
         }
       },
       "Location": {
@@ -46243,6 +46243,7 @@
                   "PROJECT_AGENT_TOOL_UNKNOWN",
                   "PROJECT_ARCHIVED",
                   "PROJECT_DUPLICATE_EXTERNAL_ID",
+                  "PROJECT_EXTERNAL_ITEM_ID_INVALID",
                   "PROJECT_FORBIDDEN",
                   "PROJECT_HAS_BOUND_AUTOMATIONS",
                   "PROJECT_HAS_PROTECTED_RECORDS",
@@ -46497,6 +46498,7 @@
                   "PROJECT_AGENT_TOOL_UNKNOWN",
                   "PROJECT_ARCHIVED",
                   "PROJECT_DUPLICATE_EXTERNAL_ID",
+                  "PROJECT_EXTERNAL_ITEM_ID_INVALID",
                   "PROJECT_FORBIDDEN",
                   "PROJECT_HAS_BOUND_AUTOMATIONS",
                   "PROJECT_HAS_PROTECTED_RECORDS",
@@ -46742,6 +46744,7 @@
               "PROJECT_AGENT_TOOL_UNKNOWN",
               "PROJECT_ARCHIVED",
               "PROJECT_DUPLICATE_EXTERNAL_ID",
+              "PROJECT_EXTERNAL_ITEM_ID_INVALID",
               "PROJECT_FORBIDDEN",
               "PROJECT_HAS_BOUND_AUTOMATIONS",
               "PROJECT_HAS_PROTECTED_RECORDS",
@@ -53261,6 +53264,16 @@
               "TASK_ASSIGNEE_UNKNOWN",
               "NOTIFY_NOT_A_MEMBER",
               "NOTIFY_RUN_LIMIT",
+              "FOLDER_PROJECTS_MEMBER_UNKNOWN",
+              "FOLDER_PROJECTS_MEMBER_CANNOT_SYNC",
+              "FOLDER_PROJECTS_CONNECTION_NOT_THEIRS",
+              "FOLDER_PROJECTS_BASE_FOLDER_SYNCED",
+              "FOLDER_PROJECTS_NOT_ALLOWED",
+              "FOLDER_PROJECTS_NO_CONNECTION",
+              "FOLDER_PROJECTS_SERVER_AWAY",
+              "FOLDER_PROJECTS_LISTING_FAILED",
+              "FOLDER_PROJECTS_NO_FOLDER_IDS",
+              "FOLDER_PROJECTS_ALL_FAILED",
               "LLM_OUTPUT_INVALID",
               "LLM_PROVIDER",
               "AGENT_FAILED",

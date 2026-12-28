@@ -1,8 +1,16 @@
-import { describe, expect, it } from 'vitest';
+import { format } from 'node:util';
 
+import type { Sql } from 'postgres';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import {
+  ANY_LINE_BREAKER,
+  LINE_BREAKERS,
+} from '../../../tests/utils/log-line-breaks';
 import {
   documentFolderPathFrom,
   FolderNameError,
+  getOrCreateHubFolderPath,
   hubPathsOverlap,
   normalizeFolderPath,
   validateFolderName,
@@ -117,4 +125,42 @@ describe('validateFolderName [FOLDER-R6]', () => {
     // 128 decomposed pairs are 256 code units as sent and 128 once composed.
     expect(validateFolderName('e\u0301'.repeat(128))).toHaveLength(128);
   });
+});
+
+/**
+ * A synced folder is named by whoever may write to the share it came from.
+ * The walk that files a sync's documents stops at a name no folder can have
+ * and says so in the log: that line is one line, whatever the name held.
+ */
+describe('getOrCreateHubFolderPath when a server names a folder with a line break', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it.each(LINE_BREAKERS)(
+    'says on one line which segment it stopped at, when %s is in its name',
+    async (_what, char, left) => {
+      const warn = vi
+        .spyOn(console, 'warn')
+        .mockImplementation(() => undefined);
+      // No statement is reached: the first segment is the invalid one. The
+      // backslash makes it so whichever character is under test, for a
+      // separator or a mark that redraws the text is no reason to refuse a
+      // name by itself.
+      const sql = vi.fn() as unknown as Sql;
+
+      const id = await getOrCreateHubFolderPath(sql, {
+        organizationId: 'org-1',
+        pathSegments: [`Invoices${char}\\x`, 'Q1'],
+      });
+
+      expect(id).toBeUndefined();
+      expect(warn).toHaveBeenCalledOnce();
+      // One string, and the segment it names is the one that stopped the walk.
+      expect(warn.mock.calls[0]).toHaveLength(1);
+      const line = format(...(warn.mock.calls[0] ?? []));
+      expect(line).toContain(`invalid segment "Invoices${left}\\x"`);
+      expect(line).not.toMatch(ANY_LINE_BREAKER);
+    },
+  );
 });

@@ -51,6 +51,7 @@
             "self-hosted/configuration/providers",
             "self-hosted/configuration/secrets-with-sops",
             "self-hosted/configuration/data-residency",
+            "self-hosted/configuration/synology-nas",
             "self-hosted/configuration/tls-and-domains",
             "self-hosted/configuration/observability-config",
             "self-hosted/configuration/retention"
@@ -154,6 +155,7 @@
             "platform/automations/knowledge-search",
             "platform/automations/add-tasks",
             "platform/automations/notify-members",
+            "platform/automations/projects-from-folders",
             "platform/automations/execution-logs",
             "platform/automations/approvals-in-workflows",
             "platform/automations/assistant"
@@ -164,6 +166,7 @@
           "pages": [
             "platform/knowledge/overview",
             "platform/knowledge/documents",
+            "platform/knowledge/webdav-import",
             "platform/knowledge/knowledge-entries",
             "platform/knowledge/crawling",
             "platform/knowledge/structured-data"

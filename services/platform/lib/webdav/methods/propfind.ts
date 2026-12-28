@@ -147,6 +147,8 @@ export async function handlePropfind(
           : parsed.segments[parsed.segments.length - 1],
       lastModified: folderTime,
       creationDate: folderTime,
+      // A namespace root (`documents/`, `.trash/`) has no row, hence no id.
+      fileId: resolved.kind === 'folder' ? resolved.folderId : null,
     });
     lockKeysToLookUp.push({
       path: lockKeyFromParsed(parsed),
@@ -198,6 +200,7 @@ export async function handlePropfind(
         displayName: child.name,
         lastModified: new Date(child.creationTime),
         creationDate: new Date(child.creationTime),
+        fileId: child._id ?? null,
       });
       lockKeysToLookUp.push({
         path: lockKeyFromParsed({
@@ -352,5 +355,6 @@ function documentToProps(
     ),
     creationDate: new Date(doc.creationTime ?? Date.now()),
     etag,
+    fileId: doc._id ?? null,
   };
 }

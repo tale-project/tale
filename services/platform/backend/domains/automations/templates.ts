@@ -38,6 +38,10 @@ import { findOrganizationMember } from '../../auth/membership.ts';
 import { resolveBuiltinCatalogRoot } from '../../core/lib/config_store/builtin_catalog.ts';
 import type { WriteOrigin } from '../../lib/write-origin.ts';
 import { listCredentialsInService } from '../connector_credentials/service.ts';
+import {
+  mayNameMemberAs,
+  OWN_CONNECTION_SENTENCE,
+} from './member-connection.ts';
 import { resolveModelReplacements } from './model-defaults.ts';
 import { automationVisible } from './project-visibility.ts';
 import {
@@ -326,7 +330,8 @@ export async function readTemplateDetail(
 }
 
 /** What the organization says about the answers: a project the creator
- * cannot open, someone who is not a member, a credential not in service. */
+ * cannot open, someone who is not a member — or whose own connection the
+ * creator may not lend — and a credential not in service. */
 async function referenceIssues(
   sql: Sql,
   template: AutomationTemplate,
@@ -334,6 +339,7 @@ async function referenceIssues(
     organizationId: string;
     answers: TemplateAnswers;
     visibleProjectIds: readonly string[];
+    actor: TemplateActor;
   },
 ): Promise<TemplateAnswerIssue[]> {
   const issues: TemplateAnswerIssue[] = [];
@@ -351,15 +357,31 @@ async function referenceIssues(
         message: 'There is no such project you can open.',
       });
     }
-    if (
-      field.kind === 'member' &&
-      (await findOrganizationMember(sql, args.organizationId, value)) === null
-    ) {
-      issues.push({
-        field: field.id,
-        code: 'unknown',
-        message: 'There is no such member of the organization.',
-      });
+    if (field.kind === 'member') {
+      const seat = await findOrganizationMember(
+        sql,
+        args.organizationId,
+        value,
+      );
+      if (seat === null) {
+        issues.push({
+          field: field.id,
+          code: 'unknown',
+          message: 'There is no such member of the organization.',
+        });
+      } else if (
+        field.ownConnection === true &&
+        !mayNameMemberAs(args.actor, value)
+      ) {
+        // The automation will act with this member's own connection: that is
+        // lent by the member, or by an owner or admin, never by whoever may
+        // write an automation.
+        issues.push({
+          field: field.id,
+          code: 'not_allowed',
+          message: OWN_CONNECTION_SENTENCE,
+        });
+      }
     }
     if (field.kind === 'credential') {
       inService ??= await listCredentialsInService(sql, args.organizationId);
@@ -377,6 +399,13 @@ async function referenceIssues(
     }
   }
   return issues;
+}
+
+/** The person who uses a template: who they are and their role in the
+ * organization, which decide whose own connection they may name. */
+export interface TemplateActor {
+  userId: string;
+  role: string;
 }
 
 /** What a create from a template saves: the document, its first version's
@@ -436,6 +465,8 @@ export async function prepareTemplateInstance(
     /** The creator's time zone. */
     timezone?: string;
     visibleProjectIds: readonly string[];
+    /** The person who creates it. */
+    actor: TemplateActor;
   },
 ): Promise<PreparedTemplateInstance> {
   const template = findAutomationTemplate(args.slug, catalogRoots());

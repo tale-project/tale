@@ -32,8 +32,8 @@ interface Statement {
 
 /** Positions of parameters in the upsert: the VALUES list (org, name,
  * kind, cron, timezone, event, token_hash, enabled, created_by, created_at,
- * updated_at, schedule_rule, catch_up, next_due, run_input), then the
- * rotate flag and
+ * updated_at, schedule_rule, catch_up, next_due, run_input, wake, who named
+ * the member, the input they vouched for), then the rotate flag and
  * the managed flag the ON CONFLICT branch decides on. */
 const TOKEN_HASH_PARAM = 6;
 const CRON_PARAM = 3;
@@ -42,7 +42,7 @@ const SCHEDULE_RULE_PARAM = 11;
 const CATCH_UP_PARAM = 12;
 const NEXT_DUE_PARAM = 13;
 const RUN_INPUT_PARAM = 14;
-const MANAGED_PARAM = 17;
+const MANAGED_PARAM = 18;
 
 /** Whether a tagged template is a fragment nested in a statement (an empty
  * one, or a lock clause) rather than a statement of its own. */

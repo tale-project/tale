@@ -215,6 +215,48 @@ describe('deleteProject (cascade)', () => {
     expect(createAuditLog).toHaveBeenCalledTimes(1);
   });
 
+  // A project filled from a server folder: its sync row names the project and
+  // goes with the project's row (a foreign key, migration 0242), and its files
+  // are the project's documents like any other. The delete hands them to its
+  // mode with the rest, writes nothing to the sync, and has no server to ask.
+  it.each(['detach', 'cascade'] as const)(
+    'treats a synced project’s files as any other and writes nothing of its own to the sync (%s) [PROJ-R30]',
+    async (mode) => {
+      const { tx, statements } = fakeTx([
+        { id: 'doc-up', title: 'notes.md', record: null, createdBy: 'user-1' },
+        {
+          id: 'doc-sync',
+          title: 'offer.pdf',
+          record: null,
+          createdBy: 'user-2',
+        },
+      ]);
+      const result = await deleteProject(tx, auth, {
+        projectId: 'project-1',
+        mode,
+        confirmPhrase: 'Q2 Sales',
+      });
+
+      expect(result.detachedDocCount + result.cascadedDocCount).toBe(2);
+      // One statement moves every document of the project, whoever or
+      // whatever made it: no source or sync predicate sets a mirror apart.
+      const moves = statements.filter((s) =>
+        s.text.startsWith('UPDATE app.documents'),
+      );
+      expect(moves).toHaveLength(1);
+      expect(moves[0]?.text).not.toMatch(/source_provider|sync/i);
+      // The sync goes with the project's row, which is deleted once.
+      expect(
+        statements.filter((s) =>
+          /webdav_sync_configs|sync_config/.test(s.text),
+        ),
+      ).toEqual([]);
+      expect(
+        statements.filter((s) => s.text.startsWith('DELETE FROM app.projects')),
+      ).toHaveLength(1);
+    },
+  );
+
   it.each(['detach', 'cascade'] as const)(
     'retires every task of the project through the tasks walk before the row goes (%s) [PROJ-R16]',
     async (mode) => {

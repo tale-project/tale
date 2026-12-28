@@ -364,7 +364,8 @@ actions:
       Starts nothing, without failing, when the task's live run already
       carries the work (already_running), an in-place start meets a card
       waiting for a person's review (in_review) or one already Done or
-      Cancelled (closed), an open task blocks this one (blocked), or the task
+      Cancelled (closed), an open task blocks this one (blocked), a gate of
+      the agent's dispatch holds it (held, gate), or the task
       took three starts by automations and agents, ordinary automatic retries
       included, in the last hour (paused). One broker cooldown immediately
       after the same agent's HTTP 429 adds no start; consecutive cooldowns
@@ -396,7 +397,7 @@ actions:
         moveToInProgress:
           type: boolean
           description: Move the card to In progress and park the result at In review (default), or leave it where it is — only under open work (Backlog, To do, In progress).
-    output: '{ started: boolean, runId: string | null, taskId: string, agentId: string, reason?: "already_running" | "in_review" | "closed" | "blocked" | "paused", replayed?: boolean, waitingReason?: "org_limit" | "host" | "destroy_pending" | "exec_limit" | "model_capacity", taskStatus?: string, blockedBy?: string[], retryAfter?: number }'
+    output: '{ started: boolean, runId: string | null, taskId: string, agentId: string, reason?: "already_running" | "in_review" | "closed" | "blocked" | "held" | "paused", replayed?: boolean, waitingReason?: "org_limit" | "host" | "destroy_pending" | "exec_limit" | "model_capacity", taskStatus?: string, blockedBy?: string[], gate?: string, retryAfter?: number }'
     mock: |
       return {
         started: true,

@@ -50,6 +50,7 @@ import {
 import { pgWebdavStore } from '../webdav/connector-store.ts';
 import { connectorBlobSink } from './blob-sink.ts';
 import { pgDocumentStore } from './document-store.ts';
+import { pgFolderProjectsStore } from './folder-projects-store.ts';
 import { pgNotifyStore } from './notify-store.ts';
 import { pgTaskStore } from './task-store.ts';
 
@@ -302,6 +303,9 @@ function assembleConnectorHost(sql: Sql): void {
     conversations: pgConversationStore(sql),
     // A search step searches as its run: the run's scope and its spend.
     knowledge: knowledgeSearchForRuns(sql),
+    // A projects-from-folders step changes projects as its run: the person
+    // who started it, or the automation alone for a schedule.
+    folderProjects: pgFolderProjectsStore(sql),
     // A message step sends as its run: its automation, cap and starter.
     notify: pgNotifyStore(sql),
     // A step keeps only its own automation's places.

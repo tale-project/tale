@@ -407,7 +407,7 @@ export const projectReadAdapters: Record<string, ReadAdapter> = {
         backendFetch<unknown>(
           `/tasks/dispatch/by-project/${encodeURIComponent(projectId)}/serving-agents`,
           { orgId },
-        ).then((body) => dispatchServingAgentsSchema.parse(body).agents),
+        ).then((body) => dispatchServingAgentsSchema.parse(body)),
     };
   },
   'projects/queries:getStandardAgent': (args, ctx) => {

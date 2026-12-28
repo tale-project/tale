@@ -2201,6 +2201,7 @@ export function createAutomationTemplateRoutes(deps: {
           timezone: body.data.timezone,
         }),
         visibleProjectIds: await readableOf(c),
+        actor: { userId: actor, role: c.get('orgMember').role },
       });
       assembleAutomationAuthoringHost();
       const scope = { organizationId, origin: appOrigin(actor) };

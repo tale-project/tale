@@ -7,7 +7,7 @@ import {
 import { GoogleIcon } from '@tale/ui/icons/google-icon';
 import { MicrosoftIcon } from '@tale/ui/icons/microsoft-icon';
 import { lazyComponent } from '@tale/ui/lazy-component';
-import { FolderPlus, HardDrive, Upload } from 'lucide-react';
+import { FolderPlus, HardDrive, Server, Upload } from 'lucide-react';
 import { useState, useCallback, useMemo, useEffect, useRef } from 'react';
 
 import { useAbility } from '@/app/hooks/use-ability';
@@ -27,6 +27,12 @@ const OneDriveImportDialog = lazyComponent(() =>
 const GoogleDriveImportDialog = lazyComponent(() =>
   import('./google-drive-import-dialog').then((mod) => ({
     default: mod.GoogleDriveImportDialog,
+  })),
+);
+
+const WebdavImportDialog = lazyComponent(() =>
+  import('./webdav-import-dialog').then((mod) => ({
+    default: mod.WebdavImportDialog,
   })),
 );
 
@@ -80,6 +86,10 @@ export function DocumentsActionMenu({
     googleDriveOpen ?? uncontrolledGoogleDriveImportOpen;
   const setIsGoogleDriveImportOpen =
     onGoogleDriveOpenChange ?? setUncontrolledGoogleDriveImportOpen;
+
+  // The WebDAV source connects inside its own picker, so there is no connect
+  // dialog to hand off to and no OAuth return to wait for.
+  const [isWebdavImportOpen, setIsWebdavImportOpen] = useState(false);
 
   const [isOneDriveConnectOpen, setIsOneDriveConnectOpen] = useState(false);
   const [isGoogleDriveConnectOpen, setIsGoogleDriveConnectOpen] =
@@ -177,6 +187,10 @@ export function DocumentsActionMenu({
     if (!open) setGoogleDriveInterruption(undefined);
   }, []);
 
+  const handleWebdavClick = useCallback(() => {
+    setIsWebdavImportOpen(true);
+  }, []);
+
   const handleCreateFolder = useCallback(() => {
     setIsCreateFolderOpen(true);
   }, []);
@@ -199,6 +213,11 @@ export function DocumentsActionMenu({
         onClick: handleGoogleDriveClick,
       },
       {
+        label: tDocuments('upload.fromWebdav'),
+        icon: Server,
+        onClick: handleWebdavClick,
+      },
+      {
         label: tDocuments('folder.newFolder'),
         icon: FolderPlus,
         onClick: handleCreateFolder,
@@ -209,6 +228,7 @@ export function DocumentsActionMenu({
     handleDeviceUpload,
     handleOneDriveClick,
     handleGoogleDriveClick,
+    handleWebdavClick,
     handleCreateFolder,
   ]);
 
@@ -276,6 +296,17 @@ export function DocumentsActionMenu({
           organizationId={organizationId}
           onSuccess={() => setIsGoogleDriveImportOpen(false)}
           onRequireConnect={handleGoogleDriveDisconnected}
+        />
+      )}
+
+      {isWebdavImportOpen && (
+        <WebdavImportDialog
+          restoreFocusRef={triggerRef}
+          destinationFolderId={currentFolderId}
+          open={isWebdavImportOpen}
+          onOpenChange={setIsWebdavImportOpen}
+          organizationId={organizationId}
+          onSuccess={() => setIsWebdavImportOpen(false)}
         />
       )}
 

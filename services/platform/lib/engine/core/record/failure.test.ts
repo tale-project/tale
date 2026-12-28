@@ -230,6 +230,8 @@ describe('reasonFamily', () => {
     ['HTTP_TIMEOUT', undefined],
     ['HTTP_UNREACHABLE', undefined],
     ['HTTP_RATE_LIMITED', undefined],
+    // A NAS that does not answer tonight may answer at the next run.
+    ['FOLDER_PROJECTS_SERVER_AWAY', undefined],
     ['HTTP_STATUS', { status: 503 }],
     ['HTTP_STATUS', { status: 429 }],
     ['CONNECTOR_FAILED', { status: 502 }],
@@ -246,6 +248,19 @@ describe('reasonFamily', () => {
     ['CONNECTOR_FAILED', { status: 400 }],
     ['CONNECTOR_FAILED', undefined],
     ['KNOWLEDGE_NOT_CONFIGURED', undefined],
+    // A password the NAS refused, a folder it cannot list and a member who
+    // left repeat at every run until someone acts.
+    ['FOLDER_PROJECTS_NO_CONNECTION', undefined],
+    ['FOLDER_PROJECTS_LISTING_FAILED', undefined],
+    ['FOLDER_PROJECTS_MEMBER_UNKNOWN', undefined],
+    ['FOLDER_PROJECTS_MEMBER_CANNOT_SYNC', undefined],
+    ['FOLDER_PROJECTS_NOT_ALLOWED', undefined],
+    // A connection nobody vouched for, and a base folder another sync holds,
+    // stay so until a person saves the automation again or stops that sync.
+    ['FOLDER_PROJECTS_CONNECTION_NOT_THEIRS', undefined],
+    ['FOLDER_PROJECTS_BASE_FOLDER_SYNCED', undefined],
+    ['FOLDER_PROJECTS_NO_FOLDER_IDS', undefined],
+    ['FOLDER_PROJECTS_ALL_FAILED', undefined],
     // A refused account or credential repeats at the next occurrence.
     ['KNOWLEDGE_UNAVAILABLE', { providerCode: 'EMBEDDING_CREDIT_EXHAUSTED' }],
     ['KNOWLEDGE_UNAVAILABLE', undefined],

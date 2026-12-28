@@ -45,6 +45,20 @@ export class SessionExistsError extends Error {
   }
 }
 
+/** A create that no host may take now: every host is drained, at its cap,
+ * short of memory or disk (`full`), or cannot be asked (`unavailable`): an
+ * unreachable host, or the one that holds the session's workspace. Nothing
+ * was made; the caller retries later. */
+export class SessionPlacementError extends Error {
+  constructor(
+    readonly reason: 'full' | 'unavailable',
+    message: string,
+  ) {
+    super(message);
+    this.name = 'SessionPlacementError';
+  }
+}
+
 export interface SweepOptions {
   /** Reap runtimes whose start time is older than this epoch-ms threshold. */
   staleBeforeMs: number;
@@ -395,6 +409,14 @@ export interface SessionBackend {
     orgIds: readonly string[],
     upkeep?: BuildCacheUpkeep,
   ): Promise<void>;
+  /**
+   * The token of the session's running runnerd, where the backend gives each
+   * runnerd incarnation one of its own (raw: every session of a raw device
+   * shares the host's loopback, so a token one incarnation ever handed out
+   * must open no later one). Undefined: the token derived from SANDBOX_TOKEN
+   * (deriveRunnerdToken), as on every other backend.
+   */
+  runnerdToken?(sessionId: string): string | undefined;
   /**
    * Does this backend hold a workspace for the session — a running container
    * or a stopped one's preserved data? The device hub asks before placing a

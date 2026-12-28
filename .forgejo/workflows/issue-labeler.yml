@@ -1,0 +1,97 @@
+name: Issue service labeler
+
+# Labels an issue with the service its form names ("Affected service" in
+# .forgejo/ISSUE_TEMPLATE/), and drops a service label that no longer matches
+# when the issue is edited.
+
+on:
+  issues:
+    types: [opened, edited]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.issue.number }}
+  cancel-in-progress: true
+
+jobs:
+  label:
+    name: Apply service label
+    runs-on: tale-ci
+    timeout-minutes: 5
+    permissions:
+      issues: write
+
+    steps:
+      - name: Apply service label
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        # The title and body are a user's text. The body only ever selects one
+        # of the names in the table below, and no text of the issue reaches a
+        # command or a request.
+        run: |
+          set -euo pipefail
+
+          # A form renders a field as "### <label>" and its value below. awk reads
+          # the whole body, so no writer of this pipeline is cut off.
+          selection=$(jq -r '.issue.body // ""' "$GITHUB_EVENT_PATH" | tr -d '\r' | awk '
+            found == 1 && NF { sub(/^[ \t]+/, ""); sub(/[ \t]+$/, ""); print; found = 2 }
+            found == 0 && /^### Affected service[ \t]*$/ { found = 1 }
+          ')
+
+          declare -A services=(
+            ['Platform (web app)']='service: platform'
+            ['Web (marketing site)']='service: web'
+            ['Docs']='service: docs'
+            ['Session Manager']='service: session-manager'
+            ['Sandbox']='service: sandbox'
+            ['CLI']='service: cli'
+            ['Database']='service: db'
+            ['Proxy']='service: proxy'
+          )
+          label=''
+          if [ -n "$selection" ] && [ -n "${services[$selection]+set}" ]; then
+            label=${services[$selection]}
+          fi
+          if [ -z "$label" ]; then
+            echo 'The issue names no service this table knows: nothing to do'
+            exit 0
+          fi
+
+          number=$(jq -er '.issue.number' "$GITHUB_EVENT_PATH")
+          api="$GITHUB_API_URL/repos/$GITHUB_REPOSITORY"
+          auth="Authorization: token $TOKEN"
+
+          jq -r '.issue.labels // [] | .[].name' "$GITHUB_EVENT_PATH" > "$RUNNER_TEMP/labels"
+          for stale in "${services[@]}"; do
+            if [ "$stale" != "$label" ] && grep -qxF -- "$stale" "$RUNNER_TEMP/labels"; then
+              echo "Removing ${stale}"
+              curl -fsS -X DELETE -H "$auth" \
+                "$api/issues/$number/labels/$(jq -rn --arg name "$stale" '$name | @uri')" > /dev/null
+            fi
+          done
+
+          if grep -qxF -- "$label" "$RUNNER_TEMP/labels"; then
+            exit 0
+          fi
+
+          # Forgejo skips a name it has no label for without an error, so make a
+          # missing label first.
+          page=1
+          known=''
+          while [ -z "$known" ]; do
+            names=$(curl -fsS -H "$auth" "$api/labels?limit=50&page=$page" | jq -r '.[].name')
+            [ -n "$names" ] || break
+            if grep -qxF -- "$label" <<< "$names"; then known=yes; fi
+            page=$((page + 1))
+          done
+          if [ -z "$known" ]; then
+            echo "Creating the label ${label}"
+            curl -fsS -H "$auth" -H 'Content-Type: application/json' \
+              -d "$(jq -nc --arg name "$label" '{name: $name, color: "#ededed"}')" \
+              "$api/labels" > /dev/null
+          fi
+
+          echo "Adding ${label}"
+          curl -fsS -H "$auth" -H 'Content-Type: application/json' \
+            -d "$(jq -nc --arg name "$label" '{labels: [$name]}')" \
+            "$api/issues/$number/labels" |
+            jq -e --arg name "$label" 'any(.[]; .name == $name)' > /dev/null

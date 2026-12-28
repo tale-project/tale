@@ -5,6 +5,7 @@
 # Never edit this file by hand: change the analysis or the document, review
 # the diff, and regenerate with
 #   CORPUS_UPDATE=1 bunx vitest --run --project server lib/engine/core/analysis/corpus
+pack folder-projects/sync-projects: []
 pack forgejo/sync-issues: []
 pack github/review-pull-requests: []
 pack github/sync-issues: []

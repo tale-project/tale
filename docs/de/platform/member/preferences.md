@@ -95,7 +95,7 @@ Der Schalter **Handlungsrelevante Alerts per E-Mail** unter **E-Mail-Zustellung*
 - eine dir zugewiesene Aufgabe, eine Erwähnung, eine Review-Anfrage sowie Start- und Fälligkeitstermine einer Aufgabe;
 - die Frage oder den gescheiterten Lauf eines Agenten, einen pausierten Zeitplan und eine Nachricht einer Automatisierung;
 - eine Konversation, die dir oder einem deiner Teams zugewiesen wurde;
-- eine deiner OneDrive- oder Google-Drive-Synchronisierungen, die nicht mehr läuft, und für Inhaber und Admins die Anfrage eines Mitglieds nach mehr Nutzungskontingent.
+- eine deiner OneDrive-, Google-Drive- oder WebDAV-Synchronisierungen, die nicht mehr läuft, und für Inhaber und Admins die Anfrage eines Mitglieds nach mehr Nutzungskontingent.
 
 Statuswechsel, Kommentare, eine entzogene Aufgabe, die Eintragung als Reviewer vor Beginn des Reviews, die Entscheidung über ein eingereichtes Dokument und Hinweise zur Organisation bleiben in der Glocke. Schaltest du ein Ereignis unter **Benachrichtigungen** aus, entfällt auch seine E-Mail.
 

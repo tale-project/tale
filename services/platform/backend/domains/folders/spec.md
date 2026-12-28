@@ -82,6 +82,46 @@ Whoever comes second gets the folder the first one created.
 - **Example**: Two imports create the folder `Contracts` at the same moment → one folder
   exists, and both imports file into it.
 
+## Folders a sync fills
+
+A project's sync (see the WebDAV file source spec) files its server folder at the project's root, with
+no folder of its own, and makes a folder for each server subfolder it files a file into. It rebuilds
+those folders on every run, so a person cannot change them.
+
+### FOLDER-R9 · A project folder its sync fills cannot be renamed or deleted in the app
+
+A folder is the sync's when a file the sync mirrors sits in it or in a folder below it. The app
+refuses a rename and a delete of it (`FOLDER_SYNC_MANAGED`) while the project's sync runs or fails;
+a stopped sync manages nothing. A folder a person made that holds none of the sync's files, and the
+files at the project's root, are theirs.
+
+- **Example**: Alpha syncs `Contracts`, which holds `2026/Q1/Plan.pdf`. Noah renames `2026` →
+  refused, and he cannot delete `Q1` either. He renames his own folder `Notes` → done.
+
+### FOLDER-R10 · A project's folder list marks the folders its sync fills
+
+Each folder the sync fills carries the mark, so the app offers no rename or delete there. A project
+with no sync, or a stopped one, lists as it did.
+
+- **Example**: Noah opens Alpha's files → `2026` and `Q1` offer no delete, and his own `Notes` does.
+
+### FOLDER-R11 · A project says how its sync is doing, to anyone who can read it
+
+A failing sync is told too, with whether it needs reconnecting and since when: the project's files
+have no folder of their own to say it. So is a sync that went through and left some files out
+(ODRIVE-R19): how many, and the first few by name with their reason, and not as kept in step. The
+**Files** tab words it as kept in step, failed, needing its connection again, leaving files out, or
+paused while the project is archived, and names a read that failed. The reason a failure opens says
+that Tale tries again while the project is not archived, and never that the notice clears itself,
+since a folder may be gone for good. Someone who cannot read the project is refused with the
+project's own answer (`PROJECT_FORBIDDEN`, `PROJECT_NOT_FOUND`). A project with no sync that is
+syncing has nothing to say.
+
+- **Example**: The NAS password changed, and Alpha's sync is failing → anyone who can read Alpha sees
+  it in Alpha's files; Mia, who is outside Alpha's team, is refused.
+- **Example**: Alpha's sync could not bring in `Annex A.txt` → anyone who can read Alpha sees that one
+  file of the server folder could not be synced, and its dialog names the file and why.
+
 ## Not yet
 
 - **Moving and deleting a folder**, and what happens to the documents in it (`service.ts`).
@@ -89,3 +129,9 @@ Whoever comes second gets the folder the first one created.
 - **Folder names saved before names were normalized**: an older name can still sit beside its
   normalized twin; the contract debt ledger in
   [`.agents/repo.md`](../../../../../.agents/repo.md) records it.
+- **Deleting a project's synced folder over REST** is not held to FOLDER-R9: the REST error vocabulary
+  (registry, OpenAPI document, API reference in three languages) has no word for it, so the app's
+  delete asks for the rule and the REST delete does not. The sync rebuilds what was deleted at its
+  next run, reading and indexing the files again as the project's spend, and the documents a person
+  put into a folder the sync had taken for its own go with it. The same key can already delete a
+  single synced file over REST.

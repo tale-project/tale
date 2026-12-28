@@ -527,9 +527,10 @@ interval the rule does not offer, a day the named month never has, a window whos
 end or in which no start ever falls, or a start date that is not a calendar day; a repeat rule
 without a time zone; a time zone that is blank or does not exist; an event trigger without an
 event name, or with a name the platform never raises; a fixed input that is not a JSON object,
-names a field the trigger sets itself, or is larger than 16 KiB; and a field that belongs to
-another kind of trigger, such as a cron expression on a webhook. A window may run overnight,
-from 22:00 to 06:00.
+names a field the trigger sets itself, or is larger than 16 KiB; in an automation with a step that
+opens a member's own connection, an input that names a member and differs from the stored one when
+the writer is neither that member nor an owner or admin (`input.member_not_allowed`, `AUTO-R81`); and a field that belongs to another kind of trigger, such as a cron expression on a
+webhook. A window may run overnight, from 22:00 to 06:00.
 
 - **Example**: Noah saves a schedule with the cron expression `0 0 30 2 *` → refused, with the
   message "day-of-month 30 never occurs in month 2", and the trigger he had stays.
@@ -820,6 +821,81 @@ recently changed issues.
 
 - **Example**: Ada's triage ran yesterday morning → today it scores only the two issues changed
   since, and tells Ben the one that is ready to be worked.
+
+### AUTO-R78 · Projects from folders can be used before its NAS is ready, and then waits
+
+The template that keeps projects in step with the folders of a NAS asks only for the member whose
+NAS connection it reads; the base folder may stay empty, and the member may not have connected
+the NAS yet. Started that way, each run succeeds, does nothing and says what is missing, so the
+schedule never counts it toward its pause (`AUTO-R13`) and never turns itself off. Once the
+member has connected the NAS and the base folder is named, the next run does the work.
+
+- **Example**: Ada, an Admin, uses the template for Mia, who has not connected the NAS, and leaves
+  the base folder empty → every hourly run says no base folder is named. Ada names `/Clients` →
+  the runs say Mia has not connected a server. Mia connects it → the next run makes the projects.
+
+### AUTO-R79 · Projects from folders asks the same of the platform at every run
+
+The member, the base folder, the teams and what to do with a gone folder are the trigger's fixed
+input, not part of the version: every run asks for the same pass, keeps no place and no count of
+its own, and a run that follows one that did the work finds nothing left to do. Naming another
+base folder, or another member, takes effect at the next run once the trigger is saved. When the
+pass reads the NAS with a member's own connection, only that member, or an owner or admin, may save
+it (`AUTO-R81`), and the runs after it are asked as `CONN-R46` says.
+
+- **Example**: Noah's own hourly pass made 12 projects at 09:00 → the 10:00 pass reports 12
+  unchanged. He changes the base folder in the trigger at 10:30 → the 11:00 pass reads the new
+  folder, and version 1 is still the live one.
+- **Example**: Noah, a Developer, makes the same change in Lena's pass for Mia → the save is
+  refused, and the 11:00 pass reads the folder Lena named.
+
+### AUTO-R80 · Projects from folders names only its creator, unless an admin makes it
+
+The member question of the template that keeps projects in step with the folders of a NAS lends
+that member's own NAS connection to every run. A person who uses the template may therefore name
+only themselves, unless they are an owner or admin of the organization, who may name any member.
+Any other answer is refused against that question before anything is written, in the words of the
+rule (a person's own NAS connection is used only by automations that person, or an admin, has set
+up), and no automation is made. The form tells it as an alert under that question, in the error
+colour, marks the question invalid and takes the focus there, so a person who cannot see the colour
+is told too. Another template's member question lends nothing and takes any member of the
+organization.
+
+- **Example**: Noah, a Developer, uses Projects from folders and names Mia → it is refused against
+  the member question and no automation exists. He names himself → it is made. Lena, an Admin, names
+  Mia → it is made.
+
+### AUTO-R81 · A trigger that lends a member's connection is saved only by them or an admin
+
+Editing a trigger's fixed input makes no new version, so the version's author never answers for what
+it names; the save does. A save that names a member and changes the input the trigger stores —
+another member, another base folder, other teams, another choice for a gone folder — for an
+automation that has a step acting with a member's own connection (Projects from folders), is
+refused (`AUTOMATION_TRIGGER_INVALID`) unless the person who saves it is that member or an owner or
+admin. A save that leaves the input as it was (a new schedule, the trigger switched on or off),
+names no member, or belongs to an automation with no such step is not asked, and a write that names
+no person, the platform's own, may name no one.
+
+The save asks only while a version that is newest or live has such a step, and the order in which
+versions are saved and put live is anyone's to choose, so the trigger also remembers who named its
+member and the whole input they named them with: whoever saves an input that is not the one
+remembered. The same input saved again leaves it as it was while the one remembered may still name
+the member, and otherwise passes to the member or an owner or admin who saves it. A run asks the one
+remembered, and that the input the trigger holds now is the one they named, when its step opens the
+connection (`CONN-R46`): an input changed by a write that remembers nothing lends nothing.
+
+- **Example**: Noah, a Developer, changes the member of Lena's "clients-from-the-nas" trigger to
+  Lena → the save is refused and the trigger is as it was. He changes only its base folder to the
+  root of the server → refused the same way. He saves it as it is, or moves its schedule → it is
+  saved, and Lena is still the one who named Mia. Lena changes the member to Noah → it is saved.
+- **Example**: Noah saves a version of "clients-from-the-nas" with no such step and puts it live, so
+  that none of its versions that count has the step. He names Ivy in its trigger → the save is
+  taken, and the trigger remembers Noah as the one who named her, with that input. Lena saves the
+  trigger with Ivy still in it → it remembers Lena instead. Mia sets up her own pass, and Lena later
+  moves its schedule → Mia is still the one it remembers.
+- **Example**: A server still on the previous image saves Lena's trigger with another folder and
+  forgets to say who → the trigger holds an input nobody named, and its next run fails until Lena,
+  or Mia, saves the trigger again.
 
 ## When a run ends
 

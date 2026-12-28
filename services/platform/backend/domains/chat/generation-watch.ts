@@ -11,6 +11,10 @@ import {
   type StreamWriter,
 } from '../../realtime/sse-fanout.ts';
 import {
+  type LiveTurnEvent,
+  subscribeLiveTurnEvents,
+} from './live-progress.ts';
+import {
   type MessageView,
   readLastMessageView,
   readMessageViewsByIds,
@@ -29,10 +33,17 @@ import {
  * not the transcript — once per settled turn, shared by every tab watching
  * it.
  *
+ * A turn this process runs does not wait for the poll: its store pushes
+ * every step to the watcher as it happens (`live-progress.ts`) — the open,
+ * the text and reasoning, the parts, the end — and the watcher sends it to
+ * the tabs at once. The poll stays the lane's backstop and its only source
+ * for a turn another process runs; a read it began before a pushed step
+ * never overwrites that step, nor settles a turn the push just opened.
+ *
  * What a tab sees is unchanged: an immediate `idle` on an idle thread,
  * `progress` (message id, text, reasoning, cancel flag, parts only when they
- * changed) whenever the generation row moves, `settled` with the final row
- * when it disappears, heartbeats on an idle lane.
+ * changed) whenever the turn moves, `settled` with the final row when it
+ * ends, heartbeats on an idle lane.
  */
 
 /** Watched threads up to which the light read names them; past it, the
@@ -51,6 +62,9 @@ const PROGRESS_MAX_PENDING_BYTES = 16 * 1024 * 1024;
 
 export interface GenerationWatchOptions {
   pollIntervalMs: number;
+  /** The poll's gap while a watched turn runs in another process — the one
+   * kind of turn whose steps no push brings. Defaults to `pollIntervalMs`. */
+  activePollIntervalMs?: number;
   heartbeatIntervalMs: number;
   errorBackoffMs?: number;
   maxPendingWrites?: number;
@@ -77,6 +91,12 @@ interface ThreadWatch {
   parts: unknown[] | null;
   /** Whether a read has resolved this thread's state at least once. */
   known: boolean;
+  /** Bumped by every pushed step: a read that began at another value is
+   * older than what the push brought, and is not applied. */
+  pushes: number;
+  /** Whether the live generation's newest step came by push — false for a
+   * turn another process runs, which only the poll can follow. */
+  pushed: boolean;
 }
 
 interface ThreadSubscriber extends FanoutStream {
@@ -126,8 +146,12 @@ export function createGenerationWatch(
   options: GenerationWatchOptions,
 ): GenerationWatch {
   const errorBackoffMs = options.errorBackoffMs ?? 1_000;
+  const activePollIntervalMs =
+    options.activePollIntervalMs ?? options.pollIntervalMs;
   const watches = new Map<string, ThreadWatch>();
   let loopRunning = false;
+  /** Stops listening to this process's turns; set while any tab watches. */
+  let unsubscribe: (() => void) | null = null;
 
   const heartbeat = createHeartbeat({
     intervalMs: options.heartbeatIntervalMs,
@@ -264,6 +288,12 @@ export function createGenerationWatch(
   async function poll(): Promise<void> {
     const threadIds = [...watches.keys()];
     if (threadIds.length === 0) return;
+    /** Each watch's pushes when the pass began: a watch a push moved since
+     * has newer state than anything this pass reads. */
+    const pushesAt = new Map<ThreadWatch, number>();
+    for (const watch of watches.values()) pushesAt.set(watch, watch.pushes);
+    const pushedSince = (watch: ThreadWatch): boolean =>
+      pushesAt.get(watch) !== watch.pushes;
     const light = new Map<string, LightRow>();
     for (const row of await readLight(threadIds)) {
       const watch = watches.get(row.threadId);
@@ -274,6 +304,7 @@ export function createGenerationWatch(
     const moved: string[] = [];
     const settledWatches: ThreadWatch[] = [];
     for (const watch of watches.values()) {
+      if (pushedSince(watch)) continue;
       const row = light.get(watch.threadId);
       if (row !== undefined) {
         if (
@@ -295,7 +326,9 @@ export function createGenerationWatch(
     for (const row of full) {
       const watch = watches.get(row.threadId);
       if (watch === undefined || watch.organizationId !== row.orgId) continue;
+      if (pushedSince(watch)) continue;
       watch.known = true;
+      watch.pushed = false;
       watch.generation = {
         messageId: row.messageId ?? watch.lastMessageId,
         text: row.text,
@@ -314,6 +347,7 @@ export function createGenerationWatch(
     }
     const parts = await readParts(partsWanted);
     for (const watch of refreshed) {
+      if (pushedSince(watch)) continue;
       const live =
         watch.generation?.messageId != null
           ? parts.get(watch.generation.messageId)
@@ -337,6 +371,8 @@ export function createGenerationWatch(
         }));
       const views = await readMessageViewsByIds(sql, named);
       for (const watch of settledWatches) {
+        // A push opened a turn (or settled this one) meanwhile.
+        if (pushedSince(watch) || watch.generation === null) continue;
         let message: MessageView | null =
           watch.lastMessageId !== null
             ? (views.get(watch.lastMessageId) ?? null)
@@ -346,12 +382,131 @@ export function createGenerationWatch(
           watch.organizationId,
           watch.threadId,
         );
+        if (pushedSince(watch) || watch.generation === null) continue;
         watch.generation = null;
         watch.partsJson = null;
         watch.parts = null;
         publish(watch, message);
       }
     }
+  }
+
+  /** A pushed step of a turn this process runs (`live-progress.ts`). */
+  function onLiveTurn(event: LiveTurnEvent): void {
+    const watch = watches.get(event.threadId);
+    if (watch === undefined || watch.organizationId !== event.organizationId) {
+      return;
+    }
+    switch (event.kind) {
+      case 'opened': {
+        watch.pushes += 1;
+        watch.pushed = true;
+        watch.known = true;
+        watch.generation = {
+          messageId: event.messageId,
+          text: '',
+          reasoning: '',
+          cancelRequested: false,
+          updatedAt: event.updatedAt,
+        };
+        watch.lastMessageId = event.messageId;
+        // The placeholder opens with no parts, as the row reads.
+        watch.partsJson = '[]';
+        watch.parts = [];
+        publish(watch, undefined);
+        return;
+      }
+      case 'progress': {
+        const current = watch.generation;
+        if (current !== null && event.updatedAt <= current.updatedAt) return;
+        watch.pushes += 1;
+        watch.pushed = true;
+        watch.known = true;
+        const messageId =
+          event.messageId ?? current?.messageId ?? watch.lastMessageId;
+        const unchanged =
+          current !== null &&
+          current.messageId === messageId &&
+          current.text === event.text &&
+          current.reasoning === event.reasoning &&
+          current.cancelRequested === event.cancelRequested;
+        watch.generation = {
+          messageId,
+          text: event.text,
+          reasoning: event.reasoning,
+          cancelRequested: event.cancelRequested,
+          updatedAt: event.updatedAt,
+        };
+        if (messageId !== null) watch.lastMessageId = messageId;
+        // A write of a step the push already sent only moves the clock.
+        if (!unchanged) publish(watch, undefined);
+        return;
+      }
+      case 'parts': {
+        const current = watch.generation;
+        if (current === null) return;
+        watch.pushes += 1;
+        const serialized = JSON.stringify(event.parts);
+        if (event.updatedAt > current.updatedAt) {
+          watch.generation = { ...current, updatedAt: event.updatedAt };
+        }
+        if (serialized === watch.partsJson) return;
+        watch.partsJson = serialized;
+        watch.parts = [...event.parts];
+        publish(watch, undefined);
+        return;
+      }
+      case 'ended':
+        settlePushed(watch, event.messageId);
+        return;
+    }
+  }
+
+  /** The pushed end of a turn: ship the settled row now, not a poll later. */
+  function settlePushed(watch: ThreadWatch, messageId: string | null): void {
+    const ended = watch.generation;
+    if (ended === null) return;
+    // The end of another turn than the one the lane shows.
+    if (messageId !== null && ended.messageId !== null) {
+      if (ended.messageId !== messageId) return;
+    }
+    watch.pushes += 1;
+    const settledId = messageId ?? ended.messageId ?? watch.lastMessageId;
+    const read = async (): Promise<MessageView | null> => {
+      const view =
+        settledId === null
+          ? null
+          : ((
+              await readMessageViewsByIds(sql, [
+                { organizationId: watch.organizationId, messageId: settledId },
+              ])
+            ).get(settledId) ?? null);
+      return (
+        view ??
+        (await readLastMessageView(sql, watch.organizationId, watch.threadId))
+      );
+    };
+    read().then(
+      (message) => {
+        // Settled by the poll meanwhile, or the next turn already opened.
+        if (watches.get(watch.threadId) !== watch) return;
+        const current = watch.generation;
+        if (current === null || current.messageId !== ended.messageId) return;
+        watch.pushes += 1;
+        watch.generation = null;
+        watch.partsJson = null;
+        watch.parts = null;
+        publish(watch, message);
+      },
+      (error: unknown) => {
+        // The poll settles it: the row is gone, and it reads the same view.
+        console.warn(
+          `[chat] the settled reply of thread ${watch.threadId} could not be read; the poll will settle it:`,
+          logDetail(error),
+        );
+        watch.pushes += 1;
+      },
+    );
   }
 
   function schedule(delayMs: number): void {
@@ -364,6 +519,8 @@ export function createGenerationWatch(
     if (watches.size === 0) {
       loopRunning = false;
       heartbeat.stop();
+      unsubscribe?.();
+      unsubscribe = null;
       return;
     }
     try {
@@ -376,45 +533,70 @@ export function createGenerationWatch(
       schedule(errorBackoffMs);
       return;
     }
-    schedule(options.pollIntervalMs);
+    schedule(
+      followingRemoteTurn() ? activePollIntervalMs : options.pollIntervalMs,
+    );
+  }
+
+  /** Whether a watched turn runs elsewhere: then the poll is its only path
+   * to the tabs, and follows it at the shorter gap. */
+  function followingRemoteTurn(): boolean {
+    for (const watch of watches.values()) {
+      if (watch.generation !== null && !watch.pushed) return true;
+    }
+    return false;
   }
 
   function ensureLoop(): void {
     heartbeat.start();
+    unsubscribe ??= subscribeLiveTurnEvents(onLiveTurn);
     if (loopRunning) return;
     loopRunning = true;
     schedule(options.pollIntervalMs);
   }
 
   /** The thread's state for a tab that just arrived: one read, the same
-   * one the per-tab lane made, so an idle thread answers `idle` at once. */
+   * one the per-tab lane made, so an idle thread answers `idle` at once. A
+   * push that reaches the watch while it reads holds the newer state; the
+   * parts are still read when the push brought none. */
   async function prime(watch: ThreadWatch): Promise<void> {
+    const pushes = watch.pushes;
     const rows = await readFull([watch.threadId]);
     const row = rows.find(
       (candidate) => candidate.orgId === watch.organizationId,
     );
     watch.known = true;
-    if (row === undefined) {
-      watch.generation = null;
-      return;
-    }
-    watch.generation = {
-      messageId: row.messageId ?? watch.lastMessageId,
-      text: row.text,
-      reasoning: row.reasoning,
-      cancelRequested: row.cancelRequested,
-      updatedAt: row.updatedAt,
-    };
-    if (row.messageId !== null) {
-      watch.lastMessageId = row.messageId;
-      const parts = await readParts([
-        { organizationId: watch.organizationId, messageId: row.messageId },
-      ]);
-      const live = parts.get(row.messageId);
-      if (live !== undefined) {
-        watch.partsJson = JSON.stringify(live);
-        watch.parts = live;
+    const pushed = watch.pushes !== pushes;
+    if (!pushed) {
+      if (row === undefined) {
+        watch.generation = null;
+        return;
       }
+      watch.pushed = false;
+      watch.generation = {
+        messageId: row.messageId ?? watch.lastMessageId,
+        text: row.text,
+        reasoning: row.reasoning,
+        cancelRequested: row.cancelRequested,
+        updatedAt: row.updatedAt,
+      };
+    }
+    const messageId = pushed
+      ? (watch.generation?.messageId ?? null)
+      : (row?.messageId ?? null);
+    if (messageId === null || (pushed && watch.parts !== null)) return;
+    watch.lastMessageId = messageId;
+    const partsPushes = watch.pushes;
+    const parts = await readParts([
+      { organizationId: watch.organizationId, messageId },
+    ]);
+    const live = parts.get(messageId);
+    if (
+      live !== undefined &&
+      (watch.pushes === partsPushes || watch.parts === null)
+    ) {
+      watch.partsJson = JSON.stringify(live);
+      watch.parts = live;
     }
   }
 
@@ -438,6 +620,8 @@ export function createGenerationWatch(
             partsJson: null,
             parts: null,
             known: false,
+            pushes: 0,
+            pushed: false,
           };
           watches.set(target.threadId, watch);
         }

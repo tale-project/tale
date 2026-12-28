@@ -96,6 +96,8 @@ agentRun:
     destroy_pending: Wartet auf einen Arbeitsbereich
     exec_limit: Wartet auf seine Sandbox
     model_capacity: Wartet auf Modellkapazität
+    usage_limit: Wartet, bis eine Anmeldung wieder frei ist
+    device_login: Wartet auf ein Gerät
     unknown: Wartet auf einen Worker
   # Was der kurze Zustand bedeutet, darunter, solange der Lauf wartet.
   waitingWhy:
@@ -104,6 +106,8 @@ agentRun:
     destroy_pending: Ein Admin löscht gerade den Arbeitsbereich, den dieser Lauf nutzen würde. Danach startet der Lauf in einem neuen.
     exec_limit: Seine Sandbox beendet noch einen früheren Prozess. Der Lauf startet gleich von selbst.
     model_capacity: Das KI-Modell dieses Agenten ist ausgelastet. Der Lauf startet von selbst, sobald das Modell wieder antwortet; das Warten verbraucht keinen Versuch.
+    usage_limit: Das Abonnement, mit dem dieser Agent arbeitet, hat sein Nutzungslimit erreicht. Kann die Anmeldung eines anderen Geräts den Lauf übernehmen, startet er dort; sonst startet er von selbst, sobald das Limit zurückgesetzt ist. Das Warten verbraucht keinen Versuch.
+    device_login: Dieser Agent arbeitet mit der Anmeldung eines Sandbox-Geräts, und kein verbundenes Gerät mit einer Anmeldung hat gerade Platz. Der Lauf startet von selbst, sobald eines frei ist.
     unknown: Der Lauf startet von selbst, sobald Platz für ihn frei ist.
   # Für Owner und Admins neben „Alle … Agenten-Worker sind belegt".
   manageWorkers: Agenten-Worker verwalten
@@ -129,8 +133,10 @@ agentRun:
     time_limit: Der Lauf hat sein Zeitlimit erreicht, bevor der Agent fertig war. Starte den Agenten erneut oder teile die Aufgabe in kleinere auf.
     capacity: Der Lauf hat zu lange auf einen freien Worker gewartet. Starte den Agenten erneut, wenn weniger Agenten beschäftigt sind.
     model_capacity: Das KI-Modell war zwölf Stunden lang ausgelastet, deshalb hat der Lauf aufgehört zu warten. Starte den Agenten später erneut — bleibt das Modell nicht verfügbar, bitte einen Admin, den KI-Anbieter zu prüfen.
+    usage_limit: Das Abonnement, mit dem dieser Agent arbeitet, hat sein Nutzungslimit erreicht und wurde nicht zurückgesetzt, solange der Lauf warten konnte. Starte den Agenten erneut, sobald es zurückgesetzt ist, oder melde ein weiteres Gerät an.
     model: Das KI-Modell hinter diesem Agenten ist ausgefallen, bevor die Arbeit erledigt war. Starte den Agenten erneut — schlägt er wieder fehl, bitte einen Admin, den KI-Anbieter zu prüfen.
     start: 'Der Lauf konnte nicht starten. Versuche es erneut — schlägt er wieder fehl, zeig einem Admin, was der Lauf unter "Details" gemeldet hat.'
+    provider_host: 'Diese Installation lässt Agenten die Adresse ihres KI-Anbieters nicht erreichen, deshalb konnte der Lauf nicht starten, und ein erneuter Start ändert daran nichts. Zeig der Person, die Tale betreibt, was der Lauf unter "Details" gemeldet hat, und starte den Agenten erneut, sobald sie die Einstellung geändert hat.'
     interrupted: Der Lauf wurde unterbrochen, bevor der Agent fertig war. Starte den Agenten erneut.
     out_of_memory: Der Sandbox des Agenten ist der Arbeitsspeicher ausgegangen, deshalb wurde seine Arbeit gestoppt. Starte den Agenten erneut — passiert das wieder, bitte einen Admin, Agenten mehr Arbeitsspeicher zu geben.
     stalled: 'Der Agent hat nicht mehr reagiert: Er hat lange nichts ausgegeben und kaum gearbeitet, deshalb hat seine Sandbox ihn gestoppt. Starte den Agenten erneut — bleibt er wieder stehen, zeig einem Admin, was der Lauf unter "Details" gemeldet hat.'
@@ -238,6 +244,7 @@ labels:
     TASK_LABEL_UNKNOWN: Dieses Label gibt es im Projekt nicht — wähle eines, das es schon hat. Neue Labels legen Redakteure und höhere Rollen im Picker an.
     TASK_LABELS_INVALID: Ungültiger Labelname.
     TASK_LABEL_IN_USE: Dieses Label hängt noch an einer Aufgabe.
+    TASK_LABEL_GATE_HELD: Eine Schranke der Arbeitsverteilung hält Aufgaben über dieses Label zurück. Benenne es um oder lösche es, sobald sie offen ist.
     createFailed: Label konnte nicht angelegt werden.
     renameFailed: Label konnte nicht umbenannt werden.
     deleteFailed: Label konnte nicht gelöscht werden.
@@ -531,6 +538,8 @@ agentRuns:
     agent_not_found: Agent nicht gefunden oder falsch konfiguriert
     automation_disabled: Aufgaben-Automatisierung ist aus
     budget_paused: Monatsbudget aufgebraucht
+    dispatch_gate_held: eine Schranke der Arbeitsverteilung hält diese Aufgabe zurück
+    dispatch_gate_held_expired: eine Schranke der Arbeitsverteilung hielt diese Aufgabe eine Stunde zurück; sie ist zurück bei der bereiten Arbeit
     task_circuit_breaker: Agenten-Läufe sind auf dieser Aufgabe pausiert
   detail:
     openAria: '{status}-Details für {agent} öffnen'

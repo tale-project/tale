@@ -195,6 +195,45 @@ function isPrivateIpv4(host: string): boolean {
   return false;
 }
 
+function isUnroutableIpv4(host: string): boolean {
+  const m = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (!m) return false;
+  const a = Number(m[1]);
+  const b = Number(m[2]);
+  return a === 0 || (a === 169 && b === 254) || a >= 224;
+}
+
+/**
+ * Whether `address` — an IP literal, brackets and zone allowed — is one no
+ * server a person means to reach sits at: "this network" (`0.0.0.0/8`, `::`),
+ * link-local (`169.254.0.0/16`, `fe80::/10`), and multicast or the reserved
+ * top of IPv4 (`224.0.0.0` up, `ff00::/8`). IPv4-mapped IPv6 spellings are
+ * decoded first. Loopback and the private ranges are not here: a NAS on the
+ * LAN, or a test server on the same machine, sits on them, and a lane that
+ * admits them does so on an operator's word. A host NAME is not judged — only
+ * what it resolves to is, at the dial.
+ */
+export function isUnroutableAddress(address: string): boolean {
+  const lower = address
+    .toLowerCase()
+    .replace(/^\[|\]$/g, '')
+    .replace(/%.+$/, '');
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(lower)) return isUnroutableIpv4(lower);
+  const hextets = expandIpv6(lower);
+  if (hextets === null) return false;
+  if (hextets.every((h) => h === 0)) return true;
+  const [first = 0] = hextets;
+  if (first >= 0xfe80 && first <= 0xfebf) return true;
+  if ((first & 0xff00) === 0xff00) return true;
+  if (hextets.slice(0, 5).every((h) => h === 0) && hextets[5] === 0xffff) {
+    const [high = 0, low = 0] = hextets.slice(6);
+    return isUnroutableIpv4(
+      `${(high >> 8) & 0xff}.${high & 0xff}.${(low >> 8) & 0xff}.${low & 0xff}`,
+    );
+  }
+  return false;
+}
+
 /**
  * The cloud metadata services by ADDRESS — the link-local one every cloud
  * shares plus the public-IP variants (Alibaba, Oracle) that `isPrivateIp`

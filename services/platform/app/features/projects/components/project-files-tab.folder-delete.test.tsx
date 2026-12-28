@@ -31,6 +31,7 @@ vi.mock('../hooks/queries', () => ({
   useProject: () => ({ project: { canEdit: true }, isLoading: false }),
   useProjectDocuments: () => ({ documents: [], isLoading: false }),
   useProjectFolders: () => ({ folders: foldersFixture, isLoading: false }),
+  useProjectSync: () => ({ sync: null }),
 }));
 
 vi.mock('../hooks/mutations', () => ({

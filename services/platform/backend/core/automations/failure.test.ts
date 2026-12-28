@@ -103,6 +103,9 @@ describe('agentFailureCodeOf', () => {
     // Nor did one refused while the run's workspace was being destroyed.
     expect(agentFailureCodeOf('sandbox_destroying')).toBe('start_failed');
     expect(RUN_FAILURE_CODES).not.toContain('sandbox_destroying');
+    // Nor did one whose model's provider host the deployment refused.
+    expect(agentFailureCodeOf('provider_host_refused')).toBe('start_failed');
+    expect(RUN_FAILURE_CODES).not.toContain('provider_host_refused');
   });
 
   it('files anything else, or nothing, under the harness', () => {

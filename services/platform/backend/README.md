@@ -75,8 +75,14 @@ On `SIGTERM` a process first tells its work that it is stopping
 their next step, a step still running after the grace (20 seconds, or a third of
 a shorter `SHUTDOWN_DRAIN_MS`) is cut and handed on unrecorded, and the worker
 releases any run it still holds, so another worker continues it at once. Agent
-turns' drive windows end and leave the turn to its next window. The process then
-waits out its other jobs for up to `SHUTDOWN_DRAIN_MS` and closes its pools.
+turns' drive windows end and leave the turn to its next window, and a WebDAV
+sync run finishes the file in hand, begins no other and stamps that it stopped,
+provided the file, or the listing it is still in, ends within the drain: the
+signal reaches the run only between two files. The process then waits out its
+other jobs for up to `SHUTDOWN_DRAIN_MS` and closes its pools; a sync run whose
+listing or download outlasts that is cut by the exit and stamps nothing, so its
+row reads running until its claim goes stale, 30 minutes after its last
+heartbeat.
 
 ## Preserve transaction and tenant boundaries
 
@@ -270,7 +276,10 @@ it fails: every later `/api/v1` call on that user's keys would answer
 its own. No lane writes into the run's builtin catalog (`TALE_CONFIG_BUILTIN_DIR`),
 which may be the repository's own `configs/platform`: a lane that needs a pack there
 plants it with `withBuiltinCatalog`, in a throwaway catalog of its own
-(`integration-lane-helpers.test.ts` holds the harness to it). A lane's result never
+(`integration-lane-helpers.test.ts` holds the harness to it). A lane that makes an
+automation from a shipped pack's template plants that pack too, since a run's
+catalog holds none: CI starts it empty
+(`tests/guards/integration-pack-catalog.guard.test.ts`). A lane's result never
 rests on rows another lane leaves or removes, so it passes alone (`ITEST_LANES`) and
 in any order: it seeds what it reads (an organization of its own from
 `signUpOrgOwner`, a mailbox from `withMailbox`, retention bounds from

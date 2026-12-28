@@ -910,7 +910,62 @@
  * list); the key keeps working there, and works here again once the block
  * is lifted.
  *
- * 3.54.0 — 2026-12-27: a person's own API key works in an organization only
+ * 3.54.0 — 2026-12-02: an agent's native task_start_agent and an
+ * automation's task.start_agent step honour the gates of the dispatch of the
+ * started agent's own project: a gate that governs the task and holds
+ * answers `held` with the gate's key (`gate`), and starts nothing; a
+ * manager's review batch is held before it is admitted. On a board that
+ * dispatch serves, a task the source does not take — its label filter does
+ * not select it, or it waits in a ready-work column the source takes no
+ * work from — is refused with `AGENT_START_FORBIDDEN`. The automatic retry
+ * of an automated run is held by the same gates, and starts once they open.
+ * A task an automation or an agent moved into In progress on such a board is
+ * judged by the column a person last put it in. An agent's or an
+ * automation's external-ref upsert that would take off a label a held gate
+ * governs the task by is refused with `TASK_LABEL_GATE_HELD`. Not purely
+ * additive: a call that started before can now fail with
+ * `AGENT_START_FORBIDDEN` or `TASK_LABEL_GATE_HELD`, or answer the new
+ * reason `held`, so a caller must handle them. No request
+ * shape and no REST operation changes.
+ *
+ * 3.55.0 — 2026-12-23: a `folder-projects` connector keeps the
+ * organization's projects in step with the direct subfolders of one base
+ * folder on a WebDAV server that gives its folders an id. Its
+ * `folder-projects.preview`
+ * node type lists the folders with the id the server gives each and the
+ * project each already has; `folder-projects.sync` makes a project for
+ * each folder, named after it, renames the project when the folder is
+ * renamed on the server (the server's name wins), gives it one sync of its
+ * own folder, and reports — or, when asked, archives — the project of a
+ * folder that is no longer there; it deletes nothing. `StepFailure.reason`
+ * gains `FOLDER_PROJECTS_MEMBER_UNKNOWN`,
+ * `FOLDER_PROJECTS_MEMBER_CANNOT_SYNC` (the member named may not edit the
+ * projects whose syncs run under their connection),
+ * `FOLDER_PROJECTS_CONNECTION_NOT_THEIRS` (neither the member named nor an
+ * owner or admin set the automation up, or started the run: a person's own
+ * connection is used only by automations that person, or an admin, has set
+ * up), `FOLDER_PROJECTS_BASE_FOLDER_SYNCED` (a sync of the library or of
+ * another project holds the base folder or one above it),
+ * `FOLDER_PROJECTS_NOT_ALLOWED`,
+ * `FOLDER_PROJECTS_NO_CONNECTION`, `FOLDER_PROJECTS_SERVER_AWAY` (a server
+ * that did not answer: like any service that may answer next time, it does
+ * not count toward a schedule's pause), `FOLDER_PROJECTS_LISTING_FAILED`,
+ * `FOLDER_PROJECTS_NO_FOLDER_IDS` and `FOLDER_PROJECTS_ALL_FAILED`.
+ * `POST /api/v1/projects` and `PATCH /api/v1/projects/{id}` answer 400
+ * `PROJECT_EXTERNAL_ITEM_ID_INVALID` for an `externalItemId` that begins
+ * with `webdav-folder:`, a key the platform keeps for the projects that
+ * `folder-projects.sync` makes (a PATCH may send back the key a project
+ * already holds). `PUT /api/v1/automations/{name}/triggers` answers 400
+ * `AUTOMATION_TRIGGER_INVALID`, with the issue
+ * `input.member_not_allowed` under `data.issues`, for a fixed input that
+ * names a member and differs from the one stored, in an automation with a
+ * `folder-projects` step, when the caller is neither that member nor an owner
+ * or admin: a person's own NAS connection is used only by automations that
+ * person, or an admin, has set up. Additive but for a caller that wrote such a
+ * key itself, or saved such a trigger without being that member or an owner or
+ * admin; no request shape changes.
+ *
+ * 3.56.0 — 2026-12-27: a person's own API key works in an organization only
  * while its holder may hold one there: an Owner, Admin or Developer role in
  * that organization, or a live grant there of a competence used with a key
  * (`tale:models.api`, `tale:notifications.export`, `tale:rest.act-as`).
@@ -924,7 +979,7 @@
  * call. Keys an Owner or Admin made for a member, and a team's, a project's
  * and the organization's keys, are unaffected.
  *
- * 3.55.0 — 2026-12-27: an organization's block names the person, not one
+ * 3.57.0 — 2026-12-27: an organization's block names the person, not one
  * key. While an Owner or Admin blocks a member, every key the member made
  * for themselves answers 403 `API_KEY_BLOCKED` there, the keys they make
  * after the block included; so does the key they made there after a single
@@ -934,4 +989,4 @@
  * member, and a team's, a project's and the organization's keys, are
  * unaffected.
  */
-export const API_CONTRACT_VERSION = '3.55.0';
+export const API_CONTRACT_VERSION = '3.57.0';

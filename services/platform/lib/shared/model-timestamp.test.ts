@@ -15,8 +15,8 @@ describe('modelTimestamp — dates the model does not have to compute', () => {
     expect(modelTimestamp(1_787_124_301_288)).toBe('2026-08-19T07:25:01.288Z');
   });
 
-  it('matches the format the system prompt already uses for the current time', () => {
-    // `Current time: <ISO> (UTC)` is in the runtime directives, so a comparison
+  it('matches the format the turn already uses for the current time', () => {
+    // `Current time: <ISO> (UTC)` rides the turn's newest message, so a comparison
     // is between like and like rather than between prose and a number.
     const rendered = modelTimestamp(Date.UTC(2026, 7, 19, 7, 25));
     expect(rendered).toBe(new Date(Date.UTC(2026, 7, 19, 7, 25)).toISOString());

@@ -5,6 +5,7 @@ import { streamSSE } from 'hono/streaming';
 import { describe, expect, test } from 'vitest';
 
 import { createGenerationWatch } from './generation-watch.ts';
+import { createLiveTurnPublisher } from './live-progress.ts';
 
 interface Generation {
   thread_id: string;
@@ -131,9 +132,15 @@ function chatWorld() {
   return { world, sql };
 }
 
-function appFor(sql: Parameters<typeof createGenerationWatch>[0]) {
+function appFor(
+  sql: Parameters<typeof createGenerationWatch>[0],
+  options: { pollIntervalMs?: number; activePollIntervalMs?: number } = {},
+) {
   const watch = createGenerationWatch(sql, {
-    pollIntervalMs: 10,
+    pollIntervalMs: options.pollIntervalMs ?? 10,
+    ...(options.activePollIntervalMs !== undefined
+      ? { activePollIntervalMs: options.activePollIntervalMs }
+      : {}),
     heartbeatIntervalMs: 60_000,
   });
   const app = new Hono();
@@ -371,5 +378,220 @@ describe('the shared generation watch', () => {
     await Promise.all(tabs.map((tab) => tab.close()));
     await new Promise((resolve) => setTimeout(resolve, 30));
     expect(watch.threads()).toBe(0);
+  });
+});
+
+/**
+ * The same tables behind a `postgres` stand-in whose light reads can be held:
+ * a held read answers what the table held when it was issued, once released —
+ * the read a poll began before a push and finished after it.
+ */
+function heldLightReads(sql: Parameters<typeof createGenerationWatch>[0]) {
+  let gate: Promise<void> | null = null;
+  let open = (): void => {};
+  let held = 0;
+  const wrapped = ((strings: TemplateStringsArray, ...values: unknown[]) => {
+    const text = strings.join('?');
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the stand-in is a template function
+    const answer = (sql as unknown as (...args: unknown[]) => Promise<unknown>)(
+      strings,
+      ...values,
+    );
+    const light =
+      text.includes('FROM app.generations') &&
+      !text.includes('text, reasoning');
+    if (light && gate !== null) {
+      held += 1;
+      return gate.then(() => answer);
+    }
+    return answer;
+  }) as unknown as Parameters<typeof createGenerationWatch>[0];
+  return {
+    sql: wrapped,
+    hold(): void {
+      gate = new Promise<void>((resolve) => {
+        open = resolve;
+      });
+    },
+    release(): void {
+      gate = null;
+      open();
+    },
+    get held(): number {
+      return held;
+    },
+  };
+}
+
+const T1 = { organizationId: 'o1', threadId: 't1' } as const;
+
+function step(text: string) {
+  return {
+    ...T1,
+    messageId: null,
+    text,
+    reasoning: '',
+    cancelRequested: false,
+  };
+}
+
+describe('the pushed steps of a turn this process runs', () => {
+  test('reach the tab at once, read nothing, and settle it at its end [CHAT-R51]', async () => {
+    const { world, sql } = chatWorld();
+    // A poll a minute away: only the push can bring these steps in time.
+    const { app } = appFor(sql, { pollIntervalMs: 60_000 });
+    const tab = collect(await app.request('/stream/o1/t1'));
+    expect(await tab.until((read) => read.includes('event: idle'))).toBe(true);
+    const reads = world.queries.length;
+    const live = createLiveTurnPublisher();
+    world.start('t1', 'o1', 'm1');
+    live.opened({ ...T1, messageId: 'm1', updatedAt: live.stamp() });
+    // The open itself is a step: the tab learns the turn runs, and its
+    // placeholder, before any word.
+    expect(
+      await tab.until((read) => read.includes('"messageId":"m1"'), 500),
+    ).toBe(true);
+    live.progress(step('Hel'));
+    expect(await tab.until((read) => read.includes('"text":"Hel"'), 500)).toBe(
+      true,
+    );
+    const progress = events(tab.text, 'progress') as {
+      messageId: string;
+      text: string;
+      parts?: unknown[];
+    }[];
+    expect(progress[0]).toMatchObject({ messageId: 'm1', text: '', parts: [] });
+    expect(progress[1]).toMatchObject({ messageId: 'm1', text: 'Hel' });
+    expect(world.queries.length).toBe(reads);
+    world.finish('t1');
+    live.ended(T1);
+    expect(
+      await tab.until((read) => read.includes('event: settled'), 500),
+    ).toBe(true);
+    const settled = events(tab.text, 'settled') as {
+      message: { id: string };
+    }[];
+    expect(settled.map((event) => event.message.id)).toEqual(['m1']);
+    await tab.close();
+  });
+
+  test('carry the parts when they change, and only then', async () => {
+    const { world, sql } = chatWorld();
+    const { app } = appFor(sql, { pollIntervalMs: 60_000 });
+    const tab = collect(await app.request('/stream/o1/t1'));
+    await tab.until((read) => read.includes('event: idle'));
+    const live = createLiveTurnPublisher();
+    world.start('t1', 'o1', 'm1');
+    live.opened({ ...T1, messageId: 'm1', updatedAt: live.stamp() });
+    await tab.until((read) => read.includes('"messageId":"m1"'), 500);
+    const call = [{ type: 'tool-call', toolName: 'rag_search' }];
+    live.parts({
+      ...T1,
+      messageId: 'm1',
+      parts: call,
+      updatedAt: live.stamp(),
+    });
+    await tab.until((read) => read.includes('rag_search'), 500);
+    live.parts({
+      ...T1,
+      messageId: 'm1',
+      parts: call,
+      updatedAt: live.stamp(),
+    });
+    live.progress(step('Found it'));
+    expect(
+      await tab.until((read) => read.includes('"text":"Found it"'), 500),
+    ).toBe(true);
+    const progress = events(tab.text, 'progress') as {
+      text: string;
+      parts?: unknown[];
+    }[];
+    expect(progress.map((event) => event.parts)).toEqual([[], call, undefined]);
+    await tab.close();
+  });
+
+  test('of another organization never reach the tab', async () => {
+    const { sql } = chatWorld();
+    const { app } = appFor(sql, { pollIntervalMs: 60_000 });
+    const tab = collect(await app.request('/stream/o1/t1'));
+    await tab.until((read) => read.includes('event: idle'));
+    const live = createLiveTurnPublisher();
+    const other = { organizationId: 'o2', threadId: 't1' } as const;
+    live.opened({ ...other, messageId: 'm9', updatedAt: live.stamp() });
+    live.progress({ ...step('secret'), ...other });
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(tab.text).not.toContain('secret');
+    expect(tab.text).not.toContain('m9');
+    await tab.close();
+  });
+
+  test('are never undone by a poll read that began before them', async () => {
+    const { world, sql: base } = chatWorld();
+    const reads = heldLightReads(base);
+    const { app } = appFor(reads.sql, { pollIntervalMs: 5 });
+    const tab = collect(await app.request('/stream/o1/t1'));
+    await tab.until((read) => read.includes('event: idle'));
+    // A light read is issued while the thread is idle, and held.
+    reads.hold();
+    const deadline = Date.now() + 1_000;
+    while (reads.held === 0 && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 2));
+    }
+    expect(reads.held).toBeGreaterThan(0);
+    const live = createLiveTurnPublisher();
+    world.start('t1', 'o1', 'm1');
+    live.opened({ ...T1, messageId: 'm1', updatedAt: live.stamp() });
+    live.progress(step('Hi'));
+    await tab.until((read) => read.includes('"text":"Hi"'), 500);
+    // The held read answers "no turn": it must neither settle the turn the
+    // push opened nor take the text back.
+    reads.release();
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(tab.text).not.toContain('event: settled');
+    live.progress(step('Hi there'));
+    expect(
+      await tab.until((read) => read.includes('"text":"Hi there"'), 500),
+    ).toBe(true);
+    world.finish('t1');
+    live.ended(T1);
+    expect(
+      await tab.until((read) => read.includes('event: settled'), 500),
+    ).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(events(tab.text, 'settled')).toHaveLength(1);
+    await tab.close();
+  });
+});
+
+describe('a turn another process runs', () => {
+  test('is followed at the shorter gap once the poll has found it', async () => {
+    const { world, sql } = chatWorld();
+    // An idle lane polls every 400 ms; a turn only the poll can follow is
+    // read every 10 ms.
+    const { app } = appFor(sql, {
+      pollIntervalMs: 400,
+      activePollIntervalMs: 10,
+    });
+    const tab = collect(await app.request('/stream/o1/t5'));
+    await tab.until((read) => read.includes('event: idle'));
+    world.start('t5', 'o1', 'm5');
+    expect(
+      await tab.until((read) => read.includes('"messageId":"m5"'), 2_000),
+    ).toBe(true);
+    const wrote = Date.now();
+    world.write('t5', 'first words');
+    expect(
+      await tab.until((read) => read.includes('"text":"first words"'), 2_000),
+    ).toBe(true);
+    expect(Date.now() - wrote).toBeLessThan(300);
+    // Once the turn settles, the lane is back at the idle gap.
+    world.finish('t5');
+    expect(await tab.until((read) => read.includes('event: settled'))).toBe(
+      true,
+    );
+    const before = world.count('FROM app.generations');
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(world.count('FROM app.generations') - before).toBeLessThanOrEqual(1);
+    await tab.close();
   });
 });

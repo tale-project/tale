@@ -27,6 +27,19 @@ function videoIn(figure: Locator): Locator {
   return figure.locator('video');
 }
 
+/**
+ * Playwright's Chromium for Linux on arm64 has no H.264 decoder. There the MP4
+ * compatibility source cannot be checked; the WebM source still is.
+ */
+function decodesH264(page: Page): Promise<boolean> {
+  return page.evaluate(
+    () =>
+      document
+        .createElement('video')
+        .canPlayType('video/mp4; codecs="avc1.640028"') !== '',
+  );
+}
+
 /** Give browser observers and React effects real frames to react to external inputs. */
 async function settleFrames(page: Page, count = 8): Promise<void> {
   await page.evaluate(async (frames) => {
@@ -497,6 +510,7 @@ test.describe('real product hero playback', () => {
   test('a failed WebM source still decodes and plays the real MP4 fallback', async ({
     page,
   }) => {
+    test.skip(!(await decodesH264(page)), 'this browser has no H.264 decoder');
     await page.route(
       /\/marketing\/product-motion\/[^?]+\.webm(?:\?|$)/,
       (route) => route.abort('failed'),
@@ -710,6 +724,13 @@ test.describe('actual encoded product actions', () => {
         const manifest = (await response.json()) as {
           entries: MotionCapture[];
         };
+        const h264 = await decodesH264(page);
+        if (!h264)
+          test.info().annotations.push({
+            type: 'unchecked',
+            description: 'mp4: this browser has no H.264 decoder',
+          });
+        const formats = h264 ? (['webm', 'mp4'] as const) : (['webm'] as const);
         for (const id of pages) {
           const proof = manifest.entries.find(
             (entry) =>
@@ -735,7 +756,7 @@ test.describe('actual encoded product actions', () => {
           const nativePoster = poster?.variants.webp[asset.width];
           if (!nativePoster)
             throw new Error(`Missing native first frame ${asset.posterId}`);
-          for (const format of ['webm', 'mp4'] as const) {
+          for (const format of formats) {
             const decoded = await decodedAction(
               page,
               asset[format],

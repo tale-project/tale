@@ -96,7 +96,8 @@ tale backup
 it with the corresponding platform version and encryption secrets.
 
 `tale update` changes the CLI and project files, staying in the current `x.y` line
-unless you select another version. `tale deploy` rolls application containers;
+unless you select another version. It installs a download only when its SHA-256 is
+the one the release's `tale_checksums.txt` lists. `tale deploy` rolls application containers;
 `--stop` also permits stop-gated updates with downtime. Blue-green rollout does not
 make every operation downtime-free.
 
@@ -198,9 +199,17 @@ Git acquisition failures identify the runtime or configuration source, the Git
 stage and its exit status when available. The fixed failure hint distinguishes
 disk space, name resolution, timeout and output-limit failures; `unknown` retains
 no unrecognized Git text. Hints narrow the investigation without proving a cause.
-Check the preparation runner at the reported stage before retrying. Each Git
-command has a five-minute deadline and a 1 MiB combined output limit; diagnostics
-omit repository URLs, local paths, credentials and raw Git output.
+Check the preparation runner at the reported stage before retrying. A source is
+fetched as one shallow commit plus only the tags that point at it (the `tags`
+stage lists them), never every tag's tree. The Tale runtime is read only as Git
+objects, so it is fetched without file contents and never checked out: the
+`files` stage then fetches the few files prepare reads (`compose.yml`, the proxy
+`Caddyfile` and the automation protocol declaration), well under a MiB in all. A
+configuration source is fetched and checked out in full. Each transfer has a
+30-minute deadline for a runner on a slow uplink, and Git aborts one that stays
+under 1 KiB/s for two minutes; every other Git command has a five-minute deadline.
+Each has a 1 MiB combined output limit; diagnostics omit repository URLs, local
+paths, credentials and raw Git output.
 
 ```bash
 tale deploy prepare --spec "$TALE_DEPLOY_SPEC" --output "$TALE_DEPLOY_BUNDLE" --json
@@ -527,6 +536,23 @@ applies again. Without `sandbox` the only change is that every apply removes the
 Incus variables an earlier declaration left in the managed `.env` file, unless the
 `environment` declares them. See the
 [Incus sandbox guide](../../docs/en/self-hosted/install/cli-install.md#managed-incus-sandbox).
+
+When the whole stack runs on Incus, `runtime.incus.sandboxHosts` declares the
+Incus hosts for the spawner (one to 64, each with its own `egressProxy` and `dns`
+on its own sandbox network): the compiled spawner then gets
+`SANDBOX_INCUS_ENDPOINTS` in place of `SANDBOX_INCUS_ENDPOINT` and the three
+certificate paths, each host's three files from `sandbox-incus/<name>/`, and a
+`sandbox-state` data volume at `/var/lib/tale-sandbox/incus` for its record of the
+host each session lives on. A stack that ran without the list takes it on a later
+deploy: the volume starts empty and the spawner rebuilds its record from every
+host's listing. It takes it only with an entry of the one host's endpoint and
+project (`project` defaults to `SANDBOX_INCUS_PROJECT`), which the CLI reads off the
+running spawner and keeps in the Incus journal: without one, the deploy (plan
+included) is refused before anything changes, naming that host; no flag overrides
+it, and `tale reset --all` leaves those sessions on purpose. Without the list the spawner drives the one host, as before. A stack down to one host keeps the list of one; dropping the list while
+the `sandbox-state` volume is kept is refused unless `tale deploy
+--clear-sandbox-placement` deletes the record (once the spawner no longer mounts
+it).
 
 ### Run the whole stack on Incus (experimental)
 
@@ -880,8 +906,12 @@ tale sandbox disconnect
 the sandbox image's `device-apply` helper start the device's containers at the
 server's release. The device dials out to the site, so nothing listens on the
 machine, and follows server updates by itself unless connected with
-`--no-auto-update`. The [device guide](../../docs/en/platform/admin/sandbox-devices.md)
-and the [command reference](../../docs/en/self-hosted/install/cli-install.md#sandbox-device)
+`--no-auto-update`. With `--runtime raw` the sandboxes run directly on the machine,
+without Docker, with the harnesses installed there (`--install claude-code`, or
+`tale sandbox install claude-code` later, has Tale install Claude Code for them); the
+[raw device contract](../../services/sandbox/docs/raw.md) has the details. The
+[device guide](../../docs/en/platform/admin/sandbox-devices.md) and the
+[command reference](../../docs/en/self-hosted/install/cli-install.md#sandbox-device)
 cover placement, updates and removal.
 
 ## Build and test this workspace

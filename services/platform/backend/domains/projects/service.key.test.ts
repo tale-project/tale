@@ -115,6 +115,59 @@ describe('createProject — the key', () => {
   });
 });
 
+describe('createProject — the keys the platform keeps for the folders of a server [PROJ-R31]', () => {
+  const folderKey = 'webdav-folder:8d8127cc143d8dca#oc-fileid%3A4711';
+
+  it.each([
+    ['a key as the pass writes it', folderKey],
+    ['one with padding around it', `  ${folderKey}\n`],
+    ['the prefix alone', 'webdav-folder:'],
+  ])(
+    'refuses %s to every door but the pass, and creates nothing [PROJ-R31]',
+    async (_what, externalItemId) => {
+      const { tx, statements } = fakeTx();
+      await expect(
+        createProject(tx, auth, { name: 'ACME Ltd', externalItemId }),
+      ).rejects.toMatchObject({
+        code: 'PROJECT_EXTERNAL_ITEM_ID_INVALID',
+        status: 400,
+      });
+      expect(statements.some((s) => s.text.startsWith('INSERT'))).toBe(false);
+    },
+  );
+
+  it('lets the pass, which says so, make a project under such a key [PROJ-R31]', async () => {
+    const { tx, statements } = fakeTx();
+    await createProject(
+      tx,
+      auth,
+      { name: 'Acme AG', externalItemId: folderKey },
+      { reservedExternalItemId: true },
+    );
+    const insert = statements.find((s) =>
+      s.text.startsWith('INSERT INTO app.projects'),
+    );
+    // (org_id, name, key, external_item_id, …)
+    expect(insert?.values[3]).toBe(folderKey);
+  });
+
+  it('takes any other key, whatever it holds or begins like [PROJ-R31]', async () => {
+    for (const externalItemId of [
+      'crm-4711',
+      'my-webdav-folder:1',
+      'webdav:https://nas.example#/Clients',
+      'Webdav-Folder:1',
+    ]) {
+      const { tx, statements } = fakeTx();
+      await createProject(tx, auth, { name: 'ACME Ltd', externalItemId });
+      expect(
+        statements.some((s) => s.text.startsWith('INSERT INTO app.projects')),
+        externalItemId,
+      ).toBe(true);
+    }
+  });
+});
+
 describe('createProject — the external item id', () => {
   const nfd = 'acme-café'.normalize('NFD');
 

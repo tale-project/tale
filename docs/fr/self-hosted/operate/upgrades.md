@@ -27,6 +27,8 @@ tale update --version <target-version> --dry-run
 tale update --version <target-version>
 ```
 
+Avant d’exécuter une version téléchargée, la CLI compare son SHA-256 au fichier `tale_checksums.txt` de cette release. Si la somme de contrôle diffère, ou si la release n’en fournit pas pour ta plateforme, la CLI refuse la version et conserve le programme actuel. Les releases jusqu’à v0.2.84 n’ont pas de fichier de sommes de contrôle : `tale update` ne peut donc pas les installer.
+
 La mise à jour remplace la CLI et synchronise les modèles du workspace, sans toucher aux conteneurs actifs. Si la synchronisation échoue, elle tente de remettre le programme à la version précédente du workspace. Vérifie les fichiers et la sortie avant de déployer.
 
 ## Prévisualiser et déployer

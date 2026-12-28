@@ -268,7 +268,22 @@ export interface ConnectorUsageSink {
 export type ConnectorCaller =
   | { kind: 'user'; userId: string }
   | { kind: 'system'; reason: string }
-  | { kind: 'workflow'; runId: string; nodeId: string };
+  | {
+      kind: 'workflow';
+      runId: string;
+      nodeId: string;
+      /** The subautomations the step sits inside, outermost first, each with
+       * the version this run walks; absent for a step of the run's own
+       * document. A native that lends what only one person may lend asks who
+       * saved each of them, not only the run's own version. */
+      documents?: readonly CallerDocument[];
+    };
+
+/** One automation document, by the name and version a run walks. */
+export interface CallerDocument {
+  name: string;
+  version: number;
+}
 
 interface CallerPolicy {
   /** Whether a `write` action must clear the approvals gate here. */

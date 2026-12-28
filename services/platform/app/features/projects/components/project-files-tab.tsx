@@ -46,6 +46,7 @@ import { DocumentDeleteDialog } from '@/app/features/documents/components/docume
 import { DocumentHistoryDialog } from '@/app/features/documents/components/document-history-dialog';
 import { DocumentPreviewDialog } from '@/app/features/documents/components/document-preview-dialog';
 import { DocumentRecordBadge } from '@/app/features/documents/components/document-record-badge';
+import { DocumentSourceIcon } from '@/app/features/documents/components/document-source-icon';
 import {
   useCreateFolder,
   useDeleteDocument,
@@ -79,6 +80,7 @@ import {
   useProject,
   useProjectDocuments,
   useProjectFolders,
+  useProjectSync,
 } from '../hooks/queries';
 import { ProjectCreateFolderDialog } from './project-create-folder-dialog';
 import {
@@ -299,6 +301,7 @@ export function ProjectFilesTab({
   const navigate = useNavigate();
   const policyLimits = useUploadPolicy(organizationId);
   const { project } = useProject(projectId);
+  const { sync, ...syncRead } = useProjectSync(projectId);
   const documentsRead = useProjectDocuments(projectId);
   const { documents, isLoading } = documentsRead;
   const foldersRead = useProjectFolders(projectId);
@@ -885,6 +888,13 @@ export function ProjectFilesTab({
             });
             return;
           }
+          if (code === 'DOCUMENT_SYNC_MANAGED') {
+            toast({
+              title: t('files.detachSyncManaged'),
+              variant: 'destructive',
+            });
+            return;
+          }
         }
         console.error('detachDocument failed', error);
         toast({
@@ -929,9 +939,14 @@ export function ProjectFilesTab({
                     defaultValue:
                       'A controlled file in this folder has an approved version, which is a retained record — move it out first.',
                   })
-                : t('files.folderDeleteFailed', {
-                    defaultValue: "Couldn't delete the folder",
-                  }),
+                : code === 'FOLDER_SYNC_MANAGED'
+                  ? t('files.folderDeleteSyncManaged', {
+                      defaultValue:
+                        'This folder is kept in step with a server — stop the sync before deleting it.',
+                    })
+                  : t('files.folderDeleteFailed', {
+                      defaultValue: "Couldn't delete the folder",
+                    }),
           variant: 'destructive',
         });
       }
@@ -1115,7 +1130,12 @@ export function ProjectFilesTab({
               disabled={isRetrying}
             />
           ) : null}
-          {canEdit ? (
+          {/* A file the project's own sync keeps stays in the project: taken
+              out, it would be published to the library and fail the sync at
+              every run. The server decides (`DOCUMENT_SYNC_MANAGED`); the row
+              does not offer what it would refuse. */}
+          {canEdit &&
+          !(sync !== null && doc.sourceProvider === sync.provider) ? (
             <Button
               variant="ghost"
               size="sm"
@@ -1194,15 +1214,19 @@ export function ProjectFilesTab({
                 })}
                 onClick={() => setCreateFolderParent({ parentId: folder._id })}
               />
-              <IconButton
-                icon={Trash2}
-                variant="ghost"
-                size="sm"
-                aria-label={t('files.folderDeleteAction', {
-                  defaultValue: 'Delete folder',
-                })}
-                onClick={() => setConfirmDeleteFolder(folder)}
-              />
+              {/* A folder the project's sync fills: a delete would only be
+                  redone by the next run, and the server refuses it. */}
+              {folder.inSyncedTree === true ? null : (
+                <IconButton
+                  icon={Trash2}
+                  variant="ghost"
+                  size="sm"
+                  aria-label={t('files.folderDeleteAction', {
+                    defaultValue: 'Delete folder',
+                  })}
+                  onClick={() => setConfirmDeleteFolder(folder)}
+                />
+              )}
             </>
           ) : null}
         </HStack>
@@ -1234,6 +1258,22 @@ export function ProjectFilesTab({
         : foldersUnavailable
           ? t('files.foldersLoadFailed')
           : t('files.refreshFailed');
+  // What the project's sync line says: the failure first (it is what the
+  // mark beside it is), then the files a run that went through left out (the
+  // mark beside it says why), then the pause an archive puts it in, else that
+  // it is kept in step.
+  const syncLine =
+    sync === null
+      ? null
+      : sync.status === 'failed'
+        ? sync.needsReauth
+          ? t('files.syncNeedsReconnect')
+          : t('files.syncFailed')
+        : sync.status === 'partial'
+          ? t('files.syncPartial', { count: sync.filesFailed ?? 0 })
+          : project?.archivedAt !== undefined
+            ? t('files.syncPaused')
+            : t('files.syncedFromServer');
   const retryTree = () => {
     // Onto the tree first: the alert that held focus goes once the reads
     // answer.
@@ -1258,6 +1298,43 @@ export function ProjectFilesTab({
       }
     >
       <FormSection>
+        {/* The project IS its server folder, so how the sync is doing is the
+            project's: a broken one opens its reason and the way back, as in
+            the library. The line says what is true of the sync now — kept in
+            step, failing, waiting to be reconnected, leaving files out, or
+            paused while the project is archived — in a live region, so a run
+            that changes it is announced. A read that failed is named, never a line that is
+            quietly missing. */}
+        {sync !== null ? (
+          <div role="status">
+            <HStack gap={2} align="center">
+              <DocumentSourceIcon
+                sourceProvider={sync.provider}
+                sourceMode="auto"
+                syncHealth={sync}
+                itemName={project?.name ?? ''}
+                ofProject
+              />
+              <Text as="span" variant="muted">
+                {syncLine}
+              </Text>
+            </HStack>
+          </div>
+        ) : null}
+        {syncRead.unavailable || syncRead.stale ? (
+          <CatalogLoadError
+            // Each failure is announced again; Try again keeps its node.
+            failureKey={syncRead.failureCount}
+            onFocusLost={focusTreeArea}
+            message={
+              syncRead.unavailable
+                ? t('files.syncLoadFailed')
+                : t('files.syncRefreshFailed')
+            }
+            onRetry={syncRead.retry}
+            isRetrying={syncRead.retrying}
+          />
+        ) : null}
         <div
           ref={treeAreaRef}
           role="group"

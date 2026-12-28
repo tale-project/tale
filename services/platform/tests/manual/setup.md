@@ -252,6 +252,94 @@ dashboard URL (`/dashboard/AbCd…/chat`).
 
   Re-running it reports the addresses that already exist; settings F15 stays
   the by-hand fallback.
+- **A WebDAV server for the file source** — knowledge F42–F45, B32–B33 and
+  A10 import from a WebDAV server. A Synology NAS with its WebDAV Server
+  package does it; so does this throwaway Apache `mod_dav` in a container (a
+  stand-in for the DSM WebDAV Server, which is probably built on it), with a Synology-style tree (`@eaDir`,
+  `#recycle`, an Office lock file) and one user, `nasuser` / `naspw`:
+
+  ```sh
+  mkdir -p /tmp/qa-nas/{conf,var} "/tmp/qa-nas/data/Shared/Contracts/2026" \
+    "/tmp/qa-nas/data/Shared/Contracts/@eaDir/Offer" "/tmp/qa-nas/data/Shared/#recycle"
+  printf 'Master agreement between Acme AG and Bravo GmbH.\n' > "/tmp/qa-nas/data/Shared/Contracts/Offer 2026.txt"
+  printf 'Annex A: price list\n' > "/tmp/qa-nas/data/Shared/Contracts/2026/Annex A.txt"
+  printf 'thumbnail' > "/tmp/qa-nas/data/Shared/Contracts/@eaDir/Offer/thumb.jpg"
+  printf 'deleted' > "/tmp/qa-nas/data/Shared/#recycle/old.txt"
+  printf 'lock' > '/tmp/qa-nas/data/Shared/Contracts/~$Offer 2026.txt'
+  docker run --rm httpd:2.4-alpine htpasswd -nbB nasuser naspw > /tmp/qa-nas/conf/htpasswd
+  cat > /tmp/qa-nas/conf/httpd.conf <<'EOF'
+  Listen 80
+  ServerName localhost
+  LoadModule mpm_event_module modules/mod_mpm_event.so
+  LoadModule authn_file_module modules/mod_authn_file.so
+  LoadModule authn_core_module modules/mod_authn_core.so
+  LoadModule authz_core_module modules/mod_authz_core.so
+  LoadModule authz_user_module modules/mod_authz_user.so
+  LoadModule auth_basic_module modules/mod_auth_basic.so
+  LoadModule dav_module modules/mod_dav.so
+  LoadModule dav_fs_module modules/mod_dav_fs.so
+  LoadModule unixd_module modules/mod_unixd.so
+  LoadModule mime_module modules/mod_mime.so
+  User daemon
+  Group daemon
+  ErrorLog /proc/self/fd/2
+  DavLockDB /var/dav/DavLock
+  DocumentRoot "/dav"
+  <Directory "/dav">
+    Dav On
+    DavDepthInfinity Off
+    AuthType Basic
+    AuthName "NAS"
+    AuthUserFile /conf/htpasswd
+    Require valid-user
+  </Directory>
+  EOF
+  chmod -R a+rwX /tmp/qa-nas/data /tmp/qa-nas/var
+  docker run -d --name qa-nas -p 5005:80 -v /tmp/qa-nas/data:/dav \
+    -v /tmp/qa-nas/conf:/conf -v /tmp/qa-nas/var:/var/dav \
+    httpd:2.4-alpine httpd -f /conf/httpd.conf -DFOREGROUND
+  ```
+
+  The address to enter is `http://127.0.0.1:5005` when the backend runs on
+  the host (`bun dev`), `http://host.docker.internal:5005` from the
+  `docker:dev` stack. A deployment refuses a private-network or plain-`http`
+  server until an administrator names its host, so put the host of that
+  address (what follows `http://`, without the port) in
+  `TALE_WEBDAV_SOURCE_HOSTS` in the backend's environment and recreate the
+  backend containers; the entrypoint resolves a name once, as the container
+  starts. An https server with a
+  self-signed certificate (knowledge B32) needs its certificate in
+  `NODE_EXTRA_CA_CERTS` (or `TALE_EXTRA_CA_CERTS_B64`) as well. Remove the
+  container with `docker rm -f qa-nas` afterwards.
+- **A WebDAV server that gives its folders an id** — automations F246–F251
+  and B49–B56 and projects F90–F98, B45 and B46 turn the folders of one
+  server folder into projects, and a folder is followed through a rename by the
+  id its server gives it, by its project and by the project's sync. The Apache `mod_dav` above gives none: a run against it
+  fails with **The server gives its folders no id** (AUTO-B51). A folder the
+  account may not read answers 401 there (AUTO-B56). A second
+  organization of the same Tale does: as an owner of it, create the folders
+  `Clients/Acme AG` (holding `Offer 2026.txt`) and `Clients/Beta GmbH`
+  (holding `Annex A.txt`) under Knowledge › Documents, generate a WebDAV app
+  password under Settings › API › WebDAV (AUTH-F26), and connect the first
+  organization's member to `https://<host>/dav/<second-org-slug>/documents/`
+  with that account's e-mail as the user name and the app password (KNOW-F42).
+  The boxes about whose connection a pass opens (automations F252, F253 and
+  B57–B61) also need three seats in the first organization: an
+  Admin, a Developer who is neither that Admin nor the member, and the member
+  who connects the NAS, who is an Editor. Projects F97 needs two of them: the
+  Editor, whom the Admin names in AUTO-F252's automation and whose connection
+  the projects' syncs run under, and the Admin, who changes the Editor's role
+  and seat, since nobody changes their own. AUTO-B60 names a second member who
+  connected the NAS too, and AUTO-B59 and AUTO-B61 a WebDAV sync of the same
+  server into the library (Knowledge › Documents › From a WebDAV server).
+  Name the host in `TALE_WEBDAV_SOURCE_HOSTS` as for the Apache server. Rename
+  and move the folders under Knowledge › Documents of the second organization:
+  Tale's own WebDAV server keeps a folder's id through both. The project's
+  sync finds a renamed folder by that id (projects F91, F94), and so it does
+  when the same server is connected again under another address (projects
+  F95): name a second host for it in `TALE_WEBDAV_SOURCE_HOSTS`, such as
+  `localhost` beside `127.0.0.1`, and connect to the address that uses it. A
+  throwaway Nextcloud container gives the same ids, if you prefer one.
 - **Sample upload artifacts** — an automation pack (the inline `workflow.yml`
   probe in automations.md Prerequisites, or zip a copy of a builtin pack under
   `configs/platform/custom/automations/`) for automations F8–F11, and a skill

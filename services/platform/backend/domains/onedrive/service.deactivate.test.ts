@@ -78,7 +78,9 @@ describe('sync-config deactivation settles a running marker [ODRIVE-R6]', () => 
   it('a hub-folder delete settles every config it deactivates', async () => {
     const { sql, statements } = recordingSql();
     await deactivateSyncConfigsForPath(sql, 'org-1', 'Reports');
-    expect(statements).toHaveLength(2);
+    // One statement per provider's config table: OneDrive, Google Drive and
+    // the WebDAV file source.
+    expect(statements).toHaveLength(3);
     for (const statement of statements) {
       expect(normalize(statement.text)).toContain(SETTLED_MARKER);
     }

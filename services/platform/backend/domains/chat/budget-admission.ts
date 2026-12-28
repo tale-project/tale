@@ -2,6 +2,7 @@ import type { Sql, TransactionSql } from 'postgres';
 
 import { AppError } from '../../../lib/shared/errors/app-error.ts';
 import {
+  budgetPolicyActive,
   type BudgetViolation,
   findBudgetViolation,
   loadBudgetSubject,
@@ -106,6 +107,12 @@ export interface ChatTurnAdmissionExclude {
  * read at call time, so a worker firing a parked or REST send measures them
  * as they are now. On its own this is the early answer a door gives before
  * anything runs; the guard is the open's `admitChatTurnSpend`.
+ *
+ * Every cap is a rule of the organization's budget policy, so without one
+ * on there is nothing to measure: the sender, its projects and the holds in
+ * flight are read only where a rule could bind them — a send of an
+ * organization with no budget costs one cached policy read, not five round
+ * trips before its reply can start.
  */
 export async function assertChatTurnBudget(
   sql: Sql | TransactionSql,
@@ -117,6 +124,7 @@ export async function assertChatTurnBudget(
     exclude?: ChatTurnAdmissionExclude;
   },
 ): Promise<void> {
+  if (!(await budgetPolicyActive(sql, args.organizationId))) return;
   const projectId =
     args.projectIds === undefined && args.threadId !== undefined
       ? await readThreadProjectId(sql, args.organizationId, args.threadId)

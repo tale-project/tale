@@ -214,11 +214,13 @@ const {
   drainHarnessWindow,
   classifyProviderExecFailure,
   classifyHarnessEnd,
+  classifyHarnessEndNamingError,
   harnessOutputTail,
   isSpendRefusal,
   removeStagedInstructions,
   removeStagedSubscription,
   spendRefusalReason,
+  turnVisionSpec,
 } = await import('./external_turn_shared');
 const { SessionNotFoundError } =
   await import('../node_only/sandbox/helpers/session_client');
@@ -629,6 +631,53 @@ describe('drainHarnessWindow end-of-turn rules', () => {
     }
   });
 
+  it('names the last error an OpenCode turn reported when it exits without a final event', async () => {
+    // OpenCode reports a provider timeout as an `error` event, retries (a new
+    // `step_start`, which drops the parser's held end) and then dies with
+    // exit code 1 and nothing on stderr: a customer's runs read only "exited
+    // unexpectedly (exit code 1)" while the gateway had logged each request
+    // cancelled at 300 s.
+    transport.replayComplete = true;
+    transport.stdout = ndjson([
+      { type: 'step_start', sessionID: 'ses_1' },
+      {
+        type: 'error',
+        error: {
+          name: 'APIError',
+          data: {
+            message: 'Timed out waiting for response headers after 300000ms',
+            statusCode: 504,
+          },
+        },
+      },
+      { type: 'step_start', sessionID: 'ses_1' },
+    ]);
+    transport.stderr = '';
+    transport.exitAfterStdout = true;
+    transport.exitCode = 1;
+
+    const result = await drainHarnessWindow({
+      sessionId: 'sandbox',
+      execId: 'opencode-dead',
+      harness: 'opencode',
+      windowMs: 50,
+    });
+
+    expect(result.kind).toBe('terminal');
+    if (result.kind === 'terminal') {
+      expect(result.ended).toBeUndefined();
+      expect(result.harnessError).toBe(
+        'Timed out waiting for response headers after 300000ms',
+      );
+      expect(classifyHarnessEndNamingError(result)).toEqual({
+        errored: true,
+        reason:
+          'The harness exited unexpectedly (exit code 1) without completing the turn. Last error it reported: Timed out waiting for response headers after 300000ms',
+        emptyAnswer: false,
+      });
+    }
+  });
+
   it('keeps a pi turn running when the window elapses mid-tool', async () => {
     transport.stdout = PI_MID_TOOL;
 
@@ -646,6 +695,52 @@ describe('drainHarnessWindow end-of-turn rules', () => {
       expect(result.timeline.map((part) => part.type)).toEqual(['tool-bash']);
       expect(result.agentSessionId).toBe('pi-live-session');
     }
+  });
+
+  it('keeps an OpenCode turn running past the summary that compacted it', async () => {
+    // Captured on OpenCode 1.18.34: the compaction's summary is a step that
+    // stops, then a synthetic part asks the model to go on. The process is
+    // still working there; ending the turn on that stop cut it 1.5 s later
+    // and handed the summary over as the report.
+    const lines = readFixture('opencode', 'compacted-turn').split('\n');
+    const resumed = lines.findIndex((line) => line.includes('"synthetic"'));
+    transport.stdout = `${lines.slice(0, resumed + 1).join('\n')}\n`;
+
+    const result = await drainHarnessWindow({
+      sessionId: 'sandbox',
+      execId: 'opencode-compacting',
+      harness: 'opencode',
+      windowMs: 2_500,
+    });
+
+    expect(result.kind).toBe('running');
+    expect(transport.cancelled).toEqual([]);
+  });
+
+  it('names the refusal that ended an OpenCode turn, with its status', async () => {
+    // OpenCode prints a refusal it gives up on as its only `error` and
+    // exits 1, with no step after it.
+    transport.stdout = `${readFixture('opencode', 'refused-turn')}\n`;
+    transport.exitAfterStdout = true;
+    transport.exitCode = 1;
+
+    const result = await drainHarnessWindow({
+      sessionId: 'sandbox',
+      execId: 'opencode-refused',
+      harness: 'opencode',
+      windowMs: 10_000,
+    });
+    if (result.kind !== 'terminal') {
+      throw new Error(`expected a terminal window, got ${result.kind}`);
+    }
+
+    expect(result.ended).toMatchObject({ isError: true, apiErrorStatus: 402 });
+    expect(isSpendRefusal(result.ended)).toBe(true);
+    expect(classifyHarnessEnd(result)).toEqual({
+      errored: true,
+      reason: 'Budget exceeded for this key',
+      emptyAnswer: false,
+    });
   });
 
   it('reaps an exec after a fatal replay protocol failure without publishing its prefix', async () => {
@@ -1909,5 +2004,132 @@ describe('a window that cannot reach the spawner', () => {
 
     expect(result.kind).toBe('running');
     expect(result).not.toHaveProperty('spawnerOutageSince');
+  });
+});
+
+describe('classifyHarnessEndNamingError — a harness that died after naming an error', () => {
+  const dead = { text: '', timeline: [], exited: true };
+  const crash =
+    'The harness exited unexpectedly (exit code 1) without completing the turn.';
+
+  it('puts the error it reported before what it wrote to stderr', () => {
+    expect(
+      classifyHarnessEndNamingError({
+        ...dead,
+        execResult: {
+          status: 'failed',
+          exitCode: 1,
+          durationMs: 1,
+          stdoutBase64: '',
+          stderrBase64: '',
+          truncated: { stdout: false, stderr: false },
+        },
+        harnessError: 'provider refused the request',
+        stderrTail: 'segfault',
+      }).reason,
+    ).toBe(
+      `${crash} Last error it reported: provider refused the request Last output: segfault`,
+    );
+  });
+
+  it('redacts a key and strips terminal escapes from the error it quotes, as it does the stderr tail', () => {
+    expect(
+      classifyHarnessEndNamingError({
+        ...dead,
+        harnessError:
+          '\u001b[31mIncorrect API key: sk-abcdefghijklmnop\u001b[0m\n rejected',
+      }).reason,
+    ).toBe(
+      'The harness exited unexpectedly without completing the turn. Last error it reported: Incorrect API key: [redacted] rejected',
+    );
+  });
+
+  it('cuts a long error to its head, as a finished turn’s error is cut', () => {
+    const reason = classifyHarnessEndNamingError({
+      ...dead,
+      harnessError: `${'x'.repeat(500)}TAIL`,
+    }).reason;
+    expect(reason).toContain(`${'x'.repeat(500)} …`);
+    expect(reason).not.toContain('TAIL');
+  });
+
+  it.each([[undefined], [''], ['   ']])(
+    'adds nothing when the harness named no error (%j)',
+    (harnessError) => {
+      expect(
+        classifyHarnessEndNamingError({
+          ...dead,
+          ...(harnessError === undefined ? {} : { harnessError }),
+        }).reason,
+      ).toBe('The harness exited unexpectedly without completing the turn.');
+    },
+  );
+  it('leaves the legacy classification as it was, the error unquoted', () => {
+    // The released automation flow reads the byte-bound original, which must
+    // keep answering as it did (tests/guards/automation-legacy-agent-flow).
+    expect(
+      classifyHarnessEnd({ ...dead, harnessError: 'provider refused' }).reason,
+    ).toBe('The harness exited unexpectedly without completing the turn.');
+  });
+
+  it('adds the error to a crash only: a finished, still-running or replay-gapped window reads as before', () => {
+    const finished = {
+      ...dead,
+      harnessError: 'provider refused',
+      ended: {
+        type: 'turn-ended' as const,
+        status: 'error' as const,
+        isError: true,
+      },
+    };
+    expect(classifyHarnessEndNamingError(finished)).toEqual(
+      classifyHarnessEnd(finished),
+    );
+    const running = {
+      ...dead,
+      exited: false,
+      harnessError: 'provider refused',
+    };
+    expect(classifyHarnessEndNamingError(running)).toEqual(
+      classifyHarnessEnd(running),
+    );
+    const gapped = {
+      ...dead,
+      harnessError: 'provider refused',
+      execResult: {
+        status: 'failed' as const,
+        exitCode: 1,
+        durationMs: 1,
+        stdoutBase64: '',
+        stderrBase64: '',
+        truncated: { stdout: false, stderr: false },
+        errorCode: 'OUTPUT_GAP',
+      },
+    };
+    expect(classifyHarnessEndNamingError(gapped)).toEqual(
+      classifyHarnessEnd(gapped),
+    );
+  });
+});
+
+describe('turnVisionSpec', () => {
+  it('hands no vision to a turn with neither a lane model nor the polyfill', () => {
+    expect(turnVisionSpec(undefined, undefined)).toEqual({});
+    expect(turnVisionSpec(undefined, false)).toEqual({});
+  });
+
+  it('hands the lane model, polyfilled or not', () => {
+    expect(turnVisionSpec('gw/qwen3-vl', true)).toEqual({
+      vision: { model: 'gw/qwen3-vl', polyfillReads: true },
+    });
+    expect(turnVisionSpec('gw/qwen3-vl', undefined)).toEqual({
+      vision: { model: 'gw/qwen3-vl', polyfillReads: false },
+    });
+  });
+
+  it('keeps a text-only model’s reads polyfilled with no lane model', () => {
+    expect(turnVisionSpec(undefined, true)).toEqual({
+      vision: { polyfillReads: true },
+    });
   });
 });

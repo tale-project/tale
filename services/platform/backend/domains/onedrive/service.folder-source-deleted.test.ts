@@ -259,3 +259,79 @@ describe('syncOneConfigWith — folder gone at the source [ODRIVE-R5]', () => {
     expect(runImport).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('syncOneConfigWith — a source that knows items by their path [WDSRC-R19]', () => {
+  it('fails the run and keeps the mirrors when the whole tree lists empty', async () => {
+    const { a, runImport } = adapter({
+      pathIdentity: true,
+      listFolderContents: () => Promise.resolve({ success: true, files: [] }),
+    });
+
+    await expect(syncOneConfigWith(fakeSql(), a, CONFIG)).rejects.toThrow(
+      /lists no files on the Fake Drive server, so its 1 synced document was kept.*stop syncing/s,
+    );
+    expect(purgeDocument).not.toHaveBeenCalled();
+    expect(runImport).not.toHaveBeenCalled();
+  });
+
+  it('keeps counting what it holds, and does not hold what it does not own', async () => {
+    const { a, runImport } = adapter({
+      pathIdentity: true,
+      listFolderContents: () => Promise.resolve({ success: true, files: [] }),
+    });
+
+    // A config that owns no mirror has nothing to keep: its empty folder syncs.
+    const result = await syncOneConfigWith(fakeSql(), a, {
+      ...CONFIG,
+      id: 'cfg-with-no-mirrors',
+    });
+    expect(result.deleted).toBe(0);
+    expect(runImport).toHaveBeenCalledTimes(1);
+    expect(purgeDocument).not.toHaveBeenCalled();
+  });
+
+  it('prunes what a listing that names other files no longer names, as ever', async () => {
+    const { a, runImport } = adapter({
+      pathIdentity: true,
+      listFolderContents: () =>
+        Promise.resolve({
+          success: true,
+          files: [{ id: 'f-9', name: 'new.txt', size: 3 }],
+        }),
+    });
+
+    const result = await syncOneConfigWith(fakeSql(), a, CONFIG);
+
+    expect(result.deleted).toBe(1);
+    expect(runImport).toHaveBeenCalledTimes(1);
+    expect(purgeDocument).toHaveBeenCalledTimes(1);
+  });
+
+  it('fails the run on a listing that failed, and removes nothing, whatever the folder probe says', async () => {
+    const { a, runImport } = adapter({
+      pathIdentity: true,
+      listFolderContents: () =>
+        Promise.resolve({
+          success: false,
+          error: 'The synced folder was not found on the server.',
+        }),
+      // The adapter of such a source never says `notFound`.
+      getFileMetadata: () =>
+        Promise.resolve({ success: false, error: 'was not found' }),
+    });
+
+    await expect(syncOneConfigWith(fakeSql(), a, CONFIG)).rejects.toThrow(
+      'The synced folder was not found on the server.',
+    );
+    expect(purgeDocument).not.toHaveBeenCalled();
+    expect(runImport).not.toHaveBeenCalled();
+  });
+
+  it('leaves a source that knows items by an id that survives a move as it was: an empty tree is an emptied folder', async () => {
+    const { a } = adapter({
+      listFolderContents: () => Promise.resolve({ success: true, files: [] }),
+    });
+    const result = await syncOneConfigWith(fakeSql(), a, CONFIG);
+    expect(result.deleted).toBe(1);
+  });
+});

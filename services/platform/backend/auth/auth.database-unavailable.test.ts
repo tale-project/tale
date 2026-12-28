@@ -111,10 +111,14 @@ describe('Better Auth’s session read when the database is unavailable', () => 
       return { thrown, cause: databaseUnavailableCause(thrown) };
     });
 
-    // What the error handlers receive: no cause, just a 500.
-    expect(outcome.thrown).toMatchObject({ statusCode: 500 });
-    expect(outcome.thrown).not.toHaveProperty('cause');
-    // What they can still find: the database error Better Auth logged.
+    // What the error handlers receive: a 500 with the adapter's error as its
+    // cause (since 1.7.16), a node-postgres socket error that does not say
+    // "database" on its own.
+    expect(outcome.thrown).toMatchObject({
+      statusCode: 500,
+      cause: { code: 'ECONNREFUSED' },
+    });
+    // What they find: the database error Better Auth logged.
     expect(outcome.cause).toMatchObject({ code: 'ECONNREFUSED' });
     // Logged as one warn line, not an error stack per request. Better Auth
     // colours its prefix when the terminal takes colour (CI does), so the

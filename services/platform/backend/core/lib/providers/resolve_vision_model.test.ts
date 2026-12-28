@@ -699,4 +699,55 @@ describe('resolveTurnVisionModel', () => {
       }),
     ).resolves.toBeNull();
   });
+
+  it('keeps a TEXT-ONLY serving model’s reads polyfilled when no vision model is reachable', async () => {
+    // A self-hosted text model and nothing that reads images: the lane has
+    // no model, and the serving model's own PDF and image reads are still
+    // kept from it — a native read would send it a block it answers with a
+    // 400, failing the turn and every retry of the same conversation.
+    mockProviders([provider('alpha')]);
+    mockedCatalog.mockResolvedValue([
+      entry({ id: 'text-only', vision: false, inputPrice: 1 }),
+    ]);
+    const ctx = fakeCtx({ alpha: { authMethod: 'env', status: 'active' } });
+    await expect(
+      resolveTurnVisionModel(ctx, 'org_1', {
+        providerSlug: 'alpha',
+        modelId: 'text-only',
+      }),
+    ).resolves.toEqual({ model: null, polyfillReads: true });
+  });
+
+  it('leaves a serving model the catalog does not list as it was, with no vision model reachable', async () => {
+    // Nothing records whether it sees images: it keeps its native reads.
+    mockProviders([provider('alpha')]);
+    mockedCatalog.mockResolvedValue([
+      entry({ id: 'text-only', vision: false, inputPrice: 1 }),
+    ]);
+    const ctx = fakeCtx({ alpha: { authMethod: 'env', status: 'active' } });
+    await expect(
+      resolveTurnVisionModel(ctx, 'org_1', {
+        providerSlug: 'alpha',
+        modelId: 'unlisted-model',
+      }),
+    ).resolves.toBeNull();
+  });
+
+  it('keeps the polyfill without a model when the lane resolution throws after the catalog was read', async () => {
+    mockProviders([provider('alpha')]);
+    mockedCatalog.mockResolvedValue([
+      entry({ id: 'text-only', vision: false, inputPrice: 1 }),
+    ]);
+    const ctx = fakeCtx({ alpha: { authMethod: 'api-key', status: 'active' } });
+    vi.spyOn(ctx, 'runQuery').mockImplementation(async (_ref, args) => {
+      if (args.policyType) return null;
+      throw new Error('private credential path');
+    });
+    await expect(
+      resolveTurnVisionModel(ctx, 'org_1', {
+        providerSlug: 'alpha',
+        modelId: 'text-only',
+      }),
+    ).resolves.toEqual({ model: null, polyfillReads: true });
+  });
 });

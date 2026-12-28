@@ -432,6 +432,10 @@ export interface TaskPayloads {
   'google_drive.sync_scan': Record<string, never>;
   /** Reconcile one Google Drive sync config (claim-fenced). */
   'google_drive.sync_config': { organizationId: string; configId: string };
+  /** 15-min WebDAV file-source sync scan (same engine as OneDrive's). */
+  'webdav.sync_scan': Record<string, never>;
+  /** Reconcile one WebDAV sync config (claim-fenced). */
+  'webdav.sync_config': { organizationId: string; configId: string };
   /** 5-min website crawl scheduler tick (the 0.4 cron). */
   'websites.scan_due': Record<string, never>;
   /** One continuation link of a domain scan — the reused engine body
@@ -498,6 +502,14 @@ export interface AgentRetryPayload {
   /** The checks a retry took while its agent was busy, on a check an
    * earlier image queued; read by nothing. */
   agentBusyWaits?: number;
+  /** The checks this retry already took while a gate of its agent's
+   * dispatch held the task (TASK-R88): its next check waits longer, and
+   * only the first tells the task's timeline. */
+  gateHeldChecks?: number;
+  /** When a gate first held this retry (epoch ms): past
+   * `GATE_HELD_RETRY_LIMIT_MS` the retry gives up and the task goes back to
+   * ready work. */
+  gateHeldSince?: number;
 }
 
 export interface TaskQueueOptions {
@@ -518,9 +530,9 @@ export interface TaskQueueOptions {
    */
   heartbeatSeconds?: number;
   /**
-   * pg-boss queue policy. The default (`standard`) treats `singletonKey` as a
-   * throttling label only — dedup by key needs `short` (at most ONE QUEUED
-   * job per key). Set it where an upstream retries a delivery we have already
+   * pg-boss queue policy. Under the default (`standard`) a `singletonKey`
+   * dedups nothing without a time window — dedup by key needs `short` (at
+   * most ONE QUEUED job per key). Set it where an upstream retries a delivery we have already
    * accepted, and give every job on that queue a key, or keyless jobs share
    * the default key and shut each other out. `exclusive` goes further: at
    * most one job per key queued OR active, so a send while one runs is
@@ -541,8 +553,8 @@ export const TASK_QUEUE_OPTIONS: Record<TaskIdentifier, TaskQueueOptions> = {
     expireInSeconds: 300,
     // Dedup by key: both enqueue sites (org-create and the reprovision
     // sweep) pass `org-scaffold:<slug>`, and under the default `standard`
-    // policy their keys were a throttling label only — a burst of creates
-    // for one org queued a scaffold each.
+    // policy their keys deduped nothing — a burst of creates for one org
+    // queued a scaffold each.
     policy: 'short',
   },
   'org.cleanup_files': {
@@ -852,6 +864,27 @@ export const TASK_QUEUE_OPTIONS: Record<TaskIdentifier, TaskQueueOptions> = {
   'onedrive.sync_config': { retryLimit: 0, expireInSeconds: 1800 },
   'google_drive.sync_scan': { retryLimit: 1, expireInSeconds: 300 },
   'google_drive.sync_config': { retryLimit: 0, expireInSeconds: 1800 },
+  'webdav.sync_scan': { retryLimit: 1, expireInSeconds: 300 },
+  // At-most-once per scan round, like the drives' syncs, but a run is read
+  // off a server somebody else runs: a first fill of a share of thousands of
+  // files takes hours, so the expiry is the time limit of a run, which stops
+  // starting files at it (`job.signal`) and goes on at the next scan. The
+  // claim on the config row fences a second run of the same sync. The
+  // heartbeat tells a killed worker's run apart within about two minutes: an
+  // organization's running syncs are counted from the active jobs of its group
+  // (`TASK_JOB_GROUP`), and a dead worker's would otherwise hold its share
+  // until the expiry. One QUEUED job per sync (`short`): the scan offers every
+  // sync a job every quarter of an hour, and a sync may wait for hours behind
+  // its organization's slots, so under the default policy (a key alone dedups
+  // nothing: pg-boss throttles by a key only with a time window) each scan
+  // stacked one more job per sync, every one a whole walk of the server once
+  // it came up.
+  'webdav.sync_config': {
+    retryLimit: 0,
+    expireInSeconds: 21_600,
+    heartbeatSeconds: 60,
+    policy: 'short',
+  },
   'websites.scan_due': { retryLimit: 1, expireInSeconds: 240 },
   // At-most-once per attempt: the pipeline classifies its own errors and
   // self-chains retries; the single-flight lease on the row fences dupes.
@@ -928,6 +961,10 @@ export const TASK_WORKER_SLOT_QUEUES: ReadonlySet<string> =
     // The read a message waits for: one file per slot, so a long document
     // never holds the next person's.
     'rag.read_file',
+    // A sync reads a server somebody else runs: a first fill takes hours and
+    // a server that is away makes each run wait out its dial. Batched, one
+    // slow sync held its batch-mates' slots and every sync queued after it.
+    'webdav.sync_config',
   ]);
 
 /**
@@ -945,6 +982,7 @@ export const TASK_JOB_GROUP: {
   'automation.step': (payload) => payload.organizationId,
   'task.agent_native': (payload) => payload.organizationId,
   'rag.read_file': (payload) => payload.organizationId,
+  'webdav.sync_config': (payload) => payload.organizationId,
 };
 
 /**
@@ -966,12 +1004,23 @@ export const NATIVE_RUNS_PER_ORG = 4;
 export const READS_PER_ORG = 2;
 
 /**
+ * How many WebDAV syncs one organization runs at once across every worker.
+ * A sync can hold its slot for hours, reading a server the organization's
+ * members point it at, and the slots are shared by every organization: a
+ * first fill of forty projects, or a server that is away for each of five
+ * hundred, must not take every slot while another organization's syncs wait.
+ * The sync past the limit waits its turn in the queue.
+ */
+export const WEBDAV_SYNCS_PER_ORG = 4;
+
+/**
  * How many jobs of one group a queue runs at once across all workers, or
  * `undefined` for no limit. Automation steps take the operator's
  * AUTOMATION_ORG_CONCURRENCY, so one organization's burst of runs cannot
  * take every worker's step slots while another organization's runs wait
  * behind it; 0 turns the limit off. Native task runs take the fixed
- * {@link NATIVE_RUNS_PER_ORG}, document reads the fixed {@link READS_PER_ORG}.
+ * {@link NATIVE_RUNS_PER_ORG}, document reads the fixed {@link READS_PER_ORG},
+ * WebDAV syncs the fixed {@link WEBDAV_SYNCS_PER_ORG}.
  */
 export function queueGroupConcurrency(
   name: string,
@@ -979,6 +1028,7 @@ export function queueGroupConcurrency(
 ): number | undefined {
   if (name === 'task.agent_native') return NATIVE_RUNS_PER_ORG;
   if (name === 'rag.read_file') return READS_PER_ORG;
+  if (name === 'webdav.sync_config') return WEBDAV_SYNCS_PER_ORG;
   if (name !== 'automation.step') return undefined;
   const limit = options.automationOrgConcurrency;
   return limit !== undefined && limit > 0 ? limit : undefined;

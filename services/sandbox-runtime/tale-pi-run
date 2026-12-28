@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/local/bin/python3 -I
 """Tale sandbox wrapper for Pi — stages per-exec config, then runs
 `pi --mode json` (NDJSON on stdout, passed through).
 
@@ -6,8 +6,9 @@ The platform adapter (pi/adapter.ts) sends ONE JSON object on stdin:
   {"prompt": ..., "system_prompt"?: ..., "models"?: {...}, "settings"?: {...},
    "mcp"?: {"mcpServers": {...}}}
 and pi/parse.ts normalizes the CLI's JSON event stream into AgentEvent[]. The
-wrapper exists because four inputs have no safe CLI flag and must be ON DISK
-before the CLI starts (verified @earendil-works/pi-coding-agent 1.0.1):
+wrapper exists because four inputs must be ON DISK before the CLI starts, and
+three of them have no CLI flag at all (verified
+@earendil-works/pi-coding-agent 1.0.1):
 
   - models.json (managed gateway provider: baseUrl <gateway>/openai/v1 +
     apiKey "$TALE_GATEWAY_TOKEN" env interpolation, so the file never holds
@@ -20,9 +21,12 @@ before the CLI starts (verified @earendil-works/pi-coding-agent 1.0.1):
     environment when it starts the server) — same per-exec dir, the
     user-level file Pi reads without asking for project trust. Written only
     when the turn mounts a server.
-  - the system-prompt APPEND — staged as <config dir>/APPEND_SYSTEM.md,
-    which Pi auto-discovers and APPENDS to its default system prompt
-    (SYSTEM.md would replace it and drop the defaults).
+  - the system-prompt APPEND, which Pi adds to its default system prompt —
+    staged as <stage dir>/instructions.md, outside the config dir, and
+    handed over as `--append-system-prompt <that path>`: Pi reads a path
+    that exists as the file's contents, so the text stays off argv. Given
+    on the command line, the append is exactly the platform's: Pi then
+    looks for no APPEND_SYSTEM.md file at all.
 
 Sessions stay OUT of the per-exec dir: PI_CODING_AGENT_SESSION_DIR pins them
 to a stable HOME path so `--resume <id>` (Pi `--session <id>`) finds prior
@@ -31,9 +35,28 @@ homedir path independent of the config-dir override.
 
 The prompt itself rides the CLI's stdin — Pi's native headless prompt
 source — never argv (process lists leak argv, and a leading-dash prompt would
-parse as a flag). `--approve` trusts the workspace's project-local files for
-the run: the container is the safety boundary (parity with Claude Code
-bypassPermissions / Gemini yolo).
+parse as a flag).
+
+Pi runs with `--no-approve`, trusting none of the workspace's own Pi
+configuration: its .pi/settings.json, .pi/mcp.json, extensions and packages,
+prompt templates, themes, SYSTEM.md and APPEND_SYSTEM.md stay unread, and the
+turn runs on the configuration staged here. The workspace's skills are
+guidance the agent reads, as its AGENTS.md is (which Pi loads either way): the
+wrapper names the directories a trusted Pi searches for them — .pi/skills, and
+.agents/skills in the working directory and each parent up to the
+repository's root — with `--skill`, so they still load.
+
+The wrapper runs as the image's own Python, named by its shebang, in
+isolated mode (`-I`): no PYTHON* variable of the exec's environment, no
+user site-packages (nor a `.pth` file there, which Python would run at
+startup) and not the script's own directory reach the interpreter that
+carries the keys' descriptor. It imports the standard library alone. It starts
+Pi as the image's own node on Pi's script, both by absolute path: no `env`
+runs between them, and no program found earlier on PATH. The turn's keys
+reach node on a descriptor through the harness guard (keysGuard in Pi's
+harness.yml): it carries the descriptor through this wrapper (keysGuard.via),
+made non-dumpable before any Python runs, and closes it in any other program,
+an `env` among them.
 
 The wrapper then becomes the CLI (exec, same pid) instead of waiting for it,
 so no Python process stays resident for the turn: the CLI's exit status and
@@ -54,6 +77,11 @@ import signal
 import sys
 import tempfile
 from typing import NoReturn
+
+# The node Pi runs on in the runtime image.
+PI_NODE = "/opt/node/bin/node"
+# A script node runs through `env` or by its path.
+NODE_SHEBANG = re.compile(rb"#![ \t]*(?:/usr/bin/env[ \t]+node|/\S*/node)[ \t]*\r?\n?")
 
 # tale-pi-<pid of the exec that staged it>-<mkdtemp suffix>
 STAGE_DIR = re.compile(r"tale-pi-(?P<pid>[1-9][0-9]{0,6})-[A-Za-z0-9_]+")
@@ -122,6 +150,34 @@ def remove_ended_stage_dirs(tmp: str) -> None:
             print(f"[tale-pi-run] config cleanup failed: {exc}", file=sys.stderr)
 
 
+def workspace_skill_dirs(workdir: str, home: str) -> list[str]:
+    """The workspace's skill directories, the ones Pi searches in a project
+    it trusts (1.0.1 and 1.6.0 alike): .pi/skills in the working directory,
+    and .agents/skills in the working directory and each parent up to the
+    repository's root, the first that holds .git (up to / outside one). The
+    user's own ~/.agents/skills is none of them: Pi loads it whatever the
+    trust. Only directories that exist, nearest first."""
+    start = os.path.realpath(workdir)
+    root = start
+    while not os.path.exists(os.path.join(root, ".git")):
+        parent = os.path.dirname(root)
+        if parent == root:
+            break
+        root = parent
+    found = [os.path.join(start, ".pi", "skills")]
+    current = start
+    while True:
+        found.append(os.path.join(current, ".agents", "skills"))
+        parent = os.path.dirname(current)
+        if current == root or parent == current:
+            break
+        current = parent
+    user = os.path.realpath(os.path.join(home, ".agents", "skills"))
+    return [
+        path for path in found if os.path.isdir(path) and os.path.realpath(path) != user
+    ]
+
+
 def stdin_from(prompt: str) -> None:
     """Make the prompt this process's stdin, for the CLI to read to its end.
     An anonymous temporary file holds it: nothing named is left to remove,
@@ -131,6 +187,27 @@ def stdin_from(prompt: str) -> None:
         staged.flush()
         staged.seek(0)
         os.dup2(staged.fileno(), 0)
+
+
+def node_command(cmd: list[str], env: dict) -> list[str]:
+    """`cmd` as node itself runs it, when its program is a node script: the
+    image's node (any node on PATH where the image's is missing), on the
+    script as PATH finds it. Otherwise `cmd` as it is."""
+    path = env.get("PATH")
+    found = shutil.which(cmd[0], path=path)
+    if found is None:
+        return cmd
+    try:
+        with open(os.path.realpath(found), "rb") as script:
+            first = script.readline(256)
+    except OSError:
+        return cmd
+    if NODE_SHEBANG.fullmatch(first) is None:
+        return cmd
+    node = PI_NODE if os.access(PI_NODE, os.X_OK) else shutil.which("node", path=path)
+    if node is None:
+        return cmd
+    return [os.path.abspath(node), os.path.abspath(found), *cmd[1:]]
 
 
 def become(cmd: list[str], workdir: str, env: dict) -> NoReturn:
@@ -193,10 +270,12 @@ def main() -> int:
                 os.path.join(agent_dir, "models.json"), "w", encoding="utf-8"
             ) as f:
                 json.dump(models, f)
+        instructions = None
         if system_prompt is not None:
-            with open(
-                os.path.join(agent_dir, "APPEND_SYSTEM.md"), "w", encoding="utf-8"
-            ) as f:
+            # Outside the config dir: Pi must find no APPEND_SYSTEM.md of
+            # ours to discover; it reads this file because argv names it.
+            instructions = os.path.join(stage_dir, "instructions.md")
+            with open(instructions, "w", encoding="utf-8") as f:
                 f.write(system_prompt)
         if mcp is not None:
             with open(os.path.join(agent_dir, "mcp.json"), "w", encoding="utf-8") as f:
@@ -215,21 +294,29 @@ def main() -> int:
             "pi",
             "--mode",
             "json",
-            "--approve",
+            # None of the workspace's own Pi configuration (module doc).
+            "--no-approve",
         ]
+        # The workspace's skills still load, named here.
+        for skills in workspace_skill_dirs(args.workdir, home):
+            cmd += ["--skill", skills]
         if args.provider:
             cmd += ["--provider", args.provider]
         if args.model:
             cmd += ["--model", args.model]
         if args.resume:
             cmd += ["--session", args.resume]
+        # Only a file that was written: Pi would append a path that does
+        # not exist as literal text.
+        if instructions is not None:
+            cmd += ["--append-system-prompt", instructions]
 
         # stdout/stderr stay as they are: the CLI's JSON event stream goes
         # straight to the platform's stdout reader; human noise stays on
         # stderr. Once `become` succeeds the CLI runs in this process, and
         # nothing below happens.
         stdin_from(prompt)
-        become(cmd, args.workdir, env)
+        become(node_command(cmd, env), args.workdir, env)
     except FileNotFoundError as exc:
         return fail(f"pi not installed or file missing: {exc}")
     except Exception as exc:  # noqa: BLE001 — surface anything as a run error

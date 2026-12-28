@@ -33,7 +33,7 @@ vi.mock('@/app/hooks/use-backend-query', () => ({
       'members/queries:listByOrganization': state.members,
       'automations/queries:listAutomations': [],
       'projects/queries:listProjectAgents': [],
-      'projects/queries:listServingAgents': [],
+      'projects/queries:listServingAgents': { agents: [], history: [] },
     };
     return { data: answers[name], isLoading: false };
   },

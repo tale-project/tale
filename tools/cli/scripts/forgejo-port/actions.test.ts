@@ -1,9 +1,12 @@
 import { describe, expect, test } from 'bun:test';
 
+import { parse } from 'yaml';
+
 import {
   ACTIONS,
   DOWNLOAD_ARTIFACT,
   UPLOAD_ARTIFACT,
+  anonymousGithubClone,
   externalActions,
   registryLogin,
   replaceText,
@@ -237,6 +240,67 @@ jobs:
     expect(text).toContain('REGISTRY: git.tale.dev');
     expect(text).toContain('password: ${{ secrets.CI_PACKAGES_TOKEN }}');
     expect(text).toContain('password: ${{ secrets.HUB }}');
+  });
+});
+
+describe('anonymousGithubClone', () => {
+  const RESET = {
+    GIT_CONFIG_COUNT: '1',
+    GIT_CONFIG_KEY_0: 'http.https://github.com/.extraheader',
+    GIT_CONFIG_VALUE_0: '',
+  };
+
+  test("resets github.com's auth header in a job that installs Trivy, and in no other", () => {
+    for (const action of ['trivy-action', 'setup-trivy']) {
+      const { text, report } = run(
+        wf(
+          `      - uses: aquasecurity/${action}@${SHA}
+  b:
+    runs-on: ubuntu-latest
+    env:
+      KEEP: 'yes'
+    steps:
+      - uses: aquasecurity/${action}@${SHA}
+  c:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@${SHA}
+`,
+        ),
+        { rules: [anonymousGithubClone] },
+      );
+      const jobs = parse(text).jobs;
+      expect(jobs.a.env).toEqual(RESET);
+      expect(jobs.b.env).toEqual({ KEEP: 'yes', ...RESET });
+      expect(jobs.c.env).toBeUndefined();
+      expect(report.changes.map((change) => change.at)).toEqual([
+        'jobs.a.env',
+        'jobs.b.env',
+      ]);
+      // A new `env` comes before the steps it is for, with the reason above it.
+      expect(text).toContain('# Trivy is installed from a clone of github.com');
+      expect(text.indexOf('GIT_CONFIG_COUNT')).toBeLessThan(
+        text.indexOf('steps:'),
+      );
+    }
+  });
+
+  test('says so where the workflow sets git config of its own, and leaves the job alone', () => {
+    const uses = `      - uses: aquasecurity/trivy-action@${SHA}\n`;
+    for (const source of [
+      wf(uses, "env:\n  GIT_CONFIG_COUNT: '1'\n"),
+      wf(uses).replace(
+        '    steps:',
+        "    env:\n      GIT_CONFIG_COUNT: '2'\n    steps:",
+      ),
+    ]) {
+      const { text, report } = run(source, { rules: [anonymousGithubClone] });
+      expect(report.warnings.map((warning) => warning.rule)).toEqual([
+        'anchor',
+      ]);
+      expect(report.changes).toEqual([]);
+      expect(text).not.toContain('GIT_CONFIG_KEY_0');
+    }
   });
 });
 

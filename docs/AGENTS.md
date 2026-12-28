@@ -7,6 +7,8 @@ reference lives in [`services/docs/tests/AGENTS.md`](../services/docs/tests/AGEN
 
 ## The tree
 
+- README images: `docs/assets/` — what the root READMEs show (`bun run readme:assets` writes
+  them from the docs captures). Not site content.
 - Content: `docs/{en,de,fr}/` — three full mirrors; `en` is the source of truth. A sparse `de-CH`
   regional tree is supported (override only pages whose wording genuinely differs from `de`).
 - Navigation: [`docs/nav.json`](nav.json) — sidebar order is array order; `label` values are i18n

@@ -11,10 +11,18 @@
 
 import path from 'node:path';
 
+import { PROJECT_SHARED_TEAMS_MAX } from '@tale/shared/schemas/projects';
 import { afterEach, describe, expect, it } from 'vitest';
+import { z } from 'zod';
 
 import { loadConnectorDefinitions } from '../connectors/catalog';
+import type { NativeConnectorContext } from '../connectors/dispatcher';
 import { inProcessLiveRunner } from '../connectors/in-process-live';
+import {
+  folderProjectsNatives,
+  type FolderProjectsFolder,
+  type FolderProjectsRun,
+} from '../connectors/natives/platform-folder-projects';
 import { loadConnectors } from '../connectors/registry';
 import { execute } from '../engine/core/execute';
 import { setCodeRunner } from '../engine/core/runner';
@@ -22,7 +30,11 @@ import { nodeTypes, registerNodeType } from '../engine/core/slots';
 import type { Automation, NodeDef } from '../engine/core/types';
 import { compileSchema } from '../engine/core/validate/schema';
 import { nodeVmRunner } from '../engine/runners/node-vm';
-import { loadAutomationTemplates } from './templates';
+import {
+  instantiateTemplate,
+  loadAutomationTemplates,
+  templateAnswerIssues,
+} from './templates';
 
 const REPO = path.join(
   path.dirname(new URL(import.meta.url).pathname),
@@ -37,10 +49,14 @@ const templates = loadAutomationTemplates({
   packsRoot: path.join(REPO, 'configs/platform/custom'),
 });
 
-function documentOf(slug: string): Automation {
+function templateOf(slug: string): (typeof templates)[number] {
   const found = templates.find((template) => template.slug === slug);
   if (found === undefined) throw new Error(`no shipped template "${slug}"`);
-  return found.automation;
+  return found;
+}
+
+function documentOf(slug: string): Automation {
+  return templateOf(slug).automation;
 }
 
 /** The document with one step's input changed, as an answer would. */
@@ -692,5 +708,319 @@ describe('issue triage scores an issue again only once it changed [AUTO-R77]', (
     expect(effectsOf(result, 'automation.save_position')[0]).toMatchObject({
       key: 'tale/website',
     });
+  });
+});
+
+const FOLDER_PROJECTS = 'folder-projects/sync-projects';
+
+/**
+ * The platform's side of a pass over two NAS folders, held in memory: what
+ * its projects and syncs are as the passes so far made them. The step is
+ * answered by the native that answers it in production, over this platform,
+ * so the counts of a run are the native's and no stand-in's: what is held
+ * here is that the template's document asks the native the right thing, and
+ * that what it asks is idempotent (the native's own rules are `CONN-R37`).
+ */
+function platformOfTwoFolders(options: { connected?: boolean } = {}) {
+  const baseUrl = 'https://nas.example.com';
+  const folders: FolderProjectsFolder[] = ['Acme AG', 'Beta GmbH'].map(
+    (name, at) => ({
+      name,
+      path: `/Clients/${name}`,
+      remoteId: `oc-fileid:${1001 + at}`,
+      externalItemId: `webdav-folder:8d8127cc143d8dca#oc-fileid%3A${1001 + at}`,
+    }),
+  );
+  const projects = new Map<
+    string,
+    { id: string; name: string; teamIds: readonly string[] }
+  >();
+  const syncs = new Map<
+    string,
+    { member: string; path: string; remoteId: string; parentPath: string }
+  >();
+  const run: FolderProjectsRun = {
+    listFolders: () =>
+      Promise.resolve(
+        options.connected === false
+          ? {
+              ok: false,
+              refusal: {
+                kind: 'not_connected',
+                detail: 'The member has not connected a WebDAV server.',
+              },
+            }
+          : {
+              ok: true,
+              parentPath: '/Clients',
+              baseUrl,
+              scope: '8d8127cc143d8dca',
+              idSupport: 'provided',
+              truncated: false,
+              folders,
+            },
+      ),
+    mayMemberSync: () => Promise.resolve({ ok: true }),
+    checkBaseFolder: () => Promise.resolve({ ok: true }),
+    checkFolder: () => Promise.resolve({ ok: true }),
+    findProjects: (keys) =>
+      Promise.resolve(
+        new Map(
+          keys.flatMap((key) => {
+            const project = projects.get(key);
+            return project === undefined
+              ? []
+              : [[key, { ...project, archived: false }] as const];
+          }),
+        ),
+      ),
+    createProject: ({ externalItemId, name, teamIds }) => {
+      const id = `proj_${projects.size + 1}`;
+      projects.set(externalItemId, { id, name, teamIds });
+      return Promise.resolve({ ok: true, projectId: id });
+    },
+    renameProject: ({ projectId, name }) => {
+      for (const project of projects.values()) {
+        if (project.id === projectId) project.name = name;
+      }
+      return Promise.resolve({ ok: true });
+    },
+    ensureSync: ({ member, projectId, folder, parentPath }) => {
+      const status = syncs.has(projectId) ? 'existing' : 'created';
+      if (status === 'created') {
+        syncs.set(projectId, { member, ...folder, parentPath });
+      }
+      return Promise.resolve({ ok: true, status });
+    },
+    boundProjects: ({ member, parentPath }) =>
+      Promise.resolve(
+        [...syncs.entries()]
+          .filter(
+            ([, sync]) =>
+              sync.member === member && sync.parentPath === parentPath,
+          )
+          .flatMap(([projectId, sync]) => {
+            const project = [...projects.values()].find(
+              (entry) => entry.id === projectId,
+            );
+            return project === undefined
+              ? []
+              : [
+                  {
+                    projectId,
+                    projectName: project.name,
+                    archived: false,
+                    remoteId: sync.remoteId,
+                    remotePath: sync.path,
+                  },
+                ];
+          }),
+      ),
+    archiveProject: () => Promise.resolve({ ok: true }),
+  };
+  const natives = folderProjectsNatives({
+    forRun: () => Promise.resolve({ ok: true, run }),
+  });
+  const step = {
+    organizationId: 'org_1',
+    credentialId: 'platform',
+    authMethod: 'platform',
+    idempotencyKey: 'run_1/sync/0/0',
+    caller: { kind: 'workflow', runId: 'run_1', nodeId: 'sync' },
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the parts of a native call this native reads
+  } as NativeConnectorContext;
+  standIn('folder-projects.sync', (input) =>
+    natives['folder-projects.sync'](input, step),
+  );
+  return { projects, syncs };
+}
+
+/** What a schedule sends: its wrapper over the trigger's fixed input. */
+function scheduledInput(instance: ReturnType<typeof instantiateTemplate>) {
+  return { trigger: 'schedule', firedAt: FIRED, ...instance.trigger?.input };
+}
+
+describe('projects from folders is made with what is known, and waits for the rest [AUTO-R78]', () => {
+  it('asks for the member alone: the base folder, the teams and the choice for a gone folder may stay as they are', () => {
+    const template = templateOf(FOLDER_PROJECTS);
+    expect(templateAnswerIssues(template, { member: 'user_mia' })).toEqual([]);
+    expect(
+      templateAnswerIssues(template, { member: 'user_mia', baseFolder: '  ' }),
+    ).toEqual([]);
+    expect(
+      templateAnswerIssues(template, {}).map((problem) => [
+        problem.field,
+        problem.code,
+      ]),
+    ).toEqual([['member', 'required']]);
+  });
+
+  it('lets the trigger name as many teams as a project’s audience holds', () => {
+    // The step takes the same number (CONN-R37), so a template that allowed
+    // more would fail every run the trigger sent them to.
+    const inputs = z
+      .object({
+        properties: z.object({ teamIds: z.object({ maxItems: z.number() }) }),
+      })
+      .parse(documentOf(FOLDER_PROJECTS).inputs);
+    expect(inputs.properties.teamIds.maxItems).toBe(
+      PROJECT_SHARED_TEAMS_MAX + 1,
+    );
+  });
+
+  it('leaves the base folder empty in the trigger, where every run reads it', () => {
+    const { trigger, document } = instantiateTemplate(
+      templateOf(FOLDER_PROJECTS),
+      { name: 'nas-projects', answers: { member: 'user_mia' } },
+    );
+    expect(trigger?.kind).toBe('schedule');
+    expect(trigger?.input).toEqual({
+      member: 'user_mia',
+      baseFolder: '',
+      teamIds: [],
+      onFolderGone: 'leave',
+    });
+    // Nothing the person answers is written into the version itself.
+    expect(JSON.stringify(document.nodes)).not.toContain('user_mia');
+  });
+
+  it('succeeds with no base folder, does nothing and says it is not set up, so the schedule never counts it', async () => {
+    const instance = instantiateTemplate(templateOf(FOLDER_PROJECTS), {
+      name: 'nas-projects',
+      answers: { member: 'user_mia' },
+    });
+    const result = await execute(instance.document, {
+      input: scheduledInput(instance),
+    });
+    expect(result.status, result.error?.message).toBe('success');
+    expect(result.output).toMatchObject({
+      configured: false,
+      created: 0,
+      renamed: 0,
+      failed: 0,
+      folders: [],
+    });
+    expect(JSON.stringify(result.output)).toContain('Not set up yet: ');
+  });
+
+  it('succeeds for a member who has connected no server, whatever the base folder', async () => {
+    // The native finds out that Mia connected nothing, as it does in a run.
+    const { projects } = platformOfTwoFolders({ connected: false });
+    const instance = instantiateTemplate(templateOf(FOLDER_PROJECTS), {
+      name: 'nas-projects',
+      answers: { member: 'user_mia', baseFolder: '/Clients' },
+    });
+    const result = await execute(instance.document, {
+      input: scheduledInput(instance),
+    });
+    expect(result.status, result.error?.message).toBe('success');
+    expect(result.output).toMatchObject({
+      configured: false,
+      failed: 0,
+      created: 0,
+    });
+    expect(JSON.stringify(result.output)).toContain('has not connected');
+    expect(projects.size).toBe(0);
+  });
+
+  it('fails the run when the pass cannot read the base folder, which the schedule does count', async () => {
+    const instance = instantiateTemplate(templateOf(FOLDER_PROJECTS), {
+      name: 'nas-projects',
+      answers: { member: 'user_mia', baseFolder: '/Gone' },
+    });
+    const result = await execute(instance.document, {
+      input: scheduledInput(instance),
+      bench: {
+        failures: {
+          sync: 'folder-projects.sync: the base folder could not be listed',
+        },
+      },
+    });
+    expect(result.status).toBe('error');
+    expect(result.error?.nodeId).toBe('sync');
+  });
+});
+
+describe('projects from folders asks the same at every run [AUTO-R79]', () => {
+  const answers = {
+    member: 'user_noah',
+    baseFolder: '/Clients',
+    teamIds: ['team_sales'],
+    onFolderGone: 'archive',
+  };
+
+  it('makes the projects the first time and changes nothing the second, asking for the same pass twice', async () => {
+    const { projects, syncs } = platformOfTwoFolders();
+    const instance = instantiateTemplate(templateOf(FOLDER_PROJECTS), {
+      name: 'nas-projects',
+      answers,
+    });
+    const first = await execute(instance.document, {
+      input: scheduledInput(instance),
+    });
+    const second = await execute(instance.document, {
+      input: scheduledInput(instance),
+    });
+    expect(first.status, first.error?.message).toBe('success');
+    expect(second.status, second.error?.message).toBe('success');
+    // What the native answers over the platform, not what a stand-in says.
+    expect(first.output).toMatchObject({ created: 2, unchanged: 0, failed: 0 });
+    expect(second.output).toMatchObject({
+      created: 0,
+      renamed: 0,
+      unchanged: 2,
+      failed: 0,
+    });
+    // The answers of the template reach the projects the native makes.
+    expect([...projects.values()].map((project) => project.name)).toEqual([
+      'Acme AG',
+      'Beta GmbH',
+    ]);
+    expect([...projects.values()].map((project) => project.teamIds)).toEqual([
+      ['team_sales'],
+      ['team_sales'],
+    ]);
+    expect([...syncs.values()].map((sync) => sync.member)).toEqual([
+      'user_noah',
+      'user_noah',
+    ]);
+    const asked = effectsOf(first, 'folder-projects.sync');
+    expect(asked).toEqual(effectsOf(second, 'folder-projects.sync'));
+    expect(asked).toEqual([
+      {
+        member: 'user_noah',
+        baseFolder: '/Clients',
+        teamIds: ['team_sales'],
+        onFolderGone: 'archive',
+      },
+    ]);
+  });
+
+  it('reads another base folder at the next run from the same version, once the trigger is saved', async () => {
+    platformOfTwoFolders();
+    const instance = instantiateTemplate(templateOf(FOLDER_PROJECTS), {
+      name: 'nas-projects',
+      answers,
+    });
+    const before = await execute(instance.document, {
+      input: scheduledInput(instance),
+    });
+    const after = await execute(instance.document, {
+      input: { ...scheduledInput(instance), baseFolder: '/Customers' },
+    });
+    expect(effectsOf(before, 'folder-projects.sync')[0]).toMatchObject({
+      baseFolder: '/Clients',
+    });
+    expect(effectsOf(after, 'folder-projects.sync')[0]).toMatchObject({
+      baseFolder: '/Customers',
+      member: 'user_noah',
+    });
+    expect(after.status, after.error?.message).toBe('success');
+  });
+
+  it('keeps no place and no count of its own between runs', () => {
+    expect(
+      documentOf(FOLDER_PROJECTS).nodes.map((node) => [node.id, node.type]),
+    ).toEqual([['sync', 'folder-projects.sync']]);
   });
 });

@@ -53,6 +53,7 @@ vi.mock('@/app/features/projects/hooks/queries', () => ({
     folders: foldersByProject[projectId] ?? [],
     isLoading: false,
   }),
+  useProjectSync: () => ({ sync: null }),
 }));
 
 vi.mock('@/app/features/projects/hooks/mutations', () => ({

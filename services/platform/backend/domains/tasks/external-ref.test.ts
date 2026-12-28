@@ -1384,9 +1384,36 @@ describe('resolveSetupFolderId — the Setup folder a desk binds by name', () =>
     ).resolves.toBe('folder-setup');
     expect(statements).toHaveLength(1);
     expect(statements[0]).toContain('parent_id IS NULL');
-    expect(statements[0]).toContain('lower(name) = ?');
-    expect(bound).toEqual(['org-1', 'p-1', 'client setup']);
+    // Postgres folds the name it is given, as the sibling index folds the
+    // stored one, so the name is bound trimmed and otherwise as it was sent.
+    expect(statements[0]).toContain('lower(name) = lower(?)');
+    expect(bound).toEqual(['org-1', 'p-1', 'Client Setup']);
   });
+
+  // JavaScript and Postgres fold these two names differently: one lower-cased
+  // in JavaScript before it is bound is another name in the database, and the
+  // folder it names is never found.
+  it.each([
+    ['a dotted capital I', '\u0130stanbul'],
+    ['a capital sigma that ends a word', '\u0391\u03A3'],
+  ])(
+    'binds a name with %s as it was sent, for Postgres to fold',
+    async (_what, name) => {
+      let bound: unknown[] = [];
+      const { tx, statements } = fakeDb((text, values) => {
+        if (!text.includes('FROM app.folders')) return [];
+        bound = values;
+        return [{ id: 'folder-setup' }];
+      });
+      await resolveSetupFolderId(tx, {
+        organizationId: 'org-1',
+        projectId: 'p-1',
+        setupFolderName: ` ${name} `,
+      });
+      expect(statements[0]).toContain('lower(name) = lower(?)');
+      expect(bound).toEqual(['org-1', 'p-1', name]);
+    },
+  );
 
   it('fails closed on a name no root folder carries — SETUP_FOLDER_MISSING, naming the rule, not the name', async () => {
     const { tx } = fakeDb(() => []);

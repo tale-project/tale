@@ -18,7 +18,13 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { expectCode, incus, record, until } from '../harness';
+import {
+  expectCode,
+  incus,
+  record,
+  sharedImagesPulled,
+  until,
+} from '../harness';
 import {
   instanceOf,
   loadWorkspace,
@@ -201,6 +207,8 @@ describe('migrate', () => {
         expect(sh([...w.lab.root, 'iptables', '-I', ...rule]).code).toBe(0);
         applied.push(rule);
       }
+      // Before check: its forwarding probes pull a stack image as well.
+      sharedImagesPulled(mg.lab, mg.name);
       const check = expectCode(tale(mg, ['incus', 'check']), 0);
 
       // Release N on Docker, and a row in its database.

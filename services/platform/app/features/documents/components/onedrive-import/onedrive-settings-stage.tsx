@@ -1,6 +1,7 @@
 'use client';
 
 import { Button } from '@tale/ui/button';
+import { cn } from '@tale/ui/cn';
 import { Description } from '@tale/ui/description';
 import { EmptyState } from '@tale/ui/empty-state';
 import { FormSection } from '@tale/ui/form-section';
@@ -8,11 +9,11 @@ import { HStack, Row, Stack } from '@tale/ui/layout';
 import { RadioGroup, RadioGroupItem } from '@tale/ui/radio-group';
 import { SectionHeader } from '@tale/ui/section-header';
 import { Select } from '@tale/ui/select';
-import { SelectableRow } from '@tale/ui/selectable-row';
 import { Separator } from '@tale/ui/separator';
 import { Spinner } from '@tale/ui/spinner';
 import type { TFunction } from 'i18next';
 import { Database, Loader2, Users } from 'lucide-react';
+import { useId } from 'react';
 
 import { narrowStringUnion } from '@/lib/utils/type-utils';
 
@@ -21,6 +22,20 @@ import type { ImportType } from './types';
 // Radix <Select.Item> rejects an empty-string value, so the "org-wide" choice
 // uses a sentinel that maps back to `undefined` (no team) on selection.
 const ORG_WIDE_TEAM = '__org_wide__';
+
+/** The ten sentences of the settings stage, already in the person's words. */
+export interface SettingsStageCopy {
+  importSettings: string;
+  settingsDescription: string;
+  oneTimeImport: string;
+  oneTimeDescription: string;
+  syncImport: string;
+  syncDescription: string;
+  importing: string;
+  syncing: string;
+  importItems: string;
+  syncItems: string;
+}
 
 interface OneDriveSettingsStageProps {
   selectedItemCount: number;
@@ -41,10 +56,58 @@ interface OneDriveSettingsStageProps {
    * `googledrive`). Both providers share the same settings shape.
    */
   messagePrefix?: 'onedrive' | 'googledrive';
+  /**
+   * A source that words the stage itself hands over its sentences, so each is
+   * a plain key its own dialog reads — no prefix to build keys from. Takes
+   * the place of `messagePrefix`.
+   */
+  copy?: SettingsStageCopy;
   onImportTypeChange: (type: ImportType) => void;
   onSelectTeam: (teamId: string | undefined) => void;
   onBack: () => void;
   onImport: () => void;
+}
+
+/**
+ * One import mode as a card whose control is its radio button. The whole card
+ * is the radio's label, so a click anywhere on it chooses the mode and no
+ * button holds another: the radio is the one control, named by the title and
+ * described by the sentence under it.
+ */
+function ImportModeOption({
+  value,
+  selected,
+  title,
+  description,
+}: {
+  value: ImportType;
+  selected: boolean;
+  title: string;
+  description: string;
+}) {
+  const id = useId();
+  return (
+    <label
+      htmlFor={`${id}-radio`}
+      className={cn(
+        'bg-card hover:bg-accent/50 flex w-full cursor-pointer items-center gap-3 rounded-lg border p-3 text-left transition-colors',
+        selected && 'ring-primary ring-2',
+      )}
+    >
+      <RadioGroupItem
+        id={`${id}-radio`}
+        value={value}
+        aria-labelledby={`${id}-title`}
+        aria-describedby={`${id}-description`}
+      />
+      <div className="flex-1">
+        <span id={`${id}-title`} className="text-base font-medium">
+          {title}
+        </span>
+        <Description id={`${id}-description`}>{description}</Description>
+      </div>
+    </label>
+  );
 }
 
 export function OneDriveSettingsStage({
@@ -57,12 +120,29 @@ export function OneDriveSettingsStage({
   t,
   tCommon,
   messagePrefix = 'onedrive',
+  copy,
   supportsSync = true,
   onImportTypeChange,
   onSelectTeam,
   onBack,
   onImport,
 }: OneDriveSettingsStageProps) {
+  const words: SettingsStageCopy = copy ?? {
+    importSettings: t(`${messagePrefix}.importSettings`),
+    settingsDescription: t(`${messagePrefix}.settingsDescription`, {
+      count: selectedItemCount,
+    }),
+    oneTimeImport: t(`${messagePrefix}.oneTimeImport`),
+    oneTimeDescription: t(`${messagePrefix}.oneTimeDescription`),
+    syncImport: t(`${messagePrefix}.syncImport`),
+    syncDescription: t(`${messagePrefix}.syncDescription`),
+    importing: t(`${messagePrefix}.importing`),
+    syncing: t(`${messagePrefix}.syncing`),
+    importItems: t(`${messagePrefix}.importItems`, {
+      count: selectedItemCount,
+    }),
+    syncItems: t(`${messagePrefix}.syncItems`, { count: selectedItemCount }),
+  };
   const footer = (
     <HStack gap={4} className="w-full justify-stretch">
       <Button
@@ -77,16 +157,12 @@ export function OneDriveSettingsStage({
         {isImporting ? (
           <>
             <Loader2 className="mr-2 size-4 animate-spin" />
-            {importType === 'one-time'
-              ? t(`${messagePrefix}.importing`)
-              : t(`${messagePrefix}.syncing`)}
+            {importType === 'one-time' ? words.importing : words.syncing}
           </>
         ) : (
           <>
             <Database className="mr-2 size-4" />
-            {importType === 'one-time'
-              ? t(`${messagePrefix}.importItems`, { count: selectedItemCount })
-              : t(`${messagePrefix}.syncItems`, { count: selectedItemCount })}
+            {importType === 'one-time' ? words.importItems : words.syncItems}
           </>
         )}
       </Button>
@@ -94,10 +170,8 @@ export function OneDriveSettingsStage({
   );
 
   return {
-    title: t(`${messagePrefix}.importSettings`),
-    description: t(`${messagePrefix}.settingsDescription`, {
-      count: selectedItemCount,
-    }),
+    title: words.importSettings,
+    description: words.settingsDescription,
     footer,
     footerClassName: 'border-t border-border p-4',
     customHeader: (
@@ -108,10 +182,8 @@ export function OneDriveSettingsStage({
         className="border-border border-b px-6 py-5"
       >
         <SectionHeader
-          title={t(`${messagePrefix}.importSettings`)}
-          description={t(`${messagePrefix}.settingsDescription`, {
-            count: selectedItemCount,
-          })}
+          title={words.importSettings}
+          description={words.settingsDescription}
         />
       </Row>
     ),
@@ -130,42 +202,20 @@ export function OneDriveSettingsStage({
           }}
           className="space-y-2"
         >
-          <SelectableRow
+          <ImportModeOption
+            value="one-time"
             selected={importType === 'one-time'}
-            onClick={() => onImportTypeChange('one-time')}
-          >
-            <RadioGroupItem value="one-time" id="one-time" />
-            <div className="flex-1">
-              <label
-                htmlFor="one-time"
-                className="cursor-pointer text-base font-medium"
-              >
-                {t(`${messagePrefix}.oneTimeImport`)}
-              </label>
-              <Description>
-                {t(`${messagePrefix}.oneTimeDescription`)}
-              </Description>
-            </div>
-          </SelectableRow>
+            title={words.oneTimeImport}
+            description={words.oneTimeDescription}
+          />
 
           {supportsSync && (
-            <SelectableRow
+            <ImportModeOption
+              value="sync"
               selected={importType === 'sync'}
-              onClick={() => onImportTypeChange('sync')}
-            >
-              <RadioGroupItem value="sync" id="sync" />
-              <div className="flex-1">
-                <label
-                  htmlFor="sync"
-                  className="cursor-pointer text-base font-medium"
-                >
-                  {t(`${messagePrefix}.syncImport`)}
-                </label>
-                <Description>
-                  {t(`${messagePrefix}.syncDescription`)}
-                </Description>
-              </div>
-            </SelectableRow>
+              title={words.syncImport}
+              description={words.syncDescription}
+            />
           )}
         </RadioGroup>
 

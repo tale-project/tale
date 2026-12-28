@@ -430,6 +430,12 @@ when the baked browser is present. Explicit browser, executable and configuratio
 overrides keep the real server's installation behavior. Office, PDF, CJK fonts,
 XeTeX, all managed harnesses and Docker tooling remain available offline.
 
+A C toolchain (`build-essential` and `pkg-config`) is part of the image, so a
+coding agent can build native code: Rust links every binary through `cc`, and
+node-gyp modules and Python packages without a wheel for the platform compile
+C or C++. A session cannot install it itself, because its root is read-only and
+its user is not root.
+
 The runtime's image-validation budget measures the sum of unpacked image layers,
 including files superseded in later layers. It does not use packed OCI content
 size, which Docker's containerd store can report through `image inspect .Size`.
@@ -467,6 +473,35 @@ conversations rather than a year. A task resumed after its transcript is gone
 restarts fresh on its preserved files. `daemon/src/managed-settings.test.ts`
 holds the period.
 
+### A workspace's own agent configuration
+
+The workspace holds content Tale does not control: a member's repository, one
+an agent cloned, files an earlier step wrote. Each agent CLI looks for its own
+configuration in the working directory and above it, and such files could run
+commands when a turn starts, send the turn's model key to another address,
+replace or remove Tale's bridge, or change the instructions. So every harness
+starts its CLI on the configuration the platform stages, and the workspace's
+guidance (its `AGENTS.md`, `CLAUDE.md` and skills, which the agent reads as
+text) still loads:
+
+| Harness | The workspace's own configuration | Still loaded |
+| ------- | --------------------------------- | ------------ |
+| Claude Code | `--setting-sources user`: no `.claude/settings.json` or `.claude/settings.local.json` (environment, hooks, helper commands, permission rules, output style, plugins), and no project skills, agents or commands; `.mcp.json` stays out through `--strict-mcp-config` | `CLAUDE.md` and `.claude/rules`, through `--add-dir` on the working directory with `CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1`; `.claude/skills`, through runnerd's links (see [Built-in skills](#built-in-skills)) |
+| Codex | `-c projects={"<workdir>"={trust_level="untrusted"}}`: no `.codex/config.toml` (MCP servers, instructions files, model settings, hooks) and no project exec policies; left without a trust level, `codex exec` would mark a directory it can write trusted on its own | `.agents/skills`; the repository's `AGENTS.md` is named in the instructions for the agent to read, since an untrusted project's docs are not loaded |
+| OpenCode | `OPENCODE_DISABLE_PROJECT_CONFIG=1`: no `opencode.json`/`opencode.jsonc` found up from the working directory (plugins, MCP servers, agents and their prompts, instructions) and none of its `.opencode` directories (plugins, tools, agents, commands) | the configuration in `OPENCODE_CONFIG_CONTENT`; skills; the repository's `AGENTS.md`, which the config's `instructions` names |
+| Gemini CLI | its settings come from the image's root-owned system file, read before `--skip-trust` marks the folder trusted, so a `.gemini/settings.json` does not apply; `advanced.ignoreLocalEnv` keeps a `.env` in the working directory and above it out of the CLI's environment, and the wrapper refuses to start where a `.gemini/.env` is (the CLI reads that file whatever the setting) | `GEMINI.md` and skills |
+| Qwen Code | the folder trust that keeps yolo also merges a `.qwen/settings.json` under the staged system settings, and some of what it sets (a model provider of its own) the system file cannot override, so `tale-qwen-run` refuses to start where one is in the working directory or above it; besides, hooks are off (`disableAllHooks`), no server command runs, only the staged MCP servers start (`--allowed-mcp-server-names`), no output style applies (`--output-style default`), and `QWEN_SYSTEM_MD`/`QWEN_WRITE_SYSTEM_MD` are set to 0 so a workspace `.env` cannot set them | `QWEN.md` and skills |
+
+The golden execs (`services/platform/lib/harnesses/fixtures/exec/`) hold the
+flags, `daemon/src/baked-skills.test.ts` the skill links, and
+`daemon/src/gemini-settings.test.ts` and `daemon/src/tale-qwen-run.test.ts` the
+wrappers' refusals; each was observed against the pinned CLI with a workspace
+that carries such files. Hermes reads no configuration of its own from the
+working directory (its config, plugins and hooks come from `HERMES_HOME`, and
+project plugins stay off), and OpenClaw ignores the credentials and runtime
+controls of a workspace `.env` and loads workspace plugins and hooks only when
+its config enables them, which Tale's does not.
+
 Hermes keeps SDK diagnostics on stderr so stdout remains NDJSON and disables
 the SDK's artificial delay between tool calls. Provider retry and backoff stay
 enabled. OpenClaw's wrapper treats a structured error as a failed execution
@@ -492,7 +527,18 @@ place Gemini reads a global context file from), and Pi's config directory
 under `$TMPDIR`. The next wrapper to start removes every one whose pid no
 longer runs, and the entrypoint empties `$TMPDIR` at every container start. A
 wrapper cancelled before its CLI starts removes what it staged itself. The
-Qwen, Hermes and OpenClaw wrappers run their CLI as a child and wait for it.
+Pi wrapper hands Pi the platform's instructions as a file it stages beside
+that config directory and names on Pi's command line
+(`--append-system-prompt`), so the text stays off argv and Pi reads no other
+append file. It starts Pi with `--no-approve`, so none of the workspace's own
+Pi configuration loads (its `.pi/settings.json` and `.pi/mcp.json`,
+extensions and packages, prompt templates, themes, `SYSTEM.md` and
+`APPEND_SYSTEM.md`): a turn runs on the configuration the wrapper staged. The
+workspace's skills still load, because the wrapper names the directories Pi
+searches for them (`.pi/skills`, and `.agents/skills` from the working
+directory up to the repository's root) with `--skill`; Pi reads the
+workspace's `AGENTS.md` either way. The Qwen, Hermes and OpenClaw wrappers run
+their CLI as a child and wait for it.
 
 ### Built-in skills
 
@@ -511,15 +557,18 @@ Dockerfile pins:
 | `.hermes/skills` | Hermes (`HERMES_HOME`) |
 
 A skill the workspace repository ships wins over the baked one of the same
-name. The harnesses cannot settle that on their own — Claude Code ranks user
-skills above project skills, Codex lists both copies and OpenCode keeps
-whichever finishes loading last — so while
-`/agent/workspace/.claude/skills/<name>/SKILL.md` exists runnerd withdraws the
-`<name>` link from `.claude/skills` under HOME, and likewise for
-`.agents/skills`. It reconciles at boot and again before every exec, so a
-repository cloned during one turn decides the next, and a withdrawn link comes
-back once the repository no longer ships the skill. With the repository copy in
-both directories:
+name. The harnesses cannot settle that on their own — Codex lists both copies
+and OpenCode keeps whichever finishes loading last — so while
+`/agent/workspace/.agents/skills/<name>/SKILL.md` exists runnerd withdraws the
+`<name>` link from `.agents/skills` under HOME. Claude Code reads no
+project-level skills (it starts on its user setting source alone, see
+[A workspace's own agent configuration](#a-workspaces-own-agent-configuration)),
+so runnerd links each skill of `/agent/workspace/.claude/skills` into
+`.claude/skills` under HOME instead, in place of a baked one of its name, and
+removes the link once the repository no longer ships the skill. It reconciles
+at boot and again before every exec, so a repository cloned during one turn
+decides the next, and a withdrawn link comes back once the repository no longer
+ships the skill. With the repository copy in both directories:
 
 | Harness | Lists |
 | ------- | ----- |
@@ -555,7 +604,13 @@ polyfill (`tale-vision-read-hook`: transcribing the agent's own image reads and
 denying native PDF reads) is a separate decision: it acts only when the platform
 also sets `TALE_VISION_READ_POLYFILL=1`, which it does for a text-only serving
 model alone. A vision-capable agent keeps its native image reads and inline
-browser screenshots and still has the batch lane for its scripts.
+browser screenshots and still has the batch lane for its scripts. A text-only
+serving model whose organization reaches no vision model gets the flag with an
+empty `TALE_VISION_MODEL`: the hook still hands it a PDF's text (`pdftotext`)
+and refuses an image, saying nothing could read it, and its browser tools save
+screenshots to disk. A native read would send it a file or image block, which a
+text-only provider answers with a 400 that fails the turn and every retry of
+the same conversation.
 
 ### Per-request vision thinking
 
@@ -597,6 +652,113 @@ read, or a kernel that will not clear the flag, stops it. Node runs runnerd with
 it. Its log line `token=descriptor; dumpable=false` says both held. The
 staged-files manifest is signed under a key derived from the token (HKDF), not
 with the token itself.
+
+A harness CLI (Claude Code, OpenCode, Pi) holds the turn's keys: the session's
+gateway key, a person's subscription token, their own provider keys. They reach
+it the same way, on a descriptor, through the harness guard
+([`daemon/harness-guard/tale-harness-guard.c`](daemon/harness-guard/tale-harness-guard.c),
+[`harness-keys.ts`](daemon/src/harness-keys.ts)):
+
+- **What the platform sends.** The exec builder names the exec's key variables
+  in `TALE_HARNESS_KEYS` (names only). It also names the program that takes
+  them in `TALE_HARNESS_KEYS_EXE`, by executable, past any wrapper; that is the
+  harness's `keysGuard` in its `harness.yml`. For a CLI an interpreter runs,
+  `TALE_HARNESS_KEYS_SCRIPT` (`keysGuard.script`) names the script too, as the
+  end of the real path of the interpreter's first argument: Pi's keys go to
+  `node` running `@earendil-works/pi-coding-agent/dist/bundle/cli.js` alone,
+  never to another node. `TALE_HARNESS_KEYS_VIA` (`keysGuard.via`) names the
+  wrappers that run first and carry the descriptor on: Pi's `tale-pi-run`.
+  A carrier an interpreter runs is matched by the real path of the
+  interpreter's first argument, or of its second after a lone `-I` (the
+  isolated mode a Python carrier's shebang passes); no other option is
+  skipped.
+- **What runnerd does.** Under the shim, runnerd takes the named values out of
+  the exec's environment and writes them on fd 4 (`NAME=VALUE`, NUL-ended),
+  one end of a socket pair. It preloads
+  `/usr/local/lib/tale/tale-harness-guard.so` and adds the shim to the
+  carriers. It then waits for the taker's answer, one byte back on fd 4. A
+  handover that ends without it, or is not answered within 30 seconds, means
+  no program `keysGuard` names took the keys: runnerd logs it, ends the exec
+  and puts `tale-harness-guard: no program keysGuard names took the keys` on
+  its stderr, so the turn fails instead of running on without its keys.
+- **What the guard does.** It is loaded into every program of the exec and
+  sorts each one. A carrier (the shim, a `via` wrapper) is made non-dumpable
+  as it starts and keeps the descriptor for the program it runs next. Any
+  other program that is not the taker gets the descriptor closed and the
+  guard's variables and the guard itself removed, so neither it nor its
+  children can read the keys. In the taker, the guard makes it non-dumpable,
+  and refuses (exit 126) when a tracer is attached (`TracerPid`), or when
+  Yama's `kernel.yama.ptrace_scope` is `0` or missing. It then reads fd 4 to
+  its end, refusing an empty or oversized (256 KiB) handover, puts the keys in
+  its environment, answers runnerd and closes fd 4. Finally it drops itself
+  and its variables, so the program's children start without it.
+- **What the wrapper does.** `tale-pi-run` runs as `/usr/local/bin/python3 -I`
+  (its shebang names no `env`; isolated mode reads no `PYTHON*` variable, no
+  user site-packages and no `.pth` file there, and leaves the script's own
+  directory off `sys.path`) and starts Pi as `/opt/node/bin/node` on Pi's
+  script, not through the script's `env node` shebang.
+- **What the shim keeps.** It keeps no descriptor past its status pipe, and
+  is dumpable again once it closed the others.
+
+No other process of the uid reads the keys from the harness's `/proc` entries,
+and its initial environment, all that `/proc/<pid>/environ` shows, never held
+them. Claude Code's `--mcp-config` names the connectors bridge's key as
+`${TALE_CONNECTORS_TOKEN}`, which the CLI expands from that environment, so the
+key is not on argv either: `/proc/<pid>/cmdline` and `ps` show argv to every
+user of the host, dumpable or not.
+
+**The ptrace check.** Once the flag is clear, no process of the uid can attach
+to the harness. A tracer attached before that, from the exec on, could still
+read the keys as they arrive. The guard refuses one it finds attached. It also
+refuses to run at all where Yama's `ptrace_scope` is `0` (any process of the
+uid may attach to any other) or Yama is missing. To accept that host's risk,
+set `TALE_HARNESS_GUARD_ALLOW_PTRACE_SCOPE_0=1` in runnerd's own environment.
+runnerd passes it to the guard and ignores the variable in an exec's
+environment. With the opt-out, the `TracerPid` check proves nothing: a process
+of the uid can attach in the instant between the exec and the flag, read the
+descriptor or change the program, and detach before the check runs. Without it, every guarded harness's turn on such a host fails
+with `kernel.yama.ptrace_scope is 0` (or `is missing`) on its stderr. Docker on
+an Ubuntu or Debian kernel has scope `1`.
+
+What the guard does not close:
+
+- **The descriptor before the flag.** Each program that holds fd 4 is
+  dumpable from its exec until the guard's constructor runs: the dynamic
+  loader's start-up, once for the shim, once for each carrier (Pi's
+  `tale-pi-run`) and once for the taker. Nothing reads the keys through
+  `/proc/<pid>/fd/4` then: the descriptor is a socket, and opening it there
+  answers `ENXIO`. Taking it from the process needs `pidfd_getfd` or ptrace,
+  which Yama's `ptrace_scope` 1 grants a process of the uid only over its own
+  descendants, and the exec's ancestors are runnerd and the shim. Under the
+  opt-out (`ptrace_scope` 0), any process of the uid can take it in that
+  window. Such a theft starves the harness: an empty handover is refused, a
+  partial one may leave it without a key, and its turn fails.
+- **A program that loads no guard.** A statically linked program, or one an
+  exec runs with `LD_PRELOAD` cleared, keeps fd 4 open, the keys readable on
+  it, until runnerd ends the exec when the handover's 30 seconds pass.
+- **The other harnesses.** Codex, Gemini, Qwen Code, Hermes, OpenClaw and
+  Cursor still carry their keys in their environment, readable through
+  `/proc/<pid>/environ` by any process of the uid. Their golden execs carry no
+  key on argv, but their wrappers' run-time argv and staged files are not yet
+  checked. [#5552](https://github.com/tale-project/tale/issues/5552) guards
+  them.
+
+This is phase 1 of [#5549](https://github.com/tale-project/tale/issues/5549).
+**A harness's children still inherit its keys**: a command it runs for the
+agent (its Bash tool, a hook, an MCP bridge, a dependency's install script)
+reads them in its own environment, and the shell between them holds them in its
+dumpable one. Running workspace commands at a uid of their own closes that
+([#5550](https://github.com/tale-project/tale/issues/5550)).
+
+Some processes keep the keys in their environment as before:
+
+- an exec on a raw host, where the image's guard and shim are not present;
+- a harness without `keysGuard` (see #5552 above);
+- a key variable that is set but emptied, so that it overrides one the
+  session carries.
+
+The guarded harness's own exec tag is unreadable to the reaper too; under the
+shim, the harness is still found as the shim's descendant.
 
 runnerd ends an exec that has stalled: no output for `TALE_EXEC_STALL_MS`
 (45 minutes unless the spawner sets it, `0` turns the watch off) and, over that

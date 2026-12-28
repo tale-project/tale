@@ -3,7 +3,15 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import type { InstallHandle, ResolvedRelease } from '../version/self-update';
+import {
+  REFUSED_CHECKSUMS,
+  serveReleaseBinary,
+} from '../version/release-binary-fixture';
+import {
+  type InstallHandle,
+  type ResolvedRelease,
+  installBinary,
+} from '../version/self-update';
 import { type RunUpdateDeps, runUpdate } from './run-update';
 import { update } from './update';
 
@@ -116,6 +124,55 @@ describe('runUpdate', () => {
     );
   });
 });
+
+describe.skipIf(process.platform === 'win32')(
+  'runUpdate verifies the downloaded binary',
+  () => {
+    test.each(REFUSED_CHECKSUMS)(
+      'checksums %s: fails without running the download',
+      async (checksums, reason) => {
+        const served = await serveReleaseBinary(checksums);
+        try {
+          const deps = makeDeps({
+            resolveRelease: mock(async () => ({
+              ...resolved('0.9.0'),
+              release: served.release,
+            })),
+            installBinary,
+          });
+          await expect(runUpdate({}, deps)).rejects.toThrow(reason);
+
+          expect(served.wasRun()).toBe(false);
+          expect(served.keptInstalled()).toBe(true);
+          expect(deps.spawnFileSync).not.toHaveBeenCalled();
+          expect(deps.commitInstall).not.toHaveBeenCalled();
+        } finally {
+          await served.restore();
+        }
+      },
+    );
+
+    test('checksums matching: runs and installs the download', async () => {
+      const served = await serveReleaseBinary('matching');
+      try {
+        const deps = makeDeps({
+          resolveRelease: mock(async () => ({
+            ...resolved('0.9.0'),
+            release: served.release,
+          })),
+          installBinary,
+        });
+        await runUpdate({}, deps);
+
+        expect(served.wasRun()).toBe(true);
+        expect(served.keptInstalled()).toBe(false);
+        expect(deps.spawnFileSync).toHaveBeenCalledTimes(1);
+      } finally {
+        await served.restore();
+      }
+    });
+  },
+);
 
 describe('update keeps the runtime declaration', () => {
   test('a file sync rewrites tale.json and keeps its runtime block as it was', async () => {

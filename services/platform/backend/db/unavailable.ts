@@ -268,11 +268,13 @@ export function logDetail(
 
 /**
  * A database error a library logged and replaced — Better Auth's session
- * read catches its adapter's error, logs it, and throws a bare
- * `INTERNAL_SERVER_ERROR` with no cause in its place. The error handlers only
- * ever see the replacement, so every session-gated request would read a
- * database restart as a defect. The library's logger notes the original here
- * (`auth/auth.ts`), in a slot that lives as long as the request.
+ * read catches its adapter's error, logs it, and throws its own
+ * `INTERNAL_SERVER_ERROR` in its place. From 1.7.16 the replacement carries the
+ * adapter's error as its cause, but a node-postgres socket error there does not
+ * say it came from the database, so a handler that judged by the replacement
+ * alone would read a database restart as a defect in every session-gated
+ * request. The library's logger notes the original here (`auth/auth.ts`), in a
+ * slot that lives as long as the request.
  */
 const swallowed = new AsyncLocalStorage<{ error?: unknown }>();
 
@@ -305,7 +307,7 @@ export function swallowedDatabaseError(): unknown {
 /**
  * The database error behind `error`, or `undefined` when the database is not
  * why the request failed: `error` itself when it says the database is
- * unavailable, else — when `error` is a library's cause-less 500 — the
+ * unavailable, else — when `error` is a library's own 500 — the
  * database error noted while this request ran.
  */
 export function databaseUnavailableCause(

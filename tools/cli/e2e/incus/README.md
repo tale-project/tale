@@ -12,7 +12,7 @@ node is the one `services/sandbox/e2e/incus/lab.sh` builds (`install`, `storage`
 `registry`: Zabbly's pinned Incus, a ZFS pool on a file, a pinnable server certificate, a
 local registry on `127.0.0.1:5000`). `CI ready (CLI Incus E2E)` reports the run; while the
 runtime is experimental it blocks a pull request only on the paths the runtime owns
-(`.github/CI.md`, "CLI Incus E2E").
+(`CI.md`, "CLI Incus E2E").
 
 ## The lab
 
@@ -30,6 +30,13 @@ The specification declares the lab's registry as `runtime.incus.registryMirrors`
 `ghcr.io/tale-project/tale/...`, pinned by the digests the lab's registry proved. The upgrade's
 second release is the checkout plus an empty commit, whose images differ by their revision
 label alone.
+
+Projects of the lab (the managed stack, the workspace, the migrated workspace) pull the same
+digests, each with its own restricted certificate: the images the stack pins by a tag of their
+own (the object store, bgutil) in all of them, and a release's Tale images in both workspaces. From Incus 7.7, such a pull of an image another project holds is
+refused when Incus's conversion of it differs ("already exists in a different format", #5555).
+So before a project's first deploy, the harness makes again, as the administrator, the pull that
+stored each such image in another project (`sharedImagesPulled`), as an operator does on a host whose Tale projects share an image.
 
 ## The suites
 

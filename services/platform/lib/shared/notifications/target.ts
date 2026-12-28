@@ -49,6 +49,12 @@ export type NotificationTarget =
       params: { id: string };
       search: { doc: string };
     }
+  // A project's failing sync: the project's Files tab, where the sync is
+  // marked — it has no row in the library listing below.
+  | {
+      to: '/dashboard/$id/projects/$projectId/files';
+      params: { id: string; projectId: string };
+    }
   // A cloud-sync failure row: the listing that shows the synced item —
   // its folder, or the root when the item sits at the top level.
   | {
@@ -239,8 +245,16 @@ export function personalNotificationTarget(args: {
 
   // A cloud-sync failure row (`cloud_sync_failed`) names its config and the
   // hub folder whose listing shows the synced item; the root listing when
-  // the item has no parent. Mirrors `buildPersonalNotificationUrl`.
+  // the item has no parent. A project's sync has no row in the library: its
+  // Files tab marks it, and is where the row opens. Mirrors
+  // `buildPersonalNotificationUrl`.
   if (typeof params?.syncConfigId === 'string') {
+    if (projectId !== undefined) {
+      return {
+        to: '/dashboard/$id/projects/$projectId/files',
+        params: { id, projectId },
+      };
+    }
     const hubFolderId =
       typeof params.hubFolderId === 'string' ? params.hubFolderId : undefined;
     return hubFolderId === undefined

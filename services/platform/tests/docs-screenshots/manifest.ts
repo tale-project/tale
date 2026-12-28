@@ -1848,6 +1848,42 @@ export const SHOTS: readonly Shot[] = [
     viewport: { width: 1440, height: 1100 },
   },
   {
+    // The questions of Projects from folders: Sam Okonkwo's NAS connection
+    // reads the folders inside /Clients, with Start it now on. Nothing is
+    // created, and the NAS is not asked.
+    name: 'automation-template-folder-projects-setup',
+    section: 'platform',
+    route: '/dashboard/:orgId/automations',
+    prepare: async (page) => {
+      await openTemplateCatalog(page);
+      await templateCatalog(page)
+        .getByRole('button', { name: /^Projects from folders/ })
+        .click();
+      const dialog = templateDialog(page, 'Projects from folders');
+      await dialog
+        .getByRole('button', { name: t('automations.templates.use') })
+        .click();
+      await dialog
+        .getByRole('button', { name: /^Member whose NAS connection/ })
+        .click();
+      await page
+        .getByRole('option', { name: new RegExp(DEMO_MEMBERS[1].name) })
+        .click();
+      await dialog
+        .getByRole('textbox', { name: /^Base folder/ })
+        .fill('/Clients');
+    },
+    // Ready once the member is chosen: Create stops waiting.
+    readyWhen: (page) =>
+      templateDialog(page, 'Projects from folders').locator(
+        'button[type="submit"]:not([aria-disabled="true"])',
+      ),
+    capture: (page) => templateDialog(page, 'Projects from folders'),
+    // The five questions, the schedule and Start it now run below the fold
+    // of a 900 px viewport.
+    viewport: { width: 1440, height: 1620 },
+  },
+  {
     // The Editor tab — the saved version laid out between Start (the
     // schedule in words, the run input's fields) and End: the condition in
     // words above Triage, the Continues on error chip on Propose, the frames

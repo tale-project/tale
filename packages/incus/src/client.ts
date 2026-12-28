@@ -868,6 +868,26 @@ export class IncusClient {
     return metadata.map(parseImageAlias);
   }
 
+  /** The fingerprints of the images the project holds, with or without an
+   * alias. */
+  async listImageFingerprints(): Promise<string[]> {
+    const metadata = await this.sync('GET', '/1.0/images', {
+      query: { project: this.project },
+      retry: true,
+    });
+    if (!Array.isArray(metadata)) {
+      throw new IncusApiError('Incus answered a malformed image list', 502);
+    }
+    return metadata.map((entry) => {
+      const fingerprint =
+        typeof entry === 'string' ? (entry.split('/').pop() ?? '') : '';
+      if (!/^[0-9a-f]{64}$/.test(fingerprint)) {
+        throw new IncusApiError('Incus answered a malformed image list', 502);
+      }
+      return fingerprint;
+    });
+  }
+
   /** Points a new alias at an image by its fingerprint; a taken name throws
    * (see `isIncusNameConflict`). */
   async createImageAlias(alias: string, target: string): Promise<void> {

@@ -3,6 +3,7 @@ import { useMemo } from 'react';
 
 import { FeatureCapability, FeatureCta } from '@/app/components/blocks/feature';
 import { PageIllustration } from '@/app/components/blocks/page-illustrations';
+import { PhoneLink } from '@/app/components/layout/phone-link';
 import {
   CtaPair,
   MarketingCard,
@@ -158,7 +159,10 @@ export function AboutPage() {
                   {' · '}
                   {tAddress('country')}
                   {' · '}
+                  {tAddress('phoneLabel')}{' '}
                 </span>
+                <PhoneLink />
+                <span className="text-fg-muted">{' · '}</span>
                 <MarketingExternalLink
                   href={EXTERNAL_LINKS.vatCheck}
                   tone="subtle"

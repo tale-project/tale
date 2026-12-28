@@ -30,6 +30,7 @@ import { useRetryRagIndexing } from '../hooks/actions';
 import {
   useCancelGoogleDriveSync,
   useCancelOneDriveSync,
+  useCancelWebdavSync,
   useDeleteDocument,
   useDeleteFolder,
 } from '../hooks/mutations';
@@ -113,7 +114,10 @@ export function DocumentRowActions({
     mutateAsync: cancelGoogleDriveSync,
     isPending: isCancellingGoogleDrive,
   } = useCancelGoogleDriveSync();
-  const isCancellingSync = isCancellingOneDrive || isCancellingGoogleDrive;
+  const { mutateAsync: cancelWebdavSync, isPending: isCancellingWebdav } =
+    useCancelWebdavSync();
+  const isCancellingSync =
+    isCancellingOneDrive || isCancellingGoogleDrive || isCancellingWebdav;
   const { mutateAsync: retryRagIndexing, isPending: isReindexing } =
     useRetryRagIndexing();
   // The record lifecycle entries + their dialogs, plus the legal-hold /
@@ -216,6 +220,10 @@ export function DocumentRowActions({
         await cancelGoogleDriveSync({
           configId: syncConfigId,
         });
+      } else if (sourceProvider === 'webdav_remote') {
+        await cancelWebdavSync({
+          configId: syncConfigId,
+        });
       } else {
         await cancelOneDriveSync({
           configId: syncConfigId,
@@ -236,6 +244,7 @@ export function DocumentRowActions({
   }, [
     cancelGoogleDriveSync,
     cancelOneDriveSync,
+    cancelWebdavSync,
     syncConfigId,
     sourceProvider,
     isCancellingSync,
@@ -372,6 +381,7 @@ export function DocumentRowActions({
           isLoading={isDeletingFolder}
           folderName={name}
           isSyncFolder={!!syncConfigId}
+          syncProvider={sourceProvider}
         />
       )}
 

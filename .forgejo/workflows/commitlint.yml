@@ -16,13 +16,18 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+# The runner VMs have no IPv6 route, and Node gives each address 250 ms to connect before it tries the next: on a busy
+# link every attempt can run out, and a download fails with ETIMEDOUT.
+env:
+  NODE_OPTIONS: --network-family-autoselection-attempt-timeout=5000
+
 jobs:
   # Only candidates need remote source validation; ordinary jobs keep their event SHA.
   commitlint:
     name: Lint commits
     if: "!cancelled()"
     runs-on: tale-ci
-    timeout-minutes: 5
+    timeout-minutes: 20
     permissions:
       contents: read
 

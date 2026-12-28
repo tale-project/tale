@@ -60,6 +60,20 @@ export const HARNESS_SLUGS = [
 ] as const;
 export type HarnessSlug = (typeof HARNESS_SLUGS)[number];
 
+/** The harness whose program a variant runs: a variant only changes the
+ * environment (`variants:` in its base's harness.yml), so a machine that has
+ * the base's program runs it. `registry.test.ts` holds this map to the
+ * variants the fact files declare. */
+export const HARNESS_VARIANT_BASES: Readonly<Record<string, HarnessSlug>> = {
+  'claude-code-compact': 'claude-code',
+};
+
+/** The harness a machine must have installed to run `slug`'s turns — what a
+ * raw sandbox device reports it found (services/sandbox/docs/raw.md). */
+export function installedHarness(slug: string): string {
+  return HARNESS_VARIANT_BASES[slug] ?? slug;
+}
+
 /** Narrow an arbitrary string to a harness slug. */
 export function isHarnessSlug(value: unknown): value is HarnessSlug {
   return (
@@ -141,6 +155,21 @@ export interface HarnessRunSpec {
    * serves.
    */
   readonly contextWindow?: number;
+  /**
+   * The most tokens one answer of `model` may take (the catalog's output
+   * limit, never more than `contextWindow`), when the caller could resolve
+   * it. Absent lets the CLI cap its answers on its own — OpenCode asks
+   * every model it does not know for 32,000.
+   */
+  readonly maxOutputTokens?: number;
+  /**
+   * `model` can be told how hard to think on a turn that carries tools: its
+   * catalog entry declares a reasoning knob, and its endpoint does not
+   * refuse one beside tools (`toolsRequireOff`). The `model-reasoning`
+   * condition of a harness YAML; absent counts as no — OpenCode then asks
+   * for no reasoning effort at all.
+   */
+  readonly reasoning?: boolean;
   /** The resolved credential case (see {@link HarnessCredential}). */
   readonly credential: HarnessCredential;
   /** Working directory inside the session (e.g. /agent/workspace). */
@@ -181,11 +210,14 @@ export interface HarnessRunSpec {
    * for every managed gateway turn that resolved one. `polyfillReads` is
    * true for a TEXT-ONLY serving model: the `tale-vision-read-hook` then
    * transcribes the model's own image reads and denies native PDF reads,
-   * and browser tools save screenshots to disk. Only Claude Code wires it;
+   * and browser tools save screenshots to disk. A text-only serving model
+   * whose organization has no vision model to reach gets the polyfill with
+   * no `model`: the hook still hands it a PDF's text and refuses its images,
+   * which it could only answer with an error. Only Claude Code wires it;
    * the rest ignore it.
    */
   readonly vision?: {
-    readonly model: string;
+    readonly model?: string;
     readonly polyfillReads: boolean;
   };
   /**
@@ -320,8 +352,18 @@ export type HarnessEvent =
        * whether to rotate credentials / retry. */
       apiErrorStatus?: number;
       /** A semantic failure from the harness's terminal provider channel.
-       * Account feedback also requires its matching HTTP status. */
-      providerErrorKind?: 'model_capacity' | 'subscription_access_disabled';
+       * Account feedback also requires its matching HTTP status.
+       * `usage_limit`: the subscription the turn ran on reached its usage
+       * limit (Claude's five-hour or weekly window, Codex's plan limit) —
+       * another sign-in can take the run, the same one only after it resets. */
+      providerErrorKind?:
+        | 'model_capacity'
+        | 'subscription_access_disabled'
+        | 'usage_limit';
+      /** When the limit resets, epoch ms, where the harness said so (Claude
+       * Code's `rate_limit_event` before the refusal, or the legacy
+       * `…usage limit reached|<epoch>` result). */
+      usageLimitResetsAtMs?: number;
     }
   | { type: 'error'; message: string; raw?: unknown }
   /** The provider refused a call because the model is at capacity, and the

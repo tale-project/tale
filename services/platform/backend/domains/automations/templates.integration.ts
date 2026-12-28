@@ -315,6 +315,7 @@ export async function checkAutomationTemplates(
       displayName: 'Halfway (itest)',
       answers: { project: projectId, reviewer: userId },
       visibleProjectIds: [projectId],
+      actor: { userId, role: 'owner' },
     });
     const failed = await commitTemplateInstance(sql, {
       organizationId: orgId,

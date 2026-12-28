@@ -80,6 +80,22 @@ describe('buildOrganizationJsonLd', () => {
       addressCountry: 'CH',
     });
   });
+
+  it('includes the telephone when provided and omits it otherwise', () => {
+    const withPhone = parse(
+      buildOrganizationJsonLd({
+        name: 'Tale',
+        url: 'https://tale.dev',
+        telephone: '+41325101560',
+      }),
+    );
+    expect(withPhone.telephone).toBe('+41325101560');
+
+    const without = parse(
+      buildOrganizationJsonLd({ name: 'Tale', url: 'https://tale.dev' }),
+    );
+    expect('telephone' in without).toBe(false);
+  });
 });
 
 describe('buildFaqPageJsonLd', () => {

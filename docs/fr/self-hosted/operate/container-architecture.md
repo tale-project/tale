@@ -35,7 +35,7 @@ Une panne de worker n’a donc pas la même portée qu’une panne d’API, mais
 
 `sandbox` est un spawner qui accède au daemon Docker de l’hôte. Il crée des conteneurs temporaires depuis l’image sandbox-runtime fixée et monte leurs espaces de travail. Les sessions utilisent un réseau isolé : les requêtes web passent par `sandbox-egress`, les appels aux modèles par les accès de session limités de la passerelle.
 
-L’environnement fournit aussi Chromium et Playwright pour le rendu de pages et la génération de documents. Une interface web disponible ne prouve pas que ces exécutions fonctionnent. Vérifie les images, montages de workspace, jeton sandbox partagé et identifiants de passerelle avant d’examiner un script particulier.
+L’environnement fournit aussi Chromium et Playwright pour le rendu de pages et la génération de documents, ainsi qu’une chaîne de compilation C (`build-essential`, `pkg-config`) pour les agents qui compilent du code natif, comme un projet Rust. Une interface web disponible ne prouve pas que ces exécutions fonctionnent. Vérifie les images, montages de workspace, jeton sandbox partagé et identifiants de passerelle avant d’examiner un script particulier.
 
 Le service de sortie bloque les destinations privées et de métadonnées et peut imposer une liste d’hôtes autorisés. Une sortie indisponible peut provoquer un refus ou une erreur réseau ; le message dépend de l’opération. [Durcissement](/fr/self-hosted/operate/security/hardening) décrit la politique et [Gérer Compose toi-même](/fr/self-hosted/install/own-compose) les capacités et montages requis.
 

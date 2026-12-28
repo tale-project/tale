@@ -445,6 +445,11 @@ back by it.
   of this, which the guard does not read.
 - **Moving a document** between teams, projects and folders, and the folder filter of a
   search (`service.ts`).
+- **The search by name in the app** is another search than the one above: it finds a document by its
+  title among the library's and the files of every project the person may open, names a project's
+  file as that project's, and leaves it out for someone who cannot open the project
+  (`documents/routes.ts`). Only the real-Postgres check of a project's WebDAV sync holds it; no test
+  of this workspace's own does.
 - **Emails in the index**: which emails are indexed, and when (`message-index.ts`).
 - **Reading a document's text**: paging (`core/knowledge/fetch.ts`,
   `core/knowledge/document_text.ts`). Reading a file whose index is not ready is chat's

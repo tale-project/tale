@@ -26,7 +26,7 @@ import sharp from 'sharp';
 const HERE = path.dirname(new URL(import.meta.url).pathname);
 const REPO_ROOT = path.resolve(HERE, '../../../..');
 const IMAGES = path.join(REPO_ROOT, 'services/docs/public/images');
-const ASSETS = path.join(REPO_ROOT, '.github/assets');
+const ASSETS = path.join(REPO_ROOT, 'docs/assets');
 const { values } = parseArgs({
   args: process.argv.slice(2),
   options: { 'gallery-only': { type: 'boolean', default: false } },

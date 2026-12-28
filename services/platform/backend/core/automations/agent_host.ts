@@ -39,7 +39,7 @@ import { traceSandboxPhase } from '../../tracing';
 import {
   buildExternalTurnExec,
   classifyProviderExecFailure,
-  classifyHarnessEnd,
+  classifyHarnessEndNamingError,
   sandboxEndOf,
   harnessRequiresSubscriptionAccountId,
   isSpendRefusal,
@@ -53,10 +53,11 @@ import {
   isManagedHarness,
   nextWindowDelayMs,
   removeStagedSubscription,
-  resolveHarnessTurnContextWindow,
+  resolveHarnessTurnModelLimits,
   SKILLS_DIR,
   SPAWNER_OUTAGE_BUDGET_MS,
   spawnerOutageOutlasted,
+  turnVisionSpec,
 } from '../chat/external_turn_shared';
 import { readMandatoryInstructions } from '../chat/guardrails';
 import type { ActionCtx } from '../lib/ctx';
@@ -71,7 +72,10 @@ import {
   type SubscriptionVision,
 } from '../lib/providers/subscription_vision';
 import type { Id } from '../lib/rows';
-import { ensureAgentSession } from '../node_only/sandbox/agent_session';
+import {
+  deviceLoginRequirement,
+  ensureAgentSession,
+} from '../node_only/sandbox/agent_session';
 import {
   isDestroyPendingRefusal,
   sandboxCapacityRefusal,
@@ -81,6 +85,7 @@ import {
   settlementPending,
 } from '../node_only/sandbox/gateway_key_settlement';
 import { provisionSessionGatewayKey } from '../node_only/sandbox/gateway_provisioning';
+import { isProviderHostRefusal } from '../node_only/sandbox/gateway_provisioning_error';
 import {
   describeStageSkips,
   renewSessionPlace,
@@ -525,6 +530,10 @@ export function automationAgentHost(
           sessionId,
           harness,
           lane: serving.lane,
+          ...(serving.lane === 'subscription' &&
+          serving.deviceLogin !== undefined
+            ? { deviceLogin: serving.deviceLogin }
+            : {}),
           providerSlug: serving.providerSlug,
           modelId: serving.modelId,
           gatewayModel: execModel,
@@ -534,8 +543,12 @@ export function automationAgentHost(
             : {}),
           ...(vision !== null
             ? {
-                visionProviderSlug: vision.model.providerSlug,
-                visionModelId: vision.model.modelId,
+                ...(vision.model !== null
+                  ? {
+                      visionProviderSlug: vision.model.providerSlug,
+                      visionModelId: vision.model.modelId,
+                    }
+                  : {}),
                 visionPolyfillReads: vision.polyfillReads,
               }
             : {}),
@@ -775,6 +788,9 @@ export async function ensureWorkflowSession(
   organizationId: string,
   runId: string,
   harness?: string,
+  /** The run's agent works on a device's own sign-in: the provider it is
+   * the default credential of, and its harness (TASK-R87). */
+  deviceLogin?: { providerSlug: string; harness: string },
 ): Promise<string> {
   const sessionId = sessionIdForWorkflowExecution(runId);
   await ensureAgentSession(ctx, {
@@ -782,6 +798,9 @@ export async function ensureWorkflowSession(
     sessionId,
     owner: { type: 'workflow_run', runId },
     ...(harness !== undefined ? { agentKind: harness } : {}),
+    ...(deviceLogin !== undefined
+      ? await deviceLoginRequirement(ctx, { organizationId, ...deviceLogin })
+      : {}),
   });
   return sessionId;
 }
@@ -1348,17 +1367,22 @@ async function mintWorkflowTurnAuth(
   });
   if (
     credential.authMethod !== 'subscription-key' &&
-    credential.authMethod !== 'subscription-broker'
+    credential.authMethod !== 'subscription-broker' &&
+    credential.authMethod !== 'device-login'
   ) {
     // The default credential changed shape between resolution and redeem.
     throw new Error(
       `provider "${args.providerSlug}"'s default credential is no longer a subscription — rerun the automation`,
     );
   }
+  // A device sign-in carries no secret: the harness gets the sentinel, which
+  // the device swaps for its own token and the server refuses (safe).
   const secret =
-    credential.authMethod === 'subscription-broker'
-      ? credential.token
-      : credential.secret;
+    credential.authMethod === 'device-login'
+      ? `tale-device-login:${credential.harness}`
+      : credential.authMethod === 'subscription-broker'
+        ? credential.token
+        : credential.secret;
   const bridgeToken = `tale-sub-${randomBytes(24).toString('base64url')}`;
   return {
     serving: {
@@ -1372,7 +1396,8 @@ async function mintWorkflowTurnAuth(
       ...(credential.targetEnvVar !== undefined
         ? { targetEnvVar: credential.targetEnvVar }
         : {}),
-      ...(credential.accountId !== undefined
+      ...(credential.authMethod !== 'device-login' &&
+      credential.accountId !== undefined
         ? { accountId: credential.accountId }
         : {}),
     },
@@ -1394,6 +1419,9 @@ export interface StartWorkflowAgentTurnArgs {
   sessionId: string;
   harness: string;
   lane?: 'gateway' | 'subscription';
+  /** The subscription serving is a device's own sign-in for this harness
+   * (TASK-R87): the run's session starts on a device that holds one. */
+  deviceLogin?: string;
   providerSlug: string;
   modelId: string;
   gatewayModel: string;
@@ -1405,8 +1433,10 @@ export interface StartWorkflowAgentTurnArgs {
   visionProviderSlug?: string;
   visionModelId?: string;
   /** The serving model cannot see images: the harness polyfills its own
-   * image and PDF reads through the vision model above (text-only serving).
-   * Absent or false, the vision model serves the in-sandbox tools alone. */
+   * image and PDF reads through the vision model above (text-only serving),
+   * or, when none was reachable, still keeps them from the model (a PDF's
+   * text is extracted, an image refused). Absent or false, the vision model
+   * serves the in-sandbox tools alone. */
   visionPolyfillReads?: boolean;
   /** Set when the (subscription) serving cannot see images — the reason the
    * start refuses image inputs with, or briefs the agent about. */
@@ -1481,6 +1511,12 @@ export function classifyWorkflowStartFailure(
       ...(noRoom.queue !== undefined ? { roomQueued: true as const } : {}),
     };
   }
+  if (isProviderHostRefusal(err)) {
+    return {
+      reason: `the agent turn could not start: ${runFailureMessage(err)}`,
+      failureCode: 'provider_host_refused',
+    };
+  }
   const retryAtMs = credentialRetryAtMs(err);
   return {
     reason: `the agent turn could not start: ${runFailureMessage(err)}`,
@@ -1518,6 +1554,9 @@ export async function startWorkflowAgentTurnImpl(
         args.organizationId,
         args.runId,
         args.harness,
+        args.deviceLogin !== undefined
+          ? { providerSlug: args.providerSlug, harness: args.deviceLogin }
+          : undefined,
       );
 
       const skillViewer = await resolveRunSkillViewer(
@@ -1758,10 +1797,11 @@ export async function startWorkflowAgentTurnImpl(
               askId: args.resume.askId,
             })
           : undefined;
-      // The serving model's window, so the harness compacts before the
-      // prompt outgrows what the model serves; unknown leaves it to the
+      // The serving model's window and output limit, so the harness
+      // compacts before the prompt outgrows what the model serves and asks
+      // for no longer answer than it gives; unknown leaves each to the
       // harness.
-      const contextWindow = await resolveHarnessTurnContextWindow(ctx, {
+      const modelLimits = await resolveHarnessTurnModelLimits(ctx, {
         organizationId: args.organizationId,
         providerSlug: args.providerSlug,
         modelId: args.modelId,
@@ -1772,7 +1812,7 @@ export async function startWorkflowAgentTurnImpl(
       const exec = buildExternalTurnExec({
         harness: args.harness,
         gatewayModel: args.gatewayModel,
-        ...(contextWindow !== undefined ? { contextWindow } : {}),
+        ...modelLimits,
         serving: auth.serving,
         instructions,
         prompt:
@@ -1797,14 +1837,7 @@ export async function startWorkflowAgentTurnImpl(
         ...(args.resume !== undefined
           ? { resume: args.resume.agentSessionId }
           : {}),
-        ...(visionModelRef !== undefined
-          ? {
-              vision: {
-                model: visionModelRef,
-                polyfillReads: args.visionPolyfillReads === true,
-              },
-            }
-          : {}),
+        ...turnVisionSpec(visionModelRef, args.visionPolyfillReads),
       });
 
       // Re-checked after the container/staging/mint work, which takes
@@ -2332,12 +2365,13 @@ export async function resumeWorkflowAgentTurnWithAnswerImpl(
       // Resolved once, for the harness's vision lane and — when it polyfills
       // the serving model's reads — for the op row's record of which model
       // read this turn's images.
+      const visionModel = vision?.model ?? null;
       const visionModelRef =
-        vision !== null
+        visionModel !== null
           ? resolveGatewayRouting(
               args.organizationId,
-              vision.model.providerSlug,
-              vision.model.modelId,
+              visionModel.providerSlug,
+              visionModel.modelId,
             ).gatewayModel
           : undefined;
       const auth = await mintWorkflowTurnAuth(ctx, {
@@ -2353,7 +2387,7 @@ export async function resumeWorkflowAgentTurnWithAnswerImpl(
         ...(serving.lane === 'subscription'
           ? { apiBaseUrl: serving.apiBaseUrl }
           : {}),
-        vision: vision === null ? null : vision.model,
+        vision: visionModel,
         // The resumed turn rotates like a re-kick would — re-minting on an
         // account prior attempts already burned wastes the answer.
         ...(agent.burnedBrokerTokenHashes !== undefined &&
@@ -2530,7 +2564,7 @@ export async function resumeWorkflowAgentTurnWithAnswerImpl(
       });
       // Re-resolved with the serving, like the key: the org's catalog or
       // context limit may have moved while the question waited.
-      const contextWindow = await resolveHarnessTurnContextWindow(ctx, {
+      const modelLimits = await resolveHarnessTurnModelLimits(ctx, {
         organizationId: args.organizationId,
         providerSlug: serving.providerSlug,
         modelId: serving.modelId,
@@ -2541,7 +2575,7 @@ export async function resumeWorkflowAgentTurnWithAnswerImpl(
       const exec = buildExternalTurnExec({
         harness: agent.harness,
         gatewayModel: keys.gatewayModel,
-        ...(contextWindow !== undefined ? { contextWindow } : {}),
+        ...modelLimits,
         serving: auth.serving,
         instructions,
         prompt,
@@ -2549,14 +2583,7 @@ export async function resumeWorkflowAgentTurnWithAnswerImpl(
         bridgeUrl: connectorsBridgeUrlForSessions(),
         ...(Object.keys(extraEnv).length > 0 ? { extraEnv } : {}),
         ...(resumeHandle !== undefined ? { resume: resumeHandle } : {}),
-        ...(visionModelRef !== undefined
-          ? {
-              vision: {
-                model: visionModelRef,
-                polyfillReads: vision?.polyfillReads === true,
-              },
-            }
-          : {}),
+        ...turnVisionSpec(visionModelRef, vision?.polyfillReads),
       });
       if (resumeHandle === undefined) {
         // The asking turn ended without a resume handle (a harness that never
@@ -2615,11 +2642,15 @@ export async function resumeWorkflowAgentTurnWithAnswerImpl(
             roomWait !== undefined
               ? roomWait.reason
               : `the agent turn could not resume after the answer: ${destroying ? SANDBOX_DESTROY_PENDING_MESSAGE : runFailureMessage(err)}`,
+          // A provider host the deployment's policy refuses meets the
+          // resume's mint as it met the start's: no re-kick changes it.
           failureCode: destroying
             ? 'sandbox_destroying'
             : noRoom
               ? 'sandbox_capacity'
-              : 'resume_failed',
+              : isProviderHostRefusal(err)
+                ? 'provider_host_refused'
+                : 'resume_failed',
           ...(retryAtMs !== undefined ? { retryAtMs } : {}),
           ...(roomWait?.retryAfterMs !== undefined
             ? { retryAfterMs: roomWait.retryAfterMs }
@@ -2922,7 +2953,8 @@ async function continueOrSettle(
     .catch((err) =>
       console.warn('[agent-host] final progress write failed:', err),
     );
-  const { errored, reason: classifiedReason } = classifyHarnessEnd(window);
+  const { errored, reason: classifiedReason } =
+    classifyHarnessEndNamingError(window);
   const execFailure = classifyProviderExecFailure(
     window.ended === undefined ? window.execResult?.errorMessage : undefined,
   );

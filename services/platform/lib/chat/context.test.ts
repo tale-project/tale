@@ -21,8 +21,6 @@ import { explodeMessagesForWire } from './wire-parts';
  * is the only reason a provider can serve it from cache.
  */
 
-const NOW = new Date('2026-07-22T09:00:00.000Z');
-
 function message(role: ChatMessage['role'], text: string): ChatMessage {
   return { role, parts: [{ type: 'text', text }] };
 }
@@ -39,7 +37,6 @@ function input(overrides: Partial<ContextInput> = {}): ContextInput {
     toolDocs: [
       { id: 'builtin.run_code', description: 'Run code in a sandbox.' },
     ],
-    now: NOW,
     history: [message('user', 'hello')],
     budget: { maxTokens: 10_000 },
     ...overrides,
@@ -112,7 +109,7 @@ describe('assembleContext', () => {
     );
   });
 
-  it('puts the cache breakpoint after the tool docs and before the clock', () => {
+  it('puts the cache breakpoint after the tool docs, and no clock in the prompt', () => {
     const result = assembleContext(input());
 
     expect(result.cacheBreakpointIndex).toBe(4);
@@ -128,11 +125,12 @@ describe('assembleContext', () => {
     // The parallel-lookup steer is part of the tool-docs block — static
     // text, so it lives above the breakpoint with the docs it steers.
     expect(result.stablePrefix).toContain('Lookups are budgeted per reply');
-    // Nothing that changes per turn may sit above the breakpoint.
-    expect(result.stablePrefix).not.toContain('2026-07-22');
+    // Nothing that changes per turn may sit above the breakpoint, and the
+    // turn's clock is not in the prompt at all: it rides the newest message
+    // (`turnClockNotice`), so the person's turns share the whole prompt.
     expect(result.stablePrefix).not.toContain('hello');
+    expect(result.system).not.toContain('Current time');
 
-    expect(result.volatileSuffix).toContain('2026-07-22T09:00:00.000Z');
     expect(result.volatileSuffix).toContain('(de)');
     expect(result.system).toBe(
       `${result.stablePrefix}\n\n${result.volatileSuffix}`,

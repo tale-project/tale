@@ -140,6 +140,7 @@ The first row names the runtime the workspace declares. In a workspace whose `ta
 - `--dry-run` — preview what would change without touching anything: `.env` and `tale.json` stay as they are, and the preview names what a real run would write there.
 - `--plan-only` — on the Incus runtime (a [workspace](#container-runtime), or `--bundle <directory>` of a [managed deployment](#managed-incus-runtime)), print the plan of every Incus resource and change nothing; `--json` prints the plan itself. A workspace prints one plan per scope: volumes, infrastructure, stateful services and the colour it brings up.
 - `--plan <file>` — on the Incus runtime, apply the plan `--plan-only --json` printed, and only while the node still needs exactly it; a workspace checks every scope before it changes anything. With `--bundle` on Incus, `--stop` accepts the downtime the plan names; Docker Compose refuses both options.
+- `--clear-sandbox-placement` — on the Incus runtime, when the deployment no longer declares [`runtime.incus.sandboxHosts`](#managed-incus-runtime) but the sandbox spawner kept its record of each session's host (the `sandbox-state` volume): delete that record once the spawner no longer mounts it. Without it such a deploy is refused; Docker Compose refuses the option.
 
 #### Declare the container runtime {#container-runtime}
 
@@ -188,6 +189,7 @@ The first row names the runtime the workspace declares. In a workspace whose `ta
 | `incus.registryMirrors` | Per registry other than Docker Hub, the host that serves its repositories in its place, such as an air-gapped node's own registry (`{"ghcr.io": "registry.internal:5000"}`). Images stay pinned by the digest the mirror proved, and the project may pull only from the mirror. |
 | `incus.volumes` | Per data volume: its `size`, and its `snapshots.*` and `zfs.*` settings. No other setting may be declared. |
 | `incus.operatorReach` | Destinations outside the stack that its instances must reach (`destination`, `protocol`, `ports`), such as an inference router. |
+| `incus.sandboxHosts` | Several Incus hosts the sandbox spawner spreads its sessions over, in place of the one at `endpoint`: one to 64, each with a `name`, its `endpoint`, its own `egressProxy` and `dns` (on that host's sandbox network; a host without them is refused), and optionally its own `project`, `profile`, `network`, `storagePool`, `maxSessions`, `poolSize` and `drained`. Each host's restricted certificate, key and pinned server certificate are files in `sandbox-incus/<name>/`. Every host must give a session the same shape. |
 | `next` | The runtime `tale runtime migrate` moves the workspace to: `engine` (the one it does not run on yet) and that engine's block, such as `"next": { "engine": "incus", "incus": { … } }` on a Docker workspace. `tale incus bootstrap`, `check` and `contract` read it while the workspace still runs on Docker. |
 
 The certificates are files, never `tale.json` or `.env`: `client.crt`, `client.key` and `server.crt` in the workspace's `.tale/incus/` (which `.gitignore` keeps out of Git), or in the absolute directory `TALE_INCUS_DIR` names. The directory must be closed to group and others (0700), and so must each file (0600); the CLI reads it on Linux and macOS. The server certificate must be one the connection can pin: its own trust anchor (`CA:TRUE`).
@@ -330,6 +332,12 @@ Where sessions run follows the stack's runtime and the `sandbox` declaration:
 
 **When the whole stack runs on Incus**, the spawner is one of the stack's instances and `sandbox` takes no `address`: sessions reach the backend API through the stack's switch and the model gateway at their addresses on the stack's bridge. The CLI sets `SANDBOX_BACKEND=incus`, the image variables, `SANDBOX_INCUS_ENDPOINT` (from `runtime.incus.endpoint`), `SANDBOX_INCUS_DNS` (the sessions' resolver) and `SANDBOX_EGRESS_PROXY` (`sandbox.egressProxy`, else the stack's own `sandbox-egress`). Declare `SANDBOX_INCUS_PROJECT`, `SANDBOX_INCUS_PROFILE`, `SANDBOX_INCUS_NETWORK` and `SANDBOX_INCUS_STORAGE_POOL` in `environment`, as [Declare the runtime](/self-hosted/install/incus#declare) shows. The spawner's certificate lives in `<stateDirectory>/sandbox-incus/`, which `tale incus bootstrap --spec` fills. The rest of this section describes a stack on Docker whose sessions run on an Incus node.
 
+**With several sandbox hosts** (`runtime.incus.sandboxHosts`), the CLI sets `SANDBOX_INCUS_ENDPOINTS` instead of `SANDBOX_INCUS_ENDPOINT` and the three certificate files: one entry per declared host, its certificate files at `/run/secrets/incus/<name>/`. Place each host's `client.crt`, `client.key` and `server.crt` in `<stateDirectory>/sandbox-incus/<name>/` (in a workspace, `.tale/sandbox-incus/<name>/`), held to the same custody as the one host's. The spawner also gets a data volume, `sandbox-state`, at `/var/lib/tale-sandbox/incus` (`SANDBOX_INCUS_STATE_DIR`), where it records the host each session lives on, so a session is only ever resumed on its own host. A stack that ran without the list takes it on a later deploy: the volume starts empty, and the spawner rebuilds its record from every host's listing before it places a new session. Each host declares its own `egressProxy` and `dns`: the stack's own proxy and resolvers sit on the first host's network, which another host's sessions cannot reach. Without the list, nothing changes.
+
+**Take the list with the one host in it.** A stack that ran with the one host keeps its sessions in the list only through an entry with that host's endpoint and project (an entry without `project` takes `SANDBOX_INCUS_PROJECT`): the spawner rebuilds its record from the hosts it lists, so sessions on a host the list leaves out would come back with an empty workspace. A deploy that takes the list without such an entry is refused before anything changes, `--dry-run` and `--plan-only` included, and the message names the old endpoint and project. The CLI reads them from the running spawner and keeps them in the stack's Incus journal (`.tale/incus/runtime.json`), so a deploy that finds no spawner, as a crash part-way leaves, is held to them too. No flag overrides this: declare the matching entry, or leave those sessions on purpose with `tale reset --all`.
+
+**Keep the list once you have it.** The list takes a single host, so a stack that ran several keeps the list form, and its record, when it is down to one. Going back to the single form (no `sandboxHosts`) while the stack keeps a `sandbox-state` volume is refused: the sessions the one host makes would be missing from the record, and a later list could place one of them on another host, where it comes back with an empty workspace. `tale deploy --clear-sandbox-placement` clears the record explicitly: it deletes the volume after the deploy, once the spawner runs without the list and no longer mounts it (one a spawner still mounts is kept, with a warning).
+
 The sandbox spawner normally drives the Docker socket of the host that runs the stack. Declare `sandbox` to run it against an Incus node instead: every session becomes an Incus container in one restricted project of the node, and the spawner container mounts neither the Docker socket nor the host's session directory. The Incus backend is experimental and first shipped in Tale v0.5.91; preparation refuses an older runtime revision with `Runtime source predates the Incus sandbox backend`. A deployment without `sandbox` is prepared and applied as before, with one exception: every apply removes `SANDBOX_BACKEND=incus` and the `SANDBOX_INCUS_*` variables from the managed `.env` file, unless the `environment` declares them, so that a deployment that returns to Docker keeps none of the Incus settings.
 
 ```json
@@ -382,7 +390,7 @@ tale --json --yes deploy --bundle "$TALE_DEPLOY_BUNDLE" \
   --deployment-ref "$DEPLOYMENT_COMMIT"
 ```
 
-`deploy prepare` accepts optional `--sources-file <file>` mapping `repository@fullSHA` to an existing exact checkout. Otherwise it fetches canonical GitHub repositories. Inject the read-only private-client SSH key contents through `TALE_SOURCE_SSH_KEY` only during preparation; the CLI verifies GitHub's SSH host keys over HTTPS and keeps the key out of the bundle and runtime. Registry access must already be available to Docker.
+`deploy prepare` accepts optional `--sources-file <file>` mapping `repository@fullSHA` to an existing exact checkout. Otherwise it fetches canonical GitHub repositories, or a configuration repository on an allowed Forgejo host (`https://git.tale.dev/<owner>/<repo>`). Inject the read-only private-client SSH key contents through `TALE_SOURCE_SSH_KEY` only during preparation; the CLI verifies GitHub's SSH host keys over HTTPS and keeps the key out of the bundle and runtime. A Forgejo source is fetched over HTTPS with a read-only access token from `TALE_SOURCE_TOKEN`, which preparation requires for it: the CLI hands the token to Git through its environment configuration for that host alone, never in arguments, the remote URL, a file or a log, and keeps it out of the bundle and runtime. Registry access must already be available to Docker.
 
 Preparation checks each configuration first, with this CLI's own schemas, and only then pulls and verifies the runtime images. It names each phase and image as it goes. A pack that declares fields this CLI does not know is refused within seconds with `native manifest normalization changes release semantics at <fields>`; prepare it with a CLI at least as new as the Tale the pack targets. A failure the CLI raises deliberately shows its own cause. Any other error keeps a fixed summary, so no credential or registry output reaches the log.
 
@@ -511,7 +519,7 @@ Declare both the Entra fields and `identity.oidc` when the same declaration serv
 
 The destination's environment selects the block. It is the block whose credentials resolve. The deployment stops before anything changes when both blocks resolve, when neither does, or when a block resolves in part; the message names the variables. An issuer reference that resolves without its client credentials does not make a destination the provider's.
 
-A declaration that names `identity.oidc` also manages the connection that is already there. It reads it first and recognizes two connections as its own: the managed Entra connection, and the generic OpenID Connect connection for the declared issuer. It replaces either by the other, and `ssoEnabled: false` removes either. Any other connection — another provider, another issuer, or an issuer this host does not provide — stops the deployment with a message that names the provider, and nothing is written or removed. A declaration without `identity.oidc` keeps its earlier behavior and recognizes only the managed Entra connection.
+A declaration that names `identity.oidc` also manages the connection that is already there. It reads it first and recognizes two connections as its own: the managed Entra connection, and the generic OpenID Connect connection for the declared issuer. It replaces either by the other, and `ssoEnabled: false` removes either. Any other connection — another provider, another issuer, or an issuer this host does not provide — stops the deployment with a message that names the provider, and nothing is written or removed. A declaration without `identity.oidc` keeps its earlier behavior and recognizes only the managed Entra connection. Other organizations on the same host keep their own connections: with `ssoEnabled: false`, a deployment whose organization has no connection goes ahead while another organization signs in through single sign-on, and it stops only when it would remove its own organization's connection while another organization has one.
 
 #### Enforced two-factor sign-in
 
@@ -898,14 +906,30 @@ Configuration commands have no `--dry-run`: use `stage`, `verify --rebuild` and 
 
 ### Sandbox device
 
-These commands run your Tale organization's sandboxes on the machine where you run them. [Run sandboxes on your own devices](/platform/admin/sandbox-devices) covers adding a device under **Settings > Sandboxes**, which hands out the `connect` command. The device keeps its configuration and workspaces in `~/.tale/sandbox`; `TALE_SANDBOX_HOME` moves them.
+These commands run your Tale organization's sandboxes on the machine where you run them. [Run sandboxes on your own devices](/platform/admin/sandbox-devices) covers adding a device under **Settings > Sandboxes**, which hands out the `connect` command. The device keeps its configuration and workspaces in `~/.tale/sandbox`; `TALE_SANDBOX_HOME` moves them. An isolated raw device keeps them in `/var/lib/tale-sandbox` (macOS: `/usr/local/var/tale-sandbox`), or in the directory it was connected with.
 
-`tale sandbox connect <site> --token <token>` — connect this machine to the organization that issued the token: it checks Docker (and offers to install it), registers the machine, and starts the device's containers at the server's release. `site` is your Tale site, such as `https://your-org.tale.dev`. The token (`tsdj_…`) works once, within an hour. Linux and macOS only. A device runs on Docker only: `connect` and `update` refuse in a workspace that declares the Incus runtime, before the token is used.
+`tale sandbox connect <site> --token <token>` — connect this machine to the organization that issued the token: it checks Docker (and offers to install it), registers the machine, and starts the device's containers at the server's release. `site` is your Tale site, such as `https://your-org.tale.dev`. The token (`tsdj_…`) works once, within an hour. Linux and macOS only. A Docker device's `connect` and `update` refuse in a workspace that declares the Incus runtime, before the token is used.
 
 - `--name <name>` — the name Tale shows for the device (default: the machine's hostname). Characters other than `A`–`Z`, `a`–`z`, digits, `.`, `-` and `_` become dashes.
 - `--max-sessions <n>` — how many sandboxes run here at once, from 1 to 256 (default: one per two CPUs and per 4 GiB of memory Docker can use, at most 16).
 - `--no-auto-update` — do not follow the server's release automatically; run `tale sandbox update` after each Tale update instead.
 - `--docker-socket <path>` — the Docker socket the device's containers use, for rootless Docker (default: `/var/run/docker.sock`).
+- `--token-file <path>` — read the token from a file, or from `TALE_SANDBOX_JOIN_TOKEN`, instead of the command line.
+
+With `--runtime raw`, the device runs its sandboxes [directly on this machine](/platform/admin/sandbox-devices#raw-devices), without Docker. Before it uses the token, it checks that the machine's service manager can keep the device running and lists the harnesses its sandboxes find. These options apply to it:
+
+- `--runtime <runtime>` — `docker` (the default) or `raw`.
+- `--isolation <isolation>` — `isolated` runs each sandbox as an account of its own and needs root (the default under `sudo`); `shared` runs every sandbox as you (the default otherwise).
+- `--install <harness>` — install a harness for the sandboxes first, at the version this Tale release uses (`claude-code`). Repeat it for more.
+- `--path <dir>` — a directory where harnesses are installed, searched before the system's own (repeat it for more). Default: `/opt/tale-agents/bin` for an isolated device; the directories of your login shell's `PATH` for a shared one.
+- `--root <dir>` — the device's directory (default: `/var/lib/tale-sandbox`, macOS `/usr/local/var/tale-sandbox`, when isolated; `~/.tale/sandbox` when shared).
+- `--slot <account>` — isolated: an existing account to run sandboxes as (repeat it for more). Without it, `connect` makes one account per sandbox.
+- `--binary <path>` — the `tale` binary the device runs from (default: a copy of this one in the device's directory).
+- `--no-service` — install no service: run `tale sandbox device run --config <dir>/device.json` under your own service manager.
+
+`tale sandbox install <harness>` — install a harness for a raw device's sandboxes, at the version this Tale release uses, and have the device report it right away. Only `claude-code`. On an isolated device, run it with `sudo`.
+
+`tale sandbox login <harness>`, `tale sandbox logout <harness>`, `tale sandbox logins` — keep, remove or list a harness's sign-in on this device, so the organization's runs here use [this machine's subscription](/platform/admin/sandbox-devices#sign-ins). Only `claude-code`. `login` reads the token from `--token-file`, from standard input or at a hidden prompt.
 
 `tale sandbox status` — show the device's connection, organization, release and containers, and the sandboxes running now. No arguments.
 
@@ -916,9 +940,9 @@ These commands run your Tale organization's sandboxes on the machine where you r
 - `-f, --follow` — keep printing new lines.
 - `--tail <lines>` — how many lines to show first (default: `200`).
 
-`tale sandbox disconnect` — remove the device from its organization, stop its sandboxes and delete their workspaces from this machine. It prompts first, and changes nothing while Docker is not running. If the server cannot be reached, the machine is cleaned up anyway, and an admin removes the device under **Settings > Sandboxes**.
+`tale sandbox disconnect` — remove the device from its organization, stop its sandboxes and delete their workspaces from this machine. It prompts first, and changes nothing while Docker is not running. For a raw device it also changes nothing unless it runs as root (isolated) or as the account that connected the device (shared, without `sudo`), and that account's service manager answers. A raw device also loses the service, the accounts and the harnesses `connect` set up; other files in a directory given with `--root` stay. If the server cannot be reached, the machine is cleaned up anyway, and an admin removes the device under **Settings > Sandboxes**.
 
-- `--keep-data` — keep the workspaces on this machine.
+- `--keep-data` — keep the workspaces on this machine. The device's sign-ins and everything else it kept are removed either way.
 - `-f, --force` — skip the confirmation prompt.
 
 ### Advanced

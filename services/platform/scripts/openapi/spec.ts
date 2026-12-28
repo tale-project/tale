@@ -3457,7 +3457,11 @@ export function buildSpec(): Json {
         'and unique per organization regardless of lifecycle: a conflict ' +
         'against an archived project is still a 409 (delete or restore it ' +
         'first). A value that is blank once trimmed, or over-long, is a 400 ' +
-        '`INVALID_BODY`. `key` (the task-identifier prefix) is derived from ' +
+        '`INVALID_BODY`. A value that begins with `webdav-folder:` is the ' +
+        'platform’s own — the key of a project that Projects from folders ' +
+        'keeps for a folder of a NAS — and is a 400 ' +
+        '`PROJECT_EXTERNAL_ITEM_ID_INVALID`. `key` (the task-identifier ' +
+        'prefix) is derived from ' +
         'the name when omitted — omitted, not blank: a key that is blank ' +
         'once trimmed is the same 400 `INVALID_BODY` a blank `name` is; a ' +
         'derived key that is already taken gets a ' +
@@ -3485,7 +3489,9 @@ export function buildSpec(): Json {
             minLength: 1,
             maxLength: 256,
             description:
-              'Stored and compared after NFC normalization and trimming',
+              'Stored and compared after NFC normalization and trimming; ' +
+              'never one that begins with `webdav-folder:`, which the ' +
+              'platform keeps for its own projects',
           },
           key: {
             type: 'string',
@@ -3592,8 +3598,10 @@ export function buildSpec(): Json {
         '`PROJECT_ARCHIVED`. `name` is trimmed and never blank; ' +
         '`description: null` clears it; `externalItemId` is stored ' +
         'canonical (NFC, trimmed), must be free within the organization ' +
-        '(409 `PROJECT_DUPLICATE_EXTERNAL_ID`, the key in `data`), and ' +
-        '`null` releases it. An invisible or absent project answers the ' +
+        '(409 `PROJECT_DUPLICATE_EXTERNAL_ID`, the key in `data`), may not ' +
+        'be a new value that begins with `webdav-folder:` (400 ' +
+        '`PROJECT_EXTERNAL_ITEM_ID_INVALID`), and `null` releases it. An ' +
+        'invisible or absent project answers the ' +
         'opaque 404. Answers the project as it now stands.',
       operationId: 'setProjectArchived',
       security: sec,
@@ -3625,7 +3633,8 @@ export function buildSpec(): Json {
             maxLength: 256,
             description:
               'The caller-owned key, stored NFC-normalized and trimmed, ' +
-              'unique per organization; `null` releases it',
+              'unique per organization, never a new one that begins with ' +
+              '`webdav-folder:`; `null` releases it',
           },
           teamIds: {
             type: 'array',
@@ -6170,7 +6179,10 @@ export function buildSpec(): Json {
         'unknown key (`INVALID_BODY`, named under `data.issues`). A rule the ' +
         'trigger breaks (a schedule with neither a repeat rule nor a cron, ' +
         'or both; a time not written HH:MM; a blank or unknown zone; a fixed ' +
-        'input naming a field the trigger sets) answers 400 ' +
+        'input naming a field the trigger sets, or naming a member and ' +
+        'differing from the one stored, in an automation with a Projects ' +
+        'from folders step, unless the caller is that member or an owner or ' +
+        'admin) answers 400 ' +
         '`AUTOMATION_TRIGGER_INVALID` with each problem under ' +
         '`data.issues` (`{path, code, message}`). The PUT is a full ' +
         'replace: send back the `startDate` and `input` `GET …/triggers` ' +
@@ -6233,7 +6245,7 @@ export function buildSpec(): Json {
         '404': errorResponse('Automation not found'),
         ...standardErrors,
         '400': errorResponse(
-          'Invalid body (`INVALID_BODY` — an unknown key, a key that belongs to another kind, each named under `data.issues`), or a trigger that breaks a rule or could never fire (`AUTOMATION_TRIGGER_INVALID`, each problem under `data.issues` as `{path, code, message}`): neither a repeat rule nor a cron, or both; a repeat rule without a time zone, with a time not written HH:MM, more than 12 times, an interval it does not offer, a day the month never has, a window whose start equals its end or in which it never runs, or a start date that is no calendar day; a cron that matches nothing (including a day no named month has, `0 0 30 2 *`); a blank time zone or one that is not an IANA zone; a fixed input that is not an object, names a field the trigger sets, or is larger than 16 KiB; an event the platform does not raise',
+          'Invalid body (`INVALID_BODY` — an unknown key, a key that belongs to another kind, each named under `data.issues`), or a trigger that breaks a rule or could never fire (`AUTOMATION_TRIGGER_INVALID`, each problem under `data.issues` as `{path, code, message}`): neither a repeat rule nor a cron, or both; a repeat rule without a time zone, with a time not written HH:MM, more than 12 times, an interval it does not offer, a day the month never has, a window whose start equals its end or in which it never runs, or a start date that is no calendar day; a cron that matches nothing (including a day no named month has, `0 0 30 2 *`); a blank time zone or one that is not an IANA zone; a fixed input that is not an object, names a field the trigger sets, or is larger than 16 KiB; a fixed input that names a member and differs from the one stored, in an automation with a Projects from folders step, unless the caller is that member or an owner or admin (`input.member_not_allowed`: a person’s own NAS connection is used only by automations that person, or an admin, has set up); an event the platform does not raise',
         ),
       },
     },

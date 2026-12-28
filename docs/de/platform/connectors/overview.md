@@ -24,6 +24,7 @@ Nutze einen Connector, wenn Tale Daten in einem externen Dienst lesen oder ände
 | IMAP / SMTP Mailbox | E-Mails über einen eigenen Maildienst lesen oder senden. | Benutzername und Passwort. |
 | Jev decisions | Typisierte Fragen zu den Daten eines Workflows mit kalibrierten Wahrscheinlichkeiten beantworten, damit der Workflow entscheiden kann, ob er handelt. | API-Schlüssel (ein OpenRouter-Schlüssel). |
 | Microsoft Outlook | Mit E-Mails, Kalendern und Kontakten arbeiten, im eigenen oder einem [freigegebenen Postfach](/de/platform/admin/connectors#ein-freigegebenes-outlook-postfach-verbinden). | OAuth oder eine App-Anmeldung für ein freigegebenes Postfach. |
+| SearXNG | Im Web suchen über eine SearXNG-Instanz, eine selbst betriebene Metasuchmaschine, ohne Konto bei einem Anbieter. | Token und eine Instanz-URL. |
 | Shopify | Mit Produkten, Kunden und Bestellungen arbeiten. | API-Schlüssel. |
 | Slack | Mit Nachrichten und Kanälen arbeiten. | OAuth. |
 | Tavily | Im Web suchen und Seiten auslesen. | API-Schlüssel. |
@@ -33,7 +34,7 @@ Nutze einen Connector, wenn Tale Daten in einem externen Dienst lesen oder ände
 
 Die Karten des installierten Katalogs zeigen die aktuellen Aktionen und Anmeldemethoden. Diese Definitionen kommen mit der Plattform. Ein weiteres Konto installiert keinen beliebigen neuen Connector-Code.
 
-Wissensimporte verwenden die [Dokumentenindexierung](/de/platform/knowledge/documents). OneDrive und SharePoint nutzen den Import unter **Wissen > Dokumente** mit persönlicher Zustimmung statt eines separaten Organisations-Connectors. Soll dein Gerät Tale-Dokumente als Laufwerk öffnen, ist die Richtung umgekehrt: Dafür dient [WebDAV](/de/platform/connectors/webdav).
+Wissensimporte verwenden die [Dokumentenindexierung](/de/platform/knowledge/documents). OneDrive und SharePoint nutzen den Import unter **Wissen > Dokumente** mit persönlicher Zustimmung statt eines separaten Organisations-Connectors. Der eigene WebDAV-Server eines Mitglieds, etwa ein Synology NAS, nutzt denselben Weg mit Adresse und Konto statt Zustimmung: [Von WebDAV oder einem Synology NAS importieren](/de/platform/knowledge/webdav-import). Soll dein Gerät Tale-Dokumente als Laufwerk öffnen, ist die Richtung umgekehrt: Dafür dient [WebDAV](/de/platform/connectors/webdav).
 
 ## Das gewünschte Konto hinzufügen
 
@@ -47,7 +48,7 @@ Wähle **Zugangsdaten hinzufügen**, suche den Dienst und öffne seine Karte. Be
 
 Das Feld **Name** enthält zunächst den Namen des Connectors. Fügst du für denselben Dienst mehrere Konten hinzu, ersetze ihn durch einen zweckbezogenen Namen, etwa `Support-Postfach` oder `Release-Bot`. Verwende Zugangsdaten des externen Diensts, keinen Tale-API-Schlüssel. Melde dich bei OAuth mit dem Konto beim Provider an, das du hinzufügen willst, und schließe die Zustimmung ab. Jede Verbindung legt neue Zugangsdaten an, benannt nach dem Connector und durchnummeriert (`Gmail`, dann `Gmail 2`); Slack führt pro Slack-Workspace genau einen Satz. Benenne neue Zugangsdaten um, damit die Konten unterscheidbar bleiben. Kann der Vorgang nicht starten, muss gegebenenfalls ein Administrator zuerst die OAuth-App einrichten.
 
-Confluence, Forgejo, GlitchTip und Shopify brauchen pro Eintrag eine **Instanz-URL**. Verwende den Ursprung der Atlassian-Site, den Ursprung der Forgejo-Instanz wie `https://codeberg.org`, den Ursprung der GlitchTip-Instanz wie `https://app.glitchtip.com` oder die `myshopify.com`-Adresse des Shops, keine beliebige Unterseite oder Kundendomain. Eine selbst gehostete Forgejo- oder GlitchTip-Instanz muss zusätzlich durch die Host-Richtlinie des Connectors erlaubt sein. [Connector-Zugangsdaten](/de/platform/admin/connectors) erklärt Felder, erneute Autorisierung und Schlüsselaustausch.
+Confluence, Forgejo, GlitchTip, SearXNG und Shopify brauchen pro Eintrag eine **Instanz-URL**. Verwende den Ursprung der Atlassian-Site, den Ursprung der Forgejo-Instanz wie `https://codeberg.org`, den Ursprung der GlitchTip-Instanz wie `https://app.glitchtip.com` oder die `myshopify.com`-Adresse des Shops, keine beliebige Unterseite oder Kundendomain. Eine selbst gehostete Forgejo- oder GlitchTip-Instanz muss zusätzlich durch die Host-Richtlinie des Connectors erlaubt sein. [Connector-Zugangsdaten](/de/platform/admin/connectors) erklärt Felder, erneute Autorisierung und Schlüsselaustausch. Für SearXNG verwendest du den Ursprung der Instanz, etwa `https://search.tale.dev`; die Instanz muss das JSON-Ausgabeformat aktivieren.
 
 ## Das Konto für eine Aktion bestimmen
 

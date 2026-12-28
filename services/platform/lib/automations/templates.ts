@@ -182,13 +182,15 @@ export function findAutomationTemplate(
 // ------------------------------------------------------------ the answers
 
 /** Why an answer cannot be used. `unknown` is the organization's to say (a
- * project, member or credential it does not have); the rest the answers
- * show on their own. */
+ * project, member or credential it does not have), and so is `not_allowed`
+ * (a member whose own connection the creator may not lend); the rest the
+ * answers show on their own. */
 export type TemplateAnswerIssueCode =
   | 'required'
   | 'too_long'
   | 'invalid'
   | 'unknown'
+  | 'not_allowed'
   | 'unexpected';
 
 export interface TemplateAnswerIssue {

@@ -342,7 +342,8 @@ const TOOL_DESCRIPTIONS: Record<string, string> = {
     'worked), in_review or ' +
     'closed (false met a card awaiting review, or a done/cancelled one), ' +
     'self_start (you named yourself; hand the task to another agent), ' +
-    'blocked (an open task blocks it) or paused (three automated ' +
+    'blocked (an open task blocks it), held (a gate of the dispatch holds ' +
+    'the task; gate names it) or paused (three automated ' +
     'starts on this task within the hour, every automatic retry ' +
     'included) start nothing. The run answers to whoever your run ' +
     'answers to and names you as the agent that started it; an agent you ' +

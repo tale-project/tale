@@ -147,7 +147,16 @@ const FAILURE_BY_CHAT_ERROR: Partial<
  * the ones a retry cannot change do not.
  */
 export function classifyNativeFailure(error: unknown): NativeFailure {
-  const reason = describeChatError(error, 'the model response failed');
+  // A refused stream reaches here as TEXT: the turn caught the provider's
+  // error and kept its sentence (redacted and cut where it was thrown) as the
+  // outcome's reason. `describeChatError` reads an Error and answers its
+  // fallback for a string, so every provider refusal of a native run read
+  // "the model response failed" whatever the provider said — the cause the
+  // owner of the model server needs was thrown away at this seam.
+  const reason =
+    typeof error === 'string' && error.trim() !== ''
+      ? error
+      : describeChatError(error, 'the model response failed');
   const chat = classifyChatErrorCode(error);
   return {
     code: FAILURE_BY_CHAT_ERROR[chat] ?? 'harness_error',

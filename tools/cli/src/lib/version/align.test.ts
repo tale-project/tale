@@ -1,7 +1,15 @@
 import { afterEach, describe, expect, mock, test } from 'bun:test';
 
 import { type AlignDeps, ALIGN_GUARD_ENV, ensureAligned } from './align';
-import type { InstallHandle, ReleaseInfo } from './self-update';
+import {
+  REFUSED_CHECKSUMS,
+  serveReleaseBinary,
+} from './release-binary-fixture';
+import {
+  type InstallHandle,
+  type ReleaseInfo,
+  installBinary,
+} from './self-update';
 
 const RELEASE: ReleaseInfo = {
   tag: 'v0.9.0',
@@ -159,6 +167,49 @@ describe('ensureAligned', () => {
     expect(deps.reExec).not.toHaveBeenCalled();
   });
 });
+
+describe.skipIf(process.platform === 'win32')(
+  'ensureAligned verifies the downloaded binary',
+  () => {
+    test.each(REFUSED_CHECKSUMS)(
+      'checksums %s: continues with the current binary, never running the download',
+      async (checksums) => {
+        const served = await serveReleaseBinary(checksums);
+        try {
+          const deps = makeDeps({
+            resolveRelease: mock(async () => ({ release: served.release })),
+            installBinary,
+          });
+          await ensureAligned('status', deps);
+
+          expect(served.wasRun()).toBe(false);
+          expect(served.keptInstalled()).toBe(true);
+          expect(deps.commitInstall).not.toHaveBeenCalled();
+          expect(deps.reExec).not.toHaveBeenCalled();
+        } finally {
+          await served.restore();
+        }
+      },
+    );
+
+    test('checksums matching: installs the download and re-execs', async () => {
+      const served = await serveReleaseBinary('matching');
+      try {
+        const deps = makeDeps({
+          resolveRelease: mock(async () => ({ release: served.release })),
+          installBinary,
+        });
+        await ensureAligned('status', deps);
+
+        expect(served.wasRun()).toBe(true);
+        expect(served.keptInstalled()).toBe(false);
+        expect(deps.reExec).toHaveBeenCalledTimes(1);
+      } finally {
+        await served.restore();
+      }
+    });
+  },
+);
 
 // Artifact and explicit remote-target operations never inherit a local server
 // project's desired CLI version. Root deploy still uses the existing policy.

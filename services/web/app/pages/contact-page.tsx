@@ -7,6 +7,7 @@ import { useMemo } from 'react';
 import { useForm } from 'react-hook-form';
 
 import { FormCard } from '@/app/components/blocks/form-card';
+import { PhoneLink } from '@/app/components/layout/phone-link';
 import { formFieldErrorMessage } from '@/lib/forms/field-errors';
 import { type ContactInput, contactSchema } from '@/lib/forms/schemas';
 import { useT } from '@/lib/i18n/client';
@@ -26,6 +27,7 @@ const defaultValues: ContactInput = {
 
 export function ContactPage() {
   const { t } = useT('contact');
+  const { t: tAddress } = useT('address');
   const { t: tCommon } = useT('forms');
   const { t: tSeo } = useT('seo');
   const locale = useCurrentLocale();
@@ -63,7 +65,15 @@ export function ContactPage() {
     <FormCard
       eyebrow={t('eyebrow')}
       title={t('title')}
-      description={<p>{t('description')}</p>}
+      description={
+        <>
+          <p>{t('description')}</p>
+          <p className="mt-4">
+            {tAddress('phoneLabel')}{' '}
+            <PhoneLink className="text-fg-base font-medium" />
+          </p>
+        </>
+      }
       form={form}
       defaultValues={defaultValues}
       formKind="contact"

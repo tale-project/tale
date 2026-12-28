@@ -97,8 +97,11 @@ Ein `GET` auf einen Ordner liefert `405`; nutze `PROPFIND`. Ohne `Depth` gilt `1
 | `getetag` | Derselbe Validator wie bei `GET` und `HEAD` |
 | `supportedlock` | Unterstützung exklusiver Schreibsperren |
 | `lockdiscovery` | Angaben zu aktiven Sperren, sofern verfügbar |
+| `oc:fileid` | ID des Ordners oder Dokuments im ownCloud-Namensraum `http://owncloud.org/ns`; sie bleibt beim Umbenennen und Verschieben gleich. Wird nur geliefert, wenn die Anfrage sie nennt |
 
 Dateieigenschaften gelten nicht für Ordner. Ein ETag enthält den Inhaltshash in Anführungszeichen, falls vorhanden. Sonst ist es ein schwacher Validator aus Größe und Änderungszeit, etwa `W/"42-1789373842855"`. Bewahre Anführungszeichen und `W/` unverändert. Ersetze den Wert nicht durch die Dokument-ID und leite aus einem schwachen Validator keine Bytegleichheit ab. `GET` unterstützt bedingte Anfragen und Bytebereiche.
+
+`oc:fileid` ist die einzige Eigenschaft außerhalb des Namensraums `DAV:`. Nenne sie im Body eines `PROPFIND`, wie du es von Nextcloud oder ownCloud kennst, um einen Ordner oder ein Dokument nach dem Umbenennen oder Verschieben wiederzuerkennen; `allprop` und `propname` führen sie nicht auf. Die ID erhältst du nur für Einträge, die du ohnehin lesen darfst. Das Organisationsverzeichnis, `documents/` und `.trash/` haben keine eigene ID; bei ihnen kommt `oc:fileid` wie bei jeder Eigenschaft, die der Server nicht kennt, mit `404 Not Found` zurück. Ein `PROPPATCH` kann die ID weder setzen noch entfernen; der Server antwortet mit `403`.
 
 <Warning>
 
@@ -155,6 +158,7 @@ Die Syntax beschreibt [RFC 4918](https://www.rfc-editor.org/rfc/rfc4918). DAV-Ko
 | Grenze | Wert oder Verhalten |
 | --- | --- |
 | Rekursives Auflisten | `Depth: infinity` wird abgelehnt; Ebene für Ebene lesen |
+| Umfang einer Auflistung | `Depth: 1` liefert höchstens 1.000 Einträge eines Ordners; bei einem längeren Ordner wird die Liste gekürzt, und die Antwort trägt `Tale-Truncated: 1` |
 | Sperrdauer | 1–3600 Sekunden |
 | Aktive Sperren | 200 je App-Passwort |
 | Uploadgröße | Standardmäßig 5 GB; `WEBDAV_MAX_PUT_BYTES` setzt die Bytegrenze |

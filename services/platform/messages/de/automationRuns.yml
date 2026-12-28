@@ -339,6 +339,56 @@ runtime:
       explanation: Ein Lauf schickt nur eine begrenzte Zahl von Nachrichten, damit ein Schritt in einer Schleife niemandes Benachrichtigungen überflutet.
       cause: 'Mit diesem Schritt hätte der Lauf mehr als {limit} Nachrichten geschickt, deshalb hat er gar nichts geschickt.'
       fix: Schicke eine Nachricht an mehrere Mitglieder statt eine pro Eintrag, oder verteile die Arbeit auf mehrere Läufe.
+    FOLDER_PROJECTS_MEMBER_UNKNOWN:
+      title: Das Mitglied ist in dieser Organisation nicht aktiv
+      explanation: Der Schritt "Projekte aus Ordnern" liest die Ordner mit der WebDAV-Verbindung eines Mitglieds der Organisation und kann die Verbindung von niemandem nutzen, der kein aktives Mitglied ist.
+      cause: '{member} ist kein aktives Mitglied der Organisation.'
+      fix: Nenne ein aktives Mitglied der Organisation mit seiner Benutzer-ID.
+    FOLDER_PROJECTS_MEMBER_CANNOT_SYNC:
+      title: Das Mitglied kann diese Projekte nicht synchronisieren
+      explanation: Jedes Projekt bekommt die Synchronisierung seines eigenen Ordners, die mit der WebDAV-Verbindung und den Rechten des Mitglieds läuft. Das Mitglied muss die Projekte bearbeiten dürfen, die dieser Schritt anlegt; deshalb wurde nichts angelegt.
+      cause: "{why, select, teams {{member} gehört zu keinem der Teams, für die die neuen Projekte offen sind.} other {Die Rolle von {member} darf der Wissensdatenbank keine Dateien hinzufügen.}}"
+      fix: "{why, select, teams {Nenne ein Mitglied eines der Teams oder einen Admin, oder lass die Teams leer, damit die Projekte für alle Mitglieder offen sind.} other {Nenne ein Mitglied mit der Rolle Redakteur oder einer höheren.}}"
+    FOLDER_PROJECTS_CONNECTION_NOT_THEIRS:
+      title: Diese Automatisierung darf die Verbindung dieses Mitglieds nicht nutzen
+      explanation: Die NAS-Verbindung einer Person nutzen nur Automatisierungen, die diese Person oder ein Admin eingerichtet hat. Diese Automatisierung oder eine, die sie aufruft, wurde zuletzt von jemand anderem gespeichert, oder jemand anderes hat zuletzt geändert, was ihr Trigger nennt, oder jemand anderes hat diesen Lauf gestartet; deshalb wurde die Verbindung nicht geöffnet und nichts geändert.
+      cause: "{why, select, started {Die eigene Verbindung von {member} ist hier nicht nutzbar: Diesen Lauf hat jemand gestartet, der weder {member} noch ein Inhaber oder Admin ist.} other {Die eigene Verbindung von {member} ist hier nicht nutzbar: Weder {member} noch ein Inhaber oder Admin hat diese Automatisierung eingerichtet.}}"
+      fix: "{why, select, started {Bitte {member} oder einen Inhaber oder Admin, den Lauf zu starten, oder lass ihn vom Zeitplan ausführen.} other {Bitte {member} oder einen Inhaber oder Admin, eine neue Version der Automatisierung zu speichern und live zu schalten und danach ihren Trigger zu speichern oder die Automatisierung aus der Vorlage neu anzulegen, und führe den Lauf dann erneut aus.}}"
+    FOLDER_PROJECTS_BASE_FOLDER_SYNCED:
+      title: Eine Synchronisierung belegt schon den Basisordner
+      explanation: Jedes Projekt bekommt die Synchronisierung seines eigenen Ordners, und ein Ordner wird für die ganze Organisation nur einmal synchronisiert. Eine Synchronisierung der Bibliothek oder eines anderen Projekts belegt den Basisordner oder einen Ordner darüber, deshalb kann keiner der Ordner darin eine eigene bekommen, und es wurde nichts angelegt.
+      cause: Eine Synchronisierung der Bibliothek oder eines anderen Projekts deckt den Basisordner oder einen Ordner darüber ab. Die technischen Details nennen den Grund.
+      fix: Beende diese Synchronisierung, wenn sie zur Bibliothek gehört, oder nenne einen anderen Basisordner und führe den Lauf dann erneut aus. Die Synchronisierung eines Projekts belegt ihren Ordner, solange das Projekt besteht.
+    FOLDER_PROJECTS_NOT_ALLOWED:
+      title: Dieser Lauf darf keine Projekte ändern
+      explanation: Ein Lauf, den eine Person gestartet hat, ändert Projekte mit den Rechten dieser Person, ein Lauf, den ein Zeitplan gestartet hat, als die Automatisierung selbst.
+      cause: Die Person, die diesen Lauf gestartet hat, darf Projekte weder anlegen noch ändern.
+      fix: Starte den Lauf als Redakteur oder mit einer höheren Rolle, oder lass einen Zeitplan ihn ausführen.
+    FOLDER_PROJECTS_NO_CONNECTION:
+      title: Die WebDAV-Verbindung ist nicht nutzbar
+      explanation: Der Schritt liest die Ordner mit der eigenen WebDAV-Verbindung des Mitglieds. Sie fehlt, der Server hat sie abgelehnt, oder diese Installation erlaubt die Adresse des Servers nicht.
+      cause: Die WebDAV-Verbindung des Mitglieds ist nicht nutzbar. Die technischen Details nennen den Grund.
+      fix: Bitte das Mitglied, den WebDAV-Server unter Dokumente erneut zu verbinden, und führe den Lauf dann erneut aus.
+    FOLDER_PROJECTS_SERVER_AWAY:
+      title: Der WebDAV-Server hat nicht geantwortet
+      explanation: Tale konnte den WebDAV-Server nicht rechtzeitig erreichen, deshalb wurden die Ordner nicht gelesen und nichts geändert.
+      cause: Der Server hat auf die Anfrage nach den Ordnern des Basisordners nicht geantwortet.
+      fix: Prüfe, ob der Server eingeschaltet und von Tale aus erreichbar ist. Der nächste geplante Lauf versucht es erneut.
+    FOLDER_PROJECTS_LISTING_FAILED:
+      title: Der Basisordner konnte nicht gelesen werden
+      explanation: Der Server hat geantwortet, aber nicht mit den Ordnern unter dem Basisordner, deshalb wurde nichts geändert.
+      cause: Der Server konnte den Basisordner nicht auflisten. Die technischen Details enthalten seine eigenen Worte.
+      fix: Prüfe, ob der Basisordner existiert und nicht umbenannt wurde und ob das Konto der Verbindung ihn lesen darf.
+    FOLDER_PROJECTS_NO_FOLDER_IDS:
+      title: Der Server gibt seinen Ordnern keine ID
+      explanation: Ein Projekt folgt seinem Ordner durch eine Umbenennung anhand der ID des Ordners. Ohne IDs sähe eine Umbenennung aus wie ein verschwundener und ein neuer Ordner, deshalb wurde nichts geändert.
+      cause: "{why, select, missing {Der Server hat einigen Ordnern eine ID gegeben und anderen keine.} duplicate {Der Server hat zwei Ordnern dieselbe ID gegeben.} other {Dieser Server unterscheidet Ordner allein an ihrem Pfad.}}"
+      fix: '{why, select, missing {Ein Schritt "Projekte aus Ordnern vorschauen" zeigt, welche Ordner keine ID haben. Ein Ordner ohne ID muss den Basisordner verlassen, oder der Server muss ihm eine geben.} duplicate {Ein Schritt "Projekte aus Ordnern vorschauen" zeigt, welche Ordner sich eine ID teilen. Tale kann sie nicht unterscheiden, also muss einer von ihnen den Basisordner verlassen.} other {Nutze einen Server, der Ordnern eine ID gibt, etwa Nextcloud. Ein Schritt "Projekte aus Ordnern vorschauen" zeigt, was der Server antwortet.}}'
+    FOLDER_PROJECTS_ALL_FAILED:
+      title: Kein Ordner konnte verarbeitet werden
+      explanation: Jeder Ordner unter dem Basisordner ist fehlgeschlagen, deshalb ist der Schritt fehlgeschlagen. Ein fehlschlagender Ordner hält die anderen nicht auf.
+      cause: Jeder Ordner ist fehlgeschlagen. Die technischen Details nennen den Grund des ersten Ordners.
+      fix: Behebe, was der erste Ordner meldet, und führe den Lauf dann erneut aus.
     LLM_OUTPUT_INVALID:
       title: Die Antwort des Modells passte nicht
       explanation: Der Schritt hat das Modell um eine strukturierte Antwort gebeten, und die Antwort entsprach nicht dem Ausgabeschema.

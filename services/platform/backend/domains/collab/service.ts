@@ -298,7 +298,7 @@ async function readersAmong(
 }
 
 /** {@link readersAmong} for a project named by its id. */
-function projectReadersAmong(
+export function projectReadersAmong(
   db: Db,
   args: { organizationId: string; projectId: string; userIds: string[] },
 ): Promise<string[]> {
@@ -1461,7 +1461,9 @@ const AGENT_RUN_FAILED_BODY_KEY: Record<TaskRunFailureClass, string> = {
   capacity: 'agentRunFailedBody',
   model: 'agentRunFailedBody',
   model_capacity: 'agentRunFailedBody',
+  usage_limit: 'agentRunFailedBody',
   start: 'agentRunFailedBody',
+  provider_host: 'agentRunFailedProviderHostBody',
   interrupted: 'agentRunFailedBody',
   stalled: 'agentRunFailedBody',
   out_of_memory: 'agentRunFailedBody',

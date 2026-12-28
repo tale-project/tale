@@ -95,6 +95,7 @@ vi.mock('@/app/features/projects/hooks/queries', async (importOriginal) => {
       ),
       isLoading: false,
     }),
+    useProjectSync: () => ({ sync: null }),
   };
 });
 

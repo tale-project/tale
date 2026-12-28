@@ -438,7 +438,8 @@ memory, disk or CPU), the run waits for room (`TASK-R25`) and remembers that wor
 as it lives. Its next start passes over the workers it was refused in, unless one sits on a
 connected device that has room now, and takes, in this order: its task's worker, another worker
 of its agent that is already up, a stopped one on a device with room, or a new one while a
-device has room. On a worker other than its task's it starts fresh (`TASK-R27`). When none of
+device has room. A device that runs its sandboxes directly on its machine (a raw device) has
+room only for a run whose harness it found installed there. On a worker other than its task's it starts fresh (`TASK-R27`). When none of
 these fits, it chooses as if it had not been refused, so mostly its task's worker, and waits for
 that host. Nothing is deleted: the refused worker keeps its files for the task's later runs. A
 run no host refused goes back to its task's worker first, as before.
@@ -451,6 +452,9 @@ run no host refused goes back to its task's worker first, as before.
   in worker 3 once the server has room, or fails after waiting 12 hours.
 - **Example**: Every agent worker of Ada's organization is busy → "Changelog" waits for a worker
   and remembers none: when a worker frees, it goes back to worker 3 first.
+- **Example**: As in the first example, but Ada's laptop is a raw device with Claude Code
+  installed and no Codex, and Scribe runs Codex → the laptop has no room for the run, which
+  waits for the server.
 
 ### TASK-R40 · A model at capacity makes every run on it wait instead of failing
 
@@ -481,6 +485,28 @@ the run, and a run that waited that long fails as having waited too long.
   "Changelog" with 503 too, and Claude Code retries the call itself → at 10:03 "Press kit" still
   waits. At 10:04 Claude Code gives up: the run fails as at capacity again, and the wait is now
   2 minutes, until 10:06. The twelve hours still count from 10:00.
+
+### TASK-R87 · A run on a device's sign-in moves to another device when its limit is reached
+
+When the organization's credential for a provider is a sign-in on a sandbox device, a run starts
+only in a worker on a connected device that holds that sign-in, runs the run's harness and whose
+sign-in has not reached its usage limit: its task's worker, another worker of its agent that is
+up, a stopped one on such a device, or a new one the sandbox hub places on such a device. It never
+starts on the Tale server, which holds no sign-in. When the subscription answers that it reached
+its usage limit, the device's sign-in is held until the limit resets (the reset the harness names,
+or an hour when it names none), the run fails as at its limit, and its automatic retry, which uses
+no attempt, starts on another device's sign-in. When every device that holds one is at its limit,
+the run waits until the earliest resets ("Waiting for a sign-in to reset"); when none has room, it
+waits for one ("Waiting for a device"), for up to 12 hours from its start. A pasted subscription
+token at its limit is held the same way, and its runs wait for its reset.
+
+- **Example**: Scribe runs Claude Code on the organization's device sign-in. "Changelog" works in
+  worker 3 on Ada's laptop when the laptop's subscription hits its five-hour limit, which resets at
+  15:45 → the run fails as at its limit, and its retry starts in worker 2 on Bo's desktop.
+- **Example**: As above, but the desktop is at its limit too, until 17:00 → the retry waits until
+  15:45, then starts on the laptop.
+- **Example**: Nobody's machine holds a sign-in → Scribe's runs wait for a device and start once a
+  device that holds one connects with a free slot.
 
 ### TASK-R86 · A worker deletes a task's directory once the task is closed or a week old
 
@@ -695,6 +721,86 @@ at once. Who may edit the project reports through the API; who may administer it
   labelled `ci`, waits and "Press kit" starts. It reports 14 → `ci` still holds; 9 → it opens, and
   "Changelog" starts within the minute.
 
+### TASK-R88 · A start by an agent or automation honours its dispatch's gates and source filter
+
+A start that the dispatch's own pass did not make — another agent's `task_start_agent`, an
+automation's `task.start_agent` step, a manager's review batch — is judged by the dispatch of
+the started agent's own project, switched on or off. A gate of that dispatch that governs the
+task and holds now (`TASK-R51`) holds the start: it answers `held` with the gate's key, and
+nothing is assigned, started, admitted or counted. On a board the dispatch serves, a task the
+source does not take is refused (`AGENT_START_FORBIDDEN`), as the pass would never take it
+(`TASK-R71`): its label filter does not select it, or it waits in a ready-work column (Backlog,
+To do) the source takes no work from. A task already In progress or In review there is judged
+by the column a person last put it in, read past the moves an agent, an automation or a mirror
+made since: a person's own move or Start into work is work under way, which a restart, a repair
+or a resumption carries on, while a task an automation carried out of a column the source does
+not take from is still refused, and one an agent or automation created straight into a column of
+work is taken only by a source that takes from every ready-work column. So is one whose column
+nobody can name: the last 100 moves are read, and when no person's move or the task's creation
+is among them, the earliest of them says nothing about where the task waited, so automated
+moves flipped past the read cannot choose its column. A standing role's task is neither held nor
+refused, and a person's Start is never held by a gate.
+
+While a gate holds, an agent or an automation cannot take off a task's label the gate governs
+it by (`TASK_LABEL_GATE_HELD`, 409, with the gate's key): the external-ref upsert is the door
+through which they replace a task's labels, and without the refusal a run could carry its task,
+or another, out from under the gate. Every dispatch whose gates reach the board is asked, the
+board's own project's and those that serve it. A person's edit of a task is never refused, on
+the board or through managed configuration, whose sync writes a task's declared labels as the
+person who applies it. An agent's connector calls during a task run act for the person the run
+works for, but no agent reaches the task board that way: the platform's own connectors, the
+`task` connector among them, are not among those an agent can be equipped with.
+
+A gate names its labels by name, so renaming a label, or deleting it off the tasks that wear
+it, would release every one of them at once, and the gate cannot be kept governing them without
+rewriting the dispatch's declared document. While a gate holds, a label it names that a task
+wears keeps its name and stays (`TASK_LABEL_GATE_HELD`, with the gate's key), whoever asks — a
+person on the board included; a respelling the gate still names (another case) goes through.
+Managed configuration matches a label by its name whatever its case, so its sync only ever
+respells one. The rename or the deletion goes ahead once the gate opens, or once the gate's
+labels no longer name the label.
+
+The automatic retry of a run an automation, an agent or the dispatch started is judged the
+same way when it would start (`task.agent_retry`), since it continues an automated start: while
+a gate holds the task, the retry starts nothing and stays armed. It looks again a minute later,
+the wait doubling with each look to five minutes at most, so it starts the task within five
+minutes of the gate opening — the task sits In progress, a column the dispatch pass never takes
+work from, so nothing else would. Its first hold records why on the task's timeline
+(`agent_run.refused`, `dispatch_gate_held`, with the gate's key). It is judged before the retry
+budget and the per-task hourly budget (`TASK-R12`), so a held retry spends neither: no run is
+inserted. Every other guard of the retry is judged again at each look, so a person who moves,
+reassigns or starts the task meanwhile ends it as usual; until then the armed retry holds its
+agent's place in the pass, as any armed retry does. A gate that still holds the retry an hour
+after its first hold ends it: the failed run is announced to the task's watchers, the timeline
+records why (`agent_run.refused`, `dispatch_gate_held_expired`, with the gate's key), and a task
+still In progress goes back to the ready-work column it was taken from (To do when nobody can
+name one), where the dispatch's pass holds it while the gate holds and takes it once the gate
+opens; the agent's place in the pass is free meanwhile. A served board's source that no longer
+takes the task ends the retry as `agent_out_of_reach`. The retry of a run a person started is never
+held, as the person's Start is not.
+
+A gate's state is read when a start, or a retry's look, is judged, in that start's own
+transaction, and a report on the gate is written in another: a start judged in the moment
+before a report that holds the gate commits goes ahead, as one by the dispatch pass does in the
+same window. A gate holds the work that would start after its report, not a start already
+judged.
+
+- **Example**: Fleet's dispatch serves Operations for tasks labelled `repo:ops` in **To do**,
+  and its gate `live-config-lock` governs that label. The deploy watcher reports it held. The
+  Lead starts the Coder on "Rotate the runner token", labelled `repo:ops` → `held`,
+  `live-config-lock`, and the task stays unassigned. Nora's automation on Operations starts the
+  Coder on "Filed without its label" → refused, and on "Parked in the backlog", labelled
+  `repo:ops` but in **Backlog** → refused. The watcher reports the gate open, and the Lead
+  starts the Coder again → started. The watcher reports it held again and the Coder's run
+  fails → no retry starts; the timeline says `live-config-lock` held it. The watcher reports it
+  open → within five minutes the retry starts the Coder again. An automation moves "Parked in
+  the backlog" to **In progress** and starts the Coder → refused. The Coder takes `repo:ops` off
+  an imported task while the gate holds → `TASK_LABEL_GATE_HELD`. Nora renames `repo:ops` while
+  the gate holds → `TASK_LABEL_GATE_HELD`, and once it opens → renamed. The gate holds for two
+  hours while the Coder's retry waits → after the first hour the retry ends, Nora is told the
+  run failed, and the task goes back to **To do**, where the dispatch takes it once the gate
+  opens.
+
 ## Managed tasks and labels
 
 A deployment's declaration may create standing tasks and labels in a project, or adopt ones
@@ -878,6 +984,17 @@ work, on its own board or another (`TASK-R75`). The boards it lists still name i
   assigned to the Coder → refused, and Billing's assignee list no longer offers the Coder. The
   Coder finishes a Development task → the review goes to Development's default reviewer, not to
   the dispatch's Reviewer.
+
+### TASK-R100 · A board's history names other projects' agents while they exist
+
+A task keeps naming another project's agent — as its assignee or reviewer, and in its activity,
+comments and runs — after the dispatch that served the board is switched off, or no longer lists
+or reaches it. The board offers that agent nowhere (`TASK-R81`). Only a deleted agent reads as a
+deleted agent.
+
+- **Example**: Development's dispatch serves Billing, and its Coder worked "Fix the importer"
+  there. Ada switches the dispatch off → the task still names the Coder as its assignee and in
+  its history, and Billing's assignee list no longer offers the Coder.
 
 ### TASK-R82 · A run on a served board reads only what its starter may read
 
@@ -1258,8 +1375,9 @@ connection to its own instance.
   the title alone is accepted. The user docs say **Save** stays unavailable on such a task
   until the description is shortened (`docs/en/platform/projects/tasks.md`). One of the two
   is the intended rule.
-- **Dispatch across projects beyond `TASK-R70`–`TASK-R76`**: an agent does not start another
-  agent on a board it serves (`task_start_agent` keeps to its own project), creates no task or
+- **Dispatch across projects beyond `TASK-R70`–`TASK-R76` and `TASK-R88`**: an agent does not
+  start another agent on a board it serves (`task_start_agent` keeps to its own project; an
+  automation bound to that board may, within `TASK-R88`), creates no task or
   document there and reads none of that project's documents or knowledge; review batches stay on
   the manager's own project; the app's Dispatch editor shows the sources and reviewers but does
   not edit them — managed configuration and the settings tools do (`dispatch-reach.ts`,

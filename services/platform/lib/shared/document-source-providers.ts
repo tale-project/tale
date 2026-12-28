@@ -1,7 +1,8 @@
 /**
  * A document's `sourceProvider` says who OWNS the row: a member ('upload') or
  * an agent ('agent') authored it here, while any other value is a connector
- * slug ('onedrive', 'google_drive', 'sharepoint', 'confluence', 'webdav', …)
+ * slug ('onedrive', 'google_drive', 'sharepoint', 'confluence', 'webdav',
+ * 'webdav_remote', …)
  * whose external sync loop rewrites — and restores — the row. Two gates rest
  * on that line and read it from here, so they cannot drift apart:
  *

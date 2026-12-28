@@ -13,7 +13,8 @@ import '@/app/globals.css';
 vi.mock('../components/document-row-actions', () => ({
   DocumentRowActions: () => null,
 }));
-vi.mock('./actions', () => ({
+vi.mock('./actions', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./actions')>()),
   useRetryRagIndexing: () => ({ mutate: vi.fn(), isPending: false }),
 }));
 vi.mock('@/app/hooks/use-current-user', () => ({

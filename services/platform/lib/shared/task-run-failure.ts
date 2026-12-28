@@ -39,8 +39,16 @@ export const TASK_RUN_FAILURE_CLASSES = [
   /** The provider kept the model at capacity for twelve hours: the run
    * stopped waiting for it. */
   'model_capacity',
+  /** The sign-in the agent works on reached its usage limit and did not
+   * reset while the run could wait (TASK-R87). */
+  'usage_limit',
   /** The run never started: the sandbox or the model behind it refused. */
   'start',
+  /** The deployment does not let agents reach the address of their AI
+   * provider (a private address without the operator's opt-in, or a cloud
+   * metadata endpoint): a retry changes nothing until whoever runs Tale
+   * changes the deployment. */
+  'provider_host',
   /** The run stopped mid-way on the platform's side. */
   'interrupted',
   /** The agent hung — no output, almost no CPU — until its sandbox ended
@@ -66,10 +74,14 @@ const CLASS_BY_CODE: Record<TaskRunFailureCode, TaskRunFailureClass> = {
   park_deadline: 'capacity',
   harness_error: 'model',
   model_capacity: 'model_capacity',
+  usage_limit: 'usage_limit',
   empty_turn: 'model',
   credential_rotated: 'model',
   credential_cooldown: 'model',
   start_failed: 'start',
+  // Refused before anything ran, by the deployment's own setting: its
+  // sentence sends the reader to whoever runs Tale, not to "try again".
+  provider_host_refused: 'provider_host',
   session_gone: 'interrupted',
   turn_crashed: 'interrupted',
   turn_stalled: 'stalled',

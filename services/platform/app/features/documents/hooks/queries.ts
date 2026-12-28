@@ -6,6 +6,7 @@ import { useReactQuery } from '@/app/hooks/use-react-query';
 import type { ReturnsOf } from '@/app/lib/backend/contract';
 
 import { CloudListingError } from '../lib/cloud-listing-error';
+import { retryWebdavListing, WebdavFailureError } from '../lib/webdav-source';
 
 export type Document =
   ReturnsOf<'documents/queries:listDocuments'>['documents'][number];
@@ -174,6 +175,61 @@ export function useGoogleDriveFiles(
     enabled,
     staleTime: 5 * 60 * 1000,
     retry: 2,
+  });
+}
+
+/**
+ * The member's own WebDAV connection — the address and the user name it
+ * holds, never the password. It answers `connected: false` for a member who
+ * never connected, disconnected, or whose connection needs making again
+ * (`status: 'needs-reauth'`, with the address and name to prefill).
+ */
+export function useWebdavConnection(organizationId: string, enabled: boolean) {
+  return useBackendQuery(
+    'webdav_source/queries:getConnection',
+    enabled ? { organizationId } : 'skip',
+  );
+}
+
+/**
+ * One folder of the member's WebDAV server (`folderId` absent: its top
+ * level). Run as the cloud pickers run theirs — a write that a query retries,
+ * so it stays quiet and the dialog words the final failure once — but a
+ * server's refusal keeps its `code` (`WebdavFailureError`), because the
+ * screen words each code, and only a fault is retried.
+ *
+ * `connectionVersion` keys the listing on the saved connection it was read
+ * under: a member who points the dialog at another server must not read the
+ * old one's folders from the cache.
+ */
+export function useWebdavFiles(
+  organizationId: string,
+  connectionVersion: number | undefined,
+  folderId: string | undefined,
+  enabled: boolean,
+) {
+  const listWebdavFiles = useBackendAction('webdav_source/actions:listFiles', {
+    errorToast: false,
+  });
+
+  return useReactQuery({
+    queryKey: [
+      'webdav-source-items',
+      organizationId,
+      connectionVersion,
+      folderId,
+    ],
+    queryFn: async () => {
+      const answer = await listWebdavFiles.mutateAsync({
+        organizationId,
+        folderId,
+      });
+      if (!answer.success) throw new WebdavFailureError(answer);
+      return { items: answer.items };
+    },
+    enabled,
+    staleTime: 5 * 60 * 1000,
+    retry: retryWebdavListing,
   });
 }
 

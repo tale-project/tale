@@ -2,9 +2,10 @@
 // code and bounded output through `record-output`). Mode 3, a websocket
 // session, is `exec-session.ts`.
 //
-// What Incus 7.6 does, and what follows from it:
+// What Incus 7.6 and 7.7 do, and what follows from it:
 // - A record-output exec cannot be cancelled: `DELETE /1.0/operations/<id>`
-//   answers "This operation can't be cancelled". So a command is bounded
+//   answers "This operation can't be cancelled" (7.7 answers a restricted
+//   certificate 403 before it gets that far). So a command is bounded
 //   inside the instance by the image's `timeout`, when the image has one (an
 //   image fact the caller reads; this module never assumes it). Without one,
 //   the caller uses the websocket session, which ends by closing its control

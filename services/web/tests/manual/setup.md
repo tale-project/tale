@@ -31,7 +31,8 @@ need the built output or the live site — the dev server serves the unbuilt
 `app/generated/releases-manifest.ts` for `/changelog` — it needs network
 access to `api.github.com` and **fails the build** on a non-OK response.
 Export `GITHUB_TOKEN` (or `GH_TOKEN`) to authenticate the call if the
-unauthenticated rate limit (60 req/h/IP) bites.
+unauthenticated rate limit (60 req/h/IP) bites, or `TALE_RELEASES_SNAPSHOT=committed`
+to keep the committed snapshot without calling GitHub at all.
 
 ## 2. Conventions
 

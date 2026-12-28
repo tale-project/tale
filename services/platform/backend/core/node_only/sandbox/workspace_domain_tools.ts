@@ -240,7 +240,7 @@ function compactTask(
       : {}),
     // ISO 8601 UTC, not epoch milliseconds: the agent reading this result gets
     // the same date format the chat tools answer with, and the same format its
-    // own `Current time:` directive carries.
+    // own `Current time:` notice carries.
     createdAt: modelTimestamp(task.createdAt),
     updatedAt: modelTimestamp(task.updatedAt),
     // The schedule, in the same format: a task date is the midnight that
@@ -934,6 +934,10 @@ const START_AGENT_GUIDANCE: Record<string, string> = {
   blocked:
     'Open tasks block this one (blockedBy); nothing started. Start it once ' +
     'they are done.',
+  held:
+    'A gate of your project’s dispatch holds this task (gate); nothing ' +
+    'started. Do not start it while the gate holds: report it and go on ' +
+    'with other work.',
   paused:
     'This task took three starts by automations, agents and automatic ' +
     'retries within the hour. One broker cooldown immediately ' +

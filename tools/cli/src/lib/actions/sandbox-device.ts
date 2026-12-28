@@ -1,4 +1,4 @@
-import { rm } from 'node:fs/promises';
+import { mkdir, readFile, rm } from 'node:fs/promises';
 import { hostname as osHostname } from 'node:os';
 
 import {
@@ -10,7 +10,10 @@ import {
 import { emitJson } from '../../utils/json-output';
 import * as logger from '../../utils/logger';
 import { getOutputMode } from '../../utils/output-mode';
-import { confirm as promptConfirm } from '../../utils/prompt';
+import {
+  confirm as promptConfirm,
+  password as promptPassword,
+} from '../../utils/prompt';
 import { ensureDocker } from '../docker/ensure-docker';
 import type { ExecResult } from '../docker/exec';
 import { assertDockerEngineSupported } from '../docker/setup-checks';
@@ -20,13 +23,52 @@ import {
   buildSandboxDeviceConfig,
   cliServerUrl,
   defaultMaxSessions,
+  deviceRuntime,
   isReleaseVersion,
   readSandboxDeviceConfig,
   sandboxDeviceConfigPath,
   sandboxDeviceHome,
   type SandboxDeviceConfig,
+  type SandboxDeviceRaw,
   writeSandboxDeviceConfig,
 } from '../sandbox-device/config';
+import {
+  DEVICE_LOGIN_HARNESSES,
+  isLoginHarness,
+  listDeviceLogins,
+  removeDeviceLogin,
+  removeDeviceLogins,
+  saveDeviceLogin,
+} from '../sandbox-device/logins';
+import {
+  assertCompiledCli,
+  assertRawRemovable,
+  finishRawConnect,
+  planRawDevice,
+  rawJoinPlatform,
+  rawLogs,
+  rawMaxSessions,
+  installRawHarnesses,
+  rawStatus,
+  removeRawDevice,
+  reportRawHarnesses,
+  settleBinary,
+  settleRawPath,
+  settleSlots,
+  updateRawDevice,
+  type RawConnectOptions,
+  type RawPlan,
+} from '../sandbox-device/raw/device';
+import {
+  harnessName,
+  installableHarnesses,
+  isInstallableHarness,
+} from '../sandbox-device/raw/harness-install';
+import { realHost, type RawHost } from '../sandbox-device/raw/host';
+import {
+  assertServiceReady,
+  restartService,
+} from '../sandbox-device/raw/service';
 import {
   describeSandboxDevice,
   deviceWasRemoved,
@@ -76,6 +118,15 @@ export interface SandboxDeviceDeps extends StackDeps {
   json: () => boolean;
   /** Refuse when the workspace this runs in declares Incus (design D-35). */
   assertDockerWorkspace: () => Promise<void>;
+  /** The machine a raw device runs on (raw/host.ts). */
+  rawHost: RawHost;
+  /** Say which harnesses a raw device's sessions find (raw/device.ts). */
+  rawHarnesses: (
+    raw: Pick<SandboxDeviceRaw, 'root' | 'isolation' | 'slots' | 'path'>,
+  ) => Promise<unknown>;
+  /** Run another program with this terminal (the device's own binary);
+   * resolves with its exit code. */
+  runAttached: (argv: string[], env: Record<string, string>) => Promise<number>;
 }
 
 const defaultSandboxDeviceDeps: SandboxDeviceDeps = {
@@ -97,6 +148,13 @@ const defaultSandboxDeviceDeps: SandboxDeviceDeps = {
   json: () => getOutputMode().json,
   assertDockerWorkspace: () =>
     assertDockerLoop(findProject(), 'a sandbox device'),
+  rawHost: realHost,
+  rawHarnesses: (raw) => reportRawHarnesses(raw),
+  runAttached: async (argv, env) =>
+    await Bun.spawn(argv, {
+      stdio: ['inherit', 'inherit', 'inherit'],
+      env: { ...process.env, ...env },
+    }).exited,
 };
 
 const CONNECT_TIMEOUT_MS = 120_000;
@@ -167,6 +225,10 @@ function serverFailure(err: unknown, what: string): CliError {
 export interface ConnectOptions {
   url: string;
   token: string;
+  /** `raw`: the sessions run directly on this machine, with no container
+   * (services/sandbox/docs/raw.md). */
+  runtime?: 'docker' | 'raw';
+  raw?: RawConnectOptions;
   name?: string;
   maxSessions?: number;
   autoUpdate: boolean;
@@ -199,6 +261,10 @@ export async function connectSandboxDevice(
       'That is not a device connect token (it starts with tsdj_).',
       'Copy the command from Settings → Sandboxes → Add device.',
     );
+  }
+  if (options.runtime === 'raw') {
+    await connectRawSandboxDevice(url, options, deps);
+    return;
   }
   // Before the one-time join token is spent.
   await deps.assertDockerWorkspace();
@@ -311,6 +377,18 @@ export async function connectSandboxDevice(
     });
   }
 
+  await waitForDevice(serverUrl, config, name, maxSessions, deps, 'docker');
+}
+
+/** Wait until the device the server let join has dialled its hub. */
+async function waitForDevice(
+  serverUrl: string,
+  config: SandboxDeviceConfig,
+  name: string,
+  maxSessions: number,
+  deps: SandboxDeviceDeps,
+  runtime: 'docker' | 'raw',
+): Promise<void> {
   logger.step('Waiting for the device to reach the server…');
   const deadline = Date.now() + CONNECT_TIMEOUT_MS;
   let self: SandboxDeviceSelf | null = null;
@@ -337,9 +415,110 @@ export async function connectSandboxDevice(
     return;
   }
   logger.success(
-    `"${name}" is connected${self.organizationName ? ` to ${self.organizationName}` : ''}. It runs up to ${maxSessions} sandbox${maxSessions === 1 ? '' : 'es'} at a time, keeps running after restarts and updates itself when Tale is updated.`,
+    `"${name}" is connected${self.organizationName ? ` to ${self.organizationName}` : ''}. It runs up to ${maxSessions} sandbox${maxSessions === 1 ? '' : 'es'} at a time${runtime === 'raw' ? ' directly on this machine' : ''}, keeps running after restarts${config.autoUpdate ? ' and updates itself when Tale is updated' : ''}.`,
   );
   logger.info('Check it any time: tale sandbox status');
+}
+
+/**
+ * `connect --runtime raw`: a device whose sessions run directly on this
+ * machine. Settles everything that can fail before it spends the join token
+ * (isolation, directory, slot accounts, the binary), joins, writes the
+ * config and starts the device's service — or, with `--no-service`, leaves
+ * running `tale sandbox device run` to whoever manages the machine.
+ */
+async function connectRawSandboxDevice(
+  url: URL,
+  options: ConnectOptions,
+  deps: SandboxDeviceDeps,
+): Promise<void> {
+  const host = deps.rawHost;
+  if (host.os() !== 'linux' && host.os() !== 'darwin') {
+    throw preconditionError(
+      `Sandbox devices run on Linux and macOS; this machine runs ${host.os()}.`,
+    );
+  }
+  assertCompiledCli();
+  const rawOptions: RawConnectOptions = options.raw ?? { service: true };
+  const planned = planRawDevice(rawOptions, host, deps.home());
+  const existing = await readSandboxDeviceConfig(
+    sandboxDeviceConfigPath(planned.root),
+  );
+  if (existing !== null) {
+    throw preconditionError(
+      `This machine is already connected as "${existing.name}" to ${cliServerUrl(existing)}.`,
+      ['tale sandbox status', 'tale sandbox disconnect   # then connect again'],
+    );
+  }
+  // Before the one-time join token is spent, and before the machine changes.
+  await assertServiceReady(planned.service, host);
+  const plan: RawPlan = {
+    ...planned,
+    path: await settleRawPath(rawOptions, planned, host),
+  };
+  const requested = rawMaxSessions(
+    options.maxSessions,
+    plan,
+    rawOptions.slots?.length ?? null,
+  );
+  await mkdir(plan.root, {
+    recursive: true,
+    mode: plan.isolation === 'isolated' ? 0o711 : 0o700,
+  });
+  const slots = await settleSlots(rawOptions, plan, requested, host);
+  const maxSessions =
+    plan.isolation === 'isolated'
+      ? Math.min(requested, slots.slots.length)
+      : requested;
+  const binary = await settleBinary(rawOptions, plan.root, host);
+  await installRawHarnesses(plan.root, rawOptions.install ?? [], {
+    connecting: true,
+  });
+  await deps.rawHarnesses({
+    root: plan.root,
+    isolation: plan.isolation,
+    slots: slots.slots,
+    path: plan.path,
+  });
+  const name = deviceNameFrom(options.name ?? deps.hostname());
+  const serverUrl = url.toString().replace(/\/+$/, '');
+  logger.step(
+    `Connecting this machine to ${serverUrl} as "${name}" — its sandboxes run directly on it (${plan.isolation})…`,
+  );
+  let joined;
+  try {
+    joined = await joinSandboxDevice(
+      serverUrl,
+      {
+        token: options.token,
+        name,
+        maxSessions,
+        platform: rawJoinPlatform(plan, host),
+      },
+      deps.fetch,
+    );
+  } catch (err) {
+    throw serverFailure(err, 'Could not connect this machine');
+  }
+  const config = await finishRawConnect(
+    joined,
+    plan,
+    { ...slots, binary },
+    {
+      maxSessions,
+      autoUpdate: options.autoUpdate,
+      cliServerUrl: serverUrl,
+      hostname: deps.hostname(),
+    },
+    host,
+  );
+  if (plan.service === 'none') {
+    logger.success(
+      `"${name}" joined. Run its service with: ${binary} sandbox device run --config ${sandboxDeviceConfigPath(plan.root)}`,
+    );
+    return;
+  }
+  await waitForDevice(serverUrl, config, name, maxSessions, deps, 'raw');
 }
 
 export interface SandboxDeviceStatusReport {
@@ -363,6 +542,10 @@ export interface SandboxDeviceStatusReport {
     targetVersion: string | null;
     error: string | null;
   } | null;
+  /** `raw`: the device runs its sandboxes on this machine. */
+  runtime?: 'docker' | 'raw';
+  isolation?: 'isolated' | 'shared' | null;
+  service?: { kind: string; running: boolean | null };
 }
 
 function containerLabel(
@@ -391,6 +574,9 @@ export async function sandboxDeviceStatus(
       );
     }
     return report;
+  }
+  if (deviceRuntime(config) === 'raw') {
+    return await rawSandboxDeviceStatus(config, deps);
   }
   const [stack, appliedVersion, update] = await Promise.all([
     readStackState(deps),
@@ -471,18 +657,146 @@ export async function sandboxDeviceStatus(
   return report;
 }
 
+/** `tale sandbox status` of a raw device: its service and sessions here,
+ * and the server's view. */
+async function rawSandboxDeviceStatus(
+  config: SandboxDeviceConfig,
+  deps: SandboxDeviceDeps,
+): Promise<SandboxDeviceStatusReport> {
+  const local = await rawStatus(config, deps.rawHost);
+  let self: SandboxDeviceSelf | null = null;
+  let serverReachable = true;
+  let removed = false;
+  try {
+    self = await describeSandboxDevice(
+      cliServerUrl(config),
+      config.deviceSecret,
+      deps.fetch,
+    );
+  } catch (err) {
+    if (deviceWasRemoved(err)) removed = true;
+    else {
+      serverReachable = false;
+      logger.debug(
+        `server status unavailable: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  }
+  const raw = config.raw;
+  const report: SandboxDeviceStatusReport = {
+    connected: self?.connected === true,
+    configured: true,
+    name: config.name,
+    server: cliServerUrl(config),
+    organization: self?.organizationName ?? null,
+    serverReachable,
+    removedFromOrganization: removed,
+    appliedVersion: null,
+    serverVersion: self?.serverVersion ?? null,
+    runningSandboxes: local.sessions,
+    maxSessions: config.maxSessions,
+    update: local.update,
+    runtime: 'raw',
+    isolation: raw?.isolation ?? null,
+    service: {
+      kind: local.service,
+      running: local.running,
+    },
+  };
+  if (deps.json()) {
+    emitJson('sandbox status', report);
+    return report;
+  }
+  logger.header(`Sandbox device "${config.name}"`);
+  logger.table([
+    ['Server', report.server ?? ''],
+    ['Organization', report.organization ?? '—'],
+    [
+      'Connection',
+      removed
+        ? 'removed from its organization'
+        : !serverReachable
+          ? 'server unreachable'
+          : report.connected
+            ? 'connected'
+            : 'not connected',
+    ],
+    [
+      'Runs sandboxes',
+      raw?.isolation === 'isolated'
+        ? `on this machine, each as its own account (${raw.slots.length} slots)`
+        : 'on this machine, as this account',
+    ],
+    ['Directory', raw?.root ?? config.stateDir],
+    ['Server release', report.serverVersion ?? '—'],
+    ['Sandboxes running', `${local.sessions} of up to ${config.maxSessions}`],
+    [
+      'Service',
+      local.service === 'none'
+        ? 'run by whoever manages this machine'
+        : local.running === true
+          ? 'running'
+          : local.running === false
+            ? 'not running'
+            : 'unknown',
+    ],
+  ]);
+  if (local.update?.state === 'failed') {
+    logger.warn(
+      `The last automatic update (to ${local.update.targetVersion ?? '?'}) failed: ${local.update.error ?? 'unknown error'}. Run: ${raw?.binary ?? 'tale'} sandbox update`,
+    );
+  }
+  if (removed) {
+    logger.warn(
+      'The organization removed this device. Run tale sandbox disconnect to clean up this machine.',
+    );
+  }
+  return report;
+}
+
 export async function updateSandboxDevice(
-  options: { imageTag?: string },
+  options: {
+    imageTag?: string;
+    /** A raw device: the release to move to (the device names its hub's). */
+    to?: string;
+    /** The device itself asked (raw): record the outcome for it. */
+    fromDevice?: boolean;
+    /** The device's config, where it is not in the device home. */
+    configPath?: string;
+  },
   deps: SandboxDeviceDeps = defaultSandboxDeviceDeps,
 ): Promise<void> {
-  await deps.assertDockerWorkspace();
-  const path = sandboxDeviceConfigPath(deps.home());
+  const path = options.configPath ?? sandboxDeviceConfigPath(deps.home());
   const config = await readSandboxDeviceConfig(path);
   if (config === null) {
     throw preconditionError('This machine is not connected to Tale.', [
       'tale sandbox connect <site> --token <token>',
     ]);
   }
+  if (deviceRuntime(config) === 'raw') {
+    let version = options.to;
+    if (version === undefined) {
+      try {
+        version = (
+          await describeSandboxDevice(
+            cliServerUrl(config),
+            config.deviceSecret,
+            deps.fetch,
+          )
+        ).serverVersion;
+      } catch (err) {
+        throw serverFailure(err, 'Could not ask the server for its release');
+      }
+    }
+    await updateRawDevice(
+      config,
+      version,
+      { fromDevice: options.fromDevice === true },
+      deps.rawHost,
+    );
+    return;
+  }
+  await deps.assertDockerWorkspace();
   let self: SandboxDeviceSelf | null = null;
   try {
     self = await describeSandboxDevice(
@@ -547,9 +861,20 @@ export async function disconnectSandboxDevice(
       return;
     }
   }
+  const raw = deviceRuntime(config) === 'raw';
+  // Nothing changes unless the device's sessions can be ended too, and its
+  // service stopped: refused here, before it leaves its organization.
+  if (raw) {
+    assertRawRemovable(config, deps.rawHost);
+    await assertServiceReady(
+      config.raw?.service ?? 'none',
+      deps.rawHost,
+      'disconnect',
+    );
+  }
   // Nothing changes unless the device's containers can go too: they restart
   // with Docker, and without their config they would be stranded.
-  if (!(await dockerReachable(deps))) {
+  if (!raw && !(await dockerReachable(deps))) {
     throw preconditionError(
       'Docker is not running, so the sandbox device cannot be stopped. Nothing changed.',
       ['Start Docker, then run `tale sandbox disconnect` again.'],
@@ -571,6 +896,16 @@ export async function disconnectSandboxDevice(
       );
     }
   }
+  if (raw) {
+    await removeRawDevice(config, { keepData: options.keepData }, deps.rawHost);
+    logger.success('Stopped the sandbox device and every sandbox it ran.');
+    logger.info(
+      options.keepData
+        ? `Workspaces kept in ${config.raw?.root ?? config.stateDir}/sessions.`
+        : `Removed ${config.raw?.root ?? config.stateDir}.`,
+    );
+    return;
+  }
   const { containers } = await removeDeviceStack(
     config,
     { purgeData: !options.keepData },
@@ -580,8 +915,10 @@ export async function disconnectSandboxDevice(
     `Stopped the sandbox device (${containers} container${containers === 1 ? '' : 's'} removed).`,
   );
   if (options.keepData) {
-    // The credential is dead either way; keep only the workspaces.
+    // The credential is dead either way, and the device's sign-ins are no
+    // workspace: keep only the workspaces.
     await rm(path, { force: true });
+    await removeDeviceLogins(config.stateDir);
     logger.info(`Workspaces kept in ${config.stateDir}/sessions.`);
   } else {
     logger.info(`Removed ${config.stateDir}.`);
@@ -598,11 +935,166 @@ export async function sandboxDeviceLogs(
   if (config === null) {
     throw preconditionError('This machine is not connected to Tale.');
   }
-  const code = await showDeviceLogs(options, deps);
+  const code =
+    deviceRuntime(config) === 'raw'
+      ? await rawLogs(config, options)
+      : await showDeviceLogs(options, deps);
   if (code !== 0) {
     throw preconditionError(
       'The device container is not there.',
       'tale sandbox update   # lays the device out again',
     );
   }
+}
+
+/**
+ * `tale sandbox install <harness>`: Tale installs a harness for a connected
+ * raw device's sessions (raw/harness-install.ts), at the version this release
+ * carries, then has the device report it now (its service starts again; the
+ * sessions run on).
+ */
+export async function installSandboxHarness(
+  harness: string,
+  deps: SandboxDeviceDeps = defaultSandboxDeviceDeps,
+): Promise<void> {
+  if (!isInstallableHarness(harness)) {
+    throw usageError(
+      `Tale installs ${installableHarnesses().join(', ')} for a device; not ${harness}.`,
+    );
+  }
+  const config = await readSandboxDeviceConfig(
+    sandboxDeviceConfigPath(deps.home()),
+  );
+  if (config === null) {
+    throw preconditionError('This machine is not connected to Tale.', [
+      'tale sandbox connect <site> --token <token> --runtime raw --install claude-code',
+    ]);
+  }
+  const raw = config.raw;
+  if (deviceRuntime(config) !== 'raw' || raw === undefined) {
+    throw preconditionError(
+      "A Docker device's sandboxes run the harnesses its image carries; Tale installs harnesses only for a device that runs them on the machine.",
+    );
+  }
+  if (raw.isolation === 'isolated' && !deps.rawHost.isRoot()) {
+    throw preconditionError(
+      'This device runs each sandbox as an account of its own; only root installs a harness for them.',
+      [`sudo tale sandbox install ${harness}`],
+    );
+  }
+  // The device's own binary installs, at the version its release carries
+  // (the one it moves the harness to as it starts), not this CLI's.
+  if (deps.rawHost.execPath() !== raw.binary) {
+    const code = await deps.runAttached(
+      [raw.binary, 'sandbox', 'install', harness],
+      { TALE_SANDBOX_HOME: raw.root },
+    );
+    if (code !== 0) {
+      throw new CliError({
+        summary: `The device's own tale (${raw.binary}) did not install ${harnessName(harness)}.`,
+        code: ExitCode.Generic,
+      });
+    }
+    return;
+  }
+  await installRawHarnesses(raw.root, [harness], { connecting: false });
+  if (raw.service !== 'none') {
+    await restartService(raw.service, deps.rawHost);
+    logger.success(
+      `The device runs ${harnessName(harness)} for its sandboxes; Settings → Sandboxes shows it once the device reconnects.`,
+    );
+  } else {
+    logger.success(
+      `${harnessName(harness)} is in place; the device reports it within ten minutes, or when it starts again.`,
+    );
+  }
+}
+
+// ── Sign-ins ──────────────────────────────────────────────────────────────
+
+/** The connected device's home, or a refusal: a sign-in belongs to a device. */
+async function connectedHome(deps: SandboxDeviceDeps): Promise<string> {
+  const home = deps.home();
+  const config = await readSandboxDeviceConfig(sandboxDeviceConfigPath(home));
+  if (config === null) {
+    throw preconditionError('This machine is not connected to Tale.', [
+      'tale sandbox connect <site> --token <token>',
+    ]);
+  }
+  return config.stateDir;
+}
+
+/**
+ * `tale sandbox login <harness>`: keep a harness's sign-in on this device.
+ * Runs the organization starts on "Sign-in on a sandbox device" use it on
+ * this machine; it never leaves the machine (the device swaps it into each
+ * turn). The token comes from `--token-file`, standard input, or a hidden
+ * prompt — never the command line.
+ */
+export async function loginSandboxDevice(
+  harness: string,
+  options: { tokenFile?: string },
+  deps: SandboxDeviceDeps = defaultSandboxDeviceDeps,
+): Promise<void> {
+  if (!isLoginHarness(harness)) {
+    throw usageError(
+      `A device can hold a sign-in for ${Object.keys(DEVICE_LOGIN_HARNESSES).join(', ')}; not for ${harness}.`,
+    );
+  }
+  const home = await connectedHome(deps);
+  const help = DEVICE_LOGIN_HARNESSES[harness];
+  let token: string;
+  if (options.tokenFile !== undefined) {
+    token = await readFile(options.tokenFile, 'utf8');
+  } else if (!process.stdin.isTTY) {
+    token = await new Response(Bun.stdin.stream()).text();
+  } else {
+    logger.info(help?.how ?? '');
+    token = await promptPassword({
+      message: `${help?.name ?? harness} sign-in token`,
+    });
+  }
+  try {
+    await saveDeviceLogin(home, harness, token);
+  } catch (err) {
+    throw usageError(err instanceof Error ? err.message : String(err));
+  }
+  logger.success(
+    `This device keeps a ${help?.name ?? harness} sign-in. Runs on a device sign-in can start here; the token stays on this machine.`,
+  );
+}
+
+export async function logoutSandboxDevice(
+  harness: string,
+  deps: SandboxDeviceDeps = defaultSandboxDeviceDeps,
+): Promise<void> {
+  const home = await connectedHome(deps);
+  if (await removeDeviceLogin(home, harness)) {
+    logger.success(`Removed this device's ${harness} sign-in.`);
+  } else {
+    logger.info(`This device holds no ${harness} sign-in.`);
+  }
+}
+
+export async function listSandboxDeviceLogins(
+  deps: SandboxDeviceDeps = defaultSandboxDeviceDeps,
+): Promise<void> {
+  const home = await connectedHome(deps);
+  const logins = await listDeviceLogins(home);
+  if (deps.json()) {
+    emitJson('sandbox logins', { logins });
+    return;
+  }
+  if (logins.length === 0) {
+    logger.info(
+      'This device holds no sign-in. Add one: tale sandbox login claude-code',
+    );
+    return;
+  }
+  logger.table(
+    logins.map((login) => [
+      DEVICE_LOGIN_HARNESSES[login.harness]?.name ?? login.harness,
+      `since ${new Date(login.addedAtMs).toISOString().slice(0, 10)}`,
+    ]),
+  );
 }

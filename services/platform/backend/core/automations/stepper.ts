@@ -1,6 +1,7 @@
 'use node';
 
 import { findConnector } from '../../../lib/connectors/catalog';
+import type { CallerDocument } from '../../../lib/connectors/dispatcher';
 import { topoSort } from '../../../lib/engine/core/execute/controlflow';
 import {
   decideNode,
@@ -524,6 +525,9 @@ interface BodyArgs {
    * this node's key prefix among them. */
   pins: Record<string, number> | undefined;
   pinPrefix: string;
+  /** The subautomations this node sits inside, outermost first: what a
+   * connector call tells the connector, so it can ask who saved each. */
+  docChain?: readonly CallerDocument[];
   /** The unit of the run record this invocation is (the node, its item or
    * its pass), and the node's pointer in its document. */
   unit: UnitKey;
@@ -831,6 +835,10 @@ async function runNodeBody(args: BodyArgs): Promise<unknown> {
       pins: args.pins,
       pinPrefix: `${args.pinPrefix}${node.id}/`,
       docRef: `${subName}@${found.version}`,
+      docChain: [
+        ...(args.docChain ?? []),
+        { name: subName, version: found.version },
+      ],
     });
     for (const effect of subEffects) {
       effects.push({
@@ -906,7 +914,13 @@ async function runNodeBody(args: BodyArgs): Promise<unknown> {
         action,
         input: resolved,
         mode: run.mode,
-        caller: { kind: 'workflow', runId: run.runId, nodeId: node.id },
+        caller: {
+          kind: 'workflow',
+          runId: run.runId,
+          nodeId: node.id,
+          ...(args.docChain !== undefined &&
+            args.docChain.length > 0 && { documents: args.docChain }),
+        },
         ...(node.credential !== undefined && {
           credentialRef: node.credential,
         }),
@@ -1036,6 +1050,9 @@ interface WalkArgs {
   /** The document a subautomation's nodes come from (`name@version`); none
    * at the top level. */
   docRef?: string;
+  /** Every subautomation between the run's own document and these nodes,
+   * outermost first; none at the top level. */
+  docChain?: readonly CallerDocument[];
 }
 
 /**
@@ -1095,6 +1112,7 @@ async function walkAutomation(args: WalkArgs): Promise<WalkResult> {
       pins: args.pins,
       pinPrefix: args.pinPrefix,
       ...(args.docRef !== undefined && { docRef: args.docRef }),
+      ...(args.docChain !== undefined && { docChain: args.docChain }),
     });
 
     if (outcome.kind === 'suspended' || outcome.kind === 'cancelled') {
@@ -1159,6 +1177,8 @@ interface StepArgs {
   pinPrefix: string;
   /** The document a subautomation's nodes come from (`name@version`). */
   docRef?: string;
+  /** Every subautomation between the run's own document and this node. */
+  docChain?: readonly CallerDocument[];
 }
 
 type StepOutcome =
@@ -1595,6 +1615,7 @@ async function stepNode(args: StepArgs): Promise<StepOutcome> {
           pass: passes,
           pins: pins ?? args.pins,
           pinPrefix: args.pinPrefix,
+          ...(args.docChain !== undefined && { docChain: args.docChain }),
           unit: openPass ?? openItem ?? nodeKey,
           pointer,
           ...(openPass !== undefined && { mirror: openItem ?? nodeKey }),

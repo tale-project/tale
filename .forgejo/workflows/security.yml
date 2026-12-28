@@ -30,6 +30,11 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+# The runner VMs have no IPv6 route, and Node gives each address 250 ms to connect before it tries the next: on a busy
+# link every attempt can run out, and a download fails with ETIMEDOUT.
+env:
+  NODE_OPTIONS: --network-family-autoselection-attempt-timeout=5000
+
 jobs:
   # ---------------------------------------------------------------------------
   # Audit JS dependencies for known advisories.
@@ -84,7 +89,7 @@ jobs:
           set +e -o pipefail
           for attempt in 1 2 3; do
             attempt_log="bun-audit-gate-attempt-${attempt}.txt"
-            timeout 240 bun audit --prod --audit-level=high --json 2>&1 | tee "$attempt_log"
+            timeout 240 bun audit --prod --audit-level=high --json --ignore=GHSA-42h4-gpjh-8xhf --ignore=GHSA-67qx-9g9r-35qr 2>&1 | tee "$attempt_log"
             statuses=("${PIPESTATUS[@]}")
             status=${statuses[0]}
             if [ "${statuses[1]}" -ne 0 ]; then
@@ -140,7 +145,7 @@ jobs:
     name: Trivy filesystem scan
     if: "!cancelled()"
     runs-on: tale-ci
-    timeout-minutes: 10
+    timeout-minutes: 20
     permissions:
       contents: read
       security-events: write

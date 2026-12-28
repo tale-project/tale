@@ -380,6 +380,201 @@ describe('PROPFIND', () => {
     );
     expect(res.status).toBe(404);
   });
+
+  // The header is what a client that reads this door as a file source goes by
+  // (`backend/core/webdav_source/client.ts`): the XML of a cut listing is whole.
+  it('says in a Tale-Truncated header that it cut a listing at its cap, and in none that it did not', async () => {
+    const answer = async (truncated: boolean) =>
+      dispatch(
+        makeRequest({
+          method: 'PROPFIND',
+          pathname: '/dav/myorg/documents/',
+          headers: { Depth: '1' },
+          authenticated: true,
+        }),
+        makeStubCtx({
+          queries: {
+            ...baseResolveRoot,
+            'webdav/tree_queries:listCollection': () => ({
+              folders: [],
+              documents: [],
+              truncated,
+            }),
+          },
+        }),
+      );
+    const cut = await answer(true);
+    expect(cut.status).toBe(207);
+    expect(cut.headers?.['Tale-Truncated']).toBe('1');
+    const whole = await answer(false);
+    expect(whole.status).toBe(207);
+    expect(whole.headers).not.toHaveProperty('Tale-Truncated');
+  });
+
+  describe('the id of a resource (oc:fileid)', () => {
+    interface IdResponse {
+      href: string;
+      propstat: {
+        status: string;
+        prop: { fileid?: { '#text': string } | string };
+      }[];
+    }
+    const NAMES_THE_ID = `<?xml version="1.0"?><D:propfind xmlns:D="DAV:" xmlns:oc="http://owncloud.org/ns"><D:prop><D:displayname/><oc:fileid/></D:prop></D:propfind>`;
+
+    const ask = async (
+      pathname: string,
+      body: string | undefined,
+      queries: Parameters<typeof makeStubCtx>[0] = {},
+      depth = '1',
+    ) => {
+      const res = await dispatch(
+        makeRequest({
+          method: 'PROPFIND',
+          pathname,
+          headers: { Depth: depth },
+          authenticated: true,
+          ...(body === undefined ? {} : { body }),
+        }),
+        makeStubCtx(queries),
+      );
+      expect(res.status).toBe(207);
+      return (
+        xmlParser.parse(await bodyToText(res.body)) as {
+          multistatus: { response: IdResponse[] };
+        }
+      ).multistatus.response;
+    };
+
+    /** The id a response gives, by the group that holds it. */
+    const idsOf = (responses: IdResponse[]) =>
+      responses.map((response) => {
+        const group = response.propstat.find(
+          (propstat) => propstat.prop.fileid !== undefined,
+        );
+        const id = group?.prop.fileid;
+        return [
+          response.href,
+          group?.status.includes('200') === true
+            ? typeof id === 'object'
+              ? id['#text']
+              : id
+            : null,
+        ];
+      });
+
+    const tree = {
+      'webdav/tree_queries:resolvePath': () => ({
+        exists: true,
+        kind: 'folder' as const,
+        folderId: 'fold-1',
+        creationTime: 1,
+      }),
+      'webdav/lock_queries:findLockForPath': () => ({ lock: null }),
+      'webdav/tree_queries:listCollection': () => ({
+        folders: [{ _id: 'fold-2', name: 'sub', creationTime: 1 }],
+        documents: [
+          {
+            _id: 'doc-1',
+            title: 'file.txt',
+            mimeType: 'text/plain',
+            size: 12,
+            creationTime: 1,
+          },
+        ],
+        truncated: false,
+      }),
+    };
+
+    it('serves the folder asked for, its folders and its documents their own ids, to a request that names it [WEBDAV-R5]', async () => {
+      const responses = await ask('/dav/myorg/documents/Alpha/', NAMES_THE_ID, {
+        queries: tree,
+      });
+      expect(idsOf(responses)).toEqual([
+        ['/dav/myorg/documents/Alpha/', 'fold-1'],
+        ['/dav/myorg/documents/Alpha/sub/', 'fold-2'],
+        ['/dav/myorg/documents/Alpha/file.txt', 'doc-1'],
+      ]);
+    });
+
+    it('serves a single document its id at Depth 0 [WEBDAV-R5]', async () => {
+      const responses = await ask(
+        '/dav/myorg/documents/Alpha/file.txt',
+        NAMES_THE_ID,
+        {
+          queries: {
+            'webdav/tree_queries:resolvePath': () => ({
+              exists: true,
+              kind: 'document' as const,
+              documentId: 'doc-1',
+            }),
+            'webdav/tree_queries:getDocumentProps': () => ({
+              _id: 'doc-1',
+              title: 'file.txt',
+              mimeType: 'text/plain',
+              size: 12,
+              creationTime: 1,
+            }),
+            'webdav/lock_queries:findLockForPath': () => ({ lock: null }),
+          },
+        },
+        '0',
+      );
+      expect(idsOf(responses)).toEqual([
+        ['/dav/myorg/documents/Alpha/file.txt', 'doc-1'],
+      ]);
+    });
+
+    it('serves no id to a request for everything, nor to one that names only the ordinary properties [WEBDAV-R5]', async () => {
+      for (const body of [
+        undefined,
+        `<?xml version="1.0"?><D:propfind xmlns:D="DAV:"><D:allprop/></D:propfind>`,
+        `<?xml version="1.0"?><D:propfind xmlns:D="DAV:"><D:propname/></D:propfind>`,
+        `<?xml version="1.0"?><D:propfind xmlns:D="DAV:"><D:prop><D:displayname/></D:prop></D:propfind>`,
+      ]) {
+        const responses = await ask('/dav/myorg/documents/Alpha/', body, {
+          queries: tree,
+        });
+        expect(JSON.stringify(responses)).not.toContain('fileid');
+        expect(JSON.stringify(responses)).not.toContain('fold-1');
+        expect(JSON.stringify(responses)).not.toContain('doc-1');
+      }
+    });
+
+    it('serves no id for the organization root, `documents/` or `.trash/`, which have no row, and says so [WEBDAV-R5]', async () => {
+      const root = await ask('/dav/myorg/', NAMES_THE_ID, {});
+      expect(idsOf(root)).toEqual([
+        ['/dav/myorg/', null],
+        ['/dav/myorg/documents/', null],
+        ['/dav/myorg/.trash/', null],
+      ]);
+      const documents = await ask(
+        '/dav/myorg/documents/',
+        NAMES_THE_ID,
+        {
+          queries: {
+            'webdav/tree_queries:resolvePath': () => ({
+              exists: true,
+              kind: 'root' as const,
+            }),
+            'webdav/lock_queries:findLockForPath': () => ({ lock: null }),
+            'webdav/tree_queries:listCollection': () => ({
+              folders: [],
+              documents: [],
+              truncated: false,
+            }),
+          },
+        },
+        '0',
+      );
+      expect(idsOf(documents)).toEqual([['/dav/myorg/documents/', null]]);
+      // It is named among what is not kept, so a client reads "none" and
+      // does not wait for an answer.
+      expect(documents[0]?.propstat.map((p) => p.status)).toEqual([
+        expect.stringContaining('200'),
+        expect.stringContaining('404'),
+      ]);
+    });
+  });
 });
 
 describe('GET', () => {
@@ -1273,6 +1468,46 @@ describe('PROPPATCH', () => {
     expect(body).toContain('cannot-modify-protected-property');
     expect(body).toContain('403 Forbidden');
   });
+
+  it.each(['document', 'folder'] as const)(
+    'setting or removing the id of a %s → 207 with a 403 propstat for oc:fileid, never a 200 [WEBDAV-R8]',
+    async (kind) => {
+      const ctx = makeStubCtx({
+        queries: {
+          'webdav/lock_queries:findLockForPath': () => ({ lock: null }),
+          'webdav/tree_queries:resolvePath': () =>
+            kind === 'document'
+              ? { exists: true, kind: 'document' as const, documentId: 'doc1' }
+              : { exists: true, kind: 'folder' as const, folderId: 'fold1' },
+        },
+      });
+      for (const action of ['set', 'remove']) {
+        const res = await dispatch(
+          makeRequest({
+            method: 'PROPPATCH',
+            pathname:
+              kind === 'document'
+                ? '/dav/myorg/documents/foo.txt'
+                : '/dav/myorg/documents/Alpha/',
+            authenticated: true,
+            body: `<?xml version="1.0"?>
+<D:propertyupdate xmlns:D="DAV:" xmlns:oc="http://owncloud.org/ns">
+  <D:${action}><D:prop><oc:fileid>forged-1</oc:fileid></D:prop></D:${action}>
+</D:propertyupdate>`,
+          }),
+          ctx,
+        );
+        expect(res.status).toBe(207);
+        const body = await bodyToText(res.body);
+        expect(body).toContain('403 Forbidden');
+        expect(body).toContain('cannot-modify-protected-property');
+        expect(body).toContain(
+          '<oc:fileid xmlns:oc="http://owncloud.org/ns"/>',
+        );
+        expect(body).not.toContain('200 OK');
+      }
+    },
+  );
 
   it('setting a dead property → 207 with 200 propstat (lying-200)', async () => {
     const ctx = makeStubCtx({

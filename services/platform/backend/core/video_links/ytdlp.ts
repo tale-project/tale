@@ -873,7 +873,16 @@ export function classifyYtDlpStderr(stderr: string): YtDlpErrorReason {
     // the platform refused an automated caller, and retrying on our own
     // schedule only hardens it.
     s.includes('http error 412') ||
-    s.includes('precondition failed')
+    s.includes('precondition failed') ||
+    // YouTube served no client a player response. yt-dlp asks each player
+    // client in turn and only warns when one is refused; `--no-warnings`
+    // hides those lines, leaving this error alone. From a server it means
+    // every request was refused (403/429 on the player API: yt-dlp issues
+    // #18073, #14277, #13336 — "your proxy's IP is likely blocked"), so
+    // retrying from the same address on a short timer only hardens the
+    // block; another proxy may well be served. Its sibling says so outright.
+    s.includes('failed to extract any player response') ||
+    s.includes('your ip is likely being blocked')
   ) {
     return 'botDetection';
   }
@@ -882,6 +891,22 @@ export function classifyYtDlpStderr(stderr: string): YtDlpErrorReason {
   // video on through the other proxies instead of reporting its own wall.
   if (s.includes('http error 429') || s.includes('too many requests'))
     return 'rateLimited';
+  // YouTube's session wall: "Video unavailable. This content isn't
+  // available[, try again later]." It names no video — YouTube answers every
+  // video this way once the guest session or its address has spent its
+  // request budget (yt-dlp's wiki, "This content isn't available, try again
+  // later"; issue #10085 for the bare form), and yt-dlp then appends "has
+  // been rate-limited by YouTube". The page writes the apostrophe either way.
+  // Matched here, ahead of `unavailable`: read as a gone video, it would keep
+  // the video on the walled proxy and tell the user the video is gone, while
+  // a removed or private video says so in its own words below.
+  const apostrophesPlain = s.replace(/[\u2018\u2019]/g, "'");
+  if (
+    apostrophesPlain.includes("this content isn't available") ||
+    s.includes('rate-limited by youtube')
+  ) {
+    return 'rateLimited';
+  }
   if (
     s.includes('private video') ||
     s.includes('age-restricted') ||
@@ -1290,6 +1315,46 @@ function isYtDlpMetadata(value: unknown): value is YtDlpMetadata {
   return typeof value === 'object' && value !== null;
 }
 
+/**
+ * A metadata run's arguments, without the video: the video's description as
+ * one JSON object, its caption tracks listed, and nothing downloaded.
+ */
+export const METADATA_RUN_ARGS: readonly string[] = [
+  '-J',
+  // A page may offer an address no format to download while it still
+  // describes the video and serves its captions, as YouTube answers a walled
+  // datacenter address. yt-dlp selects a format for -J too, and with none to
+  // select it ends the run ("Requested format is not available") before the
+  // captions are ever asked for. The flag has it warn instead and describe
+  // the video (#5507).
+  '--ignore-no-formats-error',
+];
+
+/** A video's description as `-J` prints it, with the formats it lists. */
+type YtDlpDescription = YtDlpMetadata & {
+  formats?: ReadonlyArray<{ vcodec?: string; acodec?: string }>;
+};
+
+/**
+ * Whether a description lists no stream to download and no caption track
+ * (a storyboard is no stream). That is what the metadata run's flag leaves
+ * of the player's refusal: yt-dlp warns of it (YouTube's bot check, a private
+ * or removed video) instead of ending on it, and describes the video with
+ * nothing in it.
+ */
+function isEmptyDescription(meta: YtDlpDescription): boolean {
+  const streams = (meta.formats ?? []).filter(
+    (format) =>
+      (format.vcodec ?? 'none') !== 'none' ||
+      (format.acodec ?? 'none') !== 'none',
+  );
+  return (
+    streams.length === 0 &&
+    Object.keys(meta.subtitles ?? {}).length === 0 &&
+    Object.keys(meta.automatic_captions ?? {}).length === 0
+  );
+}
+
 export async function ytdlpJson(
   url: string,
   jobDir: string,
@@ -1297,15 +1362,23 @@ export async function ytdlpJson(
   session?: YtdlpSession,
   route?: YtdlpRoute,
 ): Promise<YtDlpMetadata> {
-  const { stdout } = await runYtdlp(
-    ['-J', '--', url],
-    jobDir,
-    timeoutMs,
-    session,
-    route,
+  const describe = async (args: readonly string[]) =>
+    parseDescription(
+      (await runYtdlp([...args, '--', url], jobDir, timeoutMs, session, route))
+        .stdout,
+    );
+  const described = await describe(METADATA_RUN_ARGS);
+  if (!isEmptyDescription(described)) return described;
+  // The flag turned the player's refusal into a warning. Asked again without
+  // it, yt-dlp ends on the refusal itself, which is classified as any run's
+  // failure is and moves the video on through the proxies (VID-R7).
+  return describe(
+    METADATA_RUN_ARGS.filter((arg) => arg !== '--ignore-no-formats-error'),
   );
-  // `-J` produces a single JSON object on stdout. For non-playlist URLs
-  // we asked for, it's the video info_dict directly.
+}
+
+/** `-J`'s single JSON object: for a link to one video, its info_dict. */
+function parseDescription(stdout: string): YtDlpDescription {
   let parsed: unknown;
   try {
     parsed = JSON.parse(stdout);
@@ -1326,16 +1399,6 @@ export async function ytdlpJson(
   return parsed;
 }
 
-/**
- * Fetch subtitles in VTT form (yt-dlp converts via ffmpeg from whatever
- * the platform serves — JSON3, SRV3, TTML, native VTT, etc.). Returns
- * the path to the .vtt file under `jobDir`, or null if no subtitle
- * track was produced.
- *
- * Phase B of the orchestrator. `lang` should be a yt-dlp lang spec
- * (e.g. `en`, `en.*`, `zh-Hans`, or `en-orig` for the source-language
- * track when present).
- */
 // Lang token shape: BCP-47-ish identifier (`en`, `zh-Hans`, `pt-BR`,
 // `en-orig`) plus the `-suffix` variants yt-dlp uses for original / ASR
 // tracks. Strict allow-list keeps attacker-controlled metadata keys
@@ -1347,19 +1410,17 @@ export async function ytdlpJson(
 // future code change loosening that step shouldn't open a hole here.
 const LANG_TOKEN_RE = /^[A-Za-z0-9_.-]{1,32}$/;
 
-export async function ytdlpWriteSubs(
-  url: string,
+/**
+ * A caption run's arguments, without the video: the tracks of `lang`
+ * (auto-generated ones too with `includeAutoGenerated`), written under
+ * `jobDir` as `<id>.<lang>.vtt`, and no media. Refuses a `lang` outside the
+ * allow-list above.
+ */
+export function captionRunArgs(
   lang: string,
   jobDir: string,
-  opts: {
-    /** If true, include `--write-auto-subs` for ASR auto-generated tracks
-     * (used when no manual track in the desired language exists). */
-    includeAutoGenerated?: boolean;
-    timeoutMs?: number;
-    session?: YtdlpSession;
-    route?: YtdlpRoute;
-  } = {},
-): Promise<string | null> {
+  includeAutoGenerated = false,
+): string[] {
   if (!LANG_TOKEN_RE.test(lang)) {
     throw new YtDlpError(
       'unsupported',
@@ -1367,9 +1428,9 @@ export async function ytdlpWriteSubs(
       '',
     );
   }
-  const args = [
+  return [
     '--write-subs',
-    ...(opts.includeAutoGenerated ? ['--write-auto-subs'] : []),
+    ...(includeAutoGenerated ? ['--write-auto-subs'] : []),
     '--sub-format',
     // Prefer native VTT: YouTube (and Vimeo/Dailymotion) serve it directly, so
     // `--convert-subs vtt` is a no-op and no ffmpeg conversion runs. json3 is
@@ -1383,8 +1444,15 @@ export async function ytdlpWriteSubs(
     '--sub-langs',
     // Exclude Bilibili-style noise + AI-translated tracks unless explicitly
     // asked for the auto-gen fallback.
-    `${lang},-danmaku${opts.includeAutoGenerated ? '' : ',-ai-.*'}`,
+    `${lang},-danmaku${includeAutoGenerated ? '' : ',-ai-.*'}`,
     '--skip-download',
+    // A page may offer an address no format to download while it still
+    // serves the captions, as YouTube answers a walled datacenter address.
+    // yt-dlp selects a format even when it downloads none, and with none to
+    // select it ends the run ("Requested format is not available"), a
+    // transient failure of a video whose captions were there. The flag has it
+    // warn instead and write the captions (#5507).
+    '--ignore-no-formats-error',
     // Hard cap on the on-disk subtitle file. yt-dlp will refuse to write
     // a track bigger than this — defends against a hostile uploader
     // hosting a multi-GB JSON3-converted-to-VTT that would OOM both the
@@ -1398,6 +1466,34 @@ export async function ytdlpWriteSubs(
     `temp:${jobDir}`,
     '-o',
     '%(id)s.%(ext)s',
+  ];
+}
+
+/**
+ * Fetch subtitles in VTT form (yt-dlp converts via ffmpeg from whatever
+ * the platform serves — JSON3, SRV3, TTML, native VTT, etc.). Returns
+ * the path to the .vtt file under `jobDir`, or null if no subtitle
+ * track was produced.
+ *
+ * Phase B of the orchestrator. `lang` should be a yt-dlp lang spec
+ * (e.g. `en`, `en.*`, `zh-Hans`, or `en-orig` for the source-language
+ * track when present).
+ */
+export async function ytdlpWriteSubs(
+  url: string,
+  lang: string,
+  jobDir: string,
+  opts: {
+    /** If true, include `--write-auto-subs` for ASR auto-generated tracks
+     * (used when no manual track in the desired language exists). */
+    includeAutoGenerated?: boolean;
+    timeoutMs?: number;
+    session?: YtdlpSession;
+    route?: YtdlpRoute;
+  } = {},
+): Promise<string | null> {
+  const args = [
+    ...captionRunArgs(lang, jobDir, opts.includeAutoGenerated === true),
     // `--` separator: defense-in-depth against URL-starting-with-dash
     // being reinterpreted as a flag. `assertSafeUrl` already requires
     // `https:` so this is currently unreachable, but loosening URL

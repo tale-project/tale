@@ -85,6 +85,8 @@ export function triggerIssueText(
       return t('trigger.issues.input.tooLarge');
     case 'input.unstorable_text':
       return t('trigger.issues.input.unstorableText');
+    case 'input.member_not_allowed':
+      return t('trigger.issues.input.memberNotAllowed');
     case 'event.required':
       return t('trigger.issues.event.required');
     case 'event.unknown':

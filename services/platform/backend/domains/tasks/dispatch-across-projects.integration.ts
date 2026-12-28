@@ -816,6 +816,7 @@ export async function checkDispatchAcrossProjects(
         organizationId: orgId,
         projectId: billing,
       }),
+      board: await readAgentsServingProject(sql, owner, billing),
       start: await transactSerializable(sql, (tx) =>
         startTaskAgentRunManual(tx, owner, tasks.importer),
       ),
@@ -848,6 +849,14 @@ export async function checkDispatchAcrossProjects(
         on.reach &&
         reviewedBy(on.developmentReview, agents.reviewer),
       `off=${JSON.stringify(off)} on=${JSON.stringify(on)}`,
+    );
+    record(
+      "dispatch across projects: a switched-off dispatch's agents stay named in the board's history [TASK-R100]",
+      off.board.agents.length === 0 &&
+        off.board.history.some(
+          (agent) => agent.agentId === agents.coder && agent.name !== '',
+        ),
+      `board=${JSON.stringify(off.board)}`,
     );
 
     await sql`

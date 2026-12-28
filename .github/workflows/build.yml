@@ -5,7 +5,7 @@ name: Build
 # on that job's checkout AND pass the version/ref via build-args from the
 # workflow rather than reading `.git` from inside the build context.
 
-# A release candidate (.github/RELEASING.md) is one full commit SHA on main
+# A release candidate (RELEASING.md) is one full commit SHA on main
 # that a release is meant to ship. A maintainer dispatches it from the Actions
 # tab or with `gh workflow run build.yml -f candidate_sha=<sha>`; a token that
 # may push but not dispatch workflows sends a `release-candidate` repository
@@ -231,9 +231,8 @@ jobs:
           echo "Services to scan: ${SCANNABLE}"
 
       # CI image tag shared across build/smoke/validate/scan jobs. PR runs use
-      # `pr-{n}-sha-{fullsha}` so every source commit has an unambiguous tag that
-      # cleanup-pr-images.yml can wipe by prefix when the PR closes. Pushes to
-      # main lack a PR number and fall back to `sha-…`. A
+      # `pr-{n}-sha-{fullsha}` so every source commit has an unambiguous tag.
+      # Pushes to main lack a PR number and fall back to `sha-…`. A
       # release candidate's images are `candidate-sha-{fullsha}`: only its own
       # runs write that tag, and its jobs pull the recorded digests anyway.
       - name: Compute image tag
@@ -296,8 +295,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Compose-stack services. Keep in sync with build.yml (smoke/validate
-        # pull loops) and cleanup-pr-images.yml matrix.
+        # Compose-stack services. Keep in sync with the smoke/validate pull
+        # loops of build.yml.
         service:
           [
             db,
@@ -1011,7 +1010,9 @@ jobs:
     permissions:
       contents: read
       packages: read
-    timeout-minutes: 15
+    # As the fork-PR job: a slow registry pull on a loaded runner can take
+    # half of a 15-minute limit and leave the runtime probe too little.
+    timeout-minutes: 25
 
     steps:
       - name: Checkout
@@ -1071,13 +1072,23 @@ jobs:
       # Both suites reuse the accepted images and own isolated containers.
       # Overlap metadata/document checks with runtime conformance without
       # another image download; retain both verdicts and their complete logs.
+      # Each probe's lines stream as they come, marked with its probe, so a
+      # job its limit stops still shows how far each probe got. A probe runs
+      # in a subshell of its own, whose status is the probe's (pipefail), not
+      # that of the marking filter.
       - name: Run image validation and sandbox runtime behavior
         run: |
           set -euo pipefail
           LOG_DIR=$(mktemp -d "${RUNNER_TEMP}/image-validation.XXXXXX")
-          PULL_POLICY=never bun services/platform/tests/integration/container-image-test.ts > "${LOG_DIR}/images.log" 2>&1 &
+          (
+            PULL_POLICY=never bun services/platform/tests/integration/container-image-test.ts 2>&1 |
+              tee "${LOG_DIR}/images.log" | sed -u 's/^/[images] /'
+          ) &
           IMAGES_PID=$!
-          IMAGE=tale-sandbox-runtime:latest bun services/platform/tests/integration/container-sandbox-runtime-test.ts > "${LOG_DIR}/runtime.log" 2>&1 &
+          (
+            IMAGE=tale-sandbox-runtime:latest bun services/platform/tests/integration/container-sandbox-runtime-test.ts 2>&1 |
+              tee "${LOG_DIR}/runtime.log" | sed -u 's/^/[runtime] /'
+          ) &
           RUNTIME_PID=$!
           FAILED=0
           if ! wait "$IMAGES_PID"; then FAILED=1; fi
@@ -1338,7 +1349,7 @@ jobs:
 
   # ---------------------------------------------------------------------------
   # Release candidate gate — the verdict the release lane reads before it tags
-  # (.github/RELEASING.md). Candidate runs only; it runs after every job it
+  # (RELEASING.md). Candidate runs only; it runs after every job it
   # needs whatever their result, and passes only if each one succeeded against
   # the pinned SHA: a skipped or cancelled job fails the gate, it never passes
   # by omission. Its receipt names the source, this run and the digest of

@@ -10,6 +10,7 @@ import {
   gatewayProvisioningFailureStage,
   provisionSessionGatewayKey,
 } from './gateway_provisioning';
+import { isProviderHostRefusal } from './gateway_provisioning_error';
 import {
   applyGatewayConfig,
   ensureModelPricingOverride,
@@ -134,6 +135,22 @@ describe('buildProviderProvision', () => {
     );
     expect(provision?.models).toEqual(['anthropic/claude-fable-5']);
     expect(mockedCatalog).not.toHaveBeenCalled();
+  });
+
+  it('returns null for a device sign-in credential, which holds no key to serve [PCRED-R8]', async () => {
+    mockedResolve.mockResolvedValue({
+      authMethod: 'device-login',
+      credentialId: asCredId('cred-4'),
+      name: 'Device sign-in',
+      harness: 'claude-code',
+      targetEnvVar: 'CLAUDE_CODE_OAUTH_TOKEN',
+    });
+    await expect(
+      buildProviderProvision(fakeCtx(), {
+        organizationId: 'org_1',
+        providerSlug: 'anthropic',
+      }),
+    ).resolves.toBeNull();
   });
 
   it('returns null for a subscription-broker credential (never gateway-served)', async () => {
@@ -622,6 +639,36 @@ describe('provisionSessionGatewayKey', () => {
       'Provider "openrouter" cannot serve this session: its credential could not be pushed to the sandbox LLM gateway (llm-gateway update key for openrouter/org org_1 failed (503): upstream unavailable)',
     );
     expect(applyGatewayConfig).not.toHaveBeenCalled();
+    expect(mintVirtualKey).not.toHaveBeenCalled();
+  });
+
+  it('names the provider host refusal over an earlier transient failure', async () => {
+    // provisionProviders reports every record that did not land; a refusal
+    // by the provider host policy is the one a retry cannot change, so it is
+    // the one the start reports, wherever it sits in the list.
+    mockedResolve.mockResolvedValue(apiKeyResolution());
+    vi.mocked(provisionProviders).mockResolvedValueOnce([
+      {
+        name: 'openrouter',
+        error: new Error('llm-gateway update key failed (503)'),
+      },
+      {
+        name: 'openrouter',
+        error: new AppError({
+          code: 'PRIVATE_HOST_BLOCKED',
+          message:
+            'Provider host "relay" resolves to a private/loopback address. Set TALE_ALLOW_PRIVATE_PROVIDER_HOSTS=1 in the platform process env to enable self-hosted backends.',
+        }),
+      },
+    ]);
+    const refusal = await provisionSessionGatewayKey(fakeCtx(), {
+      organizationId: 'org_1',
+      sessionId: 'sess-2e',
+      allowedModels: MODELS,
+      budgetCents: 100,
+    }).catch((error: unknown) => error);
+    expect(isProviderHostRefusal(refusal)).toBe(true);
+    expect(String(refusal)).toContain('TALE_ALLOW_PRIVATE_PROVIDER_HOSTS=1');
     expect(mintVirtualKey).not.toHaveBeenCalled();
   });
 

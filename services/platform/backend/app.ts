@@ -112,6 +112,7 @@ import {
   createWebdavAdminRoutes,
   createWebdavProtocolRoutes,
 } from './domains/webdav/routes.ts';
+import { createWebdavSourceRoutes } from './domains/webdav_source/routes.ts';
 import { createWebsiteRoutes } from './domains/websites/routes.ts';
 import { appErrorHandler, outageInsteadOf } from './error-reporting.ts';
 import { appJsonBody } from './lib/app-json-body.ts';
@@ -503,6 +504,7 @@ export function createApp(deps: AppDeps): Hono<AuthEnv> {
   // expects, so the mount path only scopes routing.
   app.route('/dav', createWebdavProtocolRoutes(deps));
   app.route('/api/app/webdav', createWebdavAdminRoutes(deps));
+  app.route('/api/app/webdav-source', createWebdavSourceRoutes(deps));
   app.route('/api/app/conversations', createConversationRoutes(deps));
   app.route('/api/app/documents', createDocumentRoutes(deps));
   app.route('/api/app/files', createFileRoutes(deps));

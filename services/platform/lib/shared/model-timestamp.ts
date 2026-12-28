@@ -18,7 +18,7 @@ import { isEpochMs } from '@tale/shared/schemas/epoch-ms';
 
 /**
  * A stored timestamp as the model should see it: ISO 8601 UTC, matching the
- * `Current time:` line the system prompt already carries, so a comparison is
+ * `Current time:` notice a turn's newest message carries, so a comparison is
  * between like and like.
  *
  * Returns `undefined` for a value that is not a timestamp `epochMsSchema`

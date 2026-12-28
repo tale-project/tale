@@ -1,0 +1,21 @@
+# Captured from the pinned OpenCode CLI (1.18.34) against a local stand-in
+# for the chat API (2026-11-29). Session ids and timestamps are normalized.
+# The relay refused the turn's first request with 402: OpenCode printed the
+# refusal as its only event and exited 1. (A 429 or 503 ends a turn the
+# same way, after OpenCode has retried the request five times over about
+# 75 seconds.)
+events:
+  - type: error
+    timestamp: 1795000000000
+    sessionID: ses_refused
+    error:
+      name: APIError
+      data:
+        message: Budget exceeded for this key
+        statusCode: 402
+        isRetryable: false
+        responseHeaders:
+          content-type: application/json
+        responseBody: '{"error": {"message": "Budget exceeded for this key", "type": "budget_exceeded", "code": "budget_exceeded"}}'
+        metadata:
+          url: http://relay.invalid/openai/v1/chat/completions

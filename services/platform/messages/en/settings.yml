@@ -620,6 +620,10 @@ connectors:
     endpointHelpGlitchtip:
       Your GlitchTip instance origin, such as https://app.glitchtip.com. A
       self-hosted instance works once the deployment allows its host.
+    endpointHelpSearxng:
+      The origin of your SearXNG instance, such as https://search.tale.dev,
+      without a path. The instance must enable the JSON output format. A
+      self-hosted instance works once the deployment allows its host.
     endpointHelpGeneric: The https origin of the instance this credential belongs to.
 enterpriseSso:
   connected: Sign-in is enabled.
@@ -963,6 +967,13 @@ providers:
     modelsManual: Enter model IDs
     modelsManualHelp: For an endpoint that cannot list its models.
     check: Check models
+    listModels: List models
+    listModelsHelp: >-
+      Reads the endpoint's /models with this credential's key (the one typed
+      above while you add it) before anything is saved. While you add it, the
+      list loads by itself once the base URL and the key are entered.
+    listModelsOk: '{count, plural, =0 {The endpoint lists no models.} one {The endpoint lists # model.} other {The endpoint lists # models.}}'
+    listModelsFailed: "Couldn't list the models: {error}"
     checkOk: '{name}: {count, plural, =0 {no models listed} one {# model listed} other {# models listed}}'
     checkFailed: "Couldn't list the models of {name}: {error}"
     deleteRetires: >-
@@ -989,9 +1000,12 @@ providers:
       catalogUnreachable: >-
         Couldn't reach the endpoint, or it didn't answer in time. Check that it
         is running and that this deployment can reach it.
+      catalogKeyRequired: >-
+        The endpoint needs an API key, and the listing sent none. Enter the
+        key, or give the provider a default credential with its key.
       catalogKeyRefused: >-
-        The endpoint refused the API key, or needs one. Check the provider's
-        default credential and its key.
+        The endpoint refused the API key the listing sent. Check that the key
+        is right and may list models.
       catalogUpstreamError: The endpoint answered with a server error. Try again later.
   catalogs:
     emptyBody: >-
@@ -1036,6 +1050,7 @@ providers:
     env: Environment variable
     subscriptionKey: Subscription key
     subscriptionBroker: Subscription broker
+    deviceLogin: Sign-in on a sandbox device
   card:
     facts: '{format} · {host}'
     factsPerCredential: '{format} · endpoint set per credential'
@@ -1116,6 +1131,10 @@ providers:
       no model is available.
     allowlistFreeTextPlaceholder: gpt-4o, o4-mini
     removeModel: Remove {model}
+  deviceLogin:
+    title: Sign-in on a sandbox device
+    description: >-
+      Runs use the Claude Code sign-in of a connected sandbox device (tale sandbox login claude-code on the device). The token stays on the device. Runs wait for a device that holds one.
   subscriptionScope:
     title: Tasks and automations only
     description: >-
@@ -1911,8 +1930,8 @@ dataResidency:
         be searched.
       link: Choose an embedding model
     recommendationBody:
-      Your {provider} credential can serve {model} ({dimensions}-dimensional
-      vectors).
+      Your {provider} credential can serve {model}. Tale asks it for
+      {dimensions}-dimensional vectors.
     recommendationApply: Use this model
     readOnlyBody:
       Admin permissions are required to change this organization's embedding
@@ -1957,9 +1976,13 @@ dataResidency:
     modelTag: Model tag
     dimensions: Vector width
     dimensionsHint:
-      'Stated, never guessed: the exact dimension count this model produces,
-      one of {widths}. Saving another model or width embeds the indexed
-      documents again, and the website pages too when the width changes.'
+      'Stated, never guessed: the exact dimension count of the vectors this
+      model returns, one of {widths}. Tale asks the model for this width: a
+      model that can shorten its vectors, such as Qwen3 Embedding, can serve
+      one below its full width, though a provider may accept only some
+      widths. Saving another model or width
+      embeds the indexed documents again, and the website pages too when the
+      width changes.'
     baseUrl: Base URL
     baseUrlHint: OpenAI-compatible endpoint; leave blank for the provider's own.
     removed:

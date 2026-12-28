@@ -45,6 +45,9 @@ describe('isAutoRetryableFailure', () => {
       'equipment_missing',
       'input_missing',
       'budget_exceeded',
+      // The deployment does not admit the model's provider host: the
+      // backend's environment, which three retries met unchanged.
+      'provider_host_refused',
       // The organization's own content policy refused the brief or the reply.
       'policy_refused',
     ]) {

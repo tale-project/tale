@@ -63,6 +63,58 @@ install_ssrf_firewall() {
     log_warn "iptables: failed to reject 169.254.169.254/32 (continuing without IMDS guard)"
   # All link-local — covers Azure 168.63.129.16 and other variants.
   iptables -A OUTPUT -d 169.254.0.0/16 -j REJECT --reject-with icmp-net-prohibited 2>/dev/null || true
+  # The WebDAV file source's hosts (TALE_WEBDAV_SOURCE_HOSTS): a member may
+  # sync from a NAS on the LAN, and the operator names which ones. Only those
+  # addresses pass the RFC1918 fence below — the rest of the private space
+  # stays rejected, which is why this is a pass-list and not
+  # TALE_ALLOW_PRIVATE_PROVIDER_HOSTS. They come AFTER the IMDS and link-local
+  # REJECTs above, so a host that resolves into 169.254/16 is rejected all the
+  # same (the first matching rule wins). A host NAME is resolved here, once,
+  # as the container starts: a NAS whose address moves needs a fixed address,
+  # or the container restarted. IPv6 is not fenced, so an IPv6 entry needs no
+  # rule.
+  webdav_source_hosts="${TALE_WEBDAV_SOURCE_HOSTS:-}"
+  # Every kind of white space separates, as it does in the application.
+  webdav_source_hosts="${webdav_source_hosts//[[:space:]]/ }"
+  if [ -n "$webdav_source_hosts" ]; then
+    IFS=', ;' read -r -a webdav_entries <<< "$webdav_source_hosts"
+    for webdav_entry in "${webdav_entries[@]}"; do
+      webdav_entry="${webdav_entry%.}"
+      [ -n "$webdav_entry" ] || continue
+      webdav_addresses=""
+      if [[ "$webdav_entry" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]]; then
+        webdav_addresses="$webdav_entry"
+      elif [[ "$webdav_entry" == *:*:* || "$webdav_entry" == \[*\] ]]; then
+        # An IPv6 address: the fence is IPv4 only, so there is no rule to make.
+        continue
+      elif [[ ! "$webdav_entry" =~ ^[A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9])?$ ]]; then
+        # A port, a path, a scheme or a wildcard names no host: the application
+        # matches whole host names too, so the entry opens nothing there either.
+        log_warn "TALE_WEBDAV_SOURCE_HOSTS: ignoring '${webdav_entry}': an entry is one IPv4 address or host name, with no scheme, port, path or wildcard"
+        continue
+      elif command -v getent >/dev/null 2>&1; then
+        # `|| true`: a name that does not resolve must warn, never stop the
+        # start (set -e and pipefail are on).
+        webdav_addresses="$(getent ahostsv4 "$webdav_entry" 2>/dev/null | awk '!seen[$1]++ {print $1}' || true)"
+        if [ -z "$webdav_addresses" ]; then
+          log_warn "TALE_WEBDAV_SOURCE_HOSTS: ${webdav_entry} does not resolve — no pass-rule for it"
+        fi
+      fi
+      for webdav_address in $webdav_addresses; do
+        case "$webdav_address" in
+          169.254.*|0.*|127.*) continue ;;
+        esac
+        webdav_label="$webdav_entry"
+        [ "$webdav_entry" = "$webdav_address" ] || webdav_label="${webdav_entry} (${webdav_address})"
+        if iptables -A OUTPUT -d "${webdav_address}/32" -j ACCEPT 2>/dev/null; then
+          # The one line that tells an operator the fence lets the NAS through.
+          log_info "TALE_WEBDAV_SOURCE_HOSTS: ${webdav_label} passes the egress fence"
+        else
+          log_warn "iptables: failed to pass the WebDAV source host ${webdav_label}"
+        fi
+      done
+    done
+  fi
   # RFC1918 fence. Same-compose peers (db, object-store, the sandbox net)
   # sit on RFC1918 docker bridge subnets, and this netns's OUTPUT chain
   # filters packets to them too — the bridge driver only forwards what
@@ -86,6 +138,30 @@ install_ssrf_firewall() {
       iptables -A OUTPUT -d "$subnet" -j ACCEPT 2>/dev/null || \
         log_warn "iptables: failed to accept connected subnet ${subnet}"
     done
+    # DNS to the upstream resolvers, and only DNS. Docker's embedded
+    # resolver (127.0.0.11) forwards external names to the daemon's `dns`
+    # servers from inside this network namespace, so the OUTPUT chain sees
+    # those queries. On a host whose daemon points at a private resolver
+    # that is no connected subnet (an Incus bridge gateway, a VPC resolver,
+    # a home router) the REJECTs below would fail every external lookup
+    # with EAI_AGAIN. Port 53 alone: the resolver's other ports stay fenced.
+    # A start-time snapshot: Docker writes resolv.conf when it creates or
+    # restarts the container (each start re-runs this entrypoint) and does
+    # not rewrite the upstream list of a running container's embedded DNS.
+    dns_upstreams="$(ssrf_dns_upstreams 2>/dev/null </etc/resolv.conf || true)"
+    if [ -n "$dns_upstreams" ]; then
+      for resolver in $dns_upstreams; do
+        for protocol in udp tcp; do
+          iptables -A OUTPUT -d "${resolver}/32" -p "$protocol" --dport 53 -j ACCEPT 2>/dev/null || \
+            log_warn "iptables: failed to accept DNS (${protocol}) to resolver ${resolver}"
+        done
+      done
+      log_info "SSRF firewall: DNS (udp+tcp 53) allowed to upstream resolvers: ${dns_upstreams//$'\n'/ }"
+    elif [ -n "$(awk '/^#[ \t]*ExtServers:.*host\(/ { print "host"; exit }' 2>/dev/null </etc/resolv.conf || true)" ]; then
+      log_info "SSRF firewall: no DNS rule needed — the embedded DNS dials the host's own resolvers from the host's namespace"
+    else
+      log_warn "no upstream DNS resolver derivable from /etc/resolv.conf — external lookups work only through a resolver on a connected subnet or a public address"
+    fi
     iptables -A OUTPUT -d 10.0.0.0/8 -j REJECT --reject-with icmp-net-prohibited 2>/dev/null || true
     iptables -A OUTPUT -d 172.16.0.0/12 -j REJECT --reject-with icmp-net-prohibited 2>/dev/null || true
     iptables -A OUTPUT -d 192.168.0.0/16 -j REJECT --reject-with icmp-net-prohibited 2>/dev/null || true
@@ -100,6 +176,93 @@ install_ssrf_firewall() {
   iptables -I OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT 2>/dev/null || \
     iptables -I OUTPUT -m state --state ESTABLISHED,RELATED -j ACCEPT 2>/dev/null || \
     log_warn "iptables: failed to accept replies on established connections"
+}
+
+# The upstream DNS servers this container's lookups leave for, one IPv4
+# address per line, from the resolv.conf on stdin. Docker's embedded DNS
+# lists them in its `# ExtServers: [...]` comment, and a container without
+# the embedded DNS (`network_mode`, the default bridge) has them as
+# `nameserver` lines. Only the plain ExtServers entries count: the daemon's
+# `dns` setting or `--dns`, dialed from this namespace. A `host(...)` entry
+# (the host's own resolvers; every one of them from moby 28, the loopback
+# ones before) is dialed from the host's namespace, never crosses this
+# OUTPUT chain and so opens nothing. Loopback (127.0.0.11 itself, a host stub), 0.0.0.0/8,
+# link-local (the metadata guard rejects it ahead of any accept), IPv6 and
+# anything unparsable are dropped; duplicates print once.
+ssrf_dns_upstreams() {
+  LC_ALL=C awk '
+    function emit(address, parts, i) {
+      if (split(address, parts, ".") != 4) return
+      for (i = 1; i <= 4; i++) {
+        if (parts[i] !~ /^[0-9]+$/ || length(parts[i]) > 3 || parts[i] + 0 > 255) return
+        if (length(parts[i]) > 1 && substr(parts[i], 1, 1) == "0") return
+      }
+      if (parts[1] == 127 || parts[1] == 0) return
+      if (parts[1] == 169 && parts[2] == 254) return
+      if (!seen[address]++) print address
+    }
+    /^#[ \t]*ExtServers:/ {
+      list = $0
+      sub(/^#[ \t]*ExtServers:/, "", list)
+      gsub(/[][,]/, " ", list)
+      count = split(list, entries, /[ \t]+/)
+      for (i = 1; i <= count; i++) {
+        entry = entries[i]
+        if (entry ~ /^host\(/) continue
+        emit(entry)
+      }
+      next
+    }
+    {
+      sub(/[#;].*$/, "")
+      if ($1 == "nameserver" && NF == 2) emit($2)
+    }
+  '
+}
+
+# A private certificate authority for the backend's outbound TLS — a NAS whose
+# HTTPS certificate no public authority signed (the DSM default), reached by
+# the WebDAV file source or as an object-store endpoint. Node reads
+# NODE_EXTRA_CA_CERTS once, at start, from a file; a deployment that cannot
+# mount one (`tale deploy` writes the compose file itself) carries the
+# authority in the environment instead: TALE_EXTRA_CA_CERTS_B64 is the base64
+# of one or more PEM certificates, written here to a file Node is pointed at.
+# A mounted file the operator pointed NODE_EXTRA_CA_CERTS at wins and is left
+# alone. A value holding a private key is refused whole — DSM's certificate
+# export carries one — so a key never lands in an environment or a file here.
+# Only the certificates are trusted; a bad value warns and never stops the
+# start.
+#
+# The file goes into a directory made here, as root, under a random name: /tmp
+# outlives a stop (`docker restart`), and the application user could have left
+# a link at any fixed name in it, which a root write would follow. Neither the
+# directory nor the file is writable by anyone else, so what Node reads cannot
+# be changed by the process that reads it. The directories of earlier starts
+# are removed first.
+install_extra_ca_certs() {
+  [ -n "${TALE_EXTRA_CA_CERTS_B64:-}" ] || return 0
+  if [ -n "${NODE_EXTRA_CA_CERTS:-}" ]; then
+    log_warn "TALE_EXTRA_CA_CERTS_B64 ignored: NODE_EXTRA_CA_CERTS names a file already"
+    return 0
+  fi
+  local base=/tmp/tale-extra-ca dir target
+  rm -rf "$base".* 2>/dev/null || true
+  if ! dir="$(mktemp -d "$base.XXXXXX")"; then
+    log_warn "TALE_EXTRA_CA_CERTS_B64 ignored: no directory to put it in"
+    return 0
+  fi
+  target="$dir/ca.pem"
+  if printf '%s' "$TALE_EXTRA_CA_CERTS_B64" | base64 -d > "$target" 2>/dev/null &&
+    grep -q 'BEGIN CERTIFICATE' "$target" &&
+    ! grep -q 'PRIVATE KEY' "$target"; then
+    chmod 0755 "$dir"
+    chmod 0644 "$target"
+    export NODE_EXTRA_CA_CERTS="$target"
+    log_info "Trusting the certificate authority in TALE_EXTRA_CA_CERTS_B64 for outbound TLS"
+  else
+    rm -rf "$dir"
+    log_warn "TALE_EXTRA_CA_CERTS_B64 is not the base64 of PEM certificates, or it holds a private key — ignored"
+  fi
 }
 
 # The markers a start must not inherit. /tmp outlives a stop whenever the
@@ -119,6 +282,7 @@ clear_run_markers() {
 
 if [ "$(id -u)" = '0' ]; then
   install_ssrf_firewall
+  install_extra_ca_certs
   clear_run_markers
   # The org-config volume mounts root-owned on first attach (and volumes a
   # v0.5.0 image ever booted against stayed that way — it never chowned

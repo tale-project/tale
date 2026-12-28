@@ -188,35 +188,34 @@ bun run --filter @tale/docs dev
 ## Capture in CI
 
 The `Docs screenshots` workflow
-([`docs-screenshots.yml`](../../../../.github/workflows/docs-screenshots.yml)) takes the same shots
-on a GitHub runner, so a retake needs no local stack. It builds the repository's database image,
+([`docs-screenshots.yml`](../../../../.forgejo/workflows/docs-screenshots.yml)) takes the same shots
+on a Forgejo runner, so a retake needs no local stack. It builds the repository's database image,
 starts it and an object store, then the mock gateway and the platform as described above, seeds the
 synthetic workspace, and runs `docs:screenshots` for the shots and locales you ask for. It first
 checks them against `bun run docs:screenshots -- --list`. The runner has no sandbox spawner, so the
 shots that need one (see Troubleshooting) cannot be taken there.
 
-Anyone who can push to the repository can start it for a branch that contains the workflow:
+Anyone who can push to the repository can start it for a branch that contains the workflow: in the
+repository's **Actions** tab, open **Docs screenshots**, choose **Run workflow** and give the
+branch, the shots and the locales. The same dispatch over the API, with `FORGEJO_URL` set to the
+forge's address and a token of your own that may write to the repository:
 
 ```bash
-gh workflow run docs-screenshots.yml --repo tale-project/tale --ref <branch> \
-  -f shots=governance-guardrails,governance-audit-logs -f locales=en,de,fr
-gh run list --repo tale-project/tale --workflow docs-screenshots.yml --branch <branch> --limit 3
-gh run watch <run-id> --repo tale-project/tale
+curl -fsS -X POST -H "Authorization: token $FORGEJO_TOKEN" -H 'Content-Type: application/json' \
+  "$FORGEJO_URL/api/v1/repos/tale/tale/actions/workflows/docs-screenshots.yml/dispatches" \
+  -d '{"ref":"<branch>","inputs":{"shots":"governance-guardrails,governance-audit-logs","locales":"en,de,fr"}}'
 ```
-
-GitHub only dispatches a workflow that the default branch holds. A push to a branch under
-`docs-screenshots/` runs it too, capturing `agent-consent` in English: use one to prove a change to
-the workflow itself, and delete it afterwards.
 
 The run uploads the artifact `docs-screenshots-<run-id>-<attempt>`, kept for 7 days: the WebP files
 it wrote, under their repository paths, and the regenerated `images/manifest.json`. A failed run
 uploads what it took before it failed. The runner's state directory, which holds a session, and the
 stack's logs never leave the runner; a failed run prints the end of each log to the job log.
-Download the artifact outside the checkout:
+Download the artifact from the run's page (Forgejo's API lists no artifacts) and unpack it outside
+the checkout:
 
 ```bash
 dir="$(mktemp -d)"
-gh run download <run-id> --repo tale-project/tale -n docs-screenshots-<run-id>-<attempt> -D "$dir"
+unzip ~/Downloads/docs-screenshots-<run-id>-<attempt>.zip -d "$dir"
 find "$dir" -type f
 ```
 
@@ -244,7 +243,7 @@ bun run docs:screenshots -- --skip-seed --only chat-arena-split,projects-task-bo
 bun run readme:assets --gallery-only
 ```
 
-`--gallery-only` rebuilds the six WebP thumbnails under `.github/assets/` without regenerating the
+`--gallery-only` rebuilds the six WebP thumbnails under `docs/assets/` without regenerating the
 animated tour. The thumbnails preserve the entire frame and use a higher quality setting for
 small UI text. The source images remain governed by the docs pipeline's size budget.
 

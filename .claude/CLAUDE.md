@@ -4,7 +4,8 @@
 
 - Respect hooks that change formatting; don't hand-format or re-run a formatter.
 - Read [.agents/repo.md](../.agents/repo.md) for this repo's specific contract before your first
-  change.
+  change, and [.agents/train.md](../.agents/train.md) before you push a branch or open a pull
+  request: it says how a change lands here.
 
 ## Git
 

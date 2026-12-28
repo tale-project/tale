@@ -120,7 +120,7 @@ export function describeRuns(runs: readonly RunRow[]): string {
  * retry job that failure queued to the real retry worker (turns stay held
  * inert). The worker's skip reasons land in `skips`.
  */
-async function failNewestRunAndRetry(
+export async function failNewestRunAndRetry(
   sql: Sql,
   taskId: string,
   skips: string[],

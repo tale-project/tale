@@ -95,7 +95,7 @@ The **Email me actionable alerts** switch, under **Email delivery** at the top o
 - a task assigned to you, a mention, a review request, and a task's start or due date;
 - an agent's question or failed run, a paused schedule, and a message from an automation;
 - a conversation assigned to you or to one of your teams;
-- a OneDrive or Google Drive sync of yours that stopped and, for Owners and Admins, a member's request for more usage credits.
+- a OneDrive, Google Drive or WebDAV sync of yours that stopped and, for Owners and Admins, a member's request for more usage credits.
 
 Status changes, comments, a task taken off you, being named a task's reviewer before it reaches review, the decision on a document you submitted, and notices about the organization stay in the bell. Switching an event off under **Notifications** stops its email as well.
 

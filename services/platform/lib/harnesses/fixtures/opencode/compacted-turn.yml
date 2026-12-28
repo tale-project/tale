@@ -1,0 +1,151 @@
+# Captured from the pinned OpenCode CLI (1.18.34) against a local stand-in
+# for the chat API, with the model's context window in its configuration
+# (2026-11-29). Session/part ids and timestamps are normalized. The step
+# after the tool call reported 190,000 of 200,000 tokens, so OpenCode
+# compacted the conversation before it went on: the summary is a step of its
+# own that stops, then a synthetic part asks the model to continue, and the
+# turn's last step answers.
+events:
+  - type: step_start
+    timestamp: 1795000000000
+    sessionID: ses_compacted
+    part:
+      id: prt_compacted_1
+      messageID: msg_compacted_1
+      sessionID: ses_compacted
+      type: step-start
+  - type: tool_use
+    timestamp: 1795000000114
+    sessionID: ses_compacted
+    part:
+      type: tool
+      tool: bash
+      callID: call_1
+      state:
+        status: completed
+        input:
+          command: echo hi
+          description: say hi
+        output: |
+          hi
+        metadata:
+          output: |
+            hi
+          exit: 0
+          truncated: false
+        title: echo hi
+        time:
+          start: 1794999999990
+          end: 1795000000084
+      id: prt_compacted_2
+      sessionID: ses_compacted
+      messageID: msg_compacted_1
+  - type: step_finish
+    timestamp: 1795000000114
+    sessionID: ses_compacted
+    part:
+      id: prt_compacted_3
+      reason: tool-calls
+      messageID: msg_compacted_1
+      sessionID: ses_compacted
+      type: step-finish
+      tokens:
+        total: 190050
+        input: 190000
+        output: 50
+        reasoning: 0
+        cache:
+          write: 0
+          read: 0
+      cost: 0
+  - type: step_start
+    timestamp: 1795000000139
+    sessionID: ses_compacted
+    part:
+      id: prt_compacted_4
+      messageID: msg_compacted_2
+      sessionID: ses_compacted
+      type: step-start
+  - type: text
+    timestamp: 1795000000140
+    sessionID: ses_compacted
+    part:
+      id: prt_compacted_5
+      messageID: msg_compacted_2
+      sessionID: ses_compacted
+      type: text
+      text: LAB_COMPACTION_SUMMARY
+      time:
+        start: 1795000000123
+        end: 1795000000125
+  - type: step_finish
+    timestamp: 1795000000140
+    sessionID: ses_compacted
+    part:
+      id: prt_compacted_6
+      reason: stop
+      messageID: msg_compacted_2
+      sessionID: ses_compacted
+      type: step-finish
+      tokens:
+        total: 110
+        input: 100
+        output: 10
+        reasoning: 0
+        cache:
+          write: 0
+          read: 0
+      cost: 0
+  - type: text
+    timestamp: 1795000000140
+    sessionID: ses_compacted
+    part:
+      id: prt_compacted_7
+      messageID: msg_compacted_3
+      sessionID: ses_compacted
+      type: text
+      metadata:
+        compaction_continue: true
+      synthetic: true
+      text: Continue if you have next steps, or stop and ask for clarification if you are unsure how to proceed.
+      time:
+        start: 1795000000133
+        end: 1795000000133
+  - type: step_start
+    timestamp: 1795000000184
+    sessionID: ses_compacted
+    part:
+      id: prt_compacted_8
+      messageID: msg_compacted_4
+      sessionID: ses_compacted
+      type: step-start
+  - type: text
+    timestamp: 1795000000184
+    sessionID: ses_compacted
+    part:
+      id: prt_compacted_9
+      messageID: msg_compacted_4
+      sessionID: ses_compacted
+      type: text
+      text: LAB_FINAL_ANSWER
+      time:
+        start: 1795000000171
+        end: 1795000000173
+  - type: step_finish
+    timestamp: 1795000000184
+    sessionID: ses_compacted
+    part:
+      id: prt_compacted_10
+      reason: stop
+      messageID: msg_compacted_4
+      sessionID: ses_compacted
+      type: step-finish
+      tokens:
+        total: 110
+        input: 100
+        output: 10
+        reasoning: 0
+        cache:
+          write: 0
+          read: 0
+      cost: 0

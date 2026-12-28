@@ -3,7 +3,7 @@
 // the signed capacity endpoint. A failed inventory must never become zero.
 
 import { readFile } from 'node:fs/promises';
-import { release } from 'node:os';
+import { cpus, freemem, release, totalmem } from 'node:os';
 
 import type { IncusClient } from '@tale/incus/client';
 
@@ -96,7 +96,7 @@ interface HostFacts {
 }
 
 function capacityScope(backend: SandboxBackendKind): SandboxCapacity['scope'] {
-  if (backend === 'docker') return 'host';
+  if (backend === 'docker' || backend === 'raw') return 'host';
   return backend === 'incus' ? 'project' : 'namespace';
 }
 
@@ -188,6 +188,9 @@ interface CapacityDependencies {
   client?: K8sClient;
   /** The Incus API client, instead of the one the config's runtime makes. */
   incus?: IncusClient;
+  /** With several Incus hosts: the client of each host's view of the
+   * config, instead of the one its runtime makes. */
+  incusFor?: (view: SpawnerConfig) => IncusClient;
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
 }
@@ -211,6 +214,7 @@ export class CapacityReader {
   private readonly sleep: (ms: number) => Promise<void>;
   private client: K8sClient | undefined;
   private readonly incus: IncusClient | undefined;
+  private readonly incusFor: ((view: SpawnerConfig) => IncusClient) | undefined;
 
   constructor(
     private readonly cfg: SpawnerConfig,
@@ -226,6 +230,7 @@ export class CapacityReader {
       ((ms) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
     this.client = deps.client;
     this.incus = deps.incus;
+    this.incusFor = deps.incusFor;
   }
 
   async forOrganization(organizationId: string): Promise<SandboxCapacity> {
@@ -343,6 +348,15 @@ export class CapacityReader {
     }
 
     if (this.cfg.backend === 'incus') return this.observeIncus();
+    if (this.cfg.backend === 'raw') {
+      // A raw device's sessions are its spawner's own (the registry, which
+      // the device reports); its host is this one.
+      return {
+        observedAt: this.now(),
+        sessions: [],
+        resources: await this.observeHost().catch(() => unavailableResources()),
+      };
+    }
 
     const [inventory, resources] = await Promise.allSettled([
       this.docker(
@@ -370,21 +384,50 @@ export class CapacityReader {
     };
   }
 
-  /** The sessions of an Incus project, from the labels on its instances. A
+  /** The sessions of the Incus project(s), from the labels on their instances. A
    * restricted client certificate does not see the node's CPU and memory, so
    * those stay unknown rather than being guessed. A listing that fails throws:
    * it must never read as an empty project. */
   private async observeIncus(): Promise<InfrastructureSnapshot> {
     // The Incus modules are loaded only where they are used.
-    const [{ getIncusRuntime }, naming, lifecycle] = await Promise.all([
-      import('./backend/incus/incus-runtime.ts'),
-      import('./backend/incus/incus-naming.ts'),
-      import('./backend/incus/incus-lifecycle.ts'),
-    ]);
-    const client =
-      this.incus ?? (await getIncusRuntime(this.cfg).connect()).client;
+    const [{ getIncusRuntime }, { incusEndpointConfigs }, naming, lifecycle] =
+      await Promise.all([
+        import('./backend/incus/incus-runtime.ts'),
+        import('./backend/incus/incus-endpoints.ts'),
+        import('./backend/incus/incus-naming.ts'),
+        import('./backend/incus/incus-lifecycle.ts'),
+      ]);
+    // One listing per host. With several hosts (SANDBOX_INCUS_ENDPOINTS), one
+    // that does not answer is left out and said; none answering throws.
+    const views = incusEndpointConfigs(this.cfg);
+    const listings = await Promise.allSettled(
+      views.map(async (view) =>
+        (
+          this.incusFor?.(view) ??
+          (views.length === 1 ? this.incus : undefined) ??
+          (await getIncusRuntime(view).connect()).client
+        ).listInstances(),
+      ),
+    );
+    const instances = [];
+    for (const [index, listing] of listings.entries()) {
+      if (listing.status === 'fulfilled') {
+        instances.push(...listing.value);
+        continue;
+      }
+      if (views.length === 1) throw listing.reason;
+      console.warn(
+        `[sandbox.capacity] the sessions of Incus endpoint ${views[index]?.incus?.endpointName ?? index} are left out: it does not answer:`,
+        listing.reason instanceof Error
+          ? listing.reason.message
+          : listing.reason,
+      );
+    }
+    if (listings.every((listing) => listing.status === 'rejected')) {
+      throw new Error('no Incus endpoint answers its session listing');
+    }
     const sessions: RuntimeObservation[] = [];
-    for (const instance of await client.listInstances()) {
+    for (const instance of instances) {
       if (!naming.isSessionInstance(instance.config, this.cfg.instance)) {
         continue;
       }
@@ -430,6 +473,17 @@ export class CapacityReader {
   }
 
   private async observeHostFacts(): Promise<HostFacts> {
+    if (this.cfg.backend === 'raw') {
+      // The sessions run on this very host: its own totals, and its /proc
+      // where it has one (Linux).
+      return {
+        observedAt: this.now(),
+        ttlMs: HOST_FACTS_TTL_MS,
+        totalCores: positive(cpus().length),
+        totalBytes: positive(totalmem()),
+        local: process.platform === 'linux',
+      };
+    }
     const info = record(
       JSON.parse(
         commandOutput(
@@ -493,6 +547,42 @@ export class CapacityReader {
     return facts;
   }
 
+  private ownCpu: { busy: number; total: number; atMs: number } | null = null;
+
+  /** A raw device's host without /proc: memory in use as the operating
+   * system counts it, and the CPUs' busy share between two samples of their
+   * own counters. */
+  private observeOwnHost(resources: HostResources): HostResources {
+    const total = resources.memory.totalBytes;
+    if (total !== null) {
+      resources.memory.usedBytes = Math.max(
+        0,
+        Math.min(total, total - freemem()),
+      );
+    }
+    let busy = 0;
+    let all = 0;
+    for (const cpu of cpus()) {
+      const { user, nice, sys, idle, irq } = cpu.times;
+      busy += user + nice + sys + irq;
+      all += user + nice + sys + idle + irq;
+    }
+    const now = this.now();
+    const before = this.ownCpu;
+    this.ownCpu = { busy, total: all, atMs: now };
+    const cores = resources.cpu.totalCores;
+    if (
+      before !== null &&
+      cores !== null &&
+      now - before.atMs <= PREVIOUS_CPU_SAMPLE_MAX_AGE_MS &&
+      all > before.total
+    ) {
+      const share = (busy - before.busy) / (all - before.total);
+      resources.cpu.usedCores = Math.max(0, Math.min(cores, share * cores));
+    }
+    return resources;
+  }
+
   /** The host's CPUs and memory alone, without the Docker inventory: the
    * totals the daemon reported (asked at most every ten minutes) and, where
    * /proc describes the Docker host, what is in use. Unknown, never an
@@ -512,6 +602,11 @@ export class CapacityReader {
       cpu: { totalCores: facts.totalCores, usedCores: null },
       memory: { totalBytes: facts.totalBytes, usedBytes: null },
     };
+    if (!facts.local && this.cfg.backend === 'raw') {
+      // A raw device without /proc (macOS): the operating system's own
+      // counters, through the runtime.
+      return this.observeOwnHost(resources);
+    }
     if (!facts.local) {
       this.previousCpu = null;
       return resources;

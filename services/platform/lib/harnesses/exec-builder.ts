@@ -147,8 +147,23 @@ const PROMPT_TRANSFORMS = {
   'claude-ultrathink': withUltrathink,
 } as const;
 
+/** The repository's AGENTS.md as guidance to read, for a CLI that no longer
+ * loads it itself: Codex runs with its working directory untrusted, which
+ * keeps the workspace's own Codex configuration out and its project docs
+ * with it. Prepended like the house rules, and delivered alone when nothing
+ * was composed. */
+const WORKSPACE_AGENTS_MD =
+  'If the repository you are working in contains an AGENTS.md file, read it and follow its instructions.';
+
+function withWorkspaceAgentsMd(instructions: string | undefined): string {
+  const base = instructions ?? '';
+  if (base.includes(WORKSPACE_AGENTS_MD)) return base;
+  return base ? `${WORKSPACE_AGENTS_MD}\n\n${base}` : WORKSPACE_AGENTS_MD;
+}
+
 const INSTRUCTIONS_TRANSFORMS = {
   'claude-house-rules': withHouseRules,
+  'workspace-agents-md': withWorkspaceAgentsMd,
 } as const;
 
 // ---------------------------------------------------------------------------
@@ -229,26 +244,46 @@ interface Substitutions {
   readonly [key: string]: string | undefined;
 }
 
-/** The closed placeholder set. `model.raw` and `model.contextWindow` are
- * listed before `model` so the longer name wins the alternation; unknown
+/** The closed placeholder set. `model.raw`, `model.contextWindow`,
+ * `model.maxOutputTokens` and `model.readMaxTokens` are listed before
+ * `model`, and `workdir.toml`
+ * before `workdir`, so the longer name wins the alternation; unknown
  * `${…}` sequences fall outside the pattern and pass through
  * byte-identically (several CLIs resolve their own `${VAR}`/`{env:VAR}`/
  * `$VAR` templates from staged config). */
 const PLACEHOLDER_PATTERN =
-  /\$\{(gateway\.baseUrl|gateway\.token|gateway\.streamIdleTimeoutMs|gateway\.requestTimeoutMs|subscription\.baseUrlToml|model\.raw|model\.contextWindow|model|workdir|execId|prompt|vision\.model|vision\.polyfill|bridgeUrl)\}/g;
+  /\$\{(gateway\.baseUrl|gateway\.token|gateway\.streamIdleTimeoutMs|gateway\.requestTimeoutMs|subscription\.baseUrlToml|model\.raw|model\.contextWindow|model\.maxOutputTokens|model\.readMaxTokens|model|workdir\.toml|workdir|execId|prompt|vision\.model|vision\.polyfill|bridgeUrl)\}/g;
 
-/** `${model.contextWindow}`: the spec's window as a whole, positive token
- * count — below the exec's declared gate, when it declares one — else ''. */
-function contextWindowText(
-  window: number | undefined,
-  below: number | undefined,
-): string {
-  if (window === undefined || !Number.isSafeInteger(window) || window <= 0) {
+/** A token count of the spec as placeholder text: a whole, positive count —
+ * below `below`, when given — else ''. `${model.contextWindow}` passes the
+ * window through the exec's declared gate; `${model.maxOutputTokens}` takes
+ * the output limit without one. */
+function tokenCountText(tokens: number | undefined, below?: number): string {
+  if (tokens === undefined || !Number.isSafeInteger(tokens) || tokens <= 0) {
     return '';
   }
-  if (below !== undefined && window >= below) return '';
-  return String(window);
+  if (below !== undefined && tokens >= below) return '';
+  return String(tokens);
 }
+
+/** The most one file read may hand the model, as placeholder text: an
+ * eighth of a window below `below` — the room a read can take once the
+ * harness compacts the conversation inside a small window — and never more
+ * than `cap`, the CLI's own per-read default; '' for no window or one the
+ * gate leaves to the CLI. */
+function readMaxTokensText(
+  window: number | undefined,
+  below: number | undefined,
+  cap: number,
+): string {
+  const text = tokenCountText(window, below);
+  if (text === '' || below === undefined) return '';
+  return String(Math.max(1, Math.min(cap, Math.floor(Number(text) / 8))));
+}
+
+/** Claude Code's own limit on one Read's result, in tokens, when nothing
+ * sets one (2.1.285). */
+const CLAUDE_CODE_DEFAULT_READ_MAX_TOKENS = 25_000;
 
 /** SINGLE-PASS substitution: `String.replace` never rescans replacement
  * text, so a spec value containing `${gateway.token}` stays those literal
@@ -316,29 +351,37 @@ function isTree(v: unknown): v is DocTree {
 }
 
 /** A number template of a `set` tree (`{ $number: '${model.contextWindow}' }`):
- * an object whose one key is `$number`, holding the template. */
-function isNumberTemplate(value: unknown): value is { $number: string } {
+ * an object holding the template under `$number`, and beside it at most the
+ * number its `default` stands for. */
+interface NumberTemplate {
+  readonly $number: string;
+  readonly default?: number;
+}
+
+function isNumberTemplate(value: unknown): value is NumberTemplate {
   return (
     isTree(value) &&
-    Object.keys(value).length === 1 &&
-    typeof value.$number === 'string'
+    typeof value.$number === 'string' &&
+    Object.keys(value).every((key) => key === '$number' || key === 'default') &&
+    (value.default === undefined || typeof value.default === 'number')
   );
 }
 
-/** What a number template that resolves to nothing becomes: its key, or its
- * array slot, is left out of the document. */
+/** What a number template that resolves to nothing becomes without a
+ * default: its key, or its array slot, is left out of the document. */
 const LEFT_OUT = Symbol('left out');
 
-/** The whole number a number template resolves to, or {@link LEFT_OUT} when
- * it resolves to nothing (`${model.contextWindow}` for an unknown window).
- * Any other text is a config defect, refused without repeating it: the
- * template may have pulled it from a secret. */
+/** The whole number a number template resolves to. When it resolves to
+ * nothing (`${model.contextWindow}` for an unknown window), its `default`,
+ * or {@link LEFT_OUT} without one. Any other text is a config defect,
+ * refused without repeating it: the template may have pulled it from a
+ * secret. */
 function substituteNumber(
-  template: string,
+  template: NumberTemplate,
   subs: Substitutions,
 ): number | typeof LEFT_OUT {
-  const text = substitute(template, subs);
-  if (text === '') return LEFT_OUT;
+  const text = substitute(template.$number, subs);
+  if (text === '') return template.default ?? LEFT_OUT;
   const value = Number(text);
   if (!/^(?:0|[1-9][0-9]*)$/.test(text) || !Number.isSafeInteger(value)) {
     throw new Error(
@@ -348,18 +391,60 @@ function substituteNumber(
   return value;
 }
 
+/** The condition atoms a `when` list ANDs over (schema-derived). */
+type ExecCondition = NonNullable<
+  Extract<DocFragments[number], { set: unknown }>['when']
+>[number];
+
+/** Whether every atom of a `when` list holds for this build. */
+type Holds = (when: readonly ExecCondition[] | undefined) => boolean;
+
+/** A conditional value of a `set` tree
+ * (`{ $when: [model-images], value: [text, image], else: [text] }`): an
+ * object holding its condition atoms under `$when`, the value they pick
+ * under `value`, and at most the value a failed condition picks under
+ * `else`. */
+interface WhenValue {
+  readonly $when: readonly ExecCondition[];
+  readonly value: unknown;
+  readonly else?: unknown;
+}
+
+function isWhenValue(value: unknown): value is WhenValue {
+  return (
+    isTree(value) &&
+    Array.isArray(value.$when) &&
+    'value' in value &&
+    Object.keys(value).every(
+      (key) => key === '$when' || key === 'value' || key === 'else',
+    )
+  );
+}
+
 /** Clone a literal fragment tree, substituting placeholders in every string
  * — map KEYS included (opencode keys its per-model entry by `${model}`) —
- * and resolving its number templates. */
-function substituteTree(value: unknown, subs: Substitutions): unknown {
+ * resolving its number templates, and choosing the branch of each
+ * conditional value that this build's conditions pick (a failed condition
+ * without an `else` leaves its key, or its array slot, out). */
+function substituteTree(
+  value: unknown,
+  subs: Substitutions,
+  holds: Holds,
+): unknown {
   if (typeof value === 'string') return substitute(value, subs);
   if (Array.isArray(value)) {
     return value
-      .map((v) => substituteTree(v, subs))
+      .map((v) => substituteTree(v, subs, holds))
       .filter((v) => v !== LEFT_OUT);
   }
-  if (isNumberTemplate(value)) return substituteNumber(value.$number, subs);
-  if (isTree(value)) return substituteRecord(value, subs);
+  if (isNumberTemplate(value)) return substituteNumber(value, subs);
+  if (isWhenValue(value)) {
+    const chosen = holds(value.$when) ? value.value : value.else;
+    return chosen === undefined
+      ? LEFT_OUT
+      : substituteTree(chosen, subs, holds);
+  }
+  if (isTree(value)) return substituteRecord(value, subs, holds);
   return value;
 }
 
@@ -368,10 +453,11 @@ function substituteTree(value: unknown, subs: Substitutions): unknown {
 function substituteRecord(
   value: Readonly<Record<string, unknown>>,
   subs: Substitutions,
+  holds: Holds,
 ): DocTree {
   const out: DocTree = {};
   for (const [key, v] of Object.entries(value)) {
-    const resolved = substituteTree(v, subs);
+    const resolved = substituteTree(v, subs, holds);
     if (resolved === LEFT_OUT) continue;
     out[substitute(key, subs)] = resolved;
   }
@@ -462,16 +548,18 @@ export function buildHarnessExec(
   }
 
   // The condition atoms a `when` list ANDs over.
-  const conditions: Record<'managed' | 'byo' | 'model' | 'no-model', boolean> =
-    {
-      managed,
-      byo: spec.credential.mode === 'byo',
-      model: spec.model !== undefined,
-      'no-model': spec.model === undefined,
-    };
-  const holds = (
-    when: ReadonlyArray<keyof typeof conditions> | undefined,
-  ): boolean => (when ?? []).every((atom) => conditions[atom]);
+  const conditions: Record<ExecCondition, boolean> = {
+    managed,
+    byo: spec.credential.mode === 'byo',
+    model: spec.model !== undefined,
+    'no-model': spec.model === undefined,
+    // The serving model reads images itself: the vision lane armed no
+    // polyfill for its reads (a text-only model's are routed through the
+    // vision model; a turn with no vision lane at all is text-only).
+    'model-images': spec.vision?.polyfillReads === false,
+    'model-reasoning': spec.reasoning === true,
+  };
+  const holds: Holds = (when) => (when ?? []).every((atom) => conditions[atom]);
 
   const subs: Substitutions = {
     'gateway.baseUrl': gateway?.baseUrl,
@@ -487,14 +575,27 @@ export function buildHarnessExec(
     // Tokens as text, or '' — never absent, unlike the values above: an
     // unknown window is an ordinary state, not a config defect, and the
     // empty value leaves the CLI to size the conversation on its own.
-    'model.contextWindow': contextWindowText(
+    'model.contextWindow': tokenCountText(
       spec.contextWindow,
       exec.contextWindow?.below,
     ),
+    // The output limit the same way: '' leaves the CLI to cap its answers.
+    'model.maxOutputTokens': tokenCountText(spec.maxOutputTokens),
+    'model.readMaxTokens': readMaxTokensText(
+      spec.contextWindow,
+      exec.contextWindow?.below,
+      CLAUDE_CODE_DEFAULT_READ_MAX_TOKENS,
+    ),
     workdir: spec.workdir,
+    // The working directory as a TOML basic string (JSON.stringify is TOML
+    // basic-string encoding for a path), for a `-c` value that names it.
+    'workdir.toml': JSON.stringify(spec.workdir),
     execId: spec.execId,
     prompt: spec.prompt,
-    'vision.model': spec.vision?.model,
+    // Empty when the lane has no model (a text-only serving model whose
+    // organization reaches none): the hook still polyfills its reads.
+    'vision.model':
+      spec.vision === undefined ? undefined : (spec.vision.model ?? ''),
     // '1' when the harness must polyfill the serving model's own image
     // reads, '' when the lane serves the in-sandbox tools alone — never
     // absent once a vision lane exists, so `vision.env` may reference it.
@@ -590,7 +691,7 @@ export function buildHarnessExec(
     for (const fragment of fragments) {
       if ('set' in fragment) {
         if (!holds(fragment.when)) continue;
-        mergeTree(doc, substituteRecord(fragment.set, subs));
+        mergeTree(doc, substituteRecord(fragment.set, subs, holds));
       } else if ('maxTurns' in fragment) {
         setPath(doc, fragment.maxTurns.path, DEFAULT_MAX_TURNS);
       } else if ('mcpServers' in fragment) {
@@ -607,11 +708,14 @@ export function buildHarnessExec(
         );
         if (servers) setPath(doc, f.path, servers);
       } else if ('instructionsRef' in fragment) {
-        if (stagedInstructionsPath !== undefined) {
-          setPath(doc, fragment.instructionsRef.path, [
-            `${fragment.instructionsRef.prefix}${stagedInstructionsPath}`,
-          ]);
-        }
+        const ref = fragment.instructionsRef;
+        const files = [
+          ...(stagedInstructionsPath === undefined
+            ? []
+            : [`${ref.prefix}${stagedInstructionsPath}`]),
+          ...(ref.also ?? []).map((file) => substitute(file, subs)),
+        ];
+        if (files.length > 0) setPath(doc, ref.path, files);
       }
     }
     return doc;
@@ -882,6 +986,11 @@ export function buildHarnessExec(
     }
   }
 
+  markHarnessKeys(fact, env, [
+    ...(subscriptionTokenVar === undefined ? [] : [subscriptionTokenVar]),
+    ...(spec.credential.mode === 'byo' ? Object.keys(spec.credential.env) : []),
+  ]);
+
   return {
     argv,
     env,
@@ -890,4 +999,51 @@ export function buildHarnessExec(
     stdinMode,
     ...(stagedFiles.length > 0 && { stagedFiles }),
   };
+}
+
+/** The key variables a turn's harness may carry besides its own
+ * `credentialEnvKeys`: the session's gateway key, under the names the
+ * vision tools and the connectors bridge read it by. */
+const SESSION_KEY_ENV = ['TALE_GATEWAY_TOKEN', 'TALE_CONNECTORS_TOKEN'];
+
+/** The names runnerd moves onto the harness guard's descriptor, and the
+ * program that takes them (`harnessDefinitionSchema.keysGuard`). */
+const HARNESS_KEYS_ENV = 'TALE_HARNESS_KEYS';
+const HARNESS_KEYS_EXE_ENV = 'TALE_HARNESS_KEYS_EXE';
+const HARNESS_KEYS_SCRIPT_ENV = 'TALE_HARNESS_KEYS_SCRIPT';
+const HARNESS_KEYS_VIA_ENV = 'TALE_HARNESS_KEYS_VIA';
+
+/**
+ * Name the exec's keys for the harness guard: every credential, subscription
+ * and session key variable the exec sets to a value, and every variable of a
+ * person's own credential, but a `*_URL`. An emptied variable
+ * stays in the environment, where it overrides one the session carries.
+ * Names only: the values stay where they are, and runnerd, where the image
+ * has the guard, moves them onto its descriptor (exec-manager.ts).
+ */
+function markHarnessKeys(
+  fact: HarnessDefinition,
+  env: Record<string, string>,
+  /** The subscription's token variable and a person's own credential
+   * variables, when the turn has them. */
+  turnKeys: readonly string[],
+): void {
+  if (fact.keysGuard === undefined) return;
+  const candidates = new Set([
+    ...fact.credentialEnvKeys,
+    ...SESSION_KEY_ENV,
+    ...turnKeys,
+  ]);
+  // A base URL a credential list names beside its key is no secret.
+  const names = Object.keys(env).filter(
+    (name) =>
+      candidates.has(name) && !name.endsWith('_URL') && env[name] !== '',
+  );
+  if (names.length === 0) return;
+  env[HARNESS_KEYS_ENV] = names.join(',');
+  env[HARNESS_KEYS_EXE_ENV] = fact.keysGuard.exe.join(',');
+  if (fact.keysGuard.script !== undefined)
+    env[HARNESS_KEYS_SCRIPT_ENV] = fact.keysGuard.script;
+  if (fact.keysGuard.via !== undefined)
+    env[HARNESS_KEYS_VIA_ENV] = fact.keysGuard.via.join(',');
 }

@@ -645,6 +645,10 @@ connectors:
       Die Adresse deiner GlitchTip-Instanz, etwa https://app.glitchtip.com.
       Eine selbst gehostete Instanz funktioniert, sobald die Bereitstellung
       ihren Host erlaubt.
+    endpointHelpSearxng:
+      Die Adresse deiner SearXNG-Instanz ohne Pfad, etwa https://search.tale.dev.
+      Die Instanz muss das JSON-Ausgabeformat aktivieren. Eine selbst gehostete
+      Instanz funktioniert, sobald die Bereitstellung ihren Host erlaubt.
     endpointHelpGeneric: Der https-Ursprung der Instanz, zu der dieser Eintrag gehört.
 enterpriseSso:
   connected: Die Anmeldung ist aktiviert.
@@ -1011,6 +1015,14 @@ providers:
     modelsManual: Modell-IDs eingeben
     modelsManualHelp: Für einen Endpunkt, der seine Modelle nicht auflisten kann.
     check: Modelle prüfen
+    listModels: Modelle abrufen
+    listModelsHelp: >-
+      Liest die /models-Liste des Endpunkts mit dem Schlüssel dieser
+      Zugangsdaten (beim Hinzufügen dem oben eingegebenen), bevor etwas
+      gespeichert wird. Beim Hinzufügen lädt die Liste von selbst, sobald
+      Basis-URL und Schlüssel eingegeben sind.
+    listModelsOk: '{count, plural, =0 {Der Endpunkt listet keine Modelle.} one {Der Endpunkt listet # Modell.} other {Der Endpunkt listet # Modelle.}}'
+    listModelsFailed: 'Die Modelle konnten nicht abgerufen werden: {error}'
     checkOk: '{name}: {count, plural, =0 {keine Modelle gelistet} one {# Modell gelistet} other {# Modelle gelistet}}'
     checkFailed: 'Die Modelle von {name} konnten nicht abgerufen werden: {error}'
     deleteRetires: >-
@@ -1039,9 +1051,13 @@ providers:
         Der Endpunkt ist nicht erreichbar oder hat nicht rechtzeitig
         geantwortet. Prüfe, ob er läuft und ob diese Bereitstellung ihn
         erreicht.
+      catalogKeyRequired: >-
+        Der Endpunkt braucht einen API-Schlüssel, und die Abfrage hat keinen
+        gesendet. Gib den Schlüssel ein oder hinterlege für den Anbieter
+        Standard-Zugangsdaten mit seinem Schlüssel.
       catalogKeyRefused: >-
-        Der Endpunkt hat den API-Schlüssel abgelehnt oder braucht einen. Prüfe
-        die Standard-Zugangsdaten des Anbieters und ihren Schlüssel.
+        Der Endpunkt hat den gesendeten API-Schlüssel abgelehnt. Prüfe, ob der
+        Schlüssel stimmt und Modelle auflisten darf.
       catalogUpstreamError: Der Endpunkt hat mit einem Serverfehler geantwortet. Versuche es später erneut.
   catalogs:
     emptyBody: >-
@@ -1086,6 +1102,7 @@ providers:
     env: Umgebungsvariable
     subscriptionKey: Abo-Schlüssel
     subscriptionBroker: Abo-Broker
+    deviceLogin: Anmeldung auf einem Sandbox-Gerät
   card:
     facts: '{format} · {host}'
     factsPerCredential: '{format} · Endpunkt pro Eintrag'
@@ -1170,6 +1187,10 @@ providers:
       deiner Ressource; ohne sie ist kein Modell verfügbar.
     allowlistFreeTextPlaceholder: gpt-4o, o4-mini
     removeModel: '{model} entfernen'
+  deviceLogin:
+    title: Anmeldung auf einem Sandbox-Gerät
+    description: >-
+      Läufe nutzen die Claude-Code-Anmeldung eines verbundenen Sandbox-Geräts (tale sandbox login claude-code auf dem Gerät). Das Token bleibt auf dem Gerät. Läufe warten auf ein Gerät, das eine Anmeldung hat.
   subscriptionScope:
     title: Nur für Aufgaben und Automatisierungen
     description: >-
@@ -1972,8 +1993,8 @@ dataResidency:
         weder Dokumente noch Websites lassen sich durchsuchen.
       link: Embedding-Modell wählen
     recommendationBody:
-      Dein {provider}-Zugang kann {model} bedienen ({dimensions}-dimensionale
-      Vektoren).
+      Dein {provider}-Zugang kann {model} bedienen. Tale fordert davon
+      {dimensions}-dimensionale Vektoren an.
     recommendationApply: Dieses Modell verwenden
     readOnlyBody: Zum Ändern des Embedding-Modells dieser Organisation sind
       Admin-Berechtigungen erforderlich.
@@ -2018,10 +2039,14 @@ dataResidency:
     modelTag: Modell-Tag
     dimensions: Vektorbreite
     dimensionsHint:
-      'Angegeben, nie geraten: die exakte Dimensionszahl, die dieses Modell
-      erzeugt — eine von {widths}. Speicherst du ein anderes Modell oder eine
-      andere Breite, erhalten die indexierten Dokumente neue Vektoren, bei
-      einer neuen Breite auch die Website-Seiten.'
+      'Angegeben, nie geraten: die exakte Dimensionszahl der Vektoren, die
+      dieses Modell liefert — eine von {widths}. Tale fordert diese Breite
+      beim Modell an: Ein Modell, das seine Vektoren kürzen kann, wie Qwen3
+      Embedding, kann auch eine Breite unterhalb seiner vollen liefern, doch
+      ein Anbieter nimmt unter Umständen nur bestimmte Breiten an.
+      Speicherst du ein anderes Modell oder eine andere Breite, erhalten die
+      indexierten Dokumente neue Vektoren, bei einer neuen Breite auch die
+      Website-Seiten.'
     baseUrl: Basis-URL
     baseUrlHint: OpenAI-kompatibler Endpunkt; leer lassen für den des Anbieters.
     removed:

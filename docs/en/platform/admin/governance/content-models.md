@@ -62,6 +62,8 @@ Turning the switch off refuses the next call with `403 MODEL_API_DISABLED`. [Use
 
 A text-only agent needs help reading an image, such as a screenshot or scanned page. **Vision model** selects the model that describes it for the agent. An agent whose own model reads images reads them itself; the vision model still serves the image tools that scripts and coding agents call inside their sandbox, such as batch transcription of scanned pages, so every managed agent gets one when a reachable model exists.
 
+Without a reachable vision model, a text-only agent still gets the text layer of a PDF it reads, and an image or scanned page it cannot read is refused with a note that nothing read it, so the agent says so instead of the run failing on it.
+
 Leave **Model that reads images** on **Automatic** to follow the available provider catalog. Tale prefers a recommended vision model and otherwise selects a reachable low-cost option. The text below the picker identifies the current choice and reason.
 
 Pin a model if you need a stable choice. The picker offers models that can read images. If a pin later becomes unavailable, restore its provider access or explicitly choose **Automatic** and save. Tale does not silently switch a pinned model. Review the current choice after rotating credentials or changing model availability.

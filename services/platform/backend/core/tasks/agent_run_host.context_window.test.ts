@@ -1,11 +1,12 @@
 /**
- * The serving model's context window — and the organization's Custom
- * instructions — reach every exec a task agent run launches: the REAL start
- * and steer hosts, with only external I/O replaced and the model's catalog
- * entry stubbed. Without it Claude Code assumes a
- * 200,000-token window for a model it does not know — a local model serving
- * 32,768 let a desk turn grow to ~140K before the CLI compacted, and the
- * prefill outlasted the CLI's own 30-minute stream watchdog.
+ * The serving model's context window and output limit — and the
+ * organization's Custom instructions — reach every exec a task agent run
+ * launches: the REAL start and steer hosts, with only external I/O replaced
+ * and the model's catalog entry stubbed. Without the window Claude Code
+ * assumes a 200,000-token window for a model it does not know — a local model
+ * serving 32,768 let a desk turn grow to ~140K before the CLI compacted, and
+ * the prefill outlasted the CLI's own 30-minute stream watchdog; without the
+ * limit OpenCode asks every answer for 32,000 output tokens.
  */
 
 import type { ModelCatalogEntry } from '@tale/shared/schemas/providers';
@@ -22,7 +23,10 @@ import {
 import { releaseTurnKey } from '../automations/agent_host';
 import { loadHarnesses } from '../lib/providers/load_system_config';
 import { resolveModel } from '../lib/providers/resolve_model';
+import { resolveTurnVisionModel } from '../lib/providers/resolve_vision_model';
 import { encryptSecret } from '../lib/secret_box';
+import { provisionSessionGatewayKey } from '../node_only/sandbox/gateway_provisioning';
+import { GatewayProvisioningError } from '../node_only/sandbox/gateway_provisioning_error';
 import { SessionMemoryBusyError } from '../node_only/sandbox/helpers/session_client';
 import { resolveProviderCredential } from '../provider_credentials/resolve_credential';
 import {
@@ -45,13 +49,22 @@ const io = vi.hoisted(() => ({
     env: Record<string, string>;
     stdin?: string;
   }>,
-  builds: [] as Array<{ execId: string; contextWindow?: number }>,
+  builds: [] as Array<{
+    execId: string;
+    contextWindow?: number;
+    maxOutputTokens?: number;
+  }>,
   /** The windows the drain answers, in order; `running` once they run out.
    * An error is thrown instead, as a start the sandbox refused is. */
   windows: [] as unknown[],
   subscription: undefined as
     | undefined
-    | { providerSlug: string; modelId: string; apiBaseUrl: string },
+    | {
+        providerSlug: string;
+        modelId: string;
+        apiBaseUrl: string;
+        deviceLogin?: string;
+      },
   /** What the session ensure throws, when it refuses. */
   sessionRefusal: undefined as Error | undefined,
   /** What the turn's budget reservation answers. */
@@ -81,6 +94,9 @@ vi.mock('../chat/external_turn_shared', async (importActual) => {
         execId: args.execId,
         ...(args.contextWindow !== undefined
           ? { contextWindow: args.contextWindow }
+          : {}),
+        ...(args.maxOutputTokens !== undefined
+          ? { maxOutputTokens: args.maxOutputTokens }
           : {}),
       });
       return actual.buildExternalTurnExec(args);
@@ -142,6 +158,9 @@ vi.mock('../node_only/sandbox/agent_session', () => ({
     if (io.sessionRefusal !== undefined) throw io.sessionRefusal;
     return { liveCreatedAt: 1000 };
   },
+  deviceLoginRequirement: async (_ctx: unknown, args: { harness: string }) => ({
+    deviceLogin: { harness: args.harness, avoidDevices: [] },
+  }),
 }));
 vi.mock('./task_serving', () => ({
   resolveTaskServing: async () =>
@@ -170,14 +189,14 @@ vi.mock('../lib/providers/resolve_model', () => ({
   resolveModel: vi.fn(),
 }));
 vi.mock('../lib/providers/resolve_vision_model', () => ({
-  resolveTurnVisionModel: async () => null,
+  resolveTurnVisionModel: vi.fn(async () => null),
 }));
 vi.mock('../node_only/sandbox/gateway_provisioning', () => ({
-  provisionSessionGatewayKey: async () => ({
+  provisionSessionGatewayKey: vi.fn(async () => ({
     token: 'test-token',
     keyId: 'key-new',
     keyHash: 'hash-new',
-  }),
+  })),
 }));
 vi.mock('../node_only/sandbox/turn_equipment', () => ({
   resolveConfinedTurnEnv: async () => ({}),
@@ -190,7 +209,9 @@ const {
   steerTaskAgentTurnImpl,
 } = await import('./agent_run_host');
 
-function servesWindow(contextWindow: number): void {
+/** The serving model's catalog entry: its window, and its output limit when
+ * it names one. */
+function servesWindow(contextWindow: number, maxOutputTokens?: number): void {
   const entry: ModelCatalogEntry = {
     id: 'qwen3-32b',
     provider: 'local-inference',
@@ -198,6 +219,7 @@ function servesWindow(contextWindow: number): void {
     supportsTools: true,
     supportsVision: false,
     contextWindow,
+    ...(maxOutputTokens !== undefined ? { maxOutputTokens } : {}),
   };
   vi.mocked(resolveModel).mockResolvedValue({
     entry,
@@ -651,6 +673,37 @@ describe('a task agent start', () => {
     },
   );
 
+  it('delivers the device sign-in sentinel, never a secret, on the variable the provider names [PCRED-R8]', async () => {
+    io.subscription = {
+      providerSlug: 'anthropic',
+      modelId: 'claude-sonnet-4-6',
+      apiBaseUrl: 'https://api.anthropic.com',
+      deviceLogin: 'claude-code',
+    };
+    vi.mocked(resolveProviderCredential).mockResolvedValue({
+      authMethod: 'device-login',
+      credentialId: 'credential-3',
+      name: 'Device sign-in',
+      harness: 'claude-code',
+      targetEnvVar: 'CLAUDE_CODE_OAUTH_TOKEN',
+    } as never);
+    const { ctx } = makeCtx({ status: 'queued', execId: 'exec-1' });
+
+    await startTaskAgentTurnImpl(ctx, {
+      ...KEYS,
+      harness: 'claude-code',
+      model: 'claude-sonnet-4-6',
+      modelProvider: 'anthropic',
+      sweep: true,
+    } as never);
+
+    expect(console.error).not.toHaveBeenCalled();
+    expect(io.starts).toHaveLength(1);
+    expect(io.starts[0]?.env).toMatchObject({
+      CLAUDE_CODE_OAUTH_TOKEN: 'tale-device-login:claude-code',
+    });
+  });
+
   it('holds a subscription start as one request at no cost [GOV-R16]', async () => {
     io.subscription = {
       providerSlug: 'anthropic',
@@ -864,6 +917,25 @@ describe('a task agent start', () => {
     ).toBe(false);
   });
 
+  it('keeps a text-only model’s reads from it when no vision model is reachable', async () => {
+    // A self-hosted text model (supportsVision false) in an organization that
+    // reaches no vision model: the resolver answers a polyfill with no lane
+    // model. The exec still arms the read hook, so an attached PDF reaches
+    // the model as text, not as a file block it answers with a 400.
+    servesWindow(65_536);
+    vi.mocked(resolveTurnVisionModel).mockResolvedValueOnce({
+      model: null,
+      polyfillReads: true,
+    });
+    const { ctx } = makeCtx({ status: 'queued', execId: 'exec-1' });
+
+    await startTaskAgentTurnImpl(ctx, { ...KEYS, sweep: true } as never);
+
+    expect(io.starts).toHaveLength(1);
+    expect(io.starts[0]?.env.TALE_VISION_READ_POLYFILL).toBe('1');
+    expect(io.starts[0]?.env.TALE_VISION_MODEL).toBe('');
+  });
+
   it('hands Claude Code the serving model’s window', async () => {
     servesWindow(32_768);
     const { ctx, queries, mutations } = makeCtx({
@@ -884,6 +956,10 @@ describe('a task agent start', () => {
     );
     expect(io.instructions[0]).toContain('Unterlagen prüfen');
     expect(io.starts[0]?.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW).toBe('32768');
+    expect(io.starts[0]?.env.CLAUDE_CODE_MAX_CONTEXT_TOKENS).toBe('32768');
+    expect(io.starts[0]?.env.CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS).toBe(
+      '4096',
+    );
     // The context limit is read for the run's starter, through this very
     // exec's op.
     expect(
@@ -900,16 +976,51 @@ describe('a task agent start', () => {
   });
 
   it('narrows the window to the starter’s context limit', async () => {
-    servesWindow(131_072);
+    servesWindow(131_072, 32_768);
     const { ctx } = makeCtx({ status: 'queued', execId: 'exec-1' }, 16_384);
 
     await startTaskAgentTurnImpl(ctx, { ...KEYS, sweep: true } as never);
 
     expect(io.starts[0]?.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW).toBe('16384');
+    expect(io.starts[0]?.env.CLAUDE_CODE_MAX_CONTEXT_TOKENS).toBe('16384');
+    // The output limit never passes the narrowed window.
+    expect(io.builds).toEqual([
+      { execId: 'exec-1', contextWindow: 16_384, maxOutputTokens: 16_384 },
+    ]);
+  });
+
+  it('hands OpenCode the serving model’s window and output limit', async () => {
+    servesWindow(49_152, 12_288);
+    const { ctx } = makeCtx({ status: 'queued', execId: 'exec-1' });
+
+    await startTaskAgentTurnImpl(ctx, {
+      ...KEYS,
+      harness: 'opencode',
+      sweep: true,
+    } as never);
+
+    expect(io.starts).toHaveLength(1);
+    const argv = io.starts[0]?.argv ?? [];
+    const model = (argv[argv.indexOf('-m') + 1] ?? '').replace(/^tale\//, '');
+    // The config OpenCode starts with, for the model the exec names.
+    const config = z
+      .object({
+        provider: z.object({
+          tale: z.object({ models: z.record(z.string(), z.unknown()) }),
+        }),
+      })
+      .parse(JSON.parse(io.starts[0]?.env.OPENCODE_CONFIG_CONTENT ?? '{}'));
+    // A text-only model with no reasoning knob: OpenCode keeps it on text
+    // and asks it for no reasoning effort.
+    expect(config.provider.tale.models).toEqual({
+      [model]: { name: model, limit: { context: 49_152, output: 12_288 } },
+    });
+    expect(model).toMatch(/\/qwen3-32b$/);
+    expect(console.error).not.toHaveBeenCalled();
   });
 
   it('keeps the window when a dead resume handle relaunches fresh', async () => {
-    servesWindow(32_768);
+    servesWindow(32_768, 8_192);
     const { ctx } = makeCtx({ status: 'queued', execId: 'exec-1' });
     // The CLI launched with a dead handle: one errored result, no content.
     io.windows = [
@@ -932,7 +1043,14 @@ describe('a task agent start', () => {
     expect(io.starts.map((s) => s.execId)).toEqual(['exec-1', 'exec-1']);
     for (const start of io.starts) {
       expect(start.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW).toBe('32768');
+      expect(start.env.CLAUDE_CODE_MAX_CONTEXT_TOKENS).toBe('32768');
     }
+    // The output limit rides both builds too, from the one catalog read.
+    expect(io.builds).toEqual([
+      { execId: 'exec-1', contextWindow: 32_768, maxOutputTokens: 8_192 },
+      { execId: 'exec-1', contextWindow: 32_768, maxOutputTokens: 8_192 },
+    ]);
+    expect(resolveModel).toHaveBeenCalledOnce();
   });
 
   it('still launches, and leaves the CLI to decide, without a catalog entry', async () => {
@@ -949,13 +1067,14 @@ describe('a task agent start', () => {
     );
     expect(io.instructions[0]).toContain('Unterlagen prüfen');
     expect(io.starts[0]?.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW).toBe('');
+    expect(io.starts[0]?.env.CLAUDE_CODE_MAX_CONTEXT_TOKENS).toBe('');
     expect(console.error).not.toHaveBeenCalled();
   });
 });
 
 describe('a task agent steer restart', () => {
-  it('carries the window into the restarted exec', async () => {
-    servesWindow(32_768);
+  it('carries the window and the output limit into the restarted exec', async () => {
+    servesWindow(32_768, 8_192);
     // Codex has no stdin steering, so a comment restarts its process.
     const { ctx, queries } = makeCtx({ status: 'running', execId: 'exec-1' });
 
@@ -970,7 +1089,7 @@ describe('a task agent steer restart', () => {
     } as never);
 
     expect(io.builds).toEqual([
-      { execId: 'exec-rotated', contextWindow: 32_768 },
+      { execId: 'exec-rotated', contextWindow: 32_768, maxOutputTokens: 8_192 },
     ]);
     expect(io.starts.map((s) => s.execId)).toEqual(['exec-rotated']);
     expect(
@@ -1114,6 +1233,39 @@ describe('a task agent steer restart', () => {
     },
   );
 
+  it('fails a restart whose provider host the deployment refuses, unretried', async () => {
+    // The restart mints the turn's key again, and the provider host policy
+    // refuses it as it refused the start: a retry would meet it unchanged.
+    vi.mocked(provisionSessionGatewayKey).mockRejectedValueOnce(
+      new GatewayProvisioningError(
+        'gateway',
+        'Provider "local-inference" cannot serve this session: its credential could not be pushed to the sandbox LLM gateway (Provider host "relay" resolves to a private/loopback address. Set TALE_ALLOW_PRIVATE_PROVIDER_HOSTS=1 in the platform process env to enable self-hosted backends.)',
+        {
+          cause: new AppError({
+            code: 'PRIVATE_HOST_BLOCKED',
+            message:
+              'Provider host "relay" resolves to a private/loopback address.',
+          }),
+        },
+      ),
+    );
+    const { ctx, mutations } = makeCtx({ status: 'running', execId: 'exec-1' });
+
+    await steerWithComment(ctx);
+
+    const failed = mutations.find(
+      (m) => m.name === 'tasks/agent_runs:markTaskAgentRunFailed',
+    )?.args;
+    expect(failed).toMatchObject({
+      runId: 'run-1',
+      failureCode: 'provider_host_refused',
+    });
+    expect(String(failed?.error)).toContain(
+      'TALE_ALLOW_PRIVATE_PROVIDER_HOSTS=1',
+    );
+    expect(budgetAfter(failed?.failureCode)).toMatchObject({ retry: false });
+  });
+
   it('still fails a restart that broke for any other reason, spending an attempt [TASK-R25]', async () => {
     io.windows = [new Error('sandbox session exec failed (500)')];
     const { ctx, mutations } = makeCtx({ status: 'running', execId: 'exec-1' });
@@ -1245,6 +1397,10 @@ describe('server-owned task execution identity', () => {
       .message.content.map((part) => part.text)
       .join('');
   }
+  /** The line Codex's harness puts ahead of the instructions: the CLI runs
+   * with its working directory untrusted and loads no AGENTS.md itself. */
+  const CODEX_AGENTS_MD_NOTE =
+    'If the repository you are working in contains an AGENTS.md file, read it and follow its instructions.';
   /** The instructions a built Codex exec carries
    * (`-c developer_instructions="…"`) — the developer message a thread
    * records when this exec starts it. */
@@ -1272,8 +1428,8 @@ describe('server-owned task execution identity', () => {
   }
   /** The instructions a built exec hands its CLI — Claude Code's
    * `--append-system-prompt` (its house rules ahead of them), Codex's
-   * `-c developer_instructions="…"` — which a conversation it starts
-   * records. */
+   * `-c developer_instructions="…"` (the note to read the repository's
+   * AGENTS.md ahead of them) — which a conversation it starts records. */
   function carriedInstructions(
     argv: readonly string[] | undefined,
   ): string | undefined {
@@ -1647,9 +1803,12 @@ describe('server-owned task execution identity', () => {
       });
       expect(current).toContain(`${NEW_RULE}\n\n${NEW_ROLE}`);
       expect(recorded).toContain(`${OLD_RULE}\n\n${OLD_ROLE}`);
-      // Composed for the rotated exec first, then restated at the opening.
+      // Composed for the rotated exec first, then restated at the opening;
+      // the exec carries it behind the AGENTS.md note Codex's harness adds.
       const turn = launch?.stdin ?? '';
-      expect(restated(turn, 'exec-rotated')).toBe(current);
+      expect(current).toBe(
+        `${CODEX_AGENTS_MD_NOTE}\n\n${restated(turn, 'exec-rotated')}`,
+      );
       expect(turn).not.toContain(OLD_RULE);
       expect(identity(turn)).toEqual({ ...expected, execId: 'exec-rotated' });
       expect(turn.indexOf(QUOTED)).toBeGreaterThan(

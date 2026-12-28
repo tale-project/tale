@@ -65,6 +65,63 @@ describe('classifyYtDlpStderr', () => {
     expect(classifyYtDlpStderr('HTTP Error 403: Forbidden')).toBe('forbidden');
   });
 
+  // Verbatim stderr from the live test on 2026-11-23, against "Me at the
+  // zoo" (jNQXAC9IVRw), a video that is not gone: YouTube walled the
+  // datacenter session, and the old order read it as `unavailable`.
+  it("classifies YouTube's session wall as a rate limit, not a gone video", () => {
+    expect(
+      classifyYtDlpStderr(
+        'ERROR: [youtube] jNQXAC9IVRw: Video unavailable. This content isn’t available.\n',
+      ),
+    ).toBe('rateLimited');
+    expect(
+      classifyYtDlpStderr(
+        "ERROR: [youtube] jNQXAC9IVRw: Video unavailable. This content isn't available, try again later. The current session has been rate-limited by YouTube for up to an hour. It is recommended to use `-t sleep` to add a delay between video requests to avoid exceeding the rate limit.",
+      ),
+    ).toBe('rateLimited');
+  });
+
+  // Verbatim stderr from the live test on 2026-11-23 (job 137648848544),
+  // against "Never Gonna Give You Up" from a datacenter runner: every player
+  // client was refused, and `--no-warnings` left only this line. As
+  // `transient` it burned three retries against the block.
+  it('classifies a player response refused to every client as the bot wall', () => {
+    expect(
+      classifyYtDlpStderr(
+        'ERROR: [youtube] dQw4w9WgXcQ: Failed to extract any player response; please report this issue on  https://<redacted> , filling out the appropriate issue template. Confirm you are on the latest version using  yt-dlp -U\n',
+      ),
+    ).toBe('botDetection');
+    expect(
+      classifyYtDlpStderr(
+        'ERROR: [youtube] dQw4w9WgXcQ: All player responses are invalid. Your IP is likely being blocked by Youtube',
+      ),
+    ).toBe('botDetection');
+  });
+
+  it('keeps a failed subtitle download transient', () => {
+    // A zero-byte download says nothing about who refused it: a genuinely
+    // empty track (yt-dlp #13443) reads the same.
+    expect(
+      classifyYtDlpStderr('\n\nERROR: Did not get any data blocks\n'),
+    ).toBe('transient');
+  });
+
+  it('keeps a removed video unavailable beside the session wall', () => {
+    expect(
+      classifyYtDlpStderr(
+        'ERROR: [youtube] abcdefghijk: Video unavailable. This video has been removed by the uploader',
+      ),
+    ).toBe('unavailable');
+    expect(
+      classifyYtDlpStderr(
+        'ERROR: [youtube] abcdefghijk: Video unavailable. This video is no longer available because the YouTube account associated with this video has been terminated.',
+      ),
+    ).toBe('unavailable');
+    expect(
+      classifyYtDlpStderr('ERROR: [youtube] abcdefghijk: Video unavailable'),
+    ).toBe('unavailable');
+  });
+
   it('classifies common terminal states', () => {
     expect(classifyYtDlpStderr('ERROR: Private video')).toBe(
       'privateOrAgeGated',
@@ -299,7 +356,8 @@ describe('a video through the outbound proxies [VID-R7]', () => {
       `  echo "ERROR: [youtube] x: Sign in to confirm you’re not a bot. Use --cookies-from-browser or --cookies for the authentication." >&2`,
       '  exit 1',
       'fi',
-      `echo '{"id": "x"}'`,
+      // A description lists the video's streams, as yt-dlp's does.
+      `echo '{"id": "x", "formats": [{"format_id": "18", "vcodec": "avc1.42001E", "acodec": "mp4a.40.2"}]}'`,
       '',
     ].join('\n'),
     { mode: 0o755 },
@@ -385,7 +443,7 @@ describe('a video through the outbound proxies [VID-R7]', () => {
         undefined,
         route,
       ),
-    ).resolves.toEqual({ id: 'x' });
+    ).resolves.toMatchObject({ id: 'x' });
     // The captions and the sound go through the proxy that served the
     // metadata; the stand-in writes neither file, which is not an address's
     // failure and moves nothing.
@@ -633,6 +691,188 @@ describe('a video through the outbound proxies [VID-R7]', () => {
       outcome: 'botDetection',
       proxies: ['http://a.example:3128'],
     });
+  });
+});
+
+describe('a video whose page offers no format (#5507)', () => {
+  // A stand-in yt-dlp on VIDEO_INGEST_BIN_DIR that answers a metadata run and
+  // a caption run as the real one does for a page with no format to
+  // download: each ends on yt-dlp's own error unless it passes
+  // --ignore-no-formats-error. With the flag, a metadata run describes the
+  // video, its English captions listed, and a caption run writes the
+  // captions into its HOME (the job dir), where it also keeps the run's argv.
+  const root = mkdtempSync(join(tmpdir(), 'tale-ytdlp-no-formats-'));
+  const bin = join(root, 'bin');
+  mkdirSync(bin);
+  writeFileSync(
+    join(bin, 'yt-dlp'),
+    [
+      '#!/bin/sh',
+      'case "$1" in --help) exit 0 ;; --version) echo 2099.01.01; exit 0 ;; esac',
+      'printf "%s\\n" "$@" > "$HOME/args"',
+      'for arg in "$@"; do',
+      '  if [ "$arg" = --ignore-no-formats-error ]; then',
+      '    case " $* " in',
+      `      *" -J "*) echo '{"id": "x", "title": "x", "subtitles": {"en": [{"ext": "vtt"}]}}' ;;`,
+      `      *) printf 'WEBVTT\\n\\n00:00:00.000 --> 00:00:01.000\\nNever gonna give you up\\n' > "$HOME/x.en.vtt" ;;`,
+      '    esac',
+      '    exit 0',
+      '  fi',
+      'done',
+      'echo "ERROR: [youtube] x: Requested format is not available. Use --list-formats for a list of available formats" >&2',
+      'exit 1',
+      '',
+    ].join('\n'),
+    { mode: 0o755 },
+  );
+  const saved = {
+    bin: process.env.VIDEO_INGEST_BIN_DIR,
+    pool: process.env.OUTBOUND_PROXY_URLS,
+    override: process.env.VIDEO_INGEST_PROXY_URL,
+  };
+
+  afterAll(() => {
+    for (const [name, value] of [
+      ['VIDEO_INGEST_BIN_DIR', saved.bin],
+      ['OUTBOUND_PROXY_URLS', saved.pool],
+      ['VIDEO_INGEST_PROXY_URL', saved.override],
+    ] as const) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+    resetOutboundProxiesForTests();
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it('writes the captions it was asked for, with no format to download', async () => {
+    process.env.VIDEO_INGEST_BIN_DIR = bin;
+    delete process.env.OUTBOUND_PROXY_URLS;
+    delete process.env.VIDEO_INGEST_PROXY_URL;
+    resetOutboundProxiesForTests();
+    const jobDir = mkdtempSync(join(root, 'job-'));
+
+    await expect(
+      ytdlpWriteSubs('https://www.youtube.com/watch?v=x', 'en', jobDir, {
+        timeoutMs: 10_000,
+      }),
+    ).resolves.toBe(join(jobDir, 'x.en.vtt'));
+    const argv = readFileSync(join(jobDir, 'args'), 'utf8').split('\n');
+    expect(argv).toContain('--ignore-no-formats-error');
+    expect(argv).toContain('--skip-download');
+  });
+
+  it('describes the video, its captions listed, with no format to download', async () => {
+    process.env.VIDEO_INGEST_BIN_DIR = bin;
+    delete process.env.OUTBOUND_PROXY_URLS;
+    delete process.env.VIDEO_INGEST_PROXY_URL;
+    resetOutboundProxiesForTests();
+    const jobDir = mkdtempSync(join(root, 'job-'));
+
+    await expect(
+      ytdlpJson('https://www.youtube.com/watch?v=x', jobDir, 10_000),
+    ).resolves.toMatchObject({ id: 'x', subtitles: { en: [{ ext: 'vtt' }] } });
+    const argv = readFileSync(join(jobDir, 'args'), 'utf8').split('\n');
+    expect(argv).toContain('-J');
+    expect(argv).toContain('--ignore-no-formats-error');
+  });
+});
+
+describe("a video whose player refuses the proxy's address (#5507, VID-R7)", () => {
+  // A stand-in yt-dlp that answers as the real one does where the player
+  // refuses an address: through a.example, a metadata run with
+  // --ignore-no-formats-error describes the video with nothing in it, and one
+  // without the flag ends on YouTube's bot check; through any other proxy it
+  // describes the video, its captions listed. Each run's proxy (`direct`
+  // without one) and whether it passed the flag go to `runs` in its HOME
+  // (the job dir).
+  const root = mkdtempSync(join(tmpdir(), 'tale-ytdlp-refused-'));
+  const bin = join(root, 'bin');
+  mkdirSync(bin);
+  writeFileSync(
+    join(bin, 'yt-dlp'),
+    [
+      '#!/bin/sh',
+      'case "$1" in --help) exit 0 ;; --version) echo 2099.01.01; exit 0 ;; esac',
+      'proxy=direct; flag=no; prev=',
+      'for arg in "$@"; do',
+      '  [ "$prev" = --proxy ] && proxy=$arg',
+      '  [ "$arg" = --ignore-no-formats-error ] && flag=yes',
+      '  prev=$arg',
+      'done',
+      'echo "$proxy $flag" >> "$HOME/runs"',
+      'case "$proxy" in',
+      '  *a.example*)',
+      `    if [ "$flag" = yes ]; then echo '{"id": "x"}'; exit 0; fi`,
+      `    echo "ERROR: [youtube] x: Sign in to confirm you’re not a bot. Use --cookies-from-browser or --cookies for the authentication." >&2`,
+      '    exit 1 ;;',
+      'esac',
+      `echo '{"id": "x", "subtitles": {"en": [{"ext": "vtt"}]}}'`,
+      '',
+    ].join('\n'),
+    { mode: 0o755 },
+  );
+  const saved = {
+    bin: process.env.VIDEO_INGEST_BIN_DIR,
+    pool: process.env.OUTBOUND_PROXY_URLS,
+    override: process.env.VIDEO_INGEST_PROXY_URL,
+  };
+
+  afterEach(() => {
+    for (const [name, value] of [
+      ['VIDEO_INGEST_BIN_DIR', saved.bin],
+      ['OUTBOUND_PROXY_URLS', saved.pool],
+      ['VIDEO_INGEST_PROXY_URL', saved.override],
+    ] as const) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+    resetOutboundProxiesForTests();
+    resetServingProxiesForTests();
+  });
+  afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+  /** A job dir, with the deployment's outbound proxies set to `urls`. */
+  function job(urls: string): string {
+    process.env.VIDEO_INGEST_BIN_DIR = bin;
+    process.env.OUTBOUND_PROXY_URLS = urls;
+    delete process.env.VIDEO_INGEST_PROXY_URL;
+    resetOutboundProxiesForTests();
+    resetServingProxiesForTests();
+    return mkdtempSync(join(root, 'job-'));
+  }
+
+  const runs = (dir: string): string[] =>
+    readFileSync(join(dir, 'runs'), 'utf8').trim().split('\n');
+
+  it('asks again without the flag, and the refusal moves the video on to the next proxy', async () => {
+    const jobDir = job('http://a.example:3128, http://b.example:3128');
+
+    await expect(
+      ytdlpJson(
+        'https://www.youtube.com/watch?v=x',
+        jobDir,
+        10_000,
+        undefined,
+        YtdlpRoute.forVideo(),
+      ),
+    ).resolves.toMatchObject({ id: 'x', subtitles: { en: [{ ext: 'vtt' }] } });
+    expect(runs(jobDir)).toEqual([
+      'http://a.example:3128 yes',
+      'http://a.example:3128 no',
+      'http://b.example:3128 no',
+    ]);
+  });
+
+  it('ends on the refusal itself through a single proxy', async () => {
+    const jobDir = job('http://a.example:3128');
+
+    await expect(
+      ytdlpJson('https://www.youtube.com/watch?v=x', jobDir, 10_000),
+    ).rejects.toMatchObject({ reason: 'botDetection' });
+    expect(runs(jobDir)).toEqual([
+      'http://a.example:3128 yes',
+      'http://a.example:3128 no',
+    ]);
   });
 });
 

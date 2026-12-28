@@ -15,13 +15,19 @@ import {
   assertDocumentsWriteRole,
   DocumentError,
 } from '../documents/service.ts';
-import { loadSyncHealthIndex } from '../onedrive/sync-health.ts';
 import {
+  loadProjectSyncHealth,
+  loadSyncHealthIndex,
+  type SyncHealthView,
+} from '../onedrive/sync-health.ts';
+import {
+  assertReadable,
   loadProjectOrThrow,
   type ProjectAuthContext,
 } from '../projects/service.ts';
 import {
   buildHubFolderPath,
+  findProjectChild,
   FolderNameError,
   hubPathsOverlap,
   MAX_FOLDER_DEPTH,
@@ -331,7 +337,7 @@ export async function createFolder(
     WHERE org_id = ${auth.organizationId}
       AND parent_id IS NOT DISTINCT FROM ${args.parentId ?? null}
       AND project_id IS NOT DISTINCT FROM ${effectiveProjectId}
-      AND lower(name) = ${name.toLowerCase()}
+      AND lower(name) = lower(${name})
     LIMIT 1
   `;
   if (sibling.length > 0) {
@@ -422,6 +428,125 @@ export async function loadHubImportDestination(
   return folder;
 }
 
+/**
+ * The folders of a PROJECT that its sync fills: every folder holding a
+ * document the project's own sync mirrors, and every folder above one. A
+ * project's synced content sits at the project's root with no folder of its
+ * own, so these are the folders the sync made for the server's subfolders —
+ * it makes one the first time it files a file there and rebuilds that tree on
+ * every run. What a person put in the project is not among them: the files at
+ * the root, and the folders they made that hold none of the sync's, are theirs.
+ * A mirror is a document the sync's own prune owns — bound to its config and
+ * brought in automatically.
+ */
+async function syncedFolderIds(
+  db: Sql | TransactionSql,
+  args: { organizationId: string; projectId: string; configId: string },
+): Promise<Set<string>> {
+  const rows = await db<{ id: string }[]>`
+    WITH RECURSIVE held AS (
+      SELECT DISTINCT d.folder_id AS id
+      FROM app.documents d
+      WHERE d.org_id = ${args.organizationId}
+        AND d.project_id = ${args.projectId}
+        AND d.folder_id IS NOT NULL
+        AND d.metadata->>'syncConfigId' = ${args.configId}
+        AND d.metadata->>'sourceMode' = 'auto'
+    ), above AS (
+      SELECT id, 1 AS depth FROM held
+      UNION ALL
+      SELECT f.parent_id, above.depth + 1
+      FROM app.folders f
+      JOIN above ON f.id = above.id
+      WHERE f.parent_id IS NOT NULL
+        AND above.depth < ${MAX_FOLDER_DEPTH + 2}
+    )
+    SELECT DISTINCT id FROM above
+  `;
+  return new Set(rows.map((row) => row.id));
+}
+
+/**
+ * A project folder its sync fills is the sync's to name and to keep: a rename
+ * would not hold and a delete would only be redone by the next run. The
+ * project's own sync is the one that counts — a stopped one manages nothing —
+ * and a folder is its when its mirrors sit in it or below it
+ * ({@link syncedFolderIds}). Refuses with `FOLDER_SYNC_MANAGED`, the code the
+ * library's rename of a synced tree answers.
+ */
+export async function assertProjectFolderNotSyncManaged(
+  db: Sql | TransactionSql,
+  organizationId: string,
+  folder: Pick<FolderRow, 'id' | 'projectId'>,
+): Promise<void> {
+  if (folder.projectId === null) return;
+  const sync = await loadProjectSyncHealth(
+    db,
+    organizationId,
+    folder.projectId,
+  );
+  if (sync === null) return;
+  const synced = await syncedFolderIds(db, {
+    organizationId,
+    projectId: folder.projectId,
+    configId: sync.configId,
+  });
+  if (synced.has(folder.id)) {
+    throw new FolderError(
+      'FOLDER_SYNC_MANAGED',
+      'A folder the sync of this project fills is managed by that sync',
+      409,
+    );
+  }
+}
+
+/** What a project's folder list adds to a folder its sync fills: the mark
+ * that it is the sync's to keep, so the app offers no rename or delete. */
+export type ProjectFolderSyncDecoration = { inSyncedTree?: true };
+
+/**
+ * A project's folders, each marked when the project's sync fills it
+ * ({@link syncedFolderIds}). How the sync is doing is the project's, not a
+ * folder's — its content has no folder of its own — and is read through
+ * {@link getProjectSync}. A project with no sync, or a stopped one, lists its
+ * folders as they are.
+ */
+export async function decorateProjectFolders(
+  db: Sql | TransactionSql,
+  organizationId: string,
+  projectId: string,
+  folders: FolderRow[],
+): Promise<Array<FolderRow & ProjectFolderSyncDecoration>> {
+  const sync = await loadProjectSyncHealth(db, organizationId, projectId);
+  if (sync === null) return folders;
+  const synced = await syncedFolderIds(db, {
+    organizationId,
+    projectId,
+    configId: sync.configId,
+  });
+  if (synced.size === 0) return folders;
+  return folders.map((folder) =>
+    synced.has(folder.id)
+      ? Object.assign(folder, { inSyncedTree: true as const })
+      : folder,
+  );
+}
+
+/**
+ * How a project's sync is doing, for anyone who can read the project — an
+ * `error` sync is still a sync, and the one the project must say something
+ * about. Null when the project has none that is syncing. The refusals are the
+ * project's own (`PROJECT_NOT_FOUND`, `PROJECT_FORBIDDEN`).
+ */
+export async function getProjectSync(
+  sql: Sql,
+  auth: ProjectAuthContext,
+  projectId: string,
+): Promise<SyncHealthView | null> {
+  assertReadable(await loadProjectOrThrow(sql, projectId), auth);
+  return loadProjectSyncHealth(sql, auth.organizationId, projectId);
+}
+
 export async function renameFolder(
   tx: TransactionSql,
   auth: ProjectAuthContext,
@@ -433,7 +558,8 @@ export async function renameFolder(
   const trimmed = validateFolderName(name);
   // A sync rebuilds its tree by name on every run: renaming a folder at,
   // inside or above a synced folder would not hold — the old path comes
-  // back and the synced documents move into it. Project trees never sync.
+  // back and the synced documents move into it. A project's tree is held to
+  // the same rule for the folders its own sync fills.
   if (folder.projectId === null) {
     const path = await buildHubFolderPath(tx, auth.organizationId, folderId);
     const { byPath } = await loadSyncHealthIndex(tx, auth.organizationId);
@@ -447,13 +573,15 @@ export async function renameFolder(
         409,
       );
     }
+  } else {
+    await assertProjectFolderNotSyncManaged(tx, auth.organizationId, folder);
   }
   const sibling = await tx<{ id: string }[]>`
     SELECT id FROM app.folders
     WHERE org_id = ${auth.organizationId}
       AND parent_id IS NOT DISTINCT FROM ${folder.parentId}
       AND project_id IS NOT DISTINCT FROM ${folder.projectId}
-      AND lower(name) = ${trimmed.toLowerCase()}
+      AND lower(name) = lower(${trimmed})
       AND id <> ${folderId}
     LIMIT 1
   `;
@@ -578,19 +706,14 @@ export async function getOrCreateProjectFolder(
       throw new FolderError('FOLDER_NOT_FOUND', 'Folder not found', 404);
     }
   }
-  const findSibling = async (): Promise<
-    { id: string; name: string } | undefined
-  > => {
-    const rows = await tx<{ id: string; name: string }[]>`
-      SELECT id, name FROM app.folders
-      WHERE org_id = ${auth.organizationId}
-        AND project_id = ${args.projectId}
-        AND parent_id IS NOT DISTINCT FROM ${args.parentId ?? null}
-        AND lower(name) = ${name.toLowerCase()}
-      LIMIT 1
-    `;
-    return rows[0];
-  };
+  const findSibling = () =>
+    findProjectChild(
+      tx,
+      auth.organizationId,
+      args.projectId,
+      args.parentId,
+      name,
+    );
   const found = await findSibling();
   if (found !== undefined) {
     return { folderId: found.id, name: found.name, created: false };

@@ -62,6 +62,7 @@ const SAMPLE: StepFailure['params'] = {
   assignee: 'nobody@example.com',
   projectId: 'prj_relaunch',
   recipient: 'noah@example.com',
+  member: 'usr_ada',
 };
 
 /** The run-level code each reason's failure carries. */
@@ -242,6 +243,177 @@ describe('stepFailureText — every reason in every language', () => {
     expect(text.known).toBe(false);
     expect(text.title).toBe('Un appel de service a échoué');
     expect(text.cause).toBe('');
+  });
+});
+
+describe('the folder-projects failures that say why', () => {
+  const causeOf = (
+    reason: StepFailureReason,
+    params: StepFailure['params'],
+    locale: string,
+  ) =>
+    stepFailureText(
+      { code: codeOf(reason), reason, params, message: 'ENGINE ENGLISH' },
+      context(locale),
+    ).cause;
+
+  it('words a listing without usable ids by what is wrong with it, in every language [CONN-R36]', () => {
+    const causes = (locale: string) =>
+      ['unsupported', 'missing', 'duplicate'].map((why) =>
+        causeOf('FOLDER_PROJECTS_NO_FOLDER_IDS', { why }, locale),
+      );
+    for (const locale of LOCALES) {
+      const [unsupported, missing, duplicate] = causes(locale);
+      // Three different sentences, none a raw key or an argument left over.
+      expect(new Set([unsupported, missing, duplicate]).size, locale).toBe(3);
+      for (const cause of [unsupported, missing, duplicate]) {
+        expect(cause, locale).not.toMatch(/codes\.|\{[a-zA-Z]+\}/);
+      }
+    }
+    expect(causes('en')).toEqual([
+      'This server tells folders apart by their path alone.',
+      'The server gave some of the folders an id and others none.',
+      'The server gave two of the folders the same id.',
+    ]);
+    expect(causes('de')[2]).toBe(
+      'Der Server hat zwei Ordnern dieselbe ID gegeben.',
+    );
+    expect(causes('fr')[1]).toBe(
+      'Le serveur a donné un identifiant à certains dossiers et pas à d’autres.',
+    );
+  });
+
+  it('says a connection nobody vouched for as the rule and names the member, in every language [CONN-R46]', () => {
+    for (const locale of LOCALES) {
+      const cause = causeOf(
+        'FOLDER_PROJECTS_CONNECTION_NOT_THEIRS',
+        { member: 'usr_mia' },
+        locale,
+      );
+      expect(cause, locale).toContain('usr_mia');
+      expect(cause, locale).not.toMatch(/codes\.|\{[a-zA-Z]+\}/);
+    }
+    expect(
+      causeOf(
+        'FOLDER_PROJECTS_CONNECTION_NOT_THEIRS',
+        { member: 'usr_mia' },
+        'en',
+      ),
+    ).toBe(
+      "The own connection of usr_mia can't be used here: neither usr_mia nor an owner or admin set this automation up.",
+    );
+  });
+
+  describe('a connection nobody vouched for says which of its two causes it is [CONN-R46]', () => {
+    const textOf = (params: StepFailure['params'], locale: string) =>
+      stepFailureText(
+        {
+          code: codeOf('FOLDER_PROJECTS_CONNECTION_NOT_THEIRS'),
+          reason: 'FOLDER_PROJECTS_CONNECTION_NOT_THEIRS',
+          params,
+          message: 'ENGINE ENGLISH',
+        },
+        context(locale),
+      );
+
+    it('says a run someone else started as that, and lets the member, an admin or the schedule start it [CONN-R46]', () => {
+      const en = textOf({ member: 'Mia Meier', why: 'started' }, 'en');
+      expect(en.cause).toBe(
+        "The own connection of Mia Meier can't be used here: this run was started by someone who is neither Mia Meier nor an owner or admin.",
+      );
+      expect(en.fix).toBe(
+        'Ask Mia Meier, or an owner or admin, to start the run, or let the schedule run it.',
+      );
+      // Saving a new version would not help the one who starts it again.
+      expect(en.fix).not.toMatch(/save|deploy|version|template/i);
+    });
+
+    it('says what it reads was saved by someone else as that, and has the member or an admin save it again [CONN-R46]', () => {
+      const en = textOf({ member: 'Mia Meier', why: 'saved' }, 'en');
+      expect(en.cause).toBe(
+        "The own connection of Mia Meier can't be used here: neither Mia Meier nor an owner or admin set this automation up.",
+      );
+      expect(en.fix).toBe(
+        'Ask Mia Meier, or an owner or admin, to save and deploy a new version of the automation and then save its trigger, or to create it again from the template, then run again.',
+      );
+    });
+
+    it('reads a run recorded before the cause was told as what it reads being saved by someone else [CONN-R46]', () => {
+      const old = textOf({ member: 'Mia Meier' }, 'en');
+      const saved = textOf({ member: 'Mia Meier', why: 'saved' }, 'en');
+      expect(old.cause).toBe(saved.cause);
+      expect(old.fix).toBe(saved.fix);
+    });
+
+    it('says both causes, with the member by name, in every language [CONN-R46]', () => {
+      for (const locale of LOCALES) {
+        const started = textOf({ member: 'Mia Meier', why: 'started' }, locale);
+        const saved = textOf({ member: 'Mia Meier', why: 'saved' }, locale);
+        expectWords(
+          [started.cause, started.fix, saved.cause, saved.fix],
+          locale,
+        );
+        expect(started.cause, locale).toContain('Mia Meier');
+        expect(started.fix, locale).toContain('Mia Meier');
+        expect(saved.fix, locale).toContain('Mia Meier');
+        // Two different causes read differently, and so do their remedies.
+        expect(started.cause, locale).not.toBe(saved.cause);
+        expect(started.fix, locale).not.toBe(saved.fix);
+      }
+      expect(textOf({ member: 'Mia Meier', why: 'started' }, 'de').fix).toBe(
+        'Bitte Mia Meier oder einen Inhaber oder Admin, den Lauf zu starten, oder lass ihn vom Zeitplan ausführen.',
+      );
+      expect(textOf({ member: 'Mia Meier', why: 'started' }, 'fr').fix).toBe(
+        'Demande à Mia Meier, ou à un propriétaire ou un admin, de lancer l’exécution, ou laisse la planification l’exécuter.',
+      );
+    });
+  });
+
+  it('says a base folder another sync holds in every language, with the sync’s own sentence in the technical details [CONN-R47]', () => {
+    for (const locale of LOCALES) {
+      const text = stepFailureText(
+        {
+          code: codeOf('FOLDER_PROJECTS_BASE_FOLDER_SYNCED'),
+          reason: 'FOLDER_PROJECTS_BASE_FOLDER_SYNCED',
+          params: { detail: 'That folder of the server is already synced.' },
+          message: 'ENGINE ENGLISH',
+        },
+        context(locale),
+      );
+      expect(text.title, locale).not.toBe('');
+      expect(text.cause, locale).not.toMatch(/codes\.|\{[a-zA-Z]+\}/);
+      expect(text.fix, locale).not.toMatch(/codes\.|\{[a-zA-Z]+\}/);
+    }
+  });
+
+  it('words a member who cannot sync by what they lack, naming them, in every language [CONN-R45]', () => {
+    for (const locale of LOCALES) {
+      const teams = causeOf(
+        'FOLDER_PROJECTS_MEMBER_CANNOT_SYNC',
+        { member: 'usr_lena', why: 'teams' },
+        locale,
+      );
+      const role = causeOf(
+        'FOLDER_PROJECTS_MEMBER_CANNOT_SYNC',
+        { member: 'usr_lena', why: 'role' },
+        locale,
+      );
+      expect(teams, locale).toContain('usr_lena');
+      expect(role, locale).toContain('usr_lena');
+      expect(teams, locale).not.toBe(role);
+      for (const cause of [teams, role]) {
+        expect(cause, locale).not.toMatch(/codes\.|\{[a-zA-Z]+\}/);
+      }
+    }
+    expect(
+      causeOf(
+        'FOLDER_PROJECTS_MEMBER_CANNOT_SYNC',
+        { member: 'usr_lena', why: 'teams' },
+        'en',
+      ),
+    ).toBe(
+      "usr_lena doesn't belong to any of the teams the new projects are open to.",
+    );
   });
 });
 

@@ -124,7 +124,6 @@
         "$TURBO_ROOT$/services/platform/tests/integration/container-ui-docs-test.ts",
         "$TURBO_ROOT$/.github/workflows/build.yml",
         "$TURBO_ROOT$/.github/workflows/checks.yml",
-        "$TURBO_ROOT$/.github/workflows/cleanup-pr-images.yml",
         "$TURBO_ROOT$/.github/workflows/commitlint.yml",
         "$TURBO_ROOT$/.github/workflows/e2e.yml",
         "$TURBO_ROOT$/.github/workflows/release-candidate-receipt.yml",
@@ -141,6 +140,7 @@
         "$TURBO_ROOT$/services/sandbox/src/backend/incus/incus-config.ts",
         "$TURBO_ROOT$/services/sandbox/src/backend/incus/incus-registry-caches.ts",
         "$TURBO_ROOT$/services/sandbox/src/backend/kubernetes/k8s-session-pod-spec.ts",
+        "$TURBO_ROOT$/services/sandbox/src/backend/raw/raw-config.ts",
         "$TURBO_ROOT$/services/sandbox/src/host-memory.ts",
         "$TURBO_ROOT$/services/sandbox/src/host-pressure-assessment.ts",
         "$TURBO_ROOT$/services/sandbox/src/network-address.ts",
@@ -183,7 +183,6 @@
         "!$TURBO_ROOT$/configs/platform/**/.turbo/**",
         "!$TURBO_ROOT$/configs/platform/**/*.tsbuildinfo",
         "$TURBO_ROOT$/.github/scripts/pull-ci-images.sh",
-        "$TURBO_ROOT$/.github/workflows/scorecard.yml",
         "$TURBO_ROOT$/.github/workflows/*.yml",
         "$TURBO_ROOT$/.github/workflows/*.yaml",
         "$TURBO_ROOT$/.github/ci-scope.yml",
@@ -195,7 +194,7 @@
         "$TURBO_ROOT$/tools/plop/templates/service/docker/Dockerfile.hbs",
         "$TURBO_ROOT$/tools/plop/templates/service/react/Dockerfile.hbs",
         "$TURBO_ROOT$/tools/plop/templates/service/react/package.json.hbs",
-        "$TURBO_ROOT$/.github/renovate.json"
+        "$TURBO_ROOT$/renovate.json"
       ],
       "dependsOn": ["generate", "transit"]
     },
@@ -203,6 +202,13 @@
       "inputs": [
         "$TURBO_EXTENDS$",
         "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/services/sandbox/src/**",
+        "$TURBO_ROOT$/services/sandbox/package.json",
+        "$TURBO_ROOT$/services/sandbox-runtime/daemon/src/**",
+        "$TURBO_ROOT$/services/sandbox-runtime/managed-settings.json",
+        "$TURBO_ROOT$/services/sandbox-runtime/Dockerfile",
+        "$TURBO_ROOT$/services/sandbox-runtime/tale-*",
+        "$TURBO_ROOT$/packages/incus/src/**",
         "$TURBO_ROOT$/services/platform/backend/core/**",
         "$TURBO_ROOT$/services/platform/lib/**",
         "$TURBO_ROOT$/configs/platform/**",

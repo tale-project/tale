@@ -1,4 +1,4 @@
-// opencode-jsonl family tests. Parser expectations derive from the two
+// opencode-jsonl family tests. Parser expectations derive from the
 // captured fixtures/opencode/ streams. Exec construction is covered by the
 // golden fixtures + interpreter tests, not here.
 
@@ -161,15 +161,19 @@ describe('opencode-jsonl parser', () => {
     });
   });
 
-  it.each(['issue-to-pr', 'simple-turn'])(
-    'parses %s identically when fed in 7-byte chunks',
-    (name) => {
-      const text = readFixture('opencode', name);
-      expect(collectEvents(createParser('opencode'), text, 7)).toEqual(
-        collectEvents(createParser('opencode'), text),
-      );
-    },
-  );
+  it.each([
+    'issue-to-pr',
+    'simple-turn',
+    'compacted-turn',
+    'overflow-compacted-turn',
+    'refused-turn',
+    'length-turn',
+  ])('parses %s identically when fed in 7-byte chunks', (name) => {
+    const text = readFixture('opencode', name);
+    expect(collectEvents(createParser('opencode'), text, 7)).toEqual(
+      collectEvents(createParser('opencode'), text),
+    );
+  });
 
   it('maps the error envelope and keeps id-less tool events as raw', () => {
     const noId = { type: 'tool_use', part: { tool: 'bash', state: {} } };
@@ -201,5 +205,174 @@ describe('opencode-jsonl parser', () => {
       harness: 'opencode',
       payload: unknown,
     });
+  });
+
+  it('ends the turn only when the stream ends', () => {
+    const parser = createParser('opencode');
+    const fed = parser.feed(`${readFixture('opencode', 'simple-turn')}\n`);
+    expect(fed.some((event) => event.type === 'turn-ended')).toBe(false);
+    expect(parser.end()).toEqual([
+      {
+        type: 'turn-ended',
+        status: 'completed',
+        sessionId: 'ses_0c666f713ffeSANITIZED0001',
+        finalText: 'Mock turn complete: 2 + 2 = 4.',
+        usageTotals: { inputTokens: 0, outputTokens: 0, costEstimateUsd: 0 },
+      },
+    ]);
+  });
+
+  it('keeps a compacted turn running past the summary that stops', () => {
+    const events = collectEvents(
+      createParser('opencode'),
+      readFixture('opencode', 'compacted-turn'),
+    );
+    // One end, after the step that answers — not at the summary's stop.
+    expect(events.filter((event) => event.type === 'turn-ended')).toEqual([
+      {
+        type: 'turn-ended',
+        status: 'completed',
+        sessionId: 'ses_compacted',
+        finalText: 'LAB_FINAL_ANSWER',
+        // All three model calls: the tool step, the summary, the answer.
+        usageTotals: {
+          inputTokens: 190_200,
+          outputTokens: 70,
+          costEstimateUsd: 0,
+        },
+      },
+    ]);
+    expect(events.at(-1)?.type).toBe('turn-ended');
+    // The synthetic prompt that resumes the work is OpenCode's own, not
+    // the agent's words.
+    const texts = events.flatMap((event) =>
+      event.type === 'text' ? [event.text] : [],
+    );
+    expect(texts).toEqual(['LAB_COMPACTION_SUMMARY', 'LAB_FINAL_ANSWER']);
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        type: 'raw',
+        payload: expect.objectContaining({
+          part: expect.objectContaining({ synthetic: true }),
+        }),
+      }),
+    );
+  });
+
+  it('never reports the summary a compacted turn went on from', () => {
+    // The work after the summary ends in a step that writes no text.
+    const lines = readFixture('opencode', 'compacted-turn').split('\n');
+    const answer = lines.findIndex((line) =>
+      line.includes('"LAB_FINAL_ANSWER"'),
+    );
+    const events = collectEvents(
+      createParser('opencode'),
+      lines.filter((_, index) => index !== answer).join('\n'),
+    );
+    const ended = events.at(-1);
+    expect(ended).toMatchObject({ type: 'turn-ended', status: 'completed' });
+    expect(ended).not.toHaveProperty('finalText');
+  });
+
+  it('keeps a turn running past a refusal OpenCode compacts away', () => {
+    const events = collectEvents(
+      createParser('opencode'),
+      readFixture('opencode', 'overflow-compacted-turn'),
+    );
+    expect(events).toContainEqual({
+      type: 'error',
+      message: expect.stringContaining('maximum context length'),
+      raw: expect.anything(),
+    });
+    expect(events.filter((event) => event.type === 'turn-ended')).toEqual([
+      expect.objectContaining({
+        status: 'completed',
+        finalText: 'LAB_FINAL_ANSWER',
+      }),
+    ]);
+    expect(events.at(-1)).not.toHaveProperty('isError');
+  });
+
+  it('ends a refused turn with the refusal and its status', () => {
+    const events = collectEvents(
+      createParser('opencode'),
+      readFixture('opencode', 'refused-turn'),
+    );
+    expect(events).toEqual([
+      {
+        type: 'error',
+        message: 'Budget exceeded for this key',
+        raw: expect.anything(),
+      },
+      {
+        type: 'turn-ended',
+        status: 'error',
+        isError: true,
+        apiErrorStatus: 402,
+      },
+    ]);
+  });
+
+  it.each([429, 503, 529])(
+    'waits on the model when OpenCode gives up on a %i',
+    (status) => {
+      const refusal = readFixture('opencode', 'refused-turn').replace(
+        '"statusCode":402',
+        `"statusCode":${status}`,
+      );
+      expect(collectEvents(createParser('opencode'), refusal).at(-1)).toEqual({
+        type: 'turn-ended',
+        status: 'error',
+        isError: true,
+        apiErrorStatus: status,
+        providerErrorKind: 'model_capacity',
+      });
+    },
+  );
+
+  it('ends a turn whose answer reached the output limit as answered', () => {
+    const events = collectEvents(
+      createParser('opencode'),
+      readFixture('opencode', 'length-turn'),
+    );
+    expect(events.at(-1)).toMatchObject({
+      type: 'turn-ended',
+      status: 'completed',
+      finalText: 'LAB_TRUNCATED_ANSWER',
+    });
+  });
+
+  it('keeps a held end across a checkpoint', () => {
+    const lines = readFixture('opencode', 'compacted-turn').split('\n');
+    // Up to and including the summary's stop, which a window may checkpoint
+    // before the stream goes on.
+    const summaryStop = lines.findIndex(
+      (line) => line.includes('"step_finish"') && line.includes('"stop"'),
+    );
+    const first = createParser('opencode');
+    first.feed(`${lines.slice(0, summaryStop + 1).join('\n')}\n`);
+    const second = createParser('opencode');
+    second.restore(JSON.parse(JSON.stringify(first.snapshot())));
+    // The stream went on after the summary: its held end must not survive.
+    const rest = [
+      ...second.feed(`${lines.slice(summaryStop + 1).join('\n')}\n`),
+      ...second.end(),
+    ];
+    expect(rest.filter((event) => event.type === 'turn-ended')).toEqual([
+      expect.objectContaining({ finalText: 'LAB_FINAL_ANSWER' }),
+    ]);
+
+    // And a stop that IS the last event is still emitted after a restore.
+    const held = createParser('opencode');
+    held.feed(`${readFixture('opencode', 'simple-turn')}\n`);
+    const restored = createParser('opencode');
+    restored.restore(JSON.parse(JSON.stringify(held.snapshot())));
+    expect(restored.end()).toEqual([
+      expect.objectContaining({
+        type: 'turn-ended',
+        status: 'completed',
+        finalText: 'Mock turn complete: 2 + 2 = 4.',
+      }),
+    ]);
   });
 });

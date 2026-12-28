@@ -31,6 +31,8 @@ tale update --version <target-version> --dry-run
 tale update --version <target-version>
 ```
 
+Bevor die CLI eine heruntergeladene Version ausführt, vergleicht sie deren SHA-256 mit der Datei `tale_checksums.txt` dieses Releases. Weicht die Prüfsumme ab oder hat das Release keine Prüfsumme für deine Plattform, lehnt die CLI die Version ab und behält das vorhandene Programm. Releases bis v0.2.84 haben keine Prüfsummendatei; `tale update` kann sie deshalb nicht installieren.
+
 Das Update ersetzt die CLI und gleicht Workspace-Vorlagen ab; laufende Container bleiben bestehen. Scheitert der Dateiabgleich, versucht die CLI, zur vorherigen Workspace-Version zurückzukehren. Prüfe danach Dateien und Ausgabe vor der Bereitstellung.
 
 ## Vorschau prüfen und bereitstellen

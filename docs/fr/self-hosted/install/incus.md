@@ -312,7 +312,7 @@ Les smoke checks joignent le nouvel edge à `SITE_URL`. Les périphériques prox
 
 ## Périmètre vérifié {#verified-scope}
 
-Les suites de bout en bout de la CLI pour Incus exécutent la CLI compilée, construite à partir de la modification, contre un vrai nœud Incus 7.6 avec un pool ZFS, l’entrée `routed` et `tlsMode: "external"`, avec les images de la stack construites depuis le même checkout.
+Les suites de bout en bout de la CLI pour Incus exécutent la CLI compilée, construite à partir de la modification, contre un vrai nœud Incus 7.7 avec un pool ZFS, l’entrée `routed` et `tlsMode: "external"`, avec les images de la stack construites depuis le même checkout.
 
 Pour un déploiement géré, elles couvrent le bootstrap, un deuxième bootstrap qui ne change rien et la vérification avec ses sondes ; `deploy prepare` sans Docker, le plan du premier déploiement et le déploiement lui-même, la stack répondant par son edge ; un plan vide et un deuxième déploiement qui ne change rien ; le refus d’une mise à niveau sans snapshot de reprise ; des logs lus une seule fois, des boucles de plantage signalées avec leur console, un arrêt propre de Postgres et un arrêt du worker qui vide sa file ; une session qui atteint l’API backend et la passerelle de modèles, et rien d’autre ; et aucun secret dans aucune sortie.
 

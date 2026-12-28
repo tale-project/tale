@@ -113,6 +113,73 @@ describe('buildMultiStatus', () => {
   });
 });
 
+describe('buildMultiStatus — the id of a resource (oc:fileid)', () => {
+  const alpha = {
+    href: '/dav/myorg/documents/Alpha/',
+    isCollection: true,
+    displayName: 'Alpha',
+    lastModified: new Date('2026-01-01T00:00:00Z'),
+    creationDate: new Date('2026-01-01T00:00:00Z'),
+    fileId: 'fold-1234',
+  };
+  const asked = (names: string[]) =>
+    buildMultiStatus([alpha], { kind: 'prop', props: names });
+  const ID_ELEMENT =
+    '<oc:fileid xmlns:oc="http://owncloud.org/ns">fold-1234</oc:fileid>';
+
+  it('serves the id, in its own namespace, to a request that names it [WEBDAV-R5]', () => {
+    const xml = asked(['displayname', 'fileid']);
+    expect(xml).toContain(ID_ELEMENT);
+    // It sits in the answered group, not the one for what is not kept.
+    const okGroup = xml.slice(0, xml.indexOf('HTTP/1.1 200 OK'));
+    expect(okGroup).toContain('fold-1234');
+    expect(xml).not.toContain('404');
+  });
+
+  it('does not offer the id to a request for everything, or for the names of everything [WEBDAV-R5]', () => {
+    expect(buildMultiStatus([alpha], { kind: 'allprop' })).not.toContain(
+      'fileid',
+    );
+    expect(buildMultiStatus([alpha], { kind: 'propname' })).not.toContain(
+      'fileid',
+    );
+    expect(buildMultiStatus([alpha])).not.toContain('fold-1234');
+  });
+
+  it('names the id among what is not kept for a resource that has none [WEBDAV-R5]', () => {
+    for (const fileId of [undefined, null]) {
+      const { fileId: _dropped, ...rest } = alpha;
+      const xml = buildMultiStatus(
+        [fileId === undefined ? rest : { ...rest, fileId }],
+        { kind: 'prop', props: ['fileid'] },
+      );
+      expect(xml).toContain('<oc:fileid xmlns:oc="http://owncloud.org/ns"/>');
+      expect(xml).toContain('HTTP/1.1 404 Not Found');
+      expect(xml).not.toContain('HTTP/1.1 200 OK');
+    }
+  });
+
+  it('escapes the id [WEBDAV-R5]', () => {
+    const xml = buildMultiStatus([{ ...alpha, fileId: 'a<b&c' }], {
+      kind: 'prop',
+      props: ['fileid'],
+    });
+    expect(xml).toContain('>a&lt;b&amp;c</oc:fileid>');
+  });
+
+  it('reads the name of the property whichever prefix the client writes it with [WEBDAV-R5]', () => {
+    for (const body of [
+      '<D:propfind xmlns:D="DAV:" xmlns:oc="http://owncloud.org/ns"><D:prop><oc:fileid/></D:prop></D:propfind>',
+      '<D:propfind xmlns:D="DAV:" xmlns:x="http://owncloud.org/ns"><D:prop><x:fileid/></D:prop></D:propfind>',
+    ]) {
+      expect(parsePropfindBody(body)).toEqual({
+        kind: 'prop',
+        props: ['fileid'],
+      });
+    }
+  });
+});
+
 describe('parseLockBody', () => {
   it('returns null on empty body (refresh path)', () => {
     expect(parseLockBody('')).toBeNull();

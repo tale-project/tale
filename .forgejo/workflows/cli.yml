@@ -71,6 +71,11 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+# The runner VMs have no IPv6 route, and Node gives each address 250 ms to connect before it tries the next: on a busy
+# link every attempt can run out, and a download fails with ETIMEDOUT.
+env:
+  NODE_OPTIONS: --network-family-autoselection-attempt-timeout=5000
+
 jobs:
   # ---------------------------------------------------------------------------
   # Resolve the version string for the build matrix.
@@ -132,7 +137,7 @@ jobs:
     name: Build (${{ matrix.platform }})
     needs: [prepare]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
@@ -199,7 +204,9 @@ jobs:
           CROSS: ${{ matrix.cross }}
         run: |
           if [ "$CROSS" = true ]; then
-            bun install --frozen-lockfile --filter @tale/cli
+            # The raw device runtime the CLI embeds (scripts/generate-raw-runtime.ts)
+            # bundles the sandbox spawner and runnerd, so their dependencies too.
+            bun install --frozen-lockfile --filter @tale/cli --filter @tale/sandbox --filter @tale/sandbox-runtime-daemon
           else
             # Source tests/typecheck import platform modules outside the CLI's
             # dependency closure, so native legs retain the complete install.

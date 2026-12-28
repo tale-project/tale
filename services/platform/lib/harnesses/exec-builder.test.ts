@@ -283,6 +283,45 @@ describe('placeholder substitution safety', () => {
     }
   });
 
+  /** Hermes with one managed env var probing `${model.maxOutputTokens}`,
+   * under a window gate the output limit must not read. */
+  function outputLimitProbe(): HarnessDefinition {
+    const doctored = structuredClone(fact('hermes'));
+    doctored.exec.env = {
+      ...doctored.exec.env,
+      managed: {
+        ...doctored.exec.env?.managed,
+        LIMIT_PROBE: '${model.maxOutputTokens}',
+      },
+    };
+    doctored.exec.contextWindow = { below: 1_000 };
+    return doctored;
+  }
+
+  it('substitutes the model output limit, or empty when it is unknown', () => {
+    const probe = outputLimitProbe();
+    // The window's gate is the window's alone.
+    expect(
+      buildHarnessExec(
+        probe,
+        managedSpec({ contextWindow: 262_144, maxOutputTokens: 65_536 }),
+      ).env.LIMIT_PROBE,
+    ).toBe('65536');
+    // Unknown is not an error, as for the window: the template gets an empty
+    // value.
+    expect(
+      buildHarnessExec(probe, managedSpec({ contextWindow: 262_144 })).env
+        .LIMIT_PROBE,
+    ).toBe('');
+    // Only a whole, positive token count is a limit.
+    for (const invalid of [0, -1, 8_192.5, Number.NaN, Infinity]) {
+      expect(
+        buildHarnessExec(probe, managedSpec({ maxOutputTokens: invalid })).env
+          .LIMIT_PROBE,
+      ).toBe('');
+    }
+  });
+
   type DocFragment = NonNullable<
     HarnessDefinition['exec']['envDocs']
   >[string]['fragments'][number];
@@ -323,6 +362,69 @@ describe('placeholder substitution safety', () => {
     // An unknown window resolves to nothing: its key and its array slot go,
     // so the CLI keeps its own default.
     expect(probeOf(buildHarnessExec(probe, managedSpec()))).toEqual({
+      slots: [1],
+    });
+  });
+
+  it('resolves an empty number template to its default instead of leaving it out', () => {
+    const probe = numberProbe({
+      probe: {
+        window: { $number: '${model.contextWindow}', default: 200_000 },
+        limit: { $number: '${model.maxOutputTokens}', default: 32_000 },
+        slots: [1, { $number: '${model.maxOutputTokens}', default: 0 }],
+      },
+    });
+    expect(
+      probeOf(
+        buildHarnessExec(
+          probe,
+          managedSpec({ contextWindow: 49_152, maxOutputTokens: 12_288 }),
+        ),
+      ),
+    ).toEqual({ window: 49_152, limit: 12_288, slots: [1, 12_288] });
+    expect(probeOf(buildHarnessExec(probe, managedSpec()))).toEqual({
+      window: 200_000,
+      limit: 32_000,
+      slots: [1, 0],
+    });
+  });
+
+  it('refuses other text even where a default stands by', () => {
+    const probe = numberProbe({
+      probe: { window: { $number: '${gateway.token}', default: 200_000 } },
+    });
+    expect(() => buildHarnessExec(probe, managedSpec())).toThrow(
+      /whole number/,
+    );
+  });
+
+  it('picks the branch of a conditional value its conditions hold for', () => {
+    // `$when` picks `value` when every atom holds and `else` when one does
+    // not; without an `else` its key, or its array slot, is left out.
+    const probe = numberProbe({
+      probe: {
+        input: {
+          $when: ['model-images'],
+          value: ['text', 'image'],
+          else: ['text'],
+        },
+        effort: { $when: ['model-reasoning'], value: 'high' },
+        slots: [1, { $when: ['model-reasoning'], value: 2 }],
+      },
+    });
+    expect(
+      probeOf(
+        buildHarnessExec(
+          probe,
+          managedSpec({
+            vision: { model: 'claude-opus-4-6', polyfillReads: false },
+            reasoning: true,
+          }),
+        ),
+      ),
+    ).toEqual({ input: ['text', 'image'], effort: 'high', slots: [1, 2] });
+    expect(probeOf(buildHarnessExec(probe, managedSpec()))).toEqual({
+      input: ['text'],
       slots: [1],
     });
   });
@@ -515,6 +617,91 @@ describe("Pi sizes the conversation to the model's window", () => {
   });
 });
 
+describe('OpenCode sizes, sees and thinks as the catalog says', () => {
+  /** The one model entry of OpenCode's staged config. */
+  const model = (exec: HarnessExec): Record<string, unknown> | undefined => {
+    const config = JSON.parse(exec.env.OPENCODE_CONFIG_CONTENT ?? '{}') as {
+      provider?: {
+        tale?: { models?: Record<string, Record<string, unknown>> };
+      };
+    };
+    return Object.values(config.provider?.tale?.models ?? {})[0];
+  };
+
+  it('hands its model the catalog window and output limit', () => {
+    // OpenCode compacts only near a window it knows and asks every answer
+    // of a model it does not know for 32,000 output tokens.
+    const exec = buildHarnessExec(
+      fact('opencode'),
+      managedSpec({
+        model: 'claude-opus-4-6',
+        contextWindow: 196_608,
+        maxOutputTokens: 65_536,
+      }),
+    );
+    expect(model(exec)?.limit).toEqual({ context: 196_608, output: 65_536 });
+  });
+
+  it("leaves an unknown limit at 0, OpenCode's own unknown", () => {
+    // `limit` needs both numbers: one the catalog does not know reads 0.
+    const windowOnly = buildHarnessExec(
+      fact('opencode'),
+      managedSpec({ model: 'claude-opus-4-6', contextWindow: 196_608 }),
+    );
+    expect(model(windowOnly)?.limit).toEqual({ context: 196_608, output: 0 });
+    const neither = buildHarnessExec(
+      fact('opencode'),
+      managedSpec({ model: 'claude-opus-4-6' }),
+    );
+    expect(model(neither)?.limit).toEqual({ context: 0, output: 0 });
+  });
+
+  it('lists images among the inputs of a model that reads them itself', () => {
+    // OpenCode tells a model it treats as text-only that it "cannot read
+    // image" for every image the agent reads; it has no vision polyfill.
+    const sees = buildHarnessExec(
+      fact('opencode'),
+      managedSpec({
+        model: 'claude-opus-4-6',
+        vision: { model: 'claude-opus-4-6', polyfillReads: false },
+      }),
+    );
+    expect(model(sees)?.modalities).toEqual({
+      input: ['text', 'image'],
+      output: ['text'],
+    });
+  });
+
+  it('keeps a text-only model on text, polyfilled or without a vision lane', () => {
+    const polyfilled = buildHarnessExec(
+      fact('opencode'),
+      managedSpec({
+        model: 'deepseek-chat',
+        vision: { model: 'qwen3-vl', polyfillReads: true },
+      }),
+    );
+    expect(model(polyfilled)).not.toHaveProperty('modalities');
+    const noLane = buildHarnessExec(
+      fact('opencode'),
+      managedSpec({ model: 'deepseek-chat' }),
+    );
+    expect(model(noLane)).not.toHaveProperty('modalities');
+  });
+
+  it('has a model it may tell how hard to think think at high, and only that one', () => {
+    const reasons = buildHarnessExec(
+      fact('opencode'),
+      managedSpec({ model: 'claude-opus-4-6', reasoning: true }),
+    );
+    expect(model(reasons)?.options).toEqual({ reasoningEffort: 'high' });
+    const plain = buildHarnessExec(
+      fact('opencode'),
+      managedSpec({ model: 'claude-opus-4-6' }),
+    );
+    expect(model(plain)).not.toHaveProperty('options');
+  });
+});
+
 describe('subscription delivery', () => {
   const subscription = {
     secret: 'subscription-plan-secret',
@@ -549,7 +736,17 @@ describe('subscription delivery', () => {
       expect(exec.env.ANTHROPIC_API_KEY).toBe('');
       expect(exec.env.ANTHROPIC_BASE_URL).toBe(subscription.baseUrl);
       expect(exec.argv.join(' ')).not.toContain(subscription.secret);
-      expect(exec.argv.join(' ')).toContain(GOLDEN_GATEWAY.token);
+      // The bridge keeps the session key, from the environment the CLI
+      // expands its --mcp-config reference from: never on argv.
+      expect(exec.argv.join(' ')).not.toContain(GOLDEN_GATEWAY.token);
+      expect(exec.argv.join(' ')).toContain('${TALE_CONNECTORS_TOKEN}');
+      expect(exec.env.TALE_CONNECTORS_TOKEN).toBe(GOLDEN_GATEWAY.token);
+      // Both keys go to the harness guard; the emptied bearer stays.
+      expect(exec.env.TALE_HARNESS_KEYS?.split(',').sort()).toEqual([
+        'CLAUDE_CODE_OAUTH_TOKEN',
+        'TALE_CONNECTORS_TOKEN',
+      ]);
+      expect(exec.env.TALE_HARNESS_KEYS_EXE).toBe('claude.exe,claude');
     },
   );
 
@@ -813,6 +1010,8 @@ describe('claude reasoning levers scope to Claude models', () => {
         CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1',
         // 1M is not below the CLI's own 200K assumption: it sizes itself.
         CLAUDE_CODE_AUTO_COMPACT_WINDOW: '',
+        CLAUDE_CODE_MAX_CONTEXT_TOKENS: '',
+        CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS: '',
       });
     },
   );
@@ -939,8 +1138,45 @@ describe('a managed CLI waits for a silent stream as long as the gateway', () =>
     ).toBe(false);
   });
 
+  // OpenCode gives up on a response's headers (headerTimeout) and on a
+  // silent stream (chunkTimeout) after 300 s each and asks again; both are
+  // provider options of its staged config.
+  it('opencode waits on its gateway provider as long as the gateway', () => {
+    const options = (exec: { env: Record<string, string> }) =>
+      (
+        JSON.parse(exec.env.OPENCODE_CONFIG_CONTENT ?? '{}') as {
+          provider: { tale: { options: Record<string, unknown> } };
+        }
+      ).provider.tale.options;
+    expect(
+      options(buildHarnessExec(fact('opencode'), managedSpec())),
+    ).toMatchObject({
+      headerTimeout: GOLDEN_GATEWAY.requestTimeoutMs,
+      chunkTimeout: GOLDEN_GATEWAY.streamIdleTimeoutMs,
+    });
+    const raised = buildHarnessExec(
+      fact('opencode'),
+      managedSpec({
+        credential: {
+          mode: 'managed',
+          gateway: {
+            ...GOLDEN_GATEWAY,
+            streamIdleTimeoutMs: 1_800_000,
+            requestTimeoutMs: 1_900_000,
+          },
+        },
+      }),
+    );
+    // Numbers, not strings: the CLI refuses a string timeout.
+    expect(options(raised)).toMatchObject({
+      headerTimeout: 1_900_000,
+      chunkTimeout: 1_800_000,
+    });
+  });
+
   const others = loadHarnesses().filter(
-    (h) => h.exec.bin !== 'claude' && h.slug !== 'codex',
+    (h) =>
+      h.exec.bin !== 'claude' && h.slug !== 'codex' && h.slug !== 'opencode',
   );
   it.each(others.map((h) => [h.slug, h] as const))(
     '%s builds the same execs whatever the budget',
@@ -968,17 +1204,62 @@ describe('a managed CLI waits for a silent stream as long as the gateway', () =>
   );
 });
 
+describe('a managed Claude Code exec for a text-only model with no vision model', () => {
+  // A self-hosted text model in an organization that reaches no vision
+  // model: the lane has no model, but the serving model's own PDF and image
+  // reads must still never reach it natively — the hook extracts a PDF's
+  // text and refuses an image, and the browser saves screenshots to disk.
+  const localModel = 'local-inference/qwen3-32b';
+
+  it('arms the read hook with an empty vision model', () => {
+    const exec = buildHarnessExec(
+      fact('claude-code'),
+      managedSpec({ model: localModel, vision: { polyfillReads: true } }),
+    );
+    expect(exec.env.TALE_VISION_READ_POLYFILL).toBe('1');
+    expect(exec.env.TALE_VISION_MODEL).toBe('');
+  });
+
+  it('keeps the browser’s screenshots out of the model’s context', () => {
+    const exec = buildHarnessExec(
+      fact('claude-code'),
+      managedSpec({
+        model: localModel,
+        vision: { polyfillReads: true },
+        mcp: { browser: 'headless' },
+      }),
+    );
+    expect(exec.argv.join(' ')).toContain('--image-responses');
+    expect(exec.argv.join(' ')).toContain('omit');
+  });
+
+  it('a turn with no vision facts at all stays as it was', () => {
+    const exec = buildHarnessExec(
+      fact('claude-code'),
+      managedSpec({ model: localModel, mcp: { browser: 'headless' } }),
+    );
+    expect(exec.env).not.toHaveProperty('TALE_VISION_READ_POLYFILL');
+    expect(exec.env).not.toHaveProperty('TALE_VISION_MODEL');
+    expect(exec.argv.join(' ')).not.toContain('--image-responses');
+  });
+});
+
 describe('a managed Claude Code exec compacts inside the model window', () => {
   // On its own the CLI (2.1.173) assumes a 200,000-token window for a model
   // it does not know and compacts only near 167K prompt tokens. A local
   // model serving 32,768 let a turn grow to ~140K, whose prefill outlasted
   // the CLI's 30-minute stream watchdog, so the turn never finished. The
   // exec hands the CLI the model's own window — only below that 200K
-  // assumption, so a Claude model keeps the window the CLI gives it.
+  // assumption, so a Claude model keeps the window the CLI gives it. The
+  // window goes to both variables: CLAUDE_CODE_AUTO_COMPACT_WINDOW alone is
+  // floored at 100,000 by the CLI (2.1.285), so a 65,536-token model still
+  // compacted only near 67K, past its window, until
+  // CLAUDE_CODE_MAX_CONTEXT_TOKENS named the window itself.
   const localModel = 'local-inference/qwen3-32b';
 
   it.each([
     [32_768, '32768'],
+    [65_536, '65536'],
     [131_072, '131072'],
     [199_999, '199999'],
   ] as const)('a %i-token window reaches the CLI', (window, expected) => {
@@ -987,7 +1268,30 @@ describe('a managed Claude Code exec compacts inside the model window', () => {
       managedSpec({ model: localModel, contextWindow: window }),
     );
     expect(exec.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW).toBe(expected);
+    // The CLI's own model window, which the compaction window above can only
+    // narrow and never below 100,000: without it a 65,536-token model is
+    // compacted near 67K, after the server has refused the prompt.
+    expect(exec.env.CLAUDE_CODE_MAX_CONTEXT_TOKENS).toBe(expected);
   });
+
+  it.each([
+    [32_768, '4096'],
+    [65_536, '8192'],
+    [131_072, '16384'],
+    [199_999, '24999'],
+  ] as const)(
+    'a %i-token window lets one Read hand over an eighth of it',
+    (window, expected) => {
+      // Compaction cannot shrink one tool result, and on its own the CLI
+      // lets a Read hand over 25,000 tokens: past a small window's last-
+      // resort stop in one step. Never more than the CLI's own 25,000.
+      const exec = buildHarnessExec(
+        fact('claude-code'),
+        managedSpec({ model: localModel, contextWindow: window }),
+      );
+      expect(exec.env.CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS).toBe(expected);
+    },
+  );
 
   it.each([
     ['an unknown window', undefined],
@@ -1003,6 +1307,8 @@ describe('a managed Claude Code exec compacts inside the model window', () => {
     );
     // Empty, which the CLI ignores: it keeps its own window.
     expect(exec.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW).toBe('');
+    expect(exec.env.CLAUDE_CODE_MAX_CONTEXT_TOKENS).toBe('');
+    expect(exec.env.CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS).toBe('');
   });
 
   it('a Claude model keeps its own 1M window at the catalog’s 200K', () => {
@@ -1012,6 +1318,21 @@ describe('a managed Claude Code exec compacts inside the model window', () => {
     );
     expect(exec.argv).toContain('claude-opus-4-8[1m]');
     expect(exec.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW).toBe('');
+    expect(exec.env.CLAUDE_CODE_MAX_CONTEXT_TOKENS).toBe('');
+  });
+
+  it('a Claude model narrowed by a context limit gets the narrowed window in both', () => {
+    // The org's context limit narrows the window below the CLI's 200K: the
+    // exec names it in both variables. The CLI compacts inside it through
+    // the first; the second it reads only for an id it does not know as
+    // Claude's (2.1.285), so a Claude model keeps its own model window — the
+    // CLI's side of that is not something this test can run.
+    const exec = buildHarnessExec(
+      fact('claude-code'),
+      managedSpec({ model: 'claude-sonnet-4-6', contextWindow: 150_000 }),
+    );
+    expect(exec.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW).toBe('150000');
+    expect(exec.env.CLAUDE_CODE_MAX_CONTEXT_TOKENS).toBe('150000');
   });
 
   it('a byo exec leaves the CLI on its own sizing', () => {
@@ -1023,12 +1344,17 @@ describe('a managed Claude Code exec compacts inside the model window', () => {
       workdir: '/agent/workspace',
     });
     expect(exec.env).not.toHaveProperty('CLAUDE_CODE_AUTO_COMPACT_WINDOW');
+    expect(exec.env).not.toHaveProperty('CLAUDE_CODE_MAX_CONTEXT_TOKENS');
+    expect(exec.env).not.toHaveProperty(
+      'CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS',
+    );
   });
 
-  // Claude Code reads the window from its environment, Pi from its staged
-  // models (each tested on its own); no other harness reads it.
+  // Claude Code reads the window from its environment, Pi and OpenCode
+  // from their staged models (each tested on its own); no other harness
+  // reads it.
   const others = loadHarnesses().filter(
-    (h) => h.exec.bin !== 'claude' && h.slug !== 'pi',
+    (h) => h.exec.bin !== 'claude' && h.slug !== 'pi' && h.slug !== 'opencode',
   );
   it.each(others.map((h) => [h.slug, h] as const))(
     '%s builds the same execs whatever the window',
@@ -1043,6 +1369,10 @@ describe('a managed Claude Code exec compacts inside the model window', () => {
         const exec = buildHarnessExec(harness, withWindow(undefined));
         expect(exec).toEqual(buildHarnessExec(harness, withWindow(32_768)));
         expect(exec.env).not.toHaveProperty('CLAUDE_CODE_AUTO_COMPACT_WINDOW');
+        expect(exec.env).not.toHaveProperty('CLAUDE_CODE_MAX_CONTEXT_TOKENS');
+        expect(exec.env).not.toHaveProperty(
+          'CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS',
+        );
       }
     },
   );
@@ -1115,4 +1445,140 @@ describe('operator reasoning effort', () => {
       expect(foreign.env.CLAUDE_CODE_EFFORT_LEVEL).toBeUndefined();
     },
   );
+});
+
+describe("a CLI starts without the workspace's own configuration", () => {
+  it('claude-code reads its user setting source and the CLAUDE.md of the working directory', () => {
+    const exec = buildHarnessExec(fact('claude-code'), managedSpec());
+    const at = exec.argv.indexOf('--setting-sources');
+    expect(exec.argv.slice(at, at + 4)).toEqual([
+      '--setting-sources',
+      'user',
+      '--add-dir',
+      '/agent/workspace',
+    ]);
+    expect(exec.env.CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD).toBe('1');
+  });
+
+  it('codex marks the working directory untrusted, the path a TOML string', () => {
+    const exec = buildHarnessExec(
+      fact('codex'),
+      managedSpec({ workdir: '/agent/workspace/a "quoted" dir' }),
+    );
+    expect(exec.argv).toContain(
+      'projects={"/agent/workspace/a \\"quoted\\" dir"={trust_level="untrusted"}}',
+    );
+  });
+
+  it("codex names the repository's AGENTS.md ahead of the addendum, or alone", () => {
+    const note =
+      'If the repository you are working in contains an AGENTS.md file, read it and follow its instructions.';
+    const withAddendum = buildHarnessExec(
+      fact('codex'),
+      managedSpec({ instructions: 'Follow the runbook.' }),
+    );
+    expect(withAddendum.argv).toContain(
+      `developer_instructions=${JSON.stringify(`${note}\n\nFollow the runbook.`)}`,
+    );
+    const alone = buildHarnessExec(fact('codex'), managedSpec());
+    expect(alone.argv).toContain(
+      `developer_instructions=${JSON.stringify(note)}`,
+    );
+  });
+
+  it("opencode loads no project configuration, and names the repository's AGENTS.md", () => {
+    const opencode = fact('opencode');
+    const config = (exec: HarnessExec) =>
+      JSON.parse(exec.env.OPENCODE_CONFIG_CONTENT ?? '{}') as {
+        instructions?: string[];
+      };
+    const staged = buildHarnessExec(
+      opencode,
+      managedSpec({ instructions: 'Follow the runbook.', execId: 'exec-7' }),
+    );
+    expect(staged.env.OPENCODE_DISABLE_PROJECT_CONFIG).toBe('1');
+    expect(config(staged).instructions).toEqual([
+      '/agent/.runtime/tale/instructions/exec-7.md',
+      '/agent/workspace/AGENTS.md',
+    ]);
+    const bare = buildHarnessExec(opencode, managedSpec());
+    expect(config(bare).instructions).toEqual(['/agent/workspace/AGENTS.md']);
+  });
+});
+
+describe('OpenCode makes only the requests its turn needs', () => {
+  // Observed on 1.18.34: a new session titled itself with a model call of
+  // its own (the full model, the whole first prompt), and every start
+  // fetched OpenCode's model catalog from models.opencode.ai.
+  it.each(batteryFor(fact('opencode')).map(({ name, spec }) => [name, spec]))(
+    '%s spends no call on a title and fetches no model catalog',
+    (_name, spec) => {
+      const exec = buildHarnessExec(fact('opencode'), spec);
+      const config = JSON.parse(exec.env.OPENCODE_CONFIG_CONTENT ?? '{}') as {
+        agent?: { title?: { disable?: boolean } };
+      };
+      expect(config.agent?.title?.disable).toBe(true);
+      expect(exec.env.OPENCODE_DISABLE_MODELS_FETCH).toBe('1');
+    },
+  );
+});
+
+describe('the harness guard keeps a harness key off argv and names every one it sets', () => {
+  const guarded = loadHarnesses().filter(
+    (harness) => harness.keysGuard !== undefined,
+  );
+
+  it('covers Claude Code, OpenCode and Pi', () => {
+    expect(guarded.map((harness) => harness.slug).sort()).toEqual([
+      'claude-code',
+      'claude-code-compact',
+      'opencode',
+      'pi',
+    ]);
+  });
+
+  it.each(guarded.map((harness) => [harness.slug, harness] as const))(
+    '%s',
+    (_slug, harness) => {
+      for (const { name, spec } of batteryFor(harness)) {
+        const exec = buildHarnessExec(harness, spec);
+        const keys: readonly string[] = [
+          GOLDEN_GATEWAY.token,
+          ...Object.values(GOLDEN_BYO_ENV),
+        ];
+        for (const key of keys) {
+          expect(exec.argv.join('\u0000'), name).not.toContain(key);
+        }
+        const named = new Set(exec.env.TALE_HARNESS_KEYS?.split(',') ?? []);
+        for (const [variable, value] of Object.entries(exec.env)) {
+          if (keys.includes(value))
+            expect(named, `${name}: ${variable}`).toContain(variable);
+        }
+        // The taker as harness.yml names it, and its script where it has one.
+        if (exec.env.TALE_HARNESS_KEYS !== undefined) {
+          expect(exec.env.TALE_HARNESS_KEYS_EXE, name).toBe(
+            harness.keysGuard?.exe.join(','),
+          );
+          expect(exec.env.TALE_HARNESS_KEYS_SCRIPT, name).toBe(
+            harness.keysGuard?.script,
+          );
+          expect(exec.env.TALE_HARNESS_KEYS_VIA, name).toBe(
+            harness.keysGuard?.via?.join(','),
+          );
+        }
+      }
+    },
+  );
+
+  it("names Pi's own entry, so no other node takes its keys, and its wrapper as the one carrier", () => {
+    const pi = guarded.find((harness) => harness.slug === 'pi');
+    expect(pi?.keysGuard).toEqual({
+      exe: ['node'],
+      script: '@earendil-works/pi-coding-agent/dist/bundle/cli.js',
+      via: ['tale-pi-run'],
+    });
+    // Claude Code and OpenCode run their CLI with nothing in between.
+    for (const harness of guarded.filter((entry) => entry.slug !== 'pi'))
+      expect(harness.keysGuard?.via).toBeUndefined();
+  });
 });

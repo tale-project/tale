@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { screen } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -42,8 +42,14 @@ vi.mock('@/app/features/settings/governance/hooks/queries', () => ({
   useLegalHoldByTarget: () => ({ data: mockLegalHold }),
 }));
 
-const { deleteFolderMutate } = vi.hoisted(() => ({
+const { deleteFolderMutate, cancelSync } = vi.hoisted(() => ({
   deleteFolderMutate: vi.fn(),
+  // One spy per source's "Stop syncing": the row picks the door by provider.
+  cancelSync: {
+    onedrive: vi.fn(),
+    google: vi.fn(),
+    webdav: vi.fn(),
+  },
 }));
 
 vi.mock('@tale/ui/use-toast', () => ({
@@ -55,8 +61,18 @@ vi.mock('../hooks/actions', () => ({
 }));
 
 vi.mock('../hooks/mutations', () => ({
-  useCancelOneDriveSync: () => ({ mutateAsync: vi.fn(), isPending: false }),
-  useCancelGoogleDriveSync: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useCancelOneDriveSync: () => ({
+    mutateAsync: cancelSync.onedrive,
+    isPending: false,
+  }),
+  useCancelGoogleDriveSync: () => ({
+    mutateAsync: cancelSync.google,
+    isPending: false,
+  }),
+  useCancelWebdavSync: () => ({
+    mutateAsync: cancelSync.webdav,
+    isPending: false,
+  }),
   useDeleteDocument: () => ({
     mutateAsync: () => new Promise(() => {}),
     isPending: false,
@@ -292,6 +308,75 @@ describe('DocumentRowActions', () => {
       expect(
         screen.getByText('documents.actions.stopSync'),
       ).toBeInTheDocument();
+    });
+  });
+
+  // Each source stops its own sync: a config id belongs to one source's table,
+  // so the wrong door would answer "not found" and leave the sync running.
+  describe('stop sync door', () => {
+    const stopSyncOf = async (sourceProvider: string | undefined) => {
+      const user = userEvent.setup();
+      render(
+        <DocumentRowActions
+          documentId="folder-1"
+          itemType="folder"
+          name="Meetings"
+          sourceProvider={sourceProvider}
+          sourceMode="auto"
+          syncConfigId="cfg-1"
+        />,
+      );
+      await user.click(
+        screen.getByRole('button', { name: 'common.actions.openMenu' }),
+      );
+      await user.click(screen.getByText('documents.actions.stopSync'));
+    };
+
+    beforeEach(() => {
+      for (const spy of Object.values(cancelSync)) {
+        spy.mockReset().mockResolvedValue(null);
+      }
+    });
+
+    it.each([
+      ['webdav_remote', 'webdav'],
+      ['google_drive', 'google'],
+      ['onedrive', 'onedrive'],
+      ['sharepoint', 'onedrive'],
+      [undefined, 'onedrive'],
+    ] as const)(
+      'sends a %s sync to the %s door, and no other',
+      async (sourceProvider, door) => {
+        await stopSyncOf(sourceProvider);
+
+        await waitFor(() =>
+          expect(cancelSync[door]).toHaveBeenCalledWith({ configId: 'cfg-1' }),
+        );
+        for (const [name, spy] of Object.entries(cancelSync)) {
+          if (name !== door) expect(spy).not.toHaveBeenCalled();
+        }
+        expect(toast).toHaveBeenCalledWith({
+          title: 'documents.actions.stopSyncDone',
+          variant: 'success',
+        });
+      },
+    );
+
+    it('says why a sync could not be stopped, once', async () => {
+      cancelSync.webdav.mockRejectedValue(
+        new AppError({ code: 'NOT_FOUND', message: 'No such sync.' }),
+      );
+
+      await stopSyncOf('webdav_remote');
+
+      await waitFor(() =>
+        expect(toast).toHaveBeenCalledWith({
+          title: 'documents.actions.stopSyncFailed',
+          description: 'No such sync.',
+          variant: 'destructive',
+        }),
+      );
+      expect(toast).toHaveBeenCalledTimes(1);
     });
   });
 

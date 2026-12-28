@@ -183,6 +183,7 @@ templates:
     form: 'Cette réponse n’a pas la forme que demande la question.'
     unknownProject: 'Ce projet n’existe pas, ou tu ne peux pas l’ouvrir.'
     unknownMember: 'Cette personne n’est pas membre de l’organisation.'
+    notAllowedMember: 'Tu ne peux nommer que toi-même ici. La connexion NAS d’une personne n’est utilisée que par les automatisations que cette personne, ou un admin, a mises en place.'
     unknownCredential: 'Aucun identifiant de ce nom n’est en service.'
     schedule: 'Cet horaire ne peut jamais lancer d’exécution.'
     choice: 'Choisis l’une des options.'
@@ -504,6 +505,7 @@ trigger:
       reservedKey: 'Retire {keys} : le déclencheur définit ces champs lui-même.'
       tooLarge: 'L’entrée fixe dépasse 16 Kio.'
       unstorableText: 'L’entrée fixe contient un caractère impossible à enregistrer : un caractère NUL ou la moitié d’un emoji.'
+      memberNotAllowed: 'La connexion NAS d’une personne n’est utilisée que par les automatisations que cette personne, ou un admin, a mises en place. Seul ce membre, un propriétaire ou un admin peut modifier l’entrée fixe de ce déclencheur.'
     event:
       required: 'Choisis un événement.'
       unknown: 'Tale ne déclenche pas cet événement.'

@@ -1,0 +1,161 @@
+# Captured from the pinned OpenCode CLI (1.18.34) against a local stand-in
+# for the chat API (2026-11-29). Session/part ids and timestamps are
+# normalized. The provider refused the second request as longer than the
+# model's context window: OpenCode reported the refusal as an error,
+# compacted the conversation (a step that stops, then a synthetic part that
+# asks the model to continue) and finished the turn.
+events:
+  - type: step_start
+    timestamp: 1795000000000
+    sessionID: ses_overflow
+    part:
+      id: prt_overflow_1
+      messageID: msg_overflow_1
+      sessionID: ses_overflow
+      type: step-start
+  - type: tool_use
+    timestamp: 1795000000100
+    sessionID: ses_overflow
+    part:
+      type: tool
+      tool: bash
+      callID: call_1
+      state:
+        status: completed
+        input:
+          command: echo hi
+          description: say hi
+        output: |
+          hi
+        metadata:
+          output: |
+            hi
+          exit: 0
+          truncated: false
+        title: echo hi
+        time:
+          start: 1794999999987
+          end: 1795000000077
+      id: prt_overflow_2
+      sessionID: ses_overflow
+      messageID: msg_overflow_1
+  - type: step_finish
+    timestamp: 1795000000100
+    sessionID: ses_overflow
+    part:
+      id: prt_overflow_3
+      reason: tool-calls
+      messageID: msg_overflow_1
+      sessionID: ses_overflow
+      type: step-finish
+      tokens:
+        total: 110
+        input: 100
+        output: 10
+        reasoning: 0
+        cache:
+          write: 0
+          read: 0
+      cost: 0
+  - type: error
+    timestamp: 1795000000133
+    sessionID: ses_overflow
+    error:
+      name: ContextOverflowError
+      data:
+        message: This model's maximum context length is 200000 tokens. However, your messages resulted in 230000 tokens. Please reduce the length of the messages.
+        responseBody: "{\"error\": {\"message\": \"This model's maximum context length is 200000 tokens. However, your messages resulted in 230000 tokens. Please reduce the length of the messages.\", \"type\": \"invalid_request_error\", \"code\": \"context_length_exceeded\"}}"
+  - type: step_start
+    timestamp: 1795000000162
+    sessionID: ses_overflow
+    part:
+      id: prt_overflow_4
+      messageID: msg_overflow_2
+      sessionID: ses_overflow
+      type: step-start
+  - type: text
+    timestamp: 1795000000162
+    sessionID: ses_overflow
+    part:
+      id: prt_overflow_5
+      messageID: msg_overflow_2
+      sessionID: ses_overflow
+      type: text
+      text: LAB_COMPACTION_SUMMARY
+      time:
+        start: 1795000000146
+        end: 1795000000148
+  - type: step_finish
+    timestamp: 1795000000162
+    sessionID: ses_overflow
+    part:
+      id: prt_overflow_6
+      reason: stop
+      messageID: msg_overflow_2
+      sessionID: ses_overflow
+      type: step-finish
+      tokens:
+        total: 110
+        input: 100
+        output: 10
+        reasoning: 0
+        cache:
+          write: 0
+          read: 0
+      cost: 0
+  - type: text
+    timestamp: 1795000000162
+    sessionID: ses_overflow
+    part:
+      id: prt_overflow_7
+      messageID: msg_overflow_3
+      sessionID: ses_overflow
+      type: text
+      metadata:
+        compaction_continue: true
+      synthetic: true
+      text: |-
+        The previous request exceeded the provider's size limit due to large media attachments. The conversation was compacted and media files were removed from context. If the user was asking about attached images or files, explain that the attachments were too large to process and suggest they try again with smaller or fewer files.
+
+        Continue if you have next steps, or stop and ask for clarification if you are unsure how to proceed.
+      time:
+        start: 1795000000156
+        end: 1795000000156
+  - type: step_start
+    timestamp: 1795000000196
+    sessionID: ses_overflow
+    part:
+      id: prt_overflow_8
+      messageID: msg_overflow_4
+      sessionID: ses_overflow
+      type: step-start
+  - type: text
+    timestamp: 1795000000197
+    sessionID: ses_overflow
+    part:
+      id: prt_overflow_9
+      messageID: msg_overflow_4
+      sessionID: ses_overflow
+      type: text
+      text: LAB_FINAL_ANSWER
+      time:
+        start: 1795000000183
+        end: 1795000000186
+  - type: step_finish
+    timestamp: 1795000000197
+    sessionID: ses_overflow
+    part:
+      id: prt_overflow_10
+      reason: stop
+      messageID: msg_overflow_4
+      sessionID: ses_overflow
+      type: step-finish
+      tokens:
+        total: 110
+        input: 100
+        output: 10
+        reasoning: 0
+        cache:
+          write: 0
+          read: 0
+      cost: 0

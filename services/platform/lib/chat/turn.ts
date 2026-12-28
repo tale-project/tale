@@ -167,6 +167,22 @@ export function fixedLocaleNotice(locale: string): string {
   return `\n\n[Write your entire reply in ${name} (${locale}), whatever language this message is written in — the caller fixed the reply language.]`;
 }
 
+/**
+ * The turn's clock, appended to the newest user message on the wire — the
+ * one fact of the prompt that changes on every turn. It used to open the
+ * system prompt's per-person part, where it made the provider read the
+ * whole conversation after it afresh on every turn: a prefix cache serves
+ * a request only up to its first changed byte. On the newest message, the
+ * system prompt and the history before it are what the person's previous
+ * turn sent, and a provider serves them from its cache. Never stored, like
+ * the other notices: the row keeps what the person typed, so the next turn
+ * reads the message as it was, without the clock. It rides every tool round
+ * of the turn, which shares the turn's one clock.
+ */
+export function turnClockNotice(now: Date): string {
+  return `\n\n[Current time: ${now.toISOString()} (UTC).]`;
+}
+
 // ------------------------------------------------------------------- ports
 
 /** One chunk of model output. A provider that reports real token counts
@@ -199,6 +215,12 @@ export interface ModelCallRequest {
   readonly model: string;
   readonly providerSlug: string;
   readonly system: string;
+  /** `system` in its cacheable parts, in order — the instructions every user
+   * of the agent shares, then the person's own — which joined with a blank
+   * line are `system`. A host whose wire marks what a provider may cache
+   * (Anthropic's breakpoints) marks each; one that caches prefixes on its
+   * own sends `system` as it is. */
+  readonly systemParts?: readonly string[];
   readonly messages: readonly ChatMessage[];
   /** The tool definitions to put on the wire. Absent means the model is not
    * offered tools for this call. */
@@ -430,6 +452,9 @@ export interface UsageLedgerEntry {
   /** The prompt-cache hits among `inputTokens`, when the provider reported
    * them — priced at the catalog's cache-hit rate by the ledger. */
   readonly cachedInputTokens?: number;
+  /** The prompt-cache writes among `inputTokens`, when the provider bills
+   * them apart — priced at the catalog's cache-write rate by the ledger. */
+  readonly cacheWriteInputTokens?: number;
   /** The projects the spend belongs to — a chat's thread's, an automation
    * step's run's: it is theirs too, which their `project` budget rules
    * measure. */
@@ -728,7 +753,8 @@ function assembleTurnContext(
   const appendix =
     (request.audioTranscriptAppendix ?? '') +
     (request.attachmentAppendix ?? '') +
-    (request.localeFixed === true ? fixedLocaleNotice(request.locale) : '');
+    (request.localeFixed === true ? fixedLocaleNotice(request.locale) : '') +
+    turnClockNotice(now);
   const modelFacingText =
     appendix.length > 0 ? filteredUserText + appendix : filteredUserText;
   const history: ChatMessage[] = [
@@ -759,7 +785,6 @@ function assembleTurnContext(
     ...(request.chosenSkills !== undefined && request.chosenSkills.length > 0
       ? { chosenSkills: request.chosenSkills }
       : {}),
-    now,
     history,
     ...(request.historyOmittedCount !== undefined
       ? { historyOmittedCount: request.historyOmittedCount }
@@ -981,6 +1006,9 @@ async function streamWithOutputGuardrails(
       model: request.model.id,
       providerSlug: request.model.provider,
       system: context.system,
+      systemParts: [context.stablePrefix, context.volatileSuffix].filter(
+        (part) => part.length > 0,
+      ),
       messages: round.messages,
       ...(round.tools !== undefined ? { tools: round.tools } : {}),
       ...(round.toolsWithheld === true ? { toolsWithheld: true } : {}),
@@ -1204,22 +1232,34 @@ export const CAP_WITHHELD_CALL_OUTPUT = {
  * of the input (`cachedInputTokens`, what the provider reported as
  * prompt-cache hits) bills at the catalog's cache-hit price when it has one
  * — every vendor that reports hits discounts them, some a hundredfold —
- * and at the input rate otherwise. */
+ * and at the input rate otherwise. The share the provider wrote to its cache
+ * (`cacheWriteInputTokens`, which Anthropic bills apart and above the input
+ * rate) bills at the catalog's cache-write price when it has one, and at the
+ * input rate otherwise. */
 export function estimateCostCents(
   inputTokens: number,
   outputTokens: number,
   pricing: ModelCatalogEntry['pricing'] | undefined,
   cachedInputTokens = 0,
+  cacheWriteInputTokens = 0,
 ): number {
   if (!pricing) return 0;
-  // Clamped: a provider payload that reports more hits than input tokens
-  // must not bill negative input.
+  // Clamped: a provider payload that reports more hits (or writes) than input
+  // tokens must not bill negative input.
   const cached = Math.min(Math.max(cachedInputTokens, 0), inputTokens);
+  const written = Math.min(
+    Math.max(cacheWriteInputTokens, 0),
+    inputTokens - cached,
+  );
   const cacheReadCentsPerMillion =
     pricing.cacheReadCentsPerMillion ?? pricing.inputCentsPerMillion;
+  const cacheWriteCentsPerMillion =
+    pricing.cacheWriteCentsPerMillion ?? pricing.inputCentsPerMillion;
   const cents =
-    ((inputTokens - cached) / 1_000_000) * pricing.inputCentsPerMillion +
+    ((inputTokens - cached - written) / 1_000_000) *
+      pricing.inputCentsPerMillion +
     (cached / 1_000_000) * cacheReadCentsPerMillion +
+    (written / 1_000_000) * cacheWriteCentsPerMillion +
     (outputTokens / 1_000_000) * pricing.outputCentsPerMillion;
   // Rounded to a millionth of a cent: the doubles the rates produce carry
   // binary noise (`0.042601999999999994`) that reached the wire and the
@@ -1262,6 +1302,7 @@ function roundUsage(
   input: number;
   output: number;
   cached?: number;
+  cacheWrite?: number;
   reasoning?: number;
   estimated: boolean;
 } {
@@ -1269,6 +1310,9 @@ function roundUsage(
   const detail = {
     ...(reported?.cachedInputTokens !== undefined
       ? { cached: reported.cachedInputTokens }
+      : {}),
+    ...(reported?.cacheWriteInputTokens !== undefined
+      ? { cacheWrite: reported.cacheWriteInputTokens }
       : {}),
     ...(reported?.reasoningTokens !== undefined
       ? { reasoning: reported.reasoningTokens }
@@ -1312,6 +1356,7 @@ interface RoundSum {
   input: number;
   output: number;
   cached?: number;
+  cacheWrite?: number;
   reasoning?: number;
   estimated?: true;
 }
@@ -1330,6 +1375,9 @@ function summedUsage(
     ...(summed.cached !== undefined
       ? { cachedInputTokens: summed.cached }
       : {}),
+    ...(summed.cacheWrite !== undefined
+      ? { cacheWriteInputTokens: summed.cacheWrite }
+      : {}),
     ...(summed.reasoning !== undefined
       ? { reasoningTokens: summed.reasoning }
       : {}),
@@ -1340,6 +1388,7 @@ function summedUsage(
             summed.output,
             pricing,
             summed.cached,
+            summed.cacheWrite,
           ),
         }
       : {}),
@@ -1372,6 +1421,9 @@ async function recordUsage(
     totalTokens: usage.totalTokens,
     ...(usage.cachedInputTokens !== undefined
       ? { cachedInputTokens: usage.cachedInputTokens }
+      : {}),
+    ...(usage.cacheWriteInputTokens !== undefined
+      ? { cacheWriteInputTokens: usage.cacheWriteInputTokens }
       : {}),
   });
 }
@@ -1675,6 +1727,9 @@ export async function runTurn(
     summed.output += round.output;
     if (round.cached !== undefined) {
       summed.cached = (summed.cached ?? 0) + round.cached;
+    }
+    if (round.cacheWrite !== undefined) {
+      summed.cacheWrite = (summed.cacheWrite ?? 0) + round.cacheWrite;
     }
     if (round.reasoning !== undefined) {
       summed.reasoning = (summed.reasoning ?? 0) + round.reasoning;

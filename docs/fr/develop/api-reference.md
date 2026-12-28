@@ -59,7 +59,7 @@ Une personne appartenant à une seule organisation peut omettre l'en-tête d'org
 | Slug inconnu, ou valeur qui ne peut pas être un slug | `404 ORG_SLUG_INVALID` |
 | Organisation existante sans appartenance, ou avec une appartenance désactivée | `403 ORG_FORBIDDEN` |
 | Appartenance, mais clé personnelle dont un propriétaire ou un admin y a bloqué le titulaire | `403 API_KEY_BLOCKED` |
-| Appartenance, mais clé personnelle dont le détenteur ne peut pas y détenir de clé | `403 API_KEY_NOT_ADMITTED` (contrat 3.54.0) |
+| Appartenance, mais clé personnelle dont le détenteur ne peut pas y détenir de clé | `403 API_KEY_NOT_ADMITTED` (contrat 3.56.0) |
 | Appartenance valide qui admet la clé | La requête continue avec cette organisation et ce rôle |
 
 Chacun de ces refus liste dans `data.organizations` les organisations que tu peux sélectionner, sous forme de paires `slug` et `name`. Les appartenances désactivées en sont exclues, ainsi que les organisations qui ont bloqué son titulaire ou n’admettent pas la clé ; s'il n'en reste aucune, la liste est vide. Relance la requête avec l'un des slugs listés.
@@ -844,7 +844,7 @@ Les jours de la semaine comptent à partir de 0 pour dimanche. Une heure locale 
 
 Chaque type accepte aussi `enabled` (absent, il vaut `true`) et `input`, une entrée fixe : un objet JSON d’au plus 16 KiB que reçoit chaque exécution lancée par le déclencheur, ses propres champs `trigger`, `firedAt`, `event` et `payload` étant placés par-dessus — elle ne peut pas les nommer. Ce sont de simples données ; un modèle qu’elle contient arrive sous forme de texte. Le `PUT` remplace tout le déclencheur : un champ omis est réinitialisé.
 
-Un déclencheur qui enfreint une règle ou ne pourrait jamais se déclencher donne **400**, `AUTOMATION_TRIGGER_INVALID`, chaque problème figurant dans `data.issues` sous la forme `{ "path", "code", "message" }` : ni `repeat` ni `cron`, ou les deux (`schedule.cron_or_repeat`) ; une expression cron sans occurrence, y compris un jour qu’aucun mois nommé n’a (`0 0 30 2 *`) ; une heure qui n’est pas écrite `HH:MM`, plus de douze heures, un intervalle que la règle ne propose pas, un jour que le mois n’a jamais, ou une plage où aucun démarrage ne tombe ; un fuseau vide ou non IANA ; une entrée fixe qui n’est pas un objet, nomme l’un des champs propres au déclencheur ou dépasse 16 KiB ; un événement que la plateforme n’émet pas.
+Un déclencheur qui enfreint une règle ou ne pourrait jamais se déclencher donne **400**, `AUTOMATION_TRIGGER_INVALID`, chaque problème figurant dans `data.issues` sous la forme `{ "path", "code", "message" }` : ni `repeat` ni `cron`, ou les deux (`schedule.cron_or_repeat`) ; une expression cron sans occurrence, y compris un jour qu’aucun mois nommé n’a (`0 0 30 2 *`) ; une heure qui n’est pas écrite `HH:MM`, plus de douze heures, un intervalle que la règle ne propose pas, un jour que le mois n’a jamais, ou une plage où aucun démarrage ne tombe ; un fuseau vide ou non IANA ; une entrée fixe qui n’est pas un objet, nomme l’un des champs propres au déclencheur ou dépasse 16 KiB ; une entrée fixe qui, dans une automatisation avec une étape **Projets issus de dossiers**, désigne un membre et diffère de celle enregistrée, sauf si tu es ce membre, Propriétaire ou Admin (`input.member_not_allowed`) ; un événement que la plateforme n’émet pas.
 
 Chaque type accepte uniquement ses propres champs : `cron`, `repeat`, `startDate`, `timezone` et `catchUp` pour `schedule`, `event` pour `event`, `rotateToken` pour `webhook`, ainsi que `enabled` et `input` pour tous. Un champ d’un autre type donne **400**, `INVALID_BODY`, et figure dans `data.issues`. Un webhook ne peut donc pas conserver implicitement une planification.
 
@@ -1374,6 +1374,8 @@ Un projet porte son audience dans `teamIds` : les équipes qui peuvent le voir ;
 `externalItemId` contient l’identifiant du projet dans ton système externe, par exemple celui de la fiche CRM. Tale traite cette chaîne comme une valeur opaque, unique dans l’organisation.
 
 Avant de stocker ou comparer la valeur, Tale retire les espaces de début et de fin et applique la normalisation Unicode NFC. Un identifiant transmis en NFD par macOS retrouve donc celui enregistré en NFC depuis un CSV. Un saut de ligne final provenant d’une variable shell ne crée pas de doublon.
+
+Un préfixe n’est pas à toi : une clé qui commence par `webdav-folder:` appartient à la plateforme, qui la donne aux projets que l’automatisation décrite dans [Transformer chaque dossier de ton NAS en projet](/fr/platform/automations/projects-from-folders) tient pour les dossiers d’un NAS. La création d’un projet et le changement de son identifiant refusent une telle valeur avec le code 400 `PROJECT_EXTERNAL_ITEM_ID_INVALID`, si bien qu’un projet créé à la main ne prend jamais la place du projet d’un dossier.
 
 Si d’anciens projets avaient des identifiants différents uniquement par leur normalisation Unicode, la migration a conservé l’identifiant du projet portant la forme canonique et effacé celui des doublons. Pour réattribuer un identifiant à l’un de ces projets, utilise `PATCH /api/v1/projects/{id}`.
 

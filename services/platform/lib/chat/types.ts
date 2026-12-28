@@ -121,6 +121,10 @@ export interface TurnUsage {
   readonly totalTokens: number;
   /** Input tokens served from the provider's prompt cache, when reported. */
   readonly cachedInputTokens?: number;
+  /** Input tokens the provider wrote to its prompt cache, when it bills them
+   * apart (Anthropic, at its cache-write price) — a share of `inputTokens`,
+   * never of `cachedInputTokens`. */
+  readonly cacheWriteInputTokens?: number;
   /** Output tokens the model spent reasoning ("thinking"), when the provider
    * reports them separately (Anthropic bills thinking inside
    * `output_tokens` and has no such count). */

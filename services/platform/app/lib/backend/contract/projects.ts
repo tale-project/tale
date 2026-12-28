@@ -7,12 +7,14 @@
  * actually serve them.
  */
 
-import type { DispatchServingAgent } from '@tale/shared/schemas/project-dispatch';
+import type { DispatchServingAgents } from '@tale/shared/schemas/project-dispatch';
 import type {
   ProjectChatAgent,
   SetProjectChatAgentInput,
 } from '@tale/shared/schemas/projects';
 import type { SetProjectTaskReviewerInput } from '@tale/shared/schemas/task-review';
+
+import type { DocumentSyncHealth } from '@/types/documents';
 
 /** One agent a project chat may answer as: one of the project's own agents,
  * never its standard agent. */
@@ -226,12 +228,13 @@ export interface ProjectsContract {
     args: { organizationId: string; projectId: string };
     returns: { orgWide: boolean; userIds: string[] };
   };
-  /** The agents other projects' dispatches put to work on this project's
-   * board now: the board names them and offers them to assign and review. */
+  /** The other projects' agents this project's board names: those their
+   * dispatches put to work on it now, which it also offers to assign and
+   * review, and those only its history holds. */
   'projects/queries:listServingAgents': {
     kind: 'query';
     args: { organizationId: string; projectId: string };
-    returns: DispatchServingAgent[];
+    returns: DispatchServingAgents;
   };
   'projects/queries:listProjectAgents': {
     kind: 'query';
@@ -331,7 +334,22 @@ export interface ProjectsContract {
   'projects/queries:listProjectFolders': {
     kind: 'query';
     args: { organizationId: string; projectId: string };
-    returns: Array<{ _id: string; name: string; parentId: undefined | string }>;
+    returns: Array<{
+      _id: string;
+      name: string;
+      parentId: undefined | string;
+      /** A folder the project's sync fills: the sync's to keep, so the row
+       * offers no delete. */
+      inSyncedTree?: boolean;
+    }>;
+  };
+  /** How the project's sync is doing, for anyone who can read the project;
+   * `null` when it has none that is syncing. The project's, not a folder's:
+   * its files sit at the project's root with no folder of their own. */
+  'projects/queries:getProjectSync': {
+    kind: 'query';
+    args: { organizationId: string; projectId: string };
+    returns: DocumentSyncHealth | null;
   };
   'projects/queries:listProjects': {
     kind: 'query';

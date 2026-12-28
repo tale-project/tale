@@ -1,5 +1,6 @@
 import type { Sql, TransactionSql } from 'postgres';
 
+import { sanitizeUntrustedField } from '../../../lib/shared/sanitize-untrusted-field.ts';
 import { canonicalExternalKey } from '../../../lib/shared/utils/external-key.ts';
 import {
   FOLDER_NAME_MAX,
@@ -18,10 +19,31 @@ import { audienceMirror, normalizeTeamIds } from '../../core/lib/audience.ts';
  *
  * Everything here is hub-exact: auto-vivification and path resolution are
  * Knowledge Hub concepts and must never match — or write into — a project
- * folder that shares (org, parent, name).
+ * folder that shares (org, parent, name). The project twins
+ * (`getOrCreateProjectFolderPath`, `findProjectChild`) are project-exact the
+ * same way: they match and write only the folders of the project they are
+ * given, never a hub folder and never another project's.
  */
 
 export const MAX_FOLDER_DEPTH = 20;
+
+/** The most a log line says of a folder name, and of a whole path. */
+const LOG_NAME_CHARS = 200;
+const LOG_PATH_CHARS = 400;
+
+/**
+ * The line a walk logs when it stops at a segment no folder can be named:
+ * the names are a server's text (a synced folder is named by whoever may
+ * write to the share), so the segment and the path are one short line
+ * whatever they held, and cannot make lines of their own in the log.
+ */
+function invalidSegmentLine(
+  walk: string,
+  segment: string,
+  pathSegments: readonly string[],
+): string {
+  return `[folders] ${walk} stopped at invalid segment "${sanitizeUntrustedField(segment, LOG_NAME_CHARS)}" in path [${sanitizeUntrustedField(pathSegments.join('/'), LOG_PATH_CHARS)}]`;
+}
 
 /** Why a folder name was refused — each reason has the one sentence a
  * refusal shows a person, so `FOLDER_NAME_INVALID` says what to fix. */
@@ -165,7 +187,11 @@ export async function getOrCreateHubFolderPath(
     } catch (error) {
       if (!(error instanceof FolderNameError)) throw error;
       console.warn(
-        `[folders] getOrCreateHubFolderPath stopped at invalid segment "${segment}" in path [${args.pathSegments.join('/')}]`,
+        invalidSegmentLine(
+          'getOrCreateHubFolderPath',
+          segment,
+          args.pathSegments,
+        ),
       );
       break;
     }
@@ -228,19 +254,153 @@ export async function findHubFolderByPath(
 }
 
 /**
+ * A direct child of a PROJECT folder (or of the project's root) by name, with
+ * the spelling it is stored under. A project's sibling names are unique
+ * case-folded, in the schema (`folders_project_sibling_name`), so the match
+ * folds too: `Invoices` is the folder a sync that names `invoices` means. The
+ * fold is Postgres's, on both sides, because it is the index's: a name folded
+ * in JavaScript differs from it for `İstanbul` and for a capital final
+ * sigma, finds nothing where the index holds the folder, and the insert that
+ * follows writes nothing. The sync's folder walk and the REST get-or-create's
+ * lookup read the rule here. `createFolder`, `renameFolder` and the setup
+ * folder lookup of a task intake read it in statements of their own and fold
+ * the same way, `lower(name) = lower($)`: a reader that folded in JavaScript
+ * would find a folder the others cannot, or miss one the index holds.
+ */
+export async function findProjectChild(
+  db: Sql | TransactionSql,
+  organizationId: string,
+  projectId: string,
+  parentId: string | undefined,
+  name: string,
+): Promise<{ id: string; name: string } | undefined> {
+  const rows = await db<{ id: string; name: string }[]>`
+    SELECT id, name FROM app.folders
+    WHERE org_id = ${organizationId} AND project_id = ${projectId}
+      AND parent_id IS NOT DISTINCT FROM ${parentId ?? null}
+      AND lower(name) = lower(${name})
+    LIMIT 1
+  `;
+  return rows[0];
+}
+
+/**
+ * GET-OR-CREATE a folder chain inside one PROJECT's tree — the project twin of
+ * {@link getOrCreateHubFolderPath}, with the same contract: a sync's
+ * per-item error handling relies on partial creation, so it stops (with a
+ * warn) at the first invalid segment and throws only on a depth-cap breach.
+ * A project folder carries no team (the project decides who sees it), and
+ * two writers creating the same folder end up with one: the insert arbitrates
+ * on the sibling index and the loser reads the winner's row.
+ */
+export async function getOrCreateProjectFolderPath(
+  db: Sql | TransactionSql,
+  args: {
+    organizationId: string;
+    projectId: string;
+    pathSegments: string[];
+    createdBy?: string;
+    /** Roots the walk, so the chain sits under this project folder. */
+    parentId?: string;
+  },
+): Promise<string | undefined> {
+  const segments = args.pathSegments.filter((s) => s.trim().length > 0);
+  if (segments.length === 0) return undefined;
+  const baseDepth =
+    args.parentId === undefined ? 0 : await hubFolderDepth(db, args.parentId);
+  if (baseDepth + segments.length > MAX_FOLDER_DEPTH) {
+    throw new Error(
+      `Folder path exceeds the depth cap (${MAX_FOLDER_DEPTH}): ${segments.join('/')}`,
+    );
+  }
+
+  let parentId: string | undefined = args.parentId;
+  for (const segment of segments) {
+    let validName: string;
+    try {
+      validName = validateFolderName(segment);
+    } catch (error) {
+      if (!(error instanceof FolderNameError)) throw error;
+      console.warn(
+        invalidSegmentLine(
+          'getOrCreateProjectFolderPath',
+          segment,
+          args.pathSegments,
+        ),
+      );
+      break;
+    }
+
+    let id = (
+      await findProjectChild(
+        db,
+        args.organizationId,
+        args.projectId,
+        parentId,
+        validName,
+      )
+    )?.id;
+    if (id === undefined) {
+      const inserted = await db<{ id: string }[]>`
+        INSERT INTO app.folders (
+          org_id, name, parent_id, project_id, created_by, created_at_ms
+        ) VALUES (
+          ${args.organizationId}, ${validName}, ${parentId ?? null},
+          ${args.projectId}, ${args.createdBy ?? null}, ${Date.now()}
+        )
+        ON CONFLICT (org_id, project_id, (coalesce(parent_id, '')), (lower(name)))
+          WHERE project_id IS NOT NULL
+          DO NOTHING
+        RETURNING id
+      `;
+      id =
+        inserted[0]?.id ??
+        (
+          await findProjectChild(
+            db,
+            args.organizationId,
+            args.projectId,
+            parentId,
+            validName,
+          )
+        )?.id;
+    }
+    if (id === undefined) throw new Error('Folder insert failed');
+    parentId = id;
+  }
+  return parentId;
+}
+
+interface ReapStep {
+  organizationId: string;
+  parentId: string | null;
+  projectId: string | null;
+}
+
+/**
  * Walk up from `startFolderId` and delete folders with no remaining
  * documents and no child folders, stopping at (and never deleting)
  * `stopAtFolderId` — the sync-reconcile reap for a subtree emptied by a
  * prune. Aborts safely (warn, no delete) when the walk would escape the
  * sync subtree: an org mismatch, or reaching the hub root without hitting
  * the stop boundary.
+ *
+ * A PROJECT's sync has no folder of its own to stop at: its folders hang
+ * from the project's root, so without a `stopAtFolderId` the walk goes up to
+ * and including the folder at the top, and ends there. It stops, as ever, at
+ * the first folder that still holds a document or another folder — a
+ * person's file or folder in the tree is never reaped. Given the `projectId`,
+ * it also stops, with a warn, at the first folder that is not that project's
+ * (the library's, or another project's): a project's sync reaps inside its own
+ * tree and nowhere else.
  */
 export async function reapEmptyAncestorFolders(
   db: Sql | TransactionSql,
   args: {
     organizationId: string;
     startFolderId: string;
-    stopAtFolderId: string;
+    stopAtFolderId?: string;
+    projectId?: string;
   },
 ): Promise<void> {
   let currentId: string | undefined = args.startFolderId;
@@ -249,14 +409,12 @@ export async function reapEmptyAncestorFolders(
   while (currentId !== undefined && depth < MAX_FOLDER_DEPTH) {
     if (currentId === args.stopAtFolderId) return;
 
-    const rows: { organizationId: string; parentId: string | null }[] =
-      await db<{ organizationId: string; parentId: string | null }[]>`
-      SELECT org_id AS "organizationId", parent_id AS "parentId"
+    const rows: ReapStep[] = await db<ReapStep[]>`
+      SELECT org_id AS "organizationId", parent_id AS "parentId",
+             project_id AS "projectId"
       FROM app.folders WHERE id = ${currentId} LIMIT 1
     `;
-    const folder:
-      | { organizationId: string; parentId: string | null }
-      | undefined = rows[0];
+    const folder: ReapStep | undefined = rows[0];
     if (!folder) return;
     if (folder.organizationId !== args.organizationId) {
       console.warn(
@@ -264,7 +422,13 @@ export async function reapEmptyAncestorFolders(
       );
       return;
     }
-    if (folder.parentId === null) {
+    if (args.projectId !== undefined && folder.projectId !== args.projectId) {
+      console.warn(
+        `[folders] reapEmptyAncestorFolders reached ${currentId}, which is not in project ${args.projectId}; aborting`,
+      );
+      return;
+    }
+    if (folder.parentId === null && args.stopAtFolderId !== undefined) {
       console.warn(
         `[folders] reapEmptyAncestorFolders reached root ${currentId} without hitting stopAt=${args.stopAtFolderId}; aborting`,
       );
@@ -285,7 +449,7 @@ export async function reapEmptyAncestorFolders(
     if (docs.length > 0) return;
 
     await db`DELETE FROM app.folders WHERE id = ${currentId}`;
-    currentId = folder.parentId;
+    currentId = folder.parentId ?? undefined;
     depth++;
   }
 

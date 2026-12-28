@@ -193,6 +193,13 @@ export type ExecutionConstraints = z.infer<typeof executionConstraintsSchema>;
  *  - `subscription-broker` — an external broker endpoint polled for ROTATING
  *    OAuth tokens (the credential row stores endpoint + mapping +
  *    selection); same forced-execution constraints.
+ *  - `device-login` — NO secret at all: the credential turns this provider
+ *    run on a connected sandbox device and uses that device's own harness
+ *    sign-in (`tale sandbox login <harness>`; the token never leaves the
+ *    device). Same forced-execution constraints and target variable as
+ *    `subscription-key`; a turn hands the harness the sentinel
+ *    `tale-device-login:<harness>` in that variable, which the device swaps
+ *    for its own token.
  *
  * Both subscription flavors may declare `imageInputs`: what the endpoint the
  * subscription rides DOES with image content blocks. `forwarded` (the
@@ -231,6 +238,16 @@ const providerAuthMethodSchema = z.discriminatedUnion('method', [
       /** Vendor account identity required by subscription runtimes such as Codex. */
       accountIdVar: envKeyNameSchema.optional(),
       imageInputs: subscriptionImageInputsSchema.optional(),
+      constraints: executionConstraintsSchema,
+    })
+    .strict(),
+  z
+    .object({
+      method: z.literal('device-login'),
+      /** The harness env var the device sign-in sentinel is delivered under,
+       * mirroring the `subscription-key` entry (Anthropic's OAuth token rides
+       * `CLAUDE_CODE_OAUTH_TOKEN`). */
+      targetEnvVar: envKeyNameSchema.optional(),
       constraints: executionConstraintsSchema,
     })
     .strict(),
@@ -378,6 +395,7 @@ export const providerCredentialCreateSchema = z.object({
     'env',
     'subscription-key',
     'subscription-broker',
+    'device-login',
   ]),
   name: z.string().min(1).max(120),
   secret: z.string().max(100_000).optional(),
@@ -647,6 +665,19 @@ export const modelCatalogEntrySchema = z
       .object({
         dimensions: z.number().int().min(1).max(16_000),
         recommended: z.boolean().optional(),
+        /** An OpenRouter entry's endpoints, by OpenRouter's provider slug,
+         * that accept only the listed widths for this model (SiliconFlow
+         * serves Qwen3 Embedding 8B at a fixed set of widths, while its other
+         * endpoints shorten to any). OpenRouter balances a request across a
+         * model's endpoints, so the embedder of an organization whose width
+         * is not in an endpoint's set tells OpenRouter to skip that endpoint
+         * (`provider.ignore`); an organization at a listed width keeps it. */
+        fixedWidthEndpoints: z
+          .record(
+            z.string().regex(/^[a-z0-9][a-z0-9-]*$/),
+            z.array(z.number().int().min(1).max(16_000)).nonempty(),
+          )
+          .optional(),
       })
       .strict()
       .optional(),
@@ -879,7 +910,13 @@ export type BrokerCredentialData = z.infer<typeof brokerCredentialDataSchema>;
 //                       '' when it is unknown or not below the exec's
 //                       `contextWindow.below` gate (never an error: a CLI
 //                       reads the empty value as unset)
+//   ${model.maxOutputTokens}
+//                       the most tokens one answer of the model may take, as
+//                       its catalog entry says (never more than its effective
+//                       context window), or '' when the catalog names none
+//                       (never an error, like the window)
 //   ${workdir}          the session working directory
+//   ${workdir.toml}     the session working directory as a TOML string
 //   ${execId}           the platform exec id of the turn
 //   ${prompt}           the turn prompt
 //   ${vision.model}     the vision lane's gateway model (the in-image
@@ -930,11 +967,24 @@ const flagSchema = z.string().min(1).max(64);
 const envTemplateMapSchema = z.record(envKeyNameSchema, z.string().max(4096));
 
 /**
- * Condition atoms gating a conditional doc fragment or envelope doc; a
- * `when` list is an AND over its atoms. `managed`/`byo` follow the spec's
- * credential mode; `model`/`no-model` whether a model was resolved.
+ * Condition atoms gating a conditional doc fragment, envelope doc or value
+ * (`$when`); a `when` list is an AND over its atoms. `managed`/`byo` follow
+ * the spec's credential mode; `model`/`no-model` whether a model was
+ * resolved; `model-images` whether the serving model reads images itself
+ * (no vision polyfill reads them for it); `model-reasoning` whether it can
+ * be told how hard to think on a turn that carries tools (its catalog entry
+ * declares a reasoning knob, and the endpoint does not refuse one with
+ * tools).
  */
-const execConditionSchema = z.enum(['managed', 'byo', 'model', 'no-model']);
+const execConditionSchema = z.enum([
+  'managed',
+  'byo',
+  'model',
+  'no-model',
+  'model-images',
+  'model-reasoning',
+]);
+type ExecCondition = z.infer<typeof execConditionSchema>;
 const whenSchema = z.array(execConditionSchema).min(1);
 
 /** Dotted key path inside a config document (`model.maxSessionTurns`,
@@ -952,31 +1002,51 @@ const docPathSchema = z
  * `{ $number: '${model.contextWindow}' }` is the model's context window. It
  * becomes the whole number its template resolves to, and nothing when that
  * is empty (an unknown window): its key, or its array slot, is left out, so
- * the CLI keeps its own default. Any other text is a config defect. */
-type DocNumberTemplate = { $number: string };
+ * the CLI keeps its own default. With a `default`
+ * (`{ $number: '${model.contextWindow}', default: 200000 }`) an empty
+ * template becomes that number instead, for a CLI whose own default must not
+ * apply. Any other text is a config defect. */
+type DocNumberTemplate = { $number: string; default?: number };
 const docNumberTemplateSchema = z
-  .object({ $number: z.string().min(1).max(4096) })
+  .object({
+    $number: z.string().min(1).max(4096),
+    /** A whole number, as the template's own text must be. */
+    default: z.number().int().nonnegative().optional(),
+  })
   .strict();
 
-/** A key of a `set` tree. `$number` is the number template's alone. */
+/** A key of a `set` tree. `$number` and `$when` are templates' alone. */
 const docKeySchema = z
   .string()
   .min(1)
   .max(200)
-  .refine((key) => key !== '$number', {
-    message: '`$number` is a number template, not a key',
+  .refine((key) => key !== '$number' && key !== '$when', {
+    message: '`$number` and `$when` are templates, not keys',
   });
+
+/** A value a CLI's config takes only when the build meets conditions:
+ * `{ $when: [model-images], value: [text, image], else: [text] }` becomes
+ * `value` when every atom of `$when` holds, and `else` when one does not —
+ * without an `else`, nothing: its key, or its array slot, is left out, so
+ * the CLI keeps its own default. Both are trees like any other. */
+type DocWhenValue = {
+  $when: ExecCondition[];
+  value: DocValue;
+  else?: DocValue;
+};
 
 /** JSON-shaped literal tree for `set` fragments. Strings — keys included —
  * go through placeholder substitution; a number template
- * ({@link DocNumberTemplate}) becomes the number it resolves to; everything
- * else is verbatim. */
+ * ({@link DocNumberTemplate}) becomes the number it resolves to, and a
+ * conditional value ({@link DocWhenValue}) the branch its conditions pick;
+ * everything else is verbatim. */
 type DocValue =
   | string
   | number
   | boolean
   | null
   | DocNumberTemplate
+  | DocWhenValue
   | DocValue[]
   | { [key: string]: DocValue };
 const docValueSchema: z.ZodType<DocValue> = z.lazy(() =>
@@ -986,6 +1056,13 @@ const docValueSchema: z.ZodType<DocValue> = z.lazy(() =>
     z.boolean(),
     z.null(),
     docNumberTemplateSchema,
+    z
+      .object({
+        $when: whenSchema,
+        value: docValueSchema,
+        else: docValueSchema.optional(),
+      })
+      .strict(),
     z.array(docValueSchema),
     z.record(docKeySchema, docValueSchema),
   ]),
@@ -999,7 +1076,7 @@ const docValueSchema: z.ZodType<DocValue> = z.lazy(() =>
  * order is first-insertion order, which the byte-exact golden fixtures pin.
  *
  *  - `set`: merge a literal tree (optionally gated by `when`), its number
- *    templates resolved first.
+ *    templates and conditional values resolved first.
  *  - `maxTurns`: set the fixed runaway backstop (`DEFAULT_MAX_TURNS`) as a
  *    number at `path`.
  *  - `mcpServers`: mount the requested MCP servers at `path` — the
@@ -1020,7 +1097,8 @@ const docValueSchema: z.ZodType<DocValue> = z.lazy(() =>
  *    them inside its code-mode scripts).
  *  - `instructionsRef`: when instructions are staged as a file
  *    (`stagedInstructions`), set `path` to `[prefix + stagedPath]` so the
- *    CLI discovers the staged file.
+ *    CLI discovers the staged file, followed by the `also` files (placeholder
+ *    templates), which are listed even when nothing is staged.
  */
 const docFragmentSchema = z.union([
   z
@@ -1058,7 +1136,11 @@ const docFragmentSchema = z.union([
   z
     .object({
       instructionsRef: z
-        .object({ path: docPathSchema, prefix: z.string().min(1).max(200) })
+        .object({
+          path: docPathSchema,
+          prefix: z.string().min(1).max(200),
+          also: z.array(z.string().min(1).max(200)).max(8).optional(),
+        })
         .strict(),
     })
     .strict(),
@@ -1165,7 +1247,9 @@ const argvSlotSchema = z.union([
         .object({
           flag: flagSchema,
           configKey: z.string().min(1).max(128).optional(),
-          transform: z.enum(['claude-house-rules']).optional(),
+          transform: z
+            .enum(['claude-house-rules', 'workspace-agents-md'])
+            .optional(),
         })
         .strict(),
     })
@@ -1412,6 +1496,53 @@ export const harnessDefinitionSchema = z
       .refine((keys) => new Set(keys).size === keys.length, {
         message: 'credentialEnvKeys must be unique',
       }),
+    /**
+     * The program of the exec that takes the turn's keys on a descriptor
+     * instead of in its environment, by the name of its executable
+     * (`/proc/self/exe`): the CLI itself, past any wrapper or interpreter
+     * shebang that runs first. Where the runtime image carries the harness
+     * guard (`services/sandbox-runtime/daemon/harness-guard`), runnerd moves
+     * the exec's key variables onto a descriptor, and the guard, loaded into
+     * that program alone, makes it non-dumpable before it puts them in its
+     * environment: no other process of the session's uid reads them from
+     * its `/proc` entries. Its children still inherit them.
+     *
+     * `script`, for a CLI an interpreter runs (`node`), names the script it
+     * must run: the end of the real path of the interpreter's first
+     * argument, past the launcher's links. Any other program of that
+     * interpreter, run before or beside the CLI, does not get them.
+     *
+     * `via` names the wrappers the exec runs before the CLI, which carry the
+     * keys' descriptor on to it: an executable's name, or the name of the
+     * script an interpreter runs (Pi's `tale-pi-run`). The guard makes each
+     * non-dumpable as it starts, and closes the descriptor in any program it
+     * finds holding it that is neither a carrier nor the CLI; runnerd then
+     * ends the exec, as it ends one whose CLI never took the keys.
+     */
+    keysGuard: z
+      .object({
+        exe: z
+          .array(z.string().regex(/^[A-Za-z0-9._+-]{1,64}$/))
+          .min(1)
+          .max(4),
+        script: z
+          .string()
+          .max(256)
+          .regex(/^[A-Za-z0-9._@+-]+(\/[A-Za-z0-9._@+-]+)*$/)
+          .refine(
+            (path) =>
+              path.split('/').every((part) => part !== '.' && part !== '..'),
+            'A script path names no . or .. segment',
+          )
+          .optional(),
+        via: z
+          .array(z.string().regex(/^[A-Za-z0-9._+-]{1,64}$/))
+          .min(1)
+          .max(4)
+          .optional(),
+      })
+      .strict()
+      .optional(),
     /**
      * The wire the CLI speaks to the platform gateway on the managed lane
      * (see {@link harnessGatewayWireSchema}). Absent = derived: a harness

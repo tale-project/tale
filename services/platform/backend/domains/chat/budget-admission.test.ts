@@ -25,9 +25,12 @@ const gate = vi.hoisted(() => ({
   subjects: [] as unknown[],
   options: [] as unknown[],
   order: [] as string[],
+  /** Whether the organization's budget policy is on with a rule. */
+  active: true,
 }));
 
 vi.mock('../governance/budget-gate.ts', () => ({
+  budgetPolicyActive: vi.fn(async () => gate.active),
   loadBudgetSubject: vi.fn(
     async (
       _sql: unknown,
@@ -74,11 +77,25 @@ beforeEach(() => {
   gate.subjects = [];
   gate.options = [];
   gate.order = [];
+  gate.active = true;
   vi.mocked(lockBudgetAdmission).mockClear();
   vi.mocked(readInFlightReservations).mockClear();
 });
 
 describe('assertChatTurnBudget', () => {
+  it('reads nothing of the sender while no budget policy is on — no cap can bind them', async () => {
+    gate.active = false;
+    await expect(
+      assertChatTurnBudget(sql, {
+        organizationId: 'org_1',
+        userId: 'user_1',
+        threadId: 'thread_1',
+      }),
+    ).resolves.toBeUndefined();
+    expect(gate.order).toEqual([]);
+    expect(readInFlightReservations).not.toHaveBeenCalled();
+  });
+
   it('admits a turn no reached cap binds, measuring the member as they are now', async () => {
     await expect(
       assertChatTurnBudget(sql, { organizationId: 'org_1', userId: 'user_1' }),

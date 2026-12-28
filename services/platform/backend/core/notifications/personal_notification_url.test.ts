@@ -124,6 +124,26 @@ describe('buildPersonalNotificationUrl — routing [NOTIF-R3]', () => {
     );
   });
 
+  it('opens the Files tab of a project whose sync failed, where the sync is marked', () => {
+    expect(
+      buildPersonalNotificationUrl({
+        organizationId: ORG,
+        params: { syncConfigId: 'cfg_1', projectId: 'proj_1' },
+        siteUrl: SITE,
+      }),
+    ).toBe(`${SITE}/dashboard/${ORG}/projects/proj_1/files`);
+  });
+
+  it('opens the listing that holds the item for a library sync that failed', () => {
+    expect(
+      buildPersonalNotificationUrl({
+        organizationId: ORG,
+        params: { syncConfigId: 'cfg_1', hubFolderId: 'fld_1' },
+        siteUrl: SITE,
+      }),
+    ).toBe(`${SITE}/dashboard/${ORG}/documents?folderId=fld_1`);
+  });
+
   it('opens a library document in the org-wide list', () => {
     expect(
       buildPersonalNotificationUrl({

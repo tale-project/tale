@@ -96,6 +96,8 @@ agentRun:
     destroy_pending: En attente d’un espace de travail
     exec_limit: En attente de sa sandbox
     model_capacity: En attente du modèle
+    usage_limit: En attente de la réinitialisation d’une connexion
+    device_login: En attente d’un appareil
     unknown: En attente d’un worker
   # Ce que l'état court veut dire, affiché dessous pendant l'attente.
   waitingWhy:
@@ -104,6 +106,8 @@ agentRun:
     destroy_pending: Un admin supprime l’espace de travail que cette exécution utiliserait. Elle démarre dans un nouvel espace une fois la suppression terminée.
     exec_limit: Sa sandbox termine encore un processus précédent. L’exécution démarre d’elle-même dans un instant.
     model_capacity: Le modèle d’IA de cet agent est saturé. L’exécution démarre d’elle-même dès que le modèle répond de nouveau ; l’attente ne consomme aucune tentative.
+    usage_limit: L’abonnement avec lequel travaille cet agent a atteint sa limite d’utilisation. Si la connexion d’un autre appareil peut reprendre l’exécution, elle y démarre ; sinon elle démarre d’elle-même dès que la limite est réinitialisée. L’attente ne consomme aucune tentative.
+    device_login: Cet agent travaille avec la connexion d’un appareil de sandbox, et aucun appareil connecté qui en détient une n’a de place pour le moment. L’exécution démarre d’elle-même dès que l’un d’eux en a.
     unknown: L’exécution démarre d’elle-même dès qu’il y a de la place pour elle.
   # Pour les owners et les admins, à côté de « Tous les workers d’agent … ».
   manageWorkers: Gérer les workers d’agent
@@ -129,8 +133,10 @@ agentRun:
     time_limit: L’exécution a atteint sa limite de temps avant que l’agent ait terminé. Relance l’agent, ou découpe la tâche en tâches plus petites.
     capacity: L’exécution a attendu trop longtemps un worker libre. Relance l’agent quand moins d’agents seront occupés.
     model_capacity: Le modèle d’IA est resté saturé pendant douze heures, l’exécution a donc cessé d’attendre. Relance l’agent plus tard — si le modèle reste indisponible, demande à un admin de vérifier le fournisseur d’IA.
+    usage_limit: L’abonnement avec lequel travaille cet agent a atteint sa limite d’utilisation et n’a pas été réinitialisé tant que l’exécution pouvait attendre. Relance l’agent une fois la limite réinitialisée, ou connecte un autre appareil.
     model: Le modèle d’IA derrière cet agent a échoué avant la fin du travail. Relance l’agent — s’il échoue encore, demande à un admin de vérifier le fournisseur d’IA.
     start: L’exécution n’a pas pu démarrer. Réessaie — si elle échoue encore, montre à un admin ce que l’exécution a signalé dans « Détails ».
+    provider_host: Cette installation ne laisse pas les agents joindre l’adresse de leur fournisseur d’IA, donc l’exécution n’a pas pu démarrer, et la relancer n’y change rien. Montre à la personne qui exploite Tale ce que l’exécution a signalé dans « Détails », puis relance l’agent une fois le réglage modifié.
     interrupted: L’exécution a été interrompue avant que l’agent ait terminé. Relance l’agent.
     out_of_memory: La sandbox de l’agent a manqué de mémoire, son travail a donc été arrêté. Relance l’agent — si cela se reproduit, demande à un admin de donner plus de mémoire aux agents.
     stalled: L’agent ne répondait plus — il n’a rien affiché et n’a presque rien fait pendant longtemps —, sa sandbox l’a donc arrêté. Relance l’agent — s’il s’arrête encore, montre à un admin ce que l’exécution a signalé dans « Détails ».
@@ -239,6 +245,7 @@ labels:
     TASK_LABEL_UNKNOWN: Cette étiquette n'existe pas dans le projet — choisis-en une qu'il a déjà. Les Éditeurs et les rôles supérieurs ajoutent de nouvelles étiquettes dans le sélecteur.
     TASK_LABELS_INVALID: Nom d'étiquette invalide.
     TASK_LABEL_IN_USE: Cette étiquette est encore sur une tâche.
+    TASK_LABEL_GATE_HELD: Une barrière de la répartition du travail retient des tâches par cette étiquette. Renommez-la ou supprimez-la une fois la barrière ouverte.
     createFailed: Impossible de créer l'étiquette.
     renameFailed: Impossible de renommer l'étiquette.
     deleteFailed: Impossible de supprimer l'étiquette.
@@ -528,6 +535,8 @@ agentRuns:
     agent_not_found: agent introuvable ou mal configuré
     automation_disabled: l'automatisation des tâches est désactivée
     budget_paused: budget mensuel épuisé
+    dispatch_gate_held: une barrière de la répartition du travail retient cette tâche
+    dispatch_gate_held_expired: une barrière de la répartition du travail a retenu cette tâche une heure ; elle est revenue au travail prêt
     task_circuit_breaker: les exécutions d'agents sont en pause sur cette tâche
   detail:
     openAria: Ouvrir les détails {status} pour {agent}

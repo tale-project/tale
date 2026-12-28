@@ -9,6 +9,7 @@
  *                                    model-generated, or provenance unknown)
  *  - anything else       → the connector slug verbatim ('confluence',
  *                          'google_drive', 'onedrive', 'sharepoint', 'webdav',
+ *                          'webdav_remote',
  *                          any connector slug) — an external import
  *
  * Only 'user'/'agent' are swept by the temp-retention GC, so import slugs are

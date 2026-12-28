@@ -438,6 +438,86 @@ export function consoleOf(lab: LabConfig, name: string): string {
   }).stdout;
 }
 
+/** A stack image's alias (`verbs/images.ts`): the repository part, then 32
+ * hex of the digest, so two projects' aliases agree exactly when they pull
+ * one digest. */
+const STACK_ALIAS = /^tale-[a-z0-9._-]+-[0-9a-f]{32}$/;
+
+/** An image as the administrator lists it, with the pull that stored it. */
+interface ListedImage {
+  fingerprint: string;
+  project: string;
+  aliases: { name: string }[];
+  update_source?: { server?: string; protocol?: string; alias?: string };
+}
+
+/**
+ * The administrator's pull of the shared images into `project`, before the
+ * stack's restricted certificate pulls them: for each image another project
+ * of the node holds under a stack alias (the object store and bgutil, which
+ * every project pulls at one digest, and the Tale images of a release two
+ * workspaces both deploy), the pull that stored it
+ * (its registry, which the project's `restricted.images.servers` admits, and
+ * `repository@digest`) is made again into `project`. From Incus 7.7
+ * (GHSA-4j59-4pqh-f3qm), a restricted certificate's pull of an image another
+ * project holds privately downloads it again and is refused when the
+ * conversion's files differ ("already exists in a different format", #5555);
+ * the administrator sees the stored copy, so Incus reuses it, and the
+ * restricted pull then finds the image in its own project. (`incus image
+ * copy` between projects is no way in: it pulls from the server's own
+ * address, which `restricted.images.servers` refuses.) An operator does the
+ * same on a host whose Tale projects share an image.
+ */
+export function sharedImagesPulled(lab: LabConfig, project: string): void {
+  const images = JSON.parse(
+    incus(lab, ['image', 'list', '--all-projects', '--format', 'json']).stdout,
+  ) as ListedImage[];
+  const held = new Set(
+    images
+      .filter((image) => image.project === project)
+      .map((image) => image.fingerprint),
+  );
+  for (const image of images) {
+    if (image.project === project || held.has(image.fingerprint)) continue;
+    const shared = image.aliases.some((alias) => STACK_ALIAS.test(alias.name));
+    const source = image.update_source;
+    if (
+      !shared ||
+      source?.protocol !== 'oci' ||
+      source.server === undefined ||
+      source.alias === undefined
+    )
+      continue;
+    const operation = JSON.parse(
+      incus(lab, [
+        'query',
+        '--request',
+        'POST',
+        `/1.0/images?project=${project}`,
+        '--data',
+        JSON.stringify({
+          source: {
+            type: 'image',
+            mode: 'pull',
+            protocol: 'oci',
+            server: source.server,
+            alias: source.alias,
+          },
+        }),
+      ]).stdout,
+    ) as { id: string };
+    const ended = JSON.parse(
+      incus(lab, ['query', `/1.0/operations/${operation.id}/wait?timeout=600`])
+        .stdout,
+    ) as { status: string; err: string };
+    if (ended.status !== 'Success')
+      throw new Error(
+        `The administrator's pull of ${source.alias} into ${project} ended ${ended.status}: ${ended.err}`,
+      );
+    held.add(image.fingerprint);
+  }
+}
+
 /** The stack's restricted client: the certificate bootstrap made for it. */
 export async function stackClient(lab: LabConfig): Promise<IncusClient> {
   return new IncusClient({
@@ -579,6 +659,7 @@ export function receiptOf(lab: LabConfig): Record<string, unknown> | null {
 /** Release 1 deployed and ready, once. */
 export function deployed(lab: LabConfig): void {
   bootstrapped(lab);
+  sharedImagesPulled(lab, lab.name);
   if (receiptOf(lab)?.phase === 'ready') return;
   expectCode(cli(lab, ['deploy', '--bundle', prepared(lab, 1), '--yes']), 0);
 }

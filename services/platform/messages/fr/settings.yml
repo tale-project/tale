@@ -661,6 +661,11 @@ connectors:
       L'adresse de ton instance GlitchTip, par exemple
       https://app.glitchtip.com. Une instance auto-hébergée fonctionne dès
       que le déploiement autorise son hôte.
+    endpointHelpSearxng:
+      L'origine de ton instance SearXNG, sans chemin, par exemple
+      https://search.tale.dev. L'instance doit activer le format de sortie
+      JSON. Une instance auto-hébergée fonctionne dès que le déploiement
+      autorise son hôte.
     endpointHelpGeneric: L'origine https de l'instance à laquelle appartiennent ces identifiants.
 enterpriseSso:
   connected: La connexion est activée.
@@ -1036,6 +1041,14 @@ providers:
     modelsManual: Saisir les ID de modèles
     modelsManualHelp: Pour un endpoint qui ne sait pas lister ses modèles.
     check: Vérifier les modèles
+    listModels: Lister les modèles
+    listModelsHelp: >-
+      Lit la liste /models de l'endpoint avec la clé de cet identifiant (celle
+      saisie ci-dessus lors de l'ajout) avant tout enregistrement. Lors de
+      l'ajout, la liste se charge d'elle-même dès que l'URL de base et la clé
+      sont saisies.
+    listModelsOk: "{count, plural, =0 {L'endpoint ne liste aucun modèle.} one {L'endpoint liste # modèle.} other {L'endpoint liste # modèles.}}"
+    listModelsFailed: 'Impossible de lister les modèles : {error}'
     checkOk: '{name} : {count, plural, =0 {aucun modèle listé} one {# modèle listé} other {# modèles listés}}'
     checkFailed: 'Impossible de lister les modèles de {name} : {error}'
     deleteRetires: >-
@@ -1064,9 +1077,13 @@ providers:
       catalogUnreachable: >-
         L'endpoint est injoignable ou n'a pas répondu à temps. Vérifie qu'il
         fonctionne et que ce déploiement peut le joindre.
+      catalogKeyRequired: >-
+        L'endpoint exige une clé API, et la requête n'en a envoyé aucune.
+        Saisis la clé, ou donne au fournisseur un identifiant par défaut avec
+        sa clé.
       catalogKeyRefused: >-
-        L'endpoint a refusé la clé API, ou en exige une. Vérifie les
-        identifiants par défaut du fournisseur et leur clé.
+        L'endpoint a refusé la clé API envoyée. Vérifie que la clé est correcte
+        et qu'elle peut lister les modèles.
       catalogUpstreamError: L'endpoint a répondu par une erreur serveur. Réessaie plus tard.
   catalogs:
     emptyBody: >-
@@ -1115,6 +1132,7 @@ providers:
     env: Variable d'environnement
     subscriptionKey: Clé d'abonnement
     subscriptionBroker: Courtier d'abonnement
+    deviceLogin: Connexion sur un appareil sandbox
   card:
     facts: '{format} · {host}'
     factsPerCredential: '{format} · endpoint défini par identifiant'
@@ -1200,6 +1218,10 @@ providers:
       ta ressource ; sans eux, aucun modèle n'est disponible.
     allowlistFreeTextPlaceholder: gpt-4o, o4-mini
     removeModel: Retirer {model}
+  deviceLogin:
+    title: Connexion sur un appareil sandbox
+    description: >-
+      Les exécutions utilisent la connexion Claude Code d'un appareil sandbox connecté (tale sandbox login claude-code sur l'appareil). Le jeton reste sur l'appareil. Les exécutions attendent un appareil qui en dispose.
   subscriptionScope:
     title: Tâches et automatisations uniquement
     description: >-
@@ -2001,8 +2023,8 @@ dataResidency:
         les documents ni les sites web ne peuvent être cherchés.
       link: Choisir un modèle d'embedding
     recommendationBody:
-      Ton identifiant {provider} peut servir {model} (vecteurs à {dimensions}
-      dimensions).
+      Ton identifiant {provider} peut servir {model}. Tale lui demande des
+      vecteurs à {dimensions} dimensions.
     recommendationApply: Utiliser ce modèle
     readOnlyBody:
       Des permissions Admin sont requises pour modifier le modèle d'embedding
@@ -2049,10 +2071,14 @@ dataResidency:
     modelTag: Tag du modèle
     dimensions: Largeur des vecteurs
     dimensionsHint:
-      "Déclarée, jamais devinée : le nombre exact de dimensions que produit
-      ce modèle, parmi {widths}. Enregistrer un autre modèle ou une autre
-      largeur donne de nouveaux vecteurs aux documents déjà indexés, et aussi
-      aux pages de sites quand la largeur change."
+      "Déclarée, jamais devinée : le nombre exact de dimensions des vecteurs
+      que renvoie ce modèle, parmi {widths}. Tale demande cette largeur au
+      modèle : un modèle qui sait raccourcir ses vecteurs, comme Qwen3
+      Embedding, peut en servir une inférieure à sa largeur complète, mais un
+      fournisseur peut n’accepter que certaines largeurs.
+      Enregistrer un autre modèle ou une autre largeur donne de nouveaux
+      vecteurs aux documents déjà indexés, et aussi aux pages de sites quand
+      la largeur change."
     baseUrl: URL de base
     baseUrlHint: Endpoint compatible OpenAI ; vide pour celui du fournisseur.
     removed: Modèle d'embedding supprimé — la recherche de connaissances est

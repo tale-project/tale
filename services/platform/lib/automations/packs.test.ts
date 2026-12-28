@@ -47,6 +47,7 @@ function connectorsUsedBy(automation: Automation): string[] {
 describe('the shipped automation packs', () => {
   it('are all discovered, each with a manifest, a document and an icon', () => {
     expect(packs.map((pack) => pack.slug)).toEqual([
+      'folder-projects/sync-projects',
       'forgejo/sync-issues',
       'github/review-pull-requests',
       'github/sync-issues',

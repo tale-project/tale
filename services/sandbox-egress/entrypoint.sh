@@ -193,7 +193,8 @@ DNSMASQ_PID=
 TINYPROXY_PID=
 SQUID_PID=
 NAP_PID=
-trap 'STOPPING=1; kill -TERM $TINYPROXY_PID $DNSMASQ_PID $SQUID_PID $NAP_PID 2>/dev/null' INT TERM
+PROBE_PID=
+trap 'STOPPING=1; kill -TERM $TINYPROXY_PID $DNSMASQ_PID $SQUID_PID $NAP_PID $PROBE_PID 2>/dev/null' INT TERM
 
 # Whether a child still runs. /proc answers without signalling it: tinyproxy
 # runs as nobody, and root may signal it only while it holds KILL. `kill -0`
@@ -254,14 +255,56 @@ fi
 tinyproxy -d -c /etc/tinyproxy/tinyproxy.conf &
 TINYPROXY_PID=$!
 
+# Public lookups, watched. The health probe asks dnsmasq for a name it answers
+# from its own configuration, so a forwarder whose upstream fails (a resolver
+# the fence refuses, a daemon resolver that went away) still reads healthy
+# while no session reaches any host by name and tinyproxy answers every
+# CONNECT with "Unable to connect". Once a minute the loop below asks dnsmasq
+# for a public name, the path every session, nested container and build step
+# resolves through, and says when that fails: at the first failure, after
+# every 30 more in a row (half an hour), and when lookups answer again, with
+# the count. It never stops the proxy or fails the health probe: on a host
+# without public DNS on purpose, sessions still work offline, and a failing
+# health probe would hold back the sandbox service, which waits for this one.
+DNS_PROBE_NAME=example.com
+DNS_PROBE_FAILURES=0
+probe_public_lookup() {
+  nslookup -type=a -timeout=2 "$DNS_PROBE_NAME" 127.0.0.1 >/dev/null 2>&1 &
+  PROBE_PID=$!
+  wait "$PROBE_PID"
+  _probe_status=$?
+  PROBE_PID=
+  if [ -n "$STOPPING" ]; then
+    return 0
+  fi
+  if [ "$_probe_status" -eq 0 ]; then
+    if [ "$DNS_PROBE_FAILURES" -gt 0 ]; then
+      echo "[sandbox-egress] public lookups answer again (${DNS_PROBE_NAME} through dnsmasq) after ${DNS_PROBE_FAILURES} failed checks"
+      DNS_PROBE_FAILURES=0
+    fi
+    return 0
+  fi
+  DNS_PROBE_FAILURES=$((DNS_PROBE_FAILURES + 1))
+  if [ $((DNS_PROBE_FAILURES % 30)) -eq 1 ]; then
+    echo "[sandbox-egress] WARN: a public lookup failed (${DNS_PROBE_NAME} through dnsmasq; ${DNS_PROBE_FAILURES} failed checks in a row): sessions reach no host by name; check the daemon's DNS resolver and the DNS rules this container logged at its start"
+  fi
+}
+
 # Check on them every two seconds. The `wait` on the nap is what reaps a child
-# that exited, and a signal interrupts it at once.
+# that exited, and a signal interrupts it at once. Every 30th turn (a minute)
+# runs the lookup probe, the first one ten seconds after the start.
+DNS_PROBE_TURN=25
 while [ -z "$STOPPING" ] && running "$TINYPROXY_PID" && running "$DNSMASQ_PID" \
   && { [ -z "$SQUID_PID" ] || running "$SQUID_PID"; }; do
   sleep 2 &
   NAP_PID=$!
   wait "$NAP_PID"
   NAP_PID=
+  DNS_PROBE_TURN=$((DNS_PROBE_TURN + 1))
+  if [ -z "$STOPPING" ] && [ "$DNS_PROBE_TURN" -ge 30 ]; then
+    DNS_PROBE_TURN=0
+    probe_public_lookup
+  fi
 done
 
 if [ -n "$STOPPING" ]; then

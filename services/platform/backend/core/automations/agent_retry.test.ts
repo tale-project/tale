@@ -75,6 +75,11 @@ describe('workflowAgentRetryResume', () => {
       expect(isWorkflowAgentRetryable(failureCode)).toBe(true);
     }
   });
+
+  it('never re-kicks a start the deployment’s provider host policy refused', () => {
+    // The backend's environment decides it; a re-kick meets it unchanged.
+    expect(isWorkflowAgentRetryable('provider_host_refused')).toBe(false);
+  });
 });
 
 describe('workflowAgentRetryResume on a harness that never resumes', () => {

@@ -109,6 +109,16 @@ library cannot be filed in a project's folder either.
 - **Example**: Noah uploads a file to the project Payroll into a folder of the project Billing
   → refused, the folder is not found, and no document is created.
 
+### DOC-R14 · A file the project's running sync keeps cannot be taken out of the project
+
+A file a project's sync mirrors goes back to the project at every run and fails the sync while
+it sits anywhere else, and the library would list it as synced while nothing syncs it. Taking it
+out of the project is refused (`DOCUMENT_SYNC_MANAGED`) while that sync is running or failing. A
+file of a sync that was stopped, and a file a person uploaded, can be taken out as any other.
+
+- **Example**: Mia, an editor of Alpha, removes the synced `Offer.pdf` from Alpha → refused, and
+  the file stays in Alpha. She removes her own `Notes.docx` → it moves to the library.
+
 ### DOC-R11 · A delete is recorded only once the document is really gone
 
 When removing the document's content could not be completed, the delete is answered as

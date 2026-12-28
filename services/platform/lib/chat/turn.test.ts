@@ -26,6 +26,7 @@ import {
   chosenSkillCallId,
   estimateCostCents,
   fixedLocaleNotice,
+  turnClockNotice,
   LAST_TOOL_ROUND_NOTICE,
   MAX_TOOL_ROUNDS,
   MAX_TURN_CANDIDATES,
@@ -50,6 +51,10 @@ import {
   type ChatMessage,
   type MessagePart,
 } from './types';
+
+/** The clock every test turn runs at (`deps().now`), as the newest message
+ * carries it on the wire. */
+const CLOCK = turnClockNotice(new Date('2026-07-22T09:00:00.000Z'));
 
 /**
  * The pipeline's contract is its ORDER and its short-circuits. Every outside
@@ -778,7 +783,7 @@ describe('runTurn — the happy path', () => {
     // The prompt still reached the model as the newest turn.
     expect(outcome.context.messages.at(-1)).toEqual({
       role: 'user',
-      parts: [{ type: 'text', text: 'how do I return a printer?' }],
+      parts: [{ type: 'text', text: `how do I return a printer?${CLOCK}` }],
     });
   });
 
@@ -856,10 +861,11 @@ describe('runTurn — the happy path', () => {
       'runtime-directives',
       'message-history',
     ]);
-    // The user's message is the newest entry the model sees.
+    // The user's message is the newest entry the model sees, with the
+    // turn's clock on it.
     expect(outcome.context.messages.at(-1)).toEqual({
       role: 'user',
-      parts: [{ type: 'text', text: 'how do I return a printer?' }],
+      parts: [{ type: 'text', text: `how do I return a printer?${CLOCK}` }],
     });
   });
 });
@@ -2296,9 +2302,19 @@ describe('runTurn — image attachments', () => {
         },
       ],
     });
-    // Images share one derivation between the store and the model wire.
+    // Images share one derivation between the store and the model wire;
+    // only the wire's text carries the turn's clock.
     const newest = seen[0]?.messages.at(-1);
-    expect(newest?.parts).toEqual(d.store.appended[0]?.parts);
+    expect(newest?.parts).toEqual([
+      { type: 'text', text: `how do I return a printer?${CLOCK}` },
+      {
+        type: 'attachment',
+        name: 'shot.png',
+        mediaType: 'image/png',
+        fileId: 'blob1',
+        sizeBytes: 4096,
+      },
+    ]);
   });
 
   it('keeps the transcript appendix off the stored bubble and on the model wire', async () => {
@@ -2346,7 +2362,7 @@ describe('runTurn — image attachments', () => {
     });
     const newest = seen[0]?.messages.at(-1);
     expect(newest?.parts).toEqual([
-      { type: 'text', text: `summarize this${appendix}` },
+      { type: 'text', text: `summarize this${appendix}${CLOCK}` },
       {
         type: 'attachment',
         name: 'clip.m4a',
@@ -2393,7 +2409,7 @@ describe('runTurn — image attachments', () => {
     const newest = seen[0]?.messages.at(-1);
     expect(newest?.parts[0]).toEqual({
       type: 'text',
-      text: `make it a watercolor${appendix}`,
+      text: `make it a watercolor${appendix}${CLOCK}`,
     });
   });
 
@@ -2425,11 +2441,11 @@ describe('runTurn — image attachments', () => {
 /**
  * The person's custom instructions ride the request into the context
  * contract, where they land after the cache breakpoint: the wire's system
- * prompt carries them behind the clock, and the prefix ahead of the clock is
- * the same bytes with or without them.
+ * prompt carries them in the person's part, and the shared part ahead of it
+ * is the same bytes with or without them.
  */
 describe('runTurn — custom instructions', () => {
-  it('puts the person’s instructions on the system prompt after the clock, and leaves the prefix alone', async () => {
+  it('puts the person’s instructions on the system prompt’s personal part, and leaves the prefix alone', async () => {
     const seen: ModelCallRequest[] = [];
     const capturing: ModelCall = async function* stream(call) {
       seen.push(call);
@@ -2443,15 +2459,14 @@ describe('runTurn — custom instructions', () => {
 
     const [withThem, without] = seen;
     expect(withThem?.system).toContain('End every reply with a haiku.');
-    expect(
-      withThem?.system.indexOf('End every reply with a haiku.'),
-    ).toBeGreaterThan(withThem?.system.indexOf('Current time:') ?? Infinity);
     expect(without?.system).not.toContain('End every reply with a haiku.');
-    // Everything ahead of the clock is the cached prefix — identical bytes.
-    const prefix = (system: string | undefined): string =>
-      system?.slice(0, system.indexOf('Current time:')) ?? '';
-    expect(prefix(withThem?.system)).toBe(prefix(without?.system));
-    expect(prefix(withThem?.system).length).toBeGreaterThan(0);
+    // The system prompt in its two parts: the shared one — identical bytes
+    // with or without the person's instructions — then the person's.
+    const [shared, personal] = withThem?.systemParts ?? [];
+    expect(shared).toBe(without?.systemParts?.[0]);
+    expect(shared?.length).toBeGreaterThan(0);
+    expect(personal).toContain('End every reply with a haiku.');
+    expect(withThem?.systemParts?.join('\n\n')).toBe(withThem?.system);
   });
 });
 
@@ -2488,7 +2503,9 @@ describe('runTurn — the reply language', () => {
     expect(notice).toContain('German (de)');
     const newest = seen[0]?.messages.at(-1);
     expect(newest?.role).toBe('user');
-    expect(newest?.parts).toEqual([{ type: 'text', text: typed + notice }]);
+    expect(newest?.parts).toEqual([
+      { type: 'text', text: typed + notice + CLOCK },
+    ]);
     // … and never in the store: the row keeps what the person typed.
     expect(fixed.store.appended[0]).toMatchObject({
       role: 'user',
@@ -2504,7 +2521,7 @@ describe('runTurn — the reply language', () => {
       'the caller fixed the reply language',
     );
     expect(seen[1]?.messages.at(-1)?.parts).toEqual([
-      { type: 'text', text: typed },
+      { type: 'text', text: typed + CLOCK },
     ]);
   });
 
@@ -2548,8 +2565,57 @@ describe('runTurn — the reply language', () => {
             part.type === 'text' ? [part.text] : [],
           ),
         );
-      expect(userTexts).toContain(typed + notice);
+      expect(userTexts).toContain(typed + notice + CLOCK);
     }
+  });
+});
+
+/**
+ * A provider's prompt cache serves a request up to its first changed byte.
+ * The turn's clock is the one part of the prompt that changes on every
+ * turn, so it rides the newest message, never the system prompt: a person's
+ * next turn sends the same system prompt and the same history ahead of its
+ * newest message, and every tool round of a turn carries the turn's one
+ * clock.
+ */
+describe('runTurn — what a provider can serve from its cache', () => {
+  it('keeps the clock off the system prompt and the history, and on the newest message', async () => {
+    const seen: ModelCallRequest[] = [];
+    const capturing: ModelCall = async function* stream(call) {
+      seen.push(call);
+      yield { text: 'Thirty days.' };
+    };
+    let clock = new Date('2026-07-22T09:00:00.000Z');
+    const firstDeps = deps({ model: capturing });
+    await runTurn(request(), { ...firstDeps.deps, now: () => clock });
+    clock = new Date('2026-07-22T09:07:30.000Z');
+    const history: ChatMessage[] = [
+      {
+        role: 'user',
+        parts: [{ type: 'text', text: 'how do I return a printer?' }],
+      },
+      { role: 'assistant', parts: [{ type: 'text', text: 'Thirty days.' }] },
+    ];
+    const nextDeps = deps({ model: capturing });
+    await runTurn(request({ userText: 'and a scanner?', history }), {
+      ...nextDeps.deps,
+      now: () => clock,
+    });
+
+    const [first, next] = seen;
+    // The same system prompt, byte for byte, seven minutes later.
+    expect(next?.system).toBe(first?.system);
+    expect(first?.system).not.toContain('Current time');
+    // The earlier message goes out as it was typed; the newest one carries
+    // its turn's clock.
+    expect(next?.messages.at(-2)).toEqual(history[1]);
+    expect(next?.messages.at(-3)).toEqual(history[0]);
+    expect(next?.messages.at(-1)?.parts).toEqual([
+      {
+        type: 'text',
+        text: `and a scanner?${turnClockNotice(clock)}`,
+      },
+    ]);
   });
 });
 
@@ -2836,6 +2902,31 @@ describe('estimateCostCents — the one cost formula', () => {
     // input; a negative count is ignored.
     expect(estimateCostCents(1000, 0, cached, 5000)).toBe(0.0006);
     expect(estimateCostCents(1000, 0, cached, -5)).toBe(0.03);
+  });
+
+  it('bills the share written to the cache at the cache-write price', () => {
+    const anthropic = modelCatalogEntrySchema.parse({
+      ...MODEL,
+      pricing: {
+        inputCentsPerMillion: 300,
+        outputCentsPerMillion: 1500,
+        cacheReadCentsPerMillion: 30,
+        cacheWriteCentsPerMillion: 375,
+      },
+    }).pricing;
+    // 1M input: 600k read, 300k written, 100k fresh; 10k output:
+    // 600k × 30 + 300k × 375 + 100k × 300 + 10k × 1500 = 18 + 112.5 + 30
+    // + 15 cents — the write is 1.25× the input rate, not the input rate.
+    expect(
+      estimateCostCents(1_000_000, 10_000, anthropic, 600_000, 300_000),
+    ).toBe(175.5);
+    // Absent the write price, a write bills at the input rate.
+    expect(
+      estimateCostCents(1_000_000, 0, pricing(300, 1500), 0, 300_000),
+    ).toBe(300);
+    // Writes never take more than the input the hits left: no negative
+    // fresh input from a malformed payload.
+    expect(estimateCostCents(1000, 0, anthropic, 600, 5000)).toBe(0.168);
   });
 });
 

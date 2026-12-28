@@ -252,6 +252,33 @@ describe('a template’s questions', () => {
     ).toContain('"labels" defaults to a list it would refuse');
   });
 
+  it('takes a member question that lends the member’s own connection, as that and nothing else', () => {
+    const member = (extra: Record<string, unknown>) =>
+      question({
+        id: 'member',
+        kind: 'member',
+        label: 'Member',
+        writes: [{ trigger: true, pointer: '/input/member' }],
+        ...extra,
+      });
+    expect(refusals(member({}))).toEqual([]);
+    expect(refusals(member({ ownConnection: true }))).toEqual([]);
+    // It is a promise or nothing: a question that lends no connection leaves
+    // the key out, and a text question has no such thing to lend.
+    expect(refusals(member({ ownConnection: false }))).not.toEqual([]);
+    expect(
+      refusals(
+        question({
+          id: 'owner',
+          kind: 'text',
+          label: 'Owner',
+          ownConnection: true,
+          writes: [{ node: 'sync', pointer: '/input/owner' }],
+        }),
+      ),
+    ).not.toEqual([]);
+  });
+
   it('takes an answer of each kind on the wire', () => {
     expect(
       templateAnswersSchema.safeParse({

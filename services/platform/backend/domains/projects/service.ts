@@ -44,7 +44,10 @@ import {
   agentLegacyHandleVariants,
   organizationReservedHandles,
 } from '../../../lib/shared/mention-handles.ts';
-import { canonicalExternalKey } from '../../../lib/shared/utils/external-key.ts';
+import {
+  canonicalExternalKey,
+  FOLDER_KEY_PREFIX,
+} from '../../../lib/shared/utils/external-key.ts';
 import { getUserTeamIds } from '../../auth/membership.ts';
 import {
   assertTeamsAssignable,
@@ -636,6 +639,15 @@ async function resolveDuplicateProjectKey(
  * `canonicalExternalKey`, the same rule the lookup and the task family
  * apply), checked against the organization's existing projects. Two keys
  * that differed only in normalization used to be two projects.
+ *
+ * A key that begins with `webdav-folder:` is the platform's own: it names the
+ * project a pass of Projects from folders keeps for one folder of a server,
+ * and every reader of a project receives its key. The pass finds that project
+ * by the key and gives it the folder's files, so a key that anyone could write
+ * would let a project made by hand take a folder's files before the folder's
+ * own project exists. Only the pass (`reserved`) may make a project under one,
+ * and no one re-keys a project to one; a project that holds one may be asked
+ * for it again (`current`) and release it.
  */
 async function resolveExternalItemId(
   tx: TransactionSql | Sql,
@@ -644,6 +656,10 @@ async function resolveExternalItemId(
   options: {
     /** The project being re-keyed: its own current key is no collision. */
     excludeProjectId?: string;
+    /** The key the project being re-keyed holds now. */
+    current?: string | null;
+    /** The call is the folder-projects pass's, which makes such keys. */
+    reserved?: boolean;
   } = {},
 ): Promise<string | undefined> {
   if (raw == null) {
@@ -657,6 +673,16 @@ async function resolveExternalItemId(
     throw new ProjectError(
       'PROJECT_EXTERNAL_ITEM_ID_INVALID',
       `externalItemId must be 1-${PROJECT_EXTERNAL_ITEM_ID_MAX} characters after NFC normalization and trimming`,
+    );
+  }
+  if (
+    options.reserved !== true &&
+    externalItemId.startsWith(FOLDER_KEY_PREFIX) &&
+    externalItemId !== options.current
+  ) {
+    throw new ProjectError(
+      'PROJECT_EXTERNAL_ITEM_ID_INVALID',
+      `externalItemId may not begin with "${FOLDER_KEY_PREFIX}": the platform gives those keys to the projects it keeps for the folders of a server`,
     );
   }
   const rows = await tx<{ id: string }[]>`
@@ -754,6 +780,9 @@ export async function createProject(
     /** Managed configuration's caller-chosen stable UUID; no other door
      * names a new project's id. */
     readonly projectId?: string;
+    /** The pass of Projects from folders, the one door that may give a
+     * project the key the platform keeps for a folder of a server. */
+    readonly reservedExternalItemId?: boolean;
   } = {},
 ): Promise<string> {
   const explicitId =
@@ -766,6 +795,7 @@ export async function createProject(
     tx,
     auth.organizationId,
     args.externalItemId,
+    { reserved: options.reservedExternalItemId === true },
   );
   const key =
     args.deriveKeyOnCollision && !args.key?.trim()
@@ -994,7 +1024,10 @@ export async function updateProjectExternalItemId(
           tx,
           auth.organizationId,
           args.externalItemId,
-          { excludeProjectId: project.id },
+          {
+            excludeProjectId: project.id,
+            current: project.externalItemId ?? null,
+          },
         )) ?? null);
   if (externalItemId === (project.externalItemId ?? null)) {
     return;

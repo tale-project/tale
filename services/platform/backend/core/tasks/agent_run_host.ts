@@ -44,6 +44,7 @@ import {
   buildExternalTurnExec,
   classifyProviderExecFailure,
   classifyHarnessEnd,
+  classifyHarnessEndNamingError,
   sandboxEndOf,
   harnessRequiresSubscriptionAccountId,
   isSpendRefusal,
@@ -55,10 +56,12 @@ import {
   nextWindowDelayMs,
   removeStagedInstructions,
   removeStagedSubscription,
-  resolveHarnessTurnContextWindow,
+  resolveHarnessTurnModelLimits,
   SPAWNER_OUTAGE_BUDGET_MS,
   spawnerOutageOutlasted,
+  turnVisionSpec,
   type ExternalTurnServing,
+  type HarnessTurnModelLimits,
 } from '../chat/external_turn_shared';
 import { readMandatoryInstructions } from '../chat/guardrails';
 import { REFUSED_BY } from '../knowledge/document_text';
@@ -73,7 +76,10 @@ import {
 } from '../lib/providers/subscription_vision';
 import type { Id } from '../lib/rows';
 import { safePathSegment } from '../lib/safe_path_segment';
-import { ensureAgentSession } from '../node_only/sandbox/agent_session';
+import {
+  deviceLoginRequirement,
+  ensureAgentSession,
+} from '../node_only/sandbox/agent_session';
 import {
   isDestroyPendingRefusal,
   queuedWakeAfterMs,
@@ -82,6 +88,7 @@ import {
 } from '../node_only/sandbox/capacity_refusal';
 import type { TurnConnectorCaller } from '../node_only/sandbox/connectors_bridge';
 import { provisionSessionGatewayKey } from '../node_only/sandbox/gateway_provisioning';
+import { isProviderHostRefusal } from '../node_only/sandbox/gateway_provisioning_error';
 import {
   ExecDiskFullError,
   isSessionExecLimitResult,
@@ -207,9 +214,10 @@ function withheldCredentials(args: {
  * read now (recorded on the run with the agent's and the task's, so which
  * version a run worked from is a fact on the run), whether the run is
  * confined (a run a member started holds none of the agent's credentials),
- * the task's language, and the serving model's window (so the harness
- * compacts before the prompt outgrows what the model serves; unknown leaves
- * it to the harness). None depends on another, so they run together. The
+ * the task's language, and the serving model's window and output limit (so
+ * the harness compacts before the prompt outgrows what the model serves and
+ * asks for no longer answer than it gives; unknown leaves each to the
+ * harness). None depends on another, so they run together. The
  * credential env is resolved after them by the caller, as before: only once
  * every read succeeded and only for a run that is not confined. A project or
  * task that cannot be read fails the start: the turn would work without the
@@ -233,7 +241,7 @@ async function readTurnLaunchContext(
   projectInstructions: string | undefined;
   confined: boolean;
   language: AgentLanguageContext;
-  contextWindow: number | undefined;
+  modelLimits: HarnessTurnModelLimits;
 }> {
   const languageRead: Promise<AgentLanguageContext> = ctx.runQuery(
     internal.tasks.agent_runs.getAgentLanguageContext,
@@ -257,13 +265,13 @@ async function readTurnLaunchContext(
     projectInstructions,
     confined,
     language,
-    contextWindow,
+    modelLimits,
   ] = await Promise.all([
     readMandatoryInstructions(ctx, args.organizationId, '[task-agent]'),
     projectRead,
     isTurnConfined(ctx, args.runId),
     languageRead,
-    resolveHarnessTurnContextWindow(ctx, {
+    resolveHarnessTurnModelLimits(ctx, {
       organizationId: args.organizationId,
       providerSlug: args.providerSlug,
       modelId: args.modelId,
@@ -277,7 +285,7 @@ async function readTurnLaunchContext(
     projectInstructions: projectInstructions ?? undefined,
     confined,
     language,
-    contextWindow,
+    modelLimits,
   };
 }
 
@@ -356,12 +364,20 @@ async function ensureProjectAgentSession(
   agentId: string,
   sessionId: string,
   harness: string,
+  resolved: TaskServing,
 ): Promise<{ liveCreatedAt: number | undefined }> {
   return ensureAgentSession(ctx, {
     organizationId,
     sessionId,
     owner: { type: 'project_agent', agentId },
     agentKind: harness,
+    ...(resolved.lane === 'subscription' && resolved.deviceLogin !== undefined
+      ? await deviceLoginRequirement(ctx, {
+          organizationId,
+          providerSlug: resolved.providerSlug,
+          harness: resolved.deviceLogin,
+        })
+      : {}),
   });
 }
 
@@ -1000,7 +1016,9 @@ interface PreparedServing {
    * `tale-vision-transcribe`), when one resolved. */
   visionModelRef?: string;
   /** The serving model cannot see images: the harness polyfills its own
-   * image and PDF reads through `visionModelRef` (text-only serving). */
+   * image and PDF reads through `visionModelRef` (text-only serving), or,
+   * with no `visionModelRef`, still keeps them from the model: a PDF's text
+   * is extracted and an image refused. */
   visionPolyfillReads?: boolean;
   /** Opaque broker-scoped selected-account hash (subscription-broker only) —
    * stamped on the run row so a retry's vend can exclude it. */
@@ -1053,20 +1071,25 @@ async function mintTurnServing(
     // Every gateway turn gets the org's vision model for the sandbox's vision
     // lane; a text-only serving model additionally has its own image reads
     // (task attachments, scanned PDFs) polyfilled through it instead of
-    // 404ing the turn. Resolved once: the harness needs it, and — when it
-    // polyfills — the op row records it so the run's viewers can see which
-    // model did the reading after the fact.
+    // 404ing the turn — and keeps the polyfill when no vision model is
+    // reachable, so an attached PDF is read as text rather than failing the
+    // turn with the provider's refusal of a file block. Resolved once: the
+    // harness needs it, and — when it polyfills — the op row records it so
+    // the run's viewers can see which model did the reading after the fact.
     const vision = await resolveTurnVisionModel(
       ctx,
       args.organizationId,
       target,
     );
+    // A text-only serving model with no vision model to reach keeps its read
+    // polyfill and has no lane model: nothing to route or to allow.
+    const visionModel = vision?.model ?? null;
     const visionModelRef =
-      vision !== null
+      visionModel !== null
         ? resolveGatewayRouting(
             args.organizationId,
-            vision.model.providerSlug,
-            vision.model.modelId,
+            visionModel.providerSlug,
+            visionModel.modelId,
           ).gatewayModel
         : undefined;
     // The org's spend cap sizes the key: the deployment default, capped by
@@ -1094,7 +1117,7 @@ async function mintTurnServing(
     const key = await provisionSessionGatewayKey(ctx, {
       organizationId: args.organizationId,
       sessionId: args.sessionId,
-      allowedModels: [target, ...(vision !== null ? [vision.model] : [])],
+      allowedModels: [target, ...(visionModel !== null ? [visionModel] : [])],
       budgetCents,
     });
     return {
@@ -1149,17 +1172,22 @@ async function mintTurnServing(
   );
   if (
     credential.authMethod !== 'subscription-key' &&
-    credential.authMethod !== 'subscription-broker'
+    credential.authMethod !== 'subscription-broker' &&
+    credential.authMethod !== 'device-login'
   ) {
     // The default credential changed shape between resolution and redeem.
     throw new Error(
       `provider "${resolved.providerSlug}"'s default credential is no longer a subscription — retry the run`,
     );
   }
+  // A device sign-in carries no secret: the harness gets the sentinel, which
+  // the device swaps for its own token and the server refuses (safe).
   const secret =
-    credential.authMethod === 'subscription-broker'
-      ? credential.token
-      : credential.secret;
+    credential.authMethod === 'device-login'
+      ? `tale-device-login:${credential.harness}`
+      : credential.authMethod === 'subscription-broker'
+        ? credential.token
+        : credential.secret;
   const bridgeToken = `tale-sub-${randomBytes(24).toString('base64url')}`;
   return {
     serving: {
@@ -1173,7 +1201,8 @@ async function mintTurnServing(
       ...(credential.targetEnvVar !== undefined
         ? { targetEnvVar: credential.targetEnvVar }
         : {}),
-      ...(credential.accountId !== undefined
+      ...(credential.authMethod !== 'device-login' &&
+      credential.accountId !== undefined
         ? { accountId: credential.accountId }
         : {}),
     },
@@ -1409,6 +1438,7 @@ export async function startTaskAgentTurnImpl(
         args.agentId,
         args.sessionId,
         args.harness,
+        resolved,
       );
       // This turn's keys, carrying the incarnation it actually runs on — the
       // settle stamps it (with the conversation handle) for the NEXT kick's
@@ -1706,7 +1736,7 @@ export async function startTaskAgentTurnImpl(
         projectInstructions,
         confined,
         language,
-        contextWindow,
+        modelLimits,
       } = await readTurnLaunchContext(ctx, {
         organizationId: args.organizationId,
         runId: args.runId,
@@ -1774,7 +1804,7 @@ export async function startTaskAgentTurnImpl(
       const execBase = {
         harness: args.harness,
         gatewayModel: prepared.execModel,
-        ...(contextWindow !== undefined ? { contextWindow } : {}),
+        ...modelLimits,
         serving: prepared.serving,
         instructions,
         execId: args.execId,
@@ -1782,14 +1812,10 @@ export async function startTaskAgentTurnImpl(
         // task turn gets the shim even when the agent has no connectors.
         bridgeUrl: connectorsBridgeUrlForSessions(),
         ...(Object.keys(extraEnv).length > 0 ? { extraEnv } : {}),
-        ...(prepared.visionModelRef !== undefined
-          ? {
-              vision: {
-                model: prepared.visionModelRef,
-                polyfillReads: prepared.visionPolyfillReads === true,
-              },
-            }
-          : {}),
+        ...turnVisionSpec(
+          prepared.visionModelRef,
+          prepared.visionPolyfillReads,
+        ),
       };
       const prompts = buildKickPrompts({
         brief,
@@ -2209,7 +2235,7 @@ async function continueOrSettle(
     });
     return;
   }
-  const classified = classifyHarnessEnd(window);
+  const classified = classifyHarnessEndNamingError(window);
   const execFailure = classifyProviderExecFailure(
     window.ended === undefined ? window.execResult?.errorMessage : undefined,
   );
@@ -2249,6 +2275,8 @@ async function continueOrSettle(
   const modelCapacity =
     ended?.providerErrorKind === 'model_capacity' ||
     classifiedProviderErrorKind === 'model_capacity';
+  // The subscription the turn ran on reached its usage limit (TASK-R87).
+  const usageLimit = ended?.providerErrorKind === 'usage_limit';
   // A SUCCESSFUL end with no final text is not a settle: the model emitted
   // a bare end-of-turn mid-work (observed live: a 1-completion-token
   // response at a 42k-token prompt ended the turn between two file reads),
@@ -2317,8 +2345,13 @@ async function continueOrSettle(
                   ? ('budget_exceeded' as const)
                   : modelCapacity
                     ? ('model_capacity' as const)
-                    : ('harness_error' as const),
+                    : usageLimit
+                      ? ('usage_limit' as const)
+                      : ('harness_error' as const),
         }
+      : {}),
+    ...(errored && usageLimit && ended?.usageLimitResetsAtMs !== undefined
+      ? { usageLimitResetsAtMs: ended.usageLimitResetsAtMs }
       : {}),
     // The harness-reported provider status (429/401/…) — absent for
     // mid-stream deaths and non-claude harnesses; stamped for observability.
@@ -2383,6 +2416,8 @@ async function settleTaskAgentTurn(
     retryAtMs?: number;
     /** The harness's own token totals, booked alongside the gateway spend. */
     usageTotals?: { inputTokens: number; outputTokens: number };
+    /** A `usage_limit` failure: when the limit resets, as the harness said. */
+    usageLimitResetsAtMs?: number;
     /** The turn's exec exited on its own before the settle, so the harvest
      * reads a box nothing is still writing to. */
     execExited?: boolean;
@@ -2513,6 +2548,14 @@ async function settleTaskAgentTurn(
         : {}),
       ...(result.retryAtMs !== undefined
         ? { retryAtMs: result.retryAtMs }
+        : {}),
+      ...(failureCode === 'usage_limit'
+        ? {
+            usageLimit:
+              result.usageLimitResetsAtMs !== undefined
+                ? { resetsAtMs: result.usageLimitResetsAtMs }
+                : {},
+          }
         : {}),
     });
     await releaseProjectAgentSlotAfterSettle(ctx, args);
@@ -3029,7 +3072,7 @@ export async function steerTaskAgentTurnImpl(
       projectInstructions,
       confined,
       language,
-      contextWindow,
+      modelLimits,
     } = await readTurnLaunchContext(ctx, {
       organizationId: args.organizationId,
       runId: args.runId,
@@ -3089,7 +3132,7 @@ export async function steerTaskAgentTurnImpl(
     const exec = buildExternalTurnExec({
       harness: args.harness,
       gatewayModel: prepared.execModel,
-      ...(contextWindow !== undefined ? { contextWindow } : {}),
+      ...modelLimits,
       serving: prepared.serving,
       instructions,
       // A resumed conversation's turn opens with the ROTATED exec — and, on
@@ -3105,14 +3148,7 @@ export async function steerTaskAgentTurnImpl(
       // task turn gets the shim even when the agent has no connectors.
       bridgeUrl: connectorsBridgeUrlForSessions(),
       ...(Object.keys(extraEnv).length > 0 ? { extraEnv } : {}),
-      ...(prepared.visionModelRef !== undefined
-        ? {
-            vision: {
-              model: prepared.visionModelRef,
-              polyfillReads: prepared.visionPolyfillReads === true,
-            },
-          }
-        : {}),
+      ...turnVisionSpec(prepared.visionModelRef, prepared.visionPolyfillReads),
     });
 
     console.warn(
@@ -3174,10 +3210,14 @@ export async function steerTaskAgentTurnImpl(
         // Retryable: the retry run's resume prompt carries the comment via
         // the discussion delta, so the steer is not lost with the restart.
         // Except for an attachment the store no longer holds — the restart
-        // re-stages the brief, and a retry would meet the same 404.
+        // re-stages the brief, and a retry would meet the same 404 — and a
+        // provider host the deployment's policy refuses, which the restart's
+        // mint meets as the start did.
         failureCode: isTaskInputMissingError(err)
           ? 'input_missing'
-          : 'steer_restart_failed',
+          : isProviderHostRefusal(err)
+            ? 'provider_host_refused'
+            : 'steer_restart_failed',
         ...(retryAtMs !== undefined ? { retryAtMs } : {}),
       },
     );

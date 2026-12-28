@@ -173,6 +173,7 @@ files:
   previewAction: Preview file
   detachSuccess: Document removed from project
   detachError: Couldn't remove document
+  detachSyncManaged: "This file is kept in step with a server, so it can't be removed from the project while its sync is active."
   attachSuccess: Document added to project
   attachError: Couldn't add document
   unknownTitle: Untitled document
@@ -196,6 +197,14 @@ files:
   folderDeleteProtected:
     A controlled file in this folder has an approved version, which is a
     retained record — move it out first.
+  folderDeleteSyncManaged: This folder is kept in step with a server, so it can't be deleted while its sync is active.
+  syncedFromServer: Kept in step with a folder on a server
+  syncPaused: Paused while this project is archived
+  syncFailed: The sync with the server folder failed
+  syncPartial: "{count, plural, one {# file of the server folder could not be synced} other {# files of the server folder could not be synced}}"
+  syncNeedsReconnect: The server connection has to be made again for the sync to resume
+  syncLoadFailed: "Couldn't load how this project's sync is doing."
+  syncRefreshFailed: "Couldn't refresh how this project's sync is doing. What's shown may be out of date."
   folderDeleteAction: Delete folder
   folderDeleteConfirm:
     Delete "{folder}" and everything inside it? The files are

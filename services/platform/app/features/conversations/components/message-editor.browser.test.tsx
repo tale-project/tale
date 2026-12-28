@@ -306,8 +306,16 @@ it('keeps removed files removed and edited text after leaving an undo draft', as
   await user.click(
     await screen.findByRole('button', { name: 'Remove invoice.pdf' }),
   );
+  // Applying the pending message recreates the editor, and on a slow machine the replaced one can still be
+  // there: wait for a single editor, and fill the newest.
+  await waitFor(() =>
+    expect(
+      screen.getAllByRole('textbox', { name: 'Write your message…' }),
+    ).toHaveLength(1),
+  );
   await page
     .getByRole('textbox', { name: 'Write your message…' })
+    .last()
     .fill('Edited reply');
   await waitFor(() =>
     expect(

@@ -27,8 +27,14 @@ import { jsonResponse, sessionRequestBodyLimit } from '../http-util.ts';
 import { runDocker } from '../spawn-util.ts';
 import { readUpdateStatus, type DeviceConfig } from './device-config.ts';
 import {
+  withDeviceLogins,
+  type DeviceLoginReport,
+  type DeviceLogins,
+} from './logins.ts';
+import {
   isReleaseVersion,
   parseWelcome,
+  type DeviceHarness,
   type DevicePlatform,
   type DeviceResources,
   type DeviceUpdateReport,
@@ -141,6 +147,9 @@ export interface DeviceObservation {
   starting: number;
   sessions: DeviceSessionReport[];
   resources: DeviceResources;
+  /** A raw device's harnesses as it finds them now (they are reported when
+   * they differ from its HELLO's); absent on Docker. */
+  harnesses?: DeviceHarness[];
 }
 
 export interface DeviceAgentOptions {
@@ -164,6 +173,15 @@ export interface DeviceAgentOptions {
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
   platform?: () => Promise<DevicePlatform>;
+  /** The device's own sign-ins (logins.ts): reported with the HELLO and
+   * every STATUS that finds them changed, and swapped for their sentinels
+   * in the exec requests that name them. Absent: none. */
+  logins?: Pick<DeviceLogins, 'list' | 'token'>;
+  /** A raw device: its relays listen on loopback ports the kernel picks,
+   * and are handed here as `[deployment origin, loopback origin]` pairs once
+   * they listen (backend/raw/raw-relays.ts). Absent: the relays listen on the
+   * deployment's own ports, every address (Docker). */
+  relayOrigins?: (origins: ReadonlyArray<readonly [string, string]>) => void;
   /** How long an unanswered upgrade is waited for (tests shorten it). */
   connectTimeoutMs?: number;
 }
@@ -240,8 +258,14 @@ async function observePlatform(config: DeviceConfig): Promise<DevicePlatform> {
     cpus,
     memoryBytes,
     dockerVersion,
+    runtime: 'docker',
+    isolation: null,
+    harnesses: null,
   };
 }
+
+/** The session API's exec start (`POST /v1/sessions/:id/exec`). */
+const EXEC_PATH = /^\/v1\/sessions\/[a-zA-Z0-9_-]{1,64}\/exec$/;
 
 export class DeviceAgent {
   private readonly fetchImpl: (
@@ -265,6 +289,8 @@ export class DeviceAgent {
   private platformCache: DevicePlatform | null = null;
   /** The sessions' fingerprint as the last STATUS reported them. */
   private reportedInventory: string | null = null;
+  /** The sign-ins as the last HELLO or STATUS reported them. */
+  private reportedLogins: string | null = null;
   private statusInFlight: {
     endpoint: TunnelEndpoint;
     report: Promise<void>;
@@ -285,6 +311,18 @@ export class DeviceAgent {
           };
         }));
     this.platformImpl = opts.platform ?? (() => observePlatform(opts.config));
+  }
+
+  /** The device's sign-ins now; none when they cannot be read (logged), so
+   * a broken file never costs the tunnel. */
+  private async loginReport(): Promise<DeviceLoginReport[]> {
+    if (this.opts.logins === undefined) return [];
+    try {
+      return await this.opts.logins.list();
+    } catch (err) {
+      console.warn('[sandbox.devices] reading the sign-ins failed:', err);
+      return [];
+    }
   }
 
   /** Is the tunnel up and welcomed right now? */
@@ -604,6 +642,8 @@ export class DeviceAgent {
         this.platform(),
         this.updateReport(),
       ]);
+      const logins = await this.loginReport();
+      this.reportedLogins = JSON.stringify(logins);
       endpoint.sendControl(FRAME.HELLO, {
         protocol: TUNNEL_PROTOCOL_VERSION,
         version: this.opts.version,
@@ -611,6 +651,7 @@ export class DeviceAgent {
         platform,
         sessions: observation.sessions,
         update,
+        logins,
       });
     } catch (err) {
       console.error('[sandbox.devices] announcing the device failed:', err);
@@ -658,6 +699,12 @@ export class DeviceAgent {
         this.observation(),
         this.updateReport(),
       ]);
+      const harnesses = observation.harnesses;
+      const helloHarnesses = this.platformCache?.harnesses ?? null;
+      const logins = await this.loginReport();
+      const loginKey = JSON.stringify(logins);
+      const loginsChanged = loginKey !== this.reportedLogins;
+      this.reportedLogins = loginKey;
       endpoint.sendControl(FRAME.STATUS, {
         maxSessions: this.opts.config.maxSessions,
         running: observation.running,
@@ -665,6 +712,11 @@ export class DeviceAgent {
         sessions: observation.sessions,
         resources: observation.resources,
         update,
+        ...(harnesses !== undefined &&
+        JSON.stringify(harnesses) !== JSON.stringify(helloHarnesses)
+          ? { harnesses }
+          : {}),
+        ...(loginsChanged ? { logins } : {}),
       });
     } catch (err) {
       console.warn('[sandbox.devices] status report failed:', err);
@@ -704,6 +756,15 @@ export class DeviceAgent {
         stream.body,
         sessionRequestBodyLimit(path, this.opts.maxRequestBodyBytes),
       );
+      // A turn on this device's own sign-in names it by its sentinel; the
+      // secret itself never crossed the tunnel.
+      if (
+        method === 'POST' &&
+        this.opts.logins !== undefined &&
+        EXEC_PATH.test(path.split('?')[0] ?? '')
+      ) {
+        body = await withDeviceLogins(body, this.opts.logins);
+      }
     } catch (err) {
       stream.reset(
         'bad_request',
@@ -743,24 +804,46 @@ export class DeviceAgent {
   }
 
   /** Answer the platform addresses (`backend-api:3005`,
-   * `sandbox-llm-gateway:8080`) this device's sessions call. */
+   * `sandbox-llm-gateway:8080`) this device's sessions call. A raw device's
+   * sessions share the host's network: each relay takes a loopback port the
+   * kernel picks, and the sessions reach it through their view
+   * (`relayOrigins`), never on the deployment's own port. */
   private startRelays(): void {
+    const raw = this.opts.relayOrigins !== undefined;
+    const origins: Array<readonly [string, string]> = [];
+    const byPort = new Map<number, ReturnType<typeof Bun.serve>>();
     for (const relay of this.opts.config.relays) {
       const { port } = relayEndpoint(relay.url);
+      if (raw) {
+        const shared = byPort.get(port);
+        if (shared !== undefined) {
+          origins.push([
+            new URL(relay.url).origin,
+            `http://127.0.0.1:${shared.port}`,
+          ]);
+          continue;
+        }
+      }
       try {
-        this.relayServers.push(
-          Bun.serve({
-            port,
-            hostname: '0.0.0.0',
-            // LLM streams can pause while a model thinks; stay under Bun's cap.
-            idleTimeout: 255,
-            fetch: (req) =>
-              handleSandboxRequest(req, (request) =>
-                this.relayRequest(relay.name, request),
-              ),
-            error: sandboxServerError,
-          }),
-        );
+        const server = Bun.serve({
+          port: raw ? 0 : port,
+          hostname: raw ? '127.0.0.1' : '0.0.0.0',
+          // LLM streams can pause while a model thinks; stay under Bun's cap.
+          idleTimeout: 255,
+          fetch: (req) =>
+            handleSandboxRequest(req, (request) =>
+              this.relayRequest(relay.name, request),
+            ),
+          error: sandboxServerError,
+        });
+        this.relayServers.push(server);
+        if (raw) {
+          byPort.set(port, server);
+          origins.push([
+            new URL(relay.url).origin,
+            `http://127.0.0.1:${server.port}`,
+          ]);
+        }
       } catch (err) {
         reportSandboxError(err, 'device-relay-listener');
         console.error(
@@ -769,6 +852,7 @@ export class DeviceAgent {
         );
       }
     }
+    if (raw) this.opts.relayOrigins?.(origins);
   }
 
   async relayRequest(name: RelayName, req: Request): Promise<Response> {

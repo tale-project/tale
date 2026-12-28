@@ -68,6 +68,19 @@ The key is the short code in front of its task numbers. A key another project ha
 - **Example**: A project with the key `OPS` exists. Noah creates another with the key `ops` →
   refused.
 
+### PROJ-R31 · A key that begins like a folder's key is the platform's own
+
+An external ID that begins with `webdav-folder:` is the key of a project that Projects from folders
+keeps for one folder of a server, and only that automation makes a project under one. Creating a
+project with such an ID, or re-keying a project to one, is refused
+(`PROJECT_EXTERNAL_ITEM_ID_INVALID`), and nothing is saved: everyone who can read a project reads
+its key, and the automation hands a folder's files to the project it finds by the folder's key. A
+project that holds such a key may be asked for it again, or release it.
+
+- **Example**: Noah, an editor, copies the key of the project "Acme AG" and changes its last digits
+  to those the NAS will give its next folder, then creates a project under that key → refused. When
+  the folder appears, the automation makes its project, open to the teams it was told.
+
 ### PROJ-R6 · Project instructions are held to one length limit, wherever they are written
 
 Text over the limit is refused (`PROJECT_INSTRUCTIONS_TOO_LONG`), with a message that names
@@ -80,10 +93,14 @@ the limit, and is never cut.
 ### PROJ-R7 · Nothing about an archived project can be changed until it is restored
 
 Changing its settings, its external ID, its agents or its secrets is refused
-(`PROJECT_ARCHIVED`), for the people who could change it otherwise too. It stays readable.
+(`PROJECT_ARCHIVED`), for the people who could change it otherwise too. It stays readable. A sync
+that fills it from a server waits too: it reads nothing and writes nothing until the project is
+restored.
 
 - **Example**: The project Billing was archived. Ada, an admin, adds a secret to it → refused.
   She can still open the list of its secrets.
+- **Example**: Billing keeps a NAS folder in sync. Mia archives it → the sync's next run is paused,
+  and Billing's files stay as they were.
 
 ## Project agents
 
@@ -273,6 +290,14 @@ as assignee.
 - **Example**: Development's Coder works a Billing task its dispatch serves. Ada deletes
   Development → that run is stopped, and the Billing task stays, unassigned.
 
+### PROJ-R30 · Deleting a project deletes its sync and leaves the server alone
+
+A project's server sync goes with the project, in the same delete. Its documents follow the delete's
+own mode: kept in the library, or removed with the content. Nothing on the server changes.
+
+- **Example**: Ada deletes Alpha and keeps its content → the sync is gone, its files are in the
+  library and no longer kept up to date, and the NAS is as it was.
+
 ## Managed tools
 
 ### PROJ-R17 · Managed tool configuration changes only an existing agent's tool grants
@@ -348,3 +373,15 @@ model, instructions and tools for their own declarations. The standard agent is 
 - **The secrets an agent is granted**: names that are not stored are dropped from a save, or
   refused when the caller asks for that (`PROJECT_AGENT_SECRET_UNKNOWN`).
 - **Projects over the REST API** (`rest/v1-projects.ts`).
+- **What a deleted project's sync leaves behind** (PROJ-R30): the sync row goes with the project's row
+  by a foreign key, which the migration's own test and the real-Postgres check of a project's WebDAV
+  sync hold (that check deletes the project row directly; no test runs the delete service over a
+  real database). The files kept in the library keep their server identity and binding, so a new
+  project of the same server folder meets them as documents outside the project until they are
+  removed.
+- **Undecided: should a project's key follow the name its server folder gives it?** The key is the
+  short code in front of a project's task numbers (PROJ-R5). It is made once, when the project is
+  made, from the name the project has then, and no door changes it afterwards. A project that
+  Projects from folders keeps for a folder is renamed whenever the folder is (CONN-R37) and keeps
+  its key, so when two folders swap names on the NAS the projects list shows the key `AA` beside
+  `Beta GmbH` and `BG` beside `Acme AG`, each made from the name the project had first.

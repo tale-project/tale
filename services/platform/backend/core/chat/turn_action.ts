@@ -85,6 +85,7 @@ import {
 import { providerAttributionHeaders } from '../../../lib/shared/providers/attribution';
 import type { CredentialAuth } from '../../../lib/shared/providers/resolve_execution';
 import { chosenSkills, leadingSkillNames } from '../../../lib/skills/slash';
+import { settled, unwrap } from '../../../lib/utils/settled';
 import { isTextBasedFile } from '../../../lib/utils/text-file-types';
 import {
   buildChatRequest,
@@ -593,6 +594,23 @@ export async function settleWireAttachments(
   }
 }
 
+/**
+ * Whether the connector is a gateway that hands a request's cache
+ * breakpoints to a vendor that caches only what it is told: OpenRouter, for
+ * Anthropic's models (its other vendors cache a repeated prefix on their
+ * own, and Gemini's single system instruction caches only whole).
+ */
+function passesCacheBreakpoints(
+  connector: Pick<ProviderDefinition, 'apiFormat' | 'catalog'>,
+  modelId: string,
+): boolean {
+  return (
+    connector.apiFormat === 'openai' &&
+    connector.catalog.source === 'openrouter-api' &&
+    modelId.startsWith('anthropic/')
+  );
+}
+
 /** Build the real streaming model call for direct execution over a wire
  * the host resolved UP FRONT (`resolveDirectWire`) — so a credential fault
  * is a pre-turn refusal, never a failed bubble inside the stream. Exported
@@ -695,6 +713,18 @@ export function createDirectModelCall(
         maxTokens: request.sampling.maxTokens,
         ...(reasoning !== undefined ? { reasoning } : {}),
         extraHeaders: wire.attribution,
+        // A chat turn's prompt is sent again, grown, by its next round and
+        // its next turn: the wire marks what the provider may keep.
+        ...(request.systemParts !== undefined
+          ? {
+              promptCache: {
+                systemParts: request.systemParts,
+                ...(passesCacheBreakpoints(connector, request.model)
+                  ? { contentBreakpoints: true }
+                  : {}),
+              },
+            }
+          : {}),
       });
       // Reuse the dialect shaping, then flip streaming on. Chat Completions
       // endpoints must be asked for a usage frame explicitly; the Responses
@@ -974,6 +1004,10 @@ export interface ExecuteTurnOverrides {
    * person; an agent working a task for its project does not carry them.
    * Absent, they ride. */
   readonly personalContext?: boolean;
+  /** The host's budget admission, already under way: it is measured beside
+   * the turn's own reads and judged before every one of their verdicts, so
+   * a reached cap still refuses first and before anything is written. */
+  readonly admission?: Promise<PromiseSettledResult<void>>;
 }
 
 /** The host meant to offer work tools and could not: the organization's
@@ -1442,20 +1476,6 @@ function attachmentsFromParts(parts: readonly MessagePart[]): TurnAttachment[] {
  * runtime or a network.
  */
 /**
- * Concurrency with SERIAL verdicts. Independent reads start together, but the
- * caller unwraps their settled results in the same order the sequential code
- * awaited them — so refusal precedence and error surfaces stay byte-identical
- * (a later read's failure never preempts an earlier read's refusal), and a
- * discarded branch's rejection is already captured, never unhandled.
- */
-function settled<T>(promise: Promise<T>): Promise<PromiseSettledResult<T>> {
-  return promise.then(
-    (value) => ({ status: 'fulfilled' as const, value }),
-    (reason: unknown) => ({ status: 'rejected' as const, reason }),
-  );
-}
-
-/**
  * Who the turn's tools run for — the executor's context, built from the
  * thread facts the turn already resolved. Kept as its own seam so the one
  * invariant that decides the tools' reach is stated (and tested) in one
@@ -1484,9 +1504,34 @@ export function chatToolContextForTurn(args: {
   };
 }
 
-function unwrap<T>(result: PromiseSettledResult<T>): T {
-  if (result.status === 'rejected') throw result.reason;
-  return result.value;
+/**
+ * A model's effective window and first-round sampling for a turn: the
+ * catalog's window, shrunk by governance, and the sampling resolved against
+ * the model's declarations, then re-fitted in case governance shrank the
+ * window under what the declaration assumed. The history read is bounded by
+ * the same budget the context assembly fits into, so a long thread never
+ * materializes whole.
+ */
+function turnWindow(
+  entry: ModelCatalogEntry,
+  governanceMaxContext: number | null | undefined,
+  args: Pick<ExecuteTurnArgs, 'reasoningEffort' | 'maxOutputTokens'>,
+) {
+  const windowTokens = resolveEffectiveWindow({
+    contextWindow: entry.contextWindow,
+    governanceMaxContext,
+  });
+  const sampling = fitSamplingToWindow(
+    resolveTurnSampling(
+      entry,
+      args.reasoningEffort,
+      args.maxOutputTokens === undefined
+        ? {}
+        : { maxOutputTokens: args.maxOutputTokens },
+    ),
+    windowTokens,
+  );
+  return { windowTokens, sampling };
 }
 
 /**
@@ -1513,54 +1558,20 @@ export async function executeTurn(
     reason,
     persisted: false,
   });
+  /** The host's budget verdict, judged ahead of every refusal below. */
+  const admitted = async (): Promise<void> => {
+    if (overrides.admission !== undefined) unwrap(await overrides.admission);
+  };
 
-  // Auto resolves FIRST, into a concrete (provider, model) pair — so every
-  // check below, starting with the access policy, judges the model that
-  // will actually run. An unresolvable Auto is an explicit refusal with the
-  // reason in the user's face, never a silent fallback. A provider that
-  // refuses the pick before accepting it gets the next pick instead
-  // (`autoReroute`), judged the same way, and the reply names it.
-  let modelId: string;
-  let providerSlug = args.providerSlug;
-  /** What the Auto pick read — read again when a refusal asks for another
-   * model (`autoReroute`). Unset for a model the person named. */
-  let autoPrompt: { text: string; hasImages: boolean } | undefined;
-  if (args.modelSelection === 'auto') {
-    if (args.modelId !== undefined) {
-      return refuse('Pass either a model id or Auto — not both.');
-    }
-    const prompt = await autoPromptFacts(ctx, args);
-    autoPrompt = prompt;
-    const resolution = await resolveChatModel(ctx, {
-      organizationId: args.organizationId,
-      userId: args.userId,
-      promptText: prompt.text,
-      requiresVision: prompt.hasImages,
-    });
-    if (!resolution.ok) {
-      return refuse(AUTO_REFUSAL_REASONS[resolution.refusal]);
-    }
-    modelId = resolution.pick.modelId;
-    providerSlug = resolution.pick.providerSlug;
-  } else if (args.modelId === undefined) {
-    return refuse('A model is required — name one, or send with Auto.');
-  } else {
-    modelId = args.modelId;
-  }
-
-  // Six independent reads, one wall-clock slot — every syscall from this
-  // action is an authenticated round-trip, so their SUM is the caller's
-  // wait. All are pure reads (policy, lineage, blob ownership, catalog,
-  // context cap, guardrail policies); the one side effect (the retroactive
-  // attachment bind) stays behind the verdicts below.
+  // The reads a turn makes whatever model answers, started before the model
+  // is even known — an Auto pick walks every provider's catalog — and judged
+  // after it in the order the sequential code awaited them. Every syscall
+  // from this action is an authenticated round-trip, so their SUM would be
+  // the caller's wait. All are pure reads (lineage, project, blob
+  // ownership, context cap, guardrail policies, the person's instructions
+  // and hand-over note); the one side effect (the retroactive attachment
+  // bind) stays behind the verdicts below.
   const sentAttachments = args.attachments ?? [];
-  const pendingAccess = settled(
-    ctx.runQuery(internal.governance.queries.checkModelAccessInternal, {
-      organizationId: args.organizationId,
-      userId: args.userId,
-      modelId,
-    }),
-  );
   const pendingLineage = settled(
     ctx.runQuery(internal.chat.branches.getThreadLineageIds, {
       organizationId: args.organizationId,
@@ -1589,15 +1600,6 @@ export async function executeTurn(
           ),
         )
       : null;
-  const pendingResolved = settled(
-    resolveModel(
-      ctx,
-      args.organizationId,
-      modelId,
-      providerSlug,
-      args.providerStrict === true,
-    ),
-  );
   const pendingGovernanceCap = settled(
     ctx.runQuery(internal.governance.queries.getContextCapInternal, {
       organizationId: args.organizationId,
@@ -1631,6 +1633,124 @@ export async function executeTurn(
         })
       : Promise.resolve(undefined),
   );
+  /** The project's prompt block (access-gated), once the thread names it. */
+  const pendingProjectContext = settled(
+    pendingProjectId.then((result) =>
+      resolveProjectContext(ctx, {
+        organizationId: args.organizationId,
+        userId: args.userId,
+        projectId: unwrap(result),
+      }),
+    ),
+  );
+
+  // Auto resolves FIRST, into a concrete (provider, model) pair — so every
+  // check below, starting with the access policy, judges the model that
+  // will actually run. An unresolvable Auto is an explicit refusal with the
+  // reason in the user's face, never a silent fallback. A provider that
+  // refuses the pick before accepting it gets the next pick instead
+  // (`autoReroute`), judged the same way, and the reply names it.
+  let modelId: string;
+  let providerSlug = args.providerSlug;
+  /** What the Auto pick read — read again when a refusal asks for another
+   * model (`autoReroute`). Unset for a model the person named. */
+  let autoPrompt: { text: string; hasImages: boolean } | undefined;
+  if (args.modelSelection === 'auto') {
+    if (args.modelId !== undefined) {
+      await admitted();
+      return refuse('Pass either a model id or Auto — not both.');
+    }
+    const prompt = await autoPromptFacts(ctx, args);
+    autoPrompt = prompt;
+    const resolution = await resolveChatModel(ctx, {
+      organizationId: args.organizationId,
+      userId: args.userId,
+      promptText: prompt.text,
+      requiresVision: prompt.hasImages,
+    });
+    await admitted();
+    if (!resolution.ok) {
+      return refuse(AUTO_REFUSAL_REASONS[resolution.refusal]);
+    }
+    modelId = resolution.pick.modelId;
+    providerSlug = resolution.pick.providerSlug;
+  } else if (args.modelId === undefined) {
+    await admitted();
+    return refuse('A model is required — name one, or send with Auto.');
+  } else {
+    modelId = args.modelId;
+  }
+
+  // The reads that need the model: the sender's access to it and its
+  // catalog entry, beside the reads above.
+  const pendingAccess = settled(
+    ctx.runQuery(internal.governance.queries.checkModelAccessInternal, {
+      organizationId: args.organizationId,
+      userId: args.userId,
+      modelId,
+    }),
+  );
+  const pendingResolved = settled(
+    resolveModel(
+      ctx,
+      args.organizationId,
+      modelId,
+      providerSlug,
+      args.providerStrict === true,
+    ),
+  );
+  // The reads that wait on one of the reads above start the moment it
+  // answers, beside the rest, rather than after every verdict: the turn's
+  // setup is the longest chain of round trips, not their sum. Each is still
+  // unwrapped where the sequential code awaited it.
+  /** The history, bounded by the model's window, once the model and the
+   * governance cap are known. */
+  const pendingHistory = settled(
+    Promise.all([pendingResolved, pendingGovernanceCap]).then(
+      ([resolvedResult, capResult]) => {
+        const { windowTokens, sampling } = turnWindow(
+          unwrap(resolvedResult).entry,
+          unwrap(capResult),
+          args,
+        );
+        const historyTokenBudget = Math.max(
+          0,
+          windowTokens - sampling.maxTokens,
+        );
+        return ctx.runQuery(internal.chat.messages.listRecentForTurnInternal, {
+          organizationId: args.organizationId,
+          threadId: args.threadId,
+          // Twice the token budget at ~4 chars/token: enough slack that the
+          // token-exact fit happens in assembly, not here.
+          maxChars: historyTokenBudget * 4 * 2,
+          maxRows: 500,
+        });
+      },
+    ),
+  );
+  /** The credential and endpoint, once the model is known and the turn
+   * passed the verdicts before them — a refused turn resolves none (a token
+   * broker's pick is a write). A test's model override brings its own. */
+  const pendingWire =
+    overrides.model !== undefined
+      ? null
+      : settled(
+          Promise.all([
+            admitted(),
+            pendingAccess,
+            pendingAttachmentProblem ??
+              Promise.resolve({ status: 'fulfilled' as const, value: null }),
+            pendingResolved,
+          ]).then(async ([, accessResult, attachmentResult, resolvedResult]) =>
+            unwrap(accessResult).allowed && unwrap(attachmentResult) === null
+              ? resolveDirectWire(
+                  ctx,
+                  args.organizationId,
+                  unwrap(resolvedResult).connector,
+                )
+              : null,
+          ),
+        );
 
   // Verdicts in the serial order the reads used to run, so refusal
   // precedence is unchanged. The model-access policy holds at the boundary,
@@ -1638,6 +1758,7 @@ export async function executeTurn(
   // refused with the policy's own wording before any credential resolution
   // or history read. (An Auto pick was already governance-filtered
   // upstream; this re-check is the same boundary every explicit id passes.)
+  await admitted();
   const access = unwrap(await pendingAccess);
   if (!access.allowed) {
     return refuse(
@@ -1715,11 +1836,7 @@ export async function executeTurn(
             );
             return { unavailable: 'setup_failed' };
           });
-  const projectContext = await resolveProjectContext(ctx, {
-    organizationId: args.organizationId,
-    userId: args.userId,
-    projectId: threadProjectId,
-  });
+  const projectContext = unwrap(await pendingProjectContext);
 
   // Attachments are refused before anything touches them: a foreign blob
   // reference must never get as far as a byte fetch (bytes are only read
@@ -1750,21 +1867,20 @@ export async function executeTurn(
   const customInstructions = unwrap(await pendingCustomInstructions);
   const taskHandover = unwrap(await pendingTaskHandover);
 
-  // The credential and endpoint are resolved HERE, ahead of the history
-  // read and of any row being written: a disabled, deleted, rotated or
-  // unsupported default credential throws its own code, which the send
-  // route answers as a composer-visible refusal — never a persisted user
-  // message with a generic failed bubble under it. A test's model override
-  // brings its own wire.
+  // The credential and endpoint are known HERE, ahead of any row being
+  // written: a disabled, deleted, rotated or unsupported default credential
+  // throws its own code, which the send route answers as a composer-visible
+  // refusal — never a persisted user message with a generic failed bubble
+  // under it. A test's model override brings its own wire.
   let model: ModelCall;
+  const wire = pendingWire === null ? null : unwrap(await pendingWire);
   if (overrides.model !== undefined) {
     model = overrides.model;
   } else {
-    const wire = await resolveDirectWire(
-      ctx,
-      args.organizationId,
-      resolved.connector,
-    );
+    if (wire === null) {
+      // Unreachable: the wire is resolved for every turn that got here.
+      throw new Error('The turn reached its model call without a wire.');
+    }
     model = createDirectModelCall(
       ctx,
       args.organizationId,
@@ -1773,45 +1889,16 @@ export async function executeTurn(
     );
   }
 
-  // The effort → sampling and the effective window come FIRST: the history
-  // read is bounded by the same budget the context assembly fits into, so a
-  // long thread never materializes whole. The internal read also frees the
+  // The effort → sampling and the effective window (`turnWindow`) bound the
+  // history read, started above. The internal read also frees the
   // scheduled API-key lane from session auth the public query demands.
   const governanceCap = unwrap(await pendingGovernanceCap);
   /** One model's effective window and first-round sampling — the turn's
    * model's here, and a replacement's after a refusal (`autoReroute`). */
-  const windowFor = (entry: ModelCatalogEntry) => {
-    const windowTokens = resolveEffectiveWindow({
-      contextWindow: entry.contextWindow,
-      governanceMaxContext: governanceCap,
-    });
-    // Resolved against the model's declarations, then re-fitted in case
-    // governance shrank the window under what the declaration assumed.
-    const sampling = fitSamplingToWindow(
-      resolveTurnSampling(
-        entry,
-        args.reasoningEffort,
-        args.maxOutputTokens === undefined
-          ? {}
-          : { maxOutputTokens: args.maxOutputTokens },
-      ),
-      windowTokens,
-    );
-    return { windowTokens, sampling };
-  };
+  const windowFor = (entry: ModelCatalogEntry) =>
+    turnWindow(entry, governanceCap, args);
   const { windowTokens, sampling } = windowFor(resolved.entry);
-  const historyTokenBudget = Math.max(0, windowTokens - sampling.maxTokens);
-  const { messages: stored, omittedCount } = await ctx.runQuery(
-    internal.chat.messages.listRecentForTurnInternal,
-    {
-      organizationId: args.organizationId,
-      threadId: args.threadId,
-      // Twice the token budget at ~4 chars/token: enough slack that the
-      // token-exact fit happens in assembly, not here.
-      maxChars: historyTokenBudget * 4 * 2,
-      maxRows: 500,
-    },
-  );
+  const { messages: stored, omittedCount } = unwrap(await pendingHistory);
   // A resend re-runs the trailing user message: its text becomes the turn's
   // input, it leaves the history (the context assembly re-appends the input
   // as the newest turn), and the pipeline skips persisting it again.

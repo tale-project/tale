@@ -312,7 +312,7 @@ Die Smoke-Checks erreichen den neuen Edge unter `SITE_URL`. NAT-Proxy-Geräte ne
 
 ## Verifizierter Umfang {#verified-scope}
 
-Die End-to-End-Suites der CLI für Incus führen die kompilierte CLI, aus der Änderung gebaut, gegen einen echten Incus-7.6-Knoten mit ZFS-Pool, dem Eingang `routed` und `tlsMode: "external"` aus, mit den Images des Stacks aus demselben Checkout.
+Die End-to-End-Suites der CLI für Incus führen die kompilierte CLI, aus der Änderung gebaut, gegen einen echten Incus-7.7-Knoten mit ZFS-Pool, dem Eingang `routed` und `tlsMode: "external"` aus, mit den Images des Stacks aus demselben Checkout.
 
 Für ein verwaltetes Deployment decken sie ab: den Bootstrap, einen zweiten Bootstrap, der nichts ändert, und die Prüfung mit ihren Proben; `deploy prepare` ohne Docker, den Plan des ersten Deployments und das Deployment selbst, wobei der Stack über seinen Edge antwortet; einen leeren Plan und ein zweites Deployment, das nichts ändert; die Ablehnung eines Upgrades ohne Wiederherstellungs-Snapshot; Logs, die einmal gelesen werden, Absturzschleifen, die mit ihrer Konsole gemeldet werden, einen sauberen Stopp von Postgres und einen abarbeitenden Stopp des Workers; eine Session, die die Backend-API und das Modell-Gateway erreicht und sonst nichts; und kein Geheimnis in irgendeiner Ausgabe.
 
