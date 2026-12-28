@@ -278,3 +278,19 @@ vulnerabilities:
     statement: |
       As for CVE-2026-140118.
     expired_at: 2027-02-26
+
+  # libaom3 in Debian 12, for the platform image alone: build.yml scans every
+  # image with this file. For an OS package `paths` matches the scan target,
+  # "<image reference> (debian <version>)".
+  - id: CVE-2023-6879
+    paths:
+      - '**/tale-platform:* (debian 12.*)'
+    purls:
+      - 'pkg:deb/debian/libaom3'
+    statement: |
+      Debian 12 has no fixed package and calls the flaw minor; Debian 13 has the
+      fix. ffmpeg brings the library in, and the flaw is in encoding AV1 video.
+      The platform encodes no video: it runs ffmpeg and yt-dlp for audio,
+      subtitles and metadata only. Delete this entry if that changes, or with
+      the move to Debian 13, which is tale/tale#5744.
+    expired_at: 2027-02-26
