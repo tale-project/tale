@@ -91,11 +91,10 @@ ENV PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright
 # sandbox egress blocks PyPI still gets the skills' full toolchain. Hashes cover
 # the complete Python 3.12 dependency graph and both supported Linux
 # architectures; binary-only refuses source builds. Hermes builds on
-# them, whose pins (PyYAML, requests, certifi, cryptography, packaging) the
-# lock resolves to, so these bytes are checked on their one install and
-# Hermes adds only its own. Pillow is newer than Hermes's pin (see
-# hermes-build). The vision tool keeps its isolated
-# venv. A private prefix holds just the additions; the runtime stage lays
+# them, whose pins (PyYAML, requests, packaging) the lock resolves to, so
+# these bytes are checked on their one install and Hermes adds only its own.
+# certifi, cryptography and Pillow are newer than Hermes's pins (see
+# hermes-build). The vision tool keeps its isolated venv. A private prefix holds just the additions; the runtime stage lays
 # them over /usr/local as one layer of their own.
 FROM python:3.12-slim-bookworm@sha256:34386ef0cb081344d7ec1c103ba398e6e9f64e9ab3a1509accc92a4e24a07258 AS document-python-build
 ENV PYTHONDONTWRITEBYTECODE=1
@@ -486,10 +485,11 @@ RUN set -eux; \
 # finds only through PYTHONPATH). A private install prefix contains only
 # Hermes's additions; the final COPY restores their ordinary /usr/local
 # locations without copying the document bytes again.
-# hermes-agent pins Pillow and PyJWT to releases with known advisories, so the
-# lock carries newer ones and pip installs it without resolving. `pip check` then
-# has to report those two mismatches and nothing else: a missing package, another
-# conflict or a Hermes release that lifts a pin fails the build.
+# hermes-agent pins certifi, cryptography, Pillow and PyJWT to releases with
+# known advisories, so the lock carries newer ones and pip installs it without
+# resolving. `pip check` then has to report those four mismatches and nothing
+# else: a missing package, another conflict or a Hermes release that lifts a pin
+# fails the build.
 FROM python:3.12-slim-bookworm@sha256:34386ef0cb081344d7ec1c103ba398e6e9f64e9ab3a1509accc92a4e24a07258 AS hermes-build
 COPY --from=document-python-build /opt/tale-document-python/ /usr/local/
 ARG HERMES_AGENT_VERSION=0.19.0
@@ -499,6 +499,8 @@ RUN pip install --no-cache-dir --no-deps --require-hashes --only-binary=:all: \
     && export PYTHONPATH=/opt/tale-hermes/lib/python3.12/site-packages \
     && { pip check > /tmp/hermes-pip-check || true; } \
     && printf '%s\n' \
+      "hermes-agent ${HERMES_AGENT_VERSION} has requirement certifi==2026.5.20, but you have certifi 2026.10.18." \
+      "hermes-agent ${HERMES_AGENT_VERSION} has requirement cryptography==46.0.7, but you have cryptography 50.0.0." \
       "hermes-agent ${HERMES_AGENT_VERSION} has requirement Pillow==12.2.0, but you have pillow 13.0.0." \
       "hermes-agent ${HERMES_AGENT_VERSION} has requirement PyJWT[crypto]==2.13.0, but you have pyjwt 2.15.0." \
       | diff - /tmp/hermes-pip-check \

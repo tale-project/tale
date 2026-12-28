@@ -1328,9 +1328,27 @@ describe('sandbox-runtime: package installs are pinned by hash', () => {
     expect(major).toBeGreaterThanOrEqual(13);
   });
 
-  // hermes-agent pins a Pillow (see above) and a PyJWT with known advisories
-  // (CVE-2026-102268 and CVE-2026-101918, fixed in 2.14.0 and 2.15.0); the lock
-  // overrides both.
+  // certifi before 2026.10.18 and cryptography before 50.0.0 have known
+  // advisories (CVE-2026-144304 and CVE-2026-69247 among them).
+  it.each([
+    'document-python-requirements.txt',
+    'hermes-python-requirements.txt',
+  ])('locks a certifi and a cryptography with the fixes in %s', (file) => {
+    const [year = 0, month = 0, day = 0] = (
+      requirements(file).get('certifi') ?? ''
+    )
+      .split('.')
+      .map(Number);
+    expect(year * 10_000 + month * 100 + day).toBeGreaterThanOrEqual(
+      2026_10_18,
+    );
+    const major = Number(requirements(file).get('cryptography')?.split('.')[0]);
+    expect(major).toBeGreaterThanOrEqual(50);
+  });
+
+  // hermes-agent pins releases with known advisories: the four above, and a
+  // PyJWT (CVE-2026-102268 and CVE-2026-101918, fixed in 2.14.0 and 2.15.0).
+  // The lock overrides them.
   describe('the releases that override the pins of hermes-agent', () => {
     const hermes = requirements('hermes-python-requirements.txt');
     const command = runCommand(
@@ -1350,7 +1368,10 @@ describe('sandbox-runtime: package installs are pinned by hash', () => {
       expect(command).toMatch(/\bpip install\b[^&]* --no-deps /);
       const accepted = [...command.matchAll(/but you have (\S+) (\S+)\." /g)];
       expect(accepted.map(([, name, version]) => [name, version])).toEqual(
-        ['pillow', 'pyjwt'].map((name) => [name, hermes.get(name)]),
+        ['certifi', 'cryptography', 'pillow', 'pyjwt'].map((name) => [
+          name,
+          hermes.get(name),
+        ]),
       );
       expect(command).toMatch(/\| diff - \/tmp\/hermes-pip-check\s+&& /);
     });
