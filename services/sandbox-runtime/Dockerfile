@@ -72,7 +72,7 @@ RUN gcc -O2 -Wall -Wextra -Werror -shared -fPIC \
 # libraries build on this, never on tooling-base: Node plus the download
 # tools, on the same Debian and Python as the runtime. A change to the OS
 # chain below then neither reinstalls a harness nor changes its layer.
-FROM python:3.12-slim-bookworm@sha256:34386ef0cb081344d7ec1c103ba398e6e9f64e9ab3a1509accc92a4e24a07258 AS harness-base
+FROM python:3.12-slim-bookworm@sha256:632b142d1919e68b62ff253ce73cec78dc0ea7ae7809f096f50e36311ac3d0b2 AS harness-base
 ARG TARGETARCH
 RUN apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates \
@@ -96,7 +96,7 @@ ENV PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright
 # certifi, cryptography and Pillow are newer than Hermes's pins (see
 # hermes-build). The vision tool keeps its isolated venv. A private prefix holds just the additions; the runtime stage lays
 # them over /usr/local as one layer of their own.
-FROM python:3.12-slim-bookworm@sha256:34386ef0cb081344d7ec1c103ba398e6e9f64e9ab3a1509accc92a4e24a07258 AS document-python-build
+FROM python:3.12-slim-bookworm@sha256:632b142d1919e68b62ff253ce73cec78dc0ea7ae7809f096f50e36311ac3d0b2 AS document-python-build
 ENV PYTHONDONTWRITEBYTECODE=1
 COPY services/sandbox-runtime/document-python-requirements.txt /opt/tale/document-python-requirements.txt
 RUN python3 -m pip install --no-cache-dir --require-hashes --only-binary=:all: \
@@ -121,7 +121,7 @@ RUN npm ci --prefix /opt/tale/document-node --ignore-scripts --omit=dev --no-aud
 # Harness pins are declared only in their independent install stages below.
 # The apt sets run from the largest and stablest to the smallest and most
 # often extended: a change to one rebuilds it and the sets after it.
-FROM python:3.12-slim-bookworm@sha256:34386ef0cb081344d7ec1c103ba398e6e9f64e9ab3a1509accc92a4e24a07258 AS tooling-base
+FROM python:3.12-slim-bookworm@sha256:632b142d1919e68b62ff253ce73cec78dc0ea7ae7809f096f50e36311ac3d0b2 AS tooling-base
 ARG TARGETARCH
 
 # The python image deletes every stdlib .pyc, and sessions run with a
@@ -490,7 +490,7 @@ RUN set -eux; \
 # resolving. `pip check` then has to report those four mismatches and nothing
 # else: a missing package, another conflict or a Hermes release that lifts a pin
 # fails the build.
-FROM python:3.12-slim-bookworm@sha256:34386ef0cb081344d7ec1c103ba398e6e9f64e9ab3a1509accc92a4e24a07258 AS hermes-build
+FROM python:3.12-slim-bookworm@sha256:632b142d1919e68b62ff253ce73cec78dc0ea7ae7809f096f50e36311ac3d0b2 AS hermes-build
 COPY --from=document-python-build /opt/tale-document-python/ /usr/local/
 ARG HERMES_AGENT_VERSION=0.19.0
 COPY services/sandbox-runtime/hermes-python-requirements.txt /tmp/hermes-python-requirements.txt
@@ -595,7 +595,7 @@ RUN --mount=type=cache,id=tale-sandbox-node-gyp-${TARGETARCH},target=/root/.cach
     && qwen --version
 
 # Isolate the vision dependency pin from document tools and every harness.
-FROM python:3.12-slim-bookworm@sha256:34386ef0cb081344d7ec1c103ba398e6e9f64e9ab3a1509accc92a4e24a07258 AS vision-build
+FROM python:3.12-slim-bookworm@sha256:632b142d1919e68b62ff253ce73cec78dc0ea7ae7809f096f50e36311ac3d0b2 AS vision-build
 ARG PILLOW_VERSION=13.0.0
 COPY services/sandbox-runtime/vision-python-requirements.txt /tmp/vision-python-requirements.txt
 RUN python3 -m venv /opt/tale-vision \
