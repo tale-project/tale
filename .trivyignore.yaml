@@ -360,3 +360,17 @@ vulnerabilities:
       programs there, and a crash is expected to stay within its session, which
       is not tested, so this entry ends.
     expired_at: 2027-02-26
+
+  # GLib in the platform image, which only ffmpeg brings in. Debian 12 has no
+  # fixed package; Debian 13 does, and #5744 moves the image there. `paths`
+  # matches the scanned image's reference, so other images still report it.
+  - id: CVE-2026-58016
+    paths:
+      - '**/tale-platform:*'
+    purls:
+      - 'pkg:deb/debian/libglib2.0-0'
+    statement: |
+      The flaw can crash a program that parses malformed D-Bus introspection
+      XML. The repository uses no D-Bus, and no path from outside input to the
+      parser was found. Drop this entry once Debian 12 ships a fix or #5744 lands.
+    expired_at: 2027-02-26
