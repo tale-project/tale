@@ -20799,10 +20799,26 @@ async function checkRestResources(
   // Round d, D5: the REST retry runs through the app's own guards. The
   // entry's backing document is file-backed, so its file row can be put
   // into the two states the door now names — a fresh job in flight, a type
-  // no extractor reads — deterministically, without racing the worker.
+  // no extractor reads. The PATCH above queued an index job for that row;
+  // the worker may still write its rag_status, so the lane waits for every
+  // index or read job of the row to settle first. After that, the two
+  // UPDATEs below are the only writers the retries read.
   const entryDocumentId = entryPatched.success
     ? entryPatched.data.documentId
     : 'none';
+  const entryFileRows = await sql<{ id: string }[]>`
+    SELECT id FROM app.file_metadata WHERE document_id = ${entryDocumentId}
+  `;
+  const entryFileId = entryFileRows[0]?.id ?? 'none';
+  const indexSettled = await waitFor(async () => {
+    const rows = await sql<{ count: string }[]>`
+      SELECT count(*)::text AS count FROM pgboss.job
+      WHERE name IN ('rag.index_file', 'rag.read_file')
+        AND data ->> 'fileId' = ${entryFileId}
+        AND state NOT IN ('completed', 'cancelled', 'failed')
+    `;
+    return Number(rows[0]?.count ?? '1') === 0;
+  }, 15_000);
   await sql`
     UPDATE app.file_metadata
     SET rag_status = 'queued', rag_queued_at_ms = ${Date.now()}
@@ -21373,6 +21389,7 @@ async function checkRestResources(
       docListed.data.page.some((d) => d.id === docId) &&
       retry.success &&
       retry.data.status === 'skipped' &&
+      indexSettled &&
       retryInProgress.success &&
       retryInProgress.data.status === 'skipped' &&
       retryInProgress.data.reason === 'in-progress' &&
@@ -21419,7 +21436,7 @@ async function checkRestResources(
       skillGone.status === 404 &&
       chatOk &&
       searchOk,
-    `bulk=${bulk.success ? `${bulk.data.success}/${bulk.data.failed} ${bulk.data.errors[0]?.errorCode ?? ''}` : 'ERR'} (want 2/1 CONTACT_DUPLICATE_EMAIL), crm=[${crmDetail}], docListed=${docListed.success && docListed.data.page.some((d) => d.id === docId)}, entryListed=${entryList.success ? `${entryList.data.page.some((e) => e.id === newEntryId)}/${!entryList.data.page.some((e) => e.id === entryId)}` : 'ERR'}, skillsListed=${skillsListed.success}, skillRead=${skillReadBody.success}, doc=${docCreated.success}/${docPatch.status}(want 200)/stale=${docStale.status}(want 409)/${docRead.success ? docRead.data.content : 'ERR'}/merged=${docMetaMerged.success ? JSON.stringify(docMetaMerged.data.metadata) : 'ERR'}(want owner+reviewed)/noop=${docNoop.success && docMetaMerged.success ? docNoop.data.updatedAt === docMetaMerged.data.updatedAt : 'ERR'}(want true)/inline=${docInline.status}:${docInlineText.slice(0, 20)}/since=${docInlineSince.status}(want 304)+stale=${docInlineStale.status}(want 200)/retry=${retry.success ? retry.data.status : 'ERR'}/retryGuards=${retryInProgress.success ? `${retryInProgress.data.status}:${retryInProgress.data.reason}` : 'ERR'}+${retryUnsupported.success ? `${retryUnsupported.data.status}:${retryUnsupported.data.reason}` : 'ERR'}(want skipped:in-progress+skipped:unsupported)/del=${docDeleted.status}→${docGone.status}, entryDoc=${entryDocDelete.status}(want 409 ${entryDocDeleteBody.success ? entryDocDeleteBody.data.code : 'ERR'})/move=${entryDocMove.status}(want 200)/bytes=${entryDocContent.status}:${entryDocText.slice(0, 20)}(want version two)/hash=${entryDocMeta.success ? `${entryDocMeta.data.contentHash?.slice(0, 8)}/${JSON.stringify(entryDocMeta.data.metadata)}` : 'ERR'}, entry chain=${entryCreated.success}(documentId=${entryCreated.success ? entryCreated.data.documentId !== '' : 'ERR'})/dup=${entryDup.status}/new≠old=${newEntryId !== entryId}/repeat=${entryRepeat.success ? `${entryRepeat.data.id === newEntryId}` : 'ERR'}(want true: same id)/rows=${entryVersions.success ? entryVersions.data.versions.length : 'ERR'}(want 2)/old=${oldEntry.success ? `${oldEntry.data.status}@${oldEntry.data.supersededAt}` : 'ERR'}/versions=${entryVersions.success ? entryVersions.data.versions.map((row) => row.status).join('>') : 'ERR'}(want active>superseded)/byTopic=${entryByTopic.success ? entryByTopic.data.page.length : 'ERR'}/del=${entryDeleted.status}, skill=${skillSavedRes.status}(want 201)/${skillSaved.success}/${skillRead.status}/del=${skillDeleted.status}→${skillGone.status}, chat: ${chatDetail}, search: ${searchDetail}`,
+    `bulk=${bulk.success ? `${bulk.data.success}/${bulk.data.failed} ${bulk.data.errors[0]?.errorCode ?? ''}` : 'ERR'} (want 2/1 CONTACT_DUPLICATE_EMAIL), crm=[${crmDetail}], docListed=${docListed.success && docListed.data.page.some((d) => d.id === docId)}, entryListed=${entryList.success ? `${entryList.data.page.some((e) => e.id === newEntryId)}/${!entryList.data.page.some((e) => e.id === entryId)}` : 'ERR'}, skillsListed=${skillsListed.success}, skillRead=${skillReadBody.success}, doc=${docCreated.success}/${docPatch.status}(want 200)/stale=${docStale.status}(want 409)/${docRead.success ? docRead.data.content : 'ERR'}/merged=${docMetaMerged.success ? JSON.stringify(docMetaMerged.data.metadata) : 'ERR'}(want owner+reviewed)/noop=${docNoop.success && docMetaMerged.success ? docNoop.data.updatedAt === docMetaMerged.data.updatedAt : 'ERR'}(want true)/inline=${docInline.status}:${docInlineText.slice(0, 20)}/since=${docInlineSince.status}(want 304)+stale=${docInlineStale.status}(want 200)/retry=${retry.success ? retry.data.status : 'ERR'}/indexSettled=${indexSettled} (want true)/retryGuards=${retryInProgress.success ? `${retryInProgress.data.status}:${retryInProgress.data.reason}` : 'ERR'}+${retryUnsupported.success ? `${retryUnsupported.data.status}:${retryUnsupported.data.reason}` : 'ERR'}(want skipped:in-progress+skipped:unsupported)/del=${docDeleted.status}→${docGone.status}, entryDoc=${entryDocDelete.status}(want 409 ${entryDocDeleteBody.success ? entryDocDeleteBody.data.code : 'ERR'})/move=${entryDocMove.status}(want 200)/bytes=${entryDocContent.status}:${entryDocText.slice(0, 20)}(want version two)/hash=${entryDocMeta.success ? `${entryDocMeta.data.contentHash?.slice(0, 8)}/${JSON.stringify(entryDocMeta.data.metadata)}` : 'ERR'}, entry chain=${entryCreated.success}(documentId=${entryCreated.success ? entryCreated.data.documentId !== '' : 'ERR'})/dup=${entryDup.status}/new≠old=${newEntryId !== entryId}/repeat=${entryRepeat.success ? `${entryRepeat.data.id === newEntryId}` : 'ERR'}(want true: same id)/rows=${entryVersions.success ? entryVersions.data.versions.length : 'ERR'}(want 2)/old=${oldEntry.success ? `${oldEntry.data.status}@${oldEntry.data.supersededAt}` : 'ERR'}/versions=${entryVersions.success ? entryVersions.data.versions.map((row) => row.status).join('>') : 'ERR'}(want active>superseded)/byTopic=${entryByTopic.success ? entryByTopic.data.page.length : 'ERR'}/del=${entryDeleted.status}, skill=${skillSavedRes.status}(want 201)/${skillSaved.success}/${skillRead.status}/del=${skillDeleted.status}→${skillGone.status}, chat: ${chatDetail}, search: ${searchDetail}`,
   );
 }
 
