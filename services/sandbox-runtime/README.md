@@ -222,13 +222,12 @@ keeps working. OCR is not baked: the pdf skill's pytesseract route needs a
 tesseract binary the image does not carry.
 
 The coding agents install from locks too, so a build checks every package
-against a recorded hash. pi is the exception: it still installs by version
-alone. A lock and its version `ARG` in the Dockerfile change together, and
-`dockerfile-fail-closed.guard.test.ts` fails when they differ.
+against a recorded hash. A lock and its version `ARG` in the Dockerfile change
+together, and `dockerfile-fail-closed.guard.test.ts` fails when they differ.
 
-- **Claude Code, Playwright MCP, Gemini CLI, Codex, OpenClaw, Qwen Code**: one
-  npm lock each in [`harness-node/`](harness-node/). Set the version in its `package.json` and
-  the `ARG`, then run
+- **Claude Code, Playwright MCP, Gemini CLI, Codex, OpenClaw, Qwen Code, Pi**:
+  one npm lock each in [`harness-node/`](harness-node/). Set the version in its
+  `package.json` and the `ARG`, then run
   `npx npm@11 install --package-lock-only --ignore-scripts --install-strategy=shallow --before <date>`
   in that directory. Unlike the document libraries, these packages run their
   install scripts. OpenClaw's `package.json` also holds `overrides` that lift

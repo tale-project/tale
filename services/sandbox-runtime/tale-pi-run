@@ -8,14 +8,14 @@ The platform adapter (pi/adapter.ts) sends ONE JSON object on stdin:
 and pi/parse.ts normalizes the CLI's JSON event stream into AgentEvent[]. The
 wrapper exists because four inputs must be ON DISK before the CLI starts, and
 three of them have no CLI flag at all (verified
-@earendil-works/pi-coding-agent 1.0.1):
+@earendil-works/pi-coding-agent 1.9.1):
 
   - models.json (managed gateway provider: baseUrl <gateway>/openai/v1 +
     apiKey "$TALE_GATEWAY_TOKEN" env interpolation, so the file never holds
     the key) — staged into a PRIVATE per-exec config dir pointed at via
     PI_CODING_AGENT_DIR, so concurrent execs sharing this HOME never read
     each other's provider config.
-  - settings.json (enableInstallTelemetry off) — same per-exec dir.
+  - settings.json (the payload's settings, else empty) — same per-exec dir.
   - mcp.json (the browser and the capability bridge, `exposure: direct`;
     the bridge's key as "${TALE_GATEWAY_TOKEN}", which Pi resolves from its
     environment when it starts the server) — same per-exec dir, the
@@ -152,7 +152,7 @@ def remove_ended_stage_dirs(tmp: str) -> None:
 
 def workspace_skill_dirs(workdir: str, home: str) -> list[str]:
     """The workspace's skill directories, the ones Pi searches in a project
-    it trusts (1.0.1 and 1.6.0 alike): .pi/skills in the working directory,
+    it trusts (checked on 1.9.1): .pi/skills in the working directory,
     and .agents/skills in the working directory and each parent up to the
     repository's root, the first that holds .git (up to / outside one). The
     user's own ~/.agents/skills is none of them: Pi loads it whatever the

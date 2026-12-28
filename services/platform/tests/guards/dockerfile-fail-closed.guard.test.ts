@@ -1086,9 +1086,6 @@ describe('sandbox-runtime: package installs are pinned by hash', () => {
   const source = instructions(SANDBOX_RUNTIME_DOCKERFILE);
   const runtimeRoot = path.dirname(SANDBOX_RUNTIME_DOCKERFILE);
 
-  /** Stages that still install by version alone; no other may join them. */
-  const UNHASHED_STAGES = ['pi-build'];
-
   const npmLocks = [
     [
       'claude-build',
@@ -1106,6 +1103,12 @@ describe('sandbox-runtime: package installs are pinned by hash', () => {
     ['codex-build', 'CODEX_VERSION', 'codex', '@openai/codex'],
     ['openclaw-build', 'OPENCLAW_VERSION', 'openclaw', 'openclaw'],
     ['qwen-build', 'QWEN_CODE_VERSION', 'qwen-code', '@qwen-code/qwen-code'],
+    [
+      'pi-build',
+      'PI_CODING_AGENT_VERSION',
+      'pi',
+      '@earendil-works/pi-coding-agent',
+    ],
   ] as const;
 
   const pythonLocks = [
@@ -1243,33 +1246,39 @@ describe('sandbox-runtime: package installs are pinned by hash', () => {
   });
 
   // CVE-2026-137199: cross-spawn before 7.1.0.
-  it('locks OpenClaw to a cross-spawn with the fix', () => {
-    const { packages } = lockSchema.parse(
-      JSON.parse(
-        readFileSync(
-          path.join(runtimeRoot, 'harness-node/openclaw/package-lock.json'),
-          'utf8',
+  it.each(['openclaw', 'pi'])(
+    'locks %s to a cross-spawn with the fix',
+    (directory) => {
+      const { packages } = lockSchema.parse(
+        JSON.parse(
+          readFileSync(
+            path.join(
+              runtimeRoot,
+              `harness-node/${directory}/package-lock.json`,
+            ),
+            'utf8',
+          ),
         ),
-      ),
-    );
-    const versions = Object.entries(packages)
-      .filter(([key]) => key.endsWith('node_modules/cross-spawn'))
-      .map(([, entry]) => entry.version ?? '');
-    expect(versions.length).toBeGreaterThan(0);
-    for (const version of versions) {
-      const [major, minor] = version.split('.').map(Number);
-      expect(major > 7 || (major === 7 && minor >= 1), version).toBe(true);
-    }
-  });
+      );
+      const versions = Object.entries(packages)
+        .filter(([key]) => key.endsWith('node_modules/cross-spawn'))
+        .map(([, entry]) => entry.version ?? '');
+      expect(versions.length).toBeGreaterThan(0);
+      for (const version of versions) {
+        const [major, minor] = version.split('.').map(Number);
+        expect(major > 7 || (major === 7 && minor >= 1), version).toBe(true);
+      }
+    },
+  );
 
-  it('installs no package by version alone outside the listed stages', () => {
+  it('installs no package by version alone', () => {
     const stages = source
       .filter(
         (item) =>
           item.keyword === 'RUN' && unhashedInstalls(item.args).length > 0,
       )
       .map((item) => item.stage);
-    expect(stages).toEqual(UNHASHED_STAGES);
+    expect(stages).toEqual([]);
   });
 
   it.each(npmLocks)(

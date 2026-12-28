@@ -46,7 +46,7 @@ keysGuard:
   # tale-pi-run (Python) runs first and carries the keys' descriptor on; it
   # runs node itself on Pi's script, with no `env` between. node takes the
   # keys — only node running Pi's own entry: the package's `bin.pi`, which
-  # /opt/agents/bin/pi links to (checked on the pinned 1.0.1). Any other
+  # /opt/agents/bin/pi links to (checked on the pinned 1.9.1). Any other
   # program the descriptor reaches has it closed.
   exe: [node]
   script: '@earendil-works/pi-coding-agent/dist/bundle/cli.js'
@@ -68,7 +68,7 @@ exec:
     # instructions file the wrapper names every process and stores what
     # changed as a section update ahead of the new turn; the request carries
     # the newest value of each section. So a resumed session reads this
-    # exec's instructions. Observed on 1.0.1 against a local stand-in for the
+    # exec's instructions. Observed on 1.9.1 against a local stand-in for the
     # chat API, a workspace .pi/APPEND_SYSTEM.md included.
     - resume: { flag: '--resume', instructions: current }
     # Managed: pin the staged gateway provider so model resolution never
@@ -82,13 +82,6 @@ exec:
     mode: json-envelope
     envelope:
       - prompt: {}
-      # Staged as <agentDir>/settings.json. Default-on install telemetry
-      # pings home; a sandbox turn must not.
-      - doc:
-          key: settings
-          fragments:
-            - set:
-                enableInstallTelemetry: false
       - instructions: { key: system_prompt }
       # MANAGED: OpenAI-compatible route on the platform gateway, wired as a
       # Pi custom provider in a staged models.json. The session key rides

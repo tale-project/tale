@@ -564,9 +564,14 @@ RUN --mount=type=cache,id=tale-sandbox-node-gyp-${TARGETARCH},target=/root/.cach
     && codex --version
 
 FROM harness-base AS pi-build
-ARG PI_CODING_AGENT_VERSION=1.0.1
+ARG PI_CODING_AGENT_VERSION=1.9.1
+COPY services/sandbox-runtime/harness-node/pi/package.json services/sandbox-runtime/harness-node/pi/package-lock.json /opt/agents/lib/
 RUN --mount=type=cache,id=tale-sandbox-node-gyp-${TARGETARCH},target=/root/.cache/node-gyp,sharing=locked \
-    npm install -g --prefix /opt/agents "@earendil-works/pi-coding-agent@${PI_CODING_AGENT_VERSION}" \
+    npm ci --prefix /opt/agents/lib --install-strategy=shallow --omit=dev --no-audit --no-fund \
+    && mkdir -p /opt/agents/bin \
+    && ln -s ../lib/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js /opt/agents/bin/pi \
+    && rm -rf /opt/agents/lib/package.json /opt/agents/lib/package-lock.json \
+         /opt/agents/lib/node_modules/.package-lock.json /opt/agents/lib/node_modules/.bin \
     && npm cache clean --force \
     && pi --version
 
