@@ -14,7 +14,8 @@ import { render, screen, waitFor } from '@/tests/utils/render';
 // rules. It now reads the caller's effective policy over the real adapter
 // row; `fetch` is stubbed as a member's backend answers.
 
-const { mockNavigate, mockToast } = vi.hoisted(() => ({
+const { mockNavigate, mockToast, params } = vi.hoisted(() => ({
+  params: { id: 'org-1' as string | undefined },
   mockNavigate: vi.fn(),
   mockToast: vi.fn(),
 }));
@@ -22,7 +23,7 @@ const { mockNavigate, mockToast } = vi.hoisted(() => ({
 vi.mock('@tanstack/react-router', () => ({
   createFileRoute: () => (options: object) => ({
     ...options,
-    useParams: () => ({ id: 'org-1' }),
+    useParams: () => params,
   }),
   Link: ({ to, children }: { to: string; children: React.ReactNode }) => (
     <a href={to}>{children}</a>
@@ -48,7 +49,7 @@ vi.mock('@tale/ui/use-toast', () => ({
   useToast: () => ({ toast: mockToast }),
 }));
 
-import { ForcedChangePasswordPage } from './forced-change-password.$id';
+import { ForcedChangePasswordPage } from './forced-change-password.{-$id}';
 
 /** An organization stricter than the built-in default (12 characters). */
 const STRICT_POLICY: PasswordPolicyConfig = {
@@ -118,6 +119,7 @@ function renderPage() {
 
 beforeEach(() => {
   window.__ENV__ = { BASE_PATH: '' };
+  params.id = 'org-1';
   mockNavigate.mockClear();
   mockToast.mockClear();
 });
@@ -209,6 +211,22 @@ describe('ForcedChangePasswordPage — a member of an organization stricter than
     expect(mockToast).not.toHaveBeenCalled();
     expect(mockNavigate).not.toHaveBeenCalledWith(
       expect.objectContaining({ to: '/dashboard/$id' }),
+    );
+  });
+
+  it('leaves for the dashboard’s entry when it was opened without an organization', async () => {
+    params.id = undefined;
+    vi.spyOn(window, 'fetch').mockImplementation(async (input) =>
+      pathOf(input) === '/api/app/users/password-expiry'
+        ? json({ ...EXPIRED, expired: false, reason: null })
+        : json({ policy: STRICT_POLICY }),
+    );
+    renderPage();
+    await waitFor(() =>
+      expect(mockNavigate).toHaveBeenCalledWith({
+        to: '/dashboard',
+        replace: true,
+      }),
     );
   });
 });

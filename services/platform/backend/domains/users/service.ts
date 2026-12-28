@@ -18,6 +18,11 @@ import {
   getUserOrganizations,
   isAdminRole,
 } from '../../auth/membership.ts';
+import {
+  passwordExpiryOf,
+  type PasswordExpiryStatus,
+  readPasswordFacts,
+} from '../../auth/password-expiry.ts';
 import { getStrictestPasswordPolicyForUser } from '../../lib/governance-policies.ts';
 import { createAuditLog } from '../audit_logs/service.ts';
 import { addMember } from '../members/service.ts';
@@ -195,85 +200,18 @@ export async function setCredentialPassword(
   `;
 }
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-
-export interface PasswordExpiryStatus {
-  expired: boolean;
-  daysUntilExpiry: number | null;
-  hasCredential: boolean;
-  rotationEnabled: boolean;
-  reason: 'admin_set' | 'rotation' | null;
-}
-
 /**
- * Password-expiry status: admin-forced change wins; otherwise the strictest
- * rotation policy across the user's orgs, anchored at
- * max(passwordChangedAt, policy effectiveAt).
+ * Password-expiry status, read fresh: admin-forced change wins; otherwise the
+ * strictest rotation policy across the user's orgs (`auth/password-expiry.ts`,
+ * the rule the server's refusal while a change is due follows too).
  */
 export async function computePasswordExpiry(
   sql: Sql,
   userId: string,
 ): Promise<PasswordExpiryStatus> {
-  const notExpired: PasswordExpiryStatus = {
-    expired: false,
-    daysUntilExpiry: null,
-    hasCredential: false,
-    rotationEnabled: false,
-    reason: null,
-  };
-  if (!(await hasCredentialAccount(sql, userId))) {
-    return notExpired;
-  }
-
-  const metaRows = await sql<
-    { passwordChangedAt: number; forceChangeOnNextLogin: boolean }[]
-  >`
-    SELECT password_changed_at::float8 AS "passwordChangedAt",
-           force_change_on_next_login AS "forceChangeOnNextLogin"
-    FROM app.user_password_metadata WHERE user_id = ${userId}
-  `;
-  const meta = metaRows[0];
-  if (meta?.forceChangeOnNextLogin) {
-    return {
-      expired: true,
-      daysUntilExpiry: 0,
-      hasCredential: true,
-      rotationEnabled: false,
-      reason: 'admin_set',
-    };
-  }
-
-  const orgs = await getUserOrganizations(sql, userId);
-  const { policy, effectiveAt } = await getStrictestPasswordPolicyForUser(
-    sql,
-    orgs.map((o) => o.organizationId),
+  return passwordExpiryOf(sql, await readPasswordFacts(sql, userId), async () =>
+    (await getUserOrganizations(sql, userId)).map((o) => o.organizationId),
   );
-  if (policy.rotationDays <= 0) {
-    return { ...notExpired, hasCredential: true };
-  }
-
-  const anchor = Math.max(meta?.passwordChangedAt ?? 0, effectiveAt ?? 0);
-  if (anchor === 0) {
-    return {
-      expired: false,
-      daysUntilExpiry: null,
-      hasCredential: true,
-      rotationEnabled: true,
-      reason: null,
-    };
-  }
-
-  const expiresAt = anchor + policy.rotationDays * DAY_MS;
-  const now = Date.now();
-  const daysUntilExpiry = Math.ceil((expiresAt - now) / DAY_MS);
-  const expired = now >= expiresAt;
-  return {
-    expired,
-    daysUntilExpiry,
-    hasCredential: true,
-    rotationEnabled: true,
-    reason: expired ? 'rotation' : null,
-  };
 }
 
 // ---------------------------------------------------------------------------

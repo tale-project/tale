@@ -27,7 +27,7 @@ Tu dois avoir le rôle Propriétaire ou Admin pour gérer les membres.
 
 La personne apparaît dans la liste. Ce parcours n’envoie ni invitation ni courriel de réinitialisation du mot de passe : en ajoutant quelqu’un, tu confirmes son adresse. Le compte fonctionne donc partout tout de suite, y compris dans les applications où l’on se connecte avec son compte Tale. Si l’adresse est déjà membre de cette organisation, le formulaire le signale sans créer de doublon.
 
-Un mot de passe défini ou réinitialisé par un administrateur, ou expiré selon la politique de rotation, doit être changé à la connexion. Consulte [les étapes de changement destinées aux membres](/fr/platform/member/preferences#quand-un-changement-de-mot-de-passe-est-requis).
+Un mot de passe défini ou réinitialisé par un administrateur, ou expiré selon la politique de rotation, doit être changé à la connexion. D’ici là, la session ne permet rien d’autre, ni dans l’application ni par son API. Les clés API et les mots de passe d’application WebDAV créés avec un mot de passe défini par un administrateur cessent de fonctionner et sont révoqués dès que le membre le change. Consulte [les étapes de changement destinées aux membres](/fr/platform/member/preferences#quand-un-changement-de-mot-de-passe-est-requis).
 
 
 <Tip>

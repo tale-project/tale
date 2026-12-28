@@ -19,12 +19,16 @@ vi.mock('./oauth.ts', () => ({
 import { renderConnectorErrorPage } from '../../core/http_connectors/error_page.ts';
 import { createConnectorOauthRoutes } from './oauth-routes.ts';
 
-function app(session: SessionBundle | null) {
+function app(
+  session: SessionBundle | null,
+  pending: 'admin_set' | 'rotation' | null = null,
+) {
   return createConnectorOauthRoutes({
     sql: {} as never,
     auth: {
       api: { getSession: async () => session },
       resolveSessionAuthority: async () => session,
+      pendingPasswordChange: async () => pending,
     } as unknown as Auth,
   });
 }
@@ -69,6 +73,21 @@ describe('OAuth error recovery', () => {
     expect(await response.text()).toContain(
       'href="https://other.example/tale/dashboard/org-1/settings/connectors"',
     );
+  });
+});
+
+describe('a person who must change their password first', () => {
+  it('is refused at the callback before the state is consumed', async () => {
+    completeOauth2.mockClear();
+    const response = await app(SIGNED_IN, 'rotation').request(
+      '/callback?state=s&code=c',
+    );
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({
+      code: 'PASSWORD_CHANGE_REQUIRED',
+      data: { reason: 'rotation' },
+    });
+    expect(completeOauth2).not.toHaveBeenCalled();
   });
 });
 

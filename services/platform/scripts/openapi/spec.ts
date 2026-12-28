@@ -8726,7 +8726,8 @@ too, so branch on \`path\` and the \`code\`, never on the sentence. The door's o
 \`UNAUTHORIZED\`, \`ORG_SLUG_REQUIRED\`, \`ORG_SLUG_INVALID\`,
 \`ORG_FORBIDDEN\`, \`API_KEY_BLOCKED\` (a person's own key where the
 organization blocked its holder), \`API_KEY_NOT_ADMITTED\` (a person's own key where its holder may
-hold none), \`API_KEY_SCOPE_FORBIDDEN\` (a project's key outside its
+hold none), \`PASSWORD_CHANGE_REQUIRED\` (a key made with a password an admin
+set and its maker has not replaced yet), \`API_KEY_SCOPE_FORBIDDEN\` (a project's key outside its
 project), \`INVALID_URL\` (a NUL in the URL), \`URI_TOO_LONG\`,
 \`INVALID_QUERY\`, \`INVALID_LIMIT\`, \`INVALID_CURSOR\`, \`INVALID_BODY\`,
 \`BODY_TOO_LARGE\`, \`METHOD_NOT_ALLOWED\`, \`NOT_FOUND\`, \`RATE_LIMITED\`,

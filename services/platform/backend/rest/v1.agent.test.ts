@@ -101,6 +101,15 @@ function fakeSql(owners: Record<string, object> = {}) {
       const owner = owners[String(values[0])];
       return Promise.resolve(owner === undefined ? [] : [owner]);
     }
+    if (text.includes('app.user_password_metadata')) {
+      return Promise.resolve([
+        {
+          hasCredential: true,
+          passwordChangedAt: null,
+          forceChangeOnNextLogin: false,
+        },
+      ]);
+    }
     if (text.includes('INSERT INTO app.rate_limits')) {
       return Promise.resolve([{ value: '1' }]);
     }

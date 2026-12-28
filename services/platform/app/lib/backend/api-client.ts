@@ -20,6 +20,7 @@ import {
   isLapsedSessionAnswer,
   reportSessionLapsed,
 } from '@/app/lib/auth/session-lapse';
+import { reportIfPasswordChangeRequired } from '@/lib/password-change-signal';
 import { isAbortError } from '@/lib/utils/abort-error';
 
 import {
@@ -116,7 +117,8 @@ export function eventsUrl(orgId: string): string {
  * rides beside them. A body that is not an object (a proxy page, an empty
  * 502) keeps the status text. The session door's 401 is also reported as a
  * lapsed session (`app/lib/auth/session-lapse.ts`), whichever lane read it,
- * so the dashboard can take the tab to sign-in.
+ * so the dashboard can take the tab to sign-in; a refusal until the password
+ * is changed is reported the same way (`lib/password-change-signal.ts`).
  */
 export function backendApiErrorFromBody(
   status: number,
@@ -146,6 +148,7 @@ export function backendApiErrorFromBody(
   if (isLapsedSessionAnswer(status, code)) {
     reportSessionLapsed();
   }
+  reportIfPasswordChangeRequired(status, code);
   // An HTML/empty gateway refusal is the same outage as the proxy's JSON
   // envelope. Give it the same safe code; never expose the proxy's markup.
   if (code === undefined && [502, 503, 504].includes(status)) {

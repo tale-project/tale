@@ -67,6 +67,10 @@ function fakeSql(
     grantedIn?: Set<string>;
     /** Roles by org id, over the plain `member` of each. */
     seatRoles?: Record<string, string>;
+    /** When an admin set the holder's still-pending password. */
+    adminSetAt?: number;
+    /** When the presented key was made. */
+    keyCreatedAt?: Date;
   } = {},
 ): {
   sql: Sql;
@@ -87,6 +91,22 @@ function fakeSql(
     queries.push({ text, values });
     if (world.outage?.test(text)) {
       return Promise.reject(new Error('connection refused'));
+    }
+    if (text.includes('app.user_password_metadata')) {
+      return Promise.resolve([
+        {
+          hasCredential: true,
+          passwordChangedAt: world.adminSetAt ?? null,
+          forceChangeOnNextLogin: world.adminSetAt !== undefined,
+        },
+      ]);
+    }
+    if (text.startsWith('SELECT "createdAt" FROM "apikey"')) {
+      return Promise.resolve(
+        world.keyCreatedAt === undefined
+          ? []
+          : [{ createdAt: world.keyCreatedAt }],
+      );
     }
     if (text.includes('INSERT INTO app.rate_limits')) {
       const [name, key] = values;
@@ -723,6 +743,38 @@ describe('/api/v1 door — a slug refusal lists the slugs the key holder may sen
   });
 });
 
+describe('/api/v1 door — a key made with a password an admin set', () => {
+  const SET_AT = Date.parse('2026-12-01T00:00:00Z');
+
+  it('is refused while that password is pending [USER-R11]', async () => {
+    const { sql } = fakeSql(new Set(), {
+      adminSetAt: SET_AT,
+      keyCreatedAt: new Date(SET_AT + 1),
+    });
+    const res = await door(sql, fakeAuth().auth).request(
+      'http://localhost/probe',
+      bearer(GOOD_KEY),
+    );
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({
+      code: 'PASSWORD_CHANGE_REQUIRED',
+      data: { reason: 'admin_set' },
+    });
+  });
+
+  it('leaves a key made before the admin set it working [USER-R11]', async () => {
+    const { sql } = fakeSql(new Set(), {
+      adminSetAt: SET_AT,
+      keyCreatedAt: new Date(SET_AT - 1),
+    });
+    const res = await door(sql, fakeAuth().auth).request(
+      'http://localhost/probe',
+      bearer(GOOD_KEY),
+    );
+    expect(res.status).toBe(200);
+  });
+});
+
 /**
  * APIKEY-R11: an Owner or Admin can block a member's own keys in their
  * organization. The door refuses every one of them there, and there only:
@@ -892,6 +944,7 @@ describe('/api/v1 door — the personal keys of someone an organization blocked'
         ({ text }) =>
           text.includes('rate_limits') ||
           text.includes('api_key_owners') ||
+          text.includes('user_password_metadata') ||
           text.includes('api_key_org_blocks') ||
           text.includes('competence_records') ||
           text.includes('"member"') ||

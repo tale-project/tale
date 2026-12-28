@@ -10,9 +10,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { endAgentConnectionsAndTellInTx } from '../domains/agent_connections/end-and-tell.ts';
 import { endAgentsOf, endAllAccessOf } from './account-security.ts';
+import { revokePendingCredentialsInTx } from './pending-credentials.ts';
 
 vi.mock('../domains/agent_connections/end-and-tell.ts', () => ({
   endAgentConnectionsAndTellInTx: vi.fn(() => Promise.resolve([])),
+}));
+vi.mock('./pending-credentials.ts', () => ({
+  revokePendingCredentialsInTx: vi.fn(() => Promise.resolve()),
 }));
 
 function recordingTx() {
@@ -37,6 +41,7 @@ const admin = {
 
 beforeEach(() => {
   vi.mocked(endAgentConnectionsAndTellInTx).mockClear();
+  vi.mocked(revokePendingCredentialsInTx).mockClear();
 });
 
 describe('ending the coding agents of a person [AGCONN-R17]', () => {
@@ -49,6 +54,15 @@ describe('ending the coding agents of a person [AGCONN-R17]', () => {
       reason: 'account_security',
       revokedBy: 'system',
     });
+  });
+
+  it('revokes with them what was made with a pending admin-set password', async () => {
+    const { tx } = recordingTx();
+    await endAgentsOf(tx, 'user-mia');
+    expect(revokePendingCredentialsInTx).toHaveBeenCalledExactlyOnceWith(
+      tx,
+      'user-mia',
+    );
   });
 
   it('names the admin whose act it is, in the trail and as the one who ended them', async () => {

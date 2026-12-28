@@ -60,9 +60,10 @@ A user with exactly one organization can omit the organization header. With seve
 | Existing organization without membership, or with a disabled one | `403 ORG_FORBIDDEN` |
 | Membership, but a personal key whose holder an Owner or Admin blocked there | `403 API_KEY_BLOCKED` |
 | Membership, but a personal key whose holder may not hold one there | `403 API_KEY_NOT_ADMITTED` (contract 3.56.0) |
+| Any selection, but a key made with a password an administrator set and its maker has not changed yet | `403 PASSWORD_CHANGE_REQUIRED` (contract 3.58.0) |
 | Valid membership that admits the key | Request proceeds under that organization and role |
 
-Each of these refusals lists the organizations you can select in `data.organizations`, as `slug` and `name` pairs. Disabled memberships are left out, and so are the organizations that blocked its holder or don't admit the key, so the list is empty when none remains. Retry with one of the listed slugs.
+Each of these refusals except `PASSWORD_CHANGE_REQUIRED` lists the organizations you can select in `data.organizations`, as `slug` and `name` pairs. Disabled memberships are left out, and so are the organizations that blocked its holder or don't admit the key, so the list is empty when none remains. Retry with one of the listed slugs. `PASSWORD_CHANGE_REQUIRED` applies in every organization and carries `data.reason` `admin_set` instead: the maker has to change the password, which revokes the key, and then create a new one.
 
 A personal key works in an organization only while its holder is an Owner, Admin, or Developer there, or holds a live `tale:models.api`, `tale:notifications.export`, or `tale:rest.act-as` grant there; a role in another organization doesn't count. The check runs on every request, so a grant or its revocation counts from the next one ([Where your key works](/platform/admin/api-keys#where-your-key-works)).
 
@@ -1113,6 +1114,7 @@ On the Anthropic route, which also sets a `request-id` header:
 | **403** | `MODEL_API_DISABLED` | The organization has not turned the endpoints on. |
 | **403** | `MODEL_API_FORBIDDEN` | The key holder's role cannot call them, and the holder has no live `tale:models.api` grant. |
 | **403** | `MODEL_API_MODEL_FORBIDDEN` | The organization's model access blocks the model for the key holder. |
+| **403** | `PASSWORD_CHANGE_REQUIRED` | The key was made with a password an administrator set and its maker has not changed yet ([Authentication](#authentication)). |
 | **404** | `MODEL_API_MODEL_UNKNOWN` | No model the key holder may call has this id; `GET /api/v1/openai/models` lists them. |
 | **400** | `MODEL_API_VISION_UNSUPPORTED` | The request carries images, and the model does not read them. |
 | **400** | `MODEL_API_TOOLS_UNSUPPORTED` | The request offers tools, and the model takes none. |

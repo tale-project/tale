@@ -60,9 +60,10 @@ Bei genau einer Organisation ist der Organisations-Header optional. Mit mehreren
 | Vorhandene Organisation ohne Mitgliedschaft oder mit deaktivierter Mitgliedschaft | `403 ORG_FORBIDDEN` |
 | Mitgliedschaft, aber ein persönlicher Schlüssel, dessen Besitzer ein Inhaber oder Admin dort blockiert hat | `403 API_KEY_BLOCKED` |
 | Mitgliedschaft, aber ein persönlicher Schlüssel, dessen Inhaber dort keinen haben darf | `403 API_KEY_NOT_ADMITTED` (Vertrag 3.56.0) |
+| Beliebige Auswahl, aber ein Schlüssel, der mit einem vom Administrator festgelegten und noch nicht geänderten Passwort erstellt wurde | `403 PASSWORD_CHANGE_REQUIRED` (Vertrag 3.58.0) |
 | Gültige Mitgliedschaft, die den Schlüssel zulässt | Anfrage läuft mit Organisation und Rolle weiter |
 
-Jede dieser Ablehnungen nennt in `data.organizations` die Organisationen, die du wählen kannst, jeweils als Paar aus `slug` und `name`. Deaktivierte Mitgliedschaften fehlen darin, ebenso die Organisationen, die seinen Besitzer blockiert haben oder den Schlüssel nicht zulassen; bleibt keine übrig, ist die Liste leer. Wiederhole die Anfrage mit einem der genannten Slugs.
+Jede dieser Ablehnungen außer `PASSWORD_CHANGE_REQUIRED` nennt in `data.organizations` die Organisationen, die du wählen kannst, jeweils als Paar aus `slug` und `name`. Deaktivierte Mitgliedschaften fehlen darin, ebenso die Organisationen, die seinen Besitzer blockiert haben oder den Schlüssel nicht zulassen; bleibt keine übrig, ist die Liste leer. Wiederhole die Anfrage mit einem der genannten Slugs. `PASSWORD_CHANGE_REQUIRED` gilt in jeder Organisation und enthält stattdessen `data.reason` mit dem Wert `admin_set`: Wer den Schlüssel erstellt hat, muss das Passwort ändern, wodurch der Schlüssel widerrufen wird, und danach einen neuen erstellen.
 
 Ein persönlicher Schlüssel funktioniert in einer Organisation nur, solange die Person, der er gehört, dort Inhaber, Admin oder Entwickler ist oder dort eine gültige Zuweisung von `tale:models.api`, `tale:notifications.export` oder `tale:rest.act-as` hat; eine Rolle in einer anderen Organisation zählt nicht. Tale prüft das bei jeder Anfrage, daher wirken eine Zuweisung und ihr Widerruf ab der nächsten ([Wo dein Schlüssel funktioniert](/de/platform/admin/api-keys#where-your-key-works)).
 
@@ -1140,6 +1141,7 @@ Auf der Anthropic-Route, die zusätzlich den Header `request-id` setzt:
 | **403** | `MODEL_API_DISABLED` | Die Organisation hat die Endpunkte nicht eingeschaltet. |
 | **403** | `MODEL_API_FORBIDDEN` | Die Rolle des Schlüsselinhabers darf sie nicht aufrufen, und er hat keine gültige `tale:models.api`-Zuweisung. |
 | **403** | `MODEL_API_MODEL_FORBIDDEN` | Der Modellzugriff der Organisation sperrt das Modell für den Schlüsselinhaber. |
+| **403** | `PASSWORD_CHANGE_REQUIRED` | Der Schlüssel wurde mit einem vom Administrator festgelegten Passwort erstellt, das noch nicht geändert wurde ([Authentifizierung](#authentifizierung)). |
 | **404** | `MODEL_API_MODEL_UNKNOWN` | Kein Modell, das der Schlüsselinhaber aufrufen darf, hat diese ID; `GET /api/v1/openai/models` listet sie. |
 | **400** | `MODEL_API_VISION_UNSUPPORTED` | Die Anfrage enthält Bilder, und das Modell liest keine. |
 | **400** | `MODEL_API_TOOLS_UNSUPPORTED` | Die Anfrage bietet Tools an, und das Modell nimmt keine an. |

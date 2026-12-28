@@ -7,6 +7,7 @@ import {
   RECONNECT_CREDENTIAL_PARAM,
 } from '../../../lib/shared/connector-consent.ts';
 import type { Auth } from '../../auth/auth.ts';
+import { passwordChangeRequiredResponse } from '../../auth/password-change-gate.ts';
 import {
   sessionAllowsOrganization,
   sessionOrganizationId,
@@ -201,6 +202,15 @@ export function createConnectorOauthRoutes(deps: {
     });
     const session: SessionBundle | null =
       cached === null ? null : await deps.auth.resolveSessionAuthority(cached);
+    // Before the state is consumed: nothing is stored for a person who must
+    // change their password first.
+    const passwordChange =
+      session === null
+        ? null
+        : await deps.auth.pendingPasswordChange(session.user.id);
+    if (passwordChange !== null) {
+      return passwordChangeRequiredResponse(passwordChange);
+    }
     const outcome = await completeOauth2(deps.sql, {
       state: c.req.query('state') ?? null,
       code: c.req.query('code') ?? null,

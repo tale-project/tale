@@ -9,6 +9,7 @@ import { createAccessControl } from 'better-auth/plugins/access';
 import { createAuthClient } from 'better-auth/react';
 
 import { shouldRetryAuthRequest } from './auth-retry';
+import { reportIfPasswordChangeRequired } from './password-change-signal';
 import { sanitizeInternalRedirect } from './shared/utils/safe-redirect';
 
 // Mirror minimal access control on the client for type-safe checks
@@ -57,6 +58,13 @@ export const authClient = createAuthClient({
   // actually up. 4xx (signed out, bad request) is never retried, nor is the
   // server's refusal of a password check (`lib/auth-retry.ts`).
   fetchOptions: {
+    onError: ({ error }) => {
+      const code: unknown = Reflect.get(error, 'code');
+      reportIfPasswordChangeRequired(
+        error.status,
+        typeof code === 'string' ? code : undefined,
+      );
+    },
     retry: {
       type: 'exponential',
       attempts: 4,

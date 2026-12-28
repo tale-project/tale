@@ -18,6 +18,7 @@ function doorFor(session: unknown) {
   const auth = {
     api: { getSession: () => Promise.resolve(session) },
     resolveSessionAuthority: () => Promise.resolve(session),
+    pendingPasswordChange: async () => null,
   } as unknown as Auth;
   return createMcpRoutes({ auth });
 }

@@ -27,7 +27,15 @@ import {
   withDiscoveryConformance,
   withOAuthConformance,
 } from './auth/oauth-conformance.ts';
-import { requireSession, type AuthEnv } from './auth/session.ts';
+import {
+  authEndpointOpenWhilePending,
+  passwordChangeRequiredResponse,
+} from './auth/password-change-gate.ts';
+import {
+  requireSession,
+  sessionOfRequest,
+  type AuthEnv,
+} from './auth/session.ts';
 import { getClientIp, nodePeerAddress } from './core/lib/utils/client_ip.ts';
 import { runWithSwallowedDatabaseErrors } from './db/unavailable.ts';
 import { createAgentConnectionRoutes } from './domains/agent_connections/routes.ts';
@@ -344,6 +352,17 @@ export function createApp(deps: AppDeps): Hono<AuthEnv> {
   // provider's own configuration (`auth/agent-oauth-config.ts`).
   const agentOAuth = agentOAuthOptionsFromEnv();
   app.on(['GET', 'POST'], '/api/auth/*', async (c) => {
+    // Ahead of everything below, the coding agents' consent included: a
+    // person who must change their password first reaches only what signs
+    // them in, out, or resets it (`auth/password-change-gate.ts`).
+    if (!authEndpointOpenWhilePending(c.req.path)) {
+      const session = await sessionOfRequest(deps.auth, c.req.raw);
+      const pending =
+        session === null
+          ? null
+          : await deps.auth.pendingPasswordChange(session.user.id);
+      if (pending !== null) return passwordChangeRequiredResponse(pending);
+    }
     // A token request without a grant_type is judged on a clone of the
     // request BEFORE the handler consumes its body (RFC 6749 §5.2:
     // `invalid_request`, where the library's schema reads the absence as

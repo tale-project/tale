@@ -39,6 +39,7 @@ function app(
       auth: {
         api: { getSession: async () => session },
         resolveSessionAuthority: async () => session,
+        pendingPasswordChange: async () => null,
       } as unknown as Auth,
       fetchImage,
     }),

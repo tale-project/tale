@@ -20,7 +20,7 @@ open (`TALE_ALLOW_OPEN_SIGN_UP`).
 | 2FA enrollment wall    | `/2fa-enroll`                            | `app/routes/2fa-enroll.tsx`                          |
 | First-run setup        | `/setup`                                 | `app/routes/setup.tsx`                               |
 | Create-org wizard      | `/dashboard/create-organization`         | `app/routes/dashboard/create-organization.tsx`       |
-| Forced password change | `/forced-change-password/{id}`           | `app/routes/forced-change-password.$id.tsx`          |
+| Forced password change | `/forced-change-password/{id}`           | `app/routes/forced-change-password.{-$id}.tsx`       |
 | Account & security     | `/dashboard/{org}/settings/account`      | `app/routes/dashboard/$id/settings/account.tsx`      |
 | Members & roles        | `/dashboard/{org}/settings/organization` | `app/routes/dashboard/$id/settings/organization.tsx` |
 | Trusted headers card   | `/dashboard/{org}/settings/enterprise-sso` | `app/features/settings/trusted-headers/components/trusted-headers-section.tsx` |
@@ -128,6 +128,15 @@ compute codes from the enrollment secret.
   password** (`auth.forcedChange.submit`) → lands on `/dashboard/{org}/chat`
   **and stays there**: no bounce back to the wall, no manual reload. Log out
   and back in with the new password → straight to the dashboard, no wall.
+- [ ] `AUTH-F38` · **A pending change holds outside the screen** — Sign in as
+  a member whose password an admin just set and stay on the wall. In
+  DevTools: `fetch('/api/app/organizations')` and a `POST` to
+  `/api/auth/api-key/create` both answer 403 `PASSWORD_CHANGE_REQUIRED` with
+  `data.reason` `admin_set`; `/api/app/users/password-expiry` answers 200.
+  Then, in a tab that is already open on a page of the app, have the admin
+  reset the password again and sign in with it in another tab: the next
+  request of the open page opens the wall, with no error toast. Change the
+  password → both calls answer 200 again.
 - [ ] `AUTH-F12` · **SSO** — With an IdP configured, click **Continue with
   SSO** (`auth.login.continueWithSso`) on `/log-in` → OAuth round-trip →
   `/dashboard/{org}`. Manual-only — button is hidden unless

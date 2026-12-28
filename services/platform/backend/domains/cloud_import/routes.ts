@@ -7,6 +7,7 @@ import { getString, isRecord } from '../../../lib/utils/type-utils.ts';
 import type { Auth } from '../../auth/auth.ts';
 import { findOrganizationMember } from '../../auth/membership.ts';
 import { requireOrgMember, type OrgEnv } from '../../auth/org.ts';
+import { passwordChangeRequiredResponse } from '../../auth/password-change-gate.ts';
 import { sessionAllowsOrganization } from '../../auth/session-authority.ts';
 import { requireSession, type SessionBundle } from '../../auth/session.ts';
 import {
@@ -237,6 +238,12 @@ export function createCloudImportOauthRoutes(deps: {
     if (!session) {
       return plainText('Sign in to authorize cloud import.', 401);
     }
+    const passwordChange = await deps.auth.pendingPasswordChange(
+      session.user.id,
+    );
+    if (passwordChange !== null) {
+      return passwordChangeRequiredResponse(passwordChange);
+    }
     if (!sessionAllowsOrganization(session.session, organizationId)) {
       return plainText('You do not have access to this organization.', 403);
     }
@@ -357,6 +364,13 @@ export function createCloudImportOauthRoutes(deps: {
         } than the one who started it`,
       );
       return errorPage('invalid_state');
+    }
+
+    const passwordChange = await deps.auth.pendingPasswordChange(
+      completer.user.id,
+    );
+    if (passwordChange !== null) {
+      return passwordChangeRequiredResponse(passwordChange);
     }
 
     if (vendorError !== undefined || code === undefined) {

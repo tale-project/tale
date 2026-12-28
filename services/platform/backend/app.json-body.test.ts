@@ -21,6 +21,7 @@ function app() {
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- test double
   const auth = {
     resolveSessionAuthority: async (bundle: unknown) => bundle,
+    pendingPasswordChange: async () => null,
     api: {
       getSession: () =>
         Promise.resolve({

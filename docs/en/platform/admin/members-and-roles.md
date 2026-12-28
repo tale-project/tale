@@ -27,7 +27,7 @@ You need an Owner or Admin account to manage members.
 
 The person appears in the member list. Tale does not send an invitation or password-reset email for this flow: adding someone is your confirmation of their address, so the account works everywhere at once — including applications people sign in to with their Tale account. If the address is already a member of this organization, the form reports that instead of adding a duplicate.
 
-A password set or reset by an administrator, or an expired password under the organization's rotation policy, requires the member to complete the change at sign-in. See [the member-facing password-change steps](/platform/member/preferences#when-a-password-change-is-required).
+A password set or reset by an administrator, or an expired password under the organization's rotation policy, requires the member to complete the change at sign-in. Until then, their session can do nothing else, in the app or through its API. API keys and WebDAV app passwords made with an administrator's password stop working and are revoked once the member changes it. See [the member-facing password-change steps](/platform/member/preferences#when-a-password-change-is-required).
 
 
 <Tip>

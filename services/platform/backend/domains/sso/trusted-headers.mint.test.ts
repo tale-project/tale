@@ -105,6 +105,7 @@ function makeApp() {
   };
   const auth = {
     resolveSessionAuthority: async (bundle: unknown) => bundle,
+    pendingPasswordChange: async () => null,
     api: {
       getSession: async ({ headers }: { headers: Headers }) => {
         seen.gateCookie = headers.get('cookie');

@@ -29,7 +29,7 @@ function app(baseURL: string, handler = vi.fn()) {
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- provider test double
   const auth = {
     api: {
-      getSession: vi.fn(),
+      getSession: vi.fn(() => Promise.resolve(null)),
       getOAuthServerConfig: vi.fn(() =>
         Promise.resolve({
           issuer: `${baseURL}/api/auth`,

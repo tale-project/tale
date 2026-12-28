@@ -22,6 +22,7 @@ import type { Sql } from 'postgres';
 
 import { loadTrustedProxies, type Auth } from '../auth/auth.ts';
 import { getUserOrganizations } from '../auth/membership.ts';
+import { passwordChangeRequiredResponse } from '../auth/password-change-gate.ts';
 import { sessionOrganizationId } from '../auth/session-authority.ts';
 import type { SessionBundle } from '../auth/session.ts';
 import { getClientIp } from '../core/lib/utils/client_ip.ts';
@@ -92,6 +93,10 @@ async function authenticateForwardedCookie(
       status: 401,
       headers: noStore({ 'WWW-Authenticate': 'Cookie' }),
     });
+  }
+  const passwordChange = await deps.auth.pendingPasswordChange(session.user.id);
+  if (passwordChange !== null) {
+    return passwordChangeRequiredResponse(passwordChange);
   }
   return session;
 }

@@ -111,6 +111,7 @@ import {
   recordPasswordAttempt,
   refuseThrottledPasswordAttempt,
 } from './password-attempts.ts';
+import { pendingPasswordChange } from './password-change-gate.ts';
 import {
   confirmationOutcome,
   passwordConfirmationOf,
@@ -1932,6 +1933,10 @@ export function createAuth(config: AuthConfig) {
       return response;
     },
     resolveSessionAuthority: authoritative,
+    /** Why this person must change their password first, or null
+     *  (`password-change-gate.ts`). */
+    pendingPasswordChange: (userId: string) =>
+      pendingPasswordChange(sql, userId),
     initializeSessionAuthority: factorAuthority.inventory,
   });
 }

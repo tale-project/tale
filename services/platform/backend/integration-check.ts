@@ -52669,9 +52669,10 @@ async function checkChangelogAndAccounts(
     `forced-no-current=${attackForced.status}/${attackForcedBody.success ? attackForcedBody.data.error : 'ERR'} (want 400/current_password_required), no-current=${attackNoCurrent.status} (want 400), legit-with-current=${legitVoluntary.status} (want 200)`,
   );
 
-  // The forced-change wall is a client-side gate over the expiry status, and
-  // the app leaves it on what this write ANSWERS — a re-read that fails or
-  // lands late would bounce the user back onto the wall they just cleared.
+  // While the change is pending the server refuses everything but the change
+  // itself (auth/password-change-gate.ts), and the app leaves the wall on
+  // what this write ANSWERS — a re-read that fails or lands late would
+  // bounce the user back onto the wall they just cleared.
   // So the write must recompute and hand back the released status itself.
   // Its own throwaway user: the voluntary change above revoked and rotated
   // `fpCookie`'s session, so that identity can no longer call the door.
@@ -52689,13 +52690,60 @@ async function checkChangelogAndAccounts(
       .safeParse(await res.json());
     return parsed.success ? parsed.data : null;
   };
+  const wallCreateKey = (): Promise<Response> =>
+    fetch(`${base}/api/auth/api-key/create`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        cookie: wallCookie,
+        origin: base,
+      },
+      body: JSON.stringify({ name: 'made-with-a-temporary-password' }),
+    });
+  const wallKeys = async (): Promise<number> => {
+    const rows = await sql`
+      SELECT 1 FROM "apikey" WHERE "referenceId" = ${wallUserId}
+    `;
+    return rows.length;
+  };
+  // An organization of their own: creating a key takes a role that may.
+  const wallSuffix = randomUUID().slice(0, 8);
+  await fetch(`${base}/api/auth/organization/create`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      cookie: wallCookie,
+      origin: base,
+    },
+    body: JSON.stringify({
+      name: `Forced wall ${wallSuffix}`,
+      slug: `itest-wall-${wallSuffix}`,
+    }),
+  });
+  // A key from before the fix: made after the admin set the password.
+  const setAt = Date.now() - 60_000;
+  const keyBefore = await wallCreateKey();
+  const keysBefore = await wallKeys();
   await sql`
     INSERT INTO app.user_password_metadata (
       user_id, password_changed_at, force_change_on_next_login
-    ) VALUES (${wallUserId}, ${Date.now()}, true)
-    ON CONFLICT (user_id) DO UPDATE SET force_change_on_next_login = true
+    ) VALUES (${wallUserId}, ${setAt}, true)
+    ON CONFLICT (user_id) DO UPDATE SET
+      password_changed_at = ${setAt}, force_change_on_next_login = true
   `;
   const walled = await wallExpiry();
+  // The trigger's row reaches this process's cache within a second.
+  const wallRead = (): Promise<Response> =>
+    fetch(`${base}/api/app/organizations`, { headers: { cookie: wallCookie } });
+  let refusedRead = await wallRead();
+  for (let i = 0; i < 40 && refusedRead.status !== 403; i += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    refusedRead = await wallRead();
+  }
+  const refusedReadBody = z
+    .object({ code: z.string(), data: z.object({ reason: z.string() }) })
+    .safeParse(await refusedRead.json());
+  const refusedKey = await wallCreateKey();
   const released = await fetch(`${base}/api/app/users/update-password`, {
     method: 'POST',
     headers: {
@@ -52712,6 +52760,19 @@ async function checkChangelogAndAccounts(
     })
     .safeParse(await released.json());
   const afterwards = await wallExpiry();
+  const keysAfter = await wallKeys();
+  record(
+    'a pending password change is enforced by the server',
+    keyBefore.status === 200 &&
+      keysBefore === 1 &&
+      refusedRead.status === 403 &&
+      refusedReadBody.success &&
+      refusedReadBody.data.code === 'PASSWORD_CHANGE_REQUIRED' &&
+      refusedReadBody.data.data.reason === 'admin_set' &&
+      refusedKey.status === 403 &&
+      keysAfter === 0,
+    `key-before=${keyBefore.status}/${keysBefore} (want 200/1), read=${refusedRead.status}/${refusedReadBody.success ? refusedReadBody.data.code : 'ERR'} (want 403/PASSWORD_CHANGE_REQUIRED), key-while-pending=${refusedKey.status} (want 403), keys-after-change=${keysAfter} (want 0)`,
+  );
   record(
     'update-password: a forced change answers the RELEASED expiry status',
     walled?.expired === true &&

@@ -14,7 +14,10 @@ import type { SessionBundle } from './session.ts';
 
 /**
  * The per-process cache of what authentication resolves on every request:
- * the session (with its user) a cookie names, and the memberships of a user.
+ * the session (with its user) a cookie names, the memberships of a user, and
+ * the facts that say whether the user's password must be changed
+ * (`password-change-gate.ts`) — the facts, never the verdict: a rotation
+ * deadline passes without anything being written.
  *
  * Without it every authenticated request reads the session and its user,
  * then the user's memberships for the org gate — reads before the request
@@ -23,10 +26,10 @@ import type { SessionBundle } from './session.ts';
  * long as nothing changed them:
  *
  * - A change reaches every process through `app_realtime.auth_invalidations`
- *   (migration 0195): triggers on Better Auth's `session`, `user` and
- *   `member` tables write a row for every change a cached copy must not
- *   outlive, whoever makes it, and each process reads the new rows five
- *   times a second. A process whose last good read is more than a second
+ *   (migrations 0195 and 0247): triggers on Better Auth's `session`, `user`
+ *   and `member` tables and on `app.user_password_metadata` write a row for
+ *   every change a cached copy must not outlive, whoever makes it, and each
+ *   process reads the new rows five times a second. A process whose last good read is more than a second
  *   old answers nothing from memory, and one that cannot see the triggers
  *   installed never does.
  * - A session is answered from memory only until Better Auth would slide
@@ -57,6 +60,17 @@ const APPLIED_IDS_MAX = 50_000;
 /** Entries one process keeps per cache. */
 const SESSION_ENTRIES = 100_000;
 const MEMBERSHIP_ENTRIES = 100_000;
+const PASSWORD_ENTRIES = 100_000;
+
+/** What the database says of a user's password (`password-expiry.ts`). */
+export interface PasswordFacts {
+  /** Whether the user has a password at all (not only SSO or passkeys). */
+  hasCredential: boolean;
+  /** When it was last set, in epoch ms; null when never recorded. */
+  passwordChangedAt: number | null;
+  /** An admin set it, and the user has not chosen their own since. */
+  forceChangeOnNextLogin: boolean;
+}
 
 export interface AuthRequestCacheStats {
   serving: boolean;
@@ -64,6 +78,8 @@ export interface AuthRequestCacheStats {
   sessionMisses: number;
   membershipHits: number;
   membershipMisses: number;
+  passwordHits: number;
+  passwordMisses: number;
   applied: number;
 }
 
@@ -81,6 +97,12 @@ export interface AuthRequestCache {
     userId: string,
     read: () => Promise<OrganizationMember[]>,
   ): Promise<OrganizationMember[]>;
+  /** The facts of the user's password: from memory when they may be, else
+   *  `read`'s. A `read` that fails fails the caller. */
+  passwordFacts(
+    userId: string,
+    read: () => Promise<PasswordFacts>,
+  ): Promise<PasswordFacts>;
   /** One read of the log — the loop's step, and the tests'. */
   poll(): Promise<void>;
   stats(): AuthRequestCacheStats;
@@ -109,6 +131,11 @@ interface SessionEntry {
 
 interface MembershipEntry {
   rows: OrganizationMember[];
+  serveUntil: number;
+}
+
+interface PasswordEntry {
+  facts: PasswordFacts;
   serveUntil: number;
 }
 
@@ -204,6 +231,9 @@ export function createAuthRequestCache(
   const memberships = new LRUCache<string, MembershipEntry>({
     max: MEMBERSHIP_ENTRIES,
   });
+  const passwords = new LRUCache<string, PasswordEntry>({
+    max: PASSWORD_ENTRIES,
+  });
   const appliedIds = new LRUCache<string, true>({ max: APPLIED_IDS_MAX });
   const recent: Applied[] = [];
   /** Changes applied so far; a fill notes it before it reads. */
@@ -222,6 +252,8 @@ export function createAuthRequestCache(
     sessionMisses: 0,
     membershipHits: 0,
     membershipMisses: 0,
+    passwordHits: 0,
+    passwordMisses: 0,
     applied: 0,
   };
 
@@ -300,10 +332,15 @@ export function createAuthRequestCache(
       case 'user': {
         dropSessions(byUser, subjectId);
         memberships.delete(subjectId);
+        passwords.delete(subjectId);
         break;
       }
       case 'member': {
         memberships.delete(subjectId);
+        break;
+      }
+      case 'password': {
+        passwords.delete(subjectId);
         break;
       }
       default: {
@@ -311,6 +348,7 @@ export function createAuthRequestCache(
         // answer is to forget everything cached.
         sessions.clear();
         memberships.clear();
+        passwords.clear();
       }
     }
   }
@@ -464,6 +502,28 @@ export function createAuthRequestCache(
         memberships.set(userId, { rows, serveUntil: now() + ENTRY_MAX_MS });
       }
       return rows;
+    },
+
+    async passwordFacts(userId, read) {
+      if (!serving()) return read();
+      const hit = passwords.get(userId);
+      if (hit !== undefined && now() < hit.serveUntil) {
+        counters.passwordHits += 1;
+        return hit.facts;
+      }
+      counters.passwordMisses += 1;
+      const mark = seq;
+      const facts = await read();
+      if (
+        serving() &&
+        !changedSince(mark, [
+          { kind: 'password', subjectId: userId },
+          { kind: 'user', subjectId: userId },
+        ])
+      ) {
+        passwords.set(userId, { facts, serveUntil: now() + ENTRY_MAX_MS });
+      }
+      return facts;
     },
 
     poll,

@@ -114,6 +114,10 @@ function createRecordingTx(scenario: Scenario): {
     if (text.startsWith('SELECT pg_advisory_xact_lock(')) {
       return [];
     }
+    // No admin-set password is pending, so no key or app password ends here.
+    if (text.includes('FROM app.user_password_metadata')) {
+      return [];
+    }
     if (text.startsWith('INSERT INTO app.audit_logs')) {
       if (scenario.auditFails) {
         throw new Error('audit ledger unavailable');

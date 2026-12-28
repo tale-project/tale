@@ -15,7 +15,7 @@ import { useQuery } from '@tanstack/react-query';
  * `/two-factor/enable` endpoint works.
  *
  * Lives at the root (not under `_auth`) for the same reason
- * `forced-change-password.$id.tsx` does: the `_auth` layout rejects
+ * `forced-change-password.{-$id}.tsx` does: the `_auth` layout rejects
  * authenticated users, but this page requires an active session.
  */
 import {

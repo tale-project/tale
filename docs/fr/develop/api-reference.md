@@ -60,9 +60,10 @@ Une personne appartenant à une seule organisation peut omettre l'en-tête d'org
 | Organisation existante sans appartenance, ou avec une appartenance désactivée | `403 ORG_FORBIDDEN` |
 | Appartenance, mais clé personnelle dont un propriétaire ou un admin y a bloqué le titulaire | `403 API_KEY_BLOCKED` |
 | Appartenance, mais clé personnelle dont le détenteur ne peut pas y détenir de clé | `403 API_KEY_NOT_ADMITTED` (contrat 3.56.0) |
+| Toute sélection, mais clé créée avec un mot de passe défini par un administrateur et pas encore changé | `403 PASSWORD_CHANGE_REQUIRED` (contrat 3.58.0) |
 | Appartenance valide qui admet la clé | La requête continue avec cette organisation et ce rôle |
 
-Chacun de ces refus liste dans `data.organizations` les organisations que tu peux sélectionner, sous forme de paires `slug` et `name`. Les appartenances désactivées en sont exclues, ainsi que les organisations qui ont bloqué son titulaire ou n’admettent pas la clé ; s'il n'en reste aucune, la liste est vide. Relance la requête avec l'un des slugs listés.
+Chacun de ces refus, sauf `PASSWORD_CHANGE_REQUIRED`, liste dans `data.organizations` les organisations que tu peux sélectionner, sous forme de paires `slug` et `name`. Les appartenances désactivées en sont exclues, ainsi que les organisations qui ont bloqué son titulaire ou n’admettent pas la clé ; s'il n'en reste aucune, la liste est vide. Relance la requête avec l'un des slugs listés. `PASSWORD_CHANGE_REQUIRED` vaut dans toutes les organisations et contient à la place `data.reason` avec la valeur `admin_set` : la personne qui a créé la clé doit changer le mot de passe, ce qui révoque la clé, puis en créer une nouvelle.
 
 Une clé personnelle ne fonctionne dans une organisation que tant que son détenteur y est propriétaire, admin ou développeur, ou y a une attribution active de `tale:models.api`, `tale:notifications.export` ou `tale:rest.act-as` ; un rôle dans une autre organisation ne compte pas. Tale le vérifie à chaque requête : une attribution, comme sa révocation, compte dès la suivante ([Où ta clé fonctionne](/fr/platform/admin/api-keys#where-your-key-works)).
 
@@ -1284,6 +1285,7 @@ Sur la route Anthropic, qui ajoute l’en-tête `request-id` :
 | **403** | `MODEL_API_DISABLED` | L’organisation n’a pas activé les endpoints. |
 | **403** | `MODEL_API_FORBIDDEN` | Le rôle du détenteur de la clé ne peut pas les appeler, et il n’a pas d’attribution `tale:models.api` active. |
 | **403** | `MODEL_API_MODEL_FORBIDDEN` | L’accès aux modèles de l’organisation bloque ce modèle pour le détenteur de la clé. |
+| **403** | `PASSWORD_CHANGE_REQUIRED` | La clé a été créée avec un mot de passe défini par un administrateur et pas encore changé ([Authentification](#authentification)). |
 | **404** | `MODEL_API_MODEL_UNKNOWN` | Aucun modèle que le détenteur peut appeler ne porte cet identifiant ; `GET /api/v1/openai/models` les liste. |
 | **400** | `MODEL_API_VISION_UNSUPPORTED` | La requête contient des images, et le modèle ne les lit pas. |
 | **400** | `MODEL_API_TOOLS_UNSUPPORTED` | La requête propose des outils, et le modèle n’en accepte pas. |

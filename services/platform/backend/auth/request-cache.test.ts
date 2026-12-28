@@ -127,6 +127,62 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
+describe('the facts of a password', () => {
+  const FACTS = {
+    hasCredential: true,
+    passwordChangedAt: 1,
+    forceChangeOnNextLogin: false,
+  };
+
+  function cacheOver(sql: Sql, time = clock(1_000_000)) {
+    return createAuthRequestCache(sql, {
+      sessionConfig: SESSION_CONFIG,
+      now: time.now,
+      loop: false,
+    });
+  }
+
+  it.each(['password', 'user'])(
+    'are remembered until the log names their %s',
+    async (kind) => {
+      const { sql, state } = fakeDatabase();
+      const cache = cacheOver(sql);
+      await cache.poll();
+      const read = counting(() => FACTS);
+      await cache.passwordFacts('u-1', read.resolve);
+      await cache.passwordFacts('u-1', read.resolve);
+      expect(read.calls.count).toBe(1);
+      state.log = [{ id: '1', kind, subjectId: 'u-1' }];
+      await cache.poll();
+      await cache.passwordFacts('u-1', read.resolve);
+      expect(read.calls.count).toBe(2);
+    },
+  );
+
+  it('are read every time while the cache may not answer', async () => {
+    const { sql } = fakeDatabase({
+      triggers: AUTH_INVALIDATION_TRIGGERS.filter(
+        (name) => name !== 'auth_password_changed',
+      ),
+    });
+    const cache = cacheOver(sql);
+    await cache.poll();
+    const read = counting(() => FACTS);
+    await cache.passwordFacts('u-1', read.resolve);
+    await cache.passwordFacts('u-1', read.resolve);
+    expect(read.calls.count).toBe(2);
+  });
+
+  it('fail the caller when the read fails', async () => {
+    const { sql } = fakeDatabase();
+    const cache = cacheOver(sql);
+    await cache.poll();
+    await expect(
+      cache.passwordFacts('u-1', () => Promise.reject(new Error('down'))),
+    ).rejects.toThrow('down');
+  });
+});
+
 describe('soleCookieValue', () => {
   it('reads the one cookie of that exact name, raw', () => {
     expect(

@@ -85,9 +85,13 @@ function fakeSql(scenario: Scenario): Sql {
     if (text.startsWith('SELECT "id" FROM "account"')) {
       return Promise.resolve(scenario.credential ? [{ id: 'account-1' }] : []);
     }
-    if (text.includes('FROM app.user_password_metadata')) {
+    if (text.includes('JOIN app.user_password_metadata')) {
       return Promise.resolve([
-        { passwordChangedAt: 0, forceChangeOnNextLogin: true },
+        {
+          hasCredential: scenario.credential,
+          passwordChangedAt: 0,
+          forceChangeOnNextLogin: true,
+        },
       ]);
     }
     if (text.startsWith('SELECT "password" FROM "account"')) {

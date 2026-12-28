@@ -27,6 +27,15 @@ vi.mock('../auth/auth.ts', () => ({
 function fakeSql(): Sql {
   const tag = (strings: TemplateStringsArray, ..._values: unknown[]) => {
     const text = strings.join('$?').replace(/\s+/g, ' ').trim();
+    if (text.includes('app.user_password_metadata')) {
+      return Promise.resolve([
+        {
+          hasCredential: true,
+          passwordChangedAt: null,
+          forceChangeOnNextLogin: false,
+        },
+      ]);
+    }
     if (text.includes('INSERT INTO app.rate_limits')) {
       return Promise.resolve([{ value: '1' }]);
     }

@@ -70,7 +70,7 @@ describe('installAuthInvalidationTriggers', () => {
     });
     const log = vi.fn();
     await installAuthInvalidationTriggers(sql, log);
-    expect(transactions).toHaveLength(2);
+    expect(transactions).toHaveLength(3);
     for (const statements of transactions) {
       expect(statements[0]).toBe(
         "SELECT set_config('lock_timeout', ?, true) [10s]",
@@ -89,6 +89,7 @@ describe('installAuthInvalidationTriggers', () => {
     expect(log.mock.calls.map((call) => String(call[0]))).toEqual([
       '[backend] installed auth invalidation trigger auth_session_updated',
       '[backend] installed auth invalidation trigger auth_member_changed',
+      '[backend] installed auth invalidation trigger auth_password_changed',
     ]);
   });
 
@@ -104,9 +105,9 @@ describe('installAuthInvalidationTriggers', () => {
     await expect(
       installAuthInvalidationTriggers(sql, log),
     ).resolves.toBeUndefined();
-    expect(transactions).toHaveLength(4);
+    expect(transactions).toHaveLength(5);
     expect(error).toHaveBeenCalledTimes(1);
     expect(String(error.mock.calls[0]?.[0])).toContain('auth_session_deleted');
-    expect(log).toHaveBeenCalledTimes(3);
+    expect(log).toHaveBeenCalledTimes(4);
   });
 });

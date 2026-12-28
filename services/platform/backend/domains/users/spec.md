@@ -83,11 +83,41 @@ was added.
 - **Example**: Ada adds a new colleague with a temporary password → the colleague signs in
   with it once and is asked to choose their own.
 
+## While a password change is pending
+
+A change is pending when an admin set the password, or when it is older than the rotation
+period of the person's organizations.
+
+### USER-R10 · Until the password is changed, a session can only change it
+
+However the person signed in, the session may read its own profile, the password rules and
+whether a change is due, change the password, and sign out. Everything else is refused
+(`PASSWORD_CHANGE_REQUIRED`) with the reason, `admin_set` or `rotation`: no API key, no WebDAV
+app password and no coding agent comes out of it. When Tale cannot tell whether a change is
+pending, the request fails.
+
+- **Example**: Ada resets Mia's password. Mia signs in with it and opens the task list through
+  the API, without the app → refused, until she has chosen her own password.
+
+### USER-R11 · What was made with an admin's password ends when the person replaces it
+
+API keys and WebDAV app passwords made since the admin set the password are refused while the
+change is pending, and revoked with a row in the audit log when it is made. Older ones keep
+working.
+
+- **Example**: Mia made one API key last year and one with the password Ada gave her. She
+  chooses her own password → the second key is revoked, the first still works.
+
+### USER-R12 · A rotation deadline ends no API key and no WebDAV app password
+
+- **Example**: Mia's password reaches the rotation period → her session is held to the change,
+  and the nightly export that uses her API key goes on.
+
 ## Not yet
 
 - **Signing in and sessions**, the sign-in lock itself (see the login attempts spec) and
   two-factor authentication.
 - **An admin setting another member's password** (`POST /members/:memberId/password` in
   `routes.ts`): who can, and what it does to that member's sessions.
-- **When a password expires** (`password-expiry` in `routes.ts`).
+- **How the rotation period is counted** (`password-expiry` in `routes.ts`).
 - **The account's notification state** and the organization a person last used.

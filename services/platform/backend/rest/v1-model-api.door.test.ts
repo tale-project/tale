@@ -40,6 +40,15 @@ function fakeSql(): Sql {
     // `sql(list)` builds a fragment; the fake hands the list back as is.
     if (!('raw' in strings)) return strings;
     const text = strings.join('$?').replace(/\s+/g, ' ').trim();
+    if (text.includes('app.user_password_metadata')) {
+      return Promise.resolve([
+        {
+          hasCredential: true,
+          passwordChangedAt: null,
+          forceChangeOnNextLogin: false,
+        },
+      ]);
+    }
     if (text.includes('INSERT INTO app.rate_limits')) {
       return Promise.resolve([{ value: '1' }]);
     }

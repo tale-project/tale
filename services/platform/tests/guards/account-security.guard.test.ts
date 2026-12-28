@@ -77,4 +77,25 @@ describe('ending every session of a person', () => {
     }
     expect(unpaired).toEqual([]);
   });
+
+  it('comes before the new password is recorded, which forgets when the old one was set', () => {
+    // `revokePendingCredentialsInTx` reads that time to know which keys were
+    // made with a password an admin set (USER-R11).
+    const late: string[] = [];
+    for (const file of sources(BACKEND)) {
+      const lines = readFileSync(file, 'utf8').split('\n');
+      lines.forEach((line, index) => {
+        if (!WRITER.test(line) || /\bfunction\b/.test(line)) return;
+        const after = lines.slice(index);
+        const ended = after.findIndex((next) => ENDS_AGENTS.test(next));
+        const recorded = after.findIndex((next) =>
+          /\brecordPasswordChange\(/.test(next),
+        );
+        if (recorded !== -1 && (ended === -1 || recorded < ended)) {
+          late.push(`${path.relative(BACKEND, file)}:${index + 1}`);
+        }
+      });
+    }
+    expect(late).toEqual([]);
+  });
 });

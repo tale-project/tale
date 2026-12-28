@@ -142,6 +142,23 @@ function dispatch(action: Action) {
 
 type Toast = Omit<ToasterToast, 'id'>;
 
+let errorMutes = 0;
+
+/**
+ * Drop error toasts until the returned release runs. For a caller that has
+ * taken over the whole screen to say what went wrong, so the surfaces it
+ * leaves do not each report the same failure over it. Other toasts show.
+ */
+export function muteErrorToasts(): () => void {
+  errorMutes++;
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    errorMutes--;
+  };
+}
+
 export function toast({ ...props }: Toast) {
   const id = genId();
 
@@ -151,6 +168,10 @@ export function toast({ ...props }: Toast) {
       toast: { ...updatedToast, id },
     });
   const dismiss = () => dispatch({ type: 'DISMISS_TOAST', toastId: id });
+
+  if (errorMutes > 0 && props.variant === 'destructive') {
+    return { id, dismiss, update };
+  }
 
   // Drop every still-mounted toast before adding the new one. Without
   // this, a dismissed toast that hasn't completed its exit animation

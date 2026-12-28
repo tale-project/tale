@@ -2,8 +2,9 @@ import type postgres from 'postgres';
 
 /**
  * The triggers that feed `app_realtime.auth_invalidations` (migration 0195)
- * from Better Auth's `session`, `user` and `member` tables — what lets an
- * API process answer sessions and memberships from memory
+ * from Better Auth's `session`, `user` and `member` tables, and from
+ * `app.user_password_metadata` (migration 0247) — what lets an API process
+ * answer sessions, memberships and the state of a password from memory
  * (`auth/request-cache.ts`), which stays off while any of them is missing.
  *
  * Installed by boot, after Better Auth's migrator (`db/migrate.ts`): the
@@ -20,6 +21,7 @@ export const AUTH_INVALIDATION_TRIGGERS = [
   'auth_session_updated',
   'auth_user_changed',
   'auth_member_changed',
+  'auth_password_changed',
 ] as const;
 
 type TriggerName = (typeof AUTH_INVALIDATION_TRIGGERS)[number];
@@ -54,9 +56,14 @@ const CREATE: Record<
     AFTER INSERT OR UPDATE OR DELETE ON "member"
     FOR EACH ROW EXECUTE FUNCTION app_realtime.auth_member_changed()
   `,
+  auth_password_changed: (tx) => tx`
+    CREATE OR REPLACE TRIGGER auth_password_changed
+    AFTER INSERT OR UPDATE OR DELETE ON app.user_password_metadata
+    FOR EACH ROW EXECUTE FUNCTION app_realtime.auth_password_changed()
+  `,
 };
 
-/** The triggers present, enabled, on the public schema's tables. */
+/** The triggers present, enabled, on Better Auth's tables and the app's. */
 export async function presentAuthInvalidationTriggers(
   sql: postgres.Sql | postgres.TransactionSql,
 ): Promise<Set<string>> {
@@ -66,7 +73,7 @@ export async function presentAuthInvalidationTriggers(
     JOIN pg_class c ON c.oid = t.tgrelid
     JOIN pg_namespace n ON n.oid = c.relnamespace
     WHERE NOT t.tgisinternal AND t.tgenabled <> 'D'
-      AND n.nspname = 'public'
+      AND n.nspname IN ('public', 'app')
       AND t.tgname = ANY(${[...AUTH_INVALIDATION_TRIGGERS]})
   `;
   return new Set(rows.map((row) => row.name));

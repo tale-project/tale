@@ -6,6 +6,7 @@ import {
   isValidOrgSlug,
   MAX_ORG_SLUG_LENGTH,
 } from '../../lib/shared/constants/org-slug.ts';
+import { PASSWORD_CHANGE_REQUIRED } from '../../lib/shared/constants/password-change.ts';
 import { mcpChallenge } from '../auth/agent-challenge.ts';
 import {
   type AgentOAuthOptions,
@@ -22,6 +23,10 @@ import {
   type Auth,
 } from '../auth/auth.ts';
 import { findOrganizationMember } from '../auth/membership.ts';
+import {
+  apiKeyCreatedAt,
+  madeWithPendingPassword,
+} from '../auth/pending-credentials.ts';
 import { getClientIp, nodePeerAddress } from '../core/lib/utils/client_ip.ts';
 import { isApiKeyHolderBlockedInOrg } from '../domains/api_keys/block-check.ts';
 import { readApiKeyOwner } from '../domains/api_keys/owners.ts';
@@ -335,6 +340,26 @@ export function createRestV1Routes(deps: {
     const sessionKeyId: unknown = session.session?.id;
     const apiKeyId = typeof sessionKeyId === 'string' ? sessionKeyId : '';
     const owner = await readApiKeyOwner(deps.sql, apiKeyId);
+
+    // A key made with a password an admin set is refused until its maker has
+    // replaced that password, which revokes it (`auth/pending-credentials.ts`).
+    if (
+      await madeWithPendingPassword(
+        deps.sql,
+        owner?.createdBy ?? session.user.id,
+        async () => owner?.createdAt ?? apiKeyCreatedAt(deps.sql, apiKeyId),
+      )
+    ) {
+      return c.json(
+        {
+          error:
+            'This API key was made with a temporary password that has not been changed yet',
+          code: PASSWORD_CHANGE_REQUIRED,
+          data: { reason: 'admin_set' },
+        },
+        403,
+      );
+    }
 
     // Authenticated: the shared `rest:api` budget belongs to the key holder,
     // charged before org resolution so a misdirected request still counts.

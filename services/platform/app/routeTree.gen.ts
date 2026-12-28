@@ -18,7 +18,7 @@ import { Route as IndexRouteImport } from './routes/index';
 import { Route as DashboardIndexRouteImport } from './routes/dashboard/index';
 import { Route as OauthContinueRouteImport } from './routes/oauth.continue';
 import { Route as OauthConsentRouteImport } from './routes/oauth.consent';
-import { Route as ForcedChangePasswordIdRouteImport } from './routes/forced-change-password.$id';
+import { Route as ForcedChangePasswordChar123IdChar125RouteImport } from './routes/forced-change-password.{-$id}';
 import { Route as DashboardSwitchingRouteImport } from './routes/dashboard/switching';
 import { Route as DashboardCreateOrganizationRouteImport } from './routes/dashboard/create-organization';
 import { Route as DashboardChangelogRouteImport } from './routes/dashboard/changelog';
@@ -184,11 +184,12 @@ const OauthConsentRoute = OauthConsentRouteImport.update({
   path: '/oauth/consent',
   getParentRoute: () => rootRouteImport,
 } as any);
-const ForcedChangePasswordIdRoute = ForcedChangePasswordIdRouteImport.update({
-  id: '/forced-change-password/$id',
-  path: '/forced-change-password/$id',
-  getParentRoute: () => rootRouteImport,
-} as any);
+const ForcedChangePasswordChar123IdChar125Route =
+  ForcedChangePasswordChar123IdChar125RouteImport.update({
+    id: '/forced-change-password/{-$id}',
+    path: '/forced-change-password/{-$id}',
+    getParentRoute: () => rootRouteImport,
+  } as any);
 const DashboardSwitchingRoute = DashboardSwitchingRouteImport.update({
   id: '/switching',
   path: '/switching',
@@ -928,7 +929,7 @@ export interface FileRoutesByFullPath {
   '/dashboard/changelog': typeof DashboardChangelogRoute;
   '/dashboard/create-organization': typeof DashboardCreateOrganizationRoute;
   '/dashboard/switching': typeof DashboardSwitchingRoute;
-  '/forced-change-password/$id': typeof ForcedChangePasswordIdRoute;
+  '/forced-change-password/{-$id}': typeof ForcedChangePasswordChar123IdChar125Route;
   '/oauth/consent': typeof OauthConsentRoute;
   '/oauth/continue': typeof OauthContinueRoute;
   '/dashboard/': typeof DashboardIndexRoute;
@@ -1056,7 +1057,7 @@ export interface FileRoutesByTo {
   '/dashboard/changelog': typeof DashboardChangelogRoute;
   '/dashboard/create-organization': typeof DashboardCreateOrganizationRoute;
   '/dashboard/switching': typeof DashboardSwitchingRoute;
-  '/forced-change-password/$id': typeof ForcedChangePasswordIdRoute;
+  '/forced-change-password/{-$id}': typeof ForcedChangePasswordChar123IdChar125Route;
   '/oauth/consent': typeof OauthConsentRoute;
   '/oauth/continue': typeof OauthContinueRoute;
   '/dashboard': typeof DashboardIndexRoute;
@@ -1177,7 +1178,7 @@ export interface FileRoutesById {
   '/dashboard/changelog': typeof DashboardChangelogRoute;
   '/dashboard/create-organization': typeof DashboardCreateOrganizationRoute;
   '/dashboard/switching': typeof DashboardSwitchingRoute;
-  '/forced-change-password/$id': typeof ForcedChangePasswordIdRoute;
+  '/forced-change-password/{-$id}': typeof ForcedChangePasswordChar123IdChar125Route;
   '/oauth/consent': typeof OauthConsentRoute;
   '/oauth/continue': typeof OauthContinueRoute;
   '/dashboard/': typeof DashboardIndexRoute;
@@ -1310,7 +1311,7 @@ export interface FileRouteTypes {
     | '/dashboard/changelog'
     | '/dashboard/create-organization'
     | '/dashboard/switching'
-    | '/forced-change-password/$id'
+    | '/forced-change-password/{-$id}'
     | '/oauth/consent'
     | '/oauth/continue'
     | '/dashboard/'
@@ -1438,7 +1439,7 @@ export interface FileRouteTypes {
     | '/dashboard/changelog'
     | '/dashboard/create-organization'
     | '/dashboard/switching'
-    | '/forced-change-password/$id'
+    | '/forced-change-password/{-$id}'
     | '/oauth/consent'
     | '/oauth/continue'
     | '/dashboard'
@@ -1558,7 +1559,7 @@ export interface FileRouteTypes {
     | '/dashboard/changelog'
     | '/dashboard/create-organization'
     | '/dashboard/switching'
-    | '/forced-change-password/$id'
+    | '/forced-change-password/{-$id}'
     | '/oauth/consent'
     | '/oauth/continue'
     | '/dashboard/'
@@ -1684,7 +1685,7 @@ export interface RootRouteChildren {
   DashboardRoute: typeof DashboardRouteWithChildren;
   DocsRoute: typeof DocsRoute;
   SetupRoute: typeof SetupRoute;
-  ForcedChangePasswordIdRoute: typeof ForcedChangePasswordIdRoute;
+  ForcedChangePasswordChar123IdChar125Route: typeof ForcedChangePasswordChar123IdChar125Route;
   OauthConsentRoute: typeof OauthConsentRoute;
   OauthContinueRoute: typeof OauthContinueRoute;
 }
@@ -1754,11 +1755,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OauthConsentRouteImport;
       parentRoute: typeof rootRouteImport;
     };
-    '/forced-change-password/$id': {
-      id: '/forced-change-password/$id';
-      path: '/forced-change-password/$id';
-      fullPath: '/forced-change-password/$id';
-      preLoaderRoute: typeof ForcedChangePasswordIdRouteImport;
+    '/forced-change-password/{-$id}': {
+      id: '/forced-change-password/{-$id}';
+      path: '/forced-change-password/{-$id}';
+      fullPath: '/forced-change-password/{-$id}';
+      preLoaderRoute: typeof ForcedChangePasswordChar123IdChar125RouteImport;
       parentRoute: typeof rootRouteImport;
     };
     '/dashboard/switching': {
@@ -3103,7 +3104,8 @@ const rootRouteChildren: RootRouteChildren = {
   DashboardRoute: DashboardRouteWithChildren,
   DocsRoute: DocsRoute,
   SetupRoute: SetupRoute,
-  ForcedChangePasswordIdRoute: ForcedChangePasswordIdRoute,
+  ForcedChangePasswordChar123IdChar125Route:
+    ForcedChangePasswordChar123IdChar125Route,
   OauthConsentRoute: OauthConsentRoute,
   OauthContinueRoute: OauthContinueRoute,
 };

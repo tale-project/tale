@@ -7,6 +7,7 @@ import { RouteNotFound } from '@/app/components/layout/route-not-found';
 import { isStructuredBackendError } from '@/app/hooks/use-action-query';
 import { warmSession } from '@/app/lib/auth/session-query';
 import { installOrgErrorRecovery } from '@/app/lib/org-error-recovery';
+import { installPasswordChangeRedirect } from '@/app/lib/password-change-redirect';
 import { markColdLoad } from '@/app/lib/perf/cold-load-trace';
 import {
   BROWSER_EXTENSION_URLS,
@@ -83,6 +84,21 @@ export const router = createTanStackRouter({
   // children (it also sets a 404 title); this covers misses under nested
   // dashboard layouts that have no splat of their own, and outside the dashboard.
   defaultNotFoundComponent: RouteNotFound,
+});
+
+// Whichever request the server refuses until the password is changed, the tab
+// goes to the screen that changes it.
+installPasswordChangeRedirect({
+  queryClient,
+  isOpen: () =>
+    router.state.location.pathname.startsWith('/forced-change-password'),
+  open: (id) => {
+    void router.navigate({
+      to: '/forced-change-password/{-$id}',
+      params: { id },
+      replace: true,
+    });
+  },
 });
 
 const sentryDsn = getEnv('SENTRY_DSN');

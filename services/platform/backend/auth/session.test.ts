@@ -38,6 +38,7 @@ describe('requireSession', () => {
     const auth = {
       api: { getSession: async () => bundle },
       resolveSessionAuthority: async () => bundle,
+      pendingPasswordChange: async () => null,
     };
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the guard reads only getSession
     app.use(requireSession(auth as never));
@@ -86,6 +87,7 @@ describe('requireSession with the process auth cache', () => {
     let resolved = 0;
     const auth = {
       resolveSessionAuthority: async () => bundle,
+      pendingPasswordChange: async () => null,
       $context: Promise.resolve({
         authCookies: { sessionToken: { name: 'better-auth.session_token' } },
       }),

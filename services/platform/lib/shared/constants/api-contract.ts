@@ -988,5 +988,12 @@
  * before this version blocks its holder. Keys an Owner or Admin made for a
  * member, and a team's, a project's and the organization's keys, are
  * unaffected.
+ *
+ * 3.58.0 — 2026-12-28: an API key made with a password an admin set answers
+ * 403 `PASSWORD_CHANGE_REQUIRED` (`data.reason` is `admin_set`) on the REST
+ * routes, the MCP server and the model endpoints until its maker replaces
+ * that password, which revokes the key. Keys made before the admin set the
+ * password, and every key of a person whose password only reached its
+ * rotation deadline, keep working.
  */
-export const API_CONTRACT_VERSION = '3.57.0';
+export const API_CONTRACT_VERSION = '3.58.0';

@@ -1006,12 +1006,20 @@ export function webdavHandlers(
       const rows = await sql<
         { _id: string; userId: string; passwordHashed: string }[]
       >`
-        SELECT id AS "_id", user_id AS "userId",
-               password_hashed AS "passwordHashed"
-        FROM app.webdav_app_passwords
-        WHERE org_id = ${args.organizationId}
-          AND password_prefix = ${args.prefix.slice(0, 4)}
-          AND revoked_at_ms IS NULL
+        SELECT p.id AS "_id", p.user_id AS "userId",
+               p.password_hashed AS "passwordHashed"
+        FROM app.webdav_app_passwords p
+        WHERE p.org_id = ${args.organizationId}
+          AND p.password_prefix = ${args.prefix.slice(0, 4)}
+          AND p.revoked_at_ms IS NULL
+          -- Made with a password an admin set and the person has not replaced
+          -- yet: refused until then, revoked at the change
+          -- (auth/pending-credentials.ts).
+          AND NOT EXISTS (
+            SELECT 1 FROM app.user_password_metadata m
+            WHERE m.user_id = p.user_id AND m.force_change_on_next_login
+              AND p.created_at_ms >= m.password_changed_at
+          )
       `;
       return rows;
     },

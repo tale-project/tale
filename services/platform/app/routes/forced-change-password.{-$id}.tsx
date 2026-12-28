@@ -12,7 +12,7 @@ import { useToast } from '@tale/ui/use-toast';
 import { ValidationCheckList } from '@tale/ui/validation-check-item';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, redirect, useNavigate } from '@tanstack/react-router';
-import { useEffect, useMemo } from 'react';
+import { useCallback, useEffect, useMemo } from 'react';
 import { z } from 'zod';
 
 import { STANDALONE_PAGE } from '@/app/components/layout/standalone-page';
@@ -33,7 +33,7 @@ import { authClient } from '@/lib/auth-client';
 import { getEnv } from '@/lib/env';
 import { useT } from '@/lib/i18n/client';
 
-export const Route = createFileRoute('/forced-change-password/$id')({
+export const Route = createFileRoute('/forced-change-password/{-$id}')({
   beforeLoad: async () => {
     const session = await authClient.getSession();
     if (!session?.data?.user) {
@@ -51,6 +51,17 @@ type ForcedChangeFormData = {
 export function ForcedChangePasswordPage() {
   const { id: organizationId } = Route.useParams();
   const navigate = useNavigate();
+  // Without an organization (the refusal came before one was opened) the
+  // dashboard's entry picks it.
+  const leave = useCallback(() => {
+    void (organizationId === undefined
+      ? navigate({ to: '/dashboard', replace: true })
+      : navigate({
+          to: '/dashboard/$id',
+          params: { id: organizationId },
+          replace: true,
+        }));
+  }, [navigate, organizationId]);
   const { t: tAuth } = useT('auth');
   const { t: tToast } = useT('toast');
   const { toast } = useToast();
@@ -81,13 +92,9 @@ export function ForcedChangePasswordPage() {
     if (!expiryStatus) return;
     // OAuth-only or already-fresh credential: no reason to be here.
     if (!expiryStatus.hasCredential || !expiryStatus.expired) {
-      void navigate({
-        to: '/dashboard/$id',
-        params: { id: organizationId },
-        replace: true,
-      });
+      leave();
     }
-  }, [expiryStatus, navigate, organizationId]);
+  }, [expiryStatus, leave]);
 
   const schema = useMemo(
     () =>
@@ -126,11 +133,7 @@ export function ForcedChangePasswordPage() {
         description: tToast('success.passwordChanged.description'),
         variant: 'success',
       });
-      void navigate({
-        to: '/dashboard/$id',
-        params: { id: organizationId },
-        replace: true,
-      });
+      leave();
     } catch (e) {
       console.error(e);
       // The server holds the new password to the effective policy; its

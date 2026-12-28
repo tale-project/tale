@@ -20,6 +20,15 @@ const GOOD_KEY = 'tale_good';
 function fakeSql(): Sql {
   const tag = (strings: TemplateStringsArray, ..._values: unknown[]) => {
     const text = strings.join('$?').replace(/\s+/g, ' ').trim();
+    if (text.includes('app.user_password_metadata')) {
+      return Promise.resolve([
+        {
+          hasCredential: true,
+          passwordChangedAt: null,
+          forceChangeOnNextLogin: false,
+        },
+      ]);
+    }
     if (text.includes('INSERT INTO app.rate_limits')) {
       return Promise.resolve([{ value: '1' }]);
     }
@@ -83,6 +92,7 @@ function fakeAuth(): Auth {
     // Better Auth resolves a cookie. Keep this app-level double on that same
     // seam so the test exercises the route contract without a database.
     resolveSessionAuthority: async (session: unknown) => session,
+    pendingPasswordChange: async () => null,
   } as unknown as Auth;
 }
 

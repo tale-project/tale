@@ -136,6 +136,7 @@ function fixture(
       })),
     },
     resolveSessionAuthority: async (bundle: unknown) => bundle,
+    pendingPasswordChange: async () => null,
   } as unknown as Auth;
   const app = new Hono<OrgEnv>();
   app.onError(appErrorHandler);

@@ -3,7 +3,7 @@ import { renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Regression cover for #2085[06]: the forced-change-password route is
-// `/forced-change-password/$id`, so the pathname ends with the org id — never
+// `/forced-change-password/{-$id}`, so the pathname ends with the org id — never
 // the literal segment. The gate's original `endsWith('forced-change-password')`
 // short-circuit could therefore never match, and the gate kept re-navigating
 // to the page the user was already on. These tests pin the inclusion match.
@@ -38,7 +38,7 @@ describe('usePasswordExpiryGate', () => {
     renderHook(() => usePasswordExpiryGate('org-1'));
 
     expect(mockNavigate).toHaveBeenCalledWith({
-      to: '/forced-change-password/$id',
+      to: '/forced-change-password/{-$id}',
       params: { id: 'org-1' },
       replace: true,
     });
