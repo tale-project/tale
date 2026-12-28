@@ -19,6 +19,7 @@ import { ConfigurationError } from '../../core/lib/config_store/precondition';
 import {
   catalogFailureCode,
   getProviderCatalog,
+  readProviderCatalog,
 } from '../../core/lib/providers/catalog_fetch.ts';
 import { credentialAuthFor } from '../../core/lib/providers/credential_auth.ts';
 import {
@@ -411,18 +412,35 @@ export function createProviderSettingRoutes(deps: {
         let models: unknown[] = [];
         let catalogError: string | undefined;
         let catalogErrorCode: string | undefined;
+        // Apart from `catalogError`, which readers take for "no list": a
+        // fallback serves, and the entry says what it is.
+        let catalogDegraded:
+          | {
+              servedFrom: 'cached' | 'shipped-defaults';
+              error: string;
+              errorCode?: string;
+            }
+          | undefined;
         try {
           const bearerToken = await resolveCatalogBearer(
             deps.sql,
             c.get('orgId'),
             provider,
           );
-          models = [
-            ...(await getProviderCatalog(
-              provider,
-              bearerToken !== undefined ? { bearerToken } : {},
-            )),
-          ];
+          const served = await readProviderCatalog(
+            provider,
+            bearerToken !== undefined ? { bearerToken } : {},
+          );
+          models = [...served.models];
+          if (served.degraded !== undefined) {
+            const { servedFrom, cause } = served.degraded;
+            const errorCode = catalogFailureCode(cause);
+            catalogDegraded = {
+              servedFrom,
+              error: cause instanceof Error ? cause.message : String(cause),
+              ...(errorCode !== undefined ? { errorCode } : {}),
+            };
+          }
         } catch (error) {
           catalogError = error instanceof Error ? error.message : String(error);
           catalogErrorCode = catalogFailureCode(error);
@@ -459,6 +477,7 @@ export function createProviderSettingRoutes(deps: {
           models,
           ...(catalogError !== undefined ? { catalogError } : {}),
           ...(catalogErrorCode !== undefined ? { catalogErrorCode } : {}),
+          ...(catalogDegraded !== undefined ? { catalogDegraded } : {}),
           ...(hash !== undefined ? { definitionHash: hash } : {}),
         });
       }

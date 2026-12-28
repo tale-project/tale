@@ -1144,6 +1144,15 @@ providers:
     factsPerCredential: '{format} · endpoint défini par identifiant'
     modelCount: '{count, plural, one {# modèle} other {# modèles}}'
     catalogUnavailable: 'Catalogue de modèles indisponible : {error}'
+    catalogBuiltIn: >-
+      Tu vois la liste fournie avec Tale ({count, plural, one {# modèle} other
+      {# modèles}}), car la liste à jour du fournisseur {provider} n'a pas pu
+      être chargée. {error} Sélectionne {refresh} pour réessayer.
+    catalogFromCache: >-
+      Tu vois la dernière liste chargée ({count, plural, one {# modèle} other
+      {# modèles}}), peut-être périmée, car la liste à jour du fournisseur
+      {provider} n'a pas pu être chargée. {error} Sélectionne {refresh} pour
+      réessayer.
   credential:
     disabled: Désactivé
     tasksOnly:

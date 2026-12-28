@@ -66,6 +66,19 @@ provider shows the failure on its own entry.
   that does not resolve → OpenRouter still lists all its models, and the new provider lists none
   and says its address cannot be reached.
 
+### PROV-R7 · A provider that shows a fallback list says so
+
+When a provider's live list cannot be fetched, the provider keeps serving the last list that was
+fetched or, when there is none, the list Tale ships for it. Its own entry in the provider
+settings then says which of the two it shows and why the live list failed. The models stay
+usable, and no other provider's entry changes. A provider with neither list shows the failure
+alone. The places where a person picks a model do not show the fallback. When only OpenRouter's
+separate list of transcription models fails, its entry does not say so.
+
+- **Example**: Tale starts while OpenRouter cannot be reached → OpenRouter offers the models Tale
+  ships for it, and its entry says that this is Tale's built-in list and that OpenRouter could
+  not be reached. Once the live list loads, the note is gone.
+
 ## Not yet
 
 - **The providers that ship with Tale**, and how an organization's own definition appears
@@ -74,8 +87,3 @@ provider shows the failure on its own entry.
 - **Credentials**: see the provider credentials spec.
 - **Which models an organization can use for chat, embedding and transcription**, and the
   message when none is set for transcription (`NO_TRANSCRIPTION_MODEL`).
-- **Undecided: should a provider whose live list cannot be fetched say it shows a fallback?**
-  When OpenRouter's own list cannot be fetched and nothing is cached yet, it shows the short
-  list of models Tale ships for it, and its entry names no failure (`catalog_fetch.ts`,
-  `serveDegraded`). The code's comments choose to keep serving, but nothing decides whether
-  the entry should say so.

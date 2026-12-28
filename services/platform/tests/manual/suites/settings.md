@@ -1692,6 +1692,15 @@ Restore any toggled setting after the run.
   click. Add it → the dialog closes and, with no **Check models** and no
   reload, the new row shows no `catalogUnavailable` line and a model picker
   (e.g. a project's model setting) offers the gateway's models.
+- [ ] `SET-B55` · **A fallback model list says so** — With an OpenRouter
+  credential, block `openrouter.ai` for the backend (e.g. resolve it to
+  `127.0.0.1` in the backend container's hosts file) and restart the backend
+  → **Settings → Providers**: the OpenRouter row reads
+  `settings.providers.card.catalogBuiltIn` in the warning colour, with the
+  count and the reason, legible and unclipped in light and dark and in `en`,
+  `de` and `fr`; other providers' rows carry no such line, and the chat
+  model picker still offers OpenRouter's models. Unblock it → **Refresh
+  catalogs** → the line is gone and the count in the result is the live one.
 
 ## Accessibility (WCAG 2.1 AA)
 

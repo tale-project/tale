@@ -9,7 +9,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { safeFetch, SafeFetchError } from '../../../lib/net/safe-fetch';
 import type { OrgEnv } from '../../auth/org';
-import { invalidateCatalogFetchCache } from '../../core/lib/providers/catalog_fetch';
+import {
+  CATALOG_TTL_MS,
+  invalidateCatalogFetchCache,
+} from '../../core/lib/providers/catalog_fetch';
 import { createProviderSettingRoutes } from './routes';
 
 /**
@@ -87,10 +90,19 @@ function listing(ids: readonly string[]) {
 /** Route the network per host: OpenRouter answers its listing (the modality
  * supplements and the image facts answer empty), the custom endpoint answers
  * or fails to resolve, and any other shipped live source is unreachable. */
-function network(options: { customResolves: boolean }) {
+function network(options: {
+  customResolves: boolean;
+  openrouterResolves?: boolean;
+}) {
   mockedFetch.mockImplementation(async (url: string) => {
     const { hostname, pathname, search } = new URL(url);
     if (hostname === 'openrouter.ai') {
+      if (options.openrouterResolves === false) {
+        throw new SafeFetchError(
+          'dns_failed',
+          'getaddrinfo ENOTFOUND openrouter.ai',
+        );
+      }
       if (pathname === '/api/v1/models' && search === '') {
         return listing(OPENROUTER_LIVE);
       }
@@ -114,6 +126,7 @@ interface CatalogRow {
   models: Array<{ id: string; provider: string }>;
   catalogError?: string;
   catalogErrorCode?: string;
+  catalogDegraded?: { servedFrom: string; error: string; errorCode?: string };
 }
 
 function app() {
@@ -217,5 +230,63 @@ describe('each provider lists its own models in the catalog listing [PROV-R6]', 
     expect(ids(openrouter)).toEqual(before);
     expect(openrouter).not.toHaveProperty('catalogError');
     expect(openrouter).not.toHaveProperty('catalogErrorCode');
+  });
+});
+
+describe('a provider that shows a fallback list says so on its own entry [PROV-R7]', () => {
+  const UNREACHABLE = {
+    error: expect.stringContaining('ENOTFOUND openrouter.ai'),
+    errorCode: 'PROVIDER_CATALOG_UNREACHABLE',
+  };
+
+  it('reports the shipped defaults when the live list was never fetched', async () => {
+    await defineCustomProvider();
+    network({ customResolves: true, openrouterResolves: false });
+
+    const rows = await listCatalogs();
+    const openrouter = rows.get('openrouter');
+    expect(ids(openrouter).length).toBeGreaterThan(0);
+    expect(openrouter?.catalogDegraded).toEqual({
+      servedFrom: 'shipped-defaults',
+      ...UNREACHABLE,
+    });
+    // Readers of `catalogError` take it for "no list"; this one serves.
+    expect(openrouter).not.toHaveProperty('catalogError');
+    expect(openrouter).not.toHaveProperty('catalogErrorCode');
+
+    const gateway = rows.get(custom.name);
+    expect(ids(gateway)).toEqual(CUSTOM_LIVE);
+    expect(gateway).not.toHaveProperty('catalogDegraded');
+
+    // The remembered failure answers the next read the same way.
+    const again = (await listCatalogs()).get('openrouter');
+    expect(again?.catalogDegraded).toEqual(openrouter?.catalogDegraded);
+  });
+
+  it('reports the last fetched list once its refresh fails, and nothing while it is live', async () => {
+    network({ customResolves: true });
+    const live = (await listCatalogs()).get('openrouter');
+    expect(ids(live)).toEqual(expect.arrayContaining(OPENROUTER_LIVE));
+    expect(live).not.toHaveProperty('catalogDegraded');
+
+    const later = Date.now() + CATALOG_TTL_MS + 1;
+    vi.spyOn(Date, 'now').mockReturnValue(later);
+    network({ customResolves: true, openrouterResolves: false });
+    const stale = (await listCatalogs()).get('openrouter');
+    expect(ids(stale)).toEqual(ids(live));
+    expect(stale?.catalogDegraded).toEqual({
+      servedFrom: 'cached',
+      ...UNREACHABLE,
+    });
+    expect(stale).not.toHaveProperty('catalogError');
+  });
+
+  it('shows the failure alone when there is no list to fall back to', async () => {
+    await defineCustomProvider();
+    network({ customResolves: false });
+    const gateway = (await listCatalogs()).get(custom.name);
+    expect(ids(gateway)).toEqual([]);
+    expect(gateway?.catalogErrorCode).toBe('PROVIDER_CATALOG_UNREACHABLE');
+    expect(gateway).not.toHaveProperty('catalogDegraded');
   });
 });

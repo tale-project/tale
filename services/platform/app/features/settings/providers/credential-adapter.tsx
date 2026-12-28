@@ -14,13 +14,14 @@ import { RadioGroup } from '@tale/ui/radio-group';
 import { Text } from '@tale/ui/text';
 import { useToast } from '@tale/ui/use-toast';
 import { RefreshCw } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 import {
   looseMutation,
   type CredentialAdapter,
   type CredentialExtraModule,
   type CredentialVendor,
+  type Translator,
 } from '@/app/features/settings/credentials/adapter';
 import { useT } from '@/lib/i18n/client';
 
@@ -113,6 +114,30 @@ const isSecretLike = (method: KnownAuthMethod) =>
 
 export interface ProviderVendor extends CredentialVendor {
   catalog: ProviderCatalog;
+}
+
+/** The row's line for a catalog that stands in for a live list that could
+ * not be loaded: which list it is, why, and the page action that asks again. */
+function degradedCatalogLine(
+  t: Translator,
+  catalog: ProviderCatalog,
+  degraded: NonNullable<ProviderCatalog['catalogDegraded']>,
+): ReactNode {
+  return (
+    <span className="block text-amber-700 dark:text-amber-500">
+      {t(
+        degraded.servedFrom === 'cached'
+          ? 'providers.card.catalogFromCache'
+          : 'providers.card.catalogBuiltIn',
+        {
+          count: catalog.models.length,
+          provider: catalog.displayName,
+          error: catalogFailureText(t, degraded.error, degraded.errorCode),
+          refresh: t('providers.catalogs.refresh'),
+        },
+      )}
+    </span>
+  );
 }
 
 export function toProviderVendor(catalog: ProviderCatalog): ProviderVendor {
@@ -775,21 +800,34 @@ export const providerCredentialAdapter: CredentialAdapter<
   // A provider with two working keys and no model list still cannot serve a
   // request, so the catalog failure belongs on every row that depends on it.
   // Otherwise a subscription row says where it runs: chat never offers its
-  // models, and the row is where an admin looks for why.
-  detailLine: (t, credential, vendor) =>
-    vendor?.catalog.catalogError !== undefined
-      ? t('providers.card.catalogUnavailable', {
-          error: catalogFailureText(
-            t,
-            vendor.catalog.catalogError,
-            vendor.catalog.catalogErrorCode,
-          ),
-        })
-      : credential.authMethod === 'subscription-key' ||
-          credential.authMethod === 'subscription-broker' ||
-          credential.authMethod === 'device-login'
+  // models, and the row is where an admin looks for why. A list that stands
+  // in for the live one serves, but reads like a healthy short catalog, so
+  // the row says what it is beside that (PROV-R7).
+  detailLine: (t, credential, vendor) => {
+    if (vendor?.catalog.catalogError !== undefined) {
+      return t('providers.card.catalogUnavailable', {
+        error: catalogFailureText(
+          t,
+          vendor.catalog.catalogError,
+          vendor.catalog.catalogErrorCode,
+        ),
+      });
+    }
+    const tasksOnly =
+      credential.authMethod === 'subscription-key' ||
+      credential.authMethod === 'subscription-broker' ||
+      credential.authMethod === 'device-login'
         ? t('providers.credential.tasksOnly')
-        : undefined,
+        : undefined;
+    const degraded = vendor?.catalog.catalogDegraded;
+    if (!vendor || degraded === undefined) return tasksOnly;
+    return (
+      <>
+        {tasksOnly !== undefined && <span className="block">{tasksOnly}</span>}
+        {degradedCatalogLine(t, vendor.catalog, degraded)}
+      </>
+    );
+  },
 
   // A custom provider lives and dies with its credentials: the last one going
   // retires the definition, and the delete dialog says so.

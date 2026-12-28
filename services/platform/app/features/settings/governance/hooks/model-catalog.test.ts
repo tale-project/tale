@@ -127,6 +127,23 @@ describe('useListProviders', () => {
     expect(result.current.offered).toBeNull();
   });
 
+  it('knows what is offered while a configured provider serves a fallback list', () => {
+    catalogs = [
+      {
+        ...catalog('deepseek', [{ id: 'deepseek-v4', tags: ['chat'] }]),
+        catalogDegraded: {
+          servedFrom: 'shipped-defaults',
+          error: 'listing timed out',
+        },
+      },
+    ];
+    credentials = [credential('deepseek')];
+    const { result } = renderHook(() => useListProviders('org-1'));
+    expect(result.current.offered).toEqual(
+      new Map([['deepseek', new Set(['deepseek-v4'])]]),
+    );
+  });
+
   it('knows what is offered when only an unconfigured provider cannot be listed', () => {
     catalogs = [
       catalog('deepseek', [{ id: 'deepseek-v4', tags: ['chat'] }]),

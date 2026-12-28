@@ -37,6 +37,9 @@ vi.mock('../../core/lib/providers/catalog_fetch', async (original) => ({
     typeof import('../../core/lib/providers/catalog_fetch')
   >()),
   getProviderCatalog: catalog,
+  readProviderCatalog: async (...args: unknown[]) => ({
+    models: await catalog(...args),
+  }),
 }));
 vi.mock('../audit_logs/service', () => ({
   createAuditLog: vi.fn(async () => undefined),

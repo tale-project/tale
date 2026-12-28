@@ -1065,6 +1065,16 @@ providers:
     factsPerCredential: '{format} · endpoint set per credential'
     modelCount: '{count, plural, one {# model} other {# models}}'
     catalogUnavailable: 'Model catalog unavailable: {error}'
+    # A fallback serves while the live list can't be loaded. {error} is one or
+    # more whole sentences; {refresh} is the page's refresh button.
+    catalogBuiltIn: >-
+      Showing Tale's built-in list of {count, plural, one {# model} other {#
+      models}} because the live list from {provider} couldn't be loaded.
+      {error} Select {refresh} to try again.
+    catalogFromCache: >-
+      Showing the last loaded list of {count, plural, one {# model} other {#
+      models}}, which may be out of date, because the live list from
+      {provider} couldn't be loaded. {error} Select {refresh} to try again.
   credential:
     disabled: Disabled
     tasksOnly:

@@ -19,7 +19,8 @@
  * On a fetch failure the last good result keeps serving (with a logged
  * warning): a flaky egress path or an upstream outage must degrade model
  * listings, not blank them. A cold failure (nothing cached yet) surfaces to
- * the caller. The failure itself is REMEMBERED for a short back-off and
+ * the caller. `readProviderCatalog` says when a fallback serves, and why, so
+ * settings can. The failure itself is REMEMBERED for a short back-off and
  * concurrent fetches of one catalog share a single request, so an outage
  * degrades content once instead of stalling every listing, Auto pick, and
  * voice resolution for the full retry ladder — latency degrades with the
@@ -565,13 +566,27 @@ function mergeWithDefaults(
   ];
 }
 
+/** One provider's catalog, and what it stands in for when its live listing
+ * could not be fetched. */
+export interface ServedCatalog {
+  readonly models: readonly ModelCatalogEntry[];
+  /** Absent when the models are what the provider's source answers. */
+  readonly degraded?: {
+    /** `cached`: the last list fetched, past its day. `shipped-defaults`:
+     * the list Tale ships, as none was ever fetched by this process. */
+    readonly servedFrom: 'cached' | 'shipped-defaults';
+    /** Why the live listing failed; {@link catalogFailureCode} reads it. */
+    readonly cause: unknown;
+  };
+}
+
 async function cachedLiveCatalog(
   providerName: string,
   urls: readonly [string, ...string[]],
   options: CatalogFetchOptions,
   allowedHosts?: readonly string[],
   normalizeOptions: NormalizeCatalogOptions = {},
-): Promise<readonly ModelCatalogEntry[]> {
+): Promise<ServedCatalog> {
   // A live source may ship a curated default set (`models/<name>.yml`) —
   // the offline floor and the guaranteed-flagships overlay.
   const shipped = loadStaticCatalogs(options).get(providerName);
@@ -589,7 +604,7 @@ async function cachedLiveCatalog(
       options.bearerToken,
       normalizeOptions,
     );
-    return mergeWithDefaults(entries, defaults);
+    return { models: mergeWithDefaults(entries, defaults) };
   }
   const cacheKey = liveCatalogCacheKey(providerName, urls);
   // The failure memory and the in-flight fetch answer one bearer's question.
@@ -599,7 +614,7 @@ async function cachedLiveCatalog(
   const fresh =
     cached !== undefined && Date.now() - cached.fetchedAt < CATALOG_TTL_MS;
   if (fresh && !options.forceRefresh) {
-    return mergeWithDefaults(cached.entries, defaults);
+    return { models: mergeWithDefaults(cached.entries, defaults) };
   }
 
   // A remembered failure is served as the failure it was — stale catalog,
@@ -659,7 +674,7 @@ async function cachedLiveCatalog(
   }
 
   try {
-    return mergeWithDefaults(await inFlight, defaults);
+    return { models: mergeWithDefaults(await inFlight, defaults) };
   } catch (err) {
     if (options.forceRefresh) {
       // The operator pressed refresh to learn whether the source answers;
@@ -705,15 +720,26 @@ function warnRememberedFailure(
 }
 
 /** What a failed fetch serves: the previous catalog, else the shipped
- * defaults, else the failure itself. Silent — the failure was logged when
- * it was remembered ({@link warnRememberedFailure}). */
+ * defaults, else the failure itself. The result says which, and why; nothing
+ * is logged here — the failure was when it was remembered
+ * ({@link warnRememberedFailure}). */
 function serveDegraded(
   cached: CachedCatalog | undefined,
   defaults: readonly ModelCatalogEntry[] | undefined,
   err: unknown,
-): readonly ModelCatalogEntry[] {
-  if (cached !== undefined) return mergeWithDefaults(cached.entries, defaults);
-  if (defaults !== undefined && defaults.length > 0) return defaults;
+): ServedCatalog {
+  if (cached !== undefined) {
+    return {
+      models: mergeWithDefaults(cached.entries, defaults),
+      degraded: { servedFrom: 'cached', cause: err },
+    };
+  }
+  if (defaults !== undefined && defaults.length > 0) {
+    return {
+      models: defaults,
+      degraded: { servedFrom: 'shipped-defaults', cause: err },
+    };
+  }
   throw err;
 }
 
@@ -841,15 +867,25 @@ export function openRouterEndpointsRefusingWidth(
   return [...refusing].toSorted();
 }
 
-/**
- * The catalog for one provider, per its declared source. The exhaustive
- * switch is the case list: static file, OpenRouter API, own models endpoint,
- * or no shippable catalog at all.
- */
+/** The models of one provider's catalog, for the callers that serve with
+ * them: a degraded catalog serves like any other ({@link readProviderCatalog}
+ * says when it is one). */
 export async function getProviderCatalog(
   provider: ProviderDefinition,
   options: CatalogFetchOptions = {},
 ): Promise<readonly ModelCatalogEntry[]> {
+  return (await readProviderCatalog(provider, options)).models;
+}
+
+/**
+ * The catalog for one provider, per its declared source, and whether it is a
+ * fallback. The exhaustive switch is the case list: static file, OpenRouter
+ * API, own models endpoint, or no shippable catalog at all.
+ */
+export async function readProviderCatalog(
+  provider: ProviderDefinition,
+  options: CatalogFetchOptions = {},
+): Promise<ServedCatalog> {
   const source = provider.catalog.source;
   switch (source) {
     case 'static': {
@@ -858,9 +894,9 @@ export async function getProviderCatalog(
         console.warn(
           `[catalog] provider "${provider.name}" declares a static catalog but ships no models/${provider.name}.yml`,
         );
-        return [];
+        return { models: [] };
       }
-      return catalog;
+      return { models: catalog };
     }
     case 'openrouter-api': {
       const transcription = cachedLiveCatalog(
@@ -891,11 +927,17 @@ export async function getProviderCatalog(
         if (options.forceRefresh) throw speech.reason;
         return primary.value;
       }
-      const primaryIds = new Set(primary.value.map((entry) => entry.id));
-      return [
+      const { models } = primary.value;
+      const primaryIds = new Set(models.map((entry) => entry.id));
+      // Whether the catalog is a fallback is the main listing's to say: a
+      // speech listing that failed alone leaves the rest live.
+      return {
         ...primary.value,
-        ...speech.value.filter((entry) => !primaryIds.has(entry.id)),
-      ];
+        models: [
+          ...models,
+          ...speech.value.models.filter((entry) => !primaryIds.has(entry.id)),
+        ],
+      };
     }
     case 'models-endpoint': {
       // The schema refuses a models-endpoint catalog without a fixed
@@ -936,7 +978,7 @@ export async function getProviderCatalog(
     case 'none':
       // Model availability comes entirely from each credential's own
       // allowlist (Azure deployment names, subscription marketplaces).
-      return [];
+      return { models: [] };
     default: {
       const _exhaustive: never = source;
       return _exhaustive;

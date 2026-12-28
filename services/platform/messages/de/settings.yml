@@ -1115,6 +1115,15 @@ providers:
     factsPerCredential: '{format} · Endpunkt pro Eintrag'
     modelCount: '{count, plural, one {# Modell} other {# Modelle}}'
     catalogUnavailable: 'Modellkatalog nicht verfügbar: {error}'
+    catalogBuiltIn: >-
+      Du siehst die mit Tale gelieferte Liste mit {count, plural, one {#
+      Modell} other {# Modellen}}, weil die aktuelle Liste von {provider} nicht
+      geladen werden konnte. {error} Wähle {refresh}, um es erneut zu versuchen.
+    catalogFromCache: >-
+      Du siehst die zuletzt geladene Liste mit {count, plural, one {# Modell}
+      other {# Modellen}}, die veraltet sein kann, weil die aktuelle Liste von
+      {provider} nicht geladen werden konnte. {error} Wähle {refresh}, um es
+      erneut zu versuchen.
   credential:
     disabled: Deaktiviert
     tasksOnly:

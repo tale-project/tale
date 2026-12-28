@@ -85,6 +85,27 @@ function failedOpenRouter(
   } as unknown as ProviderCatalog;
 }
 
+/** OpenRouter, serving two models of a fallback list after a timeout. */
+function degradedOpenRouter(
+  servedFrom: 'cached' | 'shipped-defaults',
+): ProviderCatalog {
+  return {
+    ...failedOpenRouter(TIMED_OUT, 'PROVIDER_CATALOG_UNREACHABLE'),
+    catalogError: undefined,
+    catalogErrorCode: undefined,
+    models: ['vendor/one', 'vendor/two'].map((id) => ({
+      id,
+      provider: 'openrouter',
+      tags: ['chat'],
+    })),
+    catalogDegraded: {
+      servedFrom,
+      error: TIMED_OUT,
+      errorCode: 'PROVIDER_CATALOG_UNREACHABLE',
+    },
+  } as unknown as ProviderCatalog;
+}
+
 const ROUTER_KEY = {
   id: 'cred-1',
   name: 'Router key',
@@ -243,6 +264,44 @@ describe(
         ).toBeVisible();
         expect(document.body).toHaveTextContent(TIMED_OUT);
       });
+
+      it.each([
+        ['shipped-defaults', 'providers.card.catalogBuiltIn'],
+        ['cached', 'providers.card.catalogFromCache'],
+      ] as const)(
+        'says on the row that a %s list stands in for the live one',
+        async (servedFrom, key) => {
+          backend.on(CATALOGS, () =>
+            Response.json({ catalogs: [degradedOpenRouter(servedFrom)] }),
+          );
+          backend.on(CREDENTIALS, () =>
+            Response.json({
+              credentials: [{ ...ROUTER_KEY, authMethod: 'subscription-key' }],
+            }),
+          );
+          renderPage();
+
+          const reason = t('providers.custom.errors.catalogUnreachable');
+          const line = await screen.findByText(reason, { exact: false });
+          const words = (lng: string) =>
+            i18n.t(key, {
+              ns: 'settings',
+              lng,
+              count: 2,
+              provider: 'OpenRouter',
+              error: `${reason} (${TIMED_OUT})`,
+              refresh: t('providers.catalogs.refresh'),
+            });
+          expect(line).toBeVisible();
+          expect(line).toHaveTextContent(words(locale));
+          expect(line).toHaveTextContent(/\b2\b/);
+          if (locale !== 'en') expect(words(locale)).not.toBe(words('en'));
+          // The row still says where a subscription runs.
+          expect(
+            screen.getByText(t('providers.credential.tasksOnly')),
+          ).toBeVisible();
+        },
+      );
 
       it('has its own words for every listing failure', () => {
         for (const key of FAILURE_SENTENCES) {

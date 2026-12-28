@@ -70,6 +70,14 @@ export interface LibContract {
       catalogError?: string;
       /** Present when the server knows why the listing failed. */
       catalogErrorCode?: ProviderCatalogFailureCode;
+      /** Present when `models` stands in for a live listing that could not
+       * be fetched: the last list fetched, or the one Tale ships. The
+       * provider still serves, so this is never a `catalogError`. */
+      catalogDegraded?: {
+        servedFrom: 'cached' | 'shipped-defaults';
+        error: string;
+        errorCode?: ProviderCatalogFailureCode;
+      };
       catalogSource: 'none' | 'static' | 'openrouter-api' | 'models-endpoint';
       authMethods: Array<
         | 'api-key'
