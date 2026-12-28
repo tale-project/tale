@@ -510,6 +510,11 @@ test.skipIf(process.platform === 'win32' || !Bun.which('docker'))(
     const file = await workflow('build');
     const directory = await mkdtemp(join(tmpdir(), 'tale-site-build-'));
     directories.push(directory);
+    // A unix socket path is capped at 103 bytes on macOS, and a deep TMPDIR
+    // (a CLI build's own folder) overruns it. The socket is never created, so
+    // its folder can sit in a short root instead.
+    const socketDirectory = await mkdtemp(join('/tmp', 'tale-sock-'));
+    directories.push(socketDirectory);
     await mkdir(join(directory, 'services/web'), { recursive: true });
     await writeFile(
       join(directory, '.env.test'),
@@ -549,7 +554,7 @@ test.skipIf(process.platform === 'win32' || !Bun.which('docker'))(
         // Compose's daemon lookups at once, where a daemon that does not
         // answer holds them for about 2 s, and it outranks a configured
         // context that would dial another host.
-        DOCKER_HOST: `unix://${join(directory, 'absent.sock')}`,
+        DOCKER_HOST: `unix://${join(socketDirectory, 'absent.sock')}`,
       },
       directory,
       // docker waits on Compose, and Compose on buildx's metadata, with no
