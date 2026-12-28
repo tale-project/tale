@@ -47,6 +47,18 @@ off, no role is touched.
 - **Example**: The provider maps Mia's group to Editor, and she is a Member. She signs in →
   she is an Editor.
 
+### SSO-R24 · A group role rule matches the group's ID, and an older rule by name waits for review
+
+A group rule names one group by the stable ID the provider gives it: the object ID at Entra, or
+the value the groups claim or attribute sends. A group that only shares the name does not match.
+A group rule saved before rules matched by ID keeps working by name and is marked for review; it
+can be kept, moved, removed or switched to the ID, and no new or changed rule by name is saved.
+
+- **Example**: Ada's rule gives Admin to the group with the ID of "Ops". Zoe belongs to another
+  group that is also called "Ops" and signs in → the rule does not match her.
+- **Example**: Ada has an older rule for the name "Ops". She changes the display name and saves →
+  saved, and the rule stays marked. She changes its name to "Ops 2" through the API → refused.
+
 ### SSO-R19 · A mapped email claim is the only address an OIDC sign-in uses
 
 When an OIDC or OAuth2 connection names the claim that carries the email, the provider's

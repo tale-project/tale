@@ -181,6 +181,8 @@ async function consumeAssertion(
         externalId: identity.externalId,
         providerId: 'saml',
         groups: identity.groups,
+        // The assertion sends one value per group: that value is its ID.
+        groupIds: identity.groups,
         rawClaims: identity.rawClaims,
         accessToken: '',
         organizationId: config.organizationId,

@@ -140,6 +140,26 @@ describe('entraIdAdapter.getGroups — Graph pagination (truncation stripped tea
     );
   });
 
+  it('keeps a group whose name the app may not read, by its ID [SSO-R24]', async () => {
+    stubGraphPages([
+      {
+        value: [
+          group('g1'),
+          {
+            '@odata.type': '#microsoft.graph.group',
+            id: 'g2',
+            displayName: null,
+          },
+        ],
+      },
+    ]);
+
+    expect(await getGroups(fakeConfig, 'token')).toEqual([
+      { id: 'g1', name: 'Group g1' },
+      { id: 'g2' },
+    ]);
+  });
+
   it('reads a single page when no nextLink is present', async () => {
     const { calls } = stubGraphPages([{ value: [group('only')] }]);
 

@@ -29,6 +29,7 @@ import {
 import {
   Controller,
   type Control,
+  type UseFormSetValue,
   useFieldArray,
   useWatch,
 } from 'react-hook-form';
@@ -43,10 +44,12 @@ import { SettingsToggleRow } from '@/app/features/settings/components/settings-t
 import { useAbility } from '@/app/hooks/use-ability';
 import { failureDetail } from '@/app/lib/backend/adapters';
 import { useT } from '@/lib/i18n/client';
-import type {
-  PlatformRole,
-  RoleMappingRule,
-  SsoConnectionView,
+import {
+  isGroupRuleByName,
+  isGuid,
+  type PlatformRole,
+  type RoleMappingRule,
+  type SsoConnectionView,
 } from '@/lib/shared/schemas/enterprise_sso';
 import {
   backendErrorCode,
@@ -328,6 +331,7 @@ export function EnterpriseSsoForm({
               'disabled',
             ]),
             claim: z.string().optional(),
+            matchBy: z.literal('id').optional(),
           }),
         ),
         autoTeam: z.boolean(),
@@ -351,6 +355,22 @@ export function EnterpriseSsoForm({
 
         // All protocols
         if (!data.displayName.trim()) req('displayName');
+
+        // Entra sign-in reads object IDs alone, so the backend refuses any
+        // other group ID (sso_group_rule_needs_object_id). A blank row is
+        // dropped on save.
+        if (data.protocol === 'entra-id') {
+          data.roleMappingRules.forEach((rule, index) => {
+            if (rule.source !== 'group' || isGroupRuleByName(rule)) return;
+            const groupId = rule.pattern.trim();
+            if (groupId === '' || isGuid(groupId)) return;
+            ctx.addIssue({
+              code: z.ZodIssueCode.custom,
+              path: ['roleMappingRules', index, 'pattern'],
+              message: t('enterpriseSso.validation.groupObjectId'),
+            });
+          });
+        }
 
         if (isOidcProtocol(data.protocol)) {
           if (!data.issuer.trim()) req('issuer');
@@ -1402,7 +1422,11 @@ export function EnterpriseSsoForm({
               />
               {autoRole && (
                 <div className="py-5">
-                  <RoleMappingRulesEditor control={control} />
+                  <RoleMappingRulesEditor
+                    control={control}
+                    setValue={setValue}
+                    protocol={protocol}
+                  />
                 </div>
               )}
               <Controller
@@ -1673,8 +1697,12 @@ function AdditionalOriginCopies({
  */
 function RoleMappingRulesEditor({
   control,
+  setValue,
+  protocol,
 }: {
   control: Control<SsoFormData>;
+  setValue: UseFormSetValue<SsoFormData>;
+  protocol: UiProtocol;
 }) {
   const { t } = useT('settings');
   const { t: tCommon } = useT('common');
@@ -1765,6 +1793,8 @@ function RoleMappingRulesEditor({
             renderItem={({ index }) => (
               <RoleMappingRuleRow
                 control={control}
+                setValue={setValue}
+                protocol={protocol}
                 index={index}
                 sourceOptions={sourceOptions}
                 roleOptions={roleOptions}
@@ -1778,7 +1808,12 @@ function RoleMappingRulesEditor({
             variant="secondary"
             size="sm"
             onClick={() =>
-              append({ source: 'group', pattern: '', targetRole: 'member' })
+              append({
+                source: 'group',
+                pattern: '',
+                targetRole: 'member',
+                matchBy: 'id',
+              })
             }
           >
             {t('enterpriseSso.roleMapping.addRule')}
@@ -1789,13 +1824,22 @@ function RoleMappingRulesEditor({
   );
 }
 
+/**
+ * One rule. A group rule from before rules matched by ID is shown as it was
+ * saved, marked for review, and can only be moved, removed or switched to the
+ * group's ID: the backend refuses a changed rule by name.
+ */
 function RoleMappingRuleRow({
   control,
+  setValue,
+  protocol,
   index,
   sourceOptions,
   roleOptions,
 }: {
   control: Control<SsoFormData>;
+  setValue: UseFormSetValue<SsoFormData>;
+  protocol: UiProtocol;
   index: number;
   sourceOptions: { value: string; label: string }[];
   roleOptions: { value: string; label: string }[];
@@ -1805,6 +1849,17 @@ function RoleMappingRuleRow({
     control,
     name: `roleMappingRules.${index}.source`,
   });
+  const matchBy = useWatch({
+    control,
+    name: `roleMappingRules.${index}.matchBy`,
+  });
+  const isGroup = source === 'group';
+  const isByName = isGroupRuleByName({ source, matchBy });
+  const setMatchBy = (value: RoleMappingRule['matchBy']) =>
+    setValue(`roleMappingRules.${index}.matchBy`, value, {
+      shouldDirty: true,
+      shouldValidate: true,
+    });
 
   return (
     <Card padding="sm">
@@ -1823,7 +1878,9 @@ function RoleMappingRuleRow({
                     value,
                     ROLE_RULE_SOURCES,
                   );
-                  if (next) field.onChange(next);
+                  if (!next || next === field.value) return;
+                  field.onChange(next);
+                  setMatchBy(next === 'group' ? 'id' : undefined);
                 }}
                 options={sourceOptions}
               />
@@ -1832,10 +1889,18 @@ function RoleMappingRuleRow({
           <Controller
             control={control}
             name={`roleMappingRules.${index}.pattern`}
-            render={({ field }) => (
+            render={({ field, fieldState }) => (
               <Input
                 id={`role-rule-pattern-${index}`}
-                label={t('enterpriseSso.roleMapping.patternLabel')}
+                label={t(
+                  isGroup && !isByName
+                    ? 'enterpriseSso.roleMapping.groupIdLabel'
+                    : isByName
+                      ? 'enterpriseSso.roleMapping.groupNameLabel'
+                      : 'enterpriseSso.roleMapping.patternLabel',
+                )}
+                disabled={isByName}
+                errorMessage={fieldState.error?.message}
                 name={field.name}
                 value={field.value ?? ''}
                 onChange={field.onChange}
@@ -1850,6 +1915,7 @@ function RoleMappingRuleRow({
               <Select
                 id={`role-rule-target-${index}`}
                 label={t('enterpriseSso.roleMapping.targetRoleLabel')}
+                disabled={isByName}
                 value={field.value ?? 'member'}
                 onValueChange={(value) => {
                   const next = narrowStringUnion<PlatformRole>(
@@ -1863,6 +1929,37 @@ function RoleMappingRuleRow({
             )}
           />
         </Row>
+        {isGroup && !isByName && (
+          <Text variant="muted" className="text-sm">
+            {t(
+              protocol === 'entra-id'
+                ? 'enterpriseSso.roleMapping.groupIdHelpEntra'
+                : 'enterpriseSso.roleMapping.groupIdHelpClaim',
+            )}
+          </Text>
+        )}
+        {isByName && (
+          <Alert
+            variant="warning"
+            icon={AlertTriangle}
+            title={t('enterpriseSso.roleMapping.byName.title')}
+            description={
+              <Stack gap={2}>
+                <span>{t('enterpriseSso.roleMapping.byName.description')}</span>
+                <HStack>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => setMatchBy('id')}
+                  >
+                    {t('enterpriseSso.roleMapping.byName.switch')}
+                  </Button>
+                </HStack>
+              </Stack>
+            }
+          />
+        )}
         {source === 'claim' && (
           <Controller
             control={control}

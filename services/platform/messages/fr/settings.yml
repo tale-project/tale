@@ -875,6 +875,8 @@ enterpriseSso:
     required: Ce champ est requis.
     url: Saisis une URL valide (avec https://).
     clientSecretRequired: Un secret client est requis.
+    groupObjectId:
+      "Saisis l’ID d’objet du groupe, par exemple 00000000-0000-0000-0000-000000000000."
     spKeyRequired: Exiger des assertions chiffrées demande une clé privée SP.
   roleMapping:
     help: Associe les groupes, rôles d’application ou intitulés de poste du
@@ -892,6 +894,17 @@ enterpriseSso:
       jobTitle: Intitulé de poste
       claim: Claim
     patternLabel: Valeur correspondante
+    groupIdLabel: ID du groupe
+    groupNameLabel: Nom du groupe
+    groupIdHelpEntra:
+      "L’ID d’objet du groupe, indiqué dans sa vue d’ensemble du centre d’administration Microsoft Entra."
+    groupIdHelpClaim:
+      "La valeur que ton fournisseur d’identité envoie pour le groupe, exactement comme elle est envoyée, majuscules et minuscules comprises."
+    byName:
+      title: "Vérifie cette règle : elle compare le nom du groupe"
+      description:
+        "Plusieurs groupes peuvent porter ce nom. Vérifie de quel groupe il s’agit, puis indique son ID. D’ici là, la règle continue de s’appliquer au nom."
+      switch: Utiliser l’ID du groupe
     targetRoleLabel: Attribue le rôle
     claimLabel: Chemin du claim
     claimHelp:

@@ -23,6 +23,7 @@ const { fakeAdapter } = vi.hoisted(() => ({
     exchangeCodeForTokens: vi.fn(),
     getUserInfo: vi.fn(),
     getAppRoles: vi.fn(),
+    getGroups: vi.fn(),
     validateConfig: vi.fn(),
   },
 }));
@@ -737,5 +738,64 @@ describe('ssoCallbackHandler — app roles and claims come from the ID token', (
       expect.anything(),
       expect.objectContaining({ emailVerified: true }),
     );
+  });
+
+  it('hands provisioning the ID of every fetched group beside its name [SSO-R24]', async () => {
+    fakeAdapter.getGroups.mockResolvedValue([
+      { id: 'id-ops', name: 'Ops' },
+      { id: 'id-unnamed' },
+    ]);
+    const { ctx, runAction } = provisioningCtx({
+      roleMappingRules: [
+        {
+          source: 'group',
+          matchBy: 'id',
+          pattern: 'id-ops',
+          targetRole: 'admin',
+        },
+      ],
+    });
+
+    await completeLogin(ctx);
+
+    expect(runAction).toHaveBeenNthCalledWith(
+      2,
+      expect.anything(),
+      expect.objectContaining({
+        groups: ['Ops'],
+        groupIds: ['id-ops', 'id-unnamed'],
+      }),
+    );
+  });
+
+  it('takes the groups claim value as the group ID [SSO-R24]', async () => {
+    fakeAdapter.getUserInfo.mockResolvedValue({
+      externalId: 'ext-1',
+      email: 'admin@example.test',
+      name: 'Admin One',
+      groups: ['/ops'],
+    });
+    const { ctx, runAction } = provisioningCtx();
+
+    await completeLogin(ctx);
+
+    expect(fakeAdapter.getGroups).not.toHaveBeenCalled();
+    expect(runAction).toHaveBeenNthCalledWith(
+      2,
+      expect.anything(),
+      expect.objectContaining({ groups: ['/ops'], groupIds: ['/ops'] }),
+    );
+  });
+
+  it('hands over no group IDs when the group fetch fails', async () => {
+    fakeAdapter.getGroups.mockRejectedValue(new Error('Graph API error: 403'));
+    const { ctx, runAction } = provisioningCtx({ autoProvisionTeam: true });
+
+    await completeLogin(ctx);
+
+    expect(runAction.mock.calls[1]?.[1]).toMatchObject({
+      groups: undefined,
+      groupIds: undefined,
+    });
   });
 });

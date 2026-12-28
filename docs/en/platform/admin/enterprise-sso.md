@@ -66,6 +66,10 @@ Both IdP-initiated and Tale-initiated SAML are supported. For a sign-in started 
 
 Role rules are checked from top to bottom, and the first rule that matches decides the role. A person who matches several rules — for example, someone with both an `Administrator` and an `Employee` app role — gets the role of the rule higher in the list, not automatically the most privileged one. Put the most privileged rules first: drag a rule by its handle or use its **Move up** and **Move down** arrows, then save.
 
+An **IdP group** rule matches one group by its **Group ID**, never by its name, because several groups can share a name. For Entra, enter the group's object ID. For generic OIDC, OAuth2 and SAML, enter the value the IdP sends in the groups claim or attribute, exactly as sent; wildcards do not apply. If your IdP can send either names or IDs there, configure it to send IDs.
+
+Group rules saved before Tale matched by ID keep working by name and are marked for review. For each one, check at your IdP which group you mean, select **Match by group ID**, enter the ID and save. Until you switch it, such a rule can only be moved or removed. Review Admin rules first.
+
 A **Claim** rule reads the value at its **Claim path**, where dots lead into nested claims, as in `realm_access.roles`. Tale first looks for the name as written, so a claim or SAML attribute whose own name contains dots, such as `https://example.com/roles` or `urn:oid:1.3.6.1.4.1.5923.1.1.1.1`, is read whole. A rule whose claim the sign-in does not carry matches no one, and the next rule is checked.
 
 Team sync removes memberships it previously granted when groups disappear and deletes teams it created once empty. It preserves memberships created manually or through SCIM, and leaves excluded groups alone. See [teams](/platform/admin/teams) for manual membership management.

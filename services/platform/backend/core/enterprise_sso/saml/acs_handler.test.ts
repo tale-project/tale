@@ -24,6 +24,7 @@ function acsCtx(validation: Record<string, unknown>): {
   ctx: ActionCtx;
   runQuery: ReturnType<typeof vi.fn>;
   runMutation: ReturnType<typeof vi.fn>;
+  runAction: ReturnType<typeof vi.fn>;
   finished: ReturnType<typeof vi.fn>;
   finishLogin: FinishLogin;
 } {
@@ -35,7 +36,7 @@ function acsCtx(validation: Record<string, unknown>): {
     wantAssertionsSigned: true,
   });
   const runMutation = vi.fn().mockResolvedValue(undefined);
-  const runAction = vi.fn(async (ref: unknown) => {
+  const runAction = vi.fn(async (ref: unknown, _args?: unknown) => {
     switch (nameOf(ref)) {
       case 'enterprise_sso/config/file_actions:getConnectionSecrets':
         return {};
@@ -56,7 +57,7 @@ function acsCtx(validation: Record<string, unknown>): {
     });
   };
   const ctx = { runQuery, runAction, runMutation } as unknown as ActionCtx;
-  return { ctx, runQuery, runMutation, finished, finishLogin };
+  return { ctx, runQuery, runMutation, runAction, finished, finishLogin };
 }
 
 function acsRequest(relayState: string | undefined, cookie?: string): Request {
@@ -212,6 +213,24 @@ describe('samlAcsHandler — browser binding of SP-initiated responses', () => {
     expect(finished).toHaveBeenCalledTimes(1);
     expect(res.status).toBe(302);
     expect(res.headers.get('set-cookie')).toBeNull();
+  });
+
+  it('hands the asserted group values on as group IDs [SSO-R24]', async () => {
+    const { ctx, runAction, finishLogin } = acsCtx({
+      ...okValidation,
+      attributes: { ...okValidation.attributes, groups: ['id-ops', 'id-dev'] },
+    });
+
+    await samlAcsHandler(ctx, acsRequest('org-1'), { finishLogin });
+
+    const login = runAction.mock.calls.find(
+      ([ref]) =>
+        nameOf(ref) === 'enterprise_sso/internal_actions:handleSsoLogin',
+    );
+    expect(login?.[1]).toMatchObject({
+      groups: ['id-ops', 'id-dev'],
+      groupIds: ['id-ops', 'id-dev'],
+    });
   });
 
   it('keeps accepting an IdP-initiated response without any RelayState', async () => {

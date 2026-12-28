@@ -354,10 +354,14 @@ async function completeCallback(
         config.roleMappingRules.some(
           (rule: { source: string }) => rule.source === 'group',
         ));
-    if (needsGroups && !userInfo.groups?.length && adapter.getGroups) {
+    if (userInfo.groups?.length) {
+      // A groups claim sends one value per group: that value is its ID.
+      userInfo.groupIds = userInfo.groups;
+    } else if (needsGroups && adapter.getGroups) {
       try {
         const groups = await adapter.getGroups(ssoConfig, tokens.accessToken);
-        userInfo.groups = groups.map((group) => group.name);
+        userInfo.groups = groups.flatMap((group) => group.name ?? []);
+        userInfo.groupIds = groups.map((group) => group.id);
       } catch (e) {
         console.warn('[SSO] Failed to fetch groups:', e);
       }
@@ -374,6 +378,7 @@ async function completeCallback(
         jobTitle: userInfo.jobTitle,
         appRoles,
         groups: userInfo.groups,
+        groupIds: userInfo.groupIds,
         rawClaims: sanitizeRawClaims(userInfo.rawClaims),
         accessToken: tokens.accessToken,
         refreshToken: tokens.refreshToken,

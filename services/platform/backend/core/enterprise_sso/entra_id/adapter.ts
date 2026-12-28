@@ -251,8 +251,8 @@ async function getGroups(
     if (member['@odata.type'] !== '#microsoft.graph.group') continue;
     const id = getString(member, 'id');
     const name = getString(member, 'displayName');
-    if (id !== undefined && name !== undefined) {
-      groups.push({ id, name });
+    if (id !== undefined) {
+      groups.push({ id, ...(name !== undefined ? { name } : {}) });
     }
   }
   return groups;

@@ -823,3 +823,77 @@ describe('handleSsoLogin — org 2FA enforcement anchors on the SSO door [SSO-R1
     ).toBe(false);
   });
 });
+
+describe('handleSsoLogin — a group role rule reads the group ID [SSO-R24]', () => {
+  const OPS_ID = '11111111-2222-4333-8444-555555555555';
+
+  async function mappedRoleWrites(groupIds: string[]): Promise<Captured[]> {
+    const dir = path.join(configRoot, 'acme', 'governance', 'sso');
+    await mkdir(dir, { recursive: true });
+    await writeFile(
+      path.join(dir, 'connection.yml'),
+      JSON.stringify({
+        enabled: true,
+        protocol: 'oidc',
+        displayName: 'Acme',
+        oidc: {
+          providerId: 'entra-id',
+          issuer: 'https://login.microsoftonline.com/tenant/v2.0',
+          scopes: ['openid'],
+        },
+        provisioning: {
+          autoProvisionRole: true,
+          defaultRole: 'member',
+          roleMappingRules: [
+            {
+              source: 'group',
+              pattern: OPS_ID,
+              targetRole: 'admin',
+              matchBy: 'id',
+            },
+          ],
+          autoProvisionTeam: false,
+          excludeGroups: [],
+        },
+      }),
+    );
+    await writeFile(
+      path.join(dir, 'connection.secrets.json'),
+      JSON.stringify({ clientId: 'client-1', clientSecret: 'secret' }),
+    );
+    const { sql, queries } = fakeSql((text) => {
+      if (text.startsWith('SELECT "slug" FROM "organization"')) {
+        return [{ slug: 'acme' }];
+      }
+      if (text.startsWith('SELECT "id" FROM "user"')) return [{ id: 'mia' }];
+      if (text.startsWith('SELECT "id", "role" FROM "member"')) {
+        return [{ id: 'm1', role: 'member' }];
+      }
+      return [];
+    });
+    const result = await handleSsoLogin(sql, {
+      email: 'mia@example.com',
+      name: 'Mia',
+      externalId: 'ext-mia',
+      providerId: 'entra-id',
+      accessToken: 'token',
+      organizationId: 'org-1',
+      groups: ['Ops'],
+      groupIds,
+    });
+    expect(result.success).toBe(true);
+    return queries.filter((q) => q.text.startsWith('UPDATE "member"'));
+  }
+
+  it('gives the role to a member of the group with that ID', async () => {
+    const updates = await mappedRoleWrites([OPS_ID]);
+    expect(updates).toHaveLength(1);
+    expect(updates[0]?.values).toContain('admin');
+  });
+
+  it('gives nothing for another group of the same name', async () => {
+    expect(
+      await mappedRoleWrites(['99999999-2222-4333-8444-555555555555']),
+    ).toEqual([]);
+  });
+});

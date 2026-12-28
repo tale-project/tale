@@ -41,8 +41,30 @@ export const roleMappingRuleSchema = z.object({
    * written first; see `resolveClaimPath`.
    */
   claim: z.string().optional(),
+  /**
+   * How a `group` rule reads `pattern`: `id` compares it with the group's
+   * stable ID at the identity provider. A group rule without the marker was
+   * saved before rules matched by ID and still matches the group's name until
+   * an admin reviews it; no new one can be saved. Other sources ignore it.
+   */
+  matchBy: z.literal('id').optional(),
 });
 export type RoleMappingRule = z.infer<typeof roleMappingRuleSchema>;
+
+/** True for a group rule from before rules matched by ID: it awaits review. */
+export function isGroupRuleByName(
+  rule: Pick<RoleMappingRule, 'source' | 'matchBy'>,
+): boolean {
+  return rule.source === 'group' && rule.matchBy !== 'id';
+}
+
+const GUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** True for a GUID, the form of every Entra object ID. */
+export function isGuid(value: string): boolean {
+  return GUID_PATTERN.test(value);
+}
 
 // ---------------------------------------------------------------------------
 // Protocol
@@ -74,14 +96,21 @@ export const ssoUserInfoSchema = z.object({
   location: z.string().optional(),
   country: z.string().optional(),
   city: z.string().optional(),
+  /** Group names; for a groups claim, its values as sent. */
   groups: z.array(z.string()).optional(),
+  /** Stable group IDs: Entra object IDs, or the groups claim's values. */
+  groupIds: z.array(z.string()).optional(),
   appRoles: z.array(z.string()).optional(),
   rawClaims: z.record(z.string(), z.unknown()).optional(),
   authContext: ssoAuthContextSchema.optional(),
 });
 export type SsoUserInfo = z.infer<typeof ssoUserInfoSchema>;
 
-export const ssoGroupSchema = z.object({ id: z.string(), name: z.string() });
+export const ssoGroupSchema = z.object({
+  id: z.string(),
+  /** Absent when the provider does not let the app read the group's name. */
+  name: z.string().optional(),
+});
 export type SsoGroup = z.infer<typeof ssoGroupSchema>;
 
 export const ssoTokensSchema = z.object({

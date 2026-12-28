@@ -36,6 +36,8 @@ export interface EnterpriseSsoContract {
       defaultRole: 'member' | 'admin' | 'disabled' | 'editor' | 'developer';
       roleMappingRules: Array<{
         claim?: string;
+        /** Set on a group rule that matches by the group's ID. */
+        matchBy?: 'id';
         source: 'jobTitle' | 'appRole' | 'group' | 'claim';
         pattern: string;
         targetRole: 'member' | 'admin' | 'disabled' | 'editor' | 'developer';
@@ -83,6 +85,8 @@ export interface EnterpriseSsoContract {
       defaultRole: 'member' | 'admin' | 'disabled' | 'editor' | 'developer';
       roleMappingRules: Array<{
         claim?: string;
+        /** Set on a group rule that matches by the group's ID. */
+        matchBy?: 'id';
         source: 'jobTitle' | 'appRole' | 'group' | 'claim';
         pattern: string;
         targetRole: 'member' | 'admin' | 'disabled' | 'editor' | 'developer';
@@ -110,6 +114,8 @@ export interface EnterpriseSsoContract {
       defaultRole: 'member' | 'admin' | 'disabled' | 'editor' | 'developer';
       roleMappingRules: Array<{
         claim?: string;
+        /** Set on a group rule that matches by the group's ID. */
+        matchBy?: 'id';
         source: 'jobTitle' | 'appRole' | 'group' | 'claim';
         pattern: string;
         targetRole: 'member' | 'admin' | 'disabled' | 'editor' | 'developer';
@@ -158,6 +164,8 @@ export interface EnterpriseSsoContract {
           pattern: string;
           targetRole: 'member' | 'admin' | 'disabled' | 'editor' | 'developer';
           claim?: string;
+          /** Set on a group rule that matches by the group's ID. */
+          matchBy?: 'id';
         }>;
         autoProvisionTeam: boolean;
         excludeGroups: string[];

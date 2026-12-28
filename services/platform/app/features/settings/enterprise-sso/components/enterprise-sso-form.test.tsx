@@ -744,9 +744,17 @@ describe('EnterpriseSsoForm validation + save', () => {
     );
 
     // The editor is visible (the connection auto-provisions roles). Add a rule
-    // mapping the IdP group "Engineering" to the default member role.
+    // mapping an IdP group, by its object ID, to the default member role.
     await user.click(screen.getByRole('button', { name: /add rule/i }));
-    await user.type(screen.getByLabelText(/matches value/i), 'Engineering');
+    const groupId = screen.getByLabelText(/^group id/i);
+    await user.type(groupId, 'Engineering');
+    // Blur the field so the inline error surfaces.
+    await user.tab();
+    expect(
+      await screen.findByText(/enter the group's object id/i),
+    ).toBeInTheDocument();
+    await user.clear(groupId);
+    await user.type(groupId, '11111111-2222-4333-8444-555555555555');
 
     const saveButton = await screen.findByRole('button', { name: /^save$/i });
     await waitFor(() => expect(saveButton).toBeEnabled());
@@ -754,7 +762,57 @@ describe('EnterpriseSsoForm validation + save', () => {
 
     await waitFor(() => expect(upsertOidcMock).toHaveBeenCalledTimes(1));
     expect(upsertOidcMock.mock.calls[0][0].roleMappingRules).toEqual([
-      { source: 'group', pattern: 'Engineering', targetRole: 'member' },
+      {
+        source: 'group',
+        pattern: '11111111-2222-4333-8444-555555555555',
+        targetRole: 'member',
+        matchBy: 'id',
+      },
+    ]);
+  });
+
+  it('marks a group rule by name for review and switches it to the ID [SSO-R24]', async () => {
+    upsertSamlMock.mockClear();
+    const { user } = renderForm({
+      ...samlConfig,
+      provisioning: {
+        ...samlConfig.provisioning,
+        roleMappingRules: [
+          { source: 'group', pattern: 'Ops', targetRole: 'admin' },
+        ],
+      },
+    });
+
+    expect(
+      screen.getByText(/review this rule: it matches by group name/i),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText(/^group name/i)).toBeDisabled();
+
+    const switchButton = () =>
+      screen.getByRole('button', { name: /match by group id/i });
+    await waitFor(() => expect(switchButton()).toBeEnabled());
+    await user.click(switchButton());
+
+    expect(
+      screen.queryByText(/review this rule: it matches by group name/i),
+    ).not.toBeInTheDocument();
+    const groupId = screen.getByLabelText(/^group id/i);
+    expect(groupId).toBeEnabled();
+    await user.clear(groupId);
+    await user.type(groupId, 'id-ops');
+
+    const saveButton = await screen.findByRole('button', { name: /^save$/i });
+    await waitFor(() => expect(saveButton).toBeEnabled());
+    await user.click(saveButton);
+
+    await waitFor(() => expect(upsertSamlMock).toHaveBeenCalledTimes(1));
+    expect(upsertSamlMock.mock.calls[0][0].roleMappingRules).toEqual([
+      {
+        source: 'group',
+        pattern: 'id-ops',
+        targetRole: 'admin',
+        matchBy: 'id',
+      },
     ]);
   });
 });

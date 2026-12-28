@@ -549,7 +549,10 @@ export interface HandleSsoLoginArgs {
   providerId: string;
   jobTitle?: string;
   appRoles?: string[];
+  /** Group names, which team sync reads. */
   groups?: string[];
+  /** Stable group IDs, which role rules read. */
+  groupIds?: string[];
   rawClaims?: Record<string, unknown>;
   accessToken: string;
   refreshToken?: string;
@@ -587,6 +590,7 @@ export async function handleSsoLogin(
         ...(args.jobTitle !== undefined ? { jobTitle: args.jobTitle } : {}),
         ...(args.appRoles !== undefined ? { appRoles: args.appRoles } : {}),
         ...(args.groups !== undefined ? { groups: args.groups } : {}),
+        ...(args.groupIds !== undefined ? { groupIds: args.groupIds } : {}),
         ...(args.rawClaims !== undefined ? { rawClaims: args.rawClaims } : {}),
       };
       role = mapEntraRoleToPlatformRole(

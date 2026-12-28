@@ -21902,7 +21902,12 @@ async function checkSsoLogin(
           autoProvisionRole: true,
           defaultRole: 'member',
           roleMappingRules: [
-            { source: 'group', pattern: 'Ops', targetRole: 'developer' },
+            {
+              source: 'group',
+              pattern: 'Ops',
+              targetRole: 'developer',
+              matchBy: 'id',
+            },
           ],
           autoProvisionTeam: true,
           excludeGroups: ['Everyone'],
@@ -22307,7 +22312,12 @@ async function checkSamlLogin(
           autoProvisionRole: true,
           defaultRole: 'member',
           roleMappingRules: [
-            { source: 'group', pattern: 'SamlOps', targetRole: 'developer' },
+            {
+              source: 'group',
+              pattern: 'SamlOps',
+              targetRole: 'developer',
+              matchBy: 'id',
+            },
           ],
           autoProvisionTeam: true,
           excludeGroups: ['Everyone'],
@@ -22750,7 +22760,12 @@ async function checkSamlLogin(
           autoProvisionRole: true,
           defaultRole: 'member',
           roleMappingRules: [
-            { source: 'group', pattern: 'SamlOps', targetRole: 'developer' },
+            {
+              source: 'group',
+              pattern: 'SamlOps',
+              targetRole: 'developer',
+              matchBy: 'id',
+            },
           ],
           autoProvisionTeam: true,
           excludeGroups: ['Everyone'],
@@ -34628,7 +34643,12 @@ async function checkSsoAdminSurface(
     autoProvisionRole: true,
     defaultRole: 'member',
     roleMappingRules: [
-      { source: 'group', pattern: 'platform-admins', targetRole: 'admin' },
+      {
+        source: 'group',
+        pattern: 'platform-admins',
+        targetRole: 'admin',
+        matchBy: 'id',
+      },
     ],
     autoProvisionTeam: false,
     excludeGroups: [],

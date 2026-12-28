@@ -142,4 +142,99 @@ describe('mapEntraRoleToPlatformRole (#1506)', () => {
       }),
     ).toBe('member');
   });
+
+  describe('group rules by ID [SSO-R24]', () => {
+    const GROUP_ID = '3f2b8c1e-7a4d-4e9b-9c55-0d1a2b3c4d5e';
+    const byId: RoleMappingRule[] = [
+      {
+        source: 'group',
+        matchBy: 'id',
+        pattern: GROUP_ID,
+        targetRole: 'admin',
+      },
+    ];
+
+    it('matches the group ID', () => {
+      expect(
+        mapEntraRoleToPlatformRole(byId, 'member', {
+          ...baseUser,
+          groups: ['Platform admins'],
+          groupIds: [GROUP_ID],
+        }),
+      ).toBe('admin');
+    });
+
+    it('never matches a group name', () => {
+      expect(
+        mapEntraRoleToPlatformRole(byId, 'member', {
+          ...baseUser,
+          groups: [GROUP_ID],
+          groupIds: ['another-id'],
+        }),
+      ).toBe('member');
+      expect(
+        mapEntraRoleToPlatformRole(byId, 'member', {
+          ...baseUser,
+          groups: [GROUP_ID],
+        }),
+      ).toBe('member');
+    });
+
+    it('reads a GUID in either case, any other ID exactly', () => {
+      expect(
+        mapEntraRoleToPlatformRole(byId, 'member', {
+          ...baseUser,
+          groupIds: [GROUP_ID.toUpperCase()],
+        }),
+      ).toBe('admin');
+      const named: RoleMappingRule[] = [
+        {
+          source: 'group',
+          matchBy: 'id',
+          pattern: '/ops',
+          targetRole: 'admin',
+        },
+      ];
+      const roleFor = (groupId: string) =>
+        mapEntraRoleToPlatformRole(named, 'member', {
+          ...baseUser,
+          groupIds: [groupId],
+        });
+      expect(roleFor('/ops')).toBe('admin');
+      expect(roleFor('/Ops')).toBe('member');
+      expect(roleFor('/ops/night')).toBe('member');
+    });
+
+    it('treats a wildcard as a plain character and an empty ID as no match', () => {
+      for (const pattern of ['*', '3f2b8c1e*', '', ' ']) {
+        expect(
+          mapEntraRoleToPlatformRole(
+            [{ source: 'group', matchBy: 'id', pattern, targetRole: 'admin' }],
+            'member',
+            { ...baseUser, groupIds: [GROUP_ID, ''] },
+          ),
+        ).toBe('member');
+      }
+    });
+
+    it('keeps a stored rule by name matching names alone', () => {
+      const byName: RoleMappingRule[] = [
+        { source: 'group', pattern: 'platform-*', targetRole: 'admin' },
+      ];
+      expect(
+        mapEntraRoleToPlatformRole(byName, 'member', {
+          ...baseUser,
+          groups: ['Platform-admins'],
+          groupIds: [GROUP_ID],
+        }),
+      ).toBe('admin');
+      expect(
+        mapEntraRoleToPlatformRole(byName, 'member', {
+          ...baseUser,
+          groups: ['everyone'],
+          groupIds: ['platform-admins'],
+        }),
+      ).toBe('member');
+    });
+  });
 });

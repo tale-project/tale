@@ -66,6 +66,10 @@ SAML kann vom IdP oder von Tale aus gestartet werden. Wenn du in Tale beginnst, 
 
 Rollenregeln werden von oben nach unten geprüft, und die erste passende Regel bestimmt die Rolle. Passt jemand auf mehrere Regeln – etwa mit den App-Rollen `Administrator` und `Employee` –, gilt die Rolle der Regel, die weiter oben steht, und nicht automatisch die mit den meisten Rechten. Stell die Regeln mit den meisten Rechten deshalb nach oben: Zieh eine Regel an ihrem Griff oder nutze ihre Pfeile **Nach oben** und **Nach unten**, und speichere dann.
 
+Eine Regel mit der Quelle **IdP-Gruppe** erkennt genau eine Gruppe an ihrer **Gruppen-ID** und nie am Namen, denn mehrere Gruppen können gleich heißen. Gib für Entra die Objekt-ID der Gruppe ein. Für generisches OIDC, OAuth2 und SAML gibst du den Wert ein, den der IdP im Gruppen-Claim oder -Attribut sendet, genau wie gesendet; Platzhalter gelten hier nicht. Kann dein IdP dort Namen oder IDs senden, stell ihn auf IDs ein.
+
+Gruppenregeln aus der Zeit, bevor Tale IDs verglichen hat, gelten weiter für den Namen und sind zur Prüfung markiert. Prüfe bei jeder in deinem IdP, welche Gruppe du meinst, wähle **Gruppen-ID verwenden**, gib die ID ein und speichere. Bis dahin lässt sich eine solche Regel nur verschieben oder entfernen. Prüfe Admin-Regeln zuerst.
+
 Eine Regel mit der Quelle **Claim** liest den Wert unter ihrem **Claim-Pfad**. Punkte führen dabei in verschachtelte Claims, etwa bei `realm_access.roles`. Tale sucht zuerst nach dem Namen, wie er geschrieben ist, und liest so auch einen Claim oder ein SAML-Attribut als Ganzes, dessen eigener Name Punkte enthält, etwa `https://example.com/roles` oder `urn:oid:1.3.6.1.4.1.5923.1.1.1.1`. Liefert die Anmeldung den Claim einer Regel nicht, passt diese Regel auf niemanden, und Tale prüft die nächste.
 
 Verschwinden Gruppen, entfernt die Synchronisierung die zuvor von ihr vergebenen Mitgliedschaften. Von ihr erstellte Teams löscht sie, sobald diese leer sind. Manuell oder über SCIM angelegte Mitgliedschaften bleiben erhalten; ausgeschlossene Gruppen bleiben unberührt. Die manuelle Verwaltung beschreibt [Teams](/de/platform/admin/teams).

@@ -820,6 +820,8 @@ enterpriseSso:
     required: This field is required.
     url: Enter a valid URL (including https://).
     clientSecretRequired: A client secret is required.
+    groupObjectId:
+      "Enter the group's object ID, such as 00000000-0000-0000-0000-000000000000."
     spKeyRequired: An SP private key is required to require encrypted assertions.
   roleMapping:
     help:
@@ -837,6 +839,17 @@ enterpriseSso:
       jobTitle: Job title
       claim: Claim
     patternLabel: Matches value
+    groupIdLabel: Group ID
+    groupNameLabel: Group name
+    groupIdHelpEntra:
+      "The group's object ID, from its overview page in the Microsoft Entra admin center."
+    groupIdHelpClaim:
+      "The value your identity provider sends for the group, exactly as sent, including upper and lower case."
+    byName:
+      title: "Review this rule: it matches by group name"
+      description:
+        "More than one group can have this name. Check which group you mean, then match it by its ID. Until then the rule keeps working by name."
+      switch: Match by group ID
     targetRoleLabel: Assigns role
     claimLabel: Claim path
     claimHelp:

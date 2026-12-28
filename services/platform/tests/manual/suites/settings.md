@@ -755,6 +755,18 @@ Restore any toggled setting after the run.
   (`settings.enterpriseSso.roleMapping.removeRule`) deletes only that row.
   With an IdP at hand, a user matching two rules signs in with the higher
   rule's role.
+- [ ] `SET-F114` · **Group role rules match by ID** —
+  `/dashboard/{org}/settings/enterprise-sso`, Entra, **Auto-assign roles from
+  the IdP** on, and a `connection.yml` that holds a group rule without
+  `matchBy` → The older rule shows
+  `settings.enterpriseSso.roleMapping.byName.title` with its value and role
+  disabled, and an unrelated change still saves; **Match by group ID**
+  (`settings.enterpriseSso.roleMapping.byName.switch`) enables the row as
+  **Group ID** (`settings.enterpriseSso.roleMapping.groupIdLabel`); a value
+  that is no object ID shows `settings.enterpriseSso.validation.groupObjectId`
+  and blocks the save; with an object ID it saves, and after a reload the
+  warning is gone. With an IdP at hand, a user in that group gets the role and
+  a user in another group of the same name does not.
 - [ ] `SET-F45` · **Your role on the account page** —
   `/dashboard/{org}/settings/account` (its `#role` anchor) as an editor, then
   as an owner → The **Your role** section (`settings.account.role.title`, its

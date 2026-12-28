@@ -1,8 +1,10 @@
 import type { Sql } from 'postgres';
 
-import type {
-  SsoConnectionFile,
-  SsoConnectionSecrets,
+import {
+  isGroupRuleByName,
+  isGuid,
+  type SsoConnectionFile,
+  type SsoConnectionSecrets,
 } from '../../../lib/shared/schemas/enterprise_sso.ts';
 import {
   persistFiles,
@@ -128,6 +130,48 @@ export interface SsoProvisioningInput {
   excludeGroups: string[];
 }
 
+/**
+ * Refuses a group rule that would match by name, unless the stored connection
+ * already holds it: a rule from before rules matched by ID keeps working, and
+ * an unrelated save keeps it, until an admin reviews it. An Entra rule has to
+ * name the group's object ID, the only ID Entra sign-in reads.
+ */
+function requireGroupRulesById(
+  args: SsoProvisioningInput,
+  stored: SsoConnectionFile | null,
+  isEntra: boolean,
+): void {
+  const storedByName =
+    stored?.provisioning.roleMappingRules.filter(isGroupRuleByName) ?? [];
+  for (const rule of args.roleMappingRules) {
+    if (rule.source !== 'group') continue;
+    if (isGroupRuleByName(rule)) {
+      const kept = storedByName.some(
+        (other) =>
+          other.pattern === rule.pattern &&
+          other.targetRole === rule.targetRole,
+      );
+      if (kept) continue;
+      throw new SsoAdminError(
+        'sso_group_rule_needs_id',
+        'A group role rule must match the group by its ID.',
+      );
+    }
+    if (rule.pattern.trim() === '') {
+      throw new SsoAdminError(
+        'sso_group_rule_needs_id',
+        'A group role rule must match the group by its ID.',
+      );
+    }
+    if (isEntra && !isGuid(rule.pattern.trim())) {
+      throw new SsoAdminError(
+        'sso_group_rule_needs_object_id',
+        'An Entra group role rule must hold the group’s object ID.',
+      );
+    }
+  }
+}
+
 function provisioningFrom(
   args: SsoProvisioningInput,
 ): SsoConnectionFile['provisioning'] {
@@ -211,6 +255,7 @@ export async function upsertOidcConnection(
     );
   }
 
+  requireGroupRulesById(args, existing.config, args.providerId === 'entra-id');
   const trustEmail = trustEmailFor(args, existing.config?.oidc?.trustEmail);
   const protocol = args.providerId === 'oauth2' ? 'oauth2' : 'oidc';
   const config: SsoConnectionFile = {
@@ -291,6 +336,7 @@ export async function upsertSamlConnection(
       'An SP private key is required to require encrypted assertions.',
     );
   }
+  requireGroupRulesById(args, existing.config, false);
 
   const config: SsoConnectionFile = {
     enabled: true,
@@ -336,6 +382,12 @@ export async function setSsoProvisioning(
 ): Promise<void> {
   const orgSlug = await requireOrgSlug(sql, organizationId);
   const existing = await readExistingReadably(orgSlug);
+  requireGroupRulesById(
+    args,
+    existing.config,
+    existing.config?.protocol === 'oidc' &&
+      existing.config.oidc?.providerId === 'entra-id',
+  );
   const base: SsoConnectionFile = existing.config ?? {
     enabled: false,
     displayName: 'Enterprise SSO',

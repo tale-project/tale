@@ -585,3 +585,142 @@ describe('upsertOidcConnection — the operator vouches for the mapped email [SS
     expect((await stored())?.trustEmail).toBeUndefined();
   });
 });
+
+/**
+ * A group rule names its group by ID. A stored rule by name survives an
+ * unrelated save until an admin reviews it; nothing else by name is saved.
+ */
+describe('saving group role rules [SSO-R24]', () => {
+  let configRoot: string;
+  let savedConfigDir: string | undefined;
+
+  beforeEach(async () => {
+    savedConfigDir = process.env.TALE_CONFIG_DIR;
+    configRoot = await mkdtemp(path.join(tmpdir(), 'tale-sso-admin-'));
+    process.env.TALE_CONFIG_DIR = configRoot;
+    clearOrgConfigCaches();
+  });
+
+  afterEach(async () => {
+    if (savedConfigDir === undefined) delete process.env.TALE_CONFIG_DIR;
+    else process.env.TALE_CONFIG_DIR = savedConfigDir;
+    await rm(configRoot, { recursive: true, force: true });
+    clearOrgConfigCaches();
+  });
+
+  const actor = { userId: 'user-1', email: 'admin@acme.test', role: 'admin' };
+  const OBJECT_ID = '11111111-2222-4333-8444-555555555555';
+  type Rules = Parameters<typeof upsertOidcConnection>[3]['roleMappingRules'];
+  const byName: Rules[number] = {
+    source: 'group',
+    pattern: 'Ops',
+    targetRole: 'admin',
+  };
+
+  const provisioning = (roleMappingRules: Rules) => ({
+    autoProvisionRole: true,
+    defaultRole: 'member' as const,
+    roleMappingRules,
+    autoProvisionTeam: false,
+    excludeGroups: [],
+  });
+  const saveEntra = (roleMappingRules: Rules, displayName = 'Acme') =>
+    upsertOidcConnection(slugSql('acme'), 'org-1', actor, {
+      ...probe,
+      displayName,
+      clientSecret: 'secret',
+      ...provisioning(roleMappingRules),
+    });
+  const saveSaml = (roleMappingRules: Rules) =>
+    upsertSamlConnection(slugSql('acme'), 'org-1', actor, {
+      displayName: 'Acme SAML',
+      idpEntityId: 'https://idp.acme.test/entity',
+      idpSsoUrl: 'https://idp.acme.test/sso',
+      idpCertificate:
+        '-----BEGIN CERTIFICATE-----\nIDP\n-----END CERTIFICATE-----',
+      ...provisioning(roleMappingRules),
+    });
+
+  /** Stores an Entra connection as a release before this rule wrote it. */
+  async function storeByName(): Promise<void> {
+    const dir = path.join(configRoot, 'acme', 'governance', 'sso');
+    await mkdir(dir, { recursive: true });
+    await writeFile(
+      path.join(dir, 'connection.yml'),
+      JSON.stringify({
+        enabled: true,
+        protocol: 'oidc',
+        displayName: 'Acme',
+        oidc: {
+          providerId: 'entra-id',
+          issuer: probe.issuer,
+          scopes: probe.scopes,
+        },
+        provisioning: provisioning([byName]),
+      }),
+    );
+  }
+
+  it('refuses a new rule by name on every protocol', async () => {
+    const refusal = { code: 'sso_group_rule_needs_id', status: 400 };
+    await expect(saveEntra([byName])).rejects.toMatchObject(refusal);
+    await expect(saveSaml([byName])).rejects.toMatchObject(refusal);
+    expect((await readExisting('acme')).config).toBeNull();
+  });
+
+  it('keeps a stored rule by name through an unrelated save', async () => {
+    await storeByName();
+
+    await saveEntra([byName], 'Renamed');
+
+    const { config } = await readExisting('acme');
+    expect(config?.displayName).toBe('Renamed');
+    expect(config?.provisioning.roleMappingRules).toEqual([byName]);
+  });
+
+  it('refuses a stored rule by name with another name or role', async () => {
+    await storeByName();
+
+    for (const changed of [
+      { ...byName, pattern: 'Ops 2' },
+      { ...byName, targetRole: 'developer' as const },
+    ]) {
+      await expect(saveEntra([changed])).rejects.toMatchObject({
+        code: 'sso_group_rule_needs_id',
+      });
+    }
+  });
+
+  it('switches a stored rule to the object ID and does not take the name back', async () => {
+    await storeByName();
+    const byId = { ...byName, pattern: OBJECT_ID, matchBy: 'id' as const };
+
+    await saveEntra([byId]);
+
+    const { config } = await readExisting('acme');
+    expect(config?.provisioning.roleMappingRules).toEqual([byId]);
+    await expect(saveEntra([byName])).rejects.toMatchObject({
+      code: 'sso_group_rule_needs_id',
+    });
+  });
+
+  it('wants an object ID for Entra and takes any claim value for SAML', async () => {
+    const byId = { ...byName, matchBy: 'id' as const };
+    await expect(saveEntra([byId])).rejects.toMatchObject({
+      code: 'sso_group_rule_needs_object_id',
+      status: 400,
+    });
+    await expect(saveSaml([byId])).resolves.toBeUndefined();
+    await expect(saveSaml([{ ...byId, pattern: ' ' }])).rejects.toMatchObject({
+      code: 'sso_group_rule_needs_id',
+    });
+  });
+
+  it('leaves rules of other sources alone', async () => {
+    await expect(
+      saveEntra([
+        { source: 'appRole', pattern: 'Admin*', targetRole: 'admin' },
+      ]),
+    ).resolves.toBeUndefined();
+  });
+});
