@@ -343,6 +343,23 @@ vulnerabilities:
       the move to Debian 13, which is tale/tale#5744.
     expired_at: 2027-02-26
 
+  # SQLite in Debian 12, for the sandbox runtime image alone: build.yml scans
+  # every image with this file. For an OS package `paths` matches the scan
+  # target, "<image reference> (debian <version>)".
+  - id: CVE-2025-7458
+    paths:
+      - '**/tale-sandbox-runtime:* (debian 12.*)'
+    purls:
+      - 'pkg:deb/debian/libsqlite3-0'
+    statement: |
+      Debian 12 has no fixed package, calls the flaw minor and plans no
+      advisory; Debian 13 has the fix. Sandboxed code can reach it through
+      Python's sqlite3, but can already run its own programs there, and the
+      flaw reads or crashes only the process that runs the SQL. Whether a more
+      trusted process in the image runs somebody else's SQL is not audited, so
+      this entry ends. The move to Debian 13 is tale/tale#5742: delete it then.
+    expired_at: 2027-02-26
+
   # GLib in Debian 12, for the sandbox runtime image alone: build.yml scans
   # every image with this file. For an OS package `paths` matches the scan
   # target, "<image reference> (debian <version>)".
