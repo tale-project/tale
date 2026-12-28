@@ -1331,21 +1331,29 @@ describe('every image the Dockerfiles pull is pinned by digest', () => {
 });
 
 /**
- * The site images install curl for their health checks, and curl brings in
- * libssh2 and GnuTLS. A build that reuses an old apt layer keeps the versions of
- * the day it was made, so the install itself refuses anything older than the
- * Debian 13 security fixes. Raising a floor also changes the instruction, which
- * retires every cached layer below it.
+ * The site images and the sandbox spawner install curl for their health checks,
+ * and curl brings in libssh2, GnuTLS and Brotli. A build that reuses an old apt
+ * layer keeps the versions of the day it was made, so the install itself refuses
+ * anything older than the Debian 13 security fixes. Raising a floor also changes
+ * the instruction, which retires every cached layer below it.
  */
-describe('the site images refuse packages older than their security fix', () => {
-  const SITES = ['web', 'docs', 'ui-docs'];
-  const FLOORS: Record<string, string> = {
+describe('the curl images refuse packages older than their security fix', () => {
+  const SITE_FLOORS = {
     'libssh2-1t64': '1.11.1-1+deb13u1',
     libgnutls30t64: '3.8.9-3+deb13u4',
   };
+  const FLOORS: Record<string, Record<string, string>> = {
+    web: SITE_FLOORS,
+    docs: SITE_FLOORS,
+    'ui-docs': SITE_FLOORS,
+    sandbox: { libbrotli1: '1.1.0-2+deb13u1' },
+  };
 
   /** The floors the final stage's curl install does not enforce. */
-  function missingFloors(text: string): string[] {
+  function missingFloors(
+    text: string,
+    floors: Record<string, string>,
+  ): string[] {
     const install = finalStage(text).find(
       ({ keyword, args }) =>
         keyword === 'RUN' && /apt-get install\b[^&]*\scurl\s/.test(args),
@@ -1355,7 +1363,7 @@ describe('the site images refuse packages older than their security fix', () => 
         .split('&&')
         .map((command) => command.trim().replace(/\s+/g, ' ')),
     );
-    return Object.entries(FLOORS)
+    return Object.entries(floors)
       .filter(
         ([name, floor]) =>
           !commands.has(
@@ -1365,20 +1373,27 @@ describe('the site images refuse packages older than their security fix', () => 
       .map(([name]) => name);
   }
 
-  test.each(SITES)('%s: the install checks every floor', (service) => {
-    expect(missingFloors(dockerfile(service))).toEqual([]);
-  });
+  test.each(Object.entries(FLOORS))(
+    '%s: the install checks every floor',
+    (service, floors) => {
+      expect(missingFloors(dockerfile(service), floors)).toEqual([]);
+    },
+  );
 
   test('the check itself refuses a lower floor and an install without one', () => {
     const web = dockerfile('web');
     expect(
-      missingFloors(web.replace(FLOORS['libssh2-1t64']!, '1.11.1-1')),
+      missingFloors(
+        web.replace(SITE_FLOORS['libssh2-1t64'], '1.11.1-1'),
+        SITE_FLOORS,
+      ),
     ).toEqual(['libssh2-1t64']);
     expect(
       missingFloors(
         'FROM debian\nRUN apt-get install -y curl tini && rm -rf /tmp/x',
+        SITE_FLOORS,
       ),
-    ).toEqual(Object.keys(FLOORS));
+    ).toEqual(Object.keys(SITE_FLOORS));
   });
 });
 

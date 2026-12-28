@@ -89,12 +89,15 @@ COPY --from=docker-cli /usr/local/bin/docker /usr/local/bin/docker
 # The pinned base ships an older perl-base, which `install` of other packages
 # leaves in place. The floor is the first Debian version with the security fixes;
 # `satisfy` fails the build when apt cannot reach it.
+# curl brings in Brotli: refuse a version older than its Debian 13 security fix,
+# which a reused apt layer would otherwise keep.
 RUN apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates \
       curl \
       iptables \
     && apt-get satisfy -y --no-install-recommends \
       "perl-base (>= 5.40.1-6+deb13u1)" \
+    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libbrotli1)" ge '1.1.0-2+deb13u1' \
     && rm -rf /var/lib/apt/lists/* \
     && rm -rf /usr/share/doc/* /usr/share/man/* /usr/share/info/*
 
