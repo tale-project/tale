@@ -367,13 +367,14 @@ export function AuditLogTable({
  * `displayClientName`, as everywhere else. A `via` the channel never writes
  * (the skills publish door's `app` / `upload` / `api`) stays in Metadata.
  */
-function readChannel(metadata: Record<string, unknown> | undefined): {
+function readChannel(metadata: Record<string, unknown> | null | undefined): {
   viaMcp: boolean;
   clientName: string | null;
   metadata: Record<string, unknown> | undefined;
 } {
-  if (metadata === undefined)
-    return { viaMcp: false, clientName: null, metadata };
+  // A row written without metadata arrives as `null`, not as an absent field.
+  if (metadata === undefined || metadata === null)
+    return { viaMcp: false, clientName: null, metadata: undefined };
   const viaMcp = metadata.via === 'mcp';
   const clientName = displayClientName(metadata.clientName);
   const shown = new Set([

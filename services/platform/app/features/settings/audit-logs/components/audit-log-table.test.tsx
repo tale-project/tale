@@ -287,6 +287,16 @@ describe('AuditLogTable rows a coding agent wrote', () => {
     expect(shown).not.toMatch(/[\u202E\u0007\n]/);
   });
 
+  it('opens a row the server sends with null metadata', async () => {
+    // A row written without metadata is SQL NULL, which the API answers as
+    // `null` although the app's type only says the field may be absent.
+    renderLog(JSON.parse('{"metadata":null}'));
+    const dialog = await screen.findByRole('dialog');
+    expect(detailValue(dialog, 'Role')).toBe('Developer');
+    expect(within(dialog).queryByText('Source')).not.toBeInTheDocument();
+    expect(within(dialog).queryByText('Metadata')).not.toBeInTheDocument();
+  });
+
   it('leaves a door the channel never writes in Metadata', async () => {
     // Skills record their own publish door; it is not a coding agent.
     renderLog({
