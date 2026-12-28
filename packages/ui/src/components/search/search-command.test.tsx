@@ -1,4 +1,10 @@
-import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import i18next from 'i18next';
 import ICU from 'i18next-icu';
 import { useEffect, useState, useSyncExternalStore } from 'react';
@@ -387,6 +393,57 @@ describe('SearchCommand', () => {
     it('passes axe audit when open on the empty state', async () => {
       const { container } = renderCommand();
       await checkAccessibility(container);
+    });
+
+    const groupedResults = () => {
+      respond = () => ({
+        kind: 'ready',
+        results: [
+          result({ id: 'a1', title: 'First', group: 'alpha' }),
+          result({ id: 'b1', title: 'Second', group: 'beta' }),
+          result({ id: 'a2', title: 'Third', group: 'alpha' }),
+        ],
+      });
+    };
+
+    it('owns every result through a group named by its heading', async () => {
+      groupedResults();
+      const { user } = renderCommand();
+      await user.type(screen.getByRole('combobox'), 'grouped');
+      await waitFor(() =>
+        expect(screen.getAllByRole('option')).toHaveLength(3),
+      );
+
+      const listbox = screen.getByRole('listbox');
+      const groups = within(listbox).getAllByRole('group');
+      expect(groups).toHaveLength(2);
+      expect(groups[0]).toHaveAccessibleName('Alpha');
+      expect(groups[1]).toHaveAccessibleName('Beta');
+      expect(within(groups[0]!).getAllByRole('option')).toHaveLength(2);
+      expect(within(groups[1]!).getAllByRole('option')).toHaveLength(1);
+      // A list or list item between the listbox and an option breaks the
+      // ownership a screen reader counts results by.
+      expect(within(listbox).queryByRole('list')).toBeNull();
+      expect(within(listbox).queryByRole('listitem')).toBeNull();
+      await checkAccessibility(screen.getByRole('dialog'), {
+        rules: {
+          'aria-required-children': { enabled: true },
+          'aria-required-parent': { enabled: true },
+        },
+      });
+    });
+
+    it('keeps the results out of the Tab order', async () => {
+      groupedResults();
+      const { user } = renderCommand();
+      await user.type(screen.getByRole('combobox'), 'grouped');
+      await waitFor(() =>
+        expect(screen.getAllByRole('option')).toHaveLength(3),
+      );
+      for (const option of screen.getAllByRole('option')) {
+        expect(option).toHaveAttribute('tabindex', '-1');
+      }
+      expect(screen.getByRole('listbox')).toHaveAttribute('tabindex', '-1');
     });
 
     it('marks the content as a modal dialog (aria-modal)', () => {

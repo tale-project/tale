@@ -346,6 +346,9 @@ function SearchCommandBody({
         ref={listboxRef}
         id={listboxId}
         role="listbox"
+        // Its options are no Tab stop, and a browser may make a scrolling box
+        // without a tabbable child one in their place.
+        tabIndex={-1}
         aria-label={labels.title}
         aria-busy={status === 'loading'}
         // A failed search has no options to list: its alert stands in the

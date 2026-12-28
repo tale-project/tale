@@ -78,10 +78,12 @@ export function SearchResultRow({
   const breadcrumb = getBreadcrumb?.(result) ?? [];
 
   return (
-    <li>
+    <li role="presentation">
       <button
         type="button"
         role="option"
+        // Reached through the query's `aria-activedescendant`, not by Tab.
+        tabIndex={-1}
         id={optionId}
         aria-selected={isActive}
         inert={loading || undefined}

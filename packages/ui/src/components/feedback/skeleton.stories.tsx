@@ -326,7 +326,7 @@ export const SearchRows: Story = {
               showBreadcrumb={showBreadcrumb}
               reduceMotion
             />
-            <ol className="px-2 py-3">
+            <ol role="presentation" className="px-2 py-3">
               <SearchResultRow
                 result={{
                   id: 'example',

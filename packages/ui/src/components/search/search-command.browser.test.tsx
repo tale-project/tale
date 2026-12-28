@@ -144,6 +144,44 @@ describe('search ownership in a real modal', () => {
   });
 });
 
+describe('the results from the keyboard', () => {
+  it('walks them with the arrow keys and never stops on one with Tab', async () => {
+    // More rows than the panel shows, so it scrolls: a scrolling box with no
+    // tabbable content can become a Tab stop of its own.
+    const source: SearchSource = (query) => ({
+      status: 'ready',
+      results: query
+        ? Array.from({ length: 12 }, (_, index) => ({
+            id: `result-${index}`,
+            title: `Synthetic result ${index}`,
+          }))
+        : [],
+    });
+    render(<Palette owner="same" source={source} />);
+    await page.getByRole('button', { name: 'Open search' }).click();
+    await page.getByRole('combobox').fill('synthetic');
+    await screen.findByRole('option', { name: /Synthetic result 11/ });
+    const input = screen.getByRole('combobox');
+    const listbox = screen.getByRole('listbox');
+    expect(listbox.scrollHeight).toBeGreaterThan(listbox.clientHeight);
+
+    await userEvent.keyboard('{ArrowDown}');
+    expect(input).toHaveFocus();
+    expect(input.getAttribute('aria-activedescendant')).toBe(
+      screen.getAllByRole('option')[1]?.id,
+    );
+
+    for (let index = 0; index < 4; index++) {
+      await userEvent.tab();
+      expect(listbox.contains(document.activeElement)).toBe(false);
+    }
+    for (let index = 0; index < 4; index++) {
+      await userEvent.tab({ shift: true });
+      expect(listbox.contains(document.activeElement)).toBe(false);
+    }
+  });
+});
+
 describe('the palette over the page', () => {
   // Every keystroke re-renders the results and often resizes the panel, and
   // a backdrop blur behind the overlay or the panel is re-rendered for that

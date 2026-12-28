@@ -103,6 +103,8 @@ index in its `dev` script). Clear the recents keys for a clean SEARCH-F5 and SEA
   control's name.
 - [ ] `SEARCH-A3` · **Announcements** → The result count (`search.results`) is
   exposed to AT; selected rows are conveyed programmatically, not colour-only.
+  Each result is an option of the group its section heading names, and **Tab**
+  from the input never stops on a result: the arrow keys move through them.
 
 ## Performance
 
