@@ -61,8 +61,6 @@ SAML peut être lancé par l’IdP ou par Tale. Pour une connexion commencée da
 | --- | --- |
 | **Rôle par défaut** | Rôle des nouveaux membres lorsqu’aucune règle ne correspond ; Membre au départ. |
 | **Attribuer automatiquement les rôles depuis l'IdP** | Associe des groupes, rôles d’application, intitulés de poste ou claims aux rôles Tale. Vérifie qui pourrait correspondre à une règle admin avant de l’activer. |
-| **Synchroniser les groupes de l'IdP avec les équipes** | Crée ou rejoint les équipes selon les groupes à la connexion. |
-| **Exclure des groupes** | Noms de groupes séparés par des virgules à écarter de la synchronisation. |
 
 Les règles de rôle sont vérifiées de haut en bas, et la première qui correspond détermine le rôle. Une personne qui correspond à plusieurs règles, par exemple avec les rôles d’application `Administrator` et `Employee`, reçoit le rôle de la règle placée le plus haut, pas forcément le rôle qui donne le plus de droits. Place donc en premier les règles les plus privilégiées : fais glisser une règle par sa poignée ou utilise ses flèches **Monter** et **Descendre**, puis enregistre.
 
@@ -72,7 +70,11 @@ Les règles de groupe enregistrées avant que Tale ne compare les ID continuent 
 
 Une règle de source **Claim** lit la valeur indiquée par son **Chemin du claim**, où les points mènent vers des claims imbriqués, comme dans `realm_access.roles`. Tale cherche d’abord le nom tel qu’il est écrit, si bien qu’un claim ou un attribut SAML dont le nom contient lui-même des points, comme `https://example.com/roles` ou `urn:oid:1.3.6.1.4.1.5923.1.1.1.1`, est lu en entier. Si la connexion ne fournit pas le claim d’une règle, cette règle ne correspond à personne et Tale passe à la suivante.
 
-Quand des groupes disparaissent, la synchronisation retire les appartenances qu’elle avait ajoutées et supprime les équipes qu’elle avait créées une fois vides. Elle préserve les appartenances créées manuellement ou par SCIM et laisse les groupes exclus tels quels. La page [Équipes](/fr/platform/admin/teams) décrit la gestion manuelle.
+Les équipes suivent des liens entre un groupe de l’IdP et une équipe, jamais des noms. À la connexion, une personne rejoint les équipes liées à ses groupes, et quitte une équipe qu’un lien lui avait donnée dès qu’aucun de ses groupes n’y est plus lié. Tale ne crée ni ne supprime aucune équipe à la connexion, ignore un groupe sans lien et ne retire jamais une appartenance accordée par toi ou par SCIM. La page de paramètres ne permet pas encore de créer ces liens : d’ici là, gère les [membres des équipes](/fr/platform/admin/teams) à la main ou par SCIM.
+
+Un lien compare le même ID de groupe qu’une règle de source **Groupe IdP**. Pour Entra, les groupes imbriqués dans d’autres groupes comptent pour les équipes, tandis que les règles de rôle ne lisent que les appartenances directes. Si Tale ne peut pas lire les groupes, ou si l’IdP les omet parce qu’ils sont trop nombreux, les appartenances aux équipes ne changent pas.
+
+Les versions précédentes rapprochaient les équipes par nom de groupe, avec les réglages **Synchroniser les groupes de l'IdP avec les équipes** et **Exclure des groupes**. Tous deux ont disparu et n’ont plus d’effet. Les équipes et appartenances ainsi créées restent en place, et tu les gères comme toute autre équipe.
 
 ## Provisionner les membres par SCIM
 

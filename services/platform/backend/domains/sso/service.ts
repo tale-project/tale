@@ -8,31 +8,18 @@ import type {
   SsoUserInfo,
 } from '../../core/enterprise_sso/types.ts';
 import { normalizeAuthEmail } from '../../core/lib/auth/normalize_auth_email.ts';
-import {
-  auditTeamCreated,
-  auditTeamDeleted,
-  auditTeamMemberAdded,
-  auditTeamMemberRemoved,
-  SSO_SYNC_ACTOR,
-} from '../teams/audit.ts';
-import { deleteMembershipGrants } from '../teams/group-link-store.ts';
-import {
-  findTeamNameCollision,
-  resyncRetiredDocumentScopes,
-  retireTeamScopes,
-  teamNameKey,
-} from '../teams/service.ts';
 import { anchorTwoFactorGraceOnSignIn } from '../two_factor/service.ts';
 import { resolveProvisioning } from './config.ts';
+import { syncTeamsFromGroupLinks } from './team-sync.ts';
 
 /**
  * SSO storage + login orchestration — the 0.5 twin of
- * `enterprise_sso/{find_or_create_sso_user,create_user_session,handle_sso_login}.ts`
- * and `entra_id/team_sync.ts`: the SAME choreography, written straight onto
- * the Better Auth tables ("user"/"account"/"member"/"team"/"teamMember"/
- * "session") instead of the Convex component adapter. The 0.4 memberMirror /
- * teamMemberMirror caches existed only for the Convex runtime split (rule 5)
- * — 0.5 reads the tables directly, so no mirror is maintained.
+ * `enterprise_sso/{find_or_create_sso_user,create_user_session,handle_sso_login}.ts`:
+ * the SAME choreography, written straight onto the Better Auth tables
+ * ("user"/"account"/"member"/"session") instead of the Convex component
+ * adapter. The 0.4 memberMirror / teamMemberMirror caches existed only for
+ * the Convex runtime split (rule 5) — 0.5 reads the tables directly, so no
+ * mirror is maintained.
  */
 
 // ---------------------------------------------------------------- users
@@ -264,283 +251,6 @@ export async function createSsoUserSession(
   return { sessionToken };
 }
 
-// ---------------------------------------------------------------- teams
-
-export interface SyncTeamsResult {
-  teamsCreated: number;
-  membershipsAdded: number;
-  membershipsRemoved: number;
-  errors: string[];
-}
-
-/**
- * Protocol-agnostic group→team sync (the 0.4 `syncTeamsFromGroupNames`
- * semantics, made provenance-scoped): create-if-missing by case-insensitive
- * name, add membership, then reconcile — over what THIS sync created and
- * nothing else. Provenance rides `app.sso_synced_teams` /
- * `app.sso_synced_team_members` (migration 0071); the rule:
- *
- *  - a membership the sync inserted is removed when its group leaves the
- *    claim; a membership an admin granted (or SCIM composed) is never touched,
- *    even in a same-named team the sync also joins;
- *  - a team is reaped only when the sync created it, its last member just
- *    left, and no SCIM Group link claims it — admin-built and SCIM-managed
- *    teams survive, empty or not;
- *  - excluded group names are UNMANAGED: neither created nor pruned;
- *  - a provenance row whose team or membership is gone (admin delete, SCIM
- *    replace) is swept, and nothing else happens to it.
- *
- * Anything without a provenance row — every team and membership that predates
- * the migration included — reads as "not mine" and is preserved.
- *
- * Every team the sync creates, every membership it grants or revokes and
- * every team it reaps leaves a `team.*` audit row under the sync's own
- * identity (`actorId: 'sso'`, the `scim` posture) — each write and its row
- * in one transaction, so no membership exists that the log cannot explain.
- * `userEmail` names the person on the membership rows when the door knew it.
- */
-export async function syncTeamsFromGroupNames(
-  sql: Sql,
-  args: {
-    userId: string;
-    userEmail?: string;
-    organizationId: string;
-    groupNames: string[];
-    excludeGroups: string[];
-  },
-): Promise<SyncTeamsResult> {
-  const result: SyncTeamsResult = {
-    teamsCreated: 0,
-    membershipsAdded: 0,
-    membershipsRemoved: 0,
-    errors: [],
-  };
-  // Names compare by `teamNameKey` — case and inner whitespace folded —
-  // the key the team door itself refuses collisions on: an IdP group
-  // "Board  Members" is the admin-built team "board members", not a second
-  // team beside it.
-  const excludeKeys = new Set(args.excludeGroups.map(teamNameKey));
-  const syncable = args.groupNames.filter(
-    (n) => !excludeKeys.has(teamNameKey(n)),
-  );
-  const nowMs = Date.now();
-
-  const membershipAudit = {
-    organizationId: args.organizationId,
-    actor: SSO_SYNC_ACTOR,
-    userId: args.userId,
-    ...(args.userEmail !== undefined ? { targetEmail: args.userEmail } : {}),
-    metadata: { door: 'sso' },
-  };
-
-  const syncedNameKeys = new Set<string>();
-  for (const name of syncable) {
-    try {
-      syncedNameKeys.add(teamNameKey(name));
-      // One group, one transaction: the team, its provenance, the
-      // membership and their audit rows land together or not at all — a
-      // failed group is reported and the next one still runs.
-      const outcome = await sql.begin(async (tx) => {
-        const existing = await findTeamNameCollision(
-          tx,
-          args.organizationId,
-          name,
-        );
-        let teamId = existing?.id;
-        let teamName = existing?.name ?? name;
-        let teamCreated = false;
-        if (teamId === undefined) {
-          const created = await tx<{ id: string }[]>`
-            INSERT INTO "team" ("id", "name", "organizationId", "createdAt",
-                                "updatedAt")
-            VALUES (gen_random_uuid(), ${name}, ${args.organizationId},
-                    ${new Date()}, ${new Date()})
-            RETURNING "id"
-          `;
-          teamId = created[0]?.id;
-          if (teamId === undefined) throw new Error('team insert failed');
-          teamName = name;
-          // Provenance: the sync created this team, so the sync may reap it.
-          await tx`
-            INSERT INTO app.sso_synced_teams (org_id, team_id, created_at_ms)
-            VALUES (${args.organizationId}, ${teamId}, ${nowMs})
-            ON CONFLICT DO NOTHING
-          `;
-          await auditTeamCreated(tx, {
-            organizationId: args.organizationId,
-            actor: SSO_SYNC_ACTOR,
-            teamId,
-            teamName,
-            metadata: { door: 'sso' },
-          });
-          teamCreated = true;
-        }
-        const membership = await tx<{ id: string }[]>`
-          SELECT "id" FROM "teamMember"
-          WHERE "teamId" = ${teamId} AND "userId" = ${args.userId} LIMIT 1
-        `;
-        let membershipAdded = false;
-        if (membership.length === 0) {
-          const inserted = await tx<{ id: string }[]>`
-            INSERT INTO "teamMember" ("id", "teamId", "userId", "createdAt")
-            VALUES (gen_random_uuid(), ${teamId}, ${args.userId}, ${new Date()})
-            RETURNING "id"
-          `;
-          // Provenance: the sync granted this membership, so the sync may
-          // revoke it. An existing membership (admin- or SCIM-granted) is NOT
-          // adopted — it stays theirs.
-          await tx`
-            INSERT INTO app.sso_synced_team_members (
-              org_id, team_id, user_id, created_at_ms
-            ) VALUES (
-              ${args.organizationId}, ${teamId}, ${args.userId}, ${nowMs}
-            )
-            ON CONFLICT DO NOTHING
-          `;
-          await auditTeamMemberAdded(tx, {
-            ...membershipAudit,
-            teamId,
-            teamName,
-            teamMemberId: inserted[0]?.id ?? '',
-          });
-          membershipAdded = true;
-        }
-        return { teamCreated, membershipAdded };
-      });
-      if (outcome.teamCreated) result.teamsCreated += 1;
-      if (outcome.membershipAdded) result.membershipsAdded += 1;
-    } catch (error) {
-      result.errors.push(
-        `Failed to sync group ${name}: ${error instanceof Error ? error.message : String(error)}`,
-      );
-    }
-  }
-
-  // Reconcile: only the memberships THIS sync granted, in teams whose name
-  // the claim no longer carries. Excluded names are unmanaged, not stale.
-  const synced = await sql<
-    { teamId: string; teamName: string | null; membershipId: string | null }[]
-  >`
-    SELECT p.team_id AS "teamId", t."name" AS "teamName",
-           tm."id" AS "membershipId"
-    FROM app.sso_synced_team_members p
-    LEFT JOIN "team" t ON t."id" = p.team_id
-    LEFT JOIN "teamMember" tm
-      ON tm."teamId" = p.team_id AND tm."userId" = p.user_id
-    WHERE p.org_id = ${args.organizationId} AND p.user_id = ${args.userId}
-  `;
-  for (const row of synced) {
-    if (row.teamName !== null) {
-      const key = teamNameKey(row.teamName);
-      if (syncedNameKeys.has(key) || excludeKeys.has(key)) {
-        continue;
-      }
-    }
-    if (row.membershipId !== null) {
-      const membershipId = row.membershipId;
-      await sql.begin(async (tx) => {
-        await tx`DELETE FROM "teamMember" WHERE "id" = ${membershipId}`;
-        await deleteMembershipGrants(tx, args.organizationId, membershipId);
-        await auditTeamMemberRemoved(tx, {
-          ...membershipAudit,
-          teamId: row.teamId,
-          teamName: row.teamName ?? '',
-          teamMemberId: membershipId,
-        });
-      });
-      result.membershipsRemoved += 1;
-    }
-    await sql`
-      DELETE FROM app.sso_synced_team_members
-      WHERE org_id = ${args.organizationId}
-        AND team_id = ${row.teamId} AND user_id = ${args.userId}
-    `;
-    if (row.teamName === null) {
-      // The team itself is gone (admin, SCIM or org delete): sweep the stale
-      // team provenance too — there is nothing left to reap.
-      await sql`
-        DELETE FROM app.sso_synced_teams
-        WHERE org_id = ${args.organizationId} AND team_id = ${row.teamId}
-      `;
-      continue;
-    }
-    await reapEmptySyncedTeam(sql, args.organizationId, row.teamId);
-  }
-  return result;
-}
-
-/**
- * Delete a team the sync created once its last member is gone — never an
- * admin-built team (no provenance row) and never one a SCIM Group link
- * claims (SCIM owns its groups; the IdP's next group sync would 404 on a
- * vanished team, and its link row would be orphaned).
- */
-async function reapEmptySyncedTeam(
-  sql: Sql,
-  organizationId: string,
-  teamId: string,
-): Promise<boolean> {
-  const verdicts = await sql<
-    {
-      empty: boolean;
-      syncCreated: boolean;
-      scimManaged: boolean;
-      name: string | null;
-    }[]
-  >`
-    SELECT
-      (SELECT "name" FROM "team" WHERE "id" = ${teamId}) AS "name",
-      NOT EXISTS (
-        SELECT 1 FROM "teamMember" WHERE "teamId" = ${teamId}
-      ) AS "empty",
-      EXISTS (
-        SELECT 1 FROM app.sso_synced_teams
-        WHERE org_id = ${organizationId} AND team_id = ${teamId}
-      ) AS "syncCreated",
-      EXISTS (
-        SELECT 1 FROM app.sso_provisioning_links
-        WHERE org_id = ${organizationId} AND internal_id = ${teamId}
-          AND resource_type = 'Group'
-      ) AS "scimManaged"
-  `;
-  const verdict = verdicts[0];
-  if (
-    verdict === undefined ||
-    !verdict.empty ||
-    !verdict.syncCreated ||
-    verdict.scimManaged
-  ) {
-    return false;
-  }
-  // One transaction: the team row, its provenance, every scope it held and
-  // the audit row go together, so a failure half-way leaves no ghost for a
-  // repair to find.
-  const retirement = await sql.begin(async (tx) => {
-    await tx`
-      DELETE FROM "team"
-      WHERE "id" = ${teamId} AND "organizationId" = ${organizationId}
-    `;
-    await tx`
-      DELETE FROM app.sso_synced_teams
-      WHERE org_id = ${organizationId} AND team_id = ${teamId}
-    `;
-    // Whatever an admin scoped to the synced team meanwhile (a project, a
-    // folder) must not stay pointed at the ghost.
-    const retired = await retireTeamScopes(tx, organizationId, teamId);
-    const { touchedFileDocumentIds: _touched, ...counts } = retired;
-    await auditTeamDeleted(tx, {
-      organizationId,
-      actor: SSO_SYNC_ACTOR,
-      teamId,
-      teamName: verdict.name ?? '',
-      metadata: { door: 'sso', ...counts },
-    });
-    return retired;
-  });
-  await resyncRetiredDocumentScopes(sql, organizationId, retirement);
-  return true;
-}
-
 // ---------------------------------------------------------------- login
 
 export interface HandleSsoLoginArgs {
@@ -551,10 +261,13 @@ export interface HandleSsoLoginArgs {
   providerId: string;
   jobTitle?: string;
   appRoles?: string[];
-  /** Group names, which team sync reads. */
+  /** Group names, which role rules saved before group IDs read. */
   groups?: string[];
   /** Stable group IDs, which role rules read. */
   groupIds?: string[];
+  /** The IDs of every group the person holds, nested ones included, which
+   * team sync compares with the group links. Absent when they are unknown. */
+  teamGroupIds?: string[];
   rawClaims?: Record<string, unknown>;
   accessToken: string;
   refreshToken?: string;
@@ -572,9 +285,9 @@ export interface HandleSsoLoginResult {
 
 /**
  * Shared sign-in provisioning — the 0.4 `handleSsoLogin` orchestration on
- * PG: role mapping (reused pure matcher), find-or-create, optional group→
- * team sync, session mint. Reached by every protocol after it normalizes
- * the IdP response into these args.
+ * PG: role mapping (reused pure matcher), find-or-create, team sync through
+ * the group links, session mint. Reached by every protocol after it
+ * normalizes the IdP response into these args.
  */
 export async function handleSsoLogin(
   sql: Sql,
@@ -629,14 +342,15 @@ export async function handleSsoLogin(
       return { success: false, error: 'Failed to create or find user' };
     }
 
-    if (config.autoProvisionTeam && args.groups?.length) {
+    // Absent means the provider's answer is unknown: nothing changes then. A
+    // failed sync does not cost the sign-in; the next one settles it.
+    if (args.teamGroupIds !== undefined) {
       try {
-        const syncResult = await syncTeamsFromGroupNames(sql, {
+        const syncResult = await syncTeamsFromGroupLinks(sql, {
+          organizationId: args.organizationId,
           userId: result.userId,
           userEmail: args.email,
-          organizationId: args.organizationId,
-          groupNames: args.groups,
-          excludeGroups: config.excludeGroups,
+          groupIds: args.teamGroupIds,
         });
         if (syncResult.errors.length > 0) {
           console.warn('[SSO] Team sync errors:', syncResult.errors);

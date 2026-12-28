@@ -219,8 +219,6 @@ describe('upsertSamlConnection — encryption needs the key that decrypts', () =
     autoProvisionRole: false,
     defaultRole: 'member' as const,
     roleMappingRules: [],
-    autoProvisionTeam: false,
-    excludeGroups: [],
   };
 
   it('refuses to require encrypted assertions without any SP private key [SSO-R16]', async () => {
@@ -264,6 +262,44 @@ describe('upsertSamlConnection — encryption needs the key that decrypts', () =
       status: 409,
     });
     expect(await readFile(file, 'utf8')).toBe('protocol: [saml\n');
+  });
+
+  it('ignores the settings of the old team sync and drops them on save [SSO-R28]', async () => {
+    const dir = path.join(configRoot, 'acme', 'governance', 'sso');
+    await mkdir(dir, { recursive: true });
+    const file = path.join(dir, 'connection.yml');
+    await writeFile(
+      file,
+      [
+        'enabled: true',
+        'protocol: saml',
+        'saml:',
+        '  idpEntityId: https://idp.acme.test/entity',
+        '  idpSsoUrl: https://idp.acme.test/sso',
+        '  idpCertificate: IDP',
+        'provisioning:',
+        '  defaultRole: editor',
+        '  autoProvisionTeam: true',
+        '  excludeGroups:',
+        '    - all-staff',
+        '',
+      ].join('\n'),
+    );
+
+    const view = await getSsoConnectionView(slugSql('acme'), 'org-1');
+    expect(view.provisioning).toEqual({
+      autoProvisionRole: false,
+      defaultRole: 'editor',
+      roleMappingRules: [],
+    });
+
+    await upsertSamlConnection(slugSql('acme'), 'org-1', actor, {
+      ...saml,
+      spPrivateKey: 'typed-key',
+    });
+    const saved = await readFile(file, 'utf8');
+    expect(saved).toContain('autoProvisionRole');
+    expect(saved).not.toMatch(/autoProvisionTeam|excludeGroups/);
   });
 
   it('accepts the toggle when the key is already stored (reuse-on-omit)', async () => {
@@ -319,8 +355,6 @@ describe('getSsoConnectionView — hasSpKeypair reports the stored key', () => {
     autoProvisionRole: false,
     defaultRole: 'member' as const,
     roleMappingRules: [],
-    autoProvisionTeam: false,
-    excludeGroups: [],
   };
   const spCertificate =
     '-----BEGIN CERTIFICATE-----\nSP\n-----END CERTIFICATE-----';
@@ -449,8 +483,6 @@ describe('upsertOidcConnection — the operator vouches for the mapped email [SS
     autoProvisionRole: false,
     defaultRole: 'member' as const,
     roleMappingRules: [],
-    autoProvisionTeam: false,
-    excludeGroups: [],
   };
 
   async function stored() {
@@ -621,8 +653,6 @@ describe('saving group role rules [SSO-R24]', () => {
     autoProvisionRole: true,
     defaultRole: 'member' as const,
     roleMappingRules,
-    autoProvisionTeam: false,
-    excludeGroups: [],
   });
   const saveEntra = (roleMappingRules: Rules, displayName = 'Acme') =>
     upsertOidcConnection(slugSql('acme'), 'org-1', actor, {

@@ -188,13 +188,11 @@ async function getUserInfo(
 }
 
 /**
- * Graph pages `/me/memberOf` at 100 entries; a page-1-only read silently
- * truncates for enterprise users, and truncated groups are WORSE than a
- * failed fetch — `syncTeamsFromGroupNames` revokes every membership IT
- * granted that is missing from the list, so page-2+ synced teams would be
- * REMOVED on each login. The cap bounds a runaway/looping feed; exceeding it
- * throws, which lands in the caller's existing failed-fetch path (team sync
- * skipped, memberships preserved) instead of a silent partial list.
+ * Graph answers group memberships in pages, and a truncated list is WORSE
+ * than a failed fetch: team sync ends every membership a group link granted
+ * when its group is missing from the list. The cap bounds a runaway/looping
+ * feed; exceeding it throws, so the caller treats the groups as unknown and
+ * changes nothing.
  */
 const GRAPH_MAX_PAGES = 50;
 
@@ -236,12 +234,14 @@ async function fetchAllGraphPages(
   return values;
 }
 
-async function getGroups(
-  _config: SsoProviderConfig,
+/** `memberOf` holds the direct memberships, `transitiveMemberOf` the nested
+ * ones as well. Both also list directory roles and units, dropped here. */
+async function fetchGroups(
+  relation: 'memberOf' | 'transitiveMemberOf',
   accessToken: string,
 ): Promise<SsoGroup[]> {
   const values = await fetchAllGraphPages(
-    `${MICROSOFT_GRAPH_BASE}/me/memberOf?$select=id,displayName`,
+    `${MICROSOFT_GRAPH_BASE}/me/${relation}?$select=id,displayName`,
     accessToken,
     'group memberships',
   );
@@ -256,6 +256,21 @@ async function getGroups(
     }
   }
   return groups;
+}
+
+function getGroups(
+  _config: SsoProviderConfig,
+  accessToken: string,
+): Promise<SsoGroup[]> {
+  return fetchGroups('memberOf', accessToken);
+}
+
+async function getAllGroupIds(
+  _config: SsoProviderConfig,
+  accessToken: string,
+): Promise<string[]> {
+  const groups = await fetchGroups('transitiveMemberOf', accessToken);
+  return groups.map((group) => group.id);
 }
 
 /**
@@ -383,6 +398,7 @@ export const entraIdAdapter: SsoProviderAdapter = {
   exchangeCodeForTokens,
   getUserInfo,
   getGroups,
+  getAllGroupIds,
   getAppRoles,
   validateConfig,
 };

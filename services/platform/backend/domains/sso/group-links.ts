@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import type { Sql, TransactionSql } from 'postgres';
+import type { Sql } from 'postgres';
 
 import { TEAM_HINT_ENTITY } from '../../../lib/shared/hint-entities.ts';
 import { emitHintInTx } from '../../realtime/outbox.ts';
@@ -9,13 +9,15 @@ import { auditTeamMemberRemoved, type TeamAuditActor } from '../teams/audit.ts';
 import {
   auditGroupLink,
   type GroupLinkRef,
+  isScimManagedTeam,
+  lockTeam,
 } from '../teams/group-link-store.ts';
 import { SsoAdminError, type SsoActor } from './admin.ts';
 
 /**
  * Group links: an admin links one group of the identity provider, by its
  * stable ID, to a team that exists. This is their storage and their admin
- * door; no sign-in reads them yet (#5711).
+ * door; `team-sync.ts` applies them when a person signs in.
  *
  * Every change to a team's links first locks the team's row, in a READ
  * COMMITTED transaction: each statement after the lock sees what the previous
@@ -42,19 +44,6 @@ function teamActor(actor: SsoActor): TeamAuditActor {
     ...(actor.role !== undefined ? { role: actor.role } : {}),
     type: 'user',
   };
-}
-
-async function lockTeam(
-  tx: TransactionSql,
-  organizationId: string,
-  teamId: string,
-): Promise<{ name: string } | null> {
-  const rows = await tx<{ name: string }[]>`
-    SELECT "name" FROM "team"
-    WHERE "id" = ${teamId} AND "organizationId" = ${organizationId}
-    FOR UPDATE
-  `;
-  return rows[0] ?? null;
 }
 
 export async function listGroupLinks(
@@ -99,14 +88,7 @@ export async function createGroupLink(
         404,
       );
     }
-    const scim = await tx<{ managed: boolean }[]>`
-      SELECT EXISTS (
-        SELECT 1 FROM app.sso_provisioning_links
-        WHERE org_id = ${organizationId} AND internal_id = ${input.teamId}
-          AND resource_type = 'Group'
-      ) AS managed
-    `;
-    if (scim[0]?.managed) {
+    if (await isScimManagedTeam(tx, organizationId, input.teamId)) {
       throw new SsoAdminError(
         'sso_group_link_team_scim_managed',
         'SCIM manages the members of this team, so no group can be linked to it',

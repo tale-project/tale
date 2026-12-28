@@ -9,7 +9,7 @@ import { parseTeamsHeader } from '../../core/trusted_headers_auth/authenticate_h
 import { readGovernancePolicyForOrg } from '../../lib/org-config.ts';
 import { checkIpRateLimit } from '../../lib/rate-limit.ts';
 import { resolveTrustedHeaderKey } from '../trusted_headers/service.ts';
-import { syncTeamsFromGroupNames } from './service.ts';
+import { syncTeamsFromGroupLinks } from './team-sync.ts';
 import {
   createTrustedHeadersRoutes,
   framingHeaders,
@@ -57,8 +57,8 @@ vi.mock('../../lib/org-config.ts', () => ({
   readGovernancePolicyForOrg: vi.fn().mockResolvedValue(null),
 }));
 
-vi.mock('./service.ts', () => ({
-  syncTeamsFromGroupNames: vi.fn().mockResolvedValue({ errors: [] }),
+vi.mock('./team-sync.ts', () => ({
+  syncTeamsFromGroupLinks: vi.fn().mockResolvedValue({ errors: [] }),
 }));
 
 interface Captured {
@@ -167,7 +167,7 @@ beforeEach(() => {
     maxAssertedRole: 'admin',
   });
   vi.mocked(checkIpRateLimit).mockReset().mockResolvedValue(undefined);
-  vi.mocked(syncTeamsFromGroupNames).mockClear();
+  vi.mocked(syncTeamsFromGroupLinks).mockClear();
   vi.mocked(readGovernancePolicyForOrg).mockReset().mockResolvedValue(null);
 });
 
@@ -336,10 +336,10 @@ describe('trustedHeadersAuthenticate — the org-binding contract', () => {
     expect(
       queries.some((q) => q.text.startsWith('INSERT INTO app.audit_logs')),
     ).toBe(false);
-    expect(syncTeamsFromGroupNames).not.toHaveBeenCalled();
+    expect(syncTeamsFromGroupLinks).not.toHaveBeenCalled();
   });
 
-  it('syncs the asserted teams into the organization after the transaction, and leaves teams alone without a header', async () => {
+  it('syncs by the asserted team ids after the transaction, and leaves teams alone without a header [SSO-R6]', async () => {
     const { sql } = fakeSql(memberScript());
 
     await trustedHeadersAuthenticate(sql, {
@@ -349,18 +349,17 @@ describe('trustedHeadersAuthenticate — the org-binding contract', () => {
         { id: 't-ops', name: 'Operations' },
       ],
     });
-    expect(syncTeamsFromGroupNames).toHaveBeenCalledWith(sql, {
+    expect(syncTeamsFromGroupLinks).toHaveBeenCalledWith(sql, {
       userId: 'user-1',
       // The person on the `team.member_*` audit rows the sync writes.
       userEmail: 'proxy.user@door.test',
       organizationId: 'org-1',
-      groupNames: ['Finance', 'Operations'],
-      excludeGroups: [],
+      groupIds: ['t-fin', 't-ops'],
     });
 
-    vi.mocked(syncTeamsFromGroupNames).mockClear();
+    vi.mocked(syncTeamsFromGroupLinks).mockClear();
     await trustedHeadersAuthenticate(fakeSql(memberScript()).sql, baseArgs);
-    expect(syncTeamsFromGroupNames).not.toHaveBeenCalled();
+    expect(syncTeamsFromGroupLinks).not.toHaveBeenCalled();
   });
 
   it('refreshes a live session already scoped to this organization', async () => {

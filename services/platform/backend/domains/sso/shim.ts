@@ -27,6 +27,7 @@ const handleSsoLoginArgs = z.object({
   appRoles: z.array(z.string()).optional(),
   groups: z.array(z.string()).optional(),
   groupIds: z.array(z.string()).optional(),
+  teamGroupIds: z.array(z.string()).optional(),
   rawClaims: z.record(z.string(), z.unknown()).optional(),
   accessToken: z.string(),
   refreshToken: z.string().optional(),

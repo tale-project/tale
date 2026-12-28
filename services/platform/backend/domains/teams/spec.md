@@ -98,7 +98,7 @@ audit entry is written.
 
 - **Creating and renaming a team** (handled by the sign-in library's organization tables, not
   by this domain's routes).
-- **Teams kept in step with an identity provider**: their name and members are read-only in
+- **Teams SCIM keeps in step with an identity provider**: their name and members are read-only in
   the app (the SSO and SCIM domains).
 - **How a team restricts a project, a folder, a document or a queue**, and which teams a
   person can choose when restricting: decided by those domains.

@@ -742,12 +742,6 @@ enterpriseSso:
   autoRoleDescription:
     Weist Plattformrollen bei der Anmeldung anhand der Gruppen,
     App-Rollen oder Claims des IdP zu.
-  autoTeamLabel: IdP-Gruppen mit Teams synchronisieren
-  autoTeamDescription: Erstellt und aktualisiert Teams aus den
-    Gruppenmitgliedschaften des IdP bei der Anmeldung.
-  excludeGroupsLabel: Gruppen ausschließen
-  excludeGroupsHelp: Kommagetrennte Gruppennamen, die bei der
-    Team-Synchronisierung übersprungen werden.
   scim:
     section: SCIM-Bereitstellung
     help:

@@ -49,6 +49,28 @@ export function claimValueToStrings(value: unknown): string[] {
   return [];
 }
 
+/** Entra's SAML attribute that stands in for a group list it left out. */
+const SAML_GROUPS_LINK = 'http://schemas.microsoft.com/claims/groups.link';
+
+/**
+ * Whether the provider says it left the groups out because the list was too
+ * long to send (Entra's "overage"): `_claim_names.groups` or `hasgroups` in a
+ * token, a `groups.link` attribute in a SAML assertion. An empty list then
+ * means "unknown", not "none".
+ */
+export function groupsLeftOut(
+  claims: Record<string, unknown> | undefined,
+): boolean {
+  if (!claims) return false;
+  const names = claims._claim_names;
+  return (
+    (isRecord(names) && Object.hasOwn(names, 'groups')) ||
+    claims.hasgroups === true ||
+    claims.hasgroups === 'true' ||
+    Object.hasOwn(claims, SAML_GROUPS_LINK)
+  );
+}
+
 /**
  * The email an adapter resolved for the signed-in user, or a readable error
  * when the IdP sent none. Every adapter funnels its candidates (mapped claim,

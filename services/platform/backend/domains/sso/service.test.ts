@@ -9,17 +9,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { clearOrgConfigCaches } from '../../lib/org-config.ts';
 
-// The group sync writes a `team.*` audit row beside every team, membership
-// and reap in the same transaction; the chain-hashed writer needs a real
-// audit table, which this scripted database is not.
-vi.mock('../audit_logs/service.ts', () => ({ createAuditLog: vi.fn() }));
+// The team sync has its own tests; here only what sign-in hands it counts.
+vi.mock('./team-sync.ts', () => ({ syncTeamsFromGroupLinks: vi.fn() }));
 import {
   createSsoUserSession,
   findOrCreateSsoUser,
   handleSsoLogin,
   shouldSyncMemberRole,
-  syncTeamsFromGroupNames,
 } from './service.ts';
+import { syncTeamsFromGroupLinks } from './team-sync.ts';
 
 /**
  * The SSO org-binding contract: an org's IdP may sign in users the org
@@ -392,318 +390,6 @@ describe('createSsoUserSession', () => {
 });
 
 /**
- * Provenance-scoped team sync: the sign-in sync may prune ONLY what it
- * created (rows in app.sso_synced_teams / app.sso_synced_team_members). The
- * regression: the prune removed the user from EVERY org team whose name was
- * absent from the IdP claim and deleted the emptied team — admin-built and
- * SCIM-managed teams vanished on a routine login.
- */
-describe('syncTeamsFromGroupNames — provenance-scoped reconcile', () => {
-  const syncArgs = {
-    userId: 'u-1',
-    organizationId: 'org-1',
-    excludeGroups: ['Everyone'],
-  };
-  const deletes = (queries: Captured[]): Captured[] =>
-    queries.filter((q) => q.text.startsWith('DELETE'));
-
-  it('records provenance for the team and the membership it creates [SSO-R6]', async () => {
-    const { sql, queries } = fakeSql((text) => {
-      if (text.startsWith('SELECT "id", "name" FROM "team"')) return [];
-      if (text.startsWith('INSERT INTO "team"')) return [{ id: 't-ops' }];
-      if (text.startsWith('SELECT "id" FROM "teamMember"')) return [];
-      return [];
-    });
-
-    const result = await syncTeamsFromGroupNames(sql, {
-      ...syncArgs,
-      groupNames: ['Ops', 'Everyone'],
-    });
-
-    expect(result).toEqual({
-      teamsCreated: 1,
-      membershipsAdded: 1,
-      membershipsRemoved: 0,
-      errors: [],
-    });
-    const teamProvenance = queries.find((q) =>
-      q.text.startsWith('INSERT INTO app.sso_synced_teams'),
-    );
-    expect(teamProvenance?.values).toEqual(
-      expect.arrayContaining(['org-1', 't-ops']),
-    );
-    const membershipProvenance = queries.find((q) =>
-      q.text.startsWith('INSERT INTO app.sso_synced_team_members'),
-    );
-    expect(membershipProvenance?.values).toEqual(
-      expect.arrayContaining(['org-1', 't-ops', 'u-1']),
-    );
-    // The excluded group is unmanaged: not even looked up.
-    const lookups = queries.filter((q) =>
-      q.text.startsWith('SELECT "id", "name" FROM "team"'),
-    );
-    expect(lookups).toHaveLength(1);
-    expect(lookups[0]?.values).toContain('ops');
-  });
-
-  it('joins an existing admin-built team without claiming the team itself [SSO-R6]', async () => {
-    const { sql, queries } = fakeSql((text) => {
-      if (text.startsWith('SELECT "id", "name" FROM "team"'))
-        return [{ id: 't-board' }];
-      if (text.startsWith('SELECT "id" FROM "teamMember"')) return [];
-      return [];
-    });
-
-    const result = await syncTeamsFromGroupNames(sql, {
-      ...syncArgs,
-      groupNames: ['Board'],
-    });
-
-    expect(result.teamsCreated).toBe(0);
-    expect(result.membershipsAdded).toBe(1);
-    expect(queries.some((q) => q.text.startsWith('INSERT INTO "team"'))).toBe(
-      false,
-    );
-    expect(
-      queries.some((q) =>
-        q.text.startsWith('INSERT INTO app.sso_synced_teams'),
-      ),
-    ).toBe(false);
-    // The membership IS the sync's — it may revoke it later.
-    expect(
-      queries.some((q) =>
-        q.text.startsWith('INSERT INTO app.sso_synced_team_members'),
-      ),
-    ).toBe(true);
-  });
-
-  // The team door refuses a name that reads the same as an existing team's
-  // (case and inner whitespace folded, E-01); the sync looked teams up by
-  // `lower(name)` alone, so an IdP group "Board  Members" created a second
-  // team beside the admin-built "board members".
-  it('finds an existing team through the whitespace- and case-folded key [SSO-R6]', async () => {
-    const { sql, queries } = fakeSql((text) => {
-      if (text.startsWith('SELECT "id", "name" FROM "team"'))
-        return [{ id: 't-board', name: 'board members' }];
-      if (text.startsWith('SELECT "id" FROM "teamMember"')) return [];
-      return [];
-    });
-
-    const result = await syncTeamsFromGroupNames(sql, {
-      ...syncArgs,
-      groupNames: ['  Board   Members '],
-    });
-
-    expect(result.teamsCreated).toBe(0);
-    expect(result.membershipsAdded).toBe(1);
-    const lookup = queries.find((q) =>
-      q.text.startsWith('SELECT "id", "name" FROM "team"'),
-    );
-    // The team door's own SQL: the stored name folded the same way as the
-    // key it is compared to.
-    expect(lookup?.text).toContain('regexp_replace(btrim("name")');
-    expect(lookup?.values).toContain('board members');
-    expect(queries.some((q) => q.text.startsWith('INSERT INTO "team"'))).toBe(
-      false,
-    );
-  });
-
-  it('keeps a synced membership whose group name only changed in case or spacing', async () => {
-    const { sql, queries } = fakeSql((text) => {
-      if (text.startsWith('SELECT "id", "name" FROM "team"'))
-        return [{ id: 't-board', name: 'Board Members' }];
-      if (text.startsWith('SELECT "id" FROM "teamMember"'))
-        return [{ id: 'tm-board' }];
-      if (text.startsWith('SELECT p.team_id AS "teamId"')) {
-        return [
-          {
-            teamId: 't-board',
-            teamName: 'Board Members',
-            membershipId: 'tm-board',
-          },
-        ];
-      }
-      return [];
-    });
-
-    const result = await syncTeamsFromGroupNames(sql, {
-      ...syncArgs,
-      groupNames: ['board  members'],
-    });
-
-    expect(result.membershipsRemoved).toBe(0);
-    expect(deletes(queries)).toHaveLength(0);
-  });
-
-  it('does not adopt a membership that already existed (admin- or SCIM-granted) [SSO-R7]', async () => {
-    const { sql, queries } = fakeSql((text) => {
-      if (text.startsWith('SELECT "id", "name" FROM "team"'))
-        return [{ id: 't-board' }];
-      if (text.startsWith('SELECT "id" FROM "teamMember"')) {
-        return [{ id: 'tm-board' }];
-      }
-      return [];
-    });
-
-    const result = await syncTeamsFromGroupNames(sql, {
-      ...syncArgs,
-      groupNames: ['Board'],
-    });
-
-    expect(result.membershipsAdded).toBe(0);
-    expect(writes(queries)).toHaveLength(0);
-  });
-
-  it('leaves a membership an admin granted alone when its group is absent (the data-loss regression) [SSO-R7]', async () => {
-    // The user sits in the admin-built team "Board" (no provenance row) and
-    // the claim carries only "Finance", where they are already a member.
-    const { sql, queries } = fakeSql((text) => {
-      if (text.startsWith('SELECT "id", "name" FROM "team"'))
-        return [{ id: 't-fin' }];
-      if (text.startsWith('SELECT "id" FROM "teamMember"')) {
-        return [{ id: 'tm-fin' }];
-      }
-      // The old prune read EVERY membership of the user in the org's teams —
-      // answer it with the admin-granted one so the regression would fire.
-      if (text.startsWith('SELECT tm."id", tm."teamId"')) {
-        return [{ id: 'tm-board', teamId: 't-board', teamName: 'Board' }];
-      }
-      // The provenance-scoped reconcile: nothing the sync ever granted.
-      if (text.startsWith('SELECT p.team_id')) return [];
-      return [];
-    });
-
-    const result = await syncTeamsFromGroupNames(sql, {
-      ...syncArgs,
-      groupNames: ['Finance'],
-    });
-
-    expect(result.membershipsRemoved).toBe(0);
-    expect(deletes(queries)).toHaveLength(0);
-  });
-
-  it('revokes only the membership it granted and reaps only the team it created [SSO-R7]', async () => {
-    const { sql, queries } = fakeSql((text) => {
-      if (text.startsWith('SELECT "id", "name" FROM "team"'))
-        return [{ id: 't-fin' }];
-      if (text.startsWith('SELECT "id" FROM "teamMember"')) {
-        return [{ id: 'tm-fin' }];
-      }
-      if (text.startsWith('SELECT p.team_id')) {
-        return [{ teamId: 't-ops', teamName: 'Ops', membershipId: 'tm-ops' }];
-      }
-      if (text.includes('AS "empty"')) {
-        return [{ empty: true, syncCreated: true, scimManaged: false }];
-      }
-      return [];
-    });
-
-    const result = await syncTeamsFromGroupNames(sql, {
-      ...syncArgs,
-      groupNames: ['Finance'],
-    });
-
-    expect(result.membershipsRemoved).toBe(1);
-    const removed = deletes(queries);
-    expect(removed.map((q) => q.text.split(' WHERE')[0])).toEqual([
-      'DELETE FROM "teamMember"',
-      'DELETE FROM app.sso_group_team_link_grants',
-      'DELETE FROM app.sso_synced_team_members',
-      'DELETE FROM "team"',
-      'DELETE FROM app.sso_synced_teams',
-      'DELETE FROM app.sso_group_team_links',
-    ]);
-    expect(removed[0]?.values).toEqual(['tm-ops']);
-    expect(removed[1]?.values).toEqual(['org-1', 'tm-ops']);
-    expect(removed[3]?.values).toEqual(['t-ops', 'org-1']);
-    expect(removed[5]?.values).toEqual(['org-1', 't-ops']);
-    // The reaped team's scopes go with it: whatever an admin pointed at the
-    // synced team meanwhile must not stay pointed at a ghost.
-    const retired = queries.find((q) =>
-      q.text.startsWith('UPDATE app.projects SET team_ids'),
-    );
-    expect(retired?.text).toContain('WHERE org_id = $? AND');
-    expect(retired?.values).toContain('org-1');
-    expect(retired?.values).toContainEqual(['t-ops']);
-  });
-
-  it.each([
-    [
-      'an admin-built team the sync merely joined',
-      { empty: true, syncCreated: false, scimManaged: false },
-    ],
-    [
-      'a SCIM-managed team, even one the sync created',
-      { empty: true, syncCreated: true, scimManaged: true },
-    ],
-    [
-      'a team that still has members',
-      { empty: false, syncCreated: true, scimManaged: false },
-    ],
-  ])('revokes its membership but never reaps %s', async (_label, verdict) => {
-    const { sql, queries } = fakeSql((text) => {
-      if (text.startsWith('SELECT p.team_id')) {
-        return [{ teamId: 't-x', teamName: 'X', membershipId: 'tm-x' }];
-      }
-      if (text.includes('AS "empty"')) return [verdict];
-      return [];
-    });
-
-    const result = await syncTeamsFromGroupNames(sql, {
-      ...syncArgs,
-      groupNames: ['Finance'],
-    });
-
-    expect(result.membershipsRemoved).toBe(1);
-    expect(
-      queries.some((q) => q.text.startsWith('DELETE FROM "teamMember"')),
-    ).toBe(true);
-    expect(queries.some((q) => q.text.startsWith('DELETE FROM "team"'))).toBe(
-      false,
-    );
-  });
-
-  it('treats an excluded group as unmanaged — its synced membership is not pruned either [SSO-R8]', async () => {
-    const { sql, queries } = fakeSql((text) => {
-      if (text.startsWith('SELECT p.team_id')) {
-        return [
-          { teamId: 't-everyone', teamName: 'Everyone', membershipId: 'tm-e' },
-        ];
-      }
-      return [];
-    });
-
-    const result = await syncTeamsFromGroupNames(sql, {
-      ...syncArgs,
-      groupNames: ['Finance'],
-    });
-
-    expect(result.membershipsRemoved).toBe(0);
-    expect(deletes(queries)).toHaveLength(0);
-  });
-
-  it('sweeps provenance whose team is gone without touching anything else', async () => {
-    const { sql, queries } = fakeSql((text) => {
-      if (text.startsWith('SELECT p.team_id')) {
-        return [{ teamId: 't-gone', teamName: null, membershipId: null }];
-      }
-      return [];
-    });
-
-    const result = await syncTeamsFromGroupNames(sql, {
-      ...syncArgs,
-      groupNames: [],
-    });
-
-    expect(result.membershipsRemoved).toBe(0);
-    expect(deletes(queries).map((q) => q.text.split(' WHERE')[0])).toEqual([
-      'DELETE FROM app.sso_synced_team_members',
-      'DELETE FROM app.sso_synced_teams',
-    ]);
-  });
-});
-
-/**
  * Org 2FA enforcement on the SSO door: the password path anchors the grace
  * clock in the Better Auth after-hook, which never runs for a session
  * `handleSsoLogin` mints itself — so for SSO users under a policy with
@@ -856,8 +542,6 @@ describe('handleSsoLogin — a group role rule reads the group ID [SSO-R24]', ()
               matchBy: 'id',
             },
           ],
-          autoProvisionTeam: false,
-          excludeGroups: [],
         },
       }),
     );
@@ -899,5 +583,62 @@ describe('handleSsoLogin — a group role rule reads the group ID [SSO-R24]', ()
     expect(
       await mappedRoleWrites(['99999999-2222-4333-8444-555555555555']),
     ).toEqual([]);
+  });
+});
+
+describe('handleSsoLogin — team sync through the group links [SSO-R6]', () => {
+  const memberSql = () =>
+    fakeSql((text) => {
+      if (text.startsWith('SELECT "id" FROM "user"')) return [{ id: 'mia' }];
+      if (text.startsWith('SELECT "id", "role" FROM "member"')) {
+        return [{ id: 'm1', role: 'member' }];
+      }
+      return [];
+    }).sql;
+  const login = (sql: Sql, teamGroupIds?: string[]) =>
+    handleSsoLogin(sql, {
+      email: 'mia@example.com',
+      name: 'Mia',
+      externalId: 'ext-mia',
+      providerId: 'entra-id',
+      accessToken: 'token',
+      organizationId: 'org-1',
+      groups: ['Ops'],
+      groupIds: ['g-direct'],
+      ...(teamGroupIds !== undefined ? { teamGroupIds } : {}),
+    });
+
+  beforeEach(() => {
+    vi.mocked(syncTeamsFromGroupLinks).mockReset().mockResolvedValue({
+      membershipsAdded: 0,
+      membershipsRemoved: 0,
+      errors: [],
+    });
+  });
+
+  it('hands every held group ID to the sync, and an empty list too', async () => {
+    const sql = memberSql();
+    for (const groupIds of [['g-direct', 'g-nested'], []]) {
+      expect((await login(sql, groupIds)).success).toBe(true);
+      expect(syncTeamsFromGroupLinks).toHaveBeenLastCalledWith(sql, {
+        organizationId: 'org-1',
+        userId: 'mia',
+        userEmail: 'mia@example.com',
+        groupIds,
+      });
+    }
+  });
+
+  it('leaves the teams alone when the groups are unknown [SSO-R8]', async () => {
+    expect((await login(memberSql())).success).toBe(true);
+    expect(syncTeamsFromGroupLinks).not.toHaveBeenCalled();
+  });
+
+  it('signs the person in even when the sync fails', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked(syncTeamsFromGroupLinks).mockRejectedValue(new Error('down'));
+    expect((await login(memberSql(), ['g-1'])).success).toBe(true);
+    expect(error).toHaveBeenCalled();
+    error.mockRestore();
   });
 });

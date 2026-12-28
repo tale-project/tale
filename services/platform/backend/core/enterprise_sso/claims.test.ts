@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   claimValueToStrings,
+  groupsLeftOut,
   resolveClaimPath,
   sanitizeRawClaims,
 } from './claims';
@@ -81,6 +82,28 @@ describe('claimValueToStrings (#1506)', () => {
     expect(claimValueToStrings(['a', 1, 'b', null])).toEqual(['a', 'b']);
     expect(claimValueToStrings({ a: 1 })).toEqual([]);
     expect(claimValueToStrings(undefined)).toEqual([]);
+  });
+});
+
+describe('groupsLeftOut [SSO-R8]', () => {
+  it.each([
+    [{ _claim_names: { groups: 'src1' } }],
+    [{ hasgroups: true }],
+    [{ hasgroups: 'true' }],
+    [{ 'http://schemas.microsoft.com/claims/groups.link': 'https://x.test' }],
+  ])('reads %j as a list too long to send', (claims) => {
+    expect(groupsLeftOut(claims)).toBe(true);
+  });
+
+  it.each([
+    [undefined],
+    [{}],
+    [{ groups: [] }],
+    [{ hasgroups: false }],
+    [{ _claim_names: { roles: 'src1' } }],
+    [{ _claim_names: 'groups' }],
+  ])('reads %j as no such notice', (claims) => {
+    expect(groupsLeftOut(claims)).toBe(false);
   });
 });
 

@@ -1,6 +1,7 @@
 import type { ActionCtx } from '../../lib/ctx';
 import { internal } from '../../lib/handler_names';
 import { publicOrigin } from '../../lib/helpers/public_origin';
+import { groupsLeftOut } from '../claims';
 import { type FinishLogin } from '../login/finish_login';
 import {
   clearFlowCookie,
@@ -183,6 +184,10 @@ async function consumeAssertion(
         groups: identity.groups,
         // The assertion sends one value per group: that value is its ID.
         groupIds: identity.groups,
+        teamGroupIds:
+          identity.groups?.length || !groupsLeftOut(identity.rawClaims)
+            ? identity.groups
+            : undefined,
         rawClaims: identity.rawClaims,
         accessToken: '',
         organizationId: config.organizationId,

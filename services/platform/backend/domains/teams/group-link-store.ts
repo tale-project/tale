@@ -18,6 +18,40 @@ export interface GroupLinkRef {
 }
 
 /**
+ * Lock a team's row before its links or what they grant change; `null` when
+ * the organization has no such team. In a READ COMMITTED transaction each
+ * statement after the lock sees what the previous holder committed.
+ */
+export async function lockTeam(
+  tx: TransactionSql,
+  organizationId: string,
+  teamId: string,
+): Promise<{ name: string } | null> {
+  const rows = await tx<{ name: string }[]>`
+    SELECT "name" FROM "team"
+    WHERE "id" = ${teamId} AND "organizationId" = ${organizationId}
+    FOR UPDATE
+  `;
+  return rows[0] ?? null;
+}
+
+/** Whether SCIM manages the team's member list, which no link may change. */
+export async function isScimManagedTeam(
+  tx: TransactionSql,
+  organizationId: string,
+  teamId: string,
+): Promise<boolean> {
+  const rows = await tx<{ managed: boolean }[]>`
+    SELECT EXISTS (
+      SELECT 1 FROM app.sso_provisioning_links
+      WHERE org_id = ${organizationId} AND internal_id = ${teamId}
+        AND resource_type = 'Group'
+    ) AS managed
+  `;
+  return rows[0]?.managed ?? false;
+}
+
+/**
  * Delete every link of one team, its grants with them (`ON DELETE CASCADE`).
  * No membership is touched: the caller deletes the team, or hands its member
  * list to SCIM. The caller holds the team's row lock or has deleted the row,

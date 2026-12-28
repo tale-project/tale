@@ -52,8 +52,8 @@ vi.mock('../../lib/org-config.ts', () => ({
   readGovernancePolicyForOrg: vi.fn().mockResolvedValue(null),
 }));
 
-vi.mock('./service.ts', () => ({
-  syncTeamsFromGroupNames: vi.fn().mockResolvedValue({ errors: [] }),
+vi.mock('./team-sync.ts', () => ({
+  syncTeamsFromGroupLinks: vi.fn().mockResolvedValue({ errors: [] }),
 }));
 
 interface Captured {

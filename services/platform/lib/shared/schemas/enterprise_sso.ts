@@ -192,8 +192,6 @@ const provisioningViewSchema = z.object({
   autoProvisionRole: z.boolean(),
   defaultRole: platformRoleSchema,
   roleMappingRules: z.array(roleMappingRuleSchema),
-  autoProvisionTeam: z.boolean(),
-  excludeGroups: z.array(z.string()),
 });
 
 const scimViewSchema = z.object({
@@ -281,12 +279,12 @@ const samlFileConfigSchema = z.object({
   attributeMappings: attributeMappingSchema.optional(),
 });
 
+/** A file from before group links may still hold `autoProvisionTeam` and
+ * `excludeGroups`: reading drops them, and the next save writes neither. */
 const provisioningPolicySchema = z.object({
   autoProvisionRole: z.boolean().default(false),
   defaultRole: platformRoleSchema.default('member'),
   roleMappingRules: z.array(roleMappingRuleSchema).default([]),
-  autoProvisionTeam: z.boolean().default(false),
-  excludeGroups: z.array(z.string()).default([]),
 });
 
 /** `connection.json` — the org's unified SSO connection, sans secrets. */

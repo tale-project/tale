@@ -81,8 +81,6 @@ const connectedOidc: SsoConnectionView = {
     autoProvisionRole: true,
     defaultRole: 'member',
     roleMappingRules: [],
-    autoProvisionTeam: true,
-    excludeGroups: [],
   },
   scim: {
     enabled: true,
@@ -168,8 +166,6 @@ const unconfigured: SsoConnectionView = {
     autoProvisionRole: false,
     defaultRole: 'member',
     roleMappingRules: [],
-    autoProvisionTeam: false,
-    excludeGroups: [],
   },
   scim: {
     enabled: false,
@@ -701,12 +697,16 @@ describe('EnterpriseSsoForm validation + save', () => {
     );
 
     // The toggles are `SettingsToggleRow`s now — the switch's accessible name
-    // is the row label. Flip team sync off (the fixture stores it on).
-    const teamSync = screen.getByRole('switch', {
-      name: /sync idp groups to teams/i,
+    // is the row label. Flip role mapping off (the fixture stores it on).
+    const autoRole = screen.getByRole('switch', {
+      name: /auto-assign roles from the idp/i,
     });
-    expect(teamSync).toBeChecked();
-    await user.click(teamSync);
+    expect(autoRole).toBeChecked();
+    await user.click(autoRole);
+    // Teams follow the group links; the sync by name has no switch any more.
+    expect(
+      screen.queryByRole('switch', { name: /sync idp groups to teams/i }),
+    ).not.toBeInTheDocument();
 
     const saveButton = await screen.findByRole('button', { name: /^save$/i });
     await waitFor(() => expect(saveButton).toBeEnabled());
@@ -716,10 +716,13 @@ describe('EnterpriseSsoForm validation + save', () => {
     await waitFor(() => expect(upsertOidcMock).toHaveBeenCalledTimes(1));
     expect(upsertOidcMock.mock.calls[0][0]).toMatchObject({
       organizationId: 'org-1',
-      autoProvisionRole: true,
+      autoProvisionRole: false,
       defaultRole: 'member',
-      autoProvisionTeam: false,
     });
+    expect(upsertOidcMock.mock.calls[0][0]).not.toHaveProperty(
+      'autoProvisionTeam',
+    );
+    expect(upsertOidcMock.mock.calls[0][0]).not.toHaveProperty('excludeGroups');
   });
 
   it('renders the setup guide as a collapsible, closed by default (#2383)', () => {

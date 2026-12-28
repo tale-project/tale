@@ -141,6 +141,31 @@ describe('GET /directory', () => {
   });
 });
 
+describe('GET /', () => {
+  it('marks a team as synced for SCIM alone, not for the old sign-in sync [SSO-R28]', async () => {
+    const { sql, statements } = fakeSql((s) =>
+      s.text.includes('AS "memberCount"')
+        ? [
+            {
+              id: 't1',
+              name: 'Finance',
+              memberCount: '2',
+              createdAt: null,
+              synced: false,
+            },
+          ]
+        : undefined,
+    );
+    const res = await mount(sql).request('/');
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({
+      teams: [{ id: 't1', memberCount: 2, synced: false }],
+    });
+    expect(statements[0]?.text).toContain('app.sso_provisioning_links');
+    expect(statements[0]?.text).not.toContain('sso_synced_teams');
+  });
+});
+
 describe('GET /:teamId/impact', () => {
   it('is an admin door [TEAM-R3]', async () => {
     caller.role = 'member';

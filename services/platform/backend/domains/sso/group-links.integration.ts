@@ -11,6 +11,7 @@ import {
   withCleanup,
 } from '../../integration-lane-helpers.ts';
 import { patchGroup } from '../scim/service.ts';
+import { syncTeamsFromGroupLinks } from './team-sync.ts';
 
 const linkSchema = z.object({
   link: z.looseObject({ id: z.string(), groupId: z.string() }),
@@ -28,12 +29,35 @@ const listSchema = z.object({
 const removedSchema = z.object({ membershipsRemoved: z.number() });
 const refusalSchema = z.looseObject({ error: z.string() });
 
+/** A team linked to `groupId`, for a sign-in lane to join. */
+export async function plantLinkedTeam(
+  sql: Sql,
+  orgId: string,
+  groupId: string,
+  name: string,
+): Promise<string> {
+  const teamId = randomUUID();
+  await sql`
+    INSERT INTO "team" ("id", "name", "organizationId", "createdAt",
+                        "updatedAt")
+    VALUES (${teamId}, ${name}, ${orgId}, ${new Date()}, ${new Date()})
+  `;
+  await sql`
+    INSERT INTO app.sso_group_team_links (
+      id, org_id, group_id, team_id, created_by, created_at_ms
+    ) VALUES (${randomUUID()}, ${orgId}, ${groupId}, ${teamId}, 'itest',
+              ${Date.now()})
+  `;
+  return teamId;
+}
+
 /**
  * Group links (SSO-R25 to SSO-R27, migration 0246) through the settings door
  * on real tables: the refusals, what deleting a link takes and leaves, two
  * links of one membership deleted at once, and each door that ends a team or
- * a membership. No sign-in writes grants yet (#5711), so the lane plants
- * them. It runs in an organization of its own and deletes its rows.
+ * a membership. It plants the grants these need, then runs the sync every
+ * sign-in calls (SSO-R6, SSO-R7, SSO-R9). It runs in an organization of its
+ * own and deletes its rows.
  */
 export async function checkSsoGroupLinks(
   sql: Sql,
@@ -297,6 +321,59 @@ export async function checkSsoGroupLinks(
           kept.length === 1 &&
           relink === '409/sso_group_link_team_scim_managed',
         `links/grants=${afterTakeover} members=${kept.length} relink=${relink}`,
+      );
+
+      // The sync itself: two links of one team, then one, then none; the
+      // membership an admin gave stays; two sign-ins at once join once.
+      const synced = await mkTeam('Synced');
+      await mkLink('g-a', synced);
+      await mkLink('g-b', synced);
+      const mia = await mkMember('mia');
+      const sync = async (userId: string, groupIds: string[]) => {
+        const r = await syncTeamsFromGroupLinks(sql, {
+          organizationId: orgId,
+          userId,
+          groupIds,
+        });
+        return `${r.membershipsAdded}/${r.membershipsRemoved}/${r.errors.length}`;
+      };
+      const atOnce = await Promise.all([
+        sync(mia.userId, ['g-a', 'g-b']),
+        sync(mia.userId, ['g-a', 'g-b']),
+      ]);
+      const joined = `${(await membersOf(synced)).length}:${await left(synced)}`;
+      const oneLeft = await sync(mia.userId, ['g-b', 'Synced']);
+      const stillIn = `${(await membersOf(synced)).length}:${await left(synced)}`;
+      await join(synced, given.userId);
+      const adminHeld = await sync(given.userId, ['g-a']);
+      const adminEnded = await sync(given.userId, []);
+      const noneLeft = await sync(mia.userId, []);
+      const remaining = await membersOf(synced);
+      const syncAudits = await sql<{ action: string; count: number }[]>`
+        SELECT action, count(*)::int AS count FROM app.audit_logs
+        WHERE org_id = ${orgId} AND actor_id = 'sso'
+          AND resource_id = ${synced}
+        GROUP BY action ORDER BY action
+      `;
+      const syncTrail = syncAudits
+        .map((a) => `${a.action}=${a.count}`)
+        .join(' ');
+      const outcome = [
+        atOnce.toSorted().join('+'),
+        joined,
+        oneLeft,
+        stillIn,
+        adminHeld,
+        adminEnded,
+        noneLeft,
+      ].join(' ');
+      record(
+        'sso group links: a sign-in joins by link, leaves when no linked group is held, and keeps what an admin gave',
+        outcome === '0/0/0+1/0/0 1:2/2 0/0/0 1:2/1 0/0/0 0/0/0 0/1/0' &&
+          remaining.length === 1 &&
+          remaining[0] === given.userId &&
+          syncTrail === 'team.member_added=1 team.member_removed=1',
+        `outcome=${outcome} remaining=${remaining.length} audits=${syncTrail}`,
       );
     },
   );

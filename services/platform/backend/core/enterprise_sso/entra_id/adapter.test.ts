@@ -160,6 +160,26 @@ describe('entraIdAdapter.getGroups — Graph pagination (truncation stripped tea
     ]);
   });
 
+  it('reads the direct groups for role rules and the nested ones for links [SSO-R6]', async () => {
+    const { calls } = stubGraphPages([
+      {
+        value: [
+          group('g1'),
+          { '@odata.type': '#microsoft.graph.directoryRole', id: 'r1' },
+        ],
+      },
+    ]);
+
+    await getGroups(fakeConfig, 'token');
+    const ids = await entraIdAdapter.getAllGroupIds?.(fakeConfig, 'token');
+
+    expect(ids).toEqual(['g1']);
+    expect(calls().map((url) => new URL(url).pathname)).toEqual([
+      '/v1.0/me/memberOf',
+      '/v1.0/me/transitiveMemberOf',
+    ]);
+  });
+
   it('reads a single page when no nextLink is present', async () => {
     const { calls } = stubGraphPages([{ value: [group('only')] }]);
 

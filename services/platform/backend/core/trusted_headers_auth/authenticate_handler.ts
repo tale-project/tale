@@ -9,7 +9,7 @@ export interface TrustedTeamEntry {
  * Parse the teams header value into structured entries.
  * Accepted formats, comma-separated: "Name One, Name Two" (the plain group
  * list most authenticating proxies emit) or "id1:Name One, id2:Name Two".
- * Teams are matched and created by NAME; a bare entry is its own id.
+ * The id is what an admin links to a team; a bare entry is its own id.
  * Exported for the 0.5 runtime's twin route.
  */
 export function parseTeamsHeader(value: string): TrustedTeamEntry[] | null {

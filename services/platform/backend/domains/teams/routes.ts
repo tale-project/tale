@@ -144,8 +144,8 @@ export function createTeamRoutes(deps: { sql: Sql; auth: Auth }): Hono<OrgEnv> {
 
   // Org teams listing (0.4 `listOrgTeams`): admins see EVERY team, other
   // members their own — the settings Teams page's read. `synced` marks a
-  // team an identity provider provisions (SSO group sync / SCIM), whose
-  // membership the provider owns.
+  // team SCIM provisions, whose membership the provider owns. A team the old
+  // SSO sync created is not one: nothing syncs it any more.
   app.get('/', async (c) => {
     const role = c.get('orgMember').role;
     const userId = c.get('sessionBundle').user.id;
@@ -164,9 +164,6 @@ export function createTeamRoutes(deps: { sql: Sql; auth: Auth }): Hono<OrgEnv> {
                AS "memberCount",
              t."createdAt"::text AS "createdAt",
              EXISTS (
-               SELECT 1 FROM app.sso_synced_teams s
-               WHERE s.org_id = t."organizationId" AND s.team_id = t."id"
-             ) OR EXISTS (
                SELECT 1 FROM app.sso_provisioning_links l
                WHERE l.org_id = t."organizationId" AND l.internal_id = t."id"
                  AND l.resource_type = 'Group'

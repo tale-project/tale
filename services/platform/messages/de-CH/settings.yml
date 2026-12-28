@@ -18,7 +18,6 @@ dataResidency:
           Das läuft im Hintergrund und kann bei grossen Dateibeständen eine
           Weile dauern.
 enterpriseSso:
-  excludeGroupsLabel: Gruppen ausschliessen
   embedding:
     toggleHelp: Ausgeschaltet bleibt jede Seite ausserhalb von Frames; die Liste
       unten bleibt erhalten.

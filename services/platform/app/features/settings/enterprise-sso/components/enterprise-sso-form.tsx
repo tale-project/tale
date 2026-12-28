@@ -136,8 +136,6 @@ interface SsoFormData {
   defaultRole: PlatformRole;
   autoRole: boolean;
   roleMappingRules: RoleMappingRule[];
-  autoTeam: boolean;
-  excludeGroups: string;
 }
 
 const ROLE_RULE_SOURCES = [
@@ -188,8 +186,6 @@ const EMPTY_FORM_DATA: SsoFormData = {
   defaultRole: 'member',
   autoRole: false,
   roleMappingRules: [],
-  autoTeam: false,
-  excludeGroups: '',
 };
 
 const isOidcProtocol = (p: UiProtocol): p is Exclude<UiProtocol, 'saml'> =>
@@ -334,8 +330,6 @@ export function EnterpriseSsoForm({
             matchBy: z.literal('id').optional(),
           }),
         ),
-        autoTeam: z.boolean(),
-        excludeGroups: z.string(),
       })
       .superRefine((data, ctx) => {
         const req = (field: keyof SsoFormData) => {
@@ -518,8 +512,6 @@ export function EnterpriseSsoForm({
       defaultRole: config.provisioning.defaultRole,
       autoRole: config.provisioning.autoProvisionRole,
       roleMappingRules: config.provisioning.roleMappingRules,
-      autoTeam: config.provisioning.autoProvisionTeam,
-      excludeGroups: config.provisioning.excludeGroups.join(', '),
     };
   }, [config, defaultDisplayNames, revealedClientId]);
 
@@ -536,11 +528,6 @@ export function EnterpriseSsoForm({
         roleMappingRules: values.roleMappingRules.filter((r) =>
           r.pattern.trim(),
         ),
-        autoProvisionTeam: values.autoTeam,
-        excludeGroups: values.excludeGroups
-          .split(',')
-          .map((g) => g.trim())
-          .filter(Boolean),
       };
       const scopeList = values.scopes.split(/\s+/).filter(Boolean);
 
@@ -1429,32 +1416,6 @@ export function EnterpriseSsoForm({
                   />
                 </div>
               )}
-              <Controller
-                control={control}
-                name="autoTeam"
-                render={({ field }) => (
-                  <SettingsToggleRow
-                    className="py-5"
-                    label={t('enterpriseSso.autoTeamLabel')}
-                    description={t('enterpriseSso.autoTeamDescription')}
-                    // `false` until `data` loads so the Switch stays controlled
-                    // from the first render (no uncontrolled→controlled warning).
-                    checked={field.value ?? false}
-                    onCheckedChange={field.onChange}
-                  />
-                )}
-              />
-              <SettingsFieldRow
-                label={t('enterpriseSso.excludeGroupsLabel')}
-                description={t('enterpriseSso.excludeGroupsHelp')}
-              >
-                <Input
-                  id="sso-exclude-groups"
-                  aria-label={t('enterpriseSso.excludeGroupsLabel')}
-                  {...register('excludeGroups')}
-                  wrapperClassName="w-full"
-                />
-              </SettingsFieldRow>
             </SettingsFieldList>
           </SettingsSection>
 

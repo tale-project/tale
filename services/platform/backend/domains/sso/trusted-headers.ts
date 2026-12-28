@@ -31,7 +31,7 @@ import {
   touchTrustedHeaderKeyLastUsed,
 } from '../trusted_headers/service.ts';
 import { anchorTwoFactorGraceOnSignIn } from '../two_factor/service.ts';
-import { syncTeamsFromGroupNames } from './service.ts';
+import { syncTeamsFromGroupLinks } from './team-sync.ts';
 
 /**
  * Trusted-headers authentication, organization mode — the hand-off door an
@@ -45,8 +45,8 @@ import { syncTeamsFromGroupNames } from './service.ts';
  * organization onto the SESSION row (`trustedRole` + `trustedOrganizationId`):
  * the proxy is the role authority for that organization only, and the org
  * middleware applies the override at read time for that organization only.
- * The header-borne TEAMS become real memberships through the same
- * provenance-scoped group→team sync the SSO sign-in uses.
+ * The header-borne TEAMS become real memberships through the group links an
+ * admin made, by team id, with the same sync the SSO sign-in uses.
  *
  * The org-binding contract of the SSO door holds here too: a key signs in
  * members the organization already has and JIT-creates users NEW to the
@@ -90,9 +90,9 @@ export async function trustedHeadersAuthenticate(
     /**
      * The proxy's team assertion — `null` when the teams header is absent
      * (teams stay whatever an admin manages), an array (possibly empty) when
-     * it is present. Present means authoritative: the names are mirrored
-     * onto org teams through `syncTeamsFromGroupNames`, which grants what
-     * the header carries and revokes only what an earlier sync granted.
+     * it is present. Present means authoritative: the person joins the teams
+     * linked to these ids (`syncTeamsFromGroupLinks`) and leaves those only
+     * a link to another id granted. The names decide nothing.
      */
     teams: { id: string; name: string }[] | null;
     /**
@@ -268,17 +268,16 @@ export async function trustedHeadersAuthenticate(
   });
 
   // The proxy's team assertion, mirrored onto real team memberships AFTER
-  // the session committed — the sync tolerates a failed group by design
+  // the session committed — the sync tolerates a failed team by design
   // (a poisoned transaction would not), and a sync problem must not cost
   // the sign-in, exactly as on the SSO door.
   if (args.teams !== null) {
     try {
-      const syncResult = await syncTeamsFromGroupNames(sql, {
+      const syncResult = await syncTeamsFromGroupLinks(sql, {
         userId: result.userId,
         userEmail: email,
         organizationId: result.organizationId,
-        groupNames: args.teams.map((team) => team.name),
-        excludeGroups: [],
+        groupIds: args.teams.map((team) => team.id),
       });
       if (syncResult.errors.length > 0) {
         console.warn('[trusted_headers] team sync errors:', syncResult.errors);

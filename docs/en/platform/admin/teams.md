@@ -31,7 +31,7 @@ A person can belong to more than one team. Their access can come from several te
 
 Notifications follow the same rule. Someone who can no longer open a project gets no new notifications or emails about its tasks, not even about the tasks they watch. What they were already told stays in their notifications. If they regain access, the tasks they watch notify them again.
 
-A team your identity provider provisions shows **Synced** in the list. The provider owns its name and members: the edit dialog shows them read-only, because a local change would be undone by the next synchronization. You can still delete such a team locally; the provider may recreate it.
+A team your identity provider provisions through SCIM shows **Synced** in the list. The provider owns its name and members: the edit dialog shows them read-only, because a local change would be undone by the next synchronization. You can still delete such a team locally; the provider may recreate it.
 
 <Tip>
 

@@ -2569,8 +2569,6 @@ describe('generic OpenID Connect sign-in', () => {
           autoProvisionRole: false,
           defaultRole: 'member',
           roleMappingRules: [],
-          autoProvisionTeam: false,
-          excludeGroups: [],
         },
       });
     }));
@@ -2590,6 +2588,8 @@ describe('generic OpenID Connect sign-in', () => {
       });
       expect(body).not.toHaveProperty('claimMappings');
       expect(body).not.toHaveProperty('tenantId');
+      expect(body).not.toHaveProperty('autoProvisionTeam');
+      expect(body).not.toHaveProperty('excludeGroups');
     }));
 
   test('reports SSO as enabled and never echoes the credentials', async () =>

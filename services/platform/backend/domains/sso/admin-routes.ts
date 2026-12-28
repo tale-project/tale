@@ -59,8 +59,6 @@ const provisioningSchema = z.object({
   autoProvisionRole: z.boolean(),
   defaultRole: platformRoleSchema,
   roleMappingRules: z.array(roleMappingRuleSchema).max(100),
-  autoProvisionTeam: z.boolean(),
-  excludeGroups: z.array(z.string().max(200)).max(200),
 });
 const optionalAttributeMapping = attributeMappingSchema.optional();
 /** The group's ID is kept exactly as the provider sends it, never trimmed.

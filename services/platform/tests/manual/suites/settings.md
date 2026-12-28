@@ -258,7 +258,7 @@ Restore any toggled setting after the run.
   the server refuses it too (a failed save toasts
   `settings.teams.membershipChangesFailed`); the new member count — and a name
   changed in the same save — show in the row **without a reload** and survive
-  one. A team an identity provider provisions (needs SSO group sync or SCIM)
+  one. A team an identity provider provisions (needs SCIM)
   carries the **Synced** badge (`settings.teams.syncedBadge`) and opens the
   dialog read-only with the notice (`settings.teams.syncedNotice`); its
   **Delete** still works.

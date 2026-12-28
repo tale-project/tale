@@ -212,8 +212,6 @@ const provisioning = {
   autoProvisionRole: false,
   defaultRole: 'member',
   roleMappingRules: [],
-  autoProvisionTeam: false,
-  excludeGroups: [],
 };
 /** Whether a stored connection is the managed Entra one: written by this CLI
  * for a tenant, under its display name. */

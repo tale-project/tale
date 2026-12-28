@@ -175,7 +175,10 @@ import { checkSandboxRetiredTablesDropped } from './domains/sandbox/retired-tabl
 import { checkWorkspaceCleanup } from './domains/sandbox/workspace-cleanup.integration.ts';
 import { checkSandboxDevices } from './domains/sandbox_devices/devices.integration.ts';
 import { checkSkillUploadAudience } from './domains/skills/upload-audience.integration.ts';
-import { checkSsoGroupLinks } from './domains/sso/group-links.integration.ts';
+import {
+  checkSsoGroupLinks,
+  plantLinkedTeam,
+} from './domains/sso/group-links.integration.ts';
 import { checkAgentTaskMetadata } from './domains/tasks/agent-metadata.integration.ts';
 import { checkAgentTaskReadTools } from './domains/tasks/agent-read-tools.integration.ts';
 import { checkAgentTaskReviewRouting } from './domains/tasks/agent-review-routing.integration.ts';
@@ -21816,8 +21819,8 @@ async function checkRestPagination(
  * connection file on disk → discover → authorize (PKCE challenge in the
  * IdP redirect, signed state) → callback (code exchange against a fake
  * OIDC IdP verifying the PKCE verifier, userinfo) → user/account/member
- * provisioned with the group-mapped role → team synced → session cookie
- * that Better Auth accepts → re-login syncing role + team churn.
+ * provisioned with the group-mapped role → the linked team joined → session
+ * cookie that Better Auth accepts → re-login syncing role + team churn.
  */
 async function checkSsoLogin(
   sql: Sql,
@@ -21906,34 +21909,48 @@ async function checkSsoLogin(
     const configRoot = process.env.TALE_CONFIG_DIR ?? '';
     const ssoDir = resolveSsoDir(orgSlug);
     await mkdir(ssoDir, { recursive: true });
+    const connectionYaml = serializeSsoConnectionYaml({
+      enabled: true,
+      protocol: 'oidc',
+      displayName: 'Itest IdP',
+      oidc: {
+        providerId: 'generic-oidc',
+        issuer: idpBase,
+        scopes: ['openid', 'profile', 'email'],
+        pkce: true,
+      },
+      provisioning: {
+        autoProvisionRole: true,
+        defaultRole: 'member',
+        roleMappingRules: [
+          {
+            source: 'group',
+            pattern: 'Ops',
+            targetRole: 'developer',
+            matchBy: 'id',
+          },
+        ],
+      },
+    });
+    // The file still holds the settings of the old sync by name, switched on:
+    // they must change nothing.
     await writeFile(
       path.join(ssoDir, 'connection.yml'),
-      serializeSsoConnectionYaml({
-        enabled: true,
-        protocol: 'oidc',
-        displayName: 'Itest IdP',
-        oidc: {
-          providerId: 'generic-oidc',
-          issuer: idpBase,
-          scopes: ['openid', 'profile', 'email'],
-          pkce: true,
-        },
-        provisioning: {
-          autoProvisionRole: true,
-          defaultRole: 'member',
-          roleMappingRules: [
-            {
-              source: 'group',
-              pattern: 'Ops',
-              targetRole: 'developer',
-              matchBy: 'id',
-            },
-          ],
-          autoProvisionTeam: true,
-          excludeGroups: ['Everyone'],
-        },
-      }),
+      connectionYaml.replace(
+        /^provisioning:\n/m,
+        'provisioning:\n  autoProvisionTeam: true\n  excludeGroups:\n    - Ops\n',
+      ),
     );
+    const opsTeamId = await plantLinkedTeam(sql, orgId, 'Ops', 'Ops');
+    await plantLinkedTeam(sql, orgId, 'Finance', 'Finance');
+    const countTeams = async (): Promise<number> =>
+      (
+        await sql<{ count: number }[]>`
+          SELECT count(*)::int AS count FROM "team"
+          WHERE "organizationId" = ${orgId}
+        `
+      )[0]?.count ?? -1;
+    const teamsBeforeLogin = await countTeams();
     await writeFile(
       path.join(ssoDir, 'connection.secrets.json'),
       JSON.stringify({
@@ -21985,6 +22002,7 @@ async function checkSsoLogin(
     };
 
     const first = await loginRound();
+    const teamsAfterLogin = await countTeams();
     // The minted cookie must satisfy Better Auth itself.
     const sessionBody = z
       .looseObject({
@@ -22011,13 +22029,10 @@ async function checkSsoLogin(
     `;
     const firstPkce = pkceVerified;
 
-    // Structures the org manages ELSEWHERE, built between the two logins: an
-    // admin-curated team, an admin team named after an EXCLUDED group, and a
-    // SCIM-provisioned team (Group link row) — each with the SSO user as a
-    // member. The second login's reconcile must leave every one of them
-    // intact: the prune used to remove the user from every org team missing
-    // from the claim and delete the emptied team (admin-built and SCIM teams
-    // vanished on a routine login).
+    // Memberships the org manages ELSEWHERE, built between the two logins: an
+    // admin's team, an admin's team that carries the name of a group nothing
+    // links, and a SCIM-provisioned team. The second login must leave each
+    // of them intact.
     const ssoUserRows = await sql<{ id: string }[]>`
       SELECT "id" FROM "user" WHERE "email" = 'sso.user@door.test'
     `;
@@ -22062,9 +22077,8 @@ async function checkSsoLogin(
         AND m."organizationId" = ${orgId}
       WHERE u."email" = 'sso.user@door.test'
     `;
-    const opsTeamGone = await sql<{ id: string }[]>`
-      SELECT "id" FROM "team"
-      WHERE "organizationId" = ${orgId} AND "name" = 'Ops'
+    const opsTeamKept = await sql<{ id: string }[]>`
+      SELECT "id" FROM "team" WHERE "id" = ${opsTeamId}
     `;
     const curatedAfter = await sql<
       { id: string; name: string; members: string }[]
@@ -22077,28 +22091,23 @@ async function checkSsoLogin(
       WHERE t."id" IN (${boardTeamId}, ${everyoneTeamId}, ${scimTeamId})
       ORDER BY t."name"
     `;
-    // Provenance after the churn: Finance (created this round) is the sync's;
-    // Ops was the sync's and is gone with its row; nothing curated is claimed.
-    const provenance = await sql<
-      { teams: string | null; memberships: string | null }[]
-    >`
-      SELECT
-        (SELECT string_agg(t."name", ',' ORDER BY t."name")
-         FROM app.sso_synced_teams s JOIN "team" t ON t."id" = s.team_id
-         WHERE s.org_id = ${orgId}) AS teams,
-        (SELECT string_agg(t."name", ',' ORDER BY t."name")
-         FROM app.sso_synced_team_members s
-         JOIN "team" t ON t."id" = s.team_id
-         WHERE s.org_id = ${orgId} AND s.user_id = ${ssoUserId}) AS memberships
+    // The grants after the churn: Finance alone, on the membership it gave.
+    const grants = await sql<{ teams: string | null }[]>`
+      SELECT string_agg(t."name", ',' ORDER BY t."name") AS teams
+      FROM app.sso_group_team_link_grants g
+      JOIN "teamMember" tm ON tm."id" = g.team_member_id
+      JOIN "team" t ON t."id" = tm."teamId"
+      WHERE g.org_id = ${orgId} AND g.user_id = ${ssoUserId}
     `;
     record(
-      'SSO team sync prunes only what it created (admin, excluded, SCIM teams survive)',
-      curatedAfter.length === 3 &&
+      'SSO team sync follows the group links alone: no team made or deleted, other memberships survive',
+      teamsBeforeLogin > 0 &&
+        teamsAfterLogin === teamsBeforeLogin &&
+        curatedAfter.length === 3 &&
         curatedAfter.every((t) => t.members === '1') &&
-        opsTeamGone.length === 0 &&
-        provenance[0]?.teams === 'Finance' &&
-        provenance[0]?.memberships === 'Finance',
-      `curated=${curatedAfter.map((t) => `${t.name}:${t.members}`).join(' ')} (want Board:1 Everyone:1 Scim Managed:1), opsReaped=${opsTeamGone.length === 0}, provenance teams=${provenance[0]?.teams} memberships=${provenance[0]?.memberships} (want Finance/Finance)`,
+        opsTeamKept.length === 1 &&
+        grants[0]?.teams === 'Finance',
+      `teams=${teamsBeforeLogin}→${teamsAfterLogin}, curated=${curatedAfter.map((t) => `${t.name}:${t.members}`).join(' ')} (want Board:1 Everyone:1 Scim Managed:1), opsKept=${opsTeamKept.length === 1}, grants=${grants[0]?.teams} (want Finance)`,
     );
 
     // --- third round: the IdP breaks mid-exchange --------------------------
@@ -22158,9 +22167,8 @@ async function checkSsoLogin(
         pkceVerified &&
         rows2[0]?.role === 'member' &&
         rows2[0]?.teams === 'Board,Everyone,Finance,Scim Managed' &&
-        opsTeamGone.length === 0 &&
         aliasRes.status === 302,
-      `authorize=${first.authorizeStatus} idp=${first.idpHost} pkce=${firstPkce}, callback=${first.callbackStatus}→${first.location.includes('/dashboard') ? 'dashboard' : first.location}, session=${sessionBody.success ? (sessionBody.data.user?.email ?? 'none') : 'ERR'}, first role/teams=${rows1[0]?.role}/${rows1[0]?.teams} (want developer/Ops), second role/teams=${rows2[0]?.role}/${rows2[0]?.teams} (want member/Board,Everyone,Finance,Scim Managed), opsReaped=${opsTeamGone.length === 0}, alias=${aliasRes.status}`,
+      `authorize=${first.authorizeStatus} idp=${first.idpHost} pkce=${firstPkce}, callback=${first.callbackStatus}→${first.location.includes('/dashboard') ? 'dashboard' : first.location}, session=${sessionBody.success ? (sessionBody.data.user?.email ?? 'none') : 'ERR'}, first role/teams=${rows1[0]?.role}/${rows1[0]?.teams} (want developer/Ops), second role/teams=${rows2[0]?.role}/${rows2[0]?.teams} (want member/Board,Everyone,Finance,Scim Managed), alias=${aliasRes.status}`,
     );
 
     // --- the completion must arrive in the browser that started it ---------
@@ -22339,8 +22347,6 @@ async function checkSamlLogin(
               matchBy: 'id',
             },
           ],
-          autoProvisionTeam: true,
-          excludeGroups: ['Everyone'],
         },
       }),
     );
@@ -22497,6 +22503,7 @@ async function checkSamlLogin(
         }).toString(),
       });
 
+    await plantLinkedTeam(sql, orgId, 'SamlOps', 'SamlOps');
     const okRes = await postAssertion(
       buildResponse({
         id: '_itestsaml1',
@@ -22534,7 +22541,7 @@ async function checkSamlLogin(
         cookie.includes('better-auth.session_token=') &&
         session.success &&
         session.data.user?.email === 'saml.user@door.test' &&
-        // The mapped group decides the role; `Everyone` is excluded from teams.
+        // The mapped group decides the role; nothing links `Everyone`.
         provisioned[0]?.role === 'developer' &&
         provisioned[0].teams === 'SamlOps',
       `acs=${okRes.status}→${okRes.headers.get('location') ?? ''}, cookie=${cookie.includes('better-auth.session_token=')}, session=${session.success ? (session.data.user?.email ?? 'none') : 'ERR'}, role/teams=${provisioned[0]?.role}/${provisioned[0]?.teams} (want developer/SamlOps)`,
@@ -22787,8 +22794,6 @@ async function checkSamlLogin(
               matchBy: 'id',
             },
           ],
-          autoProvisionTeam: true,
-          excludeGroups: ['Everyone'],
         },
       }),
     );
@@ -22825,8 +22830,8 @@ async function checkSamlLogin(
 }
 
 /**
- * The Entra ID lane end to end: authorize → token → the three Microsoft Graph
- * reads (`/me`, `/me/memberOf`, `/me/appRoleAssignments`) → provisioning.
+ * The Entra ID lane end to end: authorize → token → the Microsoft Graph
+ * reads (`/me`, `/me/transitiveMemberOf`) → provisioning.
  * Graph has no sandbox, so the probe answers for it: `globalThis.fetch` is
  * wrapped for the two Microsoft hosts ONLY and passes everything else
  * through, which is exactly the seam a live tenant would occupy.
@@ -22851,6 +22856,7 @@ async function checkEntraLogin(
   const realFetch = globalThis.fetch;
   const graphCalls: string[] = [];
   let graphAuthorization = '';
+  let groupsFail = false;
 
   const fetchStub = async (
     input: Parameters<typeof globalThis.fetch>[0],
@@ -22884,9 +22890,16 @@ async function checkEntraLogin(
     }
     graphCalls.push(new URL(url).pathname);
     graphAuthorization = new Headers(init?.headers).get('authorization') ?? '';
-    if (url.includes('/me/memberOf')) {
+    if (url.includes('/me/transitiveMemberOf')) {
+      if (groupsFail) return new Response('throttled', { status: 503 });
       return json({
         value: [
+          // Held only through `EntraOps`, which sits in it.
+          {
+            '@odata.type': '#microsoft.graph.group',
+            id: 'g-parent',
+            displayName: 'EntraAll',
+          },
           {
             '@odata.type': '#microsoft.graph.group',
             id: 'g-1',
@@ -22953,8 +22966,6 @@ async function checkEntraLogin(
               targetRole: 'developer',
             },
           ],
-          autoProvisionTeam: true,
-          excludeGroups: ['Everyone'],
         },
       }),
     );
@@ -22966,21 +22977,30 @@ async function checkEntraLogin(
       }),
     );
 
-    const authorizeRes = await fetch(
-      `${base}/api/sso/authorize?organizationId=${orgId}`,
-      { redirect: 'manual' },
-    );
-    const authorizeLocation = authorizeRes.headers.get('location') ?? '';
-    const authorizeUrl =
-      authorizeLocation === '' ? null : new URL(authorizeLocation);
-    const state = authorizeUrl?.searchParams.get('state') ?? '';
-    const callbackRes = await fetch(
-      `${base}/api/sso/callback?code=itest-entra-code&state=${encodeURIComponent(state)}`,
-      {
-        redirect: 'manual',
-        headers: { cookie: cookieHeaderFrom(authorizeRes) },
-      },
-    );
+    await plantLinkedTeam(sql, orgId, 'g-1', 'Entra direct');
+    await plantLinkedTeam(sql, orgId, 'g-parent', 'Entra nested');
+    // A group's name is not its ID: this link must match nothing.
+    await plantLinkedTeam(sql, orgId, 'EntraOps', 'Entra by name');
+    const signIn = async () => {
+      const authorizeRes = await fetch(
+        `${base}/api/sso/authorize?organizationId=${orgId}`,
+        { redirect: 'manual' },
+      );
+      const authorizeLocation = authorizeRes.headers.get('location') ?? '';
+      const authorizeUrl =
+        authorizeLocation === '' ? null : new URL(authorizeLocation);
+      const state = authorizeUrl?.searchParams.get('state') ?? '';
+      const callbackRes = await fetch(
+        `${base}/api/sso/callback?code=itest-entra-code&state=${encodeURIComponent(state)}`,
+        {
+          redirect: 'manual',
+          headers: { cookie: cookieHeaderFrom(authorizeRes) },
+        },
+      );
+      return { authorizeRes, authorizeLocation, authorizeUrl, callbackRes };
+    };
+    const { authorizeRes, authorizeLocation, authorizeUrl, callbackRes } =
+      await signIn();
     const cookie = mergeCookieHeader('', callbackRes);
     const session = z
       .looseObject({
@@ -22993,7 +23013,7 @@ async function checkEntraLogin(
           })
         ).json(),
       );
-    const provisioned = await sql<{ role: string; teams: string | null }[]>`
+    const readProvisioned = () => sql<{ role: string; teams: string | null }[]>`
       SELECT m."role",
              (SELECT string_agg(t."name", ',' ORDER BY t."name")
               FROM "teamMember" tm JOIN "team" t ON t."id" = tm."teamId"
@@ -23003,6 +23023,11 @@ async function checkEntraLogin(
         AND m."organizationId" = ${orgId}
       WHERE u."email" = 'entra.user@door.test'
     `;
+    const provisioned = await readProvisioned();
+    // The group lookup fails at the next sign-in: it succeeds, and the teams stay.
+    groupsFail = true;
+    const unknownGroups = await signIn();
+    const afterUnknown = await readProvisioned();
 
     record(
       'Entra ID: Graph identity and groups + ID-token app roles drive provisioning',
@@ -23021,15 +23046,21 @@ async function checkEntraLogin(
         // not break the sign-in.
         session.data.user?.email === 'entra.user@door.test' &&
         graphCalls.includes('/v1.0/me') &&
-        graphCalls.includes('/v1.0/me/memberOf') &&
+        graphCalls.includes('/v1.0/me/transitiveMemberOf') &&
+        // No role rule names a group, so the direct groups are not asked for.
+        !graphCalls.includes('/v1.0/me/memberOf') &&
         !graphCalls.includes('/v1.0/me/appRoleAssignments') &&
         graphAuthorization === 'Bearer itest-graph-token' &&
         // The app-role Value in this application's ID token decides the role,
-        // without broader Graph app-role permissions; the directory ROLE is not a
-        // group, and `Everyone` is excluded — so exactly one team.
+        // without broader Graph app-role permissions; the teams are those
+        // linked to a held group's object ID, nested groups included.
         provisioned[0]?.role === 'developer' &&
-        provisioned[0].teams === 'EntraOps',
-      `authorize=${authorizeRes.status}→${authorizeUrl?.pathname ?? authorizeLocation}, userRead=${(authorizeUrl?.searchParams.get('scope') ?? '').includes('User.Read')}, callback=${callbackRes.status}, session=${session.success ? (session.data.user?.email ?? 'none') : 'ERR'}, graph=${graphCalls.join('|')}, auth=${graphAuthorization}, role/teams=${provisioned[0]?.role}/${provisioned[0]?.teams} (want developer/EntraOps)`,
+        provisioned[0].teams === 'Entra direct,Entra nested' &&
+        cookieHeaderFrom(unknownGroups.callbackRes).includes(
+          'better-auth.session_token=',
+        ) &&
+        afterUnknown[0]?.teams === provisioned[0].teams,
+      `authorize=${authorizeRes.status}→${authorizeUrl?.pathname ?? authorizeLocation}, userRead=${(authorizeUrl?.searchParams.get('scope') ?? '').includes('User.Read')}, callback=${callbackRes.status}, session=${session.success ? (session.data.user?.email ?? 'none') : 'ERR'}, graph=${graphCalls.join('|')}, auth=${graphAuthorization}, role/teams=${provisioned[0]?.role}/${provisioned[0]?.teams} (want developer/Entra direct,Entra nested), after a failed group lookup=${afterUnknown[0]?.teams}`,
     );
   } finally {
     globalThis.fetch = realFetch;
@@ -23552,7 +23583,7 @@ async function checkTrustedHeaders(
     'Remote-Email': email,
     'Remote-Name': 'Proxy User',
     'Remote-Role': role,
-    'Remote-Teams': 't-fin:Finance, t-ops:Operations',
+    'Remote-Teams': 't-fin:Finance, t-ops:Operations, t-none:Board',
   });
   const sessionEmail = async (
     sessionCookie: string,
@@ -23585,6 +23616,8 @@ async function checkTrustedHeaders(
     return parsed.success && isProxiedSession(parsed.data.session);
   };
   const proxyEmail = 'proxy.user@door.test';
+  await plantLinkedTeam(sql, orgId, 't-fin', 'Proxy Finance');
+  await plantLinkedTeam(sql, orgId, 't-ops', 'Proxy Operations');
 
   const noKey = await door(identity(proxyEmail, 'member'));
   const badKey = await door({
@@ -23615,17 +23648,15 @@ async function checkTrustedHeaders(
     JOIN "session" s ON s."userId" = u."id"
     WHERE u."email" = ${proxyEmail}
   `;
-  // The teams header is mirrored onto teamMember rows in the key's
-  // organization, with the sync's provenance so a later header can revoke
-  // exactly what it granted.
+  // The ids of the teams header join the person to the teams linked to them,
+  // each with its grant; the names it carries match nothing.
   const teamNames = (
     await sql<{ name: string }[]>`
       SELECT t."name" FROM "teamMember" tm
       JOIN "team" t ON t."id" = tm."teamId"
       JOIN "user" u ON u."id" = tm."userId"
-      JOIN app.sso_synced_team_members p
-        ON p.team_id = t."id" AND p.user_id = u."id"
-        AND p.org_id = t."organizationId"
+      JOIN app.sso_group_team_link_grants g
+        ON g.team_member_id = tm."id" AND g.user_id = u."id"
       WHERE u."email" = ${proxyEmail} AND t."organizationId" = ${orgId}
       ORDER BY t."name"
     `
@@ -23755,7 +23786,7 @@ async function checkTrustedHeaders(
       landed[0]?.trustedRole === 'editor' &&
       landed[0]?.trustedOrganizationId === orgId &&
       landed[0]?.activeOrganizationId === orgId &&
-      teamNames.join(',') === 'Finance,Operations' &&
+      teamNames.join(',') === 'Proxy Finance,Proxy Operations' &&
       refusedAsEditor.status === 403 &&
       viaHeader.status === 302 &&
       viaHeader.cookie === first.cookie &&
@@ -34670,8 +34701,6 @@ async function checkSsoAdminSurface(
         matchBy: 'id',
       },
     ],
-    autoProvisionTeam: false,
-    excludeGroups: [],
   };
 
   // The sign-in check left a connection on file — the view reflects it.
@@ -36360,8 +36389,6 @@ async function checkOauthAppSsoReuse(
           autoProvisionRole: false,
           defaultRole: 'member',
           roleMappingRules: [],
-          autoProvisionTeam: false,
-          excludeGroups: [],
         },
       }),
     );

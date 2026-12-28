@@ -61,8 +61,6 @@ Both IdP-initiated and Tale-initiated SAML are supported. For a sign-in started 
 | --- | --- |
 | **Default role** | Role for newly provisioned members when no role rule matches; initially Member. |
 | **Auto-assign roles from the IdP** | Maps groups, app roles, job titles, or claims to Tale roles. Review who could match an Admin rule before enabling it. |
-| **Sync IdP groups to teams** | Creates or joins teams from group membership at sign-in. |
-| **Exclude groups** | Comma-separated group names to leave out of team sync. |
 
 Role rules are checked from top to bottom, and the first rule that matches decides the role. A person who matches several rules — for example, someone with both an `Administrator` and an `Employee` app role — gets the role of the rule higher in the list, not automatically the most privileged one. Put the most privileged rules first: drag a rule by its handle or use its **Move up** and **Move down** arrows, then save.
 
@@ -72,7 +70,11 @@ Group rules saved before Tale matched by ID keep working by name and are marked 
 
 A **Claim** rule reads the value at its **Claim path**, where dots lead into nested claims, as in `realm_access.roles`. Tale first looks for the name as written, so a claim or SAML attribute whose own name contains dots, such as `https://example.com/roles` or `urn:oid:1.3.6.1.4.1.5923.1.1.1.1`, is read whole. A rule whose claim the sign-in does not carry matches no one, and the next rule is checked.
 
-Team sync removes memberships it previously granted when groups disappear and deletes teams it created once empty. It preserves memberships created manually or through SCIM, and leaves excluded groups alone. See [teams](/platform/admin/teams) for manual membership management.
+Teams follow links between an IdP group and a team, never names. At sign-in, a person joins the teams linked to the groups they hold, and leaves a team that a link gave them once none of their groups is linked to it. Tale creates and deletes no team at sign-in, ignores a group without a link, and never removes a membership that you or SCIM gave. The settings page cannot make these links yet, so manage [team members](/platform/admin/teams) by hand or through SCIM until it does.
+
+A link compares the same group ID as an **IdP group** rule. For Entra, groups nested in other groups count for teams, while role rules read direct memberships only. If Tale cannot read the groups, or the IdP leaves them out because there are too many, team memberships stay as they are.
+
+Earlier versions matched teams by group name, with the settings **Sync IdP groups to teams** and **Exclude groups**. Both are gone and no longer have any effect. The teams and memberships they created stay, and you manage them like any other team.
 
 ## Provision members through SCIM
 

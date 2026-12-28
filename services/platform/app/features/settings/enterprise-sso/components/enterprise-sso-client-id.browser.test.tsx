@@ -33,8 +33,6 @@ const config: SsoConnectionView = {
     autoProvisionRole: true,
     defaultRole: 'member',
     roleMappingRules: [],
-    autoProvisionTeam: true,
-    excludeGroups: [],
   },
   scim: {
     enabled: true,

@@ -24,6 +24,7 @@ const { fakeAdapter } = vi.hoisted(() => ({
     getUserInfo: vi.fn(),
     getAppRoles: vi.fn(),
     getGroups: vi.fn(),
+    getAllGroupIds: vi.fn(),
     validateConfig: vi.fn(),
   },
 }));
@@ -284,7 +285,6 @@ describe('ssoCallbackHandler — a refused provisioning is audited', () => {
         issuer: 'https://idp.example.test',
         scopes: ['openid'],
         autoProvisionRole: false,
-        autoProvisionTeam: false,
         roleMappingRules: [],
       }),
       runAction: vi
@@ -598,6 +598,9 @@ describe('ssoCallbackHandler — app roles and claims come from the ID token', (
     name: 'Admin One',
     roles: ['Administrator'],
   };
+  const GROUP_RULE = [
+    { source: 'group', matchBy: 'id', pattern: 'id-ops', targetRole: 'admin' },
+  ];
   const segment = (value: unknown): string =>
     Buffer.from(JSON.stringify(value)).toString('base64url');
   const ID_TOKEN = `${segment({ alg: 'RS256' })}.${segment(ID_TOKEN_CLAIMS)}.sig`;
@@ -642,7 +645,6 @@ describe('ssoCallbackHandler — app roles and claims come from the ID token', (
         issuer: 'https://idp.example.test',
         scopes: ['openid'],
         autoProvisionRole: true,
-        autoProvisionTeam: false,
         roleMappingRules: [
           { source: 'appRole', pattern: 'Administrator', targetRole: 'admin' },
         ],
@@ -789,13 +791,98 @@ describe('ssoCallbackHandler — app roles and claims come from the ID token', (
 
   it('hands over no group IDs when the group fetch fails', async () => {
     fakeAdapter.getGroups.mockRejectedValue(new Error('Graph API error: 403'));
-    const { ctx, runAction } = provisioningCtx({ autoProvisionTeam: true });
+    const { ctx, runAction } = provisioningCtx({
+      roleMappingRules: GROUP_RULE,
+    });
 
     await completeLogin(ctx);
 
     expect(runAction.mock.calls[1]?.[1]).toMatchObject({
       groups: undefined,
       groupIds: undefined,
+    });
+  });
+
+  it('gives team sync the nested groups and role rules the direct ones [SSO-R6]', async () => {
+    fakeAdapter.getGroups.mockResolvedValue([{ id: 'id-ops', name: 'Ops' }]);
+    fakeAdapter.getAllGroupIds.mockResolvedValue(['id-ops', 'id-parent']);
+    const { ctx, runAction } = provisioningCtx({
+      hasGroupLinks: true,
+      roleMappingRules: GROUP_RULE,
+    });
+
+    await completeLogin(ctx);
+
+    expect(runAction.mock.calls[1]?.[1]).toMatchObject({
+      groupIds: ['id-ops'],
+      teamGroupIds: ['id-ops', 'id-parent'],
+    });
+  });
+
+  it('asks for no groups when no link and no group rule needs them', async () => {
+    const { ctx, runAction } = provisioningCtx({ hasGroupLinks: false });
+
+    await completeLogin(ctx);
+
+    expect(fakeAdapter.getGroups).not.toHaveBeenCalled();
+    expect(fakeAdapter.getAllGroupIds).not.toHaveBeenCalled();
+    expect(runAction.mock.calls[1]?.[1]).toMatchObject({
+      teamGroupIds: undefined,
+    });
+  });
+
+  it('leaves the groups of team sync unknown when their lookup fails [SSO-R8]', async () => {
+    fakeAdapter.getAllGroupIds.mockRejectedValue(new Error('Graph 403'));
+    const { ctx, runAction } = provisioningCtx({ hasGroupLinks: true });
+
+    await completeLogin(ctx);
+
+    expect(runAction).toHaveBeenCalledTimes(2);
+    expect(runAction.mock.calls[1]?.[1]).toMatchObject({
+      teamGroupIds: undefined,
+    });
+  });
+
+  it.each([
+    ['no groups claim value', {}, []],
+    [
+      'a list the provider left out as too long',
+      { _claim_names: { groups: 'src1' } },
+      undefined,
+    ],
+  ])('tells none from unknown: %s [SSO-R8]', async (_, rawClaims, ids) => {
+    fakeAdapter.getUserInfo.mockResolvedValue({
+      externalId: 'ext-1',
+      email: 'admin@example.test',
+      name: 'Admin One',
+      groups: [],
+      rawClaims,
+    });
+    const { ctx, runAction } = provisioningCtx({ hasGroupLinks: true });
+
+    await completeLogin(ctx);
+
+    expect(runAction.mock.calls[1]?.[1]).toMatchObject({ teamGroupIds: ids });
+  });
+
+  it('sees in the ID token that the list was left out [SSO-R8]', async () => {
+    fakeAdapter.exchangeCodeForTokens.mockResolvedValue({
+      accessToken: 'access-token',
+      idToken: `${segment({ alg: 'RS256' })}.${segment({ sub: 'ext-1', hasgroups: true })}.sig`,
+    });
+    fakeAdapter.getUserInfo.mockResolvedValue({
+      externalId: 'ext-1',
+      email: 'admin@example.test',
+      name: 'Admin One',
+      groups: [],
+      rawClaims: { sub: 'ext-1' },
+    });
+    const { ctx, runAction } = provisioningCtx({ hasGroupLinks: true });
+
+    await completeLogin(ctx);
+
+    expect(runAction.mock.calls[1]?.[1]).toMatchObject({
+      teamGroupIds: undefined,
     });
   });
 });

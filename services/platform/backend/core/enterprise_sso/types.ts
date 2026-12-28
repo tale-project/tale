@@ -75,10 +75,17 @@ export interface SsoProviderAdapter {
     accessToken: string,
   ): Promise<SsoUserInfo>;
 
+  /** The groups the user is a direct member of, which role rules read. */
   getGroups?(
     config: SsoProviderConfig,
     accessToken: string,
   ): Promise<SsoGroup[]>;
+  /** The IDs of every group the user holds, through nested groups too, which
+   * the group links read. Only for a provider whose claims carry no groups. */
+  getAllGroupIds?(
+    config: SsoProviderConfig,
+    accessToken: string,
+  ): Promise<string[]>;
   /** The app roles the IdP granted the user for this app, from the token set. */
   getAppRoles?(config: SsoProviderConfig, tokens: SsoTokens): Promise<string[]>;
 

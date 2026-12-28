@@ -120,6 +120,8 @@ describe('SSO discovery isolates unreadable tenant connections [SSO-R18]', () =>
           .filter(({ id }) => !query.includes('"id" <>') || id !== values[0])
           .map(({ id }) => ({ id }));
       if (query.includes('FROM app.sso_connections')) return [];
+      if (query.includes('FROM app.sso_group_team_links'))
+        return [{ linked: false }];
       throw new Error(`unexpected SSO fixture query: ${query}`);
     };
     return tag as unknown as Sql;

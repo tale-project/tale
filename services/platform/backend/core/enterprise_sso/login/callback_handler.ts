@@ -2,7 +2,7 @@ import { decryptString } from '../../lib/crypto/decrypt_string';
 import type { ActionCtx } from '../../lib/ctx';
 import { internal } from '../../lib/handler_names';
 import { publicOrigin as resolvePublicOrigin } from '../../lib/helpers/public_origin';
-import { sanitizeRawClaims } from '../claims';
+import { groupsLeftOut, sanitizeRawClaims } from '../claims';
 import { parseIdTokenAuthContext } from '../entra_id/adapter';
 import {
   parseEntraErrorCode,
@@ -347,23 +347,44 @@ async function completeCallback(
       }
     }
 
-    // Resolve the full group list when groups drive role mapping OR team sync.
-    const needsGroups =
-      config.autoProvisionTeam ||
-      (config.autoProvisionRole &&
-        config.roleMappingRules.some(
-          (rule: { source: string }) => rule.source === 'group',
-        ));
-    if (userInfo.groups?.length) {
+    // Role rules read the direct groups, group links every group the person
+    // holds. What stays `undefined` is unknown, and team sync then changes
+    // nothing.
+    let teamGroupIds: string[] | undefined;
+    if (userInfo.groups !== undefined) {
       // A groups claim sends one value per group: that value is its ID.
       userInfo.groupIds = userInfo.groups;
-    } else if (needsGroups && adapter.getGroups) {
-      try {
-        const groups = await adapter.getGroups(ssoConfig, tokens.accessToken);
-        userInfo.groups = groups.flatMap((group) => group.name ?? []);
-        userInfo.groupIds = groups.map((group) => group.id);
-      } catch (e) {
-        console.warn('[SSO] Failed to fetch groups:', e);
+      const leftOut =
+        groupsLeftOut(userInfo.rawClaims) ||
+        (tokens.idToken !== undefined &&
+          groupsLeftOut(decodeIdTokenPayload(tokens.idToken)));
+      if (userInfo.groups.length > 0 || !leftOut) {
+        teamGroupIds = userInfo.groups;
+      }
+    } else {
+      const hasGroupRule =
+        config.autoProvisionRole &&
+        config.roleMappingRules.some(
+          (rule: { source: string }) => rule.source === 'group',
+        );
+      if (hasGroupRule && adapter.getGroups) {
+        try {
+          const groups = await adapter.getGroups(ssoConfig, tokens.accessToken);
+          userInfo.groups = groups.flatMap((group) => group.name ?? []);
+          userInfo.groupIds = groups.map((group) => group.id);
+        } catch (e) {
+          console.warn('[SSO] Failed to fetch groups:', e);
+        }
+      }
+      if (config.hasGroupLinks && adapter.getAllGroupIds) {
+        try {
+          teamGroupIds = await adapter.getAllGroupIds(
+            ssoConfig,
+            tokens.accessToken,
+          );
+        } catch (e) {
+          console.warn('[SSO] Failed to fetch groups for team sync:', e);
+        }
       }
     }
 
@@ -379,6 +400,7 @@ async function completeCallback(
         appRoles,
         groups: userInfo.groups,
         groupIds: userInfo.groupIds,
+        teamGroupIds,
         rawClaims: sanitizeRawClaims(userInfo.rawClaims),
         accessToken: tokens.accessToken,
         refreshToken: tokens.refreshToken,

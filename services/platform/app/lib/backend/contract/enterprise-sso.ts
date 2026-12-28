@@ -42,8 +42,6 @@ export interface EnterpriseSsoContract {
         pattern: string;
         targetRole: 'member' | 'admin' | 'disabled' | 'editor' | 'developer';
       }>;
-      autoProvisionTeam: boolean;
-      excludeGroups: string[];
     };
     returns: null;
   };
@@ -91,8 +89,6 @@ export interface EnterpriseSsoContract {
         pattern: string;
         targetRole: 'member' | 'admin' | 'disabled' | 'editor' | 'developer';
       }>;
-      autoProvisionTeam: boolean;
-      excludeGroups: string[];
     };
     returns: null;
   };
@@ -120,8 +116,6 @@ export interface EnterpriseSsoContract {
         pattern: string;
         targetRole: 'member' | 'admin' | 'disabled' | 'editor' | 'developer';
       }>;
-      autoProvisionTeam: boolean;
-      excludeGroups: string[];
     };
     returns: null;
   };
@@ -167,8 +161,6 @@ export interface EnterpriseSsoContract {
           /** Set on a group rule that matches by the group's ID. */
           matchBy?: 'id';
         }>;
-        autoProvisionTeam: boolean;
-        excludeGroups: string[];
       };
       scim: {
         enabled: boolean;

@@ -126,8 +126,6 @@ export interface SsoProvisioningInput {
   autoProvisionRole: boolean;
   defaultRole: SsoConnectionFile['provisioning']['defaultRole'];
   roleMappingRules: SsoConnectionFile['provisioning']['roleMappingRules'];
-  autoProvisionTeam: boolean;
-  excludeGroups: string[];
 }
 
 /**
@@ -179,8 +177,6 @@ function provisioningFrom(
     autoProvisionRole: args.autoProvisionRole,
     defaultRole: args.defaultRole,
     roleMappingRules: args.roleMappingRules,
-    autoProvisionTeam: args.autoProvisionTeam,
-    excludeGroups: args.excludeGroups,
   };
 }
 
@@ -623,8 +619,6 @@ export async function getSsoConnectionView(
         autoProvisionRole: false,
         defaultRole: 'member',
         roleMappingRules: [],
-        autoProvisionTeam: false,
-        excludeGroups: [],
       },
       ...shared,
     };
@@ -666,8 +660,6 @@ export async function getSsoConnectionView(
       autoProvisionRole: config.provisioning.autoProvisionRole,
       defaultRole: config.provisioning.defaultRole,
       roleMappingRules: config.provisioning.roleMappingRules,
-      autoProvisionTeam: config.provisioning.autoProvisionTeam,
-      excludeGroups: config.provisioning.excludeGroups,
     },
     ...shared,
   };

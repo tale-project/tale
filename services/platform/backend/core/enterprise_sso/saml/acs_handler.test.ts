@@ -230,7 +230,27 @@ describe('samlAcsHandler — browser binding of SP-initiated responses', () => {
     expect(login?.[1]).toMatchObject({
       groups: ['id-ops', 'id-dev'],
       groupIds: ['id-ops', 'id-dev'],
+      teamGroupIds: ['id-ops', 'id-dev'],
     });
+  });
+
+  it('leaves the groups unknown when the assertion only links to them [SSO-R8]', async () => {
+    const { ctx, runAction, finishLogin } = acsCtx({
+      ...okValidation,
+      attributes: {
+        ...okValidation.attributes,
+        'http://schemas.microsoft.com/claims/groups.link':
+          'https://graph.windows.net/tenant/users/u/getMemberObjects',
+      },
+    });
+
+    await samlAcsHandler(ctx, acsRequest('org-1'), { finishLogin });
+
+    const login = runAction.mock.calls.find(
+      ([ref]) =>
+        nameOf(ref) === 'enterprise_sso/internal_actions:handleSsoLogin',
+    );
+    expect(login?.[1]).toMatchObject({ teamGroupIds: undefined });
   });
 
   it('keeps accepting an IdP-initiated response without any RelayState', async () => {

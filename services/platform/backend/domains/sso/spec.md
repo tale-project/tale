@@ -106,38 +106,55 @@ longer: it is signed out only once nobody has used it for the timeout.
 
 ## Teams from the provider's groups
 
-### SSO-R6 · Team sync gives a person the teams named by their groups
+### SSO-R6 · A sign-in puts a person in the teams linked to the groups they hold
 
-A team that does not exist is created. A team an admin built is joined, and stays the admin's.
-A group whose name differs from a team's only in upper and lower case or in spacing is that
-team.
+A door that signs someone in, a trusted proxy included, reads the links of `SSO-R25`. A group no
+link names is ignored. No sign-in creates or deletes a team, or finds one by its name. What a
+group's ID is depends on the door:
 
-- **Example**: Mia's groups include `finance`. A team named Finance exists → she joins it, and
-  no second team is created.
+- **Entra ID**: the group's object ID. A group held through another group counts.
+- **OIDC, OAuth2 and SAML**: the value the groups claim or attribute sends.
+- **A trusted proxy**: the `id` of an `id:name` entry in the teams header; an entry without one is
+  its own ID.
 
-### SSO-R7 · Team sync takes away only what it gave
+A new link reaches each person at their next sign-in. A team SCIM manages is left to SCIM.
 
-When a group disappears from a person's sign-in, the membership the sync had granted is
-removed, and a team the sync had created is deleted once it is empty. A membership an admin or
-SCIM granted is never removed, and is not treated as the sync's afterwards.
+- **Example**: Ada linked the group `g-fin` to the team Finance. Mia holds `g-fin` and a group
+  named `Legal` that no link names; a team named Legal exists → she joins Finance, and not Legal.
 
-- **Example**: An admin added Mia to the Legal team by hand. Her identity provider sends no
-  Legal group → she stays in Legal.
+### SSO-R7 · A sign-in takes away only what a link granted, once no linked group grants it
 
-### SSO-R8 · A group the connection excludes is left alone
+A membership two links grant stays while the person holds either group. A membership an admin or
+SCIM gave, or the sync by name of earlier versions, is never removed, and no link takes it over.
 
-The sync neither grants nor removes membership for it.
+- **Example**: Mia is in Finance through the link of `g-fin`, and in Legal because Ada added her.
+  She signs in holding neither group → she leaves Finance and stays in Legal.
 
-- **Example**: The connection excludes the group `all-staff`. Mia stops being in it at the
-  provider → her membership of the team of that name is unchanged.
+### SSO-R8 · Groups Tale could not learn change nothing
+
+An answer without groups means that the person holds none. When the groups could not be read, the
+provider says it left them out because there are too many, or the proxy sends no teams header, every
+membership stays. The sign-in succeeds either way.
+
+- **Example**: Mia is in Finance through a link. Microsoft Graph fails while she signs in → she is
+  signed in and still in Finance.
 
 ### SSO-R9 · Team sync writes what it changes to the audit log
 
-Each team it creates or deletes and each membership it grants or removes is recorded as done
-by the sync. A sign-in that changes nothing records nothing.
+Each membership it grants or removes is recorded as done by the sync, with the links that decided
+it. A sign-in that changes nothing records nothing.
 
-- **Example**: Mia signs in with a new group → the audit log records the team created for it
-  and her membership, in the sync's name.
+- **Example**: Mia signs in with a newly linked group → the audit log records her membership, in
+  the sync's name.
+
+### SSO-R28 · The settings of the sync by name no longer apply
+
+**Sync IdP groups to teams** and **Exclude groups** are ignored in a connection saved before, and
+its next save drops them. The teams and memberships that sync made stay, and admins edit those teams
+like any other.
+
+- **Example**: A stored connection has the switch on and no team is linked. Mia signs in with the
+  group `finance` → she joins no team, and none is created.
 
 ## Two-factor authentication
 
@@ -278,17 +295,7 @@ connection instead of using another organization's provider.
   sends the provider no logout (OIDC RP-initiated logout, SAML single logout), so the next
   **Continue with SSO** may sign the person straight back in through the provider's own session
   (#5137).
-- **Group links in place of team sync** (#5412). Decided, and not what Tale does today: until
-  the parts below are built, `SSO-R6` to `SSO-R8` hold. Each part replaces the rules it changes
-  together with their tests; `SSO-R9` stays, for what a link grants and removes.
-  - **Signing in** (#5711): links can be made and deleted (`SSO-R25` to `SSO-R27`), but no
-    sign-in follows them yet. The group's ID is the object ID for Entra ID, the team's id for a
-    trusted proxy, and the value the groups claim sends for SAML and OIDC. A person joins the
-    teams linked to the groups they hold, nested groups in Entra ID included, and leaves a team
-    the links gave them only when no linked group still grants it. A group without a link is
-    ignored, a team is never found by its name, and no sign-in creates or deletes a team. A new
-    link reaches each person at their next sign-in. Trusted headers follow the same links. The
-    switch **Sync IdP groups to teams** and **Exclude groups** no longer apply.
+- **The rest of group links** (#5412). Decided, and not what Tale does today:
   - **Teams the old sync created** (#5712): none is deleted automatically. They become ordinary
     teams of the admins, who review them once: link the team to a group, keep it as it is, or
     delete it after seeing what it is shared with.

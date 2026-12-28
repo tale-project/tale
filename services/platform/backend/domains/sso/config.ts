@@ -179,6 +179,19 @@ async function loadConnection(
     : loadSingleEnabled(sql);
 }
 
+/** Whether a sign-in has to learn the person's groups for team sync. */
+async function hasGroupLinks(
+  sql: Sql,
+  organizationId: string,
+): Promise<boolean> {
+  const rows = await sql<{ linked: boolean }[]>`
+    SELECT EXISTS (
+      SELECT 1 FROM app.sso_group_team_links WHERE org_id = ${organizationId}
+    ) AS linked
+  `;
+  return rows[0]?.linked ?? false;
+}
+
 /** The 0.4 `resolveSignInConfig` projection (OIDC/OAuth2, NON-secret). */
 export async function resolveSignInConfig(
   sql: Sql,
@@ -205,8 +218,7 @@ export async function resolveSignInConfig(
     autoProvisionRole: p.autoProvisionRole,
     roleMappingRules: p.roleMappingRules,
     defaultRole: p.defaultRole,
-    autoProvisionTeam: p.autoProvisionTeam,
-    excludeGroups: p.excludeGroups,
+    hasGroupLinks: await hasGroupLinks(sql, conn.organizationId),
   };
 }
 
@@ -215,8 +227,6 @@ export interface ResolvedProvisioning {
   autoProvisionRole: boolean;
   defaultRole: SsoConnectionFile['provisioning']['defaultRole'];
   roleMappingRules: SsoConnectionFile['provisioning']['roleMappingRules'];
-  autoProvisionTeam: boolean;
-  excludeGroups: string[];
 }
 
 /** Provisioning policy regardless of protocol; safe defaults when absent. */
@@ -231,8 +241,6 @@ export async function resolveProvisioning(
     autoProvisionRole: p?.autoProvisionRole ?? false,
     defaultRole: p?.defaultRole ?? 'member',
     roleMappingRules: p?.roleMappingRules ?? [],
-    autoProvisionTeam: p?.autoProvisionTeam ?? false,
-    excludeGroups: p?.excludeGroups ?? [],
   };
 }
 

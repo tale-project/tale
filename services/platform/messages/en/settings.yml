@@ -716,10 +716,6 @@ enterpriseSso:
   autoRoleDescription:
     Assigns platform roles from the IdP's groups, app roles, or
     claims at sign-in.
-  autoTeamLabel: Sync IdP groups to teams
-  autoTeamDescription: Creates and updates teams from the IdP's group memberships at sign-in.
-  excludeGroupsLabel: Exclude groups
-  excludeGroupsHelp: Comma-separated group names to skip during team sync.
   scim:
     section: SCIM provisioning
     help: Let your IdP push users and groups automatically (create, update,

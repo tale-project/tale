@@ -61,8 +61,6 @@ SAML kann vom IdP oder von Tale aus gestartet werden. Wenn du in Tale beginnst, 
 | --- | --- |
 | **Standardrolle** | Rolle für neu angelegte Mitglieder, wenn keine Rollenregel passt; anfangs Mitglied. |
 | **Rollen automatisch vom IdP zuweisen** | Ordnet Gruppen, App-Rollen, Jobtitel oder Claims Tale-Rollen zu. Prüfe vor dem Aktivieren, wer eine Admin-Regel erfüllen könnte. |
-| **IdP-Gruppen mit Teams synchronisieren** | Erstellt Teams oder fügt Mitglieder bei der Anmeldung anhand ihrer Gruppen hinzu. |
-| **Gruppen ausschließen** | Kommagetrennte Gruppennamen, die die Team-Synchronisierung auslässt. |
 
 Rollenregeln werden von oben nach unten geprüft, und die erste passende Regel bestimmt die Rolle. Passt jemand auf mehrere Regeln – etwa mit den App-Rollen `Administrator` und `Employee` –, gilt die Rolle der Regel, die weiter oben steht, und nicht automatisch die mit den meisten Rechten. Stell die Regeln mit den meisten Rechten deshalb nach oben: Zieh eine Regel an ihrem Griff oder nutze ihre Pfeile **Nach oben** und **Nach unten**, und speichere dann.
 
@@ -72,7 +70,11 @@ Gruppenregeln aus der Zeit, bevor Tale IDs verglichen hat, gelten weiter für de
 
 Eine Regel mit der Quelle **Claim** liest den Wert unter ihrem **Claim-Pfad**. Punkte führen dabei in verschachtelte Claims, etwa bei `realm_access.roles`. Tale sucht zuerst nach dem Namen, wie er geschrieben ist, und liest so auch einen Claim oder ein SAML-Attribut als Ganzes, dessen eigener Name Punkte enthält, etwa `https://example.com/roles` oder `urn:oid:1.3.6.1.4.1.5923.1.1.1.1`. Liefert die Anmeldung den Claim einer Regel nicht, passt diese Regel auf niemanden, und Tale prüft die nächste.
 
-Verschwinden Gruppen, entfernt die Synchronisierung die zuvor von ihr vergebenen Mitgliedschaften. Von ihr erstellte Teams löscht sie, sobald diese leer sind. Manuell oder über SCIM angelegte Mitgliedschaften bleiben erhalten; ausgeschlossene Gruppen bleiben unberührt. Die manuelle Verwaltung beschreibt [Teams](/de/platform/admin/teams).
+Teams richten sich nach Verknüpfungen zwischen einer IdP-Gruppe und einem Team, nie nach Namen. Bei der Anmeldung kommt eine Person in die Teams, die mit ihren Gruppen verknüpft sind. Ein Team, in das eine Verknüpfung sie gebracht hat, verlässt sie, sobald keine ihrer Gruppen mehr damit verknüpft ist. Tale erstellt und löscht bei der Anmeldung kein Team, ignoriert Gruppen ohne Verknüpfung und entfernt nie eine Mitgliedschaft, die du oder SCIM vergeben hat. Auf der Einstellungsseite lassen sich diese Verknüpfungen noch nicht anlegen; verwalte [Teammitglieder](/de/platform/admin/teams) bis dahin von Hand oder über SCIM.
+
+Eine Verknüpfung vergleicht dieselbe Gruppen-ID wie eine Regel mit der Quelle **IdP-Gruppe**. Bei Entra zählen für Teams auch Gruppen, die in anderen Gruppen verschachtelt sind; Rollenregeln lesen nur direkte Mitgliedschaften. Kann Tale die Gruppen nicht lesen oder lässt der IdP sie weg, weil es zu viele sind, bleiben die Teammitgliedschaften, wie sie sind.
+
+Frühere Versionen ordneten Teams nach Gruppennamen zu, mit den Einstellungen **IdP-Gruppen mit Teams synchronisieren** und **Gruppen ausschließen**. Beide sind entfallen und wirken nicht mehr. Die damit entstandenen Teams und Mitgliedschaften bleiben bestehen, und du verwaltest sie wie jedes andere Team.
 
 ## Mitglieder über SCIM bereitstellen
 
