@@ -1017,3 +1017,94 @@ describe('patchGroup — the externalId a PATCH sets', () => {
     expect(queries.some((q) => q.text.startsWith(LINK_WRITE))).toBe(false);
   });
 });
+
+/**
+ * SCIM and a group link never fill the same team: a link to a team SCIM
+ * manages is refused, and a linked team SCIM takes over loses its links.
+ */
+describe('SCIM and group links [SSO-R27]', () => {
+  const team = {
+    id: 't-1',
+    name: 'Squad',
+    organizationId: 'org-1',
+    createdAt: new Date(0),
+    updatedAt: null,
+  };
+  const ENDED = 'DELETE FROM app.sso_group_team_links';
+  const answer = (text: string): object[] => {
+    if (text.startsWith(TEAM_BY_ID)) return [team];
+    if (text.startsWith('SELECT "id", "userId" FROM "teamMember"')) {
+      return [{ id: 'tm-1', userId: 'u-1' }];
+    }
+    if (text.startsWith(ORG_MEMBERS)) return [{ userId: 'u-1' }];
+    if (text.startsWith(ENDED)) {
+      return [{ id: 'l-1', groupId: 'g-1', teamId: 't-1' }];
+    }
+    return [];
+  };
+
+  it.each([
+    [
+      'replaceGroup',
+      (sql: Sql) =>
+        replaceGroup(sql, {
+          organizationId: 'org-1',
+          teamId: 't-1',
+          displayName: 'Squad',
+          externalId: 'ext-1',
+          memberIds: ['u-1'],
+        }),
+    ],
+    [
+      'patchGroup',
+      (sql: Sql) =>
+        patchGroup(sql, {
+          organizationId: 'org-1',
+          teamId: 't-1',
+          externalId: 'ext-1',
+          memberOperations: [],
+        }),
+    ],
+  ])(
+    '%s ends the links before SCIM manages the team, audited, and keeps the members',
+    async (_door, run) => {
+      const { sql, queries } = fakeSql(answer);
+      await run(sql);
+
+      const endedAt = queries.findIndex((q) => q.text.startsWith(ENDED));
+      const managedAt = queries.findIndex((q) =>
+        q.text.startsWith('INSERT INTO app.sso_provisioning_links'),
+      );
+      expect(queries[endedAt]?.values).toEqual(['org-1', 't-1']);
+      expect(
+        queries.slice(0, endedAt).some((q) => q.text.endsWith('FOR UPDATE')),
+      ).toBe(true);
+      expect(managedAt).toBeGreaterThan(endedAt);
+      expect(
+        queries.some(
+          (q) =>
+            q.text.startsWith('INSERT INTO app.audit_logs') &&
+            q.values.includes('sso_group_unlinked'),
+        ),
+      ).toBe(true);
+      expect(
+        queries.some((q) => q.text.startsWith('DELETE FROM "teamMember"')),
+      ).toBe(false);
+    },
+  );
+
+  it('a member SCIM takes off a team loses the grants of that membership', async () => {
+    const { sql, queries } = fakeSql(answer);
+    await patchGroup(sql, {
+      organizationId: 'org-1',
+      teamId: 't-1',
+      memberOperations: [{ op: 'remove', memberIds: ['u-1'] }],
+    });
+
+    expect(
+      queries.find((q) =>
+        q.text.startsWith('DELETE FROM app.sso_group_team_link_grants'),
+      )?.values,
+    ).toEqual(['org-1', 'tm-1']);
+  });
+});

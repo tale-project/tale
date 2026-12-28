@@ -607,12 +607,16 @@ describe('syncTeamsFromGroupNames — provenance-scoped reconcile', () => {
     const removed = deletes(queries);
     expect(removed.map((q) => q.text.split(' WHERE')[0])).toEqual([
       'DELETE FROM "teamMember"',
+      'DELETE FROM app.sso_group_team_link_grants',
       'DELETE FROM app.sso_synced_team_members',
       'DELETE FROM "team"',
       'DELETE FROM app.sso_synced_teams',
+      'DELETE FROM app.sso_group_team_links',
     ]);
     expect(removed[0]?.values).toEqual(['tm-ops']);
-    expect(removed[2]?.values).toEqual(['t-ops', 'org-1']);
+    expect(removed[1]?.values).toEqual(['org-1', 'tm-ops']);
+    expect(removed[3]?.values).toEqual(['t-ops', 'org-1']);
+    expect(removed[5]?.values).toEqual(['org-1', 't-ops']);
     // The reaped team's scopes go with it: whatever an admin pointed at the
     // synced team meanwhile must not stay pointed at a ghost.
     const retired = queries.find((q) =>

@@ -1675,6 +1675,8 @@ logs:
       provider_deleted: Provider deleted
       force_overwrite_provider_secret: Force-overwrote provider secret
       sso_provider_deleted: SSO provider deleted
+      sso_group_linked: Group linked to a team
+      sso_group_unlinked: Group link removed
       member_password.set: Member password set
       user_password.changed: User password changed
       video_link.ingest: Video link ingested
@@ -1805,6 +1807,7 @@ logs:
       api_key: API key
       agent_connection: Coding agent connection
       webdav_app_password: WebDAV app password
+      sso: Single sign-on
       sso_provider: SSO provider
       video_link: Video link
       location_request: Location request

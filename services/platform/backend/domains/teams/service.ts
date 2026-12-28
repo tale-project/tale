@@ -5,6 +5,7 @@ import { PROJECT_TEAM_IDS_SQL } from '../../core/lib/audience.ts';
 import { emitHintInTx } from '../../realtime/outbox.ts';
 import { retireApiKeysInTx } from '../api_keys/retire.ts';
 import { syncRagDocumentScope } from '../knowledge/service.ts';
+import { deleteTeamGroupLinks } from './group-link-store.ts';
 
 /**
  * Team SCOPE retirement — what must happen to the rows a team scoped when
@@ -225,6 +226,9 @@ export async function retireTeamScopes(
     reason: 'team_deleted',
     teamId,
   });
+
+  // The identity-provider groups linked to it have no team to fill any more.
+  await deleteTeamGroupLinks(tx, organizationId, teamId);
 
   const hints: { entity: string; changed: number }[] = [
     { entity: 'project', changed: projects.length },

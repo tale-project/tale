@@ -103,6 +103,19 @@ describe('removeMembershipCascade — coding agents [AGCONN-R4]', () => {
   });
 });
 
+describe('removeMembershipCascade — group links [SSO-R27]', () => {
+  it('forgets what every group link granted the member in this organization', async () => {
+    installFakeBoss();
+    const { tx, statements } = fakeTx();
+    await removeMembershipCascade(tx, 'org-1', 'u-1');
+    const forgotten = statements.find((statement) =>
+      statement.text.startsWith('DELETE FROM app.sso_group_team_link_grants'),
+    );
+    expect(forgotten?.text).toContain('WHERE org_id = ? AND user_id = ?');
+    expect(forgotten?.values).toEqual(['org-1', 'u-1']);
+  });
+});
+
 describe('removeMembershipCascade — waiting reviews [TASK-R39]', () => {
   it('looks for the reviews that wait on the member in this organization only, after their teams are gone', async () => {
     installFakeBoss();

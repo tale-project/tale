@@ -1737,6 +1737,8 @@ logs:
       provider_deleted: Anbieter gelöscht
       force_overwrite_provider_secret: Anbieter-Secret zwangsweise überschrieben
       sso_provider_deleted: SSO-Anbieter gelöscht
+      sso_group_linked: Gruppe mit einem Team verknüpft
+      sso_group_unlinked: Gruppenverknüpfung entfernt
       member_password.set: Mitgliedspasswort gesetzt
       user_password.changed: Benutzerpasswort geändert
       video_link.ingest: Video-Link aufgenommen
@@ -1867,6 +1869,7 @@ logs:
       api_key: API-Schlüssel
       agent_connection: Verbindung eines Coding-Agenten
       webdav_app_password: WebDAV-App-Passwort
+      sso: Single Sign-on
       sso_provider: SSO-Anbieter
       video_link: Video-Link
       location_request: Standortanfrage

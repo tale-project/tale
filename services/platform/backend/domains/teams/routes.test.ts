@@ -444,7 +444,7 @@ describe('the last-member rule', () => {
     expect(lock?.text).toContain('FROM "team" WHERE "id" = ?');
   });
 
-  it('removes one of several members, audits it and hints the team [TEAM-R7]', async () => {
+  it('removes one of several members, audits it and hints the team [TEAM-R7] [SSO-R27]', async () => {
     const { sql, statements } = fakeSql(membership(2));
     const res = await mount(sql).request('/members/by-id/tm1', {
       method: 'DELETE',
@@ -453,7 +453,10 @@ describe('the last-member rule', () => {
     expect(await res.json()).toEqual({ removed: true });
     expect(writes(statements).map((s) => s.text)).toEqual([
       'DELETE FROM "teamMember" WHERE "id" = ?',
+      // What a group link granted of this membership goes with it.
+      'DELETE FROM app.sso_group_team_link_grants WHERE org_id = ? AND team_member_id = ?',
     ]);
+    expect(writes(statements)[1]?.values).toEqual(['o1', 'tm1']);
     expect(createAuditLog).toHaveBeenCalledWith(
       sql,
       expect.objectContaining({

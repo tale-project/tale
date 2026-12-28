@@ -20,6 +20,7 @@ import {
   auditTeamMemberRemoved,
   type TeamAuditActor,
 } from './audit.ts';
+import { deleteMembershipGrants } from './group-link-store.ts';
 import {
   deleteTeamInTx,
   listTeamDirectory,
@@ -380,6 +381,7 @@ export function createTeamRoutes(deps: { sql: Sql; auth: Auth }): Hono<OrgEnv> {
         return { removed: false, lastMember: true, teamId: row.teamId };
       }
       await tx`DELETE FROM "teamMember" WHERE "id" = ${row.id}`;
+      await deleteMembershipGrants(tx, orgId, row.id);
       // What the team gave them may have been their only way to edit a
       // project; the reviews that wait on them go on if it was.
       await retargetPendingTaskReviewsForUser(tx, {

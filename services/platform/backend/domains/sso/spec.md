@@ -197,6 +197,37 @@ framing.
 - **Example**: Ada's organization allows `https://portal.example`. The hand-off is opened in a
   frame on another site → the browser refuses to show it.
 
+## Linking groups to teams
+
+### SSO-R25 · An admin links an identity-provider group, by its ID, to an existing team
+
+The ID is compared exactly as the provider sends it, never by name. One group may be linked to
+several teams and one team to several groups. A link moves nobody when it is made. Refused are a
+team the organization does not have (`sso_group_link_team_not_found`), a team SCIM manages
+(`sso_group_link_team_scim_managed`) and a pair that is linked already
+(`sso_group_link_exists`). Each link made is written to the audit log.
+
+- **Example**: SCIM manages the team Finance. Ada links a group to it → refused, and nothing is
+  changed.
+
+### SSO-R26 · Deleting a link ends at once the memberships it alone granted
+
+A membership that another link still grants stays, and so does one an admin gave. The team may
+end up empty. The link and each membership that ends are written to the audit log. A link the
+organization does not have is answered as not found (`sso_group_link_not_found`).
+
+- **Example**: Mia is in Finance through one link, Noah through two. Ada deletes the link they
+  share → Mia is no longer in Finance, and Noah still is.
+
+### SSO-R27 · A link ends with its team, and what it granted ends with the membership
+
+Deleting a team deletes its links. Removing someone from a team or from the organization
+forgets what links had granted them there: if an admin adds the person again, no link takes that
+membership away. A team SCIM starts to manage loses its links and keeps its members.
+
+- **Example**: A link put Mia in Finance. Ada removes her and later adds her by hand. Ada
+  deletes the link → Mia stays in Finance.
+
 ## The connection's settings
 
 ### SSO-R16 · Requiring encrypted SAML answers needs a key that can decrypt them
@@ -250,18 +281,14 @@ connection instead of using another organization's provider.
 - **Group links in place of team sync** (#5412). Decided, and not what Tale does today: until
   the parts below are built, `SSO-R6` to `SSO-R8` hold. Each part replaces the rules it changes
   together with their tests; `SSO-R9` stays, for what a link grants and removes.
-  - **Linking a group to a team** (#5710): an admin links one group of the identity provider, by
-    its stable ID, to a team that exists. The ID is the object ID for Entra ID, the team's id for
-    a trusted proxy, and the value the groups claim sends for SAML and OIDC. A link to a team
-    that SCIM manages is refused, and deleting a team deletes its links.
-  - **Removing a link** (#5710): the memberships that link alone granted end at once. One that
-    another link still grants, or that an admin granted, stays.
-  - **Signing in** (#5711): a person joins the teams linked to the groups they hold, nested
-    groups in Entra ID included, and leaves a team the links gave them only when no linked group
-    still grants it. A group without a link is ignored, a team is never found by its name, and
-    no sign-in creates or deletes a team. A new link reaches each person at their next sign-in.
-    Trusted headers follow the same links. The switch **Sync IdP groups to teams** and
-    **Exclude groups** no longer apply.
+  - **Signing in** (#5711): links can be made and deleted (`SSO-R25` to `SSO-R27`), but no
+    sign-in follows them yet. The group's ID is the object ID for Entra ID, the team's id for a
+    trusted proxy, and the value the groups claim sends for SAML and OIDC. A person joins the
+    teams linked to the groups they hold, nested groups in Entra ID included, and leaves a team
+    the links gave them only when no linked group still grants it. A group without a link is
+    ignored, a team is never found by its name, and no sign-in creates or deletes a team. A new
+    link reaches each person at their next sign-in. Trusted headers follow the same links. The
+    switch **Sync IdP groups to teams** and **Exclude groups** no longer apply.
   - **Teams the old sync created** (#5712): none is deleted automatically. They become ordinary
     teams of the admins, who review them once: link the team to a group, keep it as it is, or
     delete it after seeing what it is shared with.

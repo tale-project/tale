@@ -30,6 +30,11 @@ import {
   getSsoDiscoveryStatus,
   listSelectableSsoConnections,
 } from './config.ts';
+import {
+  createGroupLink,
+  deleteGroupLink,
+  listGroupLinks,
+} from './group-links.ts';
 import { presentedTrustedHeaderKey } from './trusted-headers.ts';
 
 /**
@@ -58,6 +63,15 @@ const provisioningSchema = z.object({
   excludeGroups: z.array(z.string().max(200)).max(200),
 });
 const optionalAttributeMapping = attributeMappingSchema.optional();
+/** The group's ID is kept exactly as the provider sends it, never trimmed.
+ * Its length keeps the unique index's row under PostgreSQL's btree limit. */
+const groupLinkSchema = z.object({
+  groupId: z
+    .string()
+    .max(800)
+    .refine((id) => id.trim() !== '', 'A group ID is required'),
+  teamId: z.string().min(1).max(200),
+});
 const providerIdSchema = z.enum(['entra-id', 'generic-oidc', 'oauth2']);
 
 export function createSsoAdminRoutes(deps: {
@@ -222,6 +236,47 @@ export function createSsoAdminRoutes(deps: {
     try {
       await removeSsoConnection(deps.sql, c.get('orgId'), actor(c));
       return c.json({ ok: true });
+    } catch (error) {
+      return handleError(c, error);
+    }
+  });
+
+  app.get('/group-links', async (c) => {
+    const denied = requireSettingsRead(c);
+    if (denied) return denied;
+    return c.json({ links: await listGroupLinks(deps.sql, c.get('orgId')) });
+  });
+
+  app.post('/group-links', async (c) => {
+    const denied = requireSettingsWrite(c);
+    if (denied) return denied;
+    const body = groupLinkSchema.safeParse(await c.req.json());
+    if (!body.success) return invalidBodyResponse(c, body.error);
+    try {
+      const link = await createGroupLink(
+        deps.sql,
+        c.get('orgId'),
+        actor(c),
+        body.data,
+      );
+      return c.json({ link }, 201);
+    } catch (error) {
+      return handleError(c, error);
+    }
+  });
+
+  app.delete('/group-links/:linkId', async (c) => {
+    const denied = requireSettingsWrite(c);
+    if (denied) return denied;
+    try {
+      return c.json(
+        await deleteGroupLink(
+          deps.sql,
+          c.get('orgId'),
+          actor(c),
+          c.req.param('linkId'),
+        ),
+      );
     } catch (error) {
       return handleError(c, error);
     }

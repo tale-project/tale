@@ -8,6 +8,7 @@ import type { Auth } from '../../auth/auth.ts';
 import { createSsoAdminRoutes } from './admin-routes.ts';
 import * as admin from './admin.ts';
 import * as config from './config.ts';
+import * as groupLinks from './group-links.ts';
 
 /**
  * Who may use the SSO settings surface. The session and org middlewares are
@@ -67,6 +68,12 @@ vi.mock('./config.ts', async (importOriginal) => {
   };
 });
 
+vi.mock('./group-links.ts', () => ({
+  listGroupLinks: vi.fn(),
+  createGroupLink: vi.fn(),
+  deleteGroupLink: vi.fn(),
+}));
+
 const view = { protocol: 'oidc', enabled: true, displayName: 'Contoso' };
 
 /** The roles that may not read `orgSettings`, and the two that may. */
@@ -83,6 +90,8 @@ const WRITES = [
   ['GET', '/config/client-id'],
   ['POST', '/config/test'],
   ['POST', '/config/parse-idp-metadata'],
+  ['POST', '/group-links'],
+  ['DELETE', '/group-links/link-1'],
 ];
 const SERVICES = [
   admin.getSsoConnectionView,
@@ -94,6 +103,9 @@ const SERVICES = [
   admin.revealSsoClientId,
   admin.testSsoConnection,
   admin.parseSsoIdpMetadata,
+  groupLinks.listGroupLinks,
+  groupLinks.createGroupLink,
+  groupLinks.deleteGroupLink,
 ];
 
 function app() {
@@ -171,6 +183,104 @@ describe("the connection's settings are the owner's and admins' alone [SSO-R22]"
       for (const service of SERVICES) expect(service).not.toHaveBeenCalled();
     },
   );
+});
+
+describe('group links [SSO-R22]', () => {
+  const link = {
+    id: 'link-1',
+    groupId: 'g-1',
+    teamId: 't-1',
+    teamName: 'Finance',
+    grantedMembers: 0,
+    createdAt: 1,
+  };
+  const actor = { userId: 'user-1', email: 'mia@door.test', role: 'admin' };
+  const post = (body: unknown) =>
+    app().request('http://backend-api:3005/group-links?orgId=org-1', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+
+  it('GET /group-links refuses every role that may not read the settings', async () => {
+    for (const role of REFUSED) {
+      caller.role = role;
+      expect((await request('/group-links')).status, role).toBe(403);
+    }
+    expect(groupLinks.listGroupLinks).not.toHaveBeenCalled();
+  });
+
+  it.each(ALLOWED)('GET /group-links as %s lists them', async (role) => {
+    caller.role = role;
+    vi.mocked(groupLinks.listGroupLinks).mockResolvedValue([link]);
+
+    const res = await request('/group-links');
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ links: [link] });
+    expect(groupLinks.listGroupLinks).toHaveBeenCalledWith(
+      expect.anything(),
+      'org-1',
+    );
+  });
+
+  it('POST /group-links makes the link with the ID untouched', async () => {
+    vi.mocked(groupLinks.createGroupLink).mockResolvedValue(link);
+
+    const res = await post({ groupId: ' g-1 ', teamId: 't-1' });
+
+    expect(res.status).toBe(201);
+    expect(await res.json()).toEqual({ link });
+    expect(groupLinks.createGroupLink).toHaveBeenCalledWith(
+      expect.anything(),
+      'org-1',
+      expect.objectContaining(actor),
+      { groupId: ' g-1 ', teamId: 't-1' },
+    );
+  });
+
+  it.each([
+    ['no team', { groupId: 'g-1' }],
+    ['a blank group ID', { groupId: '  ', teamId: 't-1' }],
+    ['an over-long group ID', { groupId: 'g'.repeat(801), teamId: 't-1' }],
+  ])('POST /group-links refuses %s with 400', async (_what, body) => {
+    expect((await post(body)).status).toBe(400);
+    expect(groupLinks.createGroupLink).not.toHaveBeenCalled();
+  });
+
+  it('POST /group-links answers a refusal with its code and status', async () => {
+    vi.mocked(groupLinks.createGroupLink).mockRejectedValue(
+      new admin.SsoAdminError('sso_group_link_exists', 'Already linked', 409),
+    );
+
+    const res = await post({ groupId: 'g-1', teamId: 't-1' });
+
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({
+      error: 'sso_group_link_exists',
+      message: 'Already linked',
+    });
+  });
+
+  it('DELETE /group-links/:linkId deletes the one named, and says when there is none', async () => {
+    vi.mocked(groupLinks.deleteGroupLink)
+      .mockResolvedValueOnce({ membershipsRemoved: 2 })
+      .mockRejectedValueOnce(
+        new admin.SsoAdminError('sso_group_link_not_found', 'None', 404),
+      );
+
+    const res = await request('/group-links/link-1', 'DELETE');
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ membershipsRemoved: 2 });
+    expect(groupLinks.deleteGroupLink).toHaveBeenCalledWith(
+      expect.anything(),
+      'org-1',
+      expect.objectContaining(actor),
+      'link-1',
+    );
+    expect((await request('/group-links/link-1', 'DELETE')).status).toBe(404);
+  });
 });
 
 describe('the sign-in page still discovers connections with nobody signed in [SSO-R22]', () => {

@@ -396,6 +396,10 @@ export async function removeMembershipCascade(
     WHERE org_id = ${organizationId} AND user_id = ${userId}
   `;
   await tx`
+    DELETE FROM app.sso_group_team_link_grants
+    WHERE org_id = ${organizationId} AND user_id = ${userId}
+  `;
+  await tx`
     DELETE FROM app.user_preferences
     WHERE org_id = ${organizationId} AND user_id = ${userId}
   `;

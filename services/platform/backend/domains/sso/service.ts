@@ -15,6 +15,7 @@ import {
   auditTeamMemberRemoved,
   SSO_SYNC_ACTOR,
 } from '../teams/audit.ts';
+import { deleteMembershipGrants } from '../teams/group-link-store.ts';
 import {
   findTeamNameCollision,
   resyncRetiredDocumentScopes,
@@ -439,6 +440,7 @@ export async function syncTeamsFromGroupNames(
       const membershipId = row.membershipId;
       await sql.begin(async (tx) => {
         await tx`DELETE FROM "teamMember" WHERE "id" = ${membershipId}`;
+        await deleteMembershipGrants(tx, args.organizationId, membershipId);
         await auditTeamMemberRemoved(tx, {
           ...membershipAudit,
           teamId: row.teamId,

@@ -174,6 +174,7 @@ import { checkSandboxRetiredTablesDropped } from './domains/sandbox/retired-tabl
 import { checkWorkspaceCleanup } from './domains/sandbox/workspace-cleanup.integration.ts';
 import { checkSandboxDevices } from './domains/sandbox_devices/devices.integration.ts';
 import { checkSkillUploadAudience } from './domains/skills/upload-audience.integration.ts';
+import { checkSsoGroupLinks } from './domains/sso/group-links.integration.ts';
 import { checkAgentTaskMetadata } from './domains/tasks/agent-metadata.integration.ts';
 import { checkAgentTaskReadTools } from './domains/tasks/agent-read-tools.integration.ts';
 import { checkAgentTaskReviewRouting } from './domains/tasks/agent-review-routing.integration.ts';
@@ -67778,6 +67779,7 @@ async function main(): Promise<void> {
         'checkApiKeyOrgBlocks',
         () => checkApiKeyOrgBlocks(sql, baseUrl, authCtx, record),
       ],
+      ['checkSsoGroupLinks', () => checkSsoGroupLinks(sql, baseUrl, record)],
       [
         'checkProjectBudgets',
         () => checkProjectBudgets(sql, baseUrl, authCtx, record),

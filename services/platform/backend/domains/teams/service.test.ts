@@ -263,7 +263,7 @@ describe('teamDeletionImpact', () => {
 });
 
 describe('deleteTeamInTx', () => {
-  it('retires the scopes, the provenance, the memberships and the row in one transaction [TEAM-R9]', async () => {
+  it('retires the scopes, the provenance, the memberships and the row in one transaction [TEAM-R9] [SSO-R27]', async () => {
     const { tx, statements } = fakeSql((statement) => {
       if (statement.text.startsWith('SELECT "id", "name" FROM "team"')) {
         return [{ id: 't-fin', name: 'Finance' }];
@@ -291,6 +291,7 @@ describe('deleteTeamInTx', () => {
     expect(statements[0]?.values).toEqual(['t-fin', 'org_1']);
     const order = [
       'UPDATE app.projects SET',
+      'DELETE FROM app.sso_group_team_links',
       'DELETE FROM app.sso_synced_team_members',
       'DELETE FROM app.sso_synced_teams',
       'DELETE FROM app.sso_provisioning_links',
@@ -307,6 +308,9 @@ describe('deleteTeamInTx', () => {
     expect(startsWith(statements, 'DELETE FROM "team" WHERE')?.values).toEqual([
       't-fin',
     ]);
+    expect(
+      startsWith(statements, 'DELETE FROM app.sso_group_team_links')?.values,
+    ).toEqual(['org_1', 't-fin']);
     // The team hint is the LAST thing in the transaction, after the
     // per-entity scope hints.
     expect(emitHintInTx.mock.calls.at(-1)?.[1]).toEqual({

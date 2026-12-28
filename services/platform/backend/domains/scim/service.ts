@@ -19,6 +19,11 @@ import { emitHintInTx } from '../../realtime/outbox.ts';
 import { createAuditLog } from '../audit_logs/service.ts';
 import { resolveProvisioning } from '../sso/config.ts';
 import {
+  auditGroupLink,
+  deleteMembershipGrants,
+  deleteTeamGroupLinks,
+} from '../teams/group-link-store.ts';
+import {
   findTeamNameCollision,
   resyncRetiredDocumentScopes,
   retireTeamScopes,
@@ -797,13 +802,14 @@ async function setTeamMembers(
 ): Promise<boolean> {
   await assertOrgMembers(tx, organizationId, desiredUserIds);
   const current = await listTeamMemberUserIds(tx, teamId);
-  return writeTeamRoster(tx, teamId, current, desiredUserIds);
+  return writeTeamRoster(tx, organizationId, teamId, current, desiredUserIds);
 }
 
 /** Moves the team from its `current` rows to exactly the desired members:
  * inserts the missing ones, deletes the rest; answers whether anything moved. */
 async function writeTeamRoster(
   tx: TransactionSql,
+  organizationId: string,
   teamId: string,
   current: readonly { id: string; userId: string }[],
   desiredUserIds: readonly string[],
@@ -823,10 +829,36 @@ async function writeTeamRoster(
   for (const m of current) {
     if (!desired.has(m.userId)) {
       await tx`DELETE FROM "teamMember" WHERE "id" = ${m.id}`;
+      await deleteMembershipGrants(tx, organizationId, m.id);
       changed = true;
     }
   }
   return changed;
+}
+
+/**
+ * A team the provider starts to manage through SCIM leaves the group links:
+ * from here on the member list is SCIM's, and a link must not take from it
+ * (`sso/group-links.ts` refuses a new one). The team's row lock keeps a link
+ * from being added before the SCIM row commits. The members stay as they are.
+ */
+async function endGroupLinksForScim(
+  tx: TransactionSql,
+  organizationId: string,
+  team: TeamRow,
+): Promise<void> {
+  await tx`SELECT "id" FROM "team" WHERE "id" = ${team.id} FOR UPDATE`;
+  const ended = await deleteTeamGroupLinks(tx, organizationId, team.id);
+  for (const link of ended) {
+    await auditGroupLink(tx, {
+      organizationId,
+      actor: { id: 'scim', type: 'api' },
+      action: 'sso_group_unlinked',
+      link,
+      teamName: team.name,
+      metadata: { door: 'scim', membershipsRemoved: 0 },
+    });
+  }
 }
 
 export async function getGroupRecord(
@@ -997,6 +1029,7 @@ export async function replaceGroup(
     const team = await findTeamRowById(tx, args.teamId);
     if (!team || team.organizationId !== args.organizationId) return null;
     if (args.externalId !== undefined) {
+      await endGroupLinksForScim(tx, args.organizationId, team);
       await upsertLink(tx, {
         organizationId: args.organizationId,
         resourceType: 'Group',
@@ -1066,6 +1099,7 @@ export async function patchGroup(
     const team = await findTeamRowById(tx, args.teamId);
     if (!team || team.organizationId !== args.organizationId) return null;
     if (args.externalId !== undefined) {
+      await endGroupLinksForScim(tx, args.organizationId, team);
       await upsertLink(tx, {
         organizationId: args.organizationId,
         resourceType: 'Group',
@@ -1107,6 +1141,7 @@ export async function patchGroup(
       const current = await listTeamMemberUserIds(tx, args.teamId);
       const rosterMoved = await writeTeamRoster(
         tx,
+        args.organizationId,
         args.teamId,
         current,
         composeDesiredMembers(
