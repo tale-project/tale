@@ -143,7 +143,7 @@ function call(callArgs: Record<string, unknown>, turn: TurnOpRef = TASK_TURN) {
 function image(bytes = PNG) {
   return {
     images: [{ bytes, mediaType: bytes === PNG ? 'image/png' : 'image/jpeg' }],
-    costCents: 3.9,
+    charges: [3.9],
   };
 }
 
@@ -480,7 +480,7 @@ describe('generate_image — generation, booking and delivery', () => {
         images: [
           { bytes: PNG, mediaType: 'image/png', width: 1248, height: 832 },
         ],
-        costCents: 3.9,
+        charges: [3.9],
       })
       .mockResolvedValueOnce(image());
     const result = await call({ prompt: 'a lighthouse', count: 2 });
@@ -568,11 +568,11 @@ describe('generate_image — generation, booking and delivery', () => {
   it('books a request the provider billed without a usable image', async () => {
     generateMock.mockResolvedValueOnce(image()).mockRejectedValueOnce(
       new ImageProviderError('OpenRouter returned no usable image: svg', {
-        charge: { costCents: 2.5 },
+        charges: [1, 2.5],
       }),
     );
     await call({ prompt: 'a cat', count: 2, path: 'cat.png' });
-    expect(settles()[0]?.charges).toEqual([3.9, 2.5]);
+    expect(settles()[0]?.charges).toEqual([3.9, 1, 2.5]);
   });
 
   it('releases the hold with nothing to book when every request fails', async () => {

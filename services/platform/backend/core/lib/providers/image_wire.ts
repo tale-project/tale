@@ -264,6 +264,17 @@ export class ImageReplyError extends Error {
   }
 }
 
+/** An images API's answer whose list holds nothing: no image data and no
+ * link. Told apart from the other unusable replies, because a gateway that
+ * answers so may still serve the model over chat completions
+ * (`image_generation.ts`). Billed like any reply. */
+export class ImageReplyWithoutImageError extends ImageReplyError {
+  constructor(charge: ImageReplyCharge = {}) {
+    super('the provider answered without an image', charge);
+    this.name = 'ImageReplyWithoutImageError';
+  }
+}
+
 function stripTrailingSlash(url: string): string {
   return url.replace(/\/+$/, '');
 }
@@ -631,12 +642,36 @@ function readChatReplyImages(payload: unknown): ChatReplyImages | undefined {
   };
 }
 
+/** Said of a reply that links to its image, on every wire. */
+const LINKED_IMAGE_REFUSAL =
+  'the model answered with a link to an image rather than the image itself, and the platform fetches no address a model names';
+
+/** The images of an images API's list, one per entry: its base64, else the
+ * data URL in its `url`; a web address there is counted and never fetched. */
+function readListedImages(data: readonly unknown[]): {
+  encoded: string[];
+  links: number;
+} {
+  const encoded: string[] = [];
+  let links = 0;
+  for (const item of data) {
+    if (!isRecord(item)) continue;
+    const url = typeof item.url === 'string' ? item.url : '';
+    if (typeof item.b64_json === 'string' && item.b64_json !== '') {
+      encoded.push(item.b64_json);
+    } else if (url.startsWith('data:')) {
+      encoded.push(url);
+    } else if (/^https?:\/\//i.test(url)) {
+      links += 1;
+    }
+  }
+  return { encoded, links };
+}
+
 /** Why a chat reply that carries no image the platform can store has none,
  * in words the agent can relay: what the model wrote instead, if anything. */
 function chatReplyWithoutImage(chat: ChatReplyImages): string {
-  if (chat.links > 0) {
-    return 'the model answered with a link to an image rather than the image itself, and the platform fetches no address a model names';
-  }
+  if (chat.links > 0) return LINKED_IMAGE_REFUSAL;
   if (chat.text === '') return 'the model answered without an image';
   const excerpt =
     chat.text.length > REPLY_TEXT_EXCERPT
@@ -648,7 +683,8 @@ function chatReplyWithoutImage(chat: ChatReplyImages): string {
 /**
  * The images and usage of one reply. Throws {@link ImageReplyError} when the
  * reply is a refusal or carries no image the platform can store — carrying
- * what the reply said it cost, which is read first.
+ * what the reply said it cost, which is read first. An images list with
+ * nothing in it throws {@link ImageReplyWithoutImageError}.
  */
 export function parseImageReply(
   wire: ImageGenerationWire,
@@ -659,6 +695,7 @@ export function parseImageReply(
   if (refusal !== undefined) throw new ImageReplyError(refusal, charge);
   let encoded: string[];
   let chat: ChatReplyImages | undefined;
+  let links = 0;
   if (wire === 'chat-images') {
     chat = readChatReplyImages(payload);
     if (chat === undefined) {
@@ -675,11 +712,10 @@ export function parseImageReply(
         charge,
       );
     }
-    encoded = payload.data.flatMap((item: unknown) =>
-      isRecord(item) && typeof item.b64_json === 'string'
-        ? [item.b64_json]
-        : [],
-    );
+    ({ encoded, links } = readListedImages(payload.data));
+    if (encoded.length === 0 && links === 0) {
+      throw new ImageReplyWithoutImageError(charge);
+    }
   }
   const images: GeneratedImage[] = [];
   let refusedFormats = 0;
@@ -703,7 +739,9 @@ export function parseImageReply(
         ? 'the model returned an image format the platform does not store (PNG, JPEG, WebP and GIF are); pick a raster image model'
         : chat !== undefined
           ? chatReplyWithoutImage(chat)
-          : 'the provider answered without an image',
+          : links > 0
+            ? LINKED_IMAGE_REFUSAL
+            : 'the provider answered without an image',
       charge,
     );
   }

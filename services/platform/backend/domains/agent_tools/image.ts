@@ -213,13 +213,13 @@ export async function runGenerateImage(
     );
     for (const outcome of outcomes) {
       if (outcome.status === 'fulfilled') {
-        charges.push(outcome.value.costCents);
+        charges.push(...outcome.value.charges);
         generated.push(...outcome.value.images);
         continue;
       }
       const reason: unknown = outcome.reason;
       if (reason instanceof ImageProviderError) {
-        if (reason.charge !== undefined) charges.push(reason.charge.costCents);
+        charges.push(...reason.charges);
         errors.push(reason.message);
         continue;
       }

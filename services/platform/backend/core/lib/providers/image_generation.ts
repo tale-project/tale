@@ -18,8 +18,10 @@
  * refuses with a status that says it cannot serve that API for the model
  * ({@link GATEWAY_REFUSAL_STATUSES}) is sent again on the fallback wire, and
  * when that serves it, later calls of the organization's model on that
- * gateway go there first, for a while. A refusal costs nothing; an answer
- * without a usable image is billed, so it is never asked again.
+ * gateway go there first, for a while. So is a call its images API answers
+ * with no image at all (`ImageReplyWithoutImageError`): that reply is billed,
+ * and both requests' charges are reported. No other billed answer is asked
+ * again.
  */
 
 import { LRUCache } from 'lru-cache';
@@ -36,6 +38,7 @@ import { GATEWAY_REFUSAL_STATUSES } from './gateway_refusal';
 import {
   buildImageRequest,
   ImageReplyError,
+  ImageReplyWithoutImageError,
   parseImageReply,
   providerErrorCode,
   providerErrorMessage,
@@ -69,7 +72,7 @@ const CONTENT_REFUSAL_CODES: ReadonlySet<string> = new Set([
   'content_filter',
 ]);
 
-/** The wire that served a model after its own was refused, per
+/** The wire that served a model after its own did not, per
  * organization, provider, endpoint and model: two organizations on one
  * gateway hold different keys, which may reach different routes. */
 const servedOnFallback = new LRUCache<string, ImageGenerationWire>({
@@ -94,9 +97,10 @@ export function forgetServedImageWires(): void {
 
 export interface ImageCallResult {
   images: GeneratedImage[];
-  /** The ledger's figure for this call: the provider's reported charge, or
-   * the catalog price of the tokens it reported, else 0. */
-  costCents: number;
+  /** The ledger's figures, one per request the provider billed for this
+   * image (two when an answer without one was asked again): the reported
+   * charge, or the catalog price of the tokens it reported, else 0. */
+  charges: number[];
 }
 
 /** Provider text as the agent may read it: the shared secret redaction,
@@ -111,27 +115,27 @@ function redacted(model: ResolvedImageModel, text: unknown): string {
 
 /** A call the provider refused or could not complete. The message is fit to
  * relay to the agent: the provider's own sentence (redacted), or a plain
- * account of a transport failure that names no host. `charge` is set when
- * the provider answered the request — and so billed it — without an image
- * the platform can store; `refusedStatus` when it refused the request
- * outright, with that HTTP status, and `refusedCode` when the refusal names
- * its own error code. */
+ * account of a transport failure that names no host. `charges` lists what
+ * the provider billed: one figure per request it answered without an image
+ * the platform can store, none for a refused one; `refusedStatus` when it
+ * refused the request outright, with that HTTP status, and `refusedCode`
+ * when the refusal names its own error code. */
 export class ImageProviderError extends Error {
-  readonly charge?: { costCents: number };
+  readonly charges: readonly number[];
   readonly refusedStatus?: number;
   readonly refusedCode?: string;
   constructor(
     message: string,
     options?: {
       cause?: unknown;
-      charge?: { costCents: number };
+      charges?: readonly number[];
       refusedStatus?: number;
       refusedCode?: string;
     },
   ) {
     super(message, options);
     this.name = 'ImageProviderError';
-    if (options?.charge !== undefined) this.charge = options.charge;
+    this.charges = options?.charges ?? [];
     if (options?.refusedStatus !== undefined) {
       this.refusedStatus = options.refusedStatus;
     }
@@ -258,11 +262,19 @@ function refusedAsUnserved(error: unknown): error is ImageProviderError {
   );
 }
 
+/** An images API's billed answer that held no image at all. */
+function answeredWithoutImage(error: unknown): error is ImageProviderError {
+  return (
+    error instanceof ImageProviderError &&
+    error.cause instanceof ImageReplyWithoutImageError
+  );
+}
+
 /**
  * Send one prepared request: ONE image. A model with a fallback wire is
  * asked on it when its first wire refuses the request as one it cannot
- * serve; the wire that served is the first the next call asks (see the
- * module doc). When both fail, the error says what each answered.
+ * serve, or answers it with no image at all; the wire that served is the
+ * first the next call asks (see the module doc). When both fail, the error says what each answered.
  */
 export async function generateOneImage(
   model: ResolvedImageModel,
@@ -277,7 +289,7 @@ export async function generateOneImage(
   try {
     return await sendImageRequest(model, first, options);
   } catch (error) {
-    if (!refusedAsUnserved(error)) throw error;
+    if (!refusedAsUnserved(error) && !answeredWithoutImage(error)) throw error;
     const second = fallbackFirst ? request : fallback();
     console.warn(
       `[image-generation] ${model.providerSlug}/${model.modelId}: ${error.message}; asking ${WIRE_NAMES[second.wire]}`,
@@ -286,26 +298,33 @@ export async function generateOneImage(
     try {
       result = await sendImageRequest(model, second, options);
     } catch (secondError) {
-      if (!(secondError instanceof ImageProviderError)) throw secondError;
+      const answered =
+        secondError instanceof ImageProviderError ? secondError : undefined;
+      // Whatever stopped the second request, what the first one cost must
+      // still reach the ledger.
+      if (answered === undefined) {
+        if (error.charges.length === 0) throw secondError;
+        console.warn(
+          `[image-generation] ${model.providerSlug}/${model.modelId} request failed: ${redacted(model, secondError)}`,
+        );
+      }
       throw new ImageProviderError(
-        `${error.message.replace(/\.+$/, '')}. Asked over ${WIRE_NAMES[second.wire]} instead: ${secondError.message}`,
+        `${error.message.replace(/\.+$/, '')}. Asked over ${WIRE_NAMES[second.wire]} instead: ${answered?.message ?? 'the image request failed'}`,
         {
           cause: secondError,
-          ...(secondError.charge !== undefined
-            ? { charge: secondError.charge }
+          charges: [...error.charges, ...(answered?.charges ?? [])],
+          ...(answered?.refusedStatus !== undefined
+            ? { refusedStatus: answered.refusedStatus }
             : {}),
-          ...(secondError.refusedStatus !== undefined
-            ? { refusedStatus: secondError.refusedStatus }
-            : {}),
-          ...(secondError.refusedCode !== undefined
-            ? { refusedCode: secondError.refusedCode }
+          ...(answered?.refusedCode !== undefined
+            ? { refusedCode: answered.refusedCode }
             : {}),
         },
       );
     }
     if (second === request) servedOnFallback.delete(key);
     else servedOnFallback.set(key, second.wire);
-    return result;
+    return { ...result, charges: [...error.charges, ...result.charges] };
   }
 }
 
@@ -362,7 +381,7 @@ async function sendImageRequest(
   if (parseError !== undefined) {
     throw new ImageProviderError(
       `${model.providerDisplayName} answered with a body that is not JSON`,
-      { cause: parseError, charge: { costCents: 0 } },
+      { cause: parseError, charges: [0] },
     );
   }
 
@@ -375,7 +394,7 @@ async function sendImageRequest(
         `${model.providerDisplayName} returned no usable image: ${redacted(model, error)}`,
         {
           cause: error,
-          charge: { costCents: costCentsOf(model, error.charge) },
+          charges: [costCentsOf(model, error.charge)],
         },
       );
     }
@@ -386,5 +405,5 @@ async function sendImageRequest(
       `[image-generation] ${model.providerSlug}/${model.modelId} returned ${reply.refusedFormats} image(s) in a format the platform does not store`,
     );
   }
-  return { images: reply.images, costCents: costCentsOf(model, reply) };
+  return { images: reply.images, charges: [costCentsOf(model, reply)] };
 }

@@ -21,13 +21,10 @@ vi.mock(
         typeof import('../../core/lib/providers/image_generation.ts')
       >();
     class MockImageProviderError extends Error {
-      readonly charge?: { costCents: number };
-      constructor(
-        message: string,
-        options?: { charge?: { costCents: number } },
-      ) {
+      readonly charges: readonly number[];
+      constructor(message: string, options?: { charges?: readonly number[] }) {
         super(message);
-        if (options?.charge !== undefined) this.charge = options.charge;
+        this.charges = options?.charges ?? [];
       }
     }
     return {
@@ -82,7 +79,7 @@ describe('generate_image', () => {
       images: [
         { bytes: PNG, mediaType: 'image/png', width: 1024, height: 768 },
       ],
-      costCents: 4,
+      charges: [4],
     });
     const bill = billing();
     const { scope, stored } = testScope({
@@ -140,7 +137,7 @@ describe('generate_image', () => {
   it('books a request the provider billed even when it returned no image', async () => {
     vi.mocked(generateOneImage).mockRejectedValue(
       new ImageProviderError('OpenRouter returned no usable image', {
-        charge: { costCents: 3 },
+        charges: [1, 3],
       }),
     );
     const bill = billing();
@@ -152,7 +149,7 @@ describe('generate_image', () => {
 
     expect(result).toMatchObject({ status: 'error' });
     expect(bill.settle).toHaveBeenCalledWith(
-      expect.objectContaining({ charges: [3] }),
+      expect.objectContaining({ charges: [1, 3] }),
     );
     expect(stored).toHaveLength(0);
   });
@@ -161,7 +158,7 @@ describe('generate_image', () => {
     vi.mocked(getOrgBlobBytes).mockResolvedValue({ bytes: PNG });
     vi.mocked(generateOneImage).mockResolvedValue({
       images: [{ bytes: PNG, mediaType: 'image/png' }],
-      costCents: 2,
+      charges: [2],
     });
     const { scope } = testScope({
       image: { model: MODEL, billing: billing() },

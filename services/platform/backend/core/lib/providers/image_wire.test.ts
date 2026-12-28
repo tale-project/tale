@@ -11,6 +11,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   buildImageRequest,
   ImageReplyError,
+  ImageReplyWithoutImageError,
   isReferenceMediaType,
   openRouterAspectRatio,
   parseImageReply,
@@ -531,6 +532,44 @@ describe('parseImageReply', () => {
       ImageReplyError,
     );
   });
+
+  function refusalOf(data: unknown[]): unknown {
+    try {
+      parseImageReply('openai-images', { data });
+    } catch (error) {
+      return error;
+    }
+    return undefined;
+  }
+
+  it.each([[[]], [[{}]], [[{ b64_json: '' }]], [[{ url: '' }]]])(
+    'tells a list without image data or link apart: %j',
+    (data) => {
+      expect(refusalOf(data)).toBeInstanceOf(ImageReplyWithoutImageError);
+    },
+  );
+
+  it('reports a linked image as a link', () => {
+    const refusal = refusalOf([{ url: 'https://example.com/i.png' }]);
+    expect(refusal).not.toBeInstanceOf(ImageReplyWithoutImageError);
+    expect(String(refusal)).toContain('a link to an image');
+  });
+
+  it('reads the image of a data URL in url', () => {
+    const reply = parseImageReply('openai-images', {
+      data: [{ url: `data:image/png;base64,${b64(PNG)}` }],
+    });
+    expect(reply.images).toMatchObject([{ mediaType: 'image/png' }]);
+  });
+
+  it.each([[[{ b64_json: '!!!' }]], [[{ b64_json: b64(SVG) }]]])(
+    'does not call undecodable or unstored data an empty answer: %j',
+    (data) => {
+      const refusal = refusalOf(data);
+      expect(refusal).toBeInstanceOf(ImageReplyError);
+      expect(refusal).not.toBeInstanceOf(ImageReplyWithoutImageError);
+    },
+  );
 });
 
 describe('parseImageReply — chat completions', () => {

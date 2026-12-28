@@ -34,8 +34,8 @@
  * provider's image model; automatic selection only uses the two providers
  * whose image APIs were verified against their documentation. On any other
  * — an AI gateway's, which routes other vendors' models — a call the images
- * API refuses is asked again over chat completions (`image_generation.ts`):
- * that is how a gateway serves a model whose upstream it reaches over chat
+ * API refuses, or answers with no image, is asked again over chat
+ * completions (`image_generation.ts`): that is how a gateway serves a model whose upstream it reaches over chat
  * alone.
  */
 

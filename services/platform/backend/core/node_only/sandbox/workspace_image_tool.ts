@@ -610,15 +610,13 @@ async function generateImages(
   for (const call of calls) {
     if (call.status === 'fulfilled') {
       outcome.produced.push(call.value);
-      outcome.charges.push(call.value.costCents);
+      outcome.charges.push(...call.value.charges);
       continue;
     }
     if (call.reason instanceof ImageProviderError) {
       outcome.failures.push(call.reason.message);
       // Answered but unusable: billed all the same.
-      if (call.reason.charge !== undefined) {
-        outcome.charges.push(call.reason.charge.costCents);
-      }
+      outcome.charges.push(...call.reason.charges);
     } else {
       outcome.failures.push('the image request failed');
       console.warn('[image-generation] image request failed:', call.reason);

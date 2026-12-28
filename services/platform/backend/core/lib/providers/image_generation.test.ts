@@ -137,6 +137,15 @@ const UNSUPPORTED = {
   },
 };
 
+/** A billed answer of an images API whose list holds nothing: one cent at
+ * {@link PRICED_GATEWAY_MODEL}'s price. */
+const EMPTY_LIST = { data: [], usage: { output_tokens: 1000 } };
+
+const PRICED_GATEWAY_MODEL: ResolvedImageModel = {
+  ...GATEWAY_MODEL,
+  pricing: { inputCentsPerMillion: 0, outputCentsPerMillion: 1000 },
+};
+
 const ARGS = {
   prompt: 'A lighthouse',
   size: 'square',
@@ -238,7 +247,7 @@ describe('generateOneImage', () => {
     const result = await send(OPENROUTER_MODEL);
     expect(result).toEqual({
       images: [{ bytes: PNG, mediaType: 'image/png' }],
-      costCents: 3.9,
+      charges: [3.9],
     });
     const [url, options] = mockedFetch.mock.calls[0] ?? [];
     expect(url).toBe('https://openrouter.ai/api/v1/images');
@@ -275,7 +284,7 @@ describe('generateOneImage', () => {
     );
     const result = await send(OPENAI_MODEL);
     // 50 × $5 + 1000 × $10 + 4160 × $40 per million tokens, in cents.
-    expect(result.costCents).toBeCloseTo(17.665, 4);
+    expect(result.charges).toEqual([expect.closeTo(17.665, 4)]);
   });
 
   it('books nothing it cannot price, rather than a guess', async () => {
@@ -283,7 +292,7 @@ describe('generateOneImage', () => {
       reply(200, { data: [{ b64_json: Buffer.from(PNG).toString('base64') }] }),
     );
     const result = await send({ ...OPENAI_MODEL, pricing: undefined });
-    expect(result.costCents).toBe(0);
+    expect(result.charges).toEqual([0]);
   });
 
   it('relays the provider’s refusal sentence, redacted, never the key — and charges nothing for it', async () => {
@@ -302,7 +311,7 @@ describe('generateOneImage', () => {
     expect(String(error)).toContain('OpenAI refused the image request (400)');
     expect(String(error)).toContain('rejected by the safety system');
     expect(String(error)).not.toContain('sk-oa-secret');
-    expect((error as ImageProviderError).charge).toBeUndefined();
+    expect((error as ImageProviderError).charges).toEqual([]);
   });
 
   it('treats an error body on a 200 as a refusal, carrying what it cost', async () => {
@@ -315,7 +324,7 @@ describe('generateOneImage', () => {
     const error = await failureOf(OPENROUTER_MODEL);
     expect(error).toBeInstanceOf(ImageProviderError);
     expect(String(error)).toMatch(/Upstream model failed/);
-    expect((error as ImageProviderError).charge).toEqual({ costCents: 1 });
+    expect((error as ImageProviderError).charges).toEqual([1]);
   });
 
   it('books a reply it cannot store at the price the reply reports', async () => {
@@ -333,17 +342,16 @@ describe('generateOneImage', () => {
     expect(error).toBeInstanceOf(ImageProviderError);
     expect(String(error)).toMatch(/returned no usable image/);
     // 50 × $5 + 1000 × $40 per million tokens, in cents.
-    expect((error as ImageProviderError).charge?.costCents).toBeCloseTo(
-      4.025,
-      4,
-    );
+    expect((error as ImageProviderError).charges).toEqual([
+      expect.closeTo(4.025, 4),
+    ]);
   });
 
   it('counts a non-JSON success as a billed request with no known cost', async () => {
     mockedFetch.mockResolvedValue(reply(200, '<html>gateway</html>'));
     const error = await failureOf(OPENROUTER_MODEL);
     expect(String(error)).toMatch(/not JSON/);
-    expect((error as ImageProviderError).charge).toEqual({ costCents: 0 });
+    expect((error as ImageProviderError).charges).toEqual([0]);
   });
 
   it('tells a transport failure plainly and keeps the network detail in the log', async () => {
@@ -358,7 +366,7 @@ describe('generateOneImage', () => {
     expect(String(error)).toContain('OpenRouter could not be reached');
     expect(String(error)).not.toContain('10.0.4.7');
     expect(String(error)).not.toContain('images.internal');
-    expect((error as ImageProviderError).charge).toBeUndefined();
+    expect((error as ImageProviderError).charges).toEqual([]);
     expect(console.warn).toHaveBeenCalledWith(
       expect.stringContaining('10.0.4.7'),
     );
@@ -384,7 +392,7 @@ describe('generateOneImage — a gateway that serves a model over chat alone', (
       images: [
         { bytes: CHAT_PNG, mediaType: 'image/png', width: 1, height: 1 },
       ],
-      costCents: 3.9,
+      charges: [3.9],
     });
     expect(sentUrls()).toEqual([
       'https://gateway.example.com/v1/images/generations',
@@ -423,17 +431,92 @@ describe('generateOneImage — a gateway that serves a model over chat alone', (
         )
         .mockResolvedValueOnce(reply(200, CHAT_IMAGE));
       await expect(send(GATEWAY_MODEL)).resolves.toMatchObject({
-        costCents: 3.9,
+        charges: [3.9],
       });
       expect(sentUrls()).toHaveLength(2);
     },
   );
 
-  it('asks nothing more of a limit, an outage or a billed answer', async () => {
+  it('asks chat completions after an answer without an image, books both and stays on chat', async () => {
+    mockedFetch
+      .mockResolvedValueOnce(reply(200, EMPTY_LIST))
+      .mockResolvedValueOnce(reply(200, CHAT_IMAGE));
+    const result = await send(PRICED_GATEWAY_MODEL);
+    expect(result.images).toHaveLength(1);
+    expect(result.charges).toEqual([1, 3.9]);
+    expect(sentUrls()).toEqual([
+      'https://gateway.example.com/v1/images/generations',
+      'https://gateway.example.com/v1/chat/completions',
+    ]);
+
+    mockedFetch.mockResolvedValueOnce(reply(200, CHAT_IMAGE));
+    await send(PRICED_GATEWAY_MODEL);
+    expect(sentUrls()[2]).toBe(
+      'https://gateway.example.com/v1/chat/completions',
+    );
+  });
+
+  it.each([
+    [
+      'answers in words',
+      reply(200, {
+        choices: [{ message: { content: 'No.' } }],
+        usage: { cost: 0.002 },
+      }),
+      [1, 0.2],
+    ],
+    ['refuses', reply(400, UNSUPPORTED), [1]],
+  ])(
+    'books what was billed when chat completions %s after an empty answer',
+    async (_name, second, charges) => {
+      mockedFetch
+        .mockResolvedValueOnce(reply(200, EMPTY_LIST))
+        .mockResolvedValueOnce(second);
+      const error = await failureOf(PRICED_GATEWAY_MODEL);
+      expect((error as ImageProviderError).message).toContain(
+        'the provider answered without an image. Asked over chat completions instead:',
+      );
+      expect((error as ImageProviderError).charges).toEqual(charges);
+      expect(sentUrls()).toHaveLength(2);
+    },
+  );
+
+  it('books the empty answer when the second request breaks unexpectedly', async () => {
+    mockedFetch
+      .mockResolvedValueOnce(reply(200, EMPTY_LIST))
+      .mockRejectedValueOnce(new Error('boom'));
+    const error = await failureOf(PRICED_GATEWAY_MODEL);
+    expect(error).toBeInstanceOf(ImageProviderError);
+    expect((error as ImageProviderError).charges).toEqual([1]);
+  });
+
+  it.each([
+    ['a link', { url: 'https://example.com/i.png' }],
+    ['image data that does not decode', { b64_json: '!!!' }],
+    [
+      'a format the platform does not store',
+      { b64_json: Buffer.from('<svg/>').toString('base64') },
+    ],
+  ])('does not ask again after %s', async (_name, item) => {
+    mockedFetch.mockResolvedValueOnce(reply(200, { data: [item] }));
+    const error = await failureOf(GATEWAY_MODEL);
+    expect(error).toBeInstanceOf(ImageProviderError);
+    expect(sentUrls()).toHaveLength(1);
+  });
+
+  it('asks a verified provider once after an empty answer', async () => {
+    mockedFetch.mockResolvedValueOnce(reply(200, EMPTY_LIST));
+    const error = await failureOf(OPENAI_MODEL);
+    expect((error as ImageProviderError).message).toContain(
+      'the provider answered without an image',
+    );
+    expect(sentUrls()).toHaveLength(1);
+  });
+
+  it('asks nothing more of a limit or an outage', async () => {
     for (const answer of [
       reply(429, { error: { message: 'Rate limit exceeded' } }),
       reply(503, { error: { message: 'Upstream unavailable' } }),
-      reply(200, { data: [] }),
     ]) {
       mockedFetch.mockReset();
       mockedFetch.mockResolvedValueOnce(answer);
@@ -503,7 +586,7 @@ describe('generateOneImage — a gateway that serves a model over chat alone', (
     expect((error as ImageProviderError).message).toBe(
       'Gateway refused the image request (400): image_generation is not supported by openrouter provider. Asked over chat completions instead: Gateway returned no usable image: the model answered in words without an image: "I can only describe a lighthouse."',
     );
-    expect((error as ImageProviderError).charge).toEqual({ costCents: 0.2 });
+    expect((error as ImageProviderError).charges).toEqual([0.2]);
     // Neither wire served, so the next call starts on the images API again.
     mockedFetch.mockResolvedValueOnce(
       reply(200, { data: [{ b64_json: Buffer.from(PNG).toString('base64') }] }),
