@@ -2,7 +2,12 @@ import { randomBytes } from 'node:crypto';
 
 import { z } from 'zod';
 
-import { externalDepError, preconditionError } from '../../utils/fail';
+import {
+  CliError,
+  ExitCode,
+  externalDepError,
+  preconditionError,
+} from '../../utils/fail';
 import {
   provisionStatePath,
   admitsProvisionOrigin,
@@ -126,6 +131,8 @@ export type NativeClientVerify = (
 ) => Promise<void>;
 export interface ManagedClientOptions {
   stateDirectory?: string;
+  /** Refuses a runtime whose provider policy this CLI does not support. */
+  admit?: () => Promise<void>;
   create?: NativeClientCreate;
   verify?: NativeClientVerify;
 }
@@ -180,22 +187,18 @@ export const existingSchema = z.object({
   taleOrganizationId: z.string(),
 });
 type ExistingClient = z.infer<typeof existingSchema>;
-// The hosted provider exposes the organization application's OIDC scopes and
-// the coding-agent scopes from one Better Auth plugin. Managed application
-// clients still request only the OIDC subset in createBodySchema; this full
-// policy check prevents the CLI from accepting a provider that dropped the
-// agent capability while preserving that application boundary.
+// Managed application clients request only this OIDC subset (createBodySchema),
+// whatever else the runtime's provider offers.
 const applicationScopes = [
   'openid',
   'profile',
   'email',
   'tale:organization',
 ].sort();
-const providerScopes = [
-  'openid',
-  'profile',
-  'email',
-  'tale:organization',
+// Since v0.5.87 the hosted provider also exposes the coding-agent scopes from
+// the same Better Auth plugin.
+const agentProviderScopes = [
+  ...applicationScopes,
   'offline_access',
   'tale:mcp',
   'tale:automations.write',
@@ -204,6 +207,19 @@ const providerScopes = [
   'tale:settings.write',
   'tale:subscriptions.connect',
 ].sort();
+
+/** The runtime's provider policy is none this CLI knows. It carries setting
+ * names only, so callers that redact native failures may pass it on. */
+export class NativeProviderPolicyError extends CliError {
+  constructor(settings: string[]) {
+    super({
+      summary: `The runtime's sign-in provider policy differs from every policy this CLI supports (${settings.join(', ')}); retained credentials were not changed.`,
+      next: 'Use a CLI and a runtime whose releases support each other, then run the deployment again.',
+      code: ExitCode.Precondition,
+    });
+    this.name = 'NativeProviderPolicyError';
+  }
+}
 
 /** Shared native OAuth security policy for reconciliation and read-only export. */
 export function assertNativeClientPolicy(
@@ -257,6 +273,7 @@ export async function reconcileNativeClients(
           directory: managed.stateDirectory,
           create: managed.create,
           verify: managed.verify,
+          admit: managed.admit,
           userId: context.user.id,
         }
       : undefined;
@@ -359,9 +376,22 @@ export async function reconcileNativeClients(
     try {
       if (!fresh) throw new Error('Missing native credential verifier');
       await fresh.verify(intent.credentials);
-    } catch {
+    } catch (error) {
+      if (error instanceof NativeProviderPolicyError) throw error;
       throw preconditionError(
         'Native client credential verification failed; retained credentials were not changed.',
+      );
+    }
+  }
+  // Admit the runtime before a new intent is written: an intent whose create was
+  // refused has no client to read back, so every later run would hold on it.
+  if (fresh?.admit && before.some((client) => !client)) {
+    try {
+      await fresh.admit();
+    } catch (error) {
+      if (error instanceof NativeProviderPolicyError) throw error;
+      throw externalDepError(
+        'Native client provider check failed; no native client was changed.',
       );
     }
   }
@@ -410,7 +440,8 @@ export async function reconcileNativeClients(
           body,
           credentials: intent.credentials,
         });
-      } catch {
+      } catch (error) {
+        if (error instanceof NativeProviderPolicyError) throw error;
         throw externalDepError(
           'Native client creation did not complete; retained intent requires exact readback before recovery.',
         );
@@ -542,6 +573,7 @@ export async function withBackendAuth(
   let sql: Pool | undefined;
   let auth: NativeAuth | undefined;
   let failed = false;
+  let policyError: NativeProviderPolicyError | undefined;
   try {
     const sqlModule = z
       .object({
@@ -577,8 +609,9 @@ export async function withBackendAuth(
     )
       throw new Error('Invalid backend auth');
     await operation(auth);
-  } catch {
+  } catch (error) {
     failed = true;
+    if (error instanceof NativeProviderPolicyError) policyError = error;
   } finally {
     const sqlPool = sql;
     const authPool = auth?.options?.database;
@@ -590,6 +623,7 @@ export async function withBackendAuth(
     ]);
     if (cleanup.some((result) => result.status === 'rejected')) failed = true;
   }
+  if (policyError) throw policyError;
   if (failed) throw externalDepError('Native client update failed.');
 }
 
@@ -615,6 +649,63 @@ interface ProviderOptions {
   generateClientId?: () => string;
   generateClientSecret?: () => string;
 }
+const exactScopes = (expected: string[]) =>
+  z
+    .array(z.string())
+    .refine(
+      (values) =>
+        JSON.stringify([...values].sort()) === JSON.stringify(expected),
+    );
+/** What every supported runtime release declares alike. */
+const commonProviderPolicy = z.looseObject({
+  disableJwtPlugin: z.literal(false),
+  storeClientSecret: z.literal('hashed'),
+  // Better Auth omits the option when no audience override is configured;
+  // accept that canonical absence and an explicit empty tuple, while still
+  // refusing any configured audience.
+  validAudiences: z.tuple([]).optional(),
+  // The platform signs its login and consent continuation with this same
+  // lifetime, so it is also how long a person has to sign in before the
+  // request expires (services/platform/backend/auth/oidc.ts).
+  codeExpiresIn: z.literal(300),
+  accessTokenExpiresIn: z.literal(300),
+  idTokenExpiresIn: z.literal(300),
+  prefix: z.undefined().optional(),
+  generateClientId: z.undefined().optional(),
+  generateClientSecret: z.undefined().optional(),
+  clientReference: z.custom((value) => typeof value === 'function'),
+  clientPrivileges: z.custom((value) => typeof value === 'function'),
+});
+/** v0.5.33 to v0.5.86: organization applications only. */
+const applicationProviderPolicy = commonProviderPolicy.extend({
+  allowDynamicClientRegistration: z.literal(false),
+  allowUnauthenticatedClientRegistration: z.literal(false),
+  grantTypes: z.tuple([z.literal('authorization_code')]),
+  scopes: exactScopes(applicationScopes),
+});
+/** Since v0.5.87: coding agents too. The operator decides whether they may
+ * register themselves (TALE_MCP_DYNAMIC_CLIENT_REGISTRATION sets both flags);
+ * managed clients come from the administrator call, never from registration. */
+const agentProviderPolicy = commonProviderPolicy
+  .extend({
+    allowDynamicClientRegistration: z.boolean(),
+    allowUnauthenticatedClientRegistration: z.boolean(),
+    grantTypes: z.tuple([
+      z.literal('authorization_code'),
+      z.literal('refresh_token'),
+    ]),
+    scopes: exactScopes(agentProviderScopes),
+  })
+  .refine(
+    (value) =>
+      value.allowDynamicClientRegistration ===
+      value.allowUnauthenticatedClientRegistration,
+    { path: ['allowUnauthenticatedClientRegistration'] },
+  );
+
+/** The CLI deploys runtimes older than itself, so it admits each provider policy
+ * Tale released. Each is matched whole: a provider that mixes two of them, such
+ * as one that lost part of the agent capability, is refused. */
 function providerOptions(auth: NativeAuth): ProviderOptions {
   const candidates = (auth.options.plugins ?? []).filter(
     (plugin) =>
@@ -623,45 +714,23 @@ function providerOptions(auth: NativeAuth): ProviderOptions {
       'id' in plugin &&
       plugin.id === 'oauth-provider',
   );
-  const policy = z.object({
-    id: z.literal('oauth-provider'),
-    options: z
-      .object({
-        allowDynamicClientRegistration: z.literal(false),
-        allowUnauthenticatedClientRegistration: z.literal(false),
-        disableJwtPlugin: z.literal(false),
-        storeClientSecret: z.literal('hashed'),
-        grantTypes: z.tuple([
-          z.literal('authorization_code'),
-          z.literal('refresh_token'),
-        ]),
-        scopes: z
-          .array(z.string())
-          .refine(
-            (values) =>
-              JSON.stringify([...values].sort()) ===
-              JSON.stringify(providerScopes),
-          ),
-        // Better Auth omits the option when no audience override is
-        // configured; accept that canonical absence and an explicit empty
-        // tuple, while still refusing any configured audience.
-        validAudiences: z.tuple([]).optional(),
-        // The platform signs its login and consent continuation with this
-        // same lifetime, so it is also how long a person has to sign in
-        // before the request expires (services/platform/backend/auth/oidc.ts).
-        codeExpiresIn: z.literal(300),
-        accessTokenExpiresIn: z.literal(300),
-        idTokenExpiresIn: z.literal(300),
-        prefix: z.undefined().optional(),
-        generateClientId: z.undefined().optional(),
-        generateClientSecret: z.undefined().optional(),
-        clientReference: z.custom((value) => typeof value === 'function'),
-        clientPrivileges: z.custom((value) => typeof value === 'function'),
-      })
-      .passthrough(),
-  });
-  if (candidates.length !== 1 || !policy.safeParse(candidates[0]).success)
-    throw new Error('Native provider policy differs');
+  const found = z
+    .looseObject({ options: z.looseObject({ grantTypes: z.unknown() }) })
+    .safeParse(candidates[0]);
+  if (candidates.length !== 1 || !found.success)
+    throw new NativeProviderPolicyError(['oauth-provider']);
+  const { grantTypes } = found.data.options;
+  // The refresh grant arrived with the agent scopes, so it tells which policy
+  // the runtime means and which settings to name when it misses it.
+  const policy =
+    Array.isArray(grantTypes) && grantTypes.includes('refresh_token')
+      ? agentProviderPolicy
+      : applicationProviderPolicy;
+  const checked = policy.safeParse(found.data.options);
+  if (!checked.success)
+    throw new NativeProviderPolicyError([
+      ...new Set(checked.error.issues.map((issue) => String(issue.path[0]))),
+    ]);
   // Return the actual exposed opts object, not Zod's copy. The maintained
   // provider factory captures this very object in its endpoint closures.
   return (candidates[0] as { options: ProviderOptions }).options;
@@ -690,8 +759,13 @@ const freshApiSchema = z.object({
  * no token is issued, and native OAuth validation owns the hash comparison. */
 export function createBackendNativeClients(
   options: BackendAdapterOptions,
-): Required<Pick<ManagedClientOptions, 'create' | 'verify'>> {
+): Required<Pick<ManagedClientOptions, 'admit' | 'create' | 'verify'>> {
   return {
+    admit: () =>
+      withBackendAuth(options, async (auth) => {
+        providerOptions(auth);
+        freshApiSchema.parse(auth.api);
+      }),
     create: async (args) => {
       const body = createBodySchema.safeParse(args.body);
       const credentials = credentialSchema.safeParse(args.credentials);

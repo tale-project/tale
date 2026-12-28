@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { createOidcProvider } from '../../../../../services/platform/backend/auth/oidc';
 import {
   createBackendNativeClients,
+  NativeProviderPolicyError,
   reconcileNativeClients,
   type ManagedClientOptions,
   type NativeClientContext,
@@ -361,164 +362,243 @@ testPosix(
     }),
 );
 
-test('actual pinned provider closures honor intent callbacks and authenticate retained secrets without issuing tokens', async () => {
-  const records = new Map<string, Record<string, unknown>>();
-  let writes = 0;
-  let closed = 0;
-  const adapters = createBackendNativeClients({
-    origin: 'https://native.example.org',
-    env: { DATABASE_URL: 'synthetic-db', BETTER_AUTH_SECRET: 'synthetic-auth' },
-    loadModule: async (path) => {
-      if (path.endsWith('/db/sql.ts'))
-        return {
-          createSql: () => ({
-            end: async () => {
-              closed++;
-            },
-          }),
-        };
-      return {
-        createAuth: () => {
-          // Real native policy and real OAuth endpoint implementation; only the
-          // storage/session boundary is injected. No PostgreSQL or HTTP target.
-          const sql = (async () => [
-            {
-              id: 'member',
-              organizationId: 'org-north',
-              userId: 'operator-north',
-              role: 'owner',
-            },
-          ]) as unknown as Parameters<typeof createOidcProvider>[0];
-          const plugin = createOidcProvider(sql, 'https://native.example.org', {
-            dynamicRegistration: false,
-            clientDiscovery: null,
-          });
-          // Better Auth 1.7 runs a client create inside `adapter.transaction`.
-          // The real Postgres adapter supplies one; this in-memory stub has a
-          // single store and no rollback, so it runs the body against itself.
-          const adapter: Record<string, unknown> = {
-            transaction: async <T>(
-              fn: (trx: unknown) => Promise<T>,
-            ): Promise<T> => fn(adapter),
-            create: async ({
-              model,
-              data,
-            }: {
-              model: string;
-              data: Record<string, unknown>;
-            }) => {
-              expect(model).toBe('oauthClient');
-              writes++;
-              expect(records.has(String(data.clientId))).toBe(false);
-              records.set(String(data.clientId), data);
-              return data;
-            },
-            findOne: async ({
-              model,
-              where,
-            }: {
-              model: string;
-              where: { value: unknown }[];
-            }) => {
-              if (model === 'oauthClient')
-                return records.get(String(where[0].value)) ?? null;
-              expect(model).toBe('oauthAccessToken');
-              return null;
-            },
-          };
-          const context = {
-            session: {
-              user: { id: 'operator-north' },
-              session: {
-                userId: 'operator-north',
-                activeOrganizationId: 'org-north',
+/** The settings v0.5.33 to v0.5.86 declared where they differ from today's. */
+const applicationRuntime = {
+  grantTypes: ['authorization_code'],
+  scopes: ['openid', 'profile', 'email', 'tale:organization'],
+  validAudiences: [],
+};
+
+testPosix(
+  'an unsupported provider policy is named before a new client leaves an intent',
+  async () =>
+    fixture(async (f) => {
+      f.managed.admit = async () => {
+        throw new NativeProviderPolicyError(['scopes']);
+      };
+      await expect(
+        reconcileNativeClients(f.context, [desired], undefined, f.managed),
+      ).rejects.toThrow('sign-in provider policy differs');
+      expect(f.creates).toHaveLength(0);
+      expect(readdirSync(f.root)).toEqual([]);
+      f.managed.admit = async () => {
+        throw new Error('synthetic-private-failure');
+      };
+      await expect(
+        reconcileNativeClients(f.context, [desired], undefined, f.managed),
+      ).rejects.toThrow('provider check failed');
+      expect(readdirSync(f.root)).toEqual([]);
+    }),
+);
+
+testPosix(
+  'a retained client reports a policy mismatch as one, not as a failed credential',
+  async () =>
+    fixture(async (f) => {
+      const [first] = await reconcileNativeClients(
+        f.context,
+        [desired],
+        undefined,
+        f.managed,
+      );
+      const bytes = readFileSync(first.credentials!.path);
+      f.managed.verify = async () => {
+        throw new NativeProviderPolicyError(['grantTypes', 'scopes']);
+      };
+      const error = await reconcileNativeClients(
+        f.context,
+        [desired],
+        undefined,
+        f.managed,
+      ).catch((value) => value);
+      expect(error).toBeInstanceOf(NativeProviderPolicyError);
+      expect(error.message).toContain('grantTypes, scopes');
+      expect(error.message).not.toContain('credential verification');
+      expect(error.info.code).toBe(3);
+      expect(readFileSync(first.credentials!.path)).toEqual(bytes);
+    }),
+);
+
+test.each([
+  { runtime: 'agent sign-in, registration off', registration: false, set: {} },
+  { runtime: 'agent sign-in, registration on', registration: true, set: {} },
+  {
+    runtime: 'applications only (v0.5.74, v0.5.77)',
+    registration: false,
+    set: applicationRuntime,
+  },
+])(
+  'actual pinned provider closures honor intent callbacks and authenticate retained secrets without issuing tokens: $runtime',
+  async ({ registration, set }) => {
+    const records = new Map<string, Record<string, unknown>>();
+    let writes = 0;
+    let closed = 0;
+    const adapters = createBackendNativeClients({
+      origin: 'https://native.example.org',
+      env: {
+        DATABASE_URL: 'synthetic-db',
+        BETTER_AUTH_SECRET: 'synthetic-auth',
+      },
+      loadModule: async (path) => {
+        if (path.endsWith('/db/sql.ts'))
+          return {
+            createSql: () => ({
+              end: async () => {
+                closed++;
               },
-            },
-            options: {
-              plugins: [
-                plugin,
-                {
-                  id: 'jwt',
-                  options: { jwt: { issuer: 'https://native.example.org' } },
+            }),
+          };
+        return {
+          createAuth: () => {
+            // Real native policy and real OAuth endpoint implementation; only the
+            // storage/session boundary is injected. No PostgreSQL or HTTP target.
+            const sql = (async () => [
+              {
+                id: 'member',
+                organizationId: 'org-north',
+                userId: 'operator-north',
+                role: 'owner',
+              },
+            ]) as unknown as Parameters<typeof createOidcProvider>[0];
+            const plugin = createOidcProvider(
+              sql,
+              'https://native.example.org',
+              {
+                dynamicRegistration: registration,
+                clientDiscovery: null,
+              },
+            );
+            Object.assign(plugin.options, set);
+            // Better Auth 1.7 runs a client create inside `adapter.transaction`.
+            // The real Postgres adapter supplies one; this in-memory stub has a
+            // single store and no rollback, so it runs the body against itself.
+            const adapter: Record<string, unknown> = {
+              transaction: async <T>(
+                fn: (trx: unknown) => Promise<T>,
+              ): Promise<T> => fn(adapter),
+              create: async ({
+                model,
+                data,
+              }: {
+                model: string;
+                data: Record<string, unknown>;
+              }) => {
+                expect(model).toBe('oauthClient');
+                writes++;
+                expect(records.has(String(data.clientId))).toBe(false);
+                records.set(String(data.clientId), data);
+                return data;
+              },
+              findOne: async ({
+                model,
+                where,
+              }: {
+                model: string;
+                where: { value: unknown }[];
+              }) => {
+                if (model === 'oauthClient')
+                  return records.get(String(where[0].value)) ?? null;
+                expect(model).toBe('oauthAccessToken');
+                return null;
+              },
+            };
+            const context = {
+              session: {
+                user: { id: 'operator-north' },
+                session: {
+                  userId: 'operator-north',
+                  activeOrganizationId: 'org-north',
                 },
-              ],
-            },
-            getPlugin: (key: string) =>
-              key === 'jwt'
-                ? {
+              },
+              options: {
+                plugins: [
+                  plugin,
+                  {
                     id: 'jwt',
                     options: { jwt: { issuer: 'https://native.example.org' } },
-                  }
-                : plugin,
-            baseURL: 'https://native.example.org',
-            adapter,
-          };
-          return {
-            options: {
-              plugins: [plugin],
-              database: {
-                end: async () => {
-                  closed++;
+                  },
+                ],
+              },
+              getPlugin: (key: string) =>
+                key === 'jwt'
+                  ? {
+                      id: 'jwt',
+                      options: {
+                        jwt: { issuer: 'https://native.example.org' },
+                      },
+                    }
+                  : plugin,
+              baseURL: 'https://native.example.org',
+              adapter,
+            };
+            return {
+              options: {
+                plugins: [plugin],
+                database: {
+                  end: async () => {
+                    closed++;
+                  },
                 },
               },
-            },
-            api: {
-              adminCreateOAuthClient: (
-                args: Pick<NativeClientCreateArgs, 'headers' | 'body'>,
-              ) =>
-                plugin.endpoints.adminCreateOAuthClient({
-                  ...args,
-                  context: context as never,
-                }),
-              oauth2Introspect: (args: {
-                body: {
-                  client_id: string;
-                  client_secret: string;
-                  token: string;
-                  token_type_hint: 'access_token';
-                };
-              }) =>
-                plugin.endpoints.oauth2Introspect({
-                  ...args,
-                  context: context as never,
-                }),
-            },
-          };
-        },
-      };
-    },
-  });
-  const credentials = {
-    clientId: 'isolated-intent-id',
-    clientSecret: 'a'.repeat(43),
-  };
-  await adapters.create({
-    headers: new Headers({ cookie: 'synthetic-session' }),
-    credentials,
-    body: {
-      client_name: desired.name,
-      software_id: desired.key,
-      redirect_uris: [...desired.redirectUris],
-      scope: 'openid profile email tale:organization',
-      grant_types: ['authorization_code'],
-      response_types: ['code'],
-      token_endpoint_auth_method: 'client_secret_post',
-      application_type: 'web',
-      require_pkce: true,
-      skip_consent: false,
-      metadata: { taleOrganizationId: 'org-north' },
-    },
-  });
-  expect(records.get(credentials.clientId)?.clientSecret).not.toBe(
-    credentials.clientSecret,
-  );
-  await adapters.verify(credentials);
-  await expect(
-    adapters.verify({ ...credentials, clientSecret: 'b'.repeat(43) }),
-  ).rejects.toThrow();
-  expect(writes).toBe(1);
-  expect(closed).toBe(6);
-});
+              api: {
+                adminCreateOAuthClient: (
+                  args: Pick<NativeClientCreateArgs, 'headers' | 'body'>,
+                ) =>
+                  plugin.endpoints.adminCreateOAuthClient({
+                    ...args,
+                    context: context as never,
+                  }),
+                oauth2Introspect: (args: {
+                  body: {
+                    client_id: string;
+                    client_secret: string;
+                    token: string;
+                    token_type_hint: 'access_token';
+                  };
+                }) =>
+                  plugin.endpoints.oauth2Introspect({
+                    ...args,
+                    context: context as never,
+                  }),
+              },
+            };
+          },
+        };
+      },
+    });
+    const credentials = {
+      clientId: 'isolated-intent-id',
+      clientSecret: 'a'.repeat(43),
+    };
+    await adapters.admit();
+    await adapters.create({
+      headers: new Headers({ cookie: 'synthetic-session' }),
+      credentials,
+      body: {
+        client_name: desired.name,
+        software_id: desired.key,
+        redirect_uris: [...desired.redirectUris],
+        scope: 'openid profile email tale:organization',
+        grant_types: ['authorization_code'],
+        response_types: ['code'],
+        token_endpoint_auth_method: 'client_secret_post',
+        application_type: 'web',
+        require_pkce: true,
+        skip_consent: false,
+        metadata: { taleOrganizationId: 'org-north' },
+      },
+    });
+    expect(records.get(credentials.clientId)?.clientSecret).not.toBe(
+      credentials.clientSecret,
+    );
+    await adapters.verify(credentials);
+    await expect(
+      adapters.verify({ ...credentials, clientSecret: 'b'.repeat(43) }),
+    ).rejects.toThrow();
+    expect(writes).toBe(1);
+    expect(closed).toBe(8);
+  },
+);
 
 test.each([
   { grantTypes: ['authorization_code', 'implicit'] },
@@ -531,6 +611,15 @@ test.each([
   { codeExpiresIn: 600 },
   { prefix: { clientSecret: 'prefix' } },
   { generateClientId: () => 'foreign' },
+  // Mixtures of two released policies are none of them.
+  { grantTypes: ['authorization_code'] },
+  { scopes: applicationRuntime.scopes },
+  {
+    ...applicationRuntime,
+    allowDynamicClientRegistration: true,
+    allowUnauthenticatedClientRegistration: true,
+  },
+  { ...applicationRuntime, codeExpiresIn: 60 },
 ])(
   'native policy drift refuses before generator installation or client writes',
   async (change) => {
@@ -592,9 +681,17 @@ test.each([
           metadata: { taleOrganizationId: 'org-north' },
         },
       }),
-    ).rejects.toThrow();
+    ).rejects.toThrow(NativeProviderPolicyError);
     expect(writes).toBe(0);
     expect(closes).toBe(2);
+    const named = await adapters
+      .verify({ clientId: 'intent-id', clientSecret: 'a'.repeat(43) })
+      .catch((value) => value);
+    expect(named).toBeInstanceOf(NativeProviderPolicyError);
+    // One changed setting is named; both registration flags only work together.
+    const [setting, ...others] = Object.keys(change);
+    if (!others.length && !/Registration$|^grantTypes$/.test(setting))
+      expect(named.message).toContain(`(${setting})`);
     expect(plugin.options).toEqual(before);
   },
 );
@@ -659,6 +756,6 @@ test.each([
     });
     await expect(
       adapters.verify({ clientId: 'intent-id', clientSecret: 'a'.repeat(43) }),
-    ).rejects.toThrow();
+    ).rejects.toThrow('Native client update failed');
   },
 );

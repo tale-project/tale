@@ -10,7 +10,7 @@ import {
   type NativeClientCreateArgs,
 } from './native-client';
 
-async function nativeFixture() {
+async function nativeFixture(set: Record<string, unknown> = {}) {
   const user = {
     id: 'native-operator',
     email: 'operator@example.invalid',
@@ -24,6 +24,7 @@ async function nativeFixture() {
     role: 'owner',
   };
   const records = new Map<string, Record<string, unknown>>();
+  let drift: Record<string, unknown> = {};
   let writes = 0;
   let closes = 0;
   let introspections = 0;
@@ -118,6 +119,7 @@ async function nativeFixture() {
             'https://native.example.invalid',
             { dynamicRegistration: false, clientDiscovery: null },
           );
+          Object.assign(plugin.options, set, drift);
           const context = {
             session: {
               user,
@@ -240,6 +242,9 @@ async function nativeFixture() {
     member,
     records,
     verify: createBackendClientExportVerifier(options),
+    set drift(value: Record<string, unknown>) {
+      drift = value;
+    },
     get writes() {
       return writes;
     },
@@ -270,6 +275,19 @@ describe('supported native credential export readback', () => {
     expect(f.introspections).toBe(2);
     expect(f.closes).toBe(10);
     expect(JSON.stringify([...f.records])).toBe(row);
+  });
+  test('a runtime that offers applications only exports; an unsupported policy is named', async () => {
+    const f = await nativeFixture({
+      grantTypes: ['authorization_code'],
+      scopes: ['openid', 'profile', 'email', 'tale:organization'],
+    });
+    expect(await f.verify(f.target, f.intent)).toMatch(/^[a-f0-9]{64}$/);
+    f.drift = { storeClientSecret: 'encrypted' };
+    const error = await f.verify(f.target, f.intent).catch((value) => value);
+    expect(error.message).toContain('policy differs');
+    expect(error.message).toContain('(storeClientSecret)');
+    expect(error.message).not.toContain(f.intent.credentials.clientSecret);
+    expect(f.writes).toBe(1);
   });
   test.each([
     'disabled',

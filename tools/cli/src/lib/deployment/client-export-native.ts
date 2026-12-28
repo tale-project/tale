@@ -24,6 +24,7 @@ import {
   existingSchema,
   identifier,
   intentSchema,
+  NativeProviderPolicyError,
   withBackendAuth,
   type BackendAdapterOptions,
   type ClientIntent,
@@ -185,7 +186,8 @@ export function createBackendClientExportVerifier(
         );
       });
       await createBackendNativeClients(options).verify(intent.credentials);
-    } catch {
+    } catch (error) {
+      if (error instanceof NativeProviderPolicyError) throw error;
       throw externalDepError(
         'Native credential export verification failed; no credentials were changed.',
       );
