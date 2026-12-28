@@ -11,10 +11,7 @@ import { formatCompactCurrency, formatCurrency, formatNumber } from './format';
 // HTML — we normalize here so the assertions stay readable and pass on
 // every runtime.
 function normalize(value: string): string {
-  return value
-    .replace(/ /g, ' ')
-    .replace(/ /g, ' ')
-    .replace(/[‘’]/g, "'");
+  return value.replace(/ /g, ' ').replace(/ /g, ' ').replace(/[‘’]/g, "'");
 }
 
 describe('formatNumber', () => {

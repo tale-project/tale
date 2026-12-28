@@ -230,7 +230,7 @@ schema-level errors to the issues they name, advertising type arrays under a new
 go on its own: regenerate the rest with `bun patch`, and keep the proof test's cases for the
 behaviours that stay.
 
-## `@vitest/browser-playwright@4.1.10.patch`
+## `@vitest/browser-playwright@4.1.12.patch`
 
 **Why.** The platform's browser tests (`bun run test:browser`) serve every `vi.mock` through a
 Playwright route on the browser context. When a test file ends, its cleanup unroutes the mocks, and
@@ -256,8 +256,8 @@ no test provokes it on purpose.
 been served by Playwright, and its test file has ended.
 
 **Remove it when** `@vitest/browser-playwright` guards that `fulfill` itself, or a release on which
-the proof test passes unpatched. Bump `vitest` and the `@vitest/*` packages together (the lockfile
-holds `vitest` 4.1.11 beside 4.1.10 of the browser packages today), delete this entry and its
+the proof test passes unpatched. Bump `vitest` and the `@vitest/*` packages together,
+delete this entry and its
 `patchedDependencies` line, and keep the test.
 
 ## `@radix-ui%2Freact-toast@1.2.15.patch`

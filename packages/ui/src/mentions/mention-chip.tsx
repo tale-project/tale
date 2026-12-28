@@ -51,11 +51,10 @@ export function MentionChip({
       {...props}
     >
       <bdi>@{name}</bdi>
-      {spoken !== undefined &&
-        spoken !== '' && (
-          // Selecting text around the chip copies its name, not this.
-          <span className="sr-only select-none">{` (${spoken})`}</span>
-        )}
+      {spoken !== undefined && spoken !== '' && (
+        // Selecting text around the chip copies its name, not this.
+        <span className="sr-only select-none">{` (${spoken})`}</span>
+      )}
     </span>
   );
 }

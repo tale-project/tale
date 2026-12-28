@@ -200,11 +200,7 @@ vi.mock('@/app/features/projects/hooks/queries', () => ({
 vi.mock('../hooks/queries', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../hooks/queries')>();
   return {
-    useAutomation: (
-      _organizationId: string,
-      _name: string,
-      version?: number,
-    ) =>
+    useAutomation: (_organizationId: string, _name: string, version?: number) =>
       state.realDetailRead
         ? actual.useAutomation(_organizationId, _name, version)
         : version === undefined && state.detailError !== undefined

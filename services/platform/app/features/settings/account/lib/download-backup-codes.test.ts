@@ -54,11 +54,11 @@ describe('downloadBackupCodes', () => {
       TOTP_ENVIRONMENT: 'TE',
     };
     const clicked: Array<{ download: string; href: string }> = [];
-    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(
-      function (this: HTMLAnchorElement) {
-        clicked.push({ download: this.download, href: this.href });
-      },
-    );
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      clicked.push({ download: this.download, href: this.href });
+    });
 
     downloadBackupCodes(['aaaa-1111', 'bbbb-2222']);
 

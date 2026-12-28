@@ -523,11 +523,10 @@ describe('google_drive importFiles when the grant ends part-way', () => {
     const getFileMetadata = metadataRefusing(new Set(['file-1']));
     const deps = makeDeps({
       getFileMetadata,
-      resolveToken: vi.fn(
-        async ({ forceRefresh }: { forceRefresh: boolean }) =>
-          forceRefresh
-            ? { success: true as const, token: 'tok-2' }
-            : { success: true as const, token: 'tok' },
+      resolveToken: vi.fn(async ({ forceRefresh }: { forceRefresh: boolean }) =>
+        forceRefresh
+          ? { success: true as const, token: 'tok-2' }
+          : { success: true as const, token: 'tok' },
       ),
     });
 
@@ -547,11 +546,10 @@ describe('google_drive importFiles when the grant ends part-way', () => {
   it('stops when Drive refuses the token and the grant cannot be refreshed [GDRIVE-R6]', async () => {
     const deps = makeDeps({
       getFileMetadata: metadataRefusing(new Set(['file-2'])),
-      resolveToken: vi.fn(
-        async ({ forceRefresh }: { forceRefresh: boolean }) =>
-          forceRefresh
-            ? { success: false as const, error: RECONNECT, needsReauth: true }
-            : { success: true as const, token: 'tok' },
+      resolveToken: vi.fn(async ({ forceRefresh }: { forceRefresh: boolean }) =>
+        forceRefresh
+          ? { success: false as const, error: RECONNECT, needsReauth: true }
+          : { success: true as const, token: 'tok' },
       ),
     });
 
@@ -588,11 +586,10 @@ describe('google_drive importFiles when the grant ends part-way', () => {
     );
     const deps = makeDeps({
       downloadToStorage,
-      resolveToken: vi.fn(
-        async ({ forceRefresh }: { forceRefresh: boolean }) =>
-          forceRefresh
-            ? { success: false as const, error: RECONNECT, needsReauth: true }
-            : { success: true as const, token: 'tok' },
+      resolveToken: vi.fn(async ({ forceRefresh }: { forceRefresh: boolean }) =>
+        forceRefresh
+          ? { success: false as const, error: RECONNECT, needsReauth: true }
+          : { success: true as const, token: 'tok' },
       ),
     });
 

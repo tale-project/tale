@@ -106,16 +106,16 @@
     "@types/react": "19.2.14",
     "@types/react-dom": "19.2.3",
     "@vitejs/plugin-react": "6.0.1",
-    "@vitest/browser": "4.1.10",
-    "@vitest/browser-playwright": "4.1.10",
-    "@vitest/coverage-v8": "4.1.8",
+    "@vitest/browser": "4.1.12",
+    "@vitest/browser-playwright": "4.1.12",
+    "@vitest/coverage-v8": "4.1.12",
     "commitizen": "4.3.1",
     "cz-conventional-changelog": "3.3.0",
     "husky": "9.1.7",
     "jsdom": "29.0.2",
     "knip": "6.3.1",
     "lint-staged": "17.4.1",
-    "oxfmt": "0.64.0",
+    "oxfmt": "0.79.0",
     "oxlint": "1.79.0",
     "oxlint-tsgolint": "7.0.2001",
     "plop": "4.0.1",
@@ -125,7 +125,7 @@
     "turbo": "2.10.11",
     "typescript": "6.0.2",
     "vite": "8.1.7",
-    "vitest": "4.1.11"
+    "vitest": "4.1.12"
   },
   "optionalDependencies": {
     "@tailwindcss/oxide-linux-x64-gnu": "4.2.2"
@@ -154,6 +154,9 @@
     "nodemailer": "10.1.4",
     "p-timeout": "7.0.1",
     "postcss": "8.5.23",
+    "postman-collection": {
+      "semver": "7.8.6"
+    },
     "prosemirror-view": "1.42.3",
     "qs": "6.16.1",
     "react-is": "19.2.5",
@@ -183,7 +186,7 @@
     "postgres@3.4.7": "patches/postgres@3.4.7.patch",
     "@tanstack/router-core@1.168.9": "patches/@tanstack%2Frouter-core@1.168.9.patch",
     "zod@4.6.6": "patches/zod@4.6.6.patch",
-    "@vitest/browser-playwright@4.1.10": "patches/@vitest%2Fbrowser-playwright@4.1.10.patch",
+    "@vitest/browser-playwright@4.1.12": "patches/@vitest%2Fbrowser-playwright@4.1.12.patch",
     "@radix-ui/react-toast@1.2.15": "patches/@radix-ui%2Freact-toast@1.2.15.patch"
   },
   "scarfSettings": {

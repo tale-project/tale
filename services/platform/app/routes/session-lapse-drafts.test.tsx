@@ -341,15 +341,13 @@ describe('confirmed session lapse with an unregistered product draft', () => {
         data: { user: { id: user.userId } },
         error: null,
       });
-      const fetch = vi
-        .spyOn(globalThis, 'fetch')
-        .mockImplementation(async () =>
-          answer === 'null'
-            ? Response.json({ user: null })
-            : Response.json(LAPSED_SESSION_ANSWER.body, {
-                status: LAPSED_SESSION_ANSWER.status,
-              }),
-        );
+      const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+        answer === 'null'
+          ? Response.json({ user: null })
+          : Response.json(LAPSED_SESSION_ANSWER.body, {
+              status: LAPSED_SESSION_ANSWER.status,
+            }),
+      );
       render(<Dashboard />, { wrapper: QueryWrapper });
       const name = screen.getByLabelText('products.edit.labels.name', {
         exact: false,

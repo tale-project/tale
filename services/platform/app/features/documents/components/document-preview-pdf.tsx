@@ -512,15 +512,14 @@ export const DocumentPreviewPDF = ({ url }: { url: string }) => {
             </Text>
           </div>
         )}
-        {!state.pdfDoc &&
-          !state.loadFailed && (
-            // Document-shaped pulse matching the rendered page footprint, so the
-            // first painted page swaps in without the pane jumping from a
-            // centered text line to a full document.
-            <div className="absolute inset-6 flex">
-              <PreviewContentSkeleton kind="pdf" label={t('preview.loading')} />
-            </div>
-          )}
+        {!state.pdfDoc && !state.loadFailed && (
+          // Document-shaped pulse matching the rendered page footprint, so the
+          // first painted page swaps in without the pane jumping from a
+          // centered text line to a full document.
+          <div className="absolute inset-6 flex">
+            <PreviewContentSkeleton kind="pdf" label={t('preview.loading')} />
+          </div>
+        )}
       </PreviewPane>
       {/* Floating toolbar pinned to the bottom of the visible pane (draggable) */}
       <Row

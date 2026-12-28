@@ -443,7 +443,8 @@ export async function checkVersionDoors(
         isRecordWith(
           (Array.isArray(pageTwo.body.deployments)
             ? pageTwo.body.deployments
-            : [])[0],
+            : []
+          )[0],
           'version',
           3,
         ),

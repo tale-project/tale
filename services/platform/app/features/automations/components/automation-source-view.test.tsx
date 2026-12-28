@@ -118,11 +118,11 @@ describe('AutomationSourceView', () => {
     const created = vi.fn((_blob: Blob) => 'blob:source');
     Object.assign(URL, { createObjectURL: created, revokeObjectURL: vi.fn() });
     const names: string[] = [];
-    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(
-      function (this: HTMLAnchorElement) {
-        names.push(this.download);
-      },
-    );
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      names.push(this.download);
+    });
     const { user, unmount } = renderView();
     await user.click(screen.getByRole('button', { name: 'Download YAML' }));
     expect(names).toEqual(['support__triage-v7.yml']);

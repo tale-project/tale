@@ -1303,9 +1303,8 @@ export async function checkDelegatedAgentStartTool(
     const body: unknown = await res.json().catch(() => null);
     return isRecord(body) ? body : { status: 'PARSE_ERROR' };
   };
-  const outputOf = (
-    result: Record<string, unknown>,
-  ): Record<string, unknown> => (isRecord(result.output) ? result.output : {});
+  const outputOf = (result: Record<string, unknown>): Record<string, unknown> =>
+    isRecord(result.output) ? result.output : {};
 
   try {
     await fx.insertUser(editor, 'editor');

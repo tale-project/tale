@@ -134,10 +134,10 @@ vi.mock('../hooks/use-actor-directory', () => ({
     }),
     resolveAssigneeId: (id: string) =>
       (
-        ({
+        {
           'user-old': 'Alex Doe',
           'user-new': 'Kim Lee',
-        }) as Record<string, string>
+        } as Record<string, string>
       )[id] ?? id,
     resolveActorPreview: () => null,
     resolveAgentRunPreview: (run: { agentSlug: string }) => ({
