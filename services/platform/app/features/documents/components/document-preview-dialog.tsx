@@ -45,6 +45,9 @@ interface DocumentPreviewDialogProps {
   restoreFocusRef?: RefObject<HTMLElement | null>;
 }
 
+/** The store's answers to a link that ran out: a new one may still work. */
+const EXPIRED_LINK_STATUSES: ReadonlySet<number> = new Set([401, 403, 410]);
+
 function SidebarRow({
   label,
   children,
@@ -220,19 +223,28 @@ export function DocumentPreviewDialog({
   const [isDownloading, setIsDownloading] = useState(false);
   const { toast } = useToast();
 
-  const { data: docData, isLoading: isLoadingDoc } = useDocument(
-    open && documentId ? documentId : undefined,
-  );
+  const {
+    data: docData,
+    isLoading: isLoadingDoc,
+    refetch: refetchDocument,
+  } = useDocument(open && documentId ? documentId : undefined);
   const doc = docData ?? undefined;
 
-  const { data: storageUrl, isLoading: isLoadingUrl } = useFileUrl(
-    !documentId && fileId ? fileId : undefined,
-    !open,
-  );
+  const {
+    data: storageUrl,
+    isLoading: isLoadingUrl,
+    refetch: refetchFileUrl,
+  } = useFileUrl(!documentId && fileId ? fileId : undefined, !open);
 
   const resolvedUrl = doc?.url ?? storageUrl ?? undefined;
   const isLoading = documentId ? isLoadingDoc : isLoadingUrl;
   const displayName = fileName || doc?.name || t('preview.document');
+
+  /** The dialog can stand open longer than its link lives. */
+  const renewUrl = async () =>
+    documentId
+      ? (await refetchDocument()).data?.url
+      : (await refetchFileUrl()).data;
 
   const handleDownload = async () => {
     if (!resolvedUrl) return;
@@ -240,8 +252,17 @@ export function DocumentPreviewDialog({
     try {
       setIsDownloading(true);
 
-      const response = await fetch(resolvedUrl);
-      if (!response.ok) throw new Error(t('preview.downloadFailed'));
+      let response = await fetch(resolvedUrl);
+      if (EXPIRED_LINK_STATUSES.has(response.status)) {
+        const renewedUrl = await renewUrl();
+        if (renewedUrl) response = await fetch(renewedUrl);
+      }
+      // Reported to error tracking: the status, never the signed URL.
+      if (!response.ok) {
+        throw new Error(
+          `Document download failed with HTTP ${response.status}`,
+        );
+      }
 
       const blob = await response.blob();
 
@@ -265,7 +286,7 @@ export function DocumentPreviewDialog({
     } catch (error) {
       console.error('Download error:', error);
       toast({
-        title: t('preview.failedToLoad'),
+        title: t('preview.downloadFailed'),
         variant: 'destructive',
       });
     } finally {

@@ -4,24 +4,36 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { i18n } from '@/lib/i18n/i18n';
 import { checkAccessibility } from '@/tests/utils/a11y';
 import { forgetSavedLocale, saveLocale } from '@/tests/utils/lapsed-session';
-import { act, cleanup, render, screen } from '@/tests/utils/render';
+import { act, cleanup, render, screen, waitFor } from '@/tests/utils/render';
 
 import type { Document } from '../hooks/queries';
 
 let mockDocument: Partial<Document> | undefined;
+const refetchDocument = vi.fn();
+const refetchFileUrl = vi.fn();
+const toast = vi.fn();
+let mockFileUrl: string | undefined;
 
 // The dialog point-queries the document and resolves a storage URL; stub both
 // so the component mounts without a live Convex backend. Returning no URL lands
 // the body on the lightweight "failed to load" branch — enough to render the
 // header, which is what this test inspects.
 vi.mock('../hooks/queries', () => ({
-  useDocument: () => ({ data: mockDocument, isLoading: false }),
+  useDocument: () => ({
+    data: mockDocument,
+    isLoading: false,
+    refetch: refetchDocument,
+  }),
 }));
 vi.mock('@/app/features/shared/files/use-file-url', () => ({
-  useFileUrl: () => ({ data: undefined, isLoading: false }),
+  useFileUrl: () => ({
+    data: mockFileUrl,
+    isLoading: false,
+    refetch: refetchFileUrl,
+  }),
 }));
 vi.mock('@tale/ui/use-toast', () => ({
-  useToast: () => ({ toast: vi.fn() }),
+  useToast: () => ({ toast }),
 }));
 // A document with a URL renders its file and the details sidebar; the file
 // body has its own tests, and with no organization in scope the sidebar's
@@ -35,10 +47,14 @@ import { DocumentPreviewDialog } from './document-preview-dialog';
 
 beforeEach(() => {
   mockDocument = undefined;
+  mockFileUrl = undefined;
+  vi.clearAllMocks();
 });
 
 afterEach(async () => {
   cleanup();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   await forgetSavedLocale();
 });
 
@@ -204,5 +220,109 @@ describe('DocumentPreviewDialog', () => {
         expect(dialog).not.toHaveTextContent('58711');
       },
     );
+  });
+
+  describe('download', () => {
+    const OLD = 'https://files.example/report.pdf?signature=old';
+    const NEW = 'https://files.example/report.pdf?signature=new';
+
+    async function download(
+      statuses: number[],
+      source: 'document' | 'file' = 'document',
+    ) {
+      const fetchFile = vi.fn<(url: string) => Promise<Response>>();
+      for (const status of statuses) {
+        fetchFile.mockResolvedValueOnce(new Response('bytes', { status }));
+      }
+      vi.stubGlobal('fetch', fetchFile);
+      const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+      vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(
+        () => {},
+      );
+      window.URL.createObjectURL = vi.fn(() => 'blob:report');
+      window.URL.revokeObjectURL = vi.fn();
+      if (source === 'document') {
+        mockDocument = { id: 'doc-1', name: 'report.pdf', url: OLD };
+      } else {
+        mockFileUrl = OLD;
+      }
+      const { user } = render(
+        <QueryClientProvider client={new QueryClient()}>
+          <DocumentPreviewDialog
+            open
+            onOpenChange={vi.fn()}
+            {...(source === 'document'
+              ? { documentId: 'doc-1' }
+              : { fileId: 's3:acme/report', fileName: 'report.pdf' })}
+          />
+        </QueryClientProvider>,
+      );
+      await user.click(screen.getByRole('button', { name: 'Download file' }));
+      await waitFor(() => expect(toast).toHaveBeenCalledTimes(1));
+      return { fetchFile, logged };
+    }
+
+    function expectFailure(
+      logged: { mock: { calls: unknown[][] } },
+      n: number,
+    ) {
+      expect(toast).toHaveBeenCalledWith({
+        title: "Couldn't download the file",
+        variant: 'destructive',
+      });
+      const [, error] = logged.mock.calls.at(-1) ?? [];
+      expect(error).toHaveProperty(
+        'message',
+        `Document download failed with HTTP ${n}`,
+      );
+    }
+
+    it('reports the status of a failed download, not the URL', async () => {
+      const { fetchFile, logged } = await download([500]);
+
+      expectFailure(logged, 500);
+      expect(fetchFile).toHaveBeenCalledTimes(1);
+      expect(refetchDocument).not.toHaveBeenCalled();
+    });
+
+    it.each([401, 403, 410])(
+      'fetches a new link once after HTTP %i',
+      async (status) => {
+        refetchDocument.mockResolvedValue({ data: { url: NEW } });
+        const { fetchFile, logged } = await download([status, 200]);
+
+        expect(refetchDocument).toHaveBeenCalledTimes(1);
+        expect(fetchFile.mock.calls).toEqual([[OLD], [NEW]]);
+        expect(toast).toHaveBeenCalledWith(
+          expect.objectContaining({ variant: 'success' }),
+        );
+        expect(logged).not.toHaveBeenCalled();
+      },
+    );
+
+    it('renews the link of a file opened without a document', async () => {
+      refetchFileUrl.mockResolvedValue({ data: NEW });
+      const { fetchFile } = await download([403, 200], 'file');
+
+      expect(fetchFile.mock.calls).toEqual([[OLD], [NEW]]);
+      expect(refetchDocument).not.toHaveBeenCalled();
+    });
+
+    it('gives up when the new link fails too', async () => {
+      refetchDocument.mockResolvedValue({ data: { url: NEW } });
+      const { fetchFile, logged } = await download([403, 403]);
+
+      expectFailure(logged, 403);
+      expect(fetchFile).toHaveBeenCalledTimes(2);
+      expect(refetchDocument).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps the first status when no new link comes back', async () => {
+      refetchDocument.mockResolvedValue({ data: null });
+      const { fetchFile, logged } = await download([410]);
+
+      expectFailure(logged, 410);
+      expect(fetchFile).toHaveBeenCalledTimes(1);
+    });
   });
 });
