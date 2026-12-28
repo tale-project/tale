@@ -18,6 +18,7 @@ import {
   standingSessionIdForProjectAgent,
 } from '../../core/sandbox/session_naming.ts';
 import { addJobInTx } from '../../jobs/enqueue.ts';
+import { RetryLaterError } from '../../jobs/retry-later.ts';
 import { scheduleOrganizationSandboxRetirement } from './retirement-schedule.ts';
 import { setSessionPinned } from './sessions.ts';
 import {
@@ -583,6 +584,37 @@ export async function checkWorkspaceCleanup(
         (await statusOf(erased))?.status === 'destroyed' &&
         destroyedWith(erased).join() === 'force',
       `erased ${erasedCount}`,
+    );
+
+    // 4c. A job that finds a workspace's files still being deleted asks for a
+    // retry, and the retry finishes it [SBX-R13].
+    const slowGoneAgent = randomUUID();
+    const slowGone = standingSessionIdForProjectAgent(slowGoneAgent);
+    await session(slowGone, { ownerId: slowGoneAgent });
+    const retire = () =>
+      retireOwnerWorkspaces(
+        sql,
+        {
+          organizationId: orgId,
+          reason: 'agent_deleted',
+          agentIds: [slowGoneAgent],
+        },
+        spawner,
+      );
+    deletionOf.set(slowGone, 'pending');
+    const firstAttempt = await retire().then(
+      () => 'resolved',
+      (error: unknown) =>
+        error instanceof RetryLaterError ? error.message : 'other error',
+    );
+    deletionOf.set(slowGone, 'done');
+    const secondAttempt = await retire();
+    record(
+      'workspace cleanup: a job waiting for a workspace’s deletion is retried until it is deleted',
+      firstAttempt.includes(`${slowGone} (deleting)`) &&
+        secondAttempt.retired === 1 &&
+        (await statusOf(slowGone))?.status === 'destroyed',
+      JSON.stringify({ firstAttempt, secondAttempt }),
     );
 
     // 5b. Out of use is not erased: while the spawner is still deleting the

@@ -29,6 +29,7 @@ import {
   memberSessionIdForProjectAgent,
   projectAgentWorker,
 } from '../../core/sandbox/session_naming.ts';
+import { RetryLaterError } from '../../jobs/retry-later.ts';
 import type { TaskPayloads } from '../../jobs/tasks.ts';
 import { readGovernancePolicyForOrg } from '../../lib/org-config.ts';
 import { createAuditLog } from '../audit_logs/service.ts';
@@ -1452,7 +1453,7 @@ export async function retireOwnerWorkspaces(
   }
   let retired = 0;
   let kept = 0;
-  let waiting = 0;
+  const waiting: string[] = [];
   for (const target of targets) {
     const outcome = await retireWorkspace(
       sql,
@@ -1465,13 +1466,13 @@ export async function retireOwnerWorkspaces(
       },
       spawner,
     );
-    if (pending(outcome)) waiting += 1;
+    if (pending(outcome)) waiting.push(`${target.sessionId} (${outcome})`);
     else if (outcome === 'kept') kept += 1;
     else retired += 1;
   }
-  if (waiting > 0) {
-    throw new Error(
-      `${waiting} workspace(s) of ${organizationId} could not be deleted yet (busy, offline, unreachable, or their files' deletion not yet confirmed); retrying`,
+  if (waiting.length > 0) {
+    throw new RetryLaterError(
+      `${waiting.length} workspace(s) of ${organizationId} could not be deleted yet: ${waiting.join(', ')}`,
     );
   }
   return { retired, kept };
@@ -1640,6 +1641,7 @@ export async function retireOrganizationSandboxes(
 ): Promise<void> {
   const spawner = deps.spawner ?? DEFAULT_SPAWNER;
   const failures: string[] = [];
+  let gatewayFailed = false;
   for (const keyId of payload.gatewayKeyIds) {
     try {
       await spawner.revokeKey(keyId);
@@ -1649,6 +1651,7 @@ export async function retireOrganizationSandboxes(
         error,
       );
       failures.push(`key ${keyId}`);
+      gatewayFailed = true;
     }
   }
   // Revoked virtual keys leave the credentials they spent through in the
@@ -1665,6 +1668,7 @@ export async function retireOrganizationSandboxes(
         error,
       );
       failures.push('gateway provider keys');
+      gatewayFailed = true;
     }
   }
   for (const sessionId of payload.sessionIds) {
@@ -1701,7 +1705,10 @@ export async function retireOrganizationSandboxes(
     }
   }
   if (failures.length > 0) {
-    throw new Error(
+    // A key or the gateway's provider records failing is a fault to report at
+    // once; everything else is a wait the retry is there for.
+    const Failure = gatewayFailed ? Error : RetryLaterError;
+    throw new Failure(
       `sandbox teardown of deleted organization ${payload.organizationId} incomplete: ${failures.join(', ')}`,
     );
   }

@@ -12,6 +12,7 @@ vi.mock('../../lib/org-config.ts', async (importOriginal) => ({
 }));
 
 import { SandboxDeviceOfflineError } from '../../core/node_only/sandbox/helpers/session_client.ts';
+import { RetryLaterError } from '../../jobs/retry-later.ts';
 import {
   leftoverVerdict,
   retireOrganizationSandboxes,
@@ -300,6 +301,24 @@ describe('retireOrganizationSandboxes', () => {
   };
 
   const alone = { otherSlicesPending: async () => 0 };
+
+  it('asks for a retry while it only waits, and fails outright when the gateway does', async () => {
+    const waiting = scriptedSpawner({ offline: new Set(['pa-1']) });
+    await expect(
+      retireOrganizationSandboxes(payload, {
+        ...alone,
+        spawner: waiting.spawner,
+      }),
+    ).rejects.toBeInstanceOf(RetryLaterError);
+
+    const broken = scriptedSpawner({ gatewayDown: { value: true } });
+    await expect(
+      retireOrganizationSandboxes(payload, {
+        ...alone,
+        spawner: broken.spawner,
+      }),
+    ).rejects.not.toBeInstanceOf(RetryLaterError);
+  });
 
   it('destroys every workspace whatever runs in it, then tears the organization down [SBX-R13]', async () => {
     const { spawner, calls } = scriptedSpawner({});

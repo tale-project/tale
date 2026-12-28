@@ -9,6 +9,7 @@ import {
 import { reportError } from '../error-reporting.ts';
 import { traceBackendTask, traceWorkerPhase } from '../tracing.ts';
 import { bossDbInTx } from './enqueue.ts';
+import { RetryLaterError } from './retry-later.ts';
 import type { BackendTaskList } from './task-list.ts';
 import {
   physicalTaskQueue,
@@ -264,6 +265,13 @@ export async function startWorker(options: WorkerOptions): Promise<void> {
                       : `knowledge database (${knowledge})`;
                   console.warn(
                     `[backend] task ${name} (job ${job.id}) failed, ${database} unavailable: ${describeDatabaseError(error)}`,
+                  );
+                } else if (
+                  error instanceof RetryLaterError &&
+                  job.retryCount < job.retryLimit
+                ) {
+                  console.warn(
+                    `[backend] task ${name} (job ${job.id}) not done yet, retry ${job.retryCount + 1} of ${job.retryLimit} follows: ${error.message}`,
                   );
                 } else {
                   console.error(

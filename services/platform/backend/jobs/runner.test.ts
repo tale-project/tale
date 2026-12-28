@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { markKnowledgeDatabaseError } from '../db/unavailable.ts';
 import { reportError } from '../error-reporting.ts';
+import { RetryLaterError } from './retry-later.ts';
 import { startWorker } from './runner.ts';
 import { physicalTaskQueue } from './tasks.ts';
 
@@ -742,6 +743,38 @@ describe('startWorker agent turn slots', () => {
 });
 
 describe('startWorker failure reporting', () => {
+  it.each([
+    { retryCount: 0, reports: 0 },
+    { retryCount: 9, reports: 0 },
+    { retryCount: 10, reports: 1 },
+  ])(
+    'reports a job that is not ready yet only once its retries are used up (attempt after $retryCount retries)',
+    async ({ retryCount, reports }) => {
+      const { boss, handlers } = fakeBoss();
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      await startWorker({
+        boss,
+        taskList: {
+          noop: vi.fn().mockRejectedValue(new RetryLaterError('not yet')),
+        },
+      });
+
+      const results = await handlers.get('noop')?.([
+        { ...job, retryCount, retryLimit: 10 } as typeof job,
+      ]);
+
+      // Failed either way, so the queue retries it.
+      expect(results).toEqual([
+        { id: 'job-1', status: 'failed', output: { message: 'not yet' } },
+      ]);
+      expect(reportError).toHaveBeenCalledTimes(reports);
+      expect(warn).toHaveBeenCalledTimes(1 - reports);
+      warn.mockRestore();
+      error.mockRestore();
+    },
+  );
+
   it('fails a job the database restart caught for pg-boss to retry, and reports nothing', async () => {
     const { boss, handlers } = fakeBoss();
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
