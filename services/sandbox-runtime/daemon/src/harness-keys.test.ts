@@ -746,13 +746,34 @@ describe('the harness guard', () => {
   real(
     'closes the descriptor in a program it does not name: neither it nor its children read the keys',
     async () => {
-      // The program, and a child it starts, each try to read fd 4.
-      const probe = `
+      // The program, and a child it starts, each try to read fd 4. Node reuses
+      // the number for a pipe of its own once the guard closed it, and reading
+      // that pipe never ends: only a socket is the handover.
+      const read = `(() => {
         const fs = require("node:fs");
-        const read = () => { try { return String(fs.readFileSync(4)).includes("secret") ? "key" : "none"; } catch { return "none"; } };
-        const child = require("node:child_process").spawnSync(process.execPath, ["-e", "const fs = require('node:fs'); let got = 'none'; try { if (String(fs.readFileSync(4)).includes('secret')) got = 'key'; } catch {} process.stdout.write(got);"], { stdio: ["ignore", "pipe", "ignore", "inherit", "inherit"], encoding: "utf8" });
-        ${REPORT.replace('console.log(JSON.stringify({', 'console.log(JSON.stringify({ own: read(), child: child.stdout,')}
+        try {
+          if (!fs.fstatSync(4).isSocket()) return "none";
+          return String(fs.readFileSync(4)).includes("secret") ? "key" : "none";
+        } catch { return "none"; }
+      })()`;
+      const childProbe = JSON.stringify(`process.stdout.write(${read})`);
+      const probe = `
+        const child = require("node:child_process").spawnSync(process.execPath, ["-e", ${childProbe}], { stdio: ["ignore", "pipe", "ignore", "inherit", "inherit"], encoding: "utf8" });
+        ${REPORT.replace('console.log(JSON.stringify({', `console.log(JSON.stringify({ own: ${read}, child: child.stdout,`)}
       `;
+      // Without the guard the same probes find the key, so they do look.
+      const ownUnguarded = await runGuarded({
+        argv: ['node', '-e', `console.log(${read})`],
+        keys: KEY,
+        guard: '',
+      });
+      expect(ownUnguarded.stdout.trim()).toBe('key');
+      const childUnguarded = await runGuarded({
+        argv: ['node', '-e', probe],
+        keys: KEY,
+        guard: '',
+      });
+      expect(JSON.parse(childUnguarded.stdout).child).toBe('key');
       const run = await runGuarded({
         argv: ['node', '-e', probe],
         keys: KEY,
