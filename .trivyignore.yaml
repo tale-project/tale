@@ -94,6 +94,22 @@ vulnerabilities:
       (services/platform/backend/core/file_metadata/media_input_formats.ts).
       Drop this entry once Debian ships a fixed libxml2.
     expired_at: 2027-02-26
+  # libxml2 in Debian 13, for the database image alone: build.yml scans every
+  # image with this file. For an OS package `paths` matches the scan target,
+  # "<image reference> (debian <version>)".
+  - id: CVE-2026-6653
+    paths:
+      - '**/tale-db:* (debian 13.*)'
+    purls:
+      - 'pkg:deb/debian/libxml2'
+    statement: |
+      Debian 13 has no fixed package. The PostgreSQL server links to libxml2
+      and parses XML only when SQL uses the XML type or functions. A search of
+      this repository found no such SQL, and no feature that lets a user or an
+      agent run their own SQL on this database. Accepted remaining risk: SQL
+      function names assembled at run time may escape a text search. Delete
+      this entry once Debian ships a fix.
+    expired_at: 2027-02-26
   # domutils before 4.1.0: getFeed() multiplies media objects
   # (GHSA-67qx-9g9r-35qr) and removeSubsets() is quadratic
   # (GHSA-42h4-gpjh-8xhf). Bun audit ignores the same two in security.yml.
