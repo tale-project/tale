@@ -3,6 +3,11 @@ import { randomUUID } from 'node:crypto';
 import type { Sql, TransactionSql } from 'postgres';
 
 import { AUTOMATION_SUBJECT_ID } from '../../../lib/shared/constants/usage.ts';
+import type {
+  CallUsage,
+  TokenCounts,
+} from '../../../lib/shared/pricing/token-cost.ts';
+import { countsOf } from '../../../lib/shared/pricing/usage-report.ts';
 import { estimateTurnCostCents } from '../chat/store.ts';
 import { reserveTurnBudget } from '../sandbox/turn-budget.ts';
 import { loadAttributedBudgetSubject } from './attributed-subject.ts';
@@ -245,33 +250,25 @@ export async function openTokenCall(
   });
 }
 
-/** Book a text model's call at the catalog price in its hold's place. */
+/** Book a text model's call in its hold's place: at what its provider said it
+ * charged, else at the catalog price. */
 export async function settleTokenCall(
   sql: Sql,
   lease: DirectCallLease,
-  usage: TokenCallModel & {
-    inputTokens: number;
-    outputTokens: number;
-    /** The prompt-cache hits among `inputTokens`, priced at their rate. */
-    cachedInputTokens?: number;
-  },
+  usage: TokenCallModel & CallUsage & { estimated?: boolean },
 ): Promise<'settled' | 'already_settled'> {
-  const costCents = await estimateTurnCostCents(sql, {
-    organizationId: usage.organizationId,
-    provider: usage.provider,
-    model: usage.model,
-    inputTokens: usage.inputTokens,
-    outputTokens: usage.outputTokens,
-    ...(usage.cachedInputTokens !== undefined
-      ? { cachedInputTokens: usage.cachedInputTokens }
-      : {}),
-  });
+  const {
+    organizationId: _org,
+    provider,
+    model,
+    chargedUsd: _charged,
+    ...tokens
+  } = usage;
   return settleDirectCall(sql, lease, {
-    provider: usage.provider,
-    model: usage.model,
-    inputTokens: usage.inputTokens,
-    outputTokens: usage.outputTokens,
-    costCents,
+    provider,
+    model,
+    ...tokens,
+    costCents: await estimateTurnCostCents(sql, usage),
   });
 }
 
@@ -314,14 +311,14 @@ export async function directCallBlocked(
 }
 
 /** What a call cost, as the provider reported it and the catalog priced it. */
-export interface DirectCallSpend {
+export interface DirectCallSpend extends TokenCounts {
   provider: string;
   model: string;
-  inputTokens: number;
-  outputTokens: number;
   /** Priced by the caller: the catalog's token price (prompt-cache hits at
    * their own rate), a voice's per-character price, …. */
   costCents: number;
+  /** The provider sent no count: the tokens are the platform's own. */
+  estimated?: boolean;
   /** Voice output's measure. */
   characterCount?: number;
   /** A transcription's measure. */
@@ -381,6 +378,7 @@ async function bookDirectCall(
   spend: DirectCallSpend,
   now: number,
 ): Promise<void> {
+  const { costCents, ...used } = spend;
   await incrementUsageLedger(tx, {
     organizationId,
     // Every lane names a subject; a row without one is nobody's spend.
@@ -390,17 +388,10 @@ async function bookDirectCall(
     ...(op.projectIds !== null && op.projectIds.length > 0
       ? { projectIds: op.projectIds }
       : {}),
-    model: spend.model,
-    provider: spend.provider,
-    inputTokens: spend.inputTokens,
-    outputTokens: spend.outputTokens,
-    costEstimateCents: spend.costCents,
-    ...(spend.characterCount !== undefined
-      ? { characterCount: spend.characterCount }
-      : {}),
-    ...(spend.audioDurationSec !== undefined
-      ? { audioDurationSec: spend.audioDurationSec }
-      : {}),
+    ...used,
+    // One call: its own prompt decides what it costs through OpenRouter.
+    calls: [countsOf(used)],
+    costEstimateCents: costCents,
     timestamp: now,
   });
 }

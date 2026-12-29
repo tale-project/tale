@@ -41,6 +41,13 @@ import {
   isProviderRequestRefusal,
 } from '../shared/chat-errors';
 import {
+  addTokenCounts,
+  sumCallCostCents,
+  tokenCostCents,
+  type CallUsage,
+  type TokenCounts,
+} from '../shared/pricing/token-cost';
+import {
   resolveExecution,
   type CredentialAuth,
   type ExecutionMode,
@@ -446,15 +453,12 @@ export interface UsageLedgerEntry {
   readonly agentSlug?: string;
   readonly model: string;
   readonly provider: string;
-  readonly inputTokens: number;
-  readonly outputTokens: number;
-  readonly totalTokens: number;
-  /** The prompt-cache hits among `inputTokens`, when the provider reported
-   * them — priced at the catalog's cache-hit rate by the ledger. */
-  readonly cachedInputTokens?: number;
-  /** The prompt-cache writes among `inputTokens`, when the provider bills
-   * them apart — priced at the catalog's cache-write rate by the ledger. */
-  readonly cacheWriteInputTokens?: number;
+  /** What each call of the turn used, and what its provider said it charged.
+   * Priced one by one: a round's price depends on its own prompt's length,
+   * and one round may report a charge where another does not. */
+  readonly calls: readonly CallUsage[];
+  /** The counts of some call are the platform's own estimate. */
+  readonly estimated?: boolean;
   /** The projects the spend belongs to — a chat's thread's, an automation
    * step's run's: it is theirs too, which their `project` budget rules
    * measure. */
@@ -607,9 +611,8 @@ function firstRoundWorstCase(
   const reserveOutput = request.budget?.reserveOutputTokens ?? 0;
   return {
     tokens: promptTokens + reserveOutput,
-    costCents: estimateCostCents(
-      promptTokens,
-      reserveOutput,
+    costCents: tokenCostCents(
+      { inputTokens: promptTokens, outputTokens: reserveOutput },
       request.model.pricing,
     ),
   };
@@ -1224,49 +1227,6 @@ export const CAP_WITHHELD_CALL_OUTPUT = {
     'and did not run — re-issue it if it is still needed.',
 } as const;
 
-/** Cost of a turn in cents from the model's catalog pricing — fractional
- * cents, so a sub-cent turn keeps its precision. Absent pricing yields zero
- * rather than guessing a rate — an under-count is honest where a fabricated
- * one is not. The ONE cost formula: the usage ledger and the per-message
- * stamp both call it, so the two figures can never drift. The cached share
- * of the input (`cachedInputTokens`, what the provider reported as
- * prompt-cache hits) bills at the catalog's cache-hit price when it has one
- * — every vendor that reports hits discounts them, some a hundredfold —
- * and at the input rate otherwise. The share the provider wrote to its cache
- * (`cacheWriteInputTokens`, which Anthropic bills apart and above the input
- * rate) bills at the catalog's cache-write price when it has one, and at the
- * input rate otherwise. */
-export function estimateCostCents(
-  inputTokens: number,
-  outputTokens: number,
-  pricing: ModelCatalogEntry['pricing'] | undefined,
-  cachedInputTokens = 0,
-  cacheWriteInputTokens = 0,
-): number {
-  if (!pricing) return 0;
-  // Clamped: a provider payload that reports more hits (or writes) than input
-  // tokens must not bill negative input.
-  const cached = Math.min(Math.max(cachedInputTokens, 0), inputTokens);
-  const written = Math.min(
-    Math.max(cacheWriteInputTokens, 0),
-    inputTokens - cached,
-  );
-  const cacheReadCentsPerMillion =
-    pricing.cacheReadCentsPerMillion ?? pricing.inputCentsPerMillion;
-  const cacheWriteCentsPerMillion =
-    pricing.cacheWriteCentsPerMillion ?? pricing.inputCentsPerMillion;
-  const cents =
-    ((inputTokens - cached - written) / 1_000_000) *
-      pricing.inputCentsPerMillion +
-    (cached / 1_000_000) * cacheReadCentsPerMillion +
-    (written / 1_000_000) * cacheWriteCentsPerMillion +
-    (outputTokens / 1_000_000) * pricing.outputCentsPerMillion;
-  // Rounded to a millionth of a cent: the doubles the rates produce carry
-  // binary noise (`0.042601999999999994`) that reached the wire and the
-  // ledger alike, and a booked figure means a fixed scale.
-  return Math.round(cents * 1e6) / 1e6;
-}
-
 /**
  * One round's counts: what the provider reported, else the platform's own
  * estimate at the rates the context assembly uses — the system prompt,
@@ -1298,24 +1258,20 @@ function roundUsage(
     messages: readonly ChatMessage[];
     tools: readonly WireTool[] | undefined;
   },
-): {
-  input: number;
-  output: number;
-  cached?: number;
-  cacheWrite?: number;
-  reasoning?: number;
-  estimated: boolean;
-} {
+): RoundUsage {
   const reported = streamed.reportedUsage;
-  const detail = {
+  const shares = {
     ...(reported?.cachedInputTokens !== undefined
-      ? { cached: reported.cachedInputTokens }
+      ? { cachedInputTokens: reported.cachedInputTokens }
       : {}),
     ...(reported?.cacheWriteInputTokens !== undefined
-      ? { cacheWrite: reported.cacheWriteInputTokens }
+      ? { cacheWriteInputTokens: reported.cacheWriteInputTokens }
+      : {}),
+    ...(reported?.cacheWrite1hInputTokens !== undefined
+      ? { cacheWrite1hInputTokens: reported.cacheWrite1hInputTokens }
       : {}),
     ...(reported?.reasoningTokens !== undefined
-      ? { reasoning: reported.reasoningTokens }
+      ? { reasoningTokens: reported.reasoningTokens }
       : {}),
   };
   if (
@@ -1324,9 +1280,14 @@ function roundUsage(
     streamed.failed !== true
   ) {
     return {
-      input: reported.inputTokens,
-      output: reported.outputTokens,
-      ...detail,
+      call: {
+        inputTokens: reported.inputTokens,
+        outputTokens: reported.outputTokens,
+        ...shares,
+        ...(reported.chargedUsd !== undefined
+          ? { chargedUsd: reported.chargedUsd }
+          : {}),
+      },
       estimated: false,
     };
   }
@@ -1344,55 +1305,58 @@ function roundUsage(
   const estimatedOutput =
     estimateTokens(streamed.text) + estimateTokens(streamed.reasoning ?? '');
   return {
-    input: inputReported ? reported.inputTokens : estimatedInput,
-    output: outputReported ? reported.outputTokens : estimatedOutput,
-    ...detail,
+    call: {
+      inputTokens: inputReported ? reported.inputTokens : estimatedInput,
+      outputTokens: outputReported ? reported.outputTokens : estimatedOutput,
+      ...shares,
+    },
     estimated: !inputReported || !outputReported,
   };
 }
 
-/** The rounds' counts summed — see `summed` in `runTurn`. */
-interface RoundSum {
-  input: number;
-  output: number;
-  cached?: number;
-  cacheWrite?: number;
-  reasoning?: number;
-  estimated?: true;
+/** One round's call, and whether the platform had to count it itself. */
+interface RoundUsage {
+  call: CallUsage;
+  estimated: boolean;
 }
 
-/** The counts a turn books and stamps for its summed rounds, priced at the
- * catalog rate by the ONE cost formula. The finish reason, timings and the
- * step-limit flag are the settle's to add. */
+/** The counts a turn stamps for its rounds, and what they cost: each round
+ * at what its provider said it charged, else at the catalog price for ITS
+ * prompt — the way the ledger prices the same calls. The finish reason,
+ * timings and the step-limit flag are the settle's to add. */
 function summedUsage(
-  summed: RoundSum,
+  rounds: readonly RoundUsage[],
   pricing: ModelCatalogEntry['pricing'] | undefined,
 ): TurnUsage {
+  const sum = rounds.reduce<TokenCounts>(
+    (total, round) => addTokenCounts(total, round.call),
+    { inputTokens: 0, outputTokens: 0 },
+  );
+  const priced =
+    pricing !== undefined ||
+    rounds.some((round) => round.call.chargedUsd !== undefined);
   return {
-    inputTokens: summed.input,
-    outputTokens: summed.output,
-    totalTokens: summed.input + summed.output,
-    ...(summed.cached !== undefined
-      ? { cachedInputTokens: summed.cached }
+    inputTokens: sum.inputTokens,
+    outputTokens: sum.outputTokens,
+    totalTokens: sum.inputTokens + sum.outputTokens,
+    ...(sum.cachedInputTokens !== undefined
+      ? { cachedInputTokens: sum.cachedInputTokens }
       : {}),
-    ...(summed.cacheWrite !== undefined
-      ? { cacheWriteInputTokens: summed.cacheWrite }
+    ...(sum.cacheWriteInputTokens !== undefined
+      ? { cacheWriteInputTokens: sum.cacheWriteInputTokens }
       : {}),
-    ...(summed.reasoning !== undefined
-      ? { reasoningTokens: summed.reasoning }
+    ...(sum.reasoningTokens !== undefined
+      ? { reasoningTokens: sum.reasoningTokens }
       : {}),
-    ...(pricing !== undefined
+    ...(priced
       ? {
-          costEstimateCents: estimateCostCents(
-            summed.input,
-            summed.output,
+          costEstimateCents: sumCallCostCents(
+            rounds.map((round) => round.call),
             pricing,
-            summed.cached,
-            summed.cacheWrite,
           ),
         }
       : {}),
-    ...(summed.estimated === true ? { estimated: true } : {}),
+    ...(rounds.some((round) => round.estimated) ? { estimated: true } : {}),
   };
 }
 
@@ -1403,7 +1367,7 @@ function summedUsage(
  */
 async function recordUsage(
   request: TurnRequest,
-  usage: TurnUsage,
+  rounds: readonly RoundUsage[],
   deps: TurnDeps,
 ): Promise<void> {
   await deps.usage.record({
@@ -1416,15 +1380,8 @@ async function recordUsage(
     agentSlug: request.agent?.slug,
     model: request.model.id,
     provider: request.model.provider,
-    inputTokens: usage.inputTokens,
-    outputTokens: usage.outputTokens,
-    totalTokens: usage.totalTokens,
-    ...(usage.cachedInputTokens !== undefined
-      ? { cachedInputTokens: usage.cachedInputTokens }
-      : {}),
-    ...(usage.cacheWriteInputTokens !== undefined
-      ? { cacheWriteInputTokens: usage.cacheWriteInputTokens }
-      : {}),
+    calls: rounds.map((round) => round.call),
+    ...(rounds.some((round) => round.estimated) ? { estimated: true } : {}),
   });
 }
 
@@ -1707,35 +1664,19 @@ export async function runTurn(
       : {}),
   });
 
-  /** Usage summed across rounds — every round bills its own full prompt.
-   * A round that reports nothing is estimated at the same rates the
-   * context assembly uses (`roundUsage`), and marks the sum estimated.
-   * Cache and reasoning counts stay undefined until a round actually
-   * reports one, so the stamp never invents a zero. Kept outside the `try`:
-   * a turn that fails still owes what its rounds consumed. */
-  const summed: RoundSum = { input: 0, output: 0 };
-  let roundsSummed = 0;
+  /** What each round used — every round bills its own full prompt. A round
+   * that reports nothing is estimated at the same rates the context assembly
+   * uses (`roundUsage`), and marks the turn estimated. Cache and reasoning
+   * counts stay undefined until a round actually reports one, so the stamp
+   * never invents a zero. Kept outside the `try`: a turn that fails still
+   * owes what its rounds consumed. */
+  const rounds: RoundUsage[] = [];
   /** Where the rounds were served, as their responses said — stamped beside
    * the counts, on a failed reply too. */
   let serving = createServingTally(request.model.id);
   const servingStamp = (): { serving?: NonNullable<TurnUsage['serving']> } => {
     const stamp = serving.stamp();
     return stamp !== undefined ? { serving: stamp } : {};
-  };
-  const addRound = (round: ReturnType<typeof roundUsage>): void => {
-    summed.input += round.input;
-    summed.output += round.output;
-    if (round.cached !== undefined) {
-      summed.cached = (summed.cached ?? 0) + round.cached;
-    }
-    if (round.cacheWrite !== undefined) {
-      summed.cacheWrite = (summed.cacheWrite ?? 0) + round.cacheWrite;
-    }
-    if (round.reasoning !== undefined) {
-      summed.reasoning = (summed.reasoning ?? 0) + round.reasoning;
-    }
-    if (round.estimated) summed.estimated = true;
-    roundsSummed += 1;
   };
   /** The round streaming right now, with the wire it was sent: what a
    * round that throws had consumed when it did. */
@@ -1913,7 +1854,7 @@ export async function runTurn(
         // the turn's failure.
         if (
           deps.reroute === undefined ||
-          roundsSummed > 0 ||
+          rounds.length > 0 ||
           observed.accepted ||
           roundSignal.aborted ||
           refused.length + 1 >= MAX_TURN_CANDIDATES ||
@@ -2010,7 +1951,7 @@ export async function runTurn(
       firstChunkAtMs ??= streamed.firstChunkAtMs;
       firstReasoningAtMs ??= streamed.firstReasoningAtMs;
       firstRoundStartedAtMs ??= streamed.roundStartedAtMs;
-      addRound(roundUsage(streamed, wire));
+      rounds.push(roundUsage(streamed, wire));
       serving.add(streamed.servedBy);
 
       const calls = streamed.toolCalls ?? [];
@@ -2215,9 +2156,8 @@ export async function runTurn(
             organizationId: request.organizationId,
             threadId: request.threadId,
             tokens: promptTokens + reserveOutput,
-            costCents: estimateCostCents(
-              promptTokens,
-              reserveOutput,
+            costCents: tokenCostCents(
+              { inputTokens: promptTokens, outputTokens: reserveOutput },
               request.model.pricing,
             ),
           })
@@ -2238,7 +2178,9 @@ export async function runTurn(
       // provider minimum — `capSampling` documents that; the cap is a
       // ceiling on the request, not a meter.)
       if (request.maxOutputTokens !== undefined) {
-        const remaining = request.maxOutputTokens - summed.output;
+        const remaining =
+          request.maxOutputTokens -
+          rounds.reduce((sum, round) => sum + round.call.outputTokens, 0);
         if (remaining < 1) {
           capExhausted = true;
           break;
@@ -2296,7 +2238,7 @@ export async function runTurn(
             ? 'length'
             : streamed.finishReason;
     const usage: TurnUsage = {
-      ...summedUsage(summed, request.model.pricing),
+      ...summedUsage(rounds, request.model.pricing),
       ...(toolRounds >= maxToolRounds ? { stepLimitHit: true } : {}),
       ...(request.workToolsUnavailable !== undefined
         ? { workToolsUnavailable: request.workToolsUnavailable }
@@ -2316,7 +2258,7 @@ export async function runTurn(
       const reason = refusalReason(streamed.refusal);
       steps.push('usage-ledger');
       usageBooked = true;
-      await recordUsage(request, usage, deps);
+      await recordUsage(request, rounds, deps);
       await deps.store.finalizeAssistantMessage({
         organizationId: request.organizationId,
         threadId: request.threadId,
@@ -2343,7 +2285,7 @@ export async function runTurn(
 
     steps.push('usage-ledger');
     usageBooked = true;
-    await recordUsage(request, usage, deps);
+    await recordUsage(request, rounds, deps);
     // A stop is a clean terminal, not a completion: the row says
     // `cancelled` and keeps what streamed — a reader who cancelled a turn
     // used to find it recorded as a complete, empty reply.
@@ -2405,7 +2347,7 @@ export async function runTurn(
       const refusedOnStream =
         inFlight?.observed.answered === false && isProviderRequestRefusal(err);
       if (inFlight?.observed.accepted === true && !refusedOnStream) {
-        addRound(
+        rounds.push(
           roundUsage(
             {
               text: inFlight.observed.text,
@@ -2420,14 +2362,14 @@ export async function runTurn(
         );
         serving.add(inFlight.observed.servedBy);
       }
-      if (roundsSummed > 0) {
+      if (rounds.length > 0) {
         consumed = {
-          ...summedUsage(summed, request.model.pricing),
+          ...summedUsage(rounds, request.model.pricing),
           ...servingStamp(),
           ...(request.author !== undefined ? { agent: request.author } : {}),
         };
         try {
-          await recordUsage(request, consumed, deps);
+          await recordUsage(request, rounds, deps);
         } catch (bookingError) {
           // The failure still settles; an unbooked spend is the operator's
           // to see, never a reason to leave the reply unsettled.

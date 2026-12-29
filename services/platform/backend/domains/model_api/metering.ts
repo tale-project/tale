@@ -1,7 +1,16 @@
 import type { Sql } from 'postgres';
 
-import { estimateCostCents } from '../../../lib/chat/turn.ts';
 import { DIRECT_API_AGENT_SLUG } from '../../../lib/shared/constants/usage.ts';
+import {
+  callCostCents,
+  tokenCostCents,
+  type CallUsage,
+} from '../../../lib/shared/pricing/token-cost.ts';
+import {
+  countsOf,
+  storedUsageReport,
+  type UsageReport,
+} from '../../../lib/shared/pricing/usage-report.ts';
 import type { ActionCtx } from '../../core/lib/ctx.ts';
 import { ridesAnthropicHarnessEndpoint } from '../../core/lib/providers/agent_serving.ts';
 import {
@@ -16,6 +25,7 @@ import {
   MODEL_API_OP_KIND,
   modelApiOpSessionId,
 } from '../../core/sandbox/session_constants.ts';
+import { jsonParam } from '../../db/sql.ts';
 import { addJobInTx } from '../../jobs/enqueue.ts';
 import { createCtxShim } from '../../lib/ctx-shim.ts';
 import { orgAdapterShimHandlers } from '../../lib/org-config.ts';
@@ -65,7 +75,7 @@ import { ModelApiRefusal, type ModelApiWire } from './wire.ts';
  *  3. SETTLE — once the answer is over, the key's cumulative spend is read
  *     from the gateway, booked on the op row and into `app.usage_ledger`
  *     under the person, `__direct_api__` and the key, with the token counts
- *     the relay read, and the key is deleted — the shared `settleGatewayKey`
+ *     the relay read, and the key is deleted — the shared `settleTurnKey`
  *     choreography. The gateway's figure is not the whole story for every
  *     ending, so the request records what the relay saw on its op row when
  *     it ends ({@link spendFactsOf}), and every attempt that settles it —
@@ -107,12 +117,7 @@ const DEFAULT_OUTPUT_RESERVE_TOKENS = 4_096;
 
 /** The token counts the relayed answer reported, booked beside the
  * gateway's figure. */
-export interface ModelApiUsage {
-  inputTokens: number;
-  outputTokens: number;
-  /** The share of the prompt served from the vendor's cache. */
-  cachedInputTokens?: number;
-}
+export type ModelApiUsage = CallUsage;
 
 /** A request's worst case, which its hold claims. */
 export interface ModelApiWorstCase {
@@ -140,9 +145,8 @@ export function modelApiWorstCase(
     maxOutputTokens ?? model.maxOutputTokens ?? DEFAULT_OUTPUT_RESERVE_TOKENS,
     model.maxOutputTokens ?? Number.MAX_SAFE_INTEGER,
   );
-  const cents = estimateCostCents(
-    promptTokens,
-    outputCap * choiceCount,
+  const cents = tokenCostCents(
+    { inputTokens: promptTokens, outputTokens: outputCap * choiceCount },
     model.pricing,
   );
   return {
@@ -183,15 +187,14 @@ function provisioningCtx(sql: Sql): ActionCtx {
 export interface ModelApiSpendFacts {
   floorCents: number | null;
   expectedCents: number | null;
-  inputTokens: number | null;
-  outputTokens: number | null;
+  /** What the answer used, and whether the relay had to count any of it. */
+  usage: UsageReport | null;
 }
 
 const NO_FACTS: ModelApiSpendFacts = {
   floorCents: null,
   expectedCents: null,
-  inputTokens: null,
-  outputTokens: null,
+  usage: null,
 };
 
 /** Close the op: it ended, with the facts its settlement books by. */
@@ -202,14 +205,16 @@ async function finalizeModelApiOp(
   facts: ModelApiSpendFacts,
 ): Promise<void> {
   const now = Date.now();
+  const used = facts.usage?.models[0];
   await sql`
     UPDATE app.sandbox_session_ops SET
       status = ${status}, finished_at_ms = ${now},
       finalized_at_ms = coalesce(finalized_at_ms, ${now}),
       floor_cents = ${facts.floorCents},
       expected_cents = ${facts.expectedCents},
-      input_tokens = ${facts.inputTokens},
-      output_tokens = ${facts.outputTokens}
+      input_tokens = ${used?.inputTokens ?? null},
+      output_tokens = ${used?.outputTokens ?? null},
+      usage_report = ${jsonParam(sql, facts.usage === null ? null : storedUsageReport(facts.usage))}
     WHERE session_id = ${op.sessionId} AND exec_id = ${op.execId}
       AND status = 'running'
   `;
@@ -246,7 +251,10 @@ function affordableOutputTokens(
   ) {
     // The hold is whole cents, rounded up: what fits is what stays within
     // the whole cents the room holds.
-    const promptCents = estimateCostCents(worstCase.promptTokens, 0, pricing);
+    const promptCents = tokenCostCents(
+      { inputTokens: worstCase.promptTokens, outputTokens: 0 },
+      pricing,
+    );
     limits.push(
       (Math.floor(room.cents) - promptCents) /
         (pricing.outputCentsPerMillion / 1_000_000) /
@@ -499,17 +507,11 @@ export function spendFactsOf(ending: ModelApiEnding): ModelApiSpendFacts {
     if (usage === undefined || usage.inputTokens + usage.outputTokens === 0) {
       return NO_FACTS;
     }
-    const cents = estimateCostCents(
-      usage.inputTokens,
-      usage.outputTokens,
-      model.pricing,
-      usage.cachedInputTokens ?? 0,
-    );
+    const cents = callCostCents(usage, model.pricing);
     return {
       ...NO_FACTS,
       expectedCents: cents > 0 ? cents : null,
-      inputTokens: usage.inputTokens,
-      outputTokens: usage.outputTokens,
+      usage: { models: [countsOf(usage)] },
     };
   }
   if (outcome.countedOutputTokens === undefined) return NO_FACTS;
@@ -517,24 +519,18 @@ export function spendFactsOf(ending: ModelApiEnding): ModelApiSpendFacts {
   // The vendor's own prompt count, with the share it served from its cache
   // (priced at the cache rate); else the estimate, all at the input rate.
   const vendorCounted = reported !== undefined && reported.inputTokens > 0;
-  const inputTokens = vendorCounted
-    ? reported.inputTokens
-    : ending.promptTokens;
-  const outputTokens = Math.max(
-    reported?.outputTokens ?? 0,
-    outcome.countedOutputTokens,
-  );
-  const cents = estimateCostCents(
-    inputTokens,
-    outputTokens,
-    model.pricing,
-    vendorCounted ? (reported.cachedInputTokens ?? 0) : 0,
-  );
+  const used: CallUsage = {
+    ...(vendorCounted ? reported : { inputTokens: ending.promptTokens }),
+    outputTokens: Math.max(
+      reported?.outputTokens ?? 0,
+      outcome.countedOutputTokens,
+    ),
+  };
+  const cents = tokenCostCents(used, model.pricing);
   return {
     ...NO_FACTS,
     floorCents: cents > 0 ? cents : null,
-    inputTokens,
-    outputTokens,
+    usage: { models: [countsOf(used)], estimated: true },
   };
 }
 

@@ -221,6 +221,8 @@ describe('settleDirectCall', () => {
       provider: 'openai',
       inputTokens: 900,
       outputTokens: 150,
+      // One call: its own prompt decides what it costs through OpenRouter.
+      calls: [{ inputTokens: 900, outputTokens: 150 }],
       costEstimateCents: 0.4,
       timestamp: expect.any(Number),
     });

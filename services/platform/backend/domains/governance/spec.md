@@ -127,6 +127,28 @@ shown to everyone chatting in the project, and names the project.
 - **Example**: Mia opens her budget → she sees her limits, including her team's, and how much
   of each is used.
 
+## What the usage page counts
+
+### GOV-R25 · Every call also has its price at OpenRouter, whoever served it
+
+Beside what a call cost the organization stands what the same tokens cost through OpenRouter at
+that time: for a provider's own API, a gateway, a subscription and an agent signed in on a device
+alike. Input, input read from the provider's cache, input written to it and output each have a
+price of their own, and a long prompt may have a higher one. The tokens of a model OpenRouter has
+no price for are named apart, never priced by a guess.
+
+- **Example**: Mia's agent works on the team's Claude subscription → the turn costs nothing, and
+  the usage page shows what it would have cost at OpenRouter's prices.
+
+### GOV-R26 · Usage stays with the teams and projects it happened in
+
+A call counts for each team its person was in when it was made, and for each project it was made
+in. Someone who changes teams takes no usage along. The organization's totals count every call
+once, so the rows of several teams can add up to more. Calls recorded before Tale kept the teams
+beside them count for the teams their person is in today.
+
+- **Example**: Mia moves from Finance to Sales in June → what she used in May stays with Finance.
+
 ## Which models a person can use
 
 ### GOV-R8 · The most specific model rule decides which models a person can use

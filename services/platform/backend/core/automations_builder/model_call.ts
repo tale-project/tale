@@ -31,7 +31,7 @@ import { getProviderCatalog } from '../lib/providers/catalog_fetch';
 import { resolveProvidersForOrgId } from '../lib/providers/org_providers';
 import { sanitizeError } from '../lib/utils/sanitize_secrets';
 import { resolveProviderCredential } from '../provider_credentials/resolve_credential';
-import { buildChatRequest, parseChatReply } from './chat_wire';
+import { buildChatRequest, parseChatReply, type ReplyUsage } from './chat_wire';
 
 export interface BuilderMessage {
   role: 'system' | 'user' | 'assistant';
@@ -46,7 +46,7 @@ export type BuilderModel = ((request: {
   signal?: AbortSignal;
 }) => Promise<{
   content: string;
-  usage?: { prompt: number; completion: number; reported?: boolean };
+  usage?: ReplyUsage;
 }>) & {
   /** Resolve local credentials/catalog before a caller reserves paid work. */
   prepare?: () => Promise<void>;

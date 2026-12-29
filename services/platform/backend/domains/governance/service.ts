@@ -1,5 +1,13 @@
+import { createHash } from 'node:crypto';
+
 import type { Sql, TransactionSql } from 'postgres';
 
+import { isAutomationSubject } from '../../../lib/shared/constants/usage.ts';
+import {
+  summedTokenCostCents,
+  tokenCostCents,
+  type TokenCounts,
+} from '../../../lib/shared/pricing/token-cost.ts';
 import { findActingMember, getUserTeamIds } from '../../auth/membership.ts';
 import {
   evaluateFeatureFlags,
@@ -12,6 +20,10 @@ import {
   type ModelAccessCheckResult,
 } from '../../core/governance/model_access_enforcement.ts';
 import { findApplicableModelRule } from '../../core/governance/resolve_default_model.ts';
+import {
+  OPENROUTER_PROVIDER,
+  openRouterPriceOf,
+} from '../../core/lib/providers/price_overlay.ts';
 import { readGovernancePolicyForOrg } from '../../lib/org-config.ts';
 
 /**
@@ -196,13 +208,25 @@ export async function getContextCapForUser(
   return flags.maxContextTokens ?? null;
 }
 
-export interface UsageLedgerEntryInput {
+/** How a call was paid for: by what it used, or by a plan the organization
+ * pays its provider for apart from Tale — a coding agent's subscription, a
+ * device's own sign-in — which costs nothing per call. */
+export type UsageBilling = 'metered' | 'subscription';
+
+export interface UsageLedgerEntryInput extends TokenCounts {
   organizationId: string;
   userId: string;
-  teamId?: string;
-  inputTokens: number;
-  outputTokens: number;
+  /** What the call cost the organization: the provider's own charge where it
+   * reports one, else its price for these tokens; 0 on a subscription. */
   costEstimateCents: number;
+  /** The calls the counts add up, when the lane knows them: a long prompt is
+   * dearer, so what they cost through OpenRouter is worked out call by call.
+   * Without them the sum is priced as short prompts. */
+  calls?: readonly TokenCounts[];
+  billing?: UsageBilling;
+  /** The counts are the platform's own: the call ended before its provider
+   * reported any. */
+  estimated?: boolean;
   timestamp: number;
   agentSlug?: string;
   model?: string;
@@ -219,13 +243,71 @@ export interface UsageLedgerEntryInput {
   characterCount?: number;
   /** Transcription lane: audio seconds, accumulated on the bucket. */
   audioDurationSec?: number;
-  /** The projects the spend belongs to: also booked on each project's own
-   * buckets (`app.project_usage`), which a `project` budget rule reads — a
-   * run of an automation bound to several projects belongs to each. */
+  /** The projects the spend belongs to: named on the ledger row, and booked
+   * on each project's own buckets (`app.project_usage`), which a `project`
+   * budget rule reads — a run of an automation bound to several projects
+   * belongs to each. */
   projectIds?: readonly string[];
 }
 
 const ALL_PERIODS = ['daily', 'weekly', 'monthly'] as const;
+
+/**
+ * What a call cost through OpenRouter, or would have. A call OpenRouter
+ * served cost what it cost; one that is not measured in tokens — speech,
+ * audio, an image — is taken at its own price. Every other is priced from
+ * the price book, whoever served it and however it was paid for. A model
+ * OpenRouter does not offer has no such figure: its tokens are counted as
+ * unpriced, so a total can say what it leaves out.
+ */
+function listCostOf(entry: UsageLedgerEntryInput): {
+  listCostCents: number;
+  unpricedTokens: number;
+} {
+  const tokens = entry.inputTokens + entry.outputTokens;
+  if (tokens === 0 || entry.provider === OPENROUTER_PROVIDER) {
+    return { listCostCents: entry.costEstimateCents, unpricedTokens: 0 };
+  }
+  const pricing = openRouterPriceOf(entry.provider, entry.model);
+  if (pricing === undefined) {
+    return { listCostCents: 0, unpricedTokens: tokens };
+  }
+  return {
+    listCostCents:
+      entry.calls === undefined
+        ? summedTokenCostCents(entry, pricing)
+        : entry.calls.reduce(
+            (sum, call) => sum + tokenCostCents(call, pricing),
+            0,
+          ),
+    unpricedTokens: 0,
+  };
+}
+
+/**
+ * The teams a call counts toward: the ones its person is in as it is booked,
+ * or the team a team's own API key belongs to — the same work a team's budget
+ * counts (`budget-gate.ts`). A run nobody started counts toward none.
+ */
+async function teamsOf(
+  sql: Sql | TransactionSql,
+  organizationId: string,
+  userId: string,
+): Promise<string[]> {
+  if (isAutomationSubject(userId)) return [];
+  const rows = await sql<{ teamId: string }[]>`
+    SELECT tm."teamId" AS "teamId"
+    FROM "teamMember" tm
+    JOIN "team" t ON t."id" = tm."teamId"
+    WHERE tm."userId" = ${userId} AND t."organizationId" = ${organizationId}
+    UNION
+    SELECT o.team_id
+    FROM app.api_key_owners o
+    WHERE o.principal_user_id = ${userId} AND o.org_id = ${organizationId}
+      AND o.owner_kind = 'team' AND o.team_id IS NOT NULL
+  `;
+  return rows.map((row) => row.teamId).toSorted();
+}
 
 /** One billable call → three period buckets, each an atomic upsert — and,
  * for spend that belongs to projects, each project's three as well. */
@@ -234,42 +316,71 @@ export async function incrementUsageLedger(
   entry: UsageLedgerEntryInput,
 ): Promise<void> {
   const totalTokens = entry.inputTokens + entry.outputTokens;
+  const cachedTokens = entry.cachedInputTokens ?? 0;
+  const cacheWriteTokens = entry.cacheWriteInputTokens ?? 0;
+  const reasoningTokens = entry.reasoningTokens ?? 0;
+  const estimatedTokens = entry.estimated === true ? totalTokens : 0;
   const requests = entry.requestCount ?? 1;
+  const billing = entry.billing ?? 'metered';
+  const { listCostCents, unpricedTokens } = listCostOf(entry);
+  const teamIds = await teamsOf(sql, entry.organizationId, entry.userId);
+  const projectIds = [...new Set(entry.projectIds ?? [])].toSorted();
+  // The three dimensions a bucket key cannot hold as they are: the sets can
+  // outgrow an index entry.
+  const scopeKey = createHash('sha256')
+    .update(JSON.stringify([billing, teamIds, projectIds]))
+    .digest('hex')
+    .slice(0, 32);
   const now = Date.now();
   for (const period of ALL_PERIODS) {
     const periodKey = buildPeriodKeyFromTimestamp(period, entry.timestamp);
     await sql`
-      INSERT INTO app.usage_ledger_provider AS ledger (
-        org_id, user_id, team_id, period_key, granularity, agent_slug, model,
+      INSERT INTO app.usage_ledger_scoped AS ledger (
+        org_id, user_id, period_key, granularity, agent_slug, model,
         provider, api_key_id, connector_name, connector_operation,
-        input_tokens, output_tokens, total_tokens, cost_estimate_cents,
+        billing, team_ids, project_ids, scope_key,
+        input_tokens, output_tokens, total_tokens, cached_input_tokens,
+        cache_write_tokens, reasoning_tokens, estimated_tokens,
+        unpriced_tokens, cost_estimate_cents, list_cost_cents,
         request_count, connector_call_count, character_count,
         audio_duration_sec, updated_at_ms
       ) VALUES (
-        ${entry.organizationId}, ${entry.userId}, ${entry.teamId ?? null},
-        ${periodKey}, ${period}, ${entry.agentSlug ?? null},
-        ${entry.model ?? null}, ${entry.provider ?? null},
-        ${entry.apiKeyId ?? null}, ${entry.connectorName ?? null},
-        ${entry.connectorOperation ?? null},
+        ${entry.organizationId}, ${entry.userId}, ${periodKey}, ${period},
+        ${entry.agentSlug ?? null}, ${entry.model ?? null},
+        ${entry.provider ?? null}, ${entry.apiKeyId ?? null},
+        ${entry.connectorName ?? null}, ${entry.connectorOperation ?? null},
+        ${billing}, ${teamIds}, ${projectIds}, ${scopeKey},
         ${entry.inputTokens}, ${entry.outputTokens}, ${totalTokens},
-        ${entry.costEstimateCents}, ${requests},
+        ${cachedTokens}, ${cacheWriteTokens}, ${reasoningTokens},
+        ${estimatedTokens}, ${unpricedTokens},
+        ${entry.costEstimateCents}, ${listCostCents}, ${requests},
         ${entry.connectorCallCount ?? 0},
         ${entry.characterCount ?? null}, ${entry.audioDurationSec ?? null},
         ${now}
       )
       ON CONFLICT (
         org_id, user_id, period_key,
-        coalesce(team_id, ''), coalesce(agent_slug, ''), coalesce(model, ''),
-        coalesce(provider, ''), coalesce(api_key_id, ''), coalesce(connector_name, ''),
-        coalesce(connector_operation, '')
+        coalesce(agent_slug, ''), coalesce(model, ''), coalesce(provider, ''),
+        coalesce(api_key_id, ''), coalesce(connector_name, ''),
+        coalesce(connector_operation, ''), scope_key
       ) DO UPDATE SET
         input_tokens = ledger.input_tokens + EXCLUDED.input_tokens,
         output_tokens =
           ledger.output_tokens + EXCLUDED.output_tokens,
         total_tokens = ledger.total_tokens + EXCLUDED.total_tokens,
+        cached_input_tokens =
+          ledger.cached_input_tokens + EXCLUDED.cached_input_tokens,
+        cache_write_tokens =
+          ledger.cache_write_tokens + EXCLUDED.cache_write_tokens,
+        reasoning_tokens =
+          ledger.reasoning_tokens + EXCLUDED.reasoning_tokens,
+        estimated_tokens =
+          ledger.estimated_tokens + EXCLUDED.estimated_tokens,
+        unpriced_tokens = ledger.unpriced_tokens + EXCLUDED.unpriced_tokens,
         cost_estimate_cents =
           ledger.cost_estimate_cents
             + EXCLUDED.cost_estimate_cents,
+        list_cost_cents = ledger.list_cost_cents + EXCLUDED.list_cost_cents,
         request_count = ledger.request_count + EXCLUDED.request_count,
         connector_call_count =
           ledger.connector_call_count
@@ -294,27 +405,43 @@ export async function incrementUsageLedger(
     // adds none of them — a connector call — leaves them as they are.
     const countsInProjects =
       requests > 0 || totalTokens > 0 || entry.costEstimateCents > 0;
-    for (const projectId of countsInProjects
-      ? new Set(entry.projectIds ?? [])
-      : []) {
+    for (const projectId of countsInProjects ? projectIds : []) {
       await sql`
         INSERT INTO app.project_usage (
           org_id, project_id, granularity, period_key, input_tokens,
-          output_tokens, total_tokens, cost_estimate_cents, request_count,
-          updated_at_ms
+          output_tokens, total_tokens, cached_input_tokens,
+          cache_write_tokens, reasoning_tokens, estimated_tokens,
+          unpriced_tokens, cost_estimate_cents, list_cost_cents,
+          request_count, updated_at_ms
         ) VALUES (
           ${entry.organizationId}, ${projectId}, ${period},
           ${periodKey}, ${entry.inputTokens}, ${entry.outputTokens},
-          ${totalTokens}, ${entry.costEstimateCents}, ${requests}, ${now}
+          ${totalTokens}, ${cachedTokens}, ${cacheWriteTokens},
+          ${reasoningTokens}, ${estimatedTokens}, ${unpricedTokens},
+          ${entry.costEstimateCents}, ${listCostCents}, ${requests}, ${now}
         )
         ON CONFLICT (org_id, project_id, period_key) DO UPDATE SET
           input_tokens = app.project_usage.input_tokens + EXCLUDED.input_tokens,
           output_tokens =
             app.project_usage.output_tokens + EXCLUDED.output_tokens,
           total_tokens = app.project_usage.total_tokens + EXCLUDED.total_tokens,
+          cached_input_tokens =
+            app.project_usage.cached_input_tokens
+              + EXCLUDED.cached_input_tokens,
+          cache_write_tokens =
+            app.project_usage.cache_write_tokens
+              + EXCLUDED.cache_write_tokens,
+          reasoning_tokens =
+            app.project_usage.reasoning_tokens + EXCLUDED.reasoning_tokens,
+          estimated_tokens =
+            app.project_usage.estimated_tokens + EXCLUDED.estimated_tokens,
+          unpriced_tokens =
+            app.project_usage.unpriced_tokens + EXCLUDED.unpriced_tokens,
           cost_estimate_cents =
             app.project_usage.cost_estimate_cents
               + EXCLUDED.cost_estimate_cents,
+          list_cost_cents =
+            app.project_usage.list_cost_cents + EXCLUDED.list_cost_cents,
           request_count =
             app.project_usage.request_count + EXCLUDED.request_count,
           updated_at_ms = ${now}
