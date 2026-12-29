@@ -11,8 +11,13 @@ import { taskHoldsBlobRef } from '../tasks/blob-holders.ts';
  *    seam, which judges the bytes again then;
  *  - a document, as its current file (`file_ref`) or as a retained version
  *    (`history_files` — controlled-record snapshots need their bytes);
- *  - a task, a pending outbound mail or a chat message, the holders that
- *    list a ref with no file row of their own ({@link listedBlobRefHeld}).
+ *  - a task or a pending outbound mail, the holders that list a ref with no
+ *    file row of their own ({@link listedBlobRefHeld}).
+ *
+ * A chat message is NOT a holder, by decision (#4208): the chat door admits
+ * a ref only while its file row lives, so the row keeps the bytes until
+ * someone deletes it on purpose, and a message that kept them past that
+ * made an owner's delete or a recorded retention destruction untrue.
  *
  * ONE predicate for every lane that deletes bytes outside the release seam:
  * `deleteFile` once its own row is gone, the abandoned-upload sweep and the
@@ -63,16 +68,16 @@ export function blobRefHeld(
  *    the API channel alike. The send reads the bytes from the ref, so a
  *    file row deleted or purged under a queued reply left the send nothing
  *    to attach (#4111). A sent or delivered message holds nothing: the copy
- *    the recipient got is theirs;
- *  - a chat message: a `user` row whose parts carry the ref as an
- *    `attachment` — every later turn of the thread replays it from the ref
- *    (`core/chat/turn_action.ts`), with no file row to ask. A parked send
- *    (`app.deferred_sends`) is not a holder: it fires through the chat gate,
- *    which admits a ref only while its file row lives.
+ *    the recipient got is theirs.
  *
- * Each arm is scoped to the organization. No index serves the task or the
- * chat arm, by decision (#4111): both scan the organization's rows, and a
- * write-locking index build on `app.messages` is not worth what they cost.
+ * A chat message lists its attachments by ref too and holds none of them
+ * (#4208, see {@link blobRefHeld}): a later turn that replays one whose bytes
+ * are gone tells the model it could not be read (`core/chat/turn_action.ts`).
+ * Neither does a parked send (`app.deferred_sends`): it fires through the
+ * chat gate, which admits a ref only while its file row lives.
+ *
+ * Each arm is scoped to the organization. No index serves the task arm, by
+ * decision (#4111): it scans the organization's rows.
  * Measured on synthetic data (PostgreSQL 16, one organization beside ten
  * others, a ref nothing holds — the worst case):
  *
@@ -81,15 +86,11 @@ export function blobRefHeld(
  *   | task                                  | 100k tasks      | seq scan     | 263 ms       |
  *   | mail, pending outbound only           | 200k messages   | index (org,  | 11 ms        |
  *   |                                       |                 | state, …)    |              |
- *   | chat, user rows                       | 400k messages   | seq scan     | 516–612 ms   |
- *   | chat, with a partial index (not here) | 400k messages   | bitmap scan  | 30–85 ms     |
  *
  * Each evaluation pays this cost per ref: a file delete or reclaim, or a
  * bounded expired-intent batch on the mint path. Repeated sweeps can ask
- * again for a held ref or a failed delete. Should a profile show either arm, a
- * partial index on `app.messages (org_id) WHERE role = 'user' AND parts @>
- * '[{"type":"attachment"}]'` (and a GIN index for the task arm) is the
- * measured next step.
+ * again for a held ref or a failed delete. Should a profile show the task
+ * arm, a GIN index for it is the next step.
  */
 export function listedBlobRefHeld(
   sql: Sql | TransactionSql,
@@ -103,12 +104,5 @@ export function listedBlobRefHeld(
       AND held_mail.delivery_state IN ('queued', 'failed')
       AND held_mail.metadata->'attachments'
           @> jsonb_build_array(jsonb_build_object('storageId', ${ref}::text))
-  ) OR EXISTS (
-    SELECT 1 FROM app.messages held_chat
-    WHERE held_chat.org_id = ${organizationId}
-      AND held_chat.role = 'user'
-      AND held_chat.parts @> jsonb_build_array(jsonb_build_object(
-        'type', 'attachment', 'fileId', ${ref}::text
-      ))
   ))`;
 }

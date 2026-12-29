@@ -30,10 +30,11 @@ import { listedBlobRefHeld } from '../files/blob-holders.ts';
  *      need their bytes), no live file row and no listed holder references
  *      the ref. WebDAV COPY shares one blob ref across several document
  *      rows, so a purge of one copy must never destroy the twin's bytes; a
- *      task, a pending outbound mail and a chat message list their files by
- *      ref with no row of their own (`files/blob-holders.ts`'
- *      `listedBlobRefHeld`, the list `blobRefHeld` asks too), so a file row
- *      purged under one must not take its bytes along (#4111).
+ *      task and a pending outbound mail list their files by ref with no row
+ *      of their own (`files/blob-holders.ts`' `listedBlobRefHeld`, the list
+ *      `blobRefHeld` asks too), so a file row purged under one must not take
+ *      its bytes along (#4111). A chat message keeps nothing: a purge or a
+ *      retention destruction removes the bytes a turn lists (#4208).
  *
  * An indexed email body is keyed by MESSAGE ref instead (`msg:<message id>`,
  * `lib/knowledge/message-ref.ts`): it has no bytes and no file row, so it

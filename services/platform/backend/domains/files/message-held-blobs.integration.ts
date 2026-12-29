@@ -1,14 +1,14 @@
 /**
- * Real Postgres and the object-store pin: a pending outbound mail and a chat
- * message hold the bytes they list (#4111). Both name an attachment by blob
- * ref with no file row of their own — the mail in `metadata.attachments`
- * until its send goes out, the chat message in its parts, which every later
- * turn of the thread replays from the ref. `blobRefHeld` and the release
- * seam (`knowledge/liveness.ts`) knew neither, so deleting or purging the
- * file row a reply attached took the bytes inside the undo window, and the
- * send then could not find them. Every user write goes through the session
- * doors (the chat row stands in for the turn, which needs a model); every
- * verdict on the bytes is a HEAD against the store.
+ * Real Postgres and the object-store pin: a pending outbound mail, queued or
+ * failed, holds the bytes it lists (#4111), and a chat message does not
+ * (#4208). Both name an attachment by blob ref with no file row of their
+ * own — the mail in `metadata.attachments` until its send goes out, the chat
+ * message in its parts. Deleting or purging the file row under a reply must
+ * leave the send its bytes; under a chat message alone, an owner's delete, a
+ * document purge, a trash purge and a temp-file destruction must each take
+ * the bytes, or the deletion they report is untrue. Every user write goes
+ * through the session doors (the chat row stands in for the turn, which
+ * needs a model); every verdict on the bytes is a HEAD against the store.
  */
 import { randomUUID } from 'node:crypto';
 
@@ -28,6 +28,7 @@ import {
 import { createConversation } from '../conversations/service.ts';
 import { runReleaseRefsJob } from '../knowledge/release.ts';
 import { ensureDefaultObjectStore } from '../object_storage/bootstrap.ts';
+import { purgeDocument, sweepOrgPhase2 } from '../retention/service.ts';
 
 interface Actor {
   cookie: string;
@@ -90,6 +91,7 @@ export async function checkMessageHeldBlobs(
     (await s3HeadObject(store, keyOf(ref))) !== null;
   const refs: string[] = [];
   const conversationIds: string[] = [];
+  const documentIds: string[] = [];
   const replyIds: string[] = [];
   const threadId = randomUUID();
   /** The UI lane: presign, PUT, register — a file row the owner uploaded. */
@@ -272,21 +274,37 @@ export async function checkMessageHeldBlobs(
       VALUES (${threadId}, ${orgId}, ${owner.userId}, 'Held blob chat',
               'chat', ${now}, ${now})
     `;
+    /** `keeps`: whether the bytes outlive the file row for this holder. */
     const holders = [
       {
         name: 'email reply',
+        keeps: true,
         bind: (file: { ref: string; size: number }) =>
           reply(emailConversation, file),
       },
       {
         name: 'API reply',
+        keeps: true,
         bind: (file: { ref: string; size: number }) =>
           reply(apiConversation, file),
       },
-      { name: 'chat message', bind: chatMessage },
+      {
+        name: 'failed reply',
+        keeps: true,
+        bind: async (file: { ref: string; size: number }) => {
+          const bound = await reply(emailConversation, file);
+          await sql`
+            UPDATE app.conversation_messages SET delivery_state = 'failed'
+            WHERE id = ${bound.messageId ?? ''}
+          `;
+          return bound;
+        },
+      },
+      { name: 'chat message', keeps: false, bind: chatMessage },
     ];
 
-    // `deleteFile` inside the undo window: the row goes, the bytes stay.
+    // `deleteFile` inside the undo window: the row goes; the bytes stay for
+    // a pending reply and go with the row for a chat message.
     const deleted: string[] = [];
     let deletedOk = true;
     for (const holder of holders) {
@@ -297,19 +315,22 @@ export async function checkMessageHeldBlobs(
       const kept = await present(file.ref);
       const state = await deliveryState(bound.messageId);
       deletedOk &&=
-        bound.status === 201 && removed.status === 200 && gone && kept;
+        bound.status === 201 &&
+        removed.status === 200 &&
+        gone &&
+        kept === holder.keeps;
       deleted.push(
-        `${holder.name}: bind=${bound.status} delete=${removed.status} rowGone=${gone} kept=${kept} state=${state}`,
+        `${holder.name}: bind=${bound.status} delete=${removed.status} rowGone=${gone} kept=${kept} (want ${holder.keeps}) state=${state}`,
       );
     }
     record(
-      'deleting a file keeps the bytes a pending reply (email, API) or a chat message lists (#4111)',
+      "an owner's delete keeps the bytes a queued or failed reply lists and removes those only a chat message lists (#4111, #4208)",
       deletedOk,
-      `${deleted.join('; ')} (want 201/200/true/true each, a reply still queued)`,
+      `${deleted.join('; ')} (want 201/200/true each)`,
     );
 
-    // A purge through the release seam: the row is trashed, nothing but the
-    // message lists the ref, and the release must keep the bytes.
+    // A trash purge through the release seam: the row is trashed and nothing
+    // but the message lists the ref.
     const purged: string[] = [];
     let purgedOk = true;
     for (const holder of holders) {
@@ -329,15 +350,105 @@ export async function checkMessageHeldBlobs(
         release = error instanceof Error ? error.message : String(error);
       }
       const kept = await present(file.ref);
-      purgedOk &&= bound.status === 201 && release === 'ok' && kept;
+      purgedOk &&=
+        bound.status === 201 && release === 'ok' && kept === holder.keeps;
       purged.push(
-        `${holder.name}: bind=${bound.status} release=${release} kept=${kept}`,
+        `${holder.name}: bind=${bound.status} release=${release} kept=${kept} (want ${holder.keeps})`,
       );
     }
     record(
-      'a purge keeps the bytes a pending reply (email, API) or a chat message lists (#4111)',
+      'a trash purge keeps the bytes a queued or failed reply lists and removes those only a chat message lists (#4111, #4208)',
       purgedOk,
-      `${purged.join('; ')} (want 201/ok/true each)`,
+      `${purged.join('; ')} (want 201/ok each)`,
+    );
+
+    // A document purge, the funnel of every hard-delete lane: the file is
+    // the document's content, and its rows go with it.
+    const documentPurged: string[] = [];
+    let documentPurgedOk = true;
+    for (const holder of holders) {
+      const file = await uploadAndRegister(`document-${holder.name}`);
+      const bound = await holder.bind(file);
+      const documentId = randomUUID();
+      documentIds.push(documentId);
+      await sql`
+        INSERT INTO app.documents (id, org_id, title, file_ref, created_by,
+                                   created_at_ms, updated_at_ms)
+        VALUES (${documentId}, ${orgId}, ${`Held blob ${holder.name}`},
+                ${file.ref}, ${owner.userId}, ${Date.now()}, ${Date.now()})
+      `;
+      await sql`
+        UPDATE app.file_metadata SET document_id = ${documentId}
+        WHERE id = ${file.fileId}
+      `;
+      await purgeDocument(sql, orgSlug, {
+        id: documentId,
+        fileRef: file.ref,
+        organizationId: orgId,
+      });
+      const gone = await rowGone(file.fileId);
+      const kept = await present(file.ref);
+      documentPurgedOk &&=
+        bound.status === 201 && gone && kept === holder.keeps;
+      documentPurged.push(
+        `${holder.name}: bind=${bound.status} rowGone=${gone} kept=${kept} (want ${holder.keeps})`,
+      );
+    }
+    record(
+      'a document purge keeps the bytes a queued or failed reply lists and removes those only a chat message lists (#4208)',
+      documentPurgedOk,
+      `${documentPurged.join('; ')} (want 201/true each)`,
+    );
+
+    // The temp-file destruction, over rows aged past a window no other
+    // lane's upload in this shared organization reaches.
+    const destroyed: string[] = [];
+    let destroyedOk = true;
+    const hoursPerYear = 365 * 24;
+    const aged = Date.now() - 10 * hoursPerYear * 3_600_000;
+    const probes: {
+      name: string;
+      keeps: boolean;
+      status: number;
+      file: { ref: string; fileId: string };
+    }[] = [];
+    for (const holder of holders) {
+      const file = await uploadAndRegister(`temp-${holder.name}`);
+      const bound = await holder.bind(file);
+      await sql`
+        UPDATE app.file_metadata SET source = 'user', created_at_ms = ${aged}
+        WHERE id = ${file.fileId}
+      `;
+      probes.push({
+        name: holder.name,
+        keeps: holder.keeps,
+        status: bound.status,
+        file,
+      });
+    }
+    const stats = await sweepOrgPhase2(
+      sql,
+      {
+        organizationId: orgId,
+        config: {
+          userTempEnabled: true,
+          userTempRetentionHours: 5 * hoursPerYear,
+        },
+      },
+      { orgHeld: false, userMembershipIds: new Set<string>() },
+    );
+    for (const probe of probes) {
+      const gone = await rowGone(probe.file.fileId);
+      const kept = await present(probe.file.ref);
+      destroyedOk &&= probe.status === 201 && gone && kept === probe.keeps;
+      destroyed.push(
+        `${probe.name}: bind=${probe.status} rowGone=${gone} kept=${kept} (want ${probe.keeps})`,
+      );
+    }
+    record(
+      'a temp-file destruction keeps the bytes a queued or failed reply lists and removes those only a chat message lists (#4208)',
+      destroyedOk && stats.tempFiles >= probes.length,
+      `${destroyed.join('; ')} (want 201/true each), swept=${stats.tempFiles} (want at least ${probes.length})`,
     );
 
     // The control: a reply that went out holds nothing — the copy the
@@ -425,6 +536,7 @@ export async function checkMessageHeldBlobs(
     }
     await sql`DELETE FROM app.conversations WHERE id = ANY(${conversationIds})`;
     await sql`DELETE FROM app.threads WHERE id = ${threadId}`;
+    await sql`DELETE FROM app.documents WHERE id = ANY(${documentIds})`;
     await sql`DELETE FROM app.contacts WHERE org_id = ${orgId}
       AND email = ${`held-${suffix}@ext.test`}`;
     await sql`DELETE FROM app.file_metadata WHERE org_id = ${orgId}

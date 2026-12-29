@@ -96,12 +96,23 @@ fault on the server's side is answered without its internal message.
 ### FILE-R9 · A file's content is kept while anything still uses it
 
 Content is in use while a file record, a document (its current version or one that is kept), a
-task, an email still waiting to be sent, or a person's chat message refers to it. Only content
-nothing refers to is removed, and when it cannot be established whether something still does,
-the content is kept.
+task, or an outgoing email or API reply that is still waiting to be sent or that failed refers
+to it. A file in the trash still has its record. Only content nothing refers to is removed, and
+when it cannot be established whether something still does, the content is kept.
 
 - **Example**: The same PDF is attached to a task and to a document. The document is deleted →
   the PDF's content stays, because the task still uses it.
+
+### FILE-R10 · A chat message does not keep a deleted file's content
+
+When a file is deleted by its owner, purged with its document or from the trash, or destroyed by
+a retention rule, its content is removed even if an earlier chat message lists it. The message
+stays; the assistant is told that an image it lists could not be read.
+
+- **Example**: Mia attaches a picture to a chat message and later deletes the file → its content
+  is removed, though the message still names it.
+- **Example**: The same picture is also attached to an email that is waiting to be sent → the
+  content stays for the email (`FILE-R9`).
 
 ## Not yet
 

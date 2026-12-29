@@ -10,7 +10,8 @@ import { blobRefHeld, listedBlobRefHeld } from './blob-holders.ts';
  * outside the release seam, as the statement states it: a file row in any
  * lifecycle, a document's current file or retained version, or a listed
  * holder — a task's attachment or deliverable, a pending outbound mail's
- * attachment, a user's chat attachment — each scoped to the organization.
+ * attachment — each scoped to the organization. A chat message is none
+ * (#4208).
  */
 
 interface Rendered {
@@ -65,9 +66,9 @@ describe('blobRefHeld [FILE-R9]', () => {
     const sql = tag();
     const held = rendered(blobRefHeld(sql, 'org_1', sql`i.s3_ref`));
     expect(held.text).toBe(
-      "(EXISTS ( SELECT 1 FROM app.file_metadata held_file WHERE held_file.org_id = ? AND held_file.storage_ref = i.s3_ref ) OR EXISTS ( SELECT 1 FROM app.documents held_doc WHERE held_doc.org_id = ? AND (held_doc.file_ref = i.s3_ref OR held_doc.history_files @> ARRAY[i.s3_ref::text]) ) OR (EXISTS ( SELECT 1 FROM app.tasks held WHERE held.org_id = ? AND (coalesce(held.attachments, '[]'::jsonb) || coalesce(held.outputs, '[]'::jsonb)) @> jsonb_build_array(jsonb_build_object('fileId', i.s3_ref::text)) ) OR EXISTS ( SELECT 1 FROM app.conversation_messages held_mail WHERE held_mail.org_id = ? AND held_mail.direction = 'outbound' AND held_mail.delivery_state IN ('queued', 'failed') AND held_mail.metadata->'attachments' @> jsonb_build_array(jsonb_build_object('storageId', i.s3_ref::text)) ) OR EXISTS ( SELECT 1 FROM app.messages held_chat WHERE held_chat.org_id = ? AND held_chat.role = 'user' AND held_chat.parts @> jsonb_build_array(jsonb_build_object( 'type', 'attachment', 'fileId', i.s3_ref::text )) )))",
+      "(EXISTS ( SELECT 1 FROM app.file_metadata held_file WHERE held_file.org_id = ? AND held_file.storage_ref = i.s3_ref ) OR EXISTS ( SELECT 1 FROM app.documents held_doc WHERE held_doc.org_id = ? AND (held_doc.file_ref = i.s3_ref OR held_doc.history_files @> ARRAY[i.s3_ref::text]) ) OR (EXISTS ( SELECT 1 FROM app.tasks held WHERE held.org_id = ? AND (coalesce(held.attachments, '[]'::jsonb) || coalesce(held.outputs, '[]'::jsonb)) @> jsonb_build_array(jsonb_build_object('fileId', i.s3_ref::text)) ) OR EXISTS ( SELECT 1 FROM app.conversation_messages held_mail WHERE held_mail.org_id = ? AND held_mail.direction = 'outbound' AND held_mail.delivery_state IN ('queued', 'failed') AND held_mail.metadata->'attachments' @> jsonb_build_array(jsonb_build_object('storageId', i.s3_ref::text)) )))",
     );
-    expect(held.values).toEqual(['org_1', 'org_1', 'org_1', 'org_1', 'org_1']);
+    expect(held.values).toEqual(['org_1', 'org_1', 'org_1', 'org_1']);
   });
 
   it('takes the ref as a parameter, bound once per arm', () => {
@@ -80,7 +81,6 @@ describe('blobRefHeld [FILE-R9]', () => {
     );
     expect(held.text).toContain("jsonb_build_object('fileId', ?::text)");
     expect(held.text).toContain("jsonb_build_object('storageId', ?::text)");
-    expect(held.text).toContain("'type', 'attachment', 'fileId', ?::text");
     expect(held.values).toEqual([
       'org_1',
       ref,
@@ -91,29 +91,33 @@ describe('blobRefHeld [FILE-R9]', () => {
       ref,
       'org_1',
       ref,
-      'org_1',
-      ref,
     ]);
+  });
+
+  it('asks no chat message: a turn that lists a deleted file keeps nothing (#4208) [FILE-R10]', () => {
+    const sql = tag();
+    const { text } = rendered(blobRefHeld(sql, 'org_1', sql`i.s3_ref`));
+    expect(text).not.toContain('app.messages');
+    expect(text).not.toContain('app.deferred_sends');
   });
 });
 
 describe('listedBlobRefHeld [FILE-R9]', () => {
-  it('lists a task, a pending outbound mail and a user’s chat message of the org (#4111)', () => {
+  it('lists a task and a pending outbound mail of the org, and nothing else (#4111, #4208)', () => {
     const sql = tag();
     const held = rendered(listedBlobRefHeld(sql, 'org_1', sql`r.ref`));
     expect(held.text).toBe(
-      "(EXISTS ( SELECT 1 FROM app.tasks held WHERE held.org_id = ? AND (coalesce(held.attachments, '[]'::jsonb) || coalesce(held.outputs, '[]'::jsonb)) @> jsonb_build_array(jsonb_build_object('fileId', r.ref::text)) ) OR EXISTS ( SELECT 1 FROM app.conversation_messages held_mail WHERE held_mail.org_id = ? AND held_mail.direction = 'outbound' AND held_mail.delivery_state IN ('queued', 'failed') AND held_mail.metadata->'attachments' @> jsonb_build_array(jsonb_build_object('storageId', r.ref::text)) ) OR EXISTS ( SELECT 1 FROM app.messages held_chat WHERE held_chat.org_id = ? AND held_chat.role = 'user' AND held_chat.parts @> jsonb_build_array(jsonb_build_object( 'type', 'attachment', 'fileId', r.ref::text )) ))",
+      "(EXISTS ( SELECT 1 FROM app.tasks held WHERE held.org_id = ? AND (coalesce(held.attachments, '[]'::jsonb) || coalesce(held.outputs, '[]'::jsonb)) @> jsonb_build_array(jsonb_build_object('fileId', r.ref::text)) ) OR EXISTS ( SELECT 1 FROM app.conversation_messages held_mail WHERE held_mail.org_id = ? AND held_mail.direction = 'outbound' AND held_mail.delivery_state IN ('queued', 'failed') AND held_mail.metadata->'attachments' @> jsonb_build_array(jsonb_build_object('storageId', r.ref::text)) ))",
     );
-    expect(held.values).toEqual(['org_1', 'org_1', 'org_1']);
+    expect(held.values).toEqual(['org_1', 'org_1']);
   });
 
-  it('holds a mail only while it may still be sent, and a chat ref only on a user row', () => {
+  it('holds a mail only while it may still be sent', () => {
     const sql = tag();
     const { text } = rendered(listedBlobRefHeld(sql, 'org_1', sql`r.ref`));
     // A sent or delivered message, or an inbound one, holds nothing.
     expect(text).toContain(
       "held_mail.direction = 'outbound' AND held_mail.delivery_state IN ('queued', 'failed')",
     );
-    expect(text).toContain("held_chat.role = 'user'");
   });
 });
