@@ -2,6 +2,7 @@ import { transactSerializable } from '@tale/shared/db/serializable';
 import { Hono } from 'hono';
 import type { Sql } from 'postgres';
 
+import type { OrganizationCapabilities } from '../../../lib/shared/constants/organization-creation.ts';
 import { SESSION_ORGANIZATION_MESSAGE } from '../../../lib/shared/constants/session-authority.ts';
 import { isRecord } from '../../../lib/utils/type-utils.ts';
 import type { Auth } from '../../auth/auth.ts';
@@ -10,7 +11,7 @@ import {
   requireOrganizationMember,
 } from '../../auth/membership.ts';
 import {
-  organizationCreationAllowed,
+  organizationCreationRefusal,
   parseOrganizationCreators,
 } from '../../auth/organization-creation-gate.ts';
 import {
@@ -68,19 +69,23 @@ export function createOrganizationRoutes(deps: {
   // Whether THIS caller may open a new organization: the operator's creator
   // list (TALE_ORGANIZATION_CREATORS) judged by the same gate that refuses
   // `/api/auth/organization/create`, so the UI shows the create door exactly
-  // when the door would answer. A managed deployment that declares no
-  // creators still answers this at its edge with `{"canCreate":false}`.
+  // when the door would answer. A refusal says why, so the app can tell the
+  // reasons apart. A managed deployment that declares no creators still
+  // answers this at its edge with `{"canCreate":false}`, without a reason.
   app.get('/capabilities', async (c) => {
-    if (sessionOrganizationId(c.get('sessionBundle').session) !== null) {
-      return c.json({ canCreate: false }, 200, { 'cache-control': 'no-store' });
-    }
-    const canCreate = await organizationCreationAllowed({
-      overHttp: true,
-      email: c.get('sessionBundle').user.email,
-      creators: parseOrganizationCreators(process.env),
-      deploymentHasOrganizations: () => hasAnyOrganizations(deps.sql),
-    });
-    return c.json({ canCreate }, 200, { 'cache-control': 'no-store' });
+    const { session, user } = c.get('sessionBundle');
+    const reason =
+      sessionOrganizationId(session) !== null
+        ? 'session_bound'
+        : await organizationCreationRefusal({
+            overHttp: true,
+            email: user.email,
+            creators: parseOrganizationCreators(process.env),
+            deploymentHasOrganizations: () => hasAnyOrganizations(deps.sql),
+          });
+    const capabilities: OrganizationCapabilities =
+      reason === null ? { canCreate: true } : { canCreate: false, reason };
+    return c.json(capabilities, 200, { 'cache-control': 'no-store' });
   });
 
   app.use('/:id/*', async (c, next) => {

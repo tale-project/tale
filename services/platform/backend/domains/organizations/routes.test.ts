@@ -13,11 +13,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AuthEnv } from '../../auth/session.ts';
 
-const { notifyUser, requireOrganizationMember, caller } = vi.hoisted(() => ({
-  notifyUser: vi.fn(),
-  requireOrganizationMember: vi.fn(),
-  caller: { id: 'user-member', name: 'Sam Rivera', email: 'sam@example.test' },
-}));
+const { notifyUser, requireOrganizationMember, caller, session } = vi.hoisted(
+  () => ({
+    notifyUser: vi.fn(),
+    requireOrganizationMember: vi.fn(),
+    caller: {
+      id: 'user-member',
+      name: 'Sam Rivera',
+      email: 'sam@example.test',
+    },
+    session: { trustedOrganizationId: null as string | null },
+  }),
+);
 
 vi.mock('../collab/service.ts', () => ({ notifyUser }));
 
@@ -43,7 +50,7 @@ vi.mock('../../auth/session.ts', () => ({
     () => async (c: Context<AuthEnv>, next: () => Promise<void>) => {
       c.set('sessionBundle', {
         user: { ...caller },
-        session: { id: 'session-member-1' },
+        session: { id: 'session-member-1', ...session },
       } as never);
       await next();
     },
@@ -87,6 +94,7 @@ beforeEach(() => {
   requireOrganizationMember.mockResolvedValue({ role: 'member' });
   notifyUser.mockResolvedValue(undefined);
   caller.name = 'Sam Rivera';
+  session.trustedOrganizationId = null;
 });
 
 afterEach(() => {
@@ -123,13 +131,17 @@ describe('GET /capabilities with a creator list', () => {
     expect(queries).toHaveLength(0);
   });
 
-  it('answers false for an unlisted caller once the deployment holds an organization [ORG-R2]', async () => {
+  it('answers false for an unlisted caller once the deployment holds an organization [ORG-R2] [ORG-R14]', async () => {
     vi.stubEnv('TALE_ORGANIZATION_CREATORS', 'ops@example.test');
     const { sql, queries } = database(['org-1']);
     const response = await capabilities(sql);
     expect(response.status).toBe(200);
     expect(response.headers.get('cache-control')).toBe('no-store');
-    expect(await response.json()).toEqual({ canCreate: false });
+    // The whole body: the reason, and nothing about who is on the list.
+    expect(await response.json()).toEqual({
+      canCreate: false,
+      reason: 'not_listed',
+    });
     // The one question asked is whether an organization exists at all.
     expect(queries).toHaveLength(1);
     expect(queries[0]?.text).toContain('FROM "organization"');
@@ -143,11 +155,42 @@ describe('GET /capabilities with a creator list', () => {
     });
   });
 
-  it('a list that names nobody closes creation to everyone [ORG-R2]', async () => {
+  it('a list that names nobody closes creation to everyone [ORG-R2] [ORG-R14]', async () => {
     vi.stubEnv('TALE_ORGANIZATION_CREATORS', '');
     const { sql } = database(['org-1']);
     expect(await (await capabilities(sql)).json()).toEqual({
       canCreate: false,
+      reason: 'no_creators',
+    });
+  });
+
+  it.each([
+    ['without a creator list', undefined],
+    ['with the caller on the list', 'sam@example.test'],
+    ['with a list that names nobody', ''],
+  ])(
+    'answers a session bound to one organization with that reason %s [ORG-R13]',
+    async (_case, list) => {
+      vi.stubEnv('TALE_ORGANIZATION_CREATORS', list);
+      session.trustedOrganizationId = ORG_ID;
+      const { sql, queries } = database([ORG_ID]);
+      const response = await capabilities(sql);
+      expect(response.status).toBe(200);
+      expect(response.headers.get('cache-control')).toBe('no-store');
+      expect(await response.json()).toEqual({
+        canCreate: false,
+        reason: 'session_bound',
+      });
+      expect(queries).toHaveLength(0);
+    },
+  );
+
+  it('reads a malformed organization marker as bound, never as global [ORG-R13]', async () => {
+    session.trustedOrganizationId = '';
+    const { sql } = database([ORG_ID]);
+    expect(await (await capabilities(sql)).json()).toEqual({
+      canCreate: false,
+      reason: 'session_bound',
     });
   });
 });

@@ -1,3 +1,4 @@
+import type { OrganizationCreationRefusal } from '../../lib/shared/constants/organization-creation.ts';
 import {
   isEmailAllowlisted,
   parseEmailAllowlist,
@@ -33,6 +34,10 @@ import {
  *     bootstrap's, and it is created by an account nobody could list yet.
  * A variable that is set but names nobody therefore closes creation to
  * everyone once the first organization exists.
+ *
+ * A refusal carries its reason, which the capability probe hands to the app.
+ * The third reason, a session bound to one organization, is not this gate's:
+ * `session-authority.ts` refuses such a session before the gate is asked.
  */
 
 export const ORGANIZATION_CREATORS_ENV = 'TALE_ORGANIZATION_CREATORS';
@@ -71,12 +76,14 @@ export interface OrganizationCreationAttempt {
   readonly deploymentHasOrganizations: () => Promise<boolean>;
 }
 
-export async function organizationCreationAllowed(
+/** Why the attempt is refused, or `null` when it may go ahead. */
+export async function organizationCreationRefusal(
   attempt: OrganizationCreationAttempt,
-): Promise<boolean> {
-  if (!attempt.overHttp) return true;
-  if (attempt.creators === null) return true;
-  if (isEmailAllowlisted(attempt.creators, attempt.email)) return true;
+): Promise<Exclude<OrganizationCreationRefusal, 'session_bound'> | null> {
+  if (!attempt.overHttp) return null;
+  if (attempt.creators === null) return null;
+  if (isEmailAllowlisted(attempt.creators, attempt.email)) return null;
   // First boot: the setup flow's organization, or the managed bootstrap's.
-  return !(await attempt.deploymentHasOrganizations());
+  if (!(await attempt.deploymentHasOrganizations())) return null;
+  return attempt.creators.size === 0 ? 'no_creators' : 'not_listed';
 }

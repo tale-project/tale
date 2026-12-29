@@ -59696,14 +59696,16 @@ async function checkAccountAuthzHardening(
       }),
     });
     const memberCookie = cookieHeaderFrom(memberSignIn);
-    const canCreate = async (cookie: string): Promise<boolean | null> => {
+    const capability = async (
+      cookie: string,
+    ): Promise<{ canCreate: boolean; reason?: string } | null> => {
       const res = await fetch(`${base}/api/app/organizations/capabilities`, {
         headers: { cookie, origin: base },
       });
       const parsed = z
-        .object({ canCreate: z.boolean() })
+        .object({ canCreate: z.boolean(), reason: z.string().optional() })
         .safeParse(await res.json().catch(() => ({})));
-      return parsed.success ? parsed.data.canCreate : null;
+      return parsed.success ? parsed.data : null;
     };
     const attempt = (cookie: string, slug: string): Promise<Response> =>
       fetch(`${base}/api/auth/organization/create`, {
@@ -59711,7 +59713,7 @@ async function checkAccountAuthzHardening(
         headers: { 'content-type': 'application/json', cookie, origin: base },
         body: JSON.stringify({ name: `Creators ${slug}`, slug }),
       });
-    const memberCan = await canCreate(memberCookie);
+    const memberCan = await capability(memberCookie);
     const memberCreate = await attempt(
       memberCookie,
       `itest-creators-refused-${suffix}`,
@@ -59719,7 +59721,7 @@ async function checkAccountAuthzHardening(
     const memberBody = z
       .object({ code: z.string().optional() })
       .safeParse(await memberCreate.json().catch(() => ({})));
-    const ownerCan = await canCreate(orgCOwner.cookie);
+    const ownerCan = await capability(orgCOwner.cookie);
     const ownerCreate = await attempt(
       orgCOwner.cookie,
       `itest-creators-${suffix}`,
@@ -59727,13 +59729,14 @@ async function checkAccountAuthzHardening(
     record(
       'organization creation: an unlisted member is refused with ORGANIZATION_CREATION_FORBIDDEN while a listed owner creates',
       memberSignIn.ok &&
-        memberCan === false &&
+        memberCan?.canCreate === false &&
+        memberCan.reason === 'not_listed' &&
         memberCreate.status === 403 &&
         memberBody.success &&
         memberBody.data.code === 'ORGANIZATION_CREATION_FORBIDDEN' &&
-        ownerCan === true &&
+        ownerCan?.canCreate === true &&
         ownerCreate.ok,
-      `member: signIn=${memberSignIn.status} canCreate=${memberCan} create=${memberCreate.status}/${memberBody.success ? (memberBody.data.code ?? 'no-code') : 'unparsed'} (want false/403/ORGANIZATION_CREATION_FORBIDDEN); owner: canCreate=${ownerCan} create=${ownerCreate.status} (want true/200)`,
+      `member: signIn=${memberSignIn.status} canCreate=${memberCan?.canCreate}/${memberCan?.reason} create=${memberCreate.status}/${memberBody.success ? (memberBody.data.code ?? 'no-code') : 'unparsed'} (want false/not_listed, 403/ORGANIZATION_CREATION_FORBIDDEN); owner: canCreate=${ownerCan?.canCreate} create=${ownerCreate.status} (want true/200)`,
     );
   } finally {
     if (savedCreators === undefined)

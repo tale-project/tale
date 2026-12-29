@@ -1,6 +1,7 @@
 import { queryOptions } from '@tanstack/react-query';
 
 import type { ItemOf, ReturnsOf } from '@/app/lib/backend/contract';
+import type { OrganizationCapabilities } from '@/lib/shared/constants/organization-creation';
 import {
   MEMBER_HINT_ENTITY,
   TEAM_HINT_ENTITY,
@@ -55,7 +56,7 @@ export function organizationCapabilitiesQuery() {
   return queryOptions({
     queryKey: backendKey('me', 'organization', 'capabilities'),
     queryFn: ({ signal }) =>
-      backendFetch<{ canCreate: boolean }>('/organizations/capabilities', {
+      backendFetch<OrganizationCapabilities>('/organizations/capabilities', {
         signal,
       }),
     retry: retryTransportOnly,

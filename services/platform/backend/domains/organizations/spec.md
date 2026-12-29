@@ -39,6 +39,29 @@ be set up by whoever signs in first.
 - **Example**: A new deployment has a creator list that does not name Ada, and no
   organization yet → Ada is offered **Create organization**.
 
+### ORG-R13 · A sign-in limited to one organization is never offered a new one
+
+Signing in through an organization's single sign-on or authenticating proxy limits the session
+to that organization. The person's role and the creator list do not change that.
+
+- **Example**: The creator list names Noah, an admin. He signs in through his organization's
+  single sign-on → he is not offered a new organization. He signs in with his email and
+  password → he is.
+
+### ORG-R14 · The app learns why someone is not offered one, never who is listed
+
+
+| Reason | Meaning |
+| --- | --- |
+| `session_bound` | the sign-in is limited to one organization (`ORG-R13`) |
+| `no_creators` | the creator list names nobody (`ORG-R2`) |
+| `not_listed` | the creator list names people, but not this person (`ORG-R2`) |
+
+A managed deployment that declares no creators is answered by its proxy, without a reason.
+
+- **Example**: The creator list names the operator only. Mia, who has an organization already,
+  signs in → the app learns `not_listed`, and not the operator's email.
+
 ## Deleting an organization
 
 ### ORG-R4 · Only an owner can delete an organization
@@ -121,7 +144,7 @@ does not release them.
 ## Not yet
 
 - **Creating an organization**: the creation itself is refused for someone who is not offered
-  one (`ORG-R1` to `ORG-R3`). Only an integration lane proves it
+  one (`ORG-R1` to `ORG-R3`, `ORG-R13`). Only an integration lane proves it
   (`auth/organization-creation-gate.ts`).
 - **Renaming an organization and its other settings**, and recording which organization a
   person last used.

@@ -96,7 +96,7 @@ import { createOidcProvider, OIDC_DISABLED_PATHS } from './oidc.ts';
 import {
   ORGANIZATION_CREATE_PATH,
   ORGANIZATION_CREATION_FORBIDDEN_MESSAGE,
-  organizationCreationAllowed,
+  organizationCreationRefusal,
   parseOrganizationCreators,
 } from './organization-creation-gate.ts';
 import {
@@ -1126,13 +1126,13 @@ export function createAuth(config: AuthConfig) {
             const session = await getSessionFromCtx(mw);
             // Without a session the endpoint answers 401 itself.
             if (session) {
-              const allowed = await organizationCreationAllowed({
+              const refusal = await organizationCreationRefusal({
                 overHttp: true,
                 email: session.user.email,
                 creators,
                 deploymentHasOrganizations: () => hasAnyOrganizations(sql),
               });
-              if (!allowed) {
+              if (refusal !== null) {
                 // A before-hook throw skips the after-hook, so this line is
                 // the only record an operator gets of the attempt.
                 console.warn(
