@@ -235,7 +235,16 @@ export function invalidateBudgetStanding(
 export function useChatQuery<Name extends QueryName>(
   name: Name,
   args: ArgsOf<Name> | 'skip',
-  options?: { readonly cache?: boolean },
+  options?: {
+    readonly cache?: boolean;
+    /** What these args' own read answered, or `loading` — never the previous
+     * args' answer standing in. For a read that decides which conversation
+     * is on screen and what the reader may do with it. */
+    readonly ownAnswerOnly?: boolean;
+    /** How long the answer outlives its last reader; the client's default
+     * when unset. */
+    readonly gcTime?: number;
+  },
 ): ChatQuery<ReturnsOf<Name>> {
   const skip = args === 'skip';
   // Key the read by NAME + the JSON of its args, never by object identity:
@@ -259,7 +268,9 @@ export function useChatQuery<Name extends QueryName>(
       // oxlint-disable-next-line typescript/no-unsafe-assignment -- the adapter table is the untyped boundary
       queryFn: httpOptions?.queryFn ?? (async () => null),
       enabled: httpOptions !== undefined,
-      placeholderData: keepPreviousData,
+      placeholderData:
+        options?.ownAnswerOnly === true ? undefined : keepPreviousData,
+      ...(options?.gcTime !== undefined ? { gcTime: options.gcTime } : {}),
     },
     contextQueryClient ?? fallbackChatQueryClient,
   );
@@ -592,6 +603,7 @@ export function useChatMessages(
   const rows = useChatQuery(
     'chat/messages:listMessages',
     threadId ? { organizationId, threadId } : 'skip',
+    { ownAnswerOnly: true },
   );
   return useMemo(() => {
     if (rows.status !== 'ready') return rows;
@@ -641,6 +653,9 @@ export function useChatThread(
   return useChatQuery(
     'chat/threads:getThread',
     threadId ? { organizationId, threadId } : 'skip',
+    // Forgotten with the chat: one archived since it was last open must not
+    // open on the answer from before.
+    { ownAnswerOnly: true, cache: false, gcTime: 0 },
   );
 }
 
@@ -684,7 +699,7 @@ export function useArenaPair(
   return useChatQuery(
     'chat/arena:getArenaPair',
     threadId ? { organizationId, threadId } : 'skip',
-    { cache: false },
+    { cache: false, ownAnswerOnly: true },
   );
 }
 

@@ -9,9 +9,11 @@ import { render, screen } from '@/tests/utils/render';
 import {
   useArchivedThreads,
   useChatGeneration,
+  useChatMessages,
   useChatProjects,
   useChatQuery,
   useChatSend,
+  useChatThread,
   useChatThreads,
   useChatThreadsRetry,
   useComposerModels,
@@ -427,6 +429,57 @@ function ModelsProbe({
     </output>
   );
 }
+
+/**
+ * The summary and the messages decide which chat is on screen and what the
+ * reader may do with it: another chat's answer must never pass for theirs.
+ */
+describe('reads that answer for their own chat only', () => {
+  it('goes back to loading when the chat changes', async () => {
+    const pending = new Promise<Response>(() => {});
+    const fetchSpy = vi
+      .spyOn(window, 'fetch')
+      .mockImplementation(async (input) => {
+        const url = input instanceof Request ? input.url : String(input);
+        if (url.includes('/t-next/')) return pending;
+        return new Response(
+          JSON.stringify(
+            url.includes('/summary')
+              ? {
+                  thread: {
+                    id: 't-own-1',
+                    title: 'First',
+                    kind: 'direct',
+                    archived: true,
+                    createdAt: 1,
+                    updatedAt: 1,
+                  },
+                }
+              : { messages: [] },
+          ),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      });
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    function Both({ threadId }: { threadId: string }) {
+      const summary = useChatThread('org-1', threadId);
+      const messages = useChatMessages('org-1', threadId);
+      return <output>{`${summary.status} ${messages.status}`}</output>;
+    }
+    const at = (threadId: string) => (
+      <QueryClientProvider client={client}>
+        <Both threadId={threadId} />
+      </QueryClientProvider>
+    );
+    const { rerender } = render(at('t-own-1'));
+    expect(await screen.findByText('ready ready')).toBeInTheDocument();
+    rerender(at('t-next'));
+    expect(screen.getByText('loading loading')).toBeInTheDocument();
+    fetchSpy.mockRestore();
+  });
+});
 
 describe('useComposerModels', () => {
   it('shares one request between every mount that asks for the same org', () => {

@@ -428,6 +428,10 @@ i18n keys were pruned in #2919 — so this guide carries no canvas cases.
   lands you on a fresh composer); opening the archived chat replaces
   the composer with the banner **This conversation was archived**
   (`chat.archivedBanner`) and an **Unarchive** action (`chat.unarchive`);
+  it opens in one step, from an active chat, back to one, and on a reload with
+  the network throttled: the messages never show with the other kind's footer
+  or buttons and do not move, and the reload shows a masked frame until the
+  banner;
   unarchiving from the banner or the row menu restores the composer and the
   row returns to its band, while a drawer row dragged out and released over
   the list of chats stays archived. The **Tasks** and **Inbox** views show no

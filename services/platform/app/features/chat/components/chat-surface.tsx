@@ -28,6 +28,7 @@ import { EmptyState } from '@tale/ui/empty-state';
 import { useLocale } from '@tale/ui/i18n/locale-provider';
 import { Stack } from '@tale/ui/layout';
 import { lazyComponent } from '@tale/ui/lazy-component';
+import { Skeletonize } from '@tale/ui/skeleton-context';
 import { SkipLink } from '@tale/ui/skip-link';
 import { Text } from '@tale/ui/text';
 import { ThreadHeader, ThreadHeaderSeparator } from '@tale/ui/thread-header';
@@ -58,6 +59,7 @@ import {
   useState,
 } from 'react';
 
+import { ChatComposerFramePlaceholder } from '@/app/components/layout/chat-composer-placeholder';
 import { DataNoticeFooter } from '@/app/features/governance/components/data-notice-footer';
 import { HomeBackButton } from '@/app/features/home/components/home-back-button';
 import { HomePanelToggle } from '@/app/features/home/components/home-panel-toggle';
@@ -139,6 +141,7 @@ import { chatDraftKey } from '../lib/draft-key';
 import { conversationSkillsOf } from '../lib/skill-picks';
 import type {
   ChatMessageView,
+  ChatThreadSummary,
   ComposerModelOption,
   ComposerSelection,
 } from '../types';
@@ -259,6 +262,25 @@ interface ChatSurfaceProps {
    * false on the index, the surface resumes the caller's most recent thread.
    */
   startFresh?: boolean;
+}
+
+/** One conversation as the surface draws it: which rows, and what the reader
+ * may do with them. */
+interface ConversationScreen {
+  readonly organizationId: string;
+  /** The lineage root the address names. */
+  readonly threadId: string;
+  /** The sibling whose rows are drawn. */
+  readonly viewThreadId: string;
+  readonly viewerIsOwner: boolean;
+  readonly archived: boolean;
+  readonly live: boolean;
+  readonly canRegenerate: boolean;
+  readonly generating: boolean;
+  readonly feedback: ReadonlyMap<string, 'positive' | 'negative'>;
+  readonly forkGroups: ReadonlyMap<number, MessageForkGroupView> | undefined;
+  /** What the header names. */
+  readonly header: ChatThreadSummary | undefined;
 }
 
 export function ChatSurface(props: ChatSurfaceProps) {
@@ -425,6 +447,16 @@ function ChatSurfaceInner({
   const branchActions = useBranchActions(organizationId);
   const modelPreference = useChatModelPreference(organizationId);
 
+  // Chats this surface created: they open before any list or summary read
+  // can name them, and the composer that started them stays in place. Each is
+  // dropped once its summary answered, which speaks for it from then on.
+  const createdThreadsRef = useRef(new Set<string>());
+  useEffect(() => {
+    if (threadId !== undefined && openThread.status === 'ready') {
+      createdThreadsRef.current.delete(threadId);
+    }
+  }, [threadId, openThread.status]);
+
   const [selection, setSelection] = useState(NO_SELECTION);
   const [exportOpen, setExportOpen] = useState(false);
   // Select-to-quote: staged by the floating quote affordance on messages,
@@ -500,6 +532,29 @@ function ChatSurfaceInner({
     openThread.data !== null &&
     openThread.data.archived;
   const [unarchiving, setUnarchiving] = useState(false);
+
+  // Whether the open chat is archived, and whose it is, decides the footer
+  // and every message's actions, so nothing of the chat is drawn before that
+  // is known: a row of the caller's own list and a chat this surface created
+  // are active and theirs, any other chat's own summary has to say.
+  const threadStateKnown =
+    activeThread !== undefined ||
+    openThread.status !== 'loading' ||
+    (threadId !== undefined && createdThreadsRef.current.has(threadId));
+  const opening =
+    threadId !== undefined &&
+    !arenaActive &&
+    !threadNotFound &&
+    (!threadStateKnown ||
+      (threadView.status === 'loading' && threadView.items.length === 0));
+  // Until then the chat the reader came from stays whole on screen: its
+  // messages, their actions and its footer, then all of the next chat in one
+  // step. Opened with no chat before it, the chat shows masks.
+  const lastScreenRef = useRef<ConversationScreen | null>(null);
+  const standIn =
+    opening && lastScreenRef.current?.organizationId === organizationId
+      ? lastScreenRef.current
+      : null;
 
   // Read replies aloud: the composer checkbox reads the resolved cascade
   // (org veto → thread override → user default) and writes the thread
@@ -885,6 +940,7 @@ function ChatSurfaceInner({
           };
         });
       }
+      createdThreadsRef.current.add(result.continueThreadId);
       void navigate({
         to: '/dashboard/$id/chat/$threadId',
         params: { id: organizationId, threadId: result.continueThreadId },
@@ -928,6 +984,7 @@ function ChatSurfaceInner({
           return;
         }
         target = created;
+        createdThreadsRef.current.add(created);
         effortHydratedFor.current = created;
         skillsHydratedFor.current = created;
         void navigate({
@@ -1248,13 +1305,24 @@ function ChatSurfaceInner({
     [setStagedAttachments],
   );
   // The reader is back in a conversation whose send failed while they were
-  // away: it returns now, after the clears above have emptied the tray.
+  // away: it returns once the composer is there to take it, after the clears
+  // above have emptied the tray.
+  const footer: 'none' | 'archived' | 'composer' | 'placeholder' =
+    threadNotFound
+      ? 'none'
+      : (standIn?.archived ?? threadArchived)
+        ? 'archived'
+        : standIn === null && !threadStateKnown
+          ? 'placeholder'
+          : 'composer';
+  const composerShown = footer === 'composer';
   useEffect(() => {
+    if (!composerShown) return;
     const parked = parkedRecoveries.current.get(recoverySlot);
     if (parked === undefined) return;
     parkedRecoveries.current.delete(recoverySlot);
     for (const failed of parked) putBack(failed);
-  }, [recoverySlot, putBack]);
+  }, [recoverySlot, putBack, composerShown]);
 
   // Sent-image previews (`fileId → objectURL`): a send moves the staged
   // object URLs here instead of revoking them, so the optimistic bubble (and
@@ -1306,12 +1374,14 @@ function ChatSurfaceInner({
     turnSlot: string = sentFrom,
   ) => {
     const onScreen = recoverySlotRef.current;
-    if (onScreen === sentFrom || onScreen === turnSlot) {
+    const here = onScreen === sentFrom || onScreen === turnSlot;
+    if (here && composerRef.current !== null) {
       putBack(failed);
       return;
     }
-    parkedRecoveries.current.set(turnSlot, [
-      ...(parkedRecoveries.current.get(turnSlot) ?? []),
+    const slot = here ? onScreen : turnSlot;
+    parkedRecoveries.current.set(slot, [
+      ...(parkedRecoveries.current.get(slot) ?? []),
       failed,
     ]);
   };
@@ -1327,11 +1397,12 @@ function ChatSurfaceInner({
     threads.status === 'unavailable' ||
     (threadId !== undefined && threadView.status === 'unavailable') ||
     // A project-shared conversation someone else owns is read-only here.
-    !viewerIsOwner ||
+    !(standIn?.viewerIsOwner ?? viewerIsOwner) ||
     needsProviderSetup;
 
   const handleUnarchive = () => {
-    if (threadId === undefined || unarchiving) return;
+    // The banner of the chat before this one acts on neither.
+    if (threadId === undefined || unarchiving || standIn !== null) return;
     setUnarchiving(true);
     void threadActions
       .setArchived(threadId, false)
@@ -1392,6 +1463,8 @@ function ChatSurfaceInner({
     setStopPending(false);
   }, [threadId]);
   const handleStop = () => {
+    // The composer on screen is still the previous chat's.
+    if (standIn !== null) return;
     // Freeze the reveal exactly where it is — the visual stop is immediate
     // even while the server-side settle is still in flight.
     freezeActiveStream();
@@ -1437,6 +1510,8 @@ function ChatSurfaceInner({
     fork?: BranchFork,
     originalAttachments: readonly ChatTurnAttachment[] = [],
   ) => {
+    // The messages on screen may still be the previous chat's.
+    if (opening && intoThreadId === undefined) return;
     // A turn needs its model — a concrete pick or Auto. `sendDisabled`
     // already gates this; the guard here keeps a race from slipping through.
     // The pick is narrowed ONCE, in the exact shape the wire speaks.
@@ -1567,6 +1642,7 @@ function ChatSurfaceInner({
             locale,
           });
           if (threadId === undefined) {
+            createdThreadsRef.current.add(parkedThreadId);
             effortHydratedFor.current = parkedThreadId;
             skillsHydratedFor.current = parkedThreadId;
             void navigate({
@@ -1733,6 +1809,7 @@ function ChatSurfaceInner({
           },
         );
         if (threadId === undefined) {
+          createdThreadsRef.current.add(turn.threadId);
           effortHydratedFor.current = turn.threadId;
           skillsHydratedFor.current = turn.threadId;
           void navigate({
@@ -1805,7 +1882,8 @@ function ChatSurfaceInner({
     message: ChatMessageView,
     text: string,
   ): Promise<boolean> => {
-    if (viewThreadId === undefined) return false;
+    // The rows on screen are still the previous chat's.
+    if (viewThreadId === undefined || standIn !== null) return false;
     const forked = await branchActions.branchForEdit(viewThreadId, message.id);
     if (forked.status === 'refused') {
       refusalToast(forked.reason, forked.code, forked.budgetScope);
@@ -1849,7 +1927,7 @@ function ChatSurfaceInner({
   // Try again = a sibling branch carrying the history THROUGH the prompt the
   // reply answered, re-run first-class (no synthetic edit).
   const handleRegenerateImpl = (message: ChatMessageView) => {
-    if (viewThreadId === undefined) return;
+    if (viewThreadId === undefined || standIn !== null) return;
     // Same pick shape as a send: Auto re-resolves per attempt, so "try
     // again" may legitimately answer from a different model.
     const modelPick =
@@ -1931,7 +2009,7 @@ function ChatSurfaceInner({
   // Fork = a VISIBLE copy of the conversation up to a message — a new chat
   // of its own, unlike the hidden siblings above.
   const handleForkImpl = (message: ChatMessageView) => {
-    if (viewThreadId === undefined) return;
+    if (viewThreadId === undefined || standIn !== null) return;
     const title = t('forkOf', {
       title: headerThread?.title ?? t('history.untitled'),
     });
@@ -2054,20 +2132,57 @@ function ChatSurfaceInner({
   );
 
   const panelToggle = <HomePanelToggle />;
-  // Another chat opening in place fades in; a chat born from its first
-  // message is the same conversation continuing, so it does not.
-  const threadSwapRef = useSwapFade<HTMLDivElement>(threadId, {
-    fromEmpty: false,
-  });
+  // The conversation to draw: the chat the reader came from while the next one
+  // opens, else the open chat, or none while there is nothing to draw yet.
+  const conversation: ConversationScreen | null =
+    standIn ??
+    (threadId !== undefined &&
+    viewThreadId !== undefined &&
+    !opening &&
+    !threadNotFound &&
+    !arenaActive &&
+    (messagesAvailable || threadView.items.length > 0)
+      ? {
+          organizationId,
+          threadId,
+          viewThreadId,
+          viewerIsOwner,
+          archived: threadArchived,
+          live: ownerReads,
+          // Regenerating picks the composer's current DIRECT model — a
+          // sandbox thread's turns run elsewhere, so it has no re-run here.
+          canRegenerate: activeThread?.kind !== 'sandbox',
+          generating: generationInFlight || pendingSend !== null,
+          feedback: feedbackByMessage,
+          forkGroups,
+          header: headerThread,
+        }
+      : null);
+  lastScreenRef.current = conversation;
+  const conversationWritable =
+    conversation !== null &&
+    conversation.viewerIsOwner &&
+    !conversation.archived;
+
+  // Another chat opening in place fades in, when its messages replace the last
+  // chat's; a chat born from its first message is the same conversation
+  // continuing, so it does not.
+  const threadSwapRef = useSwapFade<HTMLDivElement>(
+    standIn?.threadId ?? threadId,
+    { fromEmpty: false },
+  );
+  // The header goes with the messages under it; its actions wait for the chat
+  // they would act on.
+  const shownHeader = standIn !== null ? standIn.header : headerThread;
   // The tab names the chat, so several open chats stay apart in the browser.
   useDocumentTitle(
-    headerThread?.title !== undefined
-      ? documentTitle('chat', headerThread.title)
+    shownHeader?.title !== undefined
+      ? documentTitle('chat', shownHeader.title)
       : undefined,
   );
   const activeProject =
-    headerThread?.projectId !== undefined
-      ? headerProjects.find((project) => project.id === headerThread.projectId)
+    shownHeader?.projectId !== undefined
+      ? headerProjects.find((project) => project.id === shownHeader.projectId)
       : undefined;
 
   // The composer's project and agent controls. The owner's alone, outside a
@@ -2142,7 +2257,11 @@ function ChatSurfaceInner({
       previews={sentPreviewsRef.current}
       skillNames={skillNames}
       answeringAgent={answeringAgent}
-      canDecideProposals={viewerIsOwner && !threadArchived}
+      canDecideProposals={
+        conversation === null
+          ? viewerIsOwner && !threadArchived
+          : conversationWritable
+      }
     >
       <div className="flex min-h-0 flex-1 flex-row">
         {/* The page's skip link lands on `main`, which begins with the
@@ -2166,9 +2285,9 @@ function ChatSurfaceInner({
               <HomeBackButton organizationId={organizationId} />
             </div>
             <div className="min-w-0 flex-1 px-2">
-              {headerThread?.title !== undefined && (
+              {shownHeader?.title !== undefined && (
                 <Text variant="muted" className="truncate text-center text-sm">
-                  {headerThread.title}
+                  {shownHeader.title}
                 </Text>
               )}
             </div>
@@ -2180,6 +2299,7 @@ function ChatSurfaceInner({
                     size="icon"
                     variant="ghost"
                     aria-label={t('aria.threadActions')}
+                    disabled={standIn !== null}
                     // This menu holds Create task where the header has no
                     // room for its button.
                     onPointerEnter={
@@ -2215,7 +2335,7 @@ function ChatSurfaceInner({
                   : 'from-background via-background/85 h-16 bg-gradient-to-b via-40% to-transparent',
               )}
             />
-            {headerThread !== undefined && !threadNotFound ? (
+            {shownHeader !== undefined && !threadNotFound ? (
               <ThreadHeader
                 floating
                 className="pointer-events-none [&_a]:pointer-events-auto [&_button]:pointer-events-auto"
@@ -2227,11 +2347,11 @@ function ChatSurfaceInner({
                 }
                 title={
                   <h1 className="truncate">
-                    {headerThread.title ?? t('history.untitled')}
+                    {shownHeader.title ?? t('history.untitled')}
                   </h1>
                 }
                 meta={
-                  activeProject !== undefined || headerThread.isShared ? (
+                  activeProject !== undefined || shownHeader.isShared ? (
                     <>
                       {activeProject !== undefined && (
                         <span className="inline-flex min-w-0 items-center gap-1">
@@ -2245,10 +2365,10 @@ function ChatSurfaceInner({
                           <span className="truncate">{activeProject.name}</span>
                         </span>
                       )}
-                      {activeProject !== undefined && headerThread.isShared && (
+                      {activeProject !== undefined && shownHeader.isShared && (
                         <ThreadHeaderSeparator />
                       )}
-                      {headerThread.isShared && (
+                      {shownHeader.isShared && (
                         <span className="inline-flex shrink-0 items-center gap-1">
                           <Share2 aria-hidden className="size-3" />
                           {t('share.sharedIndicator')}
@@ -2271,6 +2391,7 @@ function ChatSurfaceInner({
                         onPointerEnter={warmCreateTaskFromChat}
                         onFocus={warmCreateTaskFromChat}
                         aria-label={t('createTask.headerButton')}
+                        disabled={standIn !== null}
                         className="text-muted-foreground hover:text-foreground"
                       >
                         <span className="hidden @xl/thread-header:inline">
@@ -2289,6 +2410,7 @@ function ChatSurfaceInner({
                           // must be able to tell the conversation-level menu
                           // apart.
                           aria-label={t('aria.threadActions')}
+                          disabled={standIn !== null}
                         >
                           <Ellipsis className="text-muted-foreground size-5 p-0.25" />
                         </Button>
@@ -2355,9 +2477,9 @@ function ChatSurfaceInner({
               onVerdict={(verdict) => void handleArenaSettle(verdict)}
               onExit={() => void handleArenaSettle(undefined)}
             />
-          ) : messagesAvailable || threadView.items.length > 0 ? (
+          ) : conversation !== null ? (
             <Stack gap={0} className="min-h-0 min-w-0 flex-1">
-              {!viewerIsOwner && (
+              {!conversation.viewerIsOwner && (
                 <Text
                   role="note"
                   variant="muted"
@@ -2368,42 +2490,44 @@ function ChatSurfaceInner({
               )}
               <ChatMessagesErrorBoundary
                 organizationId={organizationId}
-                threadId={viewThreadId}
+                threadId={conversation.viewThreadId}
               >
                 <ChatTranscript
                   organizationId={organizationId}
-                  threadId={viewThreadId}
-                  readOnly={!viewerIsOwner}
-                  live={ownerReads}
-                  threadRootId={threadId}
+                  threadId={conversation.viewThreadId}
+                  readOnly={!conversation.viewerIsOwner}
+                  live={conversation.live}
+                  threadRootId={conversation.threadId}
                   pendingSend={pendingSend}
-                  isGenerating={generationInFlight || pendingSend !== null}
+                  isGenerating={conversation.generating}
                   scrollIntentRef={scrollIntentRef}
-                  feedback={viewerIsOwner ? feedbackByMessage : undefined}
-                  forkGroups={viewerIsOwner ? forkGroups : undefined}
+                  feedback={
+                    conversation.viewerIsOwner
+                      ? conversation.feedback
+                      : undefined
+                  }
+                  forkGroups={
+                    conversation.viewerIsOwner
+                      ? conversation.forkGroups
+                      : undefined
+                  }
                   // An archived conversation reads; every mutating affordance
                   // waits for the banner's Unarchive.
                   onEditSubmit={
-                    viewerIsOwner && !threadArchived
-                      ? handleEditSubmit
-                      : undefined
+                    conversationWritable ? handleEditSubmit : undefined
                   }
-                  // Regenerating picks the composer's current DIRECT model — a
-                  // sandbox thread's turns run elsewhere, so it has no re-run here.
                   onRegenerate={
-                    viewerIsOwner &&
-                    !threadArchived &&
-                    activeThread?.kind !== 'sandbox'
+                    conversationWritable && conversation.canRegenerate
                       ? handleRegenerate
                       : undefined
                   }
-                  onFork={
-                    viewerIsOwner && !threadArchived ? handleFork : undefined
-                  }
-                  voiceEnabled={voiceEnabled && viewerIsOwner}
+                  onFork={conversationWritable ? handleFork : undefined}
+                  voiceEnabled={voiceEnabled && conversation.viewerIsOwner}
                   speakAvailable={speakAvailable}
                   // Clears the floating top bar at rest.
-                  className={viewerIsOwner ? 'md:pt-13' : undefined}
+                  className={
+                    conversation.viewerIsOwner ? 'md:pt-13' : undefined
+                  }
                 />
               </ChatMessagesErrorBoundary>
             </Stack>
@@ -2472,12 +2596,24 @@ function ChatSurfaceInner({
             <WelcomeView onSuggestionClick={handleStarterClick} />
           )}
 
-          {!threadNotFound &&
-            (threadArchived ? (
+          {footer !== 'none' &&
+            (footer === 'archived' ? (
               <ArchivedBanner
                 isUnarchiving={unarchiving}
                 onUnarchive={handleUnarchive}
               />
+            ) : footer === 'placeholder' ? (
+              // Neither the message box nor the archived bar until the chat
+              // says which: the box's own frame, masked, at its height.
+              <div className="shrink-0 px-4 pb-4">
+                <Skeletonize loading>
+                  <ChatComposerFramePlaceholder />
+                </Skeletonize>
+                <DataNoticeFooter
+                  organizationId={organizationId}
+                  className="pt-1 pb-1"
+                />
+              </div>
             ) : (
               <div className="shrink-0 px-4 pb-4">
                 <BudgetBanner
@@ -2490,18 +2626,19 @@ function ChatSurfaceInner({
                 {threadId !== undefined && pair === null && (
                   <ChatTaskTray
                     organizationId={organizationId}
-                    threadId={threadId}
+                    threadId={standIn?.threadId ?? threadId}
                   />
                 )}
                 {/* Sends parked while their attachments still process —
                     the watcher fires each one when it is ready. */}
-                {viewThreadId !== undefined && ownerReads && (
-                  <DeferredSendTray
-                    organizationId={organizationId}
-                    threadId={viewThreadId}
-                    onRestoreText={stableRestoreText}
-                  />
-                )}
+                {viewThreadId !== undefined &&
+                  (standIn?.live ?? ownerReads) && (
+                    <DeferredSendTray
+                      organizationId={organizationId}
+                      threadId={standIn?.viewThreadId ?? viewThreadId}
+                      onRestoreText={stableRestoreText}
+                    />
+                  )}
                 <Composer
                   ref={composerRef}
                   textareaId={COMPOSER_TEXTAREA_ID}
@@ -2534,6 +2671,7 @@ function ChatSurfaceInner({
                       selection.modelSelection !== 'auto') ||
                     generationInFlight ||
                     arenaBusyB ||
+                    opening ||
                     !threadsAvailable ||
                     videoLinks.hasFailedJobs ||
                     (threadId !== undefined &&
@@ -2678,7 +2816,7 @@ function ChatSurfaceInner({
 
         {/* Select text in a reply → floating Quote → chip over the composer.
           Mounted only where quoting can land somewhere (the composer). */}
-        {!threadNotFound && !threadArchived && viewerIsOwner && (
+        {composerShown && standIn === null && viewerIsOwner && (
           <SelectionQuoteButton onQuote={setQuotedText} />
         )}
 

@@ -2699,6 +2699,276 @@ describe('ChatSurface on an archived thread', () => {
 });
 
 /**
+ * An archived chat is no row of the caller's own list, so only its summary
+ * says it is archived, and that read and the messages answer in either order.
+ * The chat the reader came from stays whole until both did: the footer and
+ * the message actions never belong to another chat than the messages [#5403].
+ */
+describe('ChatSurface moving between active and archived chats', () => {
+  const summaryOf = (id: string, archived: boolean) => ({
+    id,
+    title: id,
+    kind: 'direct' as const,
+    archived,
+    createdAt: 1,
+    updatedAt: 2,
+    generating: false,
+    viewerIsOwner: true,
+  });
+  const ACTIVE = summaryOf('t-active', false);
+  const ARCHIVED = summaryOf('t-archived', true);
+  type Summary = ReturnType<typeof useChatThread>;
+  let summaries: Record<string, Summary>;
+  let answered: Set<string>;
+
+  const surface = (threadId: string) => (
+    <ChatSurface organizationId="org-1" threadId={threadId} />
+  );
+  const messageBox = () =>
+    screen.queryByRole('textbox', { name: 'Message input' });
+  const unarchive = () => screen.queryByRole('button', { name: 'Unarchive' });
+  const editButtons = () => screen.queryAllByRole('button', { name: /^Edit/ });
+  const masks = () =>
+    screen.queryByRole('status', { name: /loading conversation/i });
+
+  beforeEach(() => {
+    summaries = {
+      [ACTIVE.id]: { status: 'ready', data: ACTIVE },
+      [ARCHIVED.id]: { status: 'ready', data: ARCHIVED },
+    };
+    answered = new Set([ACTIVE.id, ARCHIVED.id]);
+    vi.mocked(useChatThreads).mockReturnValue({
+      status: 'ready',
+      data: [ACTIVE],
+    });
+    vi.mocked(useChatThread).mockImplementation(
+      (_organizationId, threadId) =>
+        summaries[threadId ?? ''] ?? { status: 'loading' },
+    );
+    vi.mocked(useThreadView).mockImplementation((_organizationId, threadId) => {
+      const ready = threadId !== undefined && answered.has(threadId);
+      return {
+        status: ready ? 'ready' : 'loading',
+        items: ready
+          ? toSettledItems([
+              {
+                id: `m-${threadId}`,
+                role: 'user',
+                parts: [{ type: 'text', text: `Question in ${threadId}` }],
+                sequence: 0,
+                status: 'complete',
+                createdAt: 1,
+              },
+            ])
+          : [],
+        generation: null,
+        streamingMessageId: undefined,
+        pendingConsumed: false,
+      };
+    });
+    vi.mocked(useComposerModels).mockReturnValue({
+      status: 'ready',
+      data: {
+        models: [
+          {
+            id: 'deepseek-v4-flash',
+            label: 'deepseek-v4-flash',
+            providerSlug: 'deepseek',
+            credential: { authMethod: 'api-key' as const },
+          },
+        ],
+        voice: { ttsAvailable: false, transcriptionAvailable: false },
+      },
+    });
+    vi.mocked(useChatSend).mockReturnValue({
+      available: true,
+      start: vi.fn(),
+      defer: vi.fn(() => Promise.resolve({ threadId: 't-new' })),
+      unbindVideoJobs: vi.fn(() => Promise.resolve()),
+      stop: vi.fn(() => Promise.resolve()),
+    });
+  });
+
+  function expectActiveWhole() {
+    expect(screen.getByText('Question in t-active')).toBeInTheDocument();
+    expect(screen.queryByText('Question in t-archived')).toBeNull();
+    expect(messageBox()).toBeInTheDocument();
+    expect(editButtons()).toHaveLength(1);
+    expect(unarchive()).toBeNull();
+    expect(masks()).toBeNull();
+  }
+  function expectArchivedWhole() {
+    expect(screen.getByText('Question in t-archived')).toBeInTheDocument();
+    expect(screen.queryByText('Question in t-active')).toBeNull();
+    expect(messageBox()).toBeNull();
+    expect(editButtons()).toHaveLength(0);
+    expect(unarchive()).toBeInTheDocument();
+    expect(masks()).toBeNull();
+  }
+
+  it.each(['messages', 'summary'])(
+    'opens an archived chat from an active one in one step, the %s answering first',
+    (first) => {
+      const { rerender } = render(surface(ACTIVE.id));
+      expectActiveWhole();
+
+      summaries[ARCHIVED.id] = { status: 'loading' };
+      answered.delete(ARCHIVED.id);
+      rerender(surface(ARCHIVED.id));
+      expectActiveWhole();
+
+      if (first === 'messages') answered.add(ARCHIVED.id);
+      else summaries[ARCHIVED.id] = { status: 'ready', data: ARCHIVED };
+      rerender(surface(ARCHIVED.id));
+      expectActiveWhole();
+
+      answered.add(ARCHIVED.id);
+      summaries[ARCHIVED.id] = { status: 'ready', data: ARCHIVED };
+      rerender(surface(ARCHIVED.id));
+      expectArchivedWhole();
+    },
+  );
+
+  it('opens an active chat from an archived one in one step', () => {
+    const { rerender } = render(surface(ARCHIVED.id));
+    expectArchivedWhole();
+
+    summaries[ACTIVE.id] = { status: 'loading' };
+    answered.delete(ACTIVE.id);
+    rerender(surface(ACTIVE.id));
+    expectArchivedWhole();
+
+    // In the caller's list, so known active without its summary.
+    answered.add(ACTIVE.id);
+    rerender(surface(ACTIVE.id));
+    expectActiveWhole();
+  });
+
+  it('sends nothing while the previous chat is still on screen', async () => {
+    const start = vi.fn();
+    vi.mocked(useChatSend).mockReturnValue({
+      available: true,
+      start,
+      defer: vi.fn(() => Promise.resolve({ threadId: 't-new' })),
+      unbindVideoJobs: vi.fn(() => Promise.resolve()),
+      stop: vi.fn(() => Promise.resolve()),
+    });
+    const { rerender, user } = render(surface(ACTIVE.id));
+    summaries[ARCHIVED.id] = { status: 'loading' };
+    rerender(surface(ARCHIVED.id));
+
+    await user.type(
+      screen.getByRole('textbox', { name: 'Message input' }),
+      'Too early{Enter}',
+    );
+    expect(screen.getByRole('button', { name: 'Send message' })).toBeDisabled();
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  it('keeps the header of the chat on screen, its actions waiting', () => {
+    const heading = () => screen.queryByRole('heading', { level: 1 });
+    const menus = () =>
+      screen.getAllByRole('button', { name: 'Conversation actions' });
+    const { rerender } = render(surface(ACTIVE.id));
+    expect(heading()).toHaveTextContent('t-active');
+
+    summaries[ARCHIVED.id] = { status: 'loading' };
+    rerender(surface(ARCHIVED.id));
+    expect(heading()).toHaveTextContent('t-active');
+    for (const menu of menus()) expect(menu).toBeDisabled();
+
+    summaries[ARCHIVED.id] = { status: 'ready', data: ARCHIVED };
+    rerender(surface(ARCHIVED.id));
+    expect(heading()).toHaveTextContent('t-archived');
+    for (const menu of menus()) expect(menu).toBeEnabled();
+  });
+
+  it('stops nothing while the previous chat is still on screen', async () => {
+    const stop = vi.fn(() => Promise.resolve());
+    vi.mocked(useChatSend).mockReturnValue({
+      available: true,
+      start: vi.fn(),
+      defer: vi.fn(() => Promise.resolve({ threadId: 't-new' })),
+      unbindVideoJobs: vi.fn(() => Promise.resolve()),
+      stop,
+    });
+    vi.mocked(useChatGeneration).mockReturnValue({
+      status: 'ready',
+      data: { status: 'streaming' },
+    });
+    const { rerender, user } = render(surface(ACTIVE.id));
+    summaries[ARCHIVED.id] = { status: 'loading' };
+    rerender(surface(ARCHIVED.id));
+
+    await user.click(screen.getByRole('button', { name: 'Stop generating' }));
+    expect(stop).not.toHaveBeenCalled();
+  });
+
+  it('keeps the parked sends of the chat on screen until the next one opens', () => {
+    const trayThread = () =>
+      vi.mocked(DeferredSendTray).mock.calls.at(-1)?.[0].threadId;
+    const { rerender } = render(surface(ACTIVE.id));
+    expect(trayThread()).toBe(ACTIVE.id);
+
+    vi.mocked(DeferredSendTray).mockClear();
+    summaries[ARCHIVED.id] = { status: 'loading' };
+    rerender(surface(ARCHIVED.id));
+    expect(trayThread()).toBe(ACTIVE.id);
+
+    vi.mocked(DeferredSendTray).mockClear();
+    summaries[ARCHIVED.id] = { status: 'ready', data: ARCHIVED };
+    rerender(surface(ARCHIVED.id));
+    expectArchivedWhole();
+    expect(DeferredSendTray).not.toHaveBeenCalled();
+  });
+
+  it('opens a direct link with neither the message box nor the archived bar', () => {
+    summaries[ARCHIVED.id] = { status: 'loading' };
+    const { rerender } = render(surface(ARCHIVED.id));
+    expect(masks()).toBeInTheDocument();
+    expect(messageBox()).toBeNull();
+    expect(unarchive()).toBeNull();
+    expect(screen.queryByText('Question in t-archived')).toBeNull();
+
+    summaries[ARCHIVED.id] = { status: 'ready', data: ARCHIVED };
+    rerender(surface(ARCHIVED.id));
+    expectArchivedWhole();
+  });
+
+  it('shows the messages when the summary read failed', () => {
+    const { rerender } = render(surface(ACTIVE.id));
+    summaries[ARCHIVED.id] = { status: 'loading' };
+    rerender(surface(ARCHIVED.id));
+    expectActiveWhole();
+
+    summaries[ARCHIVED.id] = { status: 'unavailable' };
+    rerender(surface(ARCHIVED.id));
+    expect(screen.getByText('Question in t-archived')).toBeInTheDocument();
+    expect(messageBox()).toBeInTheDocument();
+  });
+
+  it('brings the message box back on Unarchive and keeps it', () => {
+    const { rerender } = render(surface(ARCHIVED.id));
+    expectArchivedWhole();
+
+    const restored = { ...ARCHIVED, archived: false };
+    summaries[ARCHIVED.id] = { status: 'ready', data: restored };
+    rerender(surface(ARCHIVED.id));
+    expect(messageBox()).toBeInTheDocument();
+    expect(unarchive()).toBeNull();
+
+    vi.mocked(useChatThreads).mockReturnValue({
+      status: 'ready',
+      data: [ACTIVE, restored],
+    });
+    rerender(surface(ARCHIVED.id));
+    expect(messageBox()).toBeInTheDocument();
+    expect(screen.getByText('Question in t-archived')).toBeInTheDocument();
+    expect(masks()).toBeNull();
+  });
+});
+
+/**
  * A project member opening a conversation someone else shared with the
  * project reads it. The transcript's thread id is its DATA key: withholding
  * it to strip the per-message actions drew the read-only pill over an empty
@@ -3062,9 +3332,12 @@ describe('ChatSurface — the reads only the owner makes [CHAT-R2]', () => {
 
     render(<ChatSurface organizationId="org-1" threadId={THREAD} />);
 
+    // Whose it is and whether it is archived decide what its messages offer,
+    // so the conversation waits for that answer behind its mask.
     expect(
-      await screen.findByText('Which files ship in this release?'),
+      await screen.findByRole('status', { name: /loading conversation/i }),
     ).toBeInTheDocument();
+    expect(drawnRoles()).toEqual([]);
     expectNoOwnerReads();
   });
 

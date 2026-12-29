@@ -14,6 +14,51 @@ import {
  */
 
 /**
+ * The composer's masked frame alone, at the resting composer's height. The
+ * chat surface shows it, inside its own `Skeletonize`, while it does not know
+ * yet whether the open chat is archived.
+ */
+export function ChatComposerFramePlaceholder() {
+  return (
+    <div className="mx-auto w-full max-w-3xl">
+      <Stack gap={2} className={THREAD_COMPOSER_FRAME_CLASS}>
+        <div className={THREAD_COMPOSER_FIELD_CLASS}>
+          <SkeletonBox asChild>
+            <div className="h-5 w-44 rounded-md" />
+          </SkeletonBox>
+        </div>
+        <Row
+          gap={2}
+          justify="between"
+          align="center"
+          className={THREAD_COMPOSER_TOOLBAR_CLASS}
+        >
+          <Row
+            gap={1}
+            align="center"
+            className="min-w-0 flex-1 overflow-hidden"
+          >
+            <SkeletonBox asChild>
+              <div className="size-9 shrink-0 rounded-lg" />
+            </SkeletonBox>
+            <SkeletonBox asChild>
+              <div className="h-8 w-24 rounded-lg" />
+            </SkeletonBox>
+          </Row>
+          <Row gap={1} align="center" className="shrink-0">
+            {Array.from({ length: 3 }).map((_, index) => (
+              <SkeletonCircle key={index} asChild>
+                <div className="size-9 rounded-full" />
+              </SkeletonCircle>
+            ))}
+          </Row>
+        </Row>
+      </Stack>
+    </div>
+  );
+}
+
+/**
  * Masked stand-in for the chat composer, shown before the chat route can
  * mount the real one: baked into the served boot shell and rendered by the
  * dashboard layout while access resolves. Mirrors the real composer's frame
@@ -33,41 +78,7 @@ export function ChatComposerPlaceholder() {
   return (
     <div className="mobile-nav-clearance mt-auto hidden shrink-0 px-4 pb-[calc(1rem+var(--mobile-nav-content-pad,0px))] [.boot-chat_&]:block">
       <Skeletonize loading>
-        <div className="mx-auto w-full max-w-3xl">
-          <Stack gap={2} className={THREAD_COMPOSER_FRAME_CLASS}>
-            <div className={THREAD_COMPOSER_FIELD_CLASS}>
-              <SkeletonBox asChild>
-                <div className="h-5 w-44 rounded-md" />
-              </SkeletonBox>
-            </div>
-            <Row
-              gap={2}
-              justify="between"
-              align="center"
-              className={THREAD_COMPOSER_TOOLBAR_CLASS}
-            >
-              <Row
-                gap={1}
-                align="center"
-                className="min-w-0 flex-1 overflow-hidden"
-              >
-                <SkeletonBox asChild>
-                  <div className="size-9 shrink-0 rounded-lg" />
-                </SkeletonBox>
-                <SkeletonBox asChild>
-                  <div className="h-8 w-24 rounded-lg" />
-                </SkeletonBox>
-              </Row>
-              <Row gap={1} align="center" className="shrink-0">
-                {Array.from({ length: 3 }).map((_, index) => (
-                  <SkeletonCircle key={index} asChild>
-                    <div className="size-9 rounded-full" />
-                  </SkeletonCircle>
-                ))}
-              </Row>
-            </Row>
-          </Stack>
-        </div>
+        <ChatComposerFramePlaceholder />
         {/* The confidentiality notice's row — DataNoticeFooter as the chat
             surface renders it: beside the composer's centered frame at the
             column's full width, `px-3 pt-1 pb-1`, a 14px icon, caption
