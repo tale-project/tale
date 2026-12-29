@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Tale Platform API",
-    "version": "3.59.0",
+    "version": "3.60.0",
     "contact": {
       "name": "Tale",
       "url": "https://tale.dev"
@@ -13440,7 +13440,7 @@
             }
           },
           "400": {
-            "description": "A body the schema refuses (`INVALID_BODY`); a harness that cannot run project agents (`PROJECT_AGENT_HARNESS_INVALID` — `data.harnesses` names the eligible set, the one `GET /api/v1/models` lists); a provider this organization has no credential for (`PROJECT_AGENT_PROVIDER_UNKNOWN`) or a model it cannot call, or that only a subscription bound to another harness serves (`PROJECT_AGENT_MODEL_INVALID`) — `GET /api/v1/models` lists the pairs; a model that takes no tools (`CHAT_MODEL_TOOLS_UNSUPPORTED`); a tool grant outside the catalog (`PROJECT_AGENT_TOOL_UNKNOWN`), a skill the project cannot see (`PROJECT_AGENT_SKILL_UNKNOWN`), a connector the organization has not connected (`PROJECT_AGENT_CONNECTOR_UNKNOWN`), a secret name the organization has not stored (`PROJECT_AGENT_SECRET_UNKNOWN` — `data.secrets` names them) or a pinned credential it does not hold for that connector (`PROJECT_AGENT_CREDENTIAL_UNKNOWN` — `data.connectorCredentials` names them); or the 50-agent limit (`PROJECT_AGENT_LIMIT`)",
+            "description": "A body the schema refuses (`INVALID_BODY`); a harness that cannot run project agents (`PROJECT_AGENT_HARNESS_INVALID` — `data.harnesses` names the eligible set, the one `GET /api/v1/models` lists); a provider this organization has no credential for (`PROJECT_AGENT_PROVIDER_UNKNOWN`) or a model it cannot call, or that only a subscription bound to another harness serves (`PROJECT_AGENT_MODEL_INVALID`) — `GET /api/v1/models` lists the pairs; a model that takes no tools (`CHAT_MODEL_TOOLS_UNSUPPORTED`); a model your own model access hides (`PROJECT_AGENT_MODEL_ACCESS_DENIED` — `data.model` and `data.policy` name the model and the governance policy); a tool grant outside the catalog (`PROJECT_AGENT_TOOL_UNKNOWN`), a skill the project cannot see (`PROJECT_AGENT_SKILL_UNKNOWN`), a connector the organization has not connected (`PROJECT_AGENT_CONNECTOR_UNKNOWN`), a secret name the organization has not stored (`PROJECT_AGENT_SECRET_UNKNOWN` — `data.secrets` names them) or a pinned credential it does not hold for that connector (`PROJECT_AGENT_CREDENTIAL_UNKNOWN` — `data.connectorCredentials` names them); or the 50-agent limit (`PROJECT_AGENT_LIMIT`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -13694,7 +13694,7 @@
             }
           },
           "400": {
-            "description": "A body the schema refuses (`INVALID_BODY`); a harness that cannot run project agents (`PROJECT_AGENT_HARNESS_INVALID` — `data.harnesses` names the eligible set, the one `GET /api/v1/models` lists); a provider this organization has no credential for (`PROJECT_AGENT_PROVIDER_UNKNOWN`) or a model it cannot call, or that only a subscription bound to another harness serves (`PROJECT_AGENT_MODEL_INVALID`) — `GET /api/v1/models` lists the pairs; a model that takes no tools (`CHAT_MODEL_TOOLS_UNSUPPORTED`); a tool grant outside the catalog (`PROJECT_AGENT_TOOL_UNKNOWN`), a skill the project cannot see (`PROJECT_AGENT_SKILL_UNKNOWN`), a connector the organization has not connected (`PROJECT_AGENT_CONNECTOR_UNKNOWN`), a secret name the organization has not stored (`PROJECT_AGENT_SECRET_UNKNOWN` — `data.secrets` names them) or a pinned credential it does not hold for that connector (`PROJECT_AGENT_CREDENTIAL_UNKNOWN` — `data.connectorCredentials` names them); or the 50-agent limit (`PROJECT_AGENT_LIMIT`)",
+            "description": "A body the schema refuses (`INVALID_BODY`); a harness that cannot run project agents (`PROJECT_AGENT_HARNESS_INVALID` — `data.harnesses` names the eligible set, the one `GET /api/v1/models` lists); a provider this organization has no credential for (`PROJECT_AGENT_PROVIDER_UNKNOWN`) or a model it cannot call, or that only a subscription bound to another harness serves (`PROJECT_AGENT_MODEL_INVALID`) — `GET /api/v1/models` lists the pairs; a model that takes no tools (`CHAT_MODEL_TOOLS_UNSUPPORTED`); a model your own model access hides (`PROJECT_AGENT_MODEL_ACCESS_DENIED` — `data.model` and `data.policy` name the model and the governance policy); a tool grant outside the catalog (`PROJECT_AGENT_TOOL_UNKNOWN`), a skill the project cannot see (`PROJECT_AGENT_SKILL_UNKNOWN`), a connector the organization has not connected (`PROJECT_AGENT_CONNECTOR_UNKNOWN`), a secret name the organization has not stored (`PROJECT_AGENT_SECRET_UNKNOWN` — `data.secrets` names them) or a pinned credential it does not hold for that connector (`PROJECT_AGENT_CREDENTIAL_UNKNOWN` — `data.connectorCredentials` names them); or the 50-agent limit (`PROJECT_AGENT_LIMIT`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -13987,7 +13987,7 @@
             }
           },
           "400": {
-            "description": "A body the schema refuses (`INVALID_BODY`); a harness that cannot run project agents (`PROJECT_AGENT_HARNESS_INVALID` — `data.harnesses` names the eligible set, the one `GET /api/v1/models` lists); a provider this organization has no credential for (`PROJECT_AGENT_PROVIDER_UNKNOWN`) or a model it cannot call, or that only a subscription bound to another harness serves (`PROJECT_AGENT_MODEL_INVALID`) — `GET /api/v1/models` lists the pairs; a model that takes no tools (`CHAT_MODEL_TOOLS_UNSUPPORTED`); a tool grant outside the catalog (`PROJECT_AGENT_TOOL_UNKNOWN`), a skill the project cannot see (`PROJECT_AGENT_SKILL_UNKNOWN`), a connector the organization has not connected (`PROJECT_AGENT_CONNECTOR_UNKNOWN`), a secret name the organization has not stored (`PROJECT_AGENT_SECRET_UNKNOWN` — `data.secrets` names them) or a pinned credential it does not hold for that connector (`PROJECT_AGENT_CREDENTIAL_UNKNOWN` — `data.connectorCredentials` names them); or the 50-agent limit (`PROJECT_AGENT_LIMIT`)",
+            "description": "A body the schema refuses (`INVALID_BODY`); a harness that cannot run project agents (`PROJECT_AGENT_HARNESS_INVALID` — `data.harnesses` names the eligible set, the one `GET /api/v1/models` lists); a provider this organization has no credential for (`PROJECT_AGENT_PROVIDER_UNKNOWN`) or a model it cannot call, or that only a subscription bound to another harness serves (`PROJECT_AGENT_MODEL_INVALID`) — `GET /api/v1/models` lists the pairs; a model that takes no tools (`CHAT_MODEL_TOOLS_UNSUPPORTED`); a model your own model access hides (`PROJECT_AGENT_MODEL_ACCESS_DENIED` — `data.model` and `data.policy` name the model and the governance policy); a tool grant outside the catalog (`PROJECT_AGENT_TOOL_UNKNOWN`), a skill the project cannot see (`PROJECT_AGENT_SKILL_UNKNOWN`), a connector the organization has not connected (`PROJECT_AGENT_CONNECTOR_UNKNOWN`), a secret name the organization has not stored (`PROJECT_AGENT_SECRET_UNKNOWN` — `data.secrets` names them) or a pinned credential it does not hold for that connector (`PROJECT_AGENT_CREDENTIAL_UNKNOWN` — `data.connectorCredentials` names them); or the 50-agent limit (`PROJECT_AGENT_LIMIT`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -14247,7 +14247,7 @@
             }
           },
           "400": {
-            "description": "A body the schema refuses (`INVALID_BODY`); a harness that cannot run project agents (`PROJECT_AGENT_HARNESS_INVALID` — `data.harnesses` names the eligible set, the one `GET /api/v1/models` lists); a provider this organization has no credential for (`PROJECT_AGENT_PROVIDER_UNKNOWN`) or a model it cannot call, or that only a subscription bound to another harness serves (`PROJECT_AGENT_MODEL_INVALID`) — `GET /api/v1/models` lists the pairs; a model that takes no tools (`CHAT_MODEL_TOOLS_UNSUPPORTED`); a tool grant outside the catalog (`PROJECT_AGENT_TOOL_UNKNOWN`), a skill the project cannot see (`PROJECT_AGENT_SKILL_UNKNOWN`), a connector the organization has not connected (`PROJECT_AGENT_CONNECTOR_UNKNOWN`), a secret name the organization has not stored (`PROJECT_AGENT_SECRET_UNKNOWN` — `data.secrets` names them) or a pinned credential it does not hold for that connector (`PROJECT_AGENT_CREDENTIAL_UNKNOWN` — `data.connectorCredentials` names them); or the 50-agent limit (`PROJECT_AGENT_LIMIT`)",
+            "description": "A body the schema refuses (`INVALID_BODY`); a harness that cannot run project agents (`PROJECT_AGENT_HARNESS_INVALID` — `data.harnesses` names the eligible set, the one `GET /api/v1/models` lists); a provider this organization has no credential for (`PROJECT_AGENT_PROVIDER_UNKNOWN`) or a model it cannot call, or that only a subscription bound to another harness serves (`PROJECT_AGENT_MODEL_INVALID`) — `GET /api/v1/models` lists the pairs; a model that takes no tools (`CHAT_MODEL_TOOLS_UNSUPPORTED`); a model your own model access hides (`PROJECT_AGENT_MODEL_ACCESS_DENIED` — `data.model` and `data.policy` name the model and the governance policy); a tool grant outside the catalog (`PROJECT_AGENT_TOOL_UNKNOWN`), a skill the project cannot see (`PROJECT_AGENT_SKILL_UNKNOWN`), a connector the organization has not connected (`PROJECT_AGENT_CONNECTOR_UNKNOWN`), a secret name the organization has not stored (`PROJECT_AGENT_SECRET_UNKNOWN` — `data.secrets` names them) or a pinned credential it does not hold for that connector (`PROJECT_AGENT_CREDENTIAL_UNKNOWN` — `data.connectorCredentials` names them); or the 50-agent limit (`PROJECT_AGENT_LIMIT`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -14502,7 +14502,7 @@
             }
           },
           "400": {
-            "description": "A body the schema refuses (`INVALID_BODY`); a harness that cannot run project agents (`PROJECT_AGENT_HARNESS_INVALID` — `data.harnesses` names the eligible set, the one `GET /api/v1/models` lists); a provider this organization has no credential for (`PROJECT_AGENT_PROVIDER_UNKNOWN`) or a model it cannot call, or that only a subscription bound to another harness serves (`PROJECT_AGENT_MODEL_INVALID`) — `GET /api/v1/models` lists the pairs; a model that takes no tools (`CHAT_MODEL_TOOLS_UNSUPPORTED`); a tool grant outside the catalog (`PROJECT_AGENT_TOOL_UNKNOWN`), a skill the project cannot see (`PROJECT_AGENT_SKILL_UNKNOWN`), a connector the organization has not connected (`PROJECT_AGENT_CONNECTOR_UNKNOWN`), a secret name the organization has not stored (`PROJECT_AGENT_SECRET_UNKNOWN` — `data.secrets` names them) or a pinned credential it does not hold for that connector (`PROJECT_AGENT_CREDENTIAL_UNKNOWN` — `data.connectorCredentials` names them); or the 50-agent limit (`PROJECT_AGENT_LIMIT`)",
+            "description": "A body the schema refuses (`INVALID_BODY`); a harness that cannot run project agents (`PROJECT_AGENT_HARNESS_INVALID` — `data.harnesses` names the eligible set, the one `GET /api/v1/models` lists); a provider this organization has no credential for (`PROJECT_AGENT_PROVIDER_UNKNOWN`) or a model it cannot call, or that only a subscription bound to another harness serves (`PROJECT_AGENT_MODEL_INVALID`) — `GET /api/v1/models` lists the pairs; a model that takes no tools (`CHAT_MODEL_TOOLS_UNSUPPORTED`); a model your own model access hides (`PROJECT_AGENT_MODEL_ACCESS_DENIED` — `data.model` and `data.policy` name the model and the governance policy); a tool grant outside the catalog (`PROJECT_AGENT_TOOL_UNKNOWN`), a skill the project cannot see (`PROJECT_AGENT_SKILL_UNKNOWN`), a connector the organization has not connected (`PROJECT_AGENT_CONNECTOR_UNKNOWN`), a secret name the organization has not stored (`PROJECT_AGENT_SECRET_UNKNOWN` — `data.secrets` names them) or a pinned credential it does not hold for that connector (`PROJECT_AGENT_CREDENTIAL_UNKNOWN` — `data.connectorCredentials` names them); or the 50-agent limit (`PROJECT_AGENT_LIMIT`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -45960,7 +45960,7 @@
         "description": "The version of this contract (`info.version`) the serving instance implements — semver for the wire",
         "schema": {
           "type": "string",
-          "example": "3.59.0"
+          "example": "3.60.0"
         }
       },
       "Location": {
@@ -46234,6 +46234,7 @@
                   "PROJECT_AGENT_HARNESS_INVALID",
                   "PROJECT_AGENT_LIMIT",
                   "PROJECT_AGENT_MANAGED",
+                  "PROJECT_AGENT_MODEL_ACCESS_DENIED",
                   "PROJECT_AGENT_MODEL_INVALID",
                   "PROJECT_AGENT_NAME_TAKEN",
                   "PROJECT_AGENT_NOT_FOUND",
@@ -46491,6 +46492,7 @@
                   "PROJECT_AGENT_HARNESS_INVALID",
                   "PROJECT_AGENT_LIMIT",
                   "PROJECT_AGENT_MANAGED",
+                  "PROJECT_AGENT_MODEL_ACCESS_DENIED",
                   "PROJECT_AGENT_MODEL_INVALID",
                   "PROJECT_AGENT_NAME_TAKEN",
                   "PROJECT_AGENT_NOT_FOUND",
@@ -46739,6 +46741,7 @@
               "PROJECT_AGENT_HARNESS_INVALID",
               "PROJECT_AGENT_LIMIT",
               "PROJECT_AGENT_MANAGED",
+              "PROJECT_AGENT_MODEL_ACCESS_DENIED",
               "PROJECT_AGENT_MODEL_INVALID",
               "PROJECT_AGENT_NAME_TAKEN",
               "PROJECT_AGENT_NOT_FOUND",

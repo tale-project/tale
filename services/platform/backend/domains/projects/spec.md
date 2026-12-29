@@ -116,7 +116,10 @@ renaming one to it, is refused (`PROJECT_AGENT_NAME_TAKEN`).
 
 A model the organization cannot call, a provider it has no credential for, and a skill or
 other equipment the project cannot see are refused by name. So is a runtime that brings its
-own credentials or that the platform does not know (`PROJECT_AGENT_HARNESS_INVALID`). Only
+own credentials or that the platform does not know (`PROJECT_AGENT_HARNESS_INVALID`). A
+model the organization serves but the model access of the person saving hides is refused as
+`PROJECT_AGENT_MODEL_ACCESS_DENIED`, naming the model and the `model_access` policy; owners
+and admins are held to it too. For skills and other equipment, only
 what a save adds is checked: equipment an agent already had, and the project can no longer
 see, does not block other changes.
 

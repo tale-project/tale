@@ -14,6 +14,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const composer = vi.hoisted(() => ({
   listComposerModels: vi.fn(),
+  listPolicyHiddenChatModels: vi.fn(),
   listProjectCapabilities: vi.fn(),
 }));
 
@@ -28,6 +29,7 @@ const org = { organizationId: 'org-1', userId: 'user-1' };
 
 beforeEach(() => {
   vi.clearAllMocks();
+  composer.listPolicyHiddenChatModels.mockResolvedValue([]);
   composer.listComposerModels.mockResolvedValue({
     models: [
       {
@@ -77,6 +79,41 @@ describe('agentModelRefusal [PROJ-R9]', () => {
     await expect(
       agentModelRefusal(sql, { ...org, harness: 'pi', model: 'glm-5.3' }),
     ).resolves.toBeNull();
+  });
+
+  it('names the model and the policy when model access hides the pick', async () => {
+    composer.listPolicyHiddenChatModels.mockResolvedValue([
+      { id: 'kimi-k3', providerSlug: 'moonshot' },
+    ]);
+    for (const modelProvider of ['moonshot', undefined]) {
+      const refusal = await agentModelRefusal(sql, {
+        ...org,
+        harness: 'pi',
+        model: 'kimi-k3',
+        modelProvider,
+      });
+      expect(refusal?.code).toBe('PROJECT_AGENT_MODEL_ACCESS_DENIED');
+      expect(refusal?.data).toEqual({
+        model: 'kimi-k3',
+        ...(modelProvider === undefined ? {} : { modelProvider }),
+        policy: 'model_access',
+      });
+    }
+    expect(composer.listPolicyHiddenChatModels).toHaveBeenCalledWith(sql, org);
+  });
+
+  it('keeps the ordinary refusal for a model the hidden set does not serve', async () => {
+    composer.listPolicyHiddenChatModels.mockResolvedValue([
+      { id: 'kimi-k3', providerSlug: 'moonshot' },
+    ]);
+    await expect(
+      agentModelRefusal(sql, {
+        ...org,
+        harness: 'pi',
+        model: 'kimi-k3',
+        modelProvider: 'zai',
+      }),
+    ).resolves.toMatchObject({ code: 'PROJECT_AGENT_MODEL_INVALID' });
   });
 
   it('refuses a provider the organization has no credential for', async () => {

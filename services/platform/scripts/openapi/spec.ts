@@ -3765,7 +3765,9 @@ export function buildSpec(): Json {
         'that only a subscription bound to another harness serves ' +
         '(`PROJECT_AGENT_MODEL_INVALID`) — `GET /api/v1/models` lists the ' +
         'pairs; a model that takes no tools ' +
-        '(`CHAT_MODEL_TOOLS_UNSUPPORTED`); a tool grant outside the catalog ' +
+        '(`CHAT_MODEL_TOOLS_UNSUPPORTED`); a model your own model access ' +
+        'hides (`PROJECT_AGENT_MODEL_ACCESS_DENIED` — `data.model` and ' +
+        '`data.policy` name the model and the governance policy); a tool grant outside the catalog ' +
         '(`PROJECT_AGENT_TOOL_UNKNOWN`), a skill the project cannot see ' +
         '(`PROJECT_AGENT_SKILL_UNKNOWN`), a connector the organization ' +
         'has not connected (`PROJECT_AGENT_CONNECTOR_UNKNOWN`), a secret ' +

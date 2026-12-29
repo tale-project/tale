@@ -466,6 +466,7 @@ errors:
   PROJECT_AGENT_NAME_TAKEN: Un autre agent de ce projet porte déjà ce nom.
   PROJECT_AGENT_HARNESS_INVALID: Cet environnement d'agent ne peut pas être utilisé pour les agents de projet.
   PROJECT_AGENT_MODEL_INVALID: Choisis un modèle pour cet agent.
+  PROJECT_AGENT_MODEL_ACCESS_DENIED: 'Ton accès aux modèles n''inclut pas {model}. La politique de gouvernance « Accès aux modèles » (model_access) te le masque. Choisis un autre modèle ou demande l''accès à un admin.'
   PROJECT_AGENT_INSTRUCTIONS_TOO_LONG: Les instructions dépassent la limite de
     20 000 caractères. Raccourcis-les avant d'enregistrer.
   PROJECT_AGENT_LIMIT: Ce projet a atteint sa limite d'agents.

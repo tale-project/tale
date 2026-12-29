@@ -41,6 +41,12 @@ For chat, access is checked when a model is used, including an explicitly select
 Test both cases after changing access: an allowed model should work and a denied model should be refused for the affected member. Testing only as the admin does not prove a role-specific rule.
 </Tip>
 
+### Keep a model for agents only {#agents-only-models}
+
+Creating an agent, or saving one, with a model needs your own access to that model, also for Owners and Admins. Otherwise Tale refuses with `PROJECT_AGENT_MODEL_ACCESS_DENIED` and names the model and this policy.
+
+To keep a model out of everyone's chat and still use it on agents, choose **Blocklist** mode, block the model in the default scope, and add a rule for the user who configures the agents that does not block it. The user rule takes precedence over the default. That person can then use the model in chat too. Their user rule replaces the team, role and default rules that applied to them, so block in it whatever else they must not use. Team and role rules also replace the default: block the model in those as well.
+
 ### Let API keys call the organization's models {#model-endpoints}
 
 **Model endpoints for API keys** lets people use the models this policy allows from their own tools, such as opencode, Claude Code, or scripts built on the OpenAI or Anthropic SDKs, with a personal API key over OpenAI- and Anthropic-compatible endpoints. It is off by default. Turn on the **Model endpoints for API keys** switch; the change saves at once.

@@ -137,6 +137,8 @@ async function walkGovernedChatModels(
   args: { organizationId: string; userId?: string },
 ): Promise<{
   models: ComposerModelOption[];
+  /** Servable entries the model-access policy took out of `models`. */
+  hidden: ComposerModelOption[];
   ttsAvailable: boolean;
   shim: ReturnType<typeof createCtxShim>;
 }> {
@@ -164,6 +166,7 @@ async function walkGovernedChatModels(
   );
   const { byId, ttsAvailable } = collectComposerOptions(hits);
 
+  const hidden: ComposerModelOption[] = [];
   // The governance model-access policy filters the catalog server-side —
   // the turn re-checks at send time.
   const candidateIds = [
@@ -183,7 +186,9 @@ async function walkGovernedChatModels(
           }),
     );
     for (const [key, option] of byId) {
-      if (!accessible.has(option.id)) byId.delete(key);
+      if (accessible.has(option.id)) continue;
+      hidden.push(option);
+      byId.delete(key);
     }
   }
   const models = [...byId.values()].sort(
@@ -191,7 +196,7 @@ async function walkGovernedChatModels(
       a.label.localeCompare(b.label) ||
       a.providerSlug.localeCompare(b.providerSlug),
   );
-  return { models, ttsAvailable, shim };
+  return { models, hidden, ttsAvailable, shim };
 }
 
 /**
@@ -208,6 +213,17 @@ export async function listGovernedChatModels(
   args: { organizationId: string; userId: string },
 ): Promise<ComposerModelOption[]> {
   return (await walkGovernedChatModels(sql, args)).models;
+}
+
+/**
+ * The servable chat models this member's model access hides — only for
+ * saying why a model they named was refused; never a listing to answer with.
+ */
+export async function listPolicyHiddenChatModels(
+  sql: Sql,
+  args: { organizationId: string; userId: string },
+): Promise<ComposerModelOption[]> {
+  return (await walkGovernedChatModels(sql, args)).hidden;
 }
 
 /**

@@ -41,6 +41,12 @@ Bei Chats wird der Zugriff bei der Modellnutzung geprüft, auch bei ausdrücklic
 Prüfe nach einer Änderung beide Fälle: Ein erlaubtes Modell soll funktionieren, ein gesperrtes für das betroffene Mitglied abgelehnt werden. Ein Test nur als Admin belegt keine rollenspezifische Regel.
 </Tip>
 
+### Ein Modell nur für Agenten vorhalten {#agents-only-models}
+
+Um einen Agenten mit einem Modell anzulegen oder zu speichern, brauchst du selbst Zugriff auf dieses Modell, auch als Owner oder Admin. Sonst lehnt Tale mit `PROJECT_AGENT_MODEL_ACCESS_DENIED` ab und nennt das Modell und diese Richtlinie.
+
+Soll ein Modell in keinem Chat stehen und trotzdem für Agenten nutzbar sein, wähle den Modus **Blockierte Liste**, sperre das Modell im Standardbereich und lege für die Person, die die Agenten konfiguriert, eine Benutzerregel an, die es nicht sperrt. Die Benutzerregel geht dem Standard vor. Diese Person kann das Modell dann auch im Chat nutzen. Ihre Benutzerregel ersetzt die Team-, Rollen- und Standardregeln, die für sie galten; sperre darin also auch alles andere, was sie nicht nutzen darf. Team- und Rollenregeln ersetzen den Standard ebenfalls: Sperre das Modell auch dort.
+
 ### API-Schlüsseln die Modelle der Organisation öffnen {#model-endpoints}
 
 Mit **Modell-Endpunkte für API-Schlüssel** nutzen Personen die Modelle, die diese Richtlinie erlaubt, aus ihren eigenen Tools, etwa opencode, Claude Code oder Skripten mit den SDKs von OpenAI oder Anthropic, mit einem persönlichen API-Schlüssel über OpenAI- und Anthropic-kompatible Endpunkte. Standardmäßig ist das ausgeschaltet. Aktiviere den Schalter **Modell-Endpunkte für API-Schlüssel**; die Änderung wird sofort gespeichert.

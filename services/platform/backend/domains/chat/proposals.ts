@@ -1237,6 +1237,7 @@ export function proposalFailureOf(code: string): ProposalFailure {
   if (
     code === 'PROJECT_AGENT_MODEL_INVALID' ||
     code === MODEL_TOOLS_UNSUPPORTED_CODE ||
+    code === 'PROJECT_AGENT_MODEL_ACCESS_DENIED' ||
     code === 'PROJECT_AGENT_PROVIDER_UNKNOWN' ||
     code === 'PROJECT_AGENT_HARNESS_INVALID'
   ) {

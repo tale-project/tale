@@ -2049,7 +2049,7 @@ async function assertAgentEquipment(
         : fields.connectors,
     }));
   if (refusal !== null) {
-    throw new ProjectError(refusal.code, refusal.message);
+    throw new ProjectError(refusal.code, refusal.message, 400, refusal.data);
   }
 }
 
@@ -2539,7 +2539,8 @@ export async function checkAgentModelConfiguration(
     userId: auth.userId,
     ...fields,
   });
-  if (refusal !== null) throw new ProjectError(refusal.code, refusal.message);
+  if (refusal !== null)
+    throw new ProjectError(refusal.code, refusal.message, 400, refusal.data);
   return { fields, changed: true };
 }
 

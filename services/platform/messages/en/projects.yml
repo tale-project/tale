@@ -450,6 +450,7 @@ errors:
   PROJECT_AGENT_STALE: This agent changed since you opened it. Your edits are still here. Copy them before closing, then reopen the agent and merge them with the latest settings.
   PROJECT_AGENT_HARNESS_INVALID: That agent runtime can't be used for project agents.
   PROJECT_AGENT_MODEL_INVALID: Pick a model for this agent.
+  PROJECT_AGENT_MODEL_ACCESS_DENIED: 'Your model access doesn''t include {model}. The governance policy "Model access" (model_access) hides it from you. Pick another model, or ask an admin for access.'
   PROJECT_AGENT_INSTRUCTIONS_TOO_LONG: Instructions exceed the 20,000-character limit. Trim before saving.
   PROJECT_AGENT_LIMIT: This project has reached its agent limit.
   PROJECT_AGENT_NOT_FOUND: We couldn't find that agent. It may have been deleted.

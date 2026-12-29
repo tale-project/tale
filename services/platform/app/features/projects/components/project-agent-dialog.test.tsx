@@ -416,6 +416,26 @@ describe('ProjectAgentDialog model pin', () => {
     );
   });
 
+  it('names the model when model access refuses the save', async () => {
+    updateAgent.mockRejectedValueOnce(
+      new AppError({ code: 'PROJECT_AGENT_MODEL_ACCESS_DENIED' }),
+    );
+    const { user } = renderDialog(LEGACY_AGENT);
+
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: expect.stringContaining(
+            `doesn't include ${LEGACY_AGENT.model}. The governance policy`,
+          ),
+          variant: 'destructive',
+        }),
+      ),
+    );
+  });
+
   it('keeps an untouched legacy row unpinned rather than adopting a guess', async () => {
     previewState.data = {
       ok: true,

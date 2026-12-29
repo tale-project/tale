@@ -41,6 +41,12 @@ Pour le chat, l’accès est vérifié à l’utilisation, même pour un modèle
 Après un changement, teste les deux cas pour le membre concerné : un modèle autorisé doit fonctionner et un modèle interdit doit être refusé. Tester uniquement avec un compte admin ne prouve pas une règle propre à un rôle.
 </Tip>
 
+### Réserver un modèle aux agents {#agents-only-models}
+
+Pour créer ou enregistrer un agent avec un modèle, tu dois toi-même avoir accès à ce modèle, même en tant que propriétaire ou admin. Sinon, Tale refuse avec `PROJECT_AGENT_MODEL_ACCESS_DENIED` et nomme le modèle et cette politique.
+
+Pour retirer un modèle du chat de tout le monde tout en l'utilisant sur des agents, choisis le mode **Liste de blocage**, bloque le modèle dans la portée par défaut et ajoute, pour la personne qui configure les agents, une règle utilisateur qui ne le bloque pas. La règle utilisateur l'emporte sur la règle par défaut. Cette personne peut alors aussi utiliser le modèle dans le chat. Sa règle utilisateur remplace les règles d'équipe, de rôle et par défaut qui s'appliquaient à elle : bloques-y aussi tout ce qu'elle ne doit pas utiliser. Les règles d'équipe et de rôle remplacent également la règle par défaut : bloques-y le modèle aussi.
+
 ### Ouvrir les modèles de l’organisation aux clés API {#model-endpoints}
 
 **Endpoints de modèles pour les clés API** permet aux personnes autorisées d’utiliser les modèles que cette politique autorise depuis leurs propres outils, comme opencode, Claude Code ou des scripts écrits avec les SDK OpenAI ou Anthropic, avec une clé API personnelle et via des endpoints compatibles OpenAI et Anthropic. Ce réglage est désactivé par défaut. Active l’interrupteur **Endpoints de modèles pour les clés API** ; la modification est enregistrée aussitôt.

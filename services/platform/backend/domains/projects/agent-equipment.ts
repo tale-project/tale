@@ -15,6 +15,7 @@ import { AGENT_TOOL_CATALOG } from '../../core/sandbox/tool_names.ts';
 import {
   type ComposerHarnessRow,
   listComposerModels,
+  listPolicyHiddenChatModels,
   listProjectCapabilities,
 } from '../chat/composer.ts';
 
@@ -33,6 +34,8 @@ import {
 export interface EquipmentRefusal {
   code: string;
   message: string;
+  /** Sent to the caller beside the code. */
+  data?: Record<string, unknown>;
 }
 
 /** The grant names the catalog does not carry, in the order sent. */
@@ -87,6 +90,9 @@ export function harnessRunsOption(
  * harness that speaks it, and an entry served through Anthropic's API only
  * for a harness that runs one (`harnessRunsModel`). A model whose listing says
  * it takes no tools is refused by that reason: an agent always offers its own.
+ * A pair the organization serves but the configuring user's model access hides
+ * is refused as that, naming the model and the policy, not as one that does not
+ * exist.
  */
 export async function agentModelRefusal(
   sql: Sql,
@@ -115,6 +121,25 @@ export async function agentModelRefusal(
       code: MODEL_TOOLS_UNSUPPORTED_CODE,
       message: `${modelToolsRefusal(args.model)} ${hint}`,
     };
+  }
+  if (candidates.length === 0) {
+    const hidden = await listPolicyHiddenChatModels(sql, {
+      organizationId: args.organizationId,
+      userId: args.userId,
+    });
+    if (hidden.some(named)) {
+      return {
+        code: 'PROJECT_AGENT_MODEL_ACCESS_DENIED',
+        message: `The model access policy (model_access) does not give you access to model "${args.model}". Equipping an agent with a model needs your own access to it.`,
+        data: {
+          model: args.model,
+          ...(args.modelProvider !== undefined
+            ? { modelProvider: args.modelProvider }
+            : {}),
+          policy: 'model_access',
+        },
+      };
+    }
   }
   if (
     args.modelProvider !== undefined &&

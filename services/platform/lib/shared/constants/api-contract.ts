@@ -1008,5 +1008,12 @@
  * listing these models, and refuse tools (`MODEL_API_TOOLS_UNSUPPORTED`) only
  * for one whose listing says it takes none: a listing that does not say no
  * longer costs a model its tools there. No request shape changes.
+ *
+ * 3.60.0 — 2026-12-28: creating or changing a project agent with a model the
+ * caller's own model access hides answers 400
+ * `PROJECT_AGENT_MODEL_ACCESS_DENIED`, with `data.model`, `data.policy` and,
+ * when the request names one, `data.modelProvider`. It used to answer as for
+ * a model the organization does not serve (`PROJECT_AGENT_MODEL_INVALID` or
+ * `PROJECT_AGENT_PROVIDER_UNKNOWN`). Who may equip which model is unchanged.
  */
-export const API_CONTRACT_VERSION = '3.59.0';
+export const API_CONTRACT_VERSION = '3.60.0';

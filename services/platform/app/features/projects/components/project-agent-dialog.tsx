@@ -428,6 +428,12 @@ export function ProjectAgentDialog({
         // The checks above mirror the server's, so this is a rule they do
         // not know yet; its message names both fields.
         setGitNameError(t(`errors.${code}`));
+      } else if (code === 'PROJECT_AGENT_MODEL_ACCESS_DENIED') {
+        // The refusal answers the pick this form sent.
+        toast({
+          title: t(`errors.${code}`, { model }),
+          variant: 'destructive',
+        });
       } else if (
         code === 'PROJECT_AGENT_HARNESS_INVALID' ||
         code === 'PROJECT_AGENT_STALE' ||
