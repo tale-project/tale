@@ -39,6 +39,8 @@ Des identifiants de type **Clé d'abonnement** ou **Courtier d'abonnement** ne f
 
 Tale exécute donc un abonnement dans les tâches et les automatisations, où son environnement travaille dans une sandbox. Le chat ne propose que les modèles servis par des identifiants de type **Clé API** ou **Variable d'environnement**. L’application l’indique à trois endroits : le formulaire d’ajout affiche **Tâches et automatisations uniquement** quand tu choisis une méthode d’abonnement, chaque ligne d’abonnement du tableau des identifiants porte la même mention, et la liste des modèles du chat nomme les abonnements qu’elle laisse de côté.
 
+Ces exécutions ne coûtent rien par appel. Tale compte quand même leurs tokens, et l’[analyse de l’usage](/fr/platform/admin/governance/usage-analytics#lire-les-couts-avec-les-tokens) montre ce qu’elles auraient coûté aux prix d’OpenRouter.
+
 Pour discuter avec un modèle auquel tu accèdes par un abonnement, ajoute des identifiants par clé API ou variable d’environnement pour le même fournisseur, ou connecte un fournisseur comme OpenRouter qui sert ce modèle.
 
 ## Connexion sur un appareil sandbox
@@ -137,7 +139,7 @@ La section **Environnements d'agent**, sous le tableau, est en lecture seule. El
 ## Résoudre un modèle absent ou en échec
 
 - S’il manque un choix par défaut, sélectionne les identifiants actifs prévus et définis-les par défaut.
-- Si le catalogue n’a pas pu être chargé, utilise **Actualiser les catalogues** et examine le résultat du fournisseur. Les catalogues distants sont mis en cache ; les catalogues intégrés évoluent avec la plateforme.
+- Si le catalogue n’a pas pu être chargé, utilise **Actualiser les catalogues** et examine le résultat du fournisseur. Les catalogues distants sont mis en cache ; les catalogues intégrés évoluent avec la plateforme, sauf leurs prix, que Tale [relève chez OpenRouter une fois par jour](/fr/platform/admin/governance/usage-analytics#openrouter-prices).
 - Si la page indique **Impossible de charger les fournisseurs.**, ou si le tableau des identifiants affiche une erreur à la place de ses lignes, Tale n’a pas pu les lire ; rien n’a été supprimé. Sélectionne **Réessayer**. Tant que les fournisseurs ne peuvent pas être lus, **Ajouter des identifiants** affiche le même message au lieu du catalogue.
 - Si la ligne d’un fournisseur personnalisé indique **Catalogue de modèles indisponible** parce que l’URL de base a répondu par une page web ou ne fournit aucune liste de modèles, l’URL de base n’est pas la racine de l’API. Corrige-la avec **Modifier les identifiants** ; pour la plupart des passerelles, elle se termine par `/v1`.
 - Si la ligne ou le résultat d’**Actualiser les catalogues** indique que l’endpoint était injoignable, exige une clé API, a refusé la clé API ou a répondu par une erreur serveur, les indications du serveur suivent entre parenthèses, comme le statut HTTP, si la requête a envoyé une clé, ou l’erreur de connexion. Vérifie que l’endpoint fonctionne et que ce déploiement peut le joindre ; si l’endpoint exige une clé et qu’aucune n’a été envoyée, donne au fournisseur un identifiant par défaut avec sa clé ; s’il a refusé la clé, remplace la clé des identifiants par défaut du fournisseur ; ou, après une erreur serveur, actualise plus tard. Tout autre échec indique seulement que la liste des modèles de l’endpoint est indisponible ; les journaux du backend en donnent la cause sur une ligne qui commence par `[catalog]`.

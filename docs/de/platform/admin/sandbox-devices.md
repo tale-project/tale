@@ -96,6 +96,8 @@ Ein Gerät kann eine eigene Claude-Code-Anmeldung behalten, sodass die Aufgaben 
 
 Läufe mit einer solchen Zugangsangabe starten nur auf einem verbundenen Gerät mit einer Anmeldung, nie auf dem Tale-Server. Erreicht ein Abonnement sein Nutzungslimit, wird die Anmeldung des Geräts zurückgehalten, bis das Limit zurückgesetzt ist, und der Lauf wechselt auf ein anderes Gerät, dessen Anmeldung frei ist. Haben alle Anmeldungen ihr Limit erreicht, wartet der Lauf, bis die früheste zurückgesetzt ist, und zeigt **Wartet, bis eine Anmeldung wieder frei ist**. Ein wartender Lauf verbraucht keinen Versuch. Die Liste **Geräte** zeigt jede Anmeldung und bis wann eine ihr Limit erreicht hat.
 
+Diese Läufe kosten pro Aufruf nichts. Tale zählt ihre Tokens trotzdem, und die [Nutzungsanalyse](/de/platform/admin/governance/usage-analytics#kosten-zusammen-mit-tokens-lesen) zeigt, was sie zu OpenRouter-Preisen gekostet hätten.
+
 ## Verstehen, wo Sandboxes laufen
 
 Neue Arbeitsbereiche für Agenten und Automatisierungen starten auf einem verbundenen Gerät mit freiem Platz. Hat keines Platz, starten sie auf dem Tale-Server. Ein Arbeitsbereich bleibt mit seinen Dateien auf dem Rechner, auf dem er gestartet ist; ein Agent, der schon einen Arbeitsbereich auf dem Server hat, nutzt diesen also weiter. Ist der Server voll, wechselt ein Aufgabenlauf, dessen Arbeitsbereich dort liegt, jedoch in einen anderen Arbeitsbereich seines Agenten, der starten kann, etwa einen auf einem Gerät mit freiem Platz oder einen neuen dort; sein Arbeitsbereich auf dem Server behält seine Dateien. Seiten, die beim Crawlen von Websites gerendert werden, bleiben immer auf dem Server.

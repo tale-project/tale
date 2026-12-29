@@ -39,6 +39,8 @@ A **Subscription key** or **Subscription broker** credential works only inside t
 
 Tale therefore runs a subscription in tasks and automations, where its runtime works in a sandbox. Chat offers only models that an **API key** or **Environment variable** credential serves. The app says so in three places: the add form shows **Tasks and automations only** when you choose a subscription method, every subscription row in the credentials table carries the same note, and the chat model list names the subscriptions it leaves out.
 
+These runs cost nothing per call. Tale still counts their tokens, and [Usage analytics](/platform/admin/governance/usage-analytics#read-cost-alongside-tokens) shows what they would have cost at OpenRouter prices.
+
 To chat with a model you reach through a subscription, add an API key or environment-variable credential for the same provider, or connect a provider such as OpenRouter that serves the model.
 
 ## Sign in on a sandbox device
@@ -137,7 +139,7 @@ The **Agent runtimes** section below the credentials is read-only. It shows avai
 ## Recover a missing or failing model
 
 - If a provider has no default, select the intended active credential and make it the default.
-- If the catalog failed to load, use **Refresh catalogs** and inspect the provider's result. Live catalogs are cached; built-in catalogs change with the platform.
+- If the catalog failed to load, use **Refresh catalogs** and inspect the provider's result. Live catalogs are cached; built-in catalogs change with the platform, apart from their prices, which Tale [reads from OpenRouter once a day](/platform/admin/governance/usage-analytics#openrouter-prices).
 - If the page says **Couldn't load the providers.**, or the credentials table shows an error in place of its rows, Tale couldn't read them; nothing was removed. Select **Try again**. While the providers can't be read, **Add credential** shows the same notice instead of the catalog.
 - If a custom provider's row reads **Model catalog unavailable** because the base URL answered with a web page or has no model list, the base URL isn't the API root. Correct it with **Edit credential**; for most gateways it ends in `/v1`.
 - If the row or the **Refresh catalogs** result says the endpoint couldn't be reached, needs an API key, refused the API key, or answered with a server error, the server's own words follow in parentheses, such as the HTTP status, whether the listing sent a key, or the connection error. Check that the endpoint is running and that this deployment can reach it; when the endpoint needs a key and none was sent, give the provider a default credential with its key; when it refused the key, replace the key of the provider's default credential; or refresh again later after a server error. Any other failure only says that the endpoint's model listing is unavailable; the backend log names its cause on a line that starts with `[catalog]`.

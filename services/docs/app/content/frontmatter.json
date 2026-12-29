@@ -361,7 +361,7 @@
     "locale": "de",
     "frontmatter": {
       "title": "Nutzungsanalyse",
-      "description": "Untersuche Tokenverbrauch, Anfragevolumen und erfasste Kosten nach Modell, Assistent und Person."
+      "description": "Sieh, was Teams, Projekte, Modelle und Personen genutzt haben und was es gekostet hat, und untersuche Veränderungen bei Tokens, Anfragen oder Kosten."
     }
   },
   "de:platform/admin/governance/usage-attribution": {
@@ -1636,7 +1636,7 @@
     "locale": "en",
     "frontmatter": {
       "title": "Usage analytics",
-      "description": "Investigate token consumption, request volume, and recorded cost by model, assistant, and user."
+      "description": "See what teams, projects, models, and people used and what it cost, and investigate a change in tokens, requests, or cost."
     }
   },
   "en:platform/admin/governance/usage-attribution": {
@@ -2908,7 +2908,7 @@
     "locale": "fr",
     "frontmatter": {
       "title": "Analyse de l’usage",
-      "description": "Examine la consommation de tokens, les requêtes et les coûts enregistrés par modèle, assistant et personne."
+      "description": "Vois ce que les équipes, les projets, les modèles et les personnes ont utilisé et ce que cela a coûté, et examine une variation des tokens, des requêtes ou du coût."
     }
   },
   "fr:platform/admin/governance/usage-attribution": {

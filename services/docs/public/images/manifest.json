@@ -1268,11 +1268,12 @@
       "route": "/dashboard/:orgId/settings/metrics/usage",
       "viewport": {
         "width": 1440,
-        "height": 900
+        "height": 1140
       },
       "dpr": 2,
       "width": 2880,
-      "height": 1800
+      "height": 2280,
+      "locale": "en"
     },
     {
       "file": "images/platform/project-agent-document-skills.webp",

@@ -96,6 +96,8 @@ Un appareil peut garder sa propre connexion Claude Code, pour que les tâches et
 
 Les exécutions avec un tel identifiant ne démarrent que sur un appareil connecté qui détient une connexion, jamais sur le serveur Tale. Quand un abonnement atteint sa limite d’utilisation, la connexion de l’appareil est retenue jusqu’à la réinitialisation de la limite, et l’exécution passe sur un autre appareil dont la connexion est libre. Quand toutes les connexions ont atteint leur limite, l’exécution attend la plus proche réinitialisation et affiche **En attente de la réinitialisation d’une connexion**. Une exécution en attente ne consomme aucune tentative. La liste **Appareils** montre chaque connexion, et jusqu’à quand l’une a atteint sa limite.
 
+Ces exécutions ne coûtent rien par appel. Tale compte quand même leurs tokens, et l’[analyse de l’usage](/fr/platform/admin/governance/usage-analytics#lire-les-couts-avec-les-tokens) montre ce qu’elles auraient coûté aux prix d’OpenRouter.
+
 ## Comprendre où s’exécutent les sandboxes
 
 Les nouveaux espaces de travail des agents et des automatisations démarrent sur un appareil connecté qui a de la place. S’il n’y en a aucun, ils démarrent sur le serveur Tale. Un espace de travail reste, avec ses fichiers, sur la machine où il a démarré : un agent qui a déjà un espace de travail sur le serveur continue donc de l’utiliser. Quand le serveur est plein, une exécution de tâche dont l’espace de travail s’y trouve passe toutefois dans un autre espace de travail de son agent qui peut démarrer, par exemple sur un appareil qui a de la place ou dans un nouvel espace sur cet appareil ; son espace de travail sur le serveur garde ses fichiers. Les pages rendues pour l’exploration des sites web restent toujours sur le serveur.

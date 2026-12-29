@@ -1196,7 +1196,7 @@ Le champ `usage` décrit les tokens et le coût estimé :
 
 - `reasoningTokens` est la part d’`outputTokens` consacrée au raisonnement. Le champ est absent si le fournisseur ne l’a pas communiqué ; `0` signifie qu’un zéro a été communiqué.
 - `cachedInputTokens` est la part d’`inputTokens` servie depuis le cache du fournisseur.
-- `costEstimateCents` est l’estimation du catalogue, en centimes de dollar américain, arrondie au millionième de centime. C’est la même estimation que dans le registre d’usage de l’organisation. Le champ est absent si le modèle n’a pas de tarif publié. Les entrées en cache utilisent le tarif d’entrée normal ; l’estimation représente donc une borne haute pour un tour bénéficiant du cache.
+- `costEstimateCents` est le coût en centimes de dollar américain, arrondi au millionième de centime : le montant indiqué par le fournisseur, sinon les tokens au tarif du catalogue. Le registre d’usage de l’organisation comptabilise le même montant. Le champ est absent si aucun des deux n’est connu. Les entrées en cache comptent au tarif du cache quand le catalogue en indique un, et chaque appel au modèle est tarifé selon la longueur de son propre prompt.
 - `estimated: true` indique que Tale a estimé les compteurs faute de données du fournisseur, notamment après une annulation ou un échec en cours de flux. Le prompt complet, outils de l’assistant compris, est inclus.
 - `stepLimitHit: true` indique que la boucle d’outils a atteint son nombre maximal d’appels au modèle.
 

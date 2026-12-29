@@ -3193,11 +3193,14 @@ export const SHOTS: readonly Shot[] = [
       }),
   },
   {
-    // Settings > Metrics > Usage — totals, the token chart and the top
-    // assistants the seeded chats produced. The page renders its own
-    // skeleton (aria-busy, masked headings) until its one query answers.
+    // Settings > Metrics > Usage — totals, how old the prices are, the token
+    // chart and what each team used, from the seeded chats. The page renders
+    // its own skeleton (aria-busy, masked headings) until its one query
+    // answers.
     name: 'metrics-usage',
     section: 'platform',
+    // Taller than the default so the table of teams clears the fold.
+    viewport: { width: 1440, height: 1140 },
     route: '/dashboard/:orgId/settings/metrics/usage',
     prepare: async (page) => {
       await expect(
