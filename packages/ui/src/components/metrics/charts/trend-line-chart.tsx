@@ -63,7 +63,8 @@ export function TrendLineChart({
           {...CHART_AXIS_PROPS}
         />
         <YAxis
-          width={36}
+          // As wide as its labels: a fixed one cuts off an amount of money.
+          width="auto"
           allowDecimals={allowDecimals}
           tickFormatter={yTickFormatter}
           {...CHART_AXIS_PROPS}
