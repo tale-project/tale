@@ -591,6 +591,41 @@ describe('scanWebsiteImpl — a page that changed', () => {
     }
   });
 
+  it('waits and renders the page again when the browser is answered 429 [KNOW-R22]', async () => {
+    const now = body(TEXT_V2, 'b');
+    const { sql, statements } = scanCorpus({
+      ...settled({}),
+      content_hash: hashOf(now),
+    });
+    vi.mocked(getKnowledgePoolForOrg).mockResolvedValue(sql);
+    answers({ body: now });
+    shows(now);
+    vi.mocked(renderUrlsInSandbox).mockResolvedValueOnce({
+      outcomes: new Map([
+        [
+          URL,
+          {
+            kind: 'failed',
+            reason: 'HTTP 429 at render time',
+            transient: false,
+            rateLimit: { retryAfter: '1' },
+          },
+        ],
+      ]),
+      halted: null,
+    });
+
+    await scanWebsiteImpl(engineCtx(), SCAN);
+
+    expect(renderUrlsInSandbox).toHaveBeenCalledTimes(2);
+    expect(settledWrite(statements)).toBeDefined();
+    expect(
+      statements.filter((statement) =>
+        statement.text.includes('fail_count = CASE'),
+      ),
+    ).toEqual([]);
+  });
+
   it('opens no browser for a page that did not change [KNOW-R16]', async () => {
     const { sql } = scanCorpus(settled({ etag: '"v1"' }));
     vi.mocked(getKnowledgePoolForOrg).mockResolvedValue(sql);
@@ -749,5 +784,21 @@ describe('fetchAndStorePage — a site that answers 429 [KNOW-R22]', () => {
       kind: 'rate_limited',
       waitMs: 600_000,
     });
+  });
+});
+
+describe('fetchAndStorePage — a bot check that answers 429', () => {
+  it('records the page as failed instead of waiting to ask again', async () => {
+    const { sql, statements } = corpus();
+    answers({ status: 429, headers: { 'x-vercel-mitigated': 'challenge' } });
+
+    await expect(
+      fetchAndStorePage(sql, DOMAIN, settled({}), EMPTY_ROBOTS_POLICY),
+    ).resolves.toBe('failed');
+    expect(
+      statements.some((statement) =>
+        statement.text.includes('fail_count = CASE'),
+      ),
+    ).toBe(true);
   });
 });

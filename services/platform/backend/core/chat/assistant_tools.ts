@@ -401,7 +401,7 @@ type DrawnPage =
   | { readonly kind: 'checked'; readonly check: BotCheck }
   | {
       readonly kind: 'failed';
-      readonly reason: 'render_busy' | 'render_failed';
+      readonly reason: 'rate_limited' | 'render_busy' | 'render_failed';
       readonly why: string;
     };
 
@@ -439,6 +439,15 @@ async function renderPageOnce(
         `[chat] web_fetch: rendering ${host} met ${check.vendor}'s bot check (${check.kind}) in place of the page`,
       );
       return { kind: 'checked', check };
+    }
+    if (outcome?.kind === 'failed' && outcome.rateLimit !== undefined) {
+      console.warn(`[chat] web_fetch: rendering ${host} answered 429`);
+      const waitMs = parseRetryAfterMs(outcome.rateLimit.retryAfter);
+      return {
+        kind: 'failed',
+        reason: 'rate_limited',
+        why: `rendering it in a browser here, the server answered 429 (too many requests)${waitMs === undefined ? '' : ` and asked to wait ${Math.ceil(waitMs / 1000)} seconds before the next request`}`,
+      };
     }
     const reason =
       outcome?.kind === 'failed'

@@ -1559,6 +1559,42 @@ describe('web_fetch', () => {
     },
   );
 
+  it('reports a 429 the browser met as rate_limited [CHAT-R52]', async () => {
+    renderUrlsMock.mockReset();
+    safeFetchMock.mockResolvedValueOnce({
+      status: 200,
+      statusText: 'OK',
+      headers: new Headers({
+        'content-type': 'text/html',
+        'cf-mitigated': 'challenge',
+      }),
+      body: '',
+      finalUrl: 'https://example.com/busy',
+    });
+    renderUrlsMock.mockResolvedValueOnce({
+      outcomes: new Map([
+        [
+          'https://example.com/busy',
+          {
+            kind: 'failed',
+            reason: 'HTTP 429 at render time',
+            transient: false,
+            rateLimit: { retryAfter: '30' },
+          },
+        ],
+      ]),
+      halted: null,
+    });
+    const executor = await makeExecutor(createCtx().ctx);
+    await expect(
+      executor.execute({
+        id: 'call_1',
+        name: 'web_fetch',
+        input: { url: 'https://example.com/busy' },
+      }),
+    ).resolves.toMatchObject({ reason: 'rate_limited' });
+  });
+
   it('reports a fetch failure as an error naming the kind — never a throw', async () => {
     safeFetchMock.mockRejectedValueOnce(
       new SafeFetchError('timeout', 'Request timed out after 15000ms'),

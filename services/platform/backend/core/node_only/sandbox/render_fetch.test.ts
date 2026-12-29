@@ -1032,6 +1032,30 @@ describe('render worker — output budget in bytes', () => {
     expect(Date.now() - startedAt).toBeLessThan(15_000);
   }, 30_000);
 
+  it('asks a site that answers 429 for nothing more [KNOW-R22]', async () => {
+    const urls = ['a', 'b'].map((p) => `https://site.example/${p}`);
+    const { results } = await runWorker(
+      urls,
+      { maxHtmlBytes: 1_000_000, maxTotalBytes: 2_000_000 },
+      10,
+      {},
+      {
+        FAKE_SCRIPT: JSON.stringify({
+          [urls[0] ?? '']: [
+            {
+              documents: [{ status: 429, headers: { 'retry-after': '7' } }],
+            },
+          ],
+        }),
+      },
+    );
+    expect(results.get(urls[0] ?? '')).toMatchObject({
+      kind: 'failed',
+      rateLimit: { retryAfter: '7' },
+    });
+    expect(results.get(urls[1] ?? '')).toEqual({ kind: 'not_attempted' });
+  }, 30_000);
+
   // Regression: the batch total was `html.length` summed AFTER storing each
   // page and checked only before the NEXT one, so pages.json could exceed the
   // host's read cap (and by more with multibyte text) — the host then saw no

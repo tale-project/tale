@@ -427,6 +427,11 @@ marked as failed meanwhile, and no failure is counted against it. A site that na
 given a minute, and a wait longer than ten minutes is cut to ten. The other websites are not held
 back by it.
 
+This holds for every request of a scan: `robots.txt`, a sitemap, a page read for its links, a
+page and its rendering in the browser. A scan still looking for pages waits and asks once more
+when the wait fits its search time; otherwise it keeps what it found, and the next scan looks
+again. A `429` that a bot check marks is no rate limit: the page is recorded as failed.
+
 - **Example**: `docs.example` answers `429` for `/pricing` with `Retry-After: 120` → the scan stops
   asking that site, and two minutes later it asks for `/pricing` again; the page shows no failure.
 - **Example**: `docs.example` answers `429` with no `Retry-After` → the scan waits a minute before

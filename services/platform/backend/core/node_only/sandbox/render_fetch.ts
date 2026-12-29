@@ -115,6 +115,9 @@ export type RenderPageOutcome =
        * started too late: the row records the reason, uncharged. */
       transient: boolean;
       headers?: RenderedHeaders;
+      /** The site answered 429 and no bot check marked the answer: it asks
+       * for a wait, named by `retryAfter` when its `Retry-After` did. */
+      rateLimit?: { readonly retryAfter: string | null };
     }
   | { kind: 'not_attempted' };
 
@@ -201,6 +204,7 @@ const renderRecordSchema = z.object({
   error: z.string().optional(),
   transient: z.boolean().optional(),
   headers: z.record(z.string(), z.string()).optional(),
+  retryAfter: z.string().optional(),
 });
 const renderHaltSchema = z.object({
   reason: z.enum(['egress_proxy', 'browser']),
@@ -250,6 +254,9 @@ export function parseRenderResults(
           : 'render produced no content',
       transient: transient === true,
       ...(headers !== null ? { headers } : {}),
+      ...(status === 429 && headers === null
+        ? { rateLimit: { retryAfter: record.data.retryAfter ?? null } }
+        : {}),
     });
   }
   return { outcomes: byUrl, halted: parsed.data.halted ?? null };
@@ -824,7 +831,8 @@ async function renderOnce(url) {
       return { ok: false, cls: 'page', error: 'redirected to a blocked host' };
     }
     if (status < 200 || status >= 300) {
-      return { ok: false, cls: 'page', status, error: 'HTTP ' + status + ' at render time', headers };
+      const retryAfter = status === 429 ? response.headers()['retry-after'] : undefined;
+      return { ok: false, cls: 'page', status, error: 'HTTP ' + status + ' at render time', headers, retryAfter };
     }
     const html = await renderedHtml(page);
     if (Buffer.byteLength(html, 'utf8') > maxHtmlBytes) {
@@ -911,6 +919,7 @@ try {
       if (result.status !== undefined) record.status = result.status;
       if (result.headers) record.headers = result.headers;
       if (result.transient) record.transient = true;
+      if (result.retryAfter) record.retryAfter = result.retryAfter;
     } else {
       const fields = { status: result.status, finalUrl: result.finalUrl, html: result.html };
       if (result.headers) fields.headers = result.headers;
@@ -931,6 +940,9 @@ try {
     }
     fileBytes = flush();
     if (budgetExhausted) break;
+    // A site that asks for a wait (429 without a bot check's mark) is asked
+    // for nothing more: the other pages are handed back not attempted.
+    if (!result.ok && result.status === 429 && !result.headers) break;
   }
 } finally {
   await browser.close().catch(() => {});

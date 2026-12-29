@@ -72,6 +72,7 @@ import {
 } from '../../../lib/knowledge/crawl-parse';
 import { htmlTitle, htmlToText } from '../../../lib/knowledge/html-to-text';
 import { PUBLIC_WEB_SCHEMA } from '../../../lib/knowledge/types';
+import { markedBotCheckOf } from '../../../lib/net/bot-check';
 import {
   crawlHostRefusal,
   privateCrawlHostsAllowed,
@@ -166,6 +167,9 @@ const CONTINUATION_DELAY_MS = 5_000;
  * is asked again at this pace, and answers 429 again if it still means it. */
 const RATE_LIMIT_DEFAULT_PAUSE_MS = 60_000;
 const RATE_LIMIT_MAX_PAUSE_MS = 600_000;
+/** Render rounds in a row a site may answer with nothing but 429 before the
+ * link gives its queued pages back. */
+const RATE_LIMIT_MAX_STALLED_ROUNDS = 2;
 /** Chain-length backstop against a chain that stops making progress. Sized
  * so the URL cap, not this, is the binding limit for ordinary sites; a scan
  * it does cut off finishes early and the next interval resumes the frontier
@@ -338,6 +342,16 @@ export async function scanWebsiteImpl(
           [args.domain],
         );
       }
+      /** Set once the site answered 429, to the time its wait is over: the
+       * link asks for no further page, renders what it has queued only after
+       * that time, and the next link does not start before it. */
+      let pausedUntil: number | null = null;
+      const pauseSite = (waitMs: number): void => {
+        console.warn(
+          `[crawl] ${args.domain}: the site answered 429; pausing its requests for ${Math.ceil(waitMs / 1000)} s`,
+        );
+        pausedUntil = Date.now() + waitMs;
+      };
       if (continuation === 0) {
         const claim = await claimScan(sql, args.domain, args.takeover);
         if (claim === 'held') {
@@ -373,18 +387,22 @@ export async function scanWebsiteImpl(
         // frontier, and robots.txt does not govern explicitly requested
         // pages (the same stance web_fetch takes).
         if (kind === 'site') {
-          const robots = await loadRobotsRules(sql, args.domain, facts.policy, {
-            fetchedAt: facts.robotsFetchedAt,
-            sitemaps: facts.sitemaps,
-          });
+          const robots = await loadRobotsRules(
+            sql,
+            args.domain,
+            facts.policy,
+            { fetchedAt: facts.robotsFetchedAt, sitemaps: facts.sitemaps },
+            actionStartedAt + DISCOVERY_BUDGET_MS,
+          );
           policy = robots;
-          await discoverAndRecordUrls(
+          const discoveryPauseMs = await discoverAndRecordUrls(
             sql,
             args.domain,
             actionStartedAt + DISCOVERY_BUDGET_MS,
             robots,
             scanStartedAt,
           );
+          if (discoveryPauseMs !== null) pauseSite(discoveryPauseMs);
           const retired = await retireDisallowedRows(sql, args.domain, policy);
           if (retired > 0) {
             console.log(
@@ -421,9 +439,6 @@ export async function scanWebsiteImpl(
       // page it probed would only queue behind the same wait) and hands the
       // frontier to the next link after the longer pause.
       let renderDeferred = false;
-      /** Set once a page's site answered 429: the link stops fetching, and
-       * the next link is scheduled after the site's wait. */
-      let rateLimitWaitMs: number | null = null;
 
       /** The batch's render results, or null when the render capacity
        * stayed spent for the rest of the window (the batch is left unmarked
@@ -462,16 +477,17 @@ export async function scanWebsiteImpl(
         }
       };
 
-      const flushRenderBatch = async (): Promise<void> => {
-        if (renderQueue.length === 0) return;
+      /** Render one batch and settle what came back; answers the pages a 429
+       * kept from being read, which are still to render. */
+      const renderAndSettle = async (
+        batch: { page: DuePage; probe: PageProbe }[],
+      ): Promise<{ page: DuePage; probe: PageProbe }[]> => {
         if (hardWall - Date.now() < RENDER_MIN_WINDOW_MS || renderDeferred) {
           // Too close to the action's kill point to open a session, or the
           // capacity wait already gave up — drop the queue UNMARKED so the
           // next continuation link retries it.
-          renderQueue.length = 0;
-          return;
+          return [];
         }
-        const batch = renderQueue.splice(0);
         renderBatchCounter += 1;
         const results = await renderBatch(batch.map((entry) => entry.page));
         if (results === null) {
@@ -481,8 +497,10 @@ export async function scanWebsiteImpl(
           console.log(
             `[crawl] ${args.domain}: no render session came free within this link; ${batch.length} page(s) wait for the next link`,
           );
-          return;
+          return [];
         }
+        const limited: { page: DuePage; probe: PageProbe }[] = [];
+        let limitedByAnswer = false;
         // Only per-URL render outcomes are charged to the page's fail_count.
         // A navigation the browser lost twice is the row's to show, without
         // a strike; the lane's own fault (`halted`) fails the scan below,
@@ -491,7 +509,17 @@ export async function scanWebsiteImpl(
           const outcome = results.outcomes.get(page.url) ?? {
             kind: 'not_attempted' as const,
           };
-          if (outcome.kind === 'not_attempted') continue;
+          if (outcome.kind === 'not_attempted') {
+            // Behind a 429 the worker asks for nothing more.
+            if (limitedByAnswer) limited.push({ page, probe });
+            continue;
+          }
+          if (outcome.kind === 'failed' && outcome.rateLimit !== undefined) {
+            limitedByAnswer = true;
+            limited.push({ page, probe });
+            pauseSite(rateLimitPauseMs(outcome.rateLimit.retryAfter));
+            continue;
+          }
           if (outcome.kind === 'failed') {
             console.warn(
               `[crawl] ${page.url}: render failed${outcome.transient ? ' (browser fault, uncharged)' : ''}: ${outcome.reason}`,
@@ -554,12 +582,30 @@ export async function scanWebsiteImpl(
           // row — the next interval retries every page, none charged.
           throw new Error(renderLaneHaltMessage(results.halted, args.domain));
         }
+        return limited;
+      };
+
+      const flushRenderBatch = async (): Promise<void> => {
+        let batch = renderQueue.splice(0);
+        let stalled = 0;
+        while (batch.length > 0 && stalled < RATE_LIMIT_MAX_STALLED_ROUNDS) {
+          if (pausedUntil !== null) {
+            // A wait this link cannot sit out leaves the batch unmarked for
+            // the next link.
+            const waitMs = pausedUntil - Date.now();
+            if (waitMs > hardWall - Date.now() - RENDER_MIN_WINDOW_MS) return;
+            if (waitMs > 0) await sleep(waitMs);
+          }
+          const limited = await renderAndSettle(batch);
+          stalled = limited.length === batch.length ? stalled + 1 : 0;
+          batch = limited;
+        }
       };
 
       // `renderDeferred` is set inside `flushRenderBatch`, which this loop
       // calls — the static check cannot see the closure write.
       // oxlint-disable-next-line eslint/no-unmodified-loop-condition
-      while (Date.now() < deadline && !renderDeferred) {
+      while (Date.now() < deadline && !renderDeferred && pausedUntil === null) {
         const pages = await nextDuePages(
           sql,
           args.domain,
@@ -577,10 +623,7 @@ export async function scanWebsiteImpl(
             scanStartedAt,
           );
           if (typeof outcome === 'object' && outcome.kind === 'rate_limited') {
-            console.warn(
-              `[crawl] ${args.domain}: the site answered 429; pausing its requests for ${Math.ceil(outcome.waitMs / 1000)} s`,
-            );
-            rateLimitWaitMs = outcome.waitMs;
+            pauseSite(outcome.waitMs);
             break;
           }
           seen.requested += 1;
@@ -601,6 +644,7 @@ export async function scanWebsiteImpl(
           // attempt.
           await sleep(fetchDelayMs(policy));
           if (renderQueue.length >= RENDER_BATCH_SIZE) await flushRenderBatch();
+          if (pausedUntil !== null) break;
         }
         // Settle the partial batch BEFORE re-querying the frontier — the
         // queued rows are unmarked and would come straight back.
@@ -609,9 +653,6 @@ export async function scanWebsiteImpl(
         // fold into one run), so the page counts move as pages land instead
         // of at the link's end (2026-09-14 evaluation, h5).
         await fanOutRowSync(ctx, sql, args.domain);
-        // A site that answered 429 ends the link here: what is queued is
-        // settled above, and the page stays due for the next link.
-        if (rateLimitWaitMs !== null) break;
       }
       if (seen.requested > 0) {
         console.log(
@@ -636,12 +677,20 @@ export async function scanWebsiteImpl(
           [args.domain],
         );
         await fanOutRowSync(ctx, sql, args.domain);
+        // What is left of the site's wait, in whole seconds.
+        const pauseLeftMs =
+          pausedUntil === null
+            ? 0
+            : Math.ceil((pausedUntil - Date.now()) / 1000) * 1000;
         await ctx.scheduler.runAfter(
           // A link that waited on render capacity gives the other scans
           // time to release a session before it asks again; a site that
           // answered 429 is given the wait it asked for.
-          rateLimitWaitMs ??
-            (renderDeferred ? RENDER_CAPACITY_RETRY_MS : CONTINUATION_DELAY_MS),
+          pauseLeftMs > 0
+            ? pauseLeftMs
+            : renderDeferred
+              ? RENDER_CAPACITY_RETRY_MS
+              : CONTINUATION_DELAY_MS,
           internal.knowledge.crawl_action.scanWebsite,
           {
             ...identity,
@@ -919,7 +968,8 @@ async function loadRobotsRules(
     fetchedAt: null,
     sitemaps: null,
   },
-): Promise<RobotsRules> {
+  deadline: number = Date.now(),
+): Promise<RobotsRules & { pauseMs?: number }> {
   if (
     fresh.fetchedAt !== null &&
     fresh.sitemaps !== null &&
@@ -932,15 +982,19 @@ async function loadRobotsRules(
   let rules: RobotsRules;
   try {
     assertCrawlableUrl(url);
-    const robots = await safeFetch(url, {
-      timeoutMs: PAGE_TIMEOUT_MS,
-      maxResponseBytes: ROBOTS_TXT_MAX_BYTES,
-      allowedHosts: [...hosts],
-      allowPrivateAddresses: privateCrawlHostsAllowed(),
-      httpsOnly: true,
-      outboundProxy: true,
-      headers: crawlerRequestHeaders(),
-    });
+    const { response: robots, pauseMs } = await fetchWaitingOut429(
+      url,
+      deadline,
+      {
+        timeoutMs: PAGE_TIMEOUT_MS,
+        maxResponseBytes: ROBOTS_TXT_MAX_BYTES,
+        allowedHosts: [...hosts],
+        allowPrivateAddresses: privateCrawlHostsAllowed(),
+        httpsOnly: true,
+        outboundProxy: true,
+        headers: crawlerRequestHeaders(),
+      },
+    );
     if (robots.status >= 200 && robots.status < 300) {
       rules = parseRobots(robots.body, CRAWLER_PRODUCT_TOKEN);
     } else if (robots.status >= 500 || robots.status === 429) {
@@ -950,7 +1004,11 @@ async function loadRobotsRules(
       console.warn(
         `[crawl] ${domain}: robots.txt answered ${robots.status}, keeping the last known rules`,
       );
-      return { ...persisted, sitemaps: [] };
+      return {
+        ...persisted,
+        sitemaps: [],
+        ...(pauseMs === null ? {} : { pauseMs }),
+      };
     } else {
       // A 4xx is an answer: the site publishes no rules (§2.3.1.3).
       rules = { ...EMPTY_ROBOTS_POLICY, sitemaps: [] };
@@ -1005,13 +1063,14 @@ async function claimScan(
  * `discovered` rows for the fetch loop. `deadline` bounds the fetching: a
  * discovery cut short records what it has — the next scan's discovery pass
  * tops the frontier up. */
-async function discoverAndRecordUrls(
+/** Exported for tests only. */
+export async function discoverAndRecordUrls(
   sql: Sql,
   domain: string,
   deadline: number,
-  robots: RobotsRules,
+  robots: RobotsRules & { pauseMs?: number },
   scanStartedAt: string,
-): Promise<void> {
+): Promise<number | null> {
   const hosts = siteHosts(domain);
   const baseUrl = `https://${domain}/`;
 
@@ -1056,11 +1115,16 @@ async function discoverAndRecordUrls(
     lastRequestAt = Date.now();
   };
 
+  // The wait a 429 asked for that discovery cannot sit out: it then asks
+  // for nothing more and records what it has.
+  let pausedMs: number | null = robots.pauseMs ?? null;
+
   // Sitemaps: breadth-first over at most MAX_SITEMAP_FETCHES documents,
   // following one level of <sitemapindex> nesting.
   const sitemapQueue = sitemapCandidates.map((url) => ({ url, depth: 0 }));
   let sitemapFetches = 0;
   while (
+    pausedMs === null &&
     sitemapQueue.length > 0 &&
     sitemapFetches < MAX_SITEMAP_FETCHES &&
     Date.now() < deadline
@@ -1072,15 +1136,21 @@ async function discoverAndRecordUrls(
     try {
       assertCrawlableUrl(next.url);
       await pace(robots.crawlDelayMs);
-      const response = await safeFetch(next.url, {
-        timeoutMs: PAGE_TIMEOUT_MS,
-        maxResponseBytes: SITEMAP_MAX_BYTES,
-        allowedHosts: [...hosts],
-        allowPrivateAddresses: privateCrawlHostsAllowed(),
-        httpsOnly: true,
-        outboundProxy: true,
-        headers: crawlerRequestHeaders(),
-      });
+      const { response, pauseMs, retried } = await fetchWaitingOut429(
+        next.url,
+        deadline,
+        {
+          timeoutMs: PAGE_TIMEOUT_MS,
+          maxResponseBytes: SITEMAP_MAX_BYTES,
+          allowedHosts: [...hosts],
+          allowPrivateAddresses: privateCrawlHostsAllowed(),
+          httpsOnly: true,
+          outboundProxy: true,
+          headers: crawlerRequestHeaders(),
+        },
+      );
+      if (retried) lastRequestAt = Date.now();
+      pausedMs = pauseMs;
       if (response.status < 200 || response.status >= 300) {
         console.warn(
           `[crawl] ${domain}: sitemap ${next.url} answered ${response.status}; skipping it`,
@@ -1115,13 +1185,14 @@ async function discoverAndRecordUrls(
 
   // Link-walk fallback for sites without a useful sitemap. A URL the rules
   // cover — the homepage included — is never dialed for its links either.
-  if (urls.size < BFS_FALLBACK_THRESHOLD) {
+  if (pausedMs === null && urls.size < BFS_FALLBACK_THRESHOLD) {
     const queue: Array<{ url: string; depth: number }> = [
       { url: baseUrl, depth: 0 },
     ];
     const visited = new Set<string>();
     let fetches = 0;
     while (
+      pausedMs === null &&
       queue.length > 0 &&
       fetches < BFS_FETCH_BUDGET &&
       Date.now() < deadline
@@ -1134,15 +1205,21 @@ async function discoverAndRecordUrls(
       try {
         assertCrawlableUrl(next.url);
         await pace(fetchDelayMs(robots));
-        const response = await safeFetch(next.url, {
-          timeoutMs: PAGE_TIMEOUT_MS,
-          maxResponseBytes: PAGE_MAX_BYTES,
-          allowedHosts: [...hosts],
-          allowPrivateAddresses: privateCrawlHostsAllowed(),
-          httpsOnly: true,
-          outboundProxy: true,
-          headers: crawlerRequestHeaders(),
-        });
+        const { response, pauseMs, retried } = await fetchWaitingOut429(
+          next.url,
+          deadline,
+          {
+            timeoutMs: PAGE_TIMEOUT_MS,
+            maxResponseBytes: PAGE_MAX_BYTES,
+            allowedHosts: [...hosts],
+            allowPrivateAddresses: privateCrawlHostsAllowed(),
+            httpsOnly: true,
+            outboundProxy: true,
+            headers: crawlerRequestHeaders(),
+          },
+        );
+        if (retried) lastRequestAt = Date.now();
+        pausedMs = pauseMs;
         if (response.status < 200 || response.status >= 300) continue;
         for (const normalized of discoverableLinks(
           response.body,
@@ -1179,6 +1256,7 @@ async function discoverAndRecordUrls(
     retiredBefore: scanStartedAt,
   });
   console.log(`[crawl] ${domain}: ${urls.size} URLs discovered`);
+  return pausedMs;
 }
 
 interface DuePage {
@@ -1438,11 +1516,42 @@ export type FetchOutcome =
 
 /** How long a site that answered 429 asks the crawler to wait: its
  * `Retry-After`, within the bounds above. */
-function rateLimitPauseMs(headers: Headers): number {
-  const asked =
-    parseRetryAfterMs(headers.get('retry-after')) ??
-    RATE_LIMIT_DEFAULT_PAUSE_MS;
+function rateLimitPauseMs(retryAfter: string | null): number {
+  const asked = parseRetryAfterMs(retryAfter) ?? RATE_LIMIT_DEFAULT_PAUSE_MS;
   return Math.min(Math.max(asked, FETCH_DELAY_MS), RATE_LIMIT_MAX_PAUSE_MS);
+}
+
+/** The wait an answer asks the crawler for, or null when it asks for none. A
+ * 429 a bot check marked is the check answering, not a rate limit: asking
+ * again after a pause is no way past it. */
+function rateLimitWaitMs(status: number, headers: Headers): number | null {
+  return status === 429 && markedBotCheckOf(headers) === null
+    ? rateLimitPauseMs(headers.get('retry-after'))
+    : null;
+}
+
+/** One request of robots.txt or discovery. A 429 is waited out and the same
+ * address asked once more when the wait ends before `deadline`; `pauseMs` is
+ * the wait still owed when it could not be, or when the site asked again. */
+async function fetchWaitingOut429(
+  url: string,
+  deadline: number,
+  options: Parameters<typeof safeFetch>[1],
+): Promise<{
+  response: Awaited<ReturnType<typeof safeFetch>>;
+  pauseMs: number | null;
+  retried: boolean;
+}> {
+  let retried = false;
+  for (;;) {
+    const response = await safeFetch(url, options);
+    const pauseMs = rateLimitWaitMs(response.status, response.headers);
+    if (pauseMs === null || retried || Date.now() + pauseMs >= deadline) {
+      return { response, pauseMs, retried };
+    }
+    await sleep(pauseMs);
+    retried = true;
+  }
 }
 
 /** Whether a redirect landed on another host or path of the site — not
@@ -1529,11 +1638,12 @@ export async function fetchAndStorePage(
     return 'failed';
   }
 
-  if (response.status === 429) {
+  const waitMs = rateLimitWaitMs(response.status, response.headers);
+  if (waitMs !== null) {
     // The site asked the crawler to come back later. The request is not a
     // failure of the page, so nothing is charged; the scan ends its link
     // here and asks again once the site's wait is over.
-    return { kind: 'rate_limited', waitMs: rateLimitPauseMs(response.headers) };
+    return { kind: 'rate_limited', waitMs };
   }
   if (response.status === 404 || response.status === 410) {
     const answer = `The page answered HTTP ${response.status}${
