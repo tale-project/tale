@@ -6,15 +6,7 @@ import * as logger from '../../utils/logger';
 import { getLockFilePath } from './get-lock-file-path';
 import { type LockInfo, getLockInfo } from './get-lock-info';
 import { acquireGuard, releaseGuard } from './lock-guard';
-
-function isProcessRunning(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === 'EPERM';
-  }
-}
+import { isProcessRunning } from './lock-holder';
 
 export async function acquireLock(
   deployDir: string,

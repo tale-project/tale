@@ -17,6 +17,7 @@ import { selectRuntime } from '../runtime/select-runtime';
 import type { HealthState, StackRuntime } from '../runtime/types';
 import { getDeploymentState } from '../state/get-deployment-state';
 import { getLockInfo } from '../state/get-lock-info';
+import { type LockHolderReport, lockHolderReport } from '../state/lock-holder';
 
 type ServiceStatus =
   | 'healthy'
@@ -43,7 +44,7 @@ interface ServiceRow {
 
 /** The full deployment status, computed once — then rendered OR emitted as JSON. */
 interface StatusReport {
-  lock: { pid: number; startedAt: string } | null;
+  lock: LockHolderReport | null;
   activeColor: DeploymentColor | null;
   previousVersion: string | null;
   stateful: ServiceRow[];
@@ -204,7 +205,7 @@ async function gatherStatus(
     runtime.listByName(project),
   ]);
   return {
-    lock: lock ? { pid: lock.pid, startedAt: lock.startedAt } : null,
+    lock: lock ? lockHolderReport(lock) : null,
     activeColor: state.currentColor ?? null,
     previousVersion: state.previousVersion ?? null,
     stateful,
@@ -271,7 +272,11 @@ function renderRow(row: ServiceRow): void {
 function renderReport(report: StatusReport): void {
   const palette = getPalette();
   logger.header('Tale Deployment Status');
-  if (report.lock) {
+  if (report.lock?.stale) {
+    logger.warn(
+      `Stale deployment lock (PID: ${report.lock.pid}, started: ${report.lock.startedAt}): its process no longer runs. The next deploy takes it over.`,
+    );
+  } else if (report.lock) {
     logger.warn(
       `Deployment in progress (PID: ${report.lock.pid}, started: ${report.lock.startedAt})`,
     );
