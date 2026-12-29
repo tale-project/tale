@@ -23,7 +23,10 @@ import { authClient } from '@/lib/auth-client';
 import { useT } from '@/lib/i18n/client';
 import { extractSecret, normalizeOtpauthURI } from '@/lib/utils/totp';
 
-import { useShowBackupCodes } from './backup-codes-dialog-provider';
+import {
+  useBackupCodesReturnRef,
+  useShowBackupCodes,
+} from './backup-codes-dialog-provider';
 
 // qrcode.react is only needed during the brief TOTP-enrollment "verify" step,
 // but this section renders on every Account-settings visit. Lazy-load it so the
@@ -65,6 +68,7 @@ function NotEnrolledState({ enforced }: { enforced: boolean }) {
   const { t } = useT('twoFactor');
   const refusalMessage = usePasswordRefusalMessage();
   const showBackupCodes = useShowBackupCodes();
+  const returnTargetRef = useBackupCodesReturnRef();
   const [state, setState] = useState<EnrollState>({ step: 'idle' });
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -165,6 +169,7 @@ function NotEnrolledState({ enforced }: { enforced: boolean }) {
       description={t('enrollment.description')}
       action={
         <Button
+          ref={returnTargetRef}
           variant="secondary"
           onClick={() => setState({ step: 'password' })}
         >
@@ -208,6 +213,7 @@ function EnrolledState({ enforced }: { enforced: boolean }) {
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const showBackupCodes = useShowBackupCodes();
+  const returnTargetRef = useBackupCodesReturnRef();
   const [disableOpen, setDisableOpen] = useState(false);
   const [regenOpen, setRegenOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -293,7 +299,11 @@ function EnrolledState({ enforced }: { enforced: boolean }) {
       description={t('enrollment.description')}
       action={
         <HStack gap={2}>
-          <Button variant="secondary" onClick={() => setRegenOpen(true)}>
+          <Button
+            ref={returnTargetRef}
+            variant="secondary"
+            onClick={() => setRegenOpen(true)}
+          >
             {t('enrollment.regenerateButton')}
           </Button>
           <Button variant="destructive" onClick={() => setDisableOpen(true)}>

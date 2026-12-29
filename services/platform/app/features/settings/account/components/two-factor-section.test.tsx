@@ -43,6 +43,7 @@ vi.mock('@/lib/auth-client', () => ({
 // the show() callback.
 vi.mock('./backup-codes-dialog-provider', () => ({
   useShowBackupCodes: () => showBackupCodes,
+  useBackupCodesReturnRef: () => undefined,
 }));
 
 // FormDialog resolves the org id from router params for its unsaved-changes
