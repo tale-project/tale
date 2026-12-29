@@ -681,8 +681,8 @@ async function runGuarded(args: {
     });
     handover.end(args.keys);
   }
-  const code = await new Promise<number | null>((resolve) =>
-    child.on('close', (exit) => resolve(exit)),
+  const code = await new Promise<number | null>((settle) =>
+    child.on('close', (exit) => settle(exit)),
   );
   return { code, stdout, stderr, acked };
 }
