@@ -20,6 +20,7 @@
 # figure the gateway billed such a turn ~7× the vendor's own invoice.
 - id: deepseek-flash
   provider: deepseek
+  openRouterId: deepseek/deepseek-v4.1-flash
   tags:
     - chat
     - vision

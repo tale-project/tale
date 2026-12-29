@@ -1,10 +1,10 @@
 # Static model catalog for the xai connector — captured from
 # the live OpenRouter listing on 2026-07-21 (vendor-native ids; the
 # vendor publishes no usable public listing endpoint). Pricing is
-# cents per million tokens where the source published it.
-# Prompt-cache HIT prices (`cacheReadCentsPerMillion`, <200k prompts) read from
-# docs.x.ai/docs/models on 2026-09-20; the ≥200k long-context tier (2×) is not
-# carried by this schema.
+# cents per million tokens, written by `bun run prices:update` from the vendor's
+# own endpoint on OpenRouter; never edit a price here by hand.
+# grok-build-0.1 is not listed there: its figures are the vendor page's of
+# 2026-09-20, kept by hand.
 - id: grok-4.5
   provider: xai
   tags:
@@ -19,6 +19,11 @@
     inputCentsPerMillion: 200
     outputCentsPerMillion: 600
     cacheReadCentsPerMillion: 30
+    tiers:
+      - abovePromptTokens: 200000
+        inputCentsPerMillion: 400
+        outputCentsPerMillion: 1200
+        cacheReadCentsPerMillion: 60
 - id: grok-build-0.1
   provider: xai
   tags:
@@ -47,6 +52,11 @@
     inputCentsPerMillion: 125
     outputCentsPerMillion: 250
     cacheReadCentsPerMillion: 20
+    tiers:
+      - abovePromptTokens: 200000
+        inputCentsPerMillion: 250
+        outputCentsPerMillion: 500
+        cacheReadCentsPerMillion: 40
 - id: grok-4.20-multi-agent
   provider: xai
   tags:
@@ -61,3 +71,8 @@
     inputCentsPerMillion: 125
     outputCentsPerMillion: 250
     cacheReadCentsPerMillion: 20
+    tiers:
+      - abovePromptTokens: 200000
+        inputCentsPerMillion: 250
+        outputCentsPerMillion: 500
+        cacheReadCentsPerMillion: 40

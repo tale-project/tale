@@ -9,7 +9,7 @@ defines which domains are seeded and how.
 
 | Tree | Purpose | Examples |
 | --- | --- | --- |
-| `platform/system/` | Read-only, organization-independent definitions shipped with the platform | Provider protocols, model catalogs, connector definitions, harness metadata, PII patterns |
+| `platform/system/` | Read-only, organization-independent definitions shipped with the platform | Provider protocols, model catalogs, model prices, connector definitions, harness metadata, PII patterns |
 | `platform/custom/` | Defaults copied into an organization's configuration when scaffolded | Agents, skills, automation bundles, governance policies, branding |
 | A client's private repository | Client-specific packs, configuration releases, deployment targets, and business rules | Never place these in this shared catalog |
 
@@ -53,6 +53,22 @@ flag does not enable `CLAUDE_CODE_SIMPLE` or `--bare`. Measure correctness and p
 against the selected model before adopting the variant in a deployed workflow; smaller prompt
 bytes alone do not prove lower latency. Restoring `harness: claude-code` removes the opt-in on the
 next fresh run.
+
+## Model prices
+
+`platform/system/pricing/openrouter.yml` holds what each model costs on OpenRouter, and every
+`pricing` block in `platform/system/models/` that OpenRouter can price comes from the same reading.
+Neither is typed by hand:
+
+```bash
+bun run prices:update            # read the prices now and write both
+bun run prices:update --check    # report what would change
+```
+
+Run it after adding a model and before a release: a deployment reads newer prices once a day, but
+one with `MODEL_PRICE_REFRESH=off` keeps what its image brought. The command ends with the models it
+could not price; check those against the vendor's own price page. Give a model whose id does not
+name it on OpenRouter an `openRouterId`.
 
 ## Validate a catalog change
 
