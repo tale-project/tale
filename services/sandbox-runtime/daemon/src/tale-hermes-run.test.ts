@@ -271,3 +271,231 @@ describe('tale-hermes-run resume', () => {
     expect(out.stderr).toContain('session store unavailable');
   });
 });
+
+// What a run used comes from the SDK's own accounting: one row per session,
+// model and task in state.db, booked as each call completes. A fake SDK books
+// what the test tells it into a real database.
+describe('tale-hermes-run usage', () => {
+  const FAKE_BOOKING_AGENT = `
+import json, os, signal, sqlite3
+from hermes_state import DEFAULT_DB_PATH
+
+class AIAgent:
+    def __init__(self, **kwargs):
+        self.session_id = kwargs.get("session_id") or os.environ["FAKE_SESSION"]
+        self.session_input_tokens = 7
+
+    def run_conversation(self, user_message, conversation_history=None, **_kw):
+        db = sqlite3.connect(DEFAULT_DB_PATH)
+        for call in json.loads(os.environ["FAKE_CALLS"]):
+            session = call.get("session") or self.session_id
+            db.execute(
+                "INSERT OR IGNORE INTO sessions VALUES (?, ?)",
+                (session, call.get("parent")),
+            )
+            db.execute(
+                "INSERT INTO session_model_usage VALUES (?, ?, ?, ?, 0, 0, 5, 1)"
+                " ON CONFLICT DO UPDATE SET input_tokens = input_tokens + excluded.input_tokens,"
+                " output_tokens = output_tokens + 5, reasoning_tokens = reasoning_tokens + 1",
+                (session, call["model"], call.get("task", ""), call["input"]),
+            )
+            db.commit()
+            if call.get("session") and call.get("becomes"):
+                self.session_id = session
+        db.close()
+        if os.environ.get("FAKE_STOP"):
+            os.kill(os.getpid(), signal.SIGKILL)
+        return {"final_response": "Done.", "completed": True}
+`;
+  const FAKE_BOOKING_STATE = `
+import os, sqlite3
+from pathlib import Path
+
+DEFAULT_DB_PATH = Path(os.environ["HOME"]) / ".hermes" / "state.db"
+
+class SessionDB:
+    def __init__(self, db_path=None, read_only=False):
+        DEFAULT_DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+        db = sqlite3.connect(DEFAULT_DB_PATH)
+        db.executescript(
+            "CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, parent_session_id TEXT);"
+            "CREATE TABLE IF NOT EXISTS session_model_usage (session_id TEXT, model TEXT, task TEXT,"
+            " input_tokens INTEGER, cache_read_tokens INTEGER, cache_write_tokens INTEGER,"
+            " output_tokens INTEGER, reasoning_tokens INTEGER, PRIMARY KEY (session_id, model, task));"
+        )
+        db.close()
+
+    def resolve_resume_session_id(self, session_id):
+        return session_id
+
+    def get_messages_as_conversation(self, session_id, **_kw):
+        return [{"role": "user", "content": "earlier"}]
+`;
+  interface Call {
+    model: string;
+    input: number;
+    session?: string;
+    parent?: string;
+    task?: string;
+    /** The conversation goes on under this call's session. */
+    becomes?: boolean;
+  }
+
+  beforeEach(() => {
+    writeFileSync(join(root, 'sdk', 'run_agent.py'), FAKE_BOOKING_AGENT);
+    writeFileSync(join(root, 'sdk', 'hermes_state.py'), FAKE_BOOKING_STATE);
+  });
+
+  const turn = (
+    calls: Call[],
+    opts: { resume?: string; stop?: boolean; session?: string } = {},
+  ) =>
+    runWrapper(
+      {},
+      {
+        ...(opts.resume !== undefined ? { resume: opts.resume } : {}),
+        env: {
+          FAKE_SESSION: opts.session ?? 'conv-1',
+          FAKE_CALLS: JSON.stringify(calls),
+          ...(opts.stop === true ? { FAKE_STOP: '1' } : {}),
+        },
+      },
+    );
+  const ask = (sessionId: string, sinceMs?: number) => {
+    const argv = [WRAPPER, '--usage', sessionId];
+    if (sinceMs !== undefined) argv.push('--since-ms', String(sinceMs));
+    const proc = spawnSync('python3', argv, {
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        PYTHONPATH: join(root, 'sdk'),
+        HOME: join(root, 'home'),
+      },
+    });
+    return {
+      code: proc.status,
+      models: proc.stdout === '' ? null : JSON.parse(proc.stdout).models,
+    };
+  };
+  const used = (model: string, input: number, calls: number) => ({
+    model,
+    input,
+    cache_read: 0,
+    cache_write: 0,
+    output: 5 * calls,
+    reasoning: calls,
+  });
+
+  pyTest(
+    'counts the calls of a run with its subagents’ and its side calls, per model',
+    () => {
+      const out = turn([
+        { model: 'large', input: 100 },
+        { model: 'small', input: 30, task: 'title_generation' },
+        { model: 'large', input: 200, session: 'child', parent: 'conv-1' },
+      ]);
+      expect(out.events.map((event) => event.type).slice(0, 2)).toEqual([
+        'run_start',
+        'usage_session',
+      ]);
+      expect(out.events[1]?.session_id).toBe('conv-1');
+      expect(runEnd(out.events)?.usage).toEqual({
+        input: 330,
+        cache_read: 0,
+        cache_write: 0,
+        output: 15,
+        reasoning: 3,
+        models: [used('large', 300, 2), used('small', 30, 1)],
+      });
+      expect(ask('conv-1')).toEqual({
+        code: 0,
+        models: [used('large', 300, 2), used('small', 30, 1)],
+      });
+    },
+  );
+
+  pyTest('counts a resumed run alone', () => {
+    turn([{ model: 'large', input: 100 }]);
+    const out = turn([{ model: 'large', input: 40 }], { resume: 'conv-1' });
+    expect(runEnd(out.events)?.usage).toMatchObject({
+      input: 40,
+      models: [used('large', 40, 1)],
+    });
+    expect(ask('conv-1').models).toEqual([used('large', 40, 1)]);
+  });
+
+  pyTest('tells what a run used that was stopped before it could', () => {
+    turn([{ model: 'large', input: 100 }]);
+    const out = turn(
+      [
+        { model: 'large', input: 40 },
+        { model: 'large', input: 60, session: 'child', parent: 'conv-1' },
+      ],
+      { resume: 'conv-1', stop: true },
+    );
+    expect(runEnd(out.events)).toBeUndefined();
+    expect(ask('conv-1')).toEqual({
+      code: 0,
+      models: [used('large', 100, 2)],
+    });
+  });
+
+  pyTest('never answers for a run that died before it began', () => {
+    turn([{ model: 'large', input: 100 }]);
+    // Asked for a run a minute old, then for one that began just now.
+    expect(ask('conv-1', 60_000).models).toEqual([used('large', 100, 1)]);
+    expect(ask('conv-1', 0)).toEqual({ code: 3, models: null });
+  });
+
+  pyTest(
+    'follows a conversation the SDK compressed into another session',
+    () => {
+      const forked = turn([
+        { model: 'large', input: 100 },
+        {
+          model: 'large',
+          input: 10,
+          session: 'conv-2',
+          parent: 'conv-1',
+          becomes: true,
+        },
+      ]);
+      expect(runEnd(forked.events)).toMatchObject({
+        session_id: 'conv-2',
+        usage: { input: 110 },
+      });
+      const out = turn([{ model: 'large', input: 5 }], { resume: 'conv-2' });
+      expect(runEnd(out.events)?.usage).toMatchObject({ input: 5 });
+      expect(ask('conv-2').models).toEqual([used('large', 5, 1)]);
+    },
+  );
+
+  pyTest('has no answer for a conversation no run of it noted', () => {
+    expect(ask('conv-1')).toEqual({ code: 3, models: null });
+    turn([{ model: 'large', input: 100 }]);
+    expect(ask('another').code).toBe(3);
+    expect(ask('../../etc/passwd').code).toBe(3);
+  });
+
+  pyTest(
+    'falls back to the agent’s own counters without that accounting',
+    () => {
+      writeFileSync(
+        join(root, 'sdk', 'run_agent.py'),
+        FAKE_BOOKING_AGENT.replace(
+          'db = sqlite3.connect(DEFAULT_DB_PATH)',
+          'os.remove(DEFAULT_DB_PATH); return {"final_response": "Done.", "completed": True}',
+        ),
+      );
+      const out = turn([{ model: 'large', input: 100 }]);
+      expect(out.code).toBe(0);
+      expect(runEnd(out.events)?.usage).toEqual({
+        input: 7,
+        cache_read: 0,
+        cache_write: 0,
+        output: 0,
+        reasoning: 0,
+      });
+    },
+  );
+});

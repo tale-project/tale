@@ -57,6 +57,23 @@ describe('parser checkpoints', () => {
     },
   );
 
+  it.each([
+    ['opencode', 'turn', { turnInput: 1_110, turnOutput: 10 }],
+    ['pi', 'total', { totalInput: 1_110, totalOutput: 10 }],
+    ['openclaw', 'run', { runInput: 1_110, runOutput: 10 }],
+  ] as const)(
+    '%s counts on from the pair an earlier release wrote mid-turn, and still writes it',
+    (slug, field, pair) => {
+      const parser = getHarnessGlue(slug, loadHarnesses()).createParser();
+      const { [field]: _counts, ...older } = parser.snapshot();
+      parser.restore({ ...older, ...pair });
+      expect(parser.snapshot()).toMatchObject({
+        ...pair,
+        [field]: { inputTokens: 1_110, outputTokens: 10 },
+      });
+    },
+  );
+
   it.each(HARNESS_SLUGS)(
     '%s rejects malformed checkpoints instead of resetting accounting',
     (slug) => {

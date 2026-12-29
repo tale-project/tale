@@ -3086,6 +3086,63 @@ describe('ensureModelPricingOverride', () => {
     });
   });
 
+  it('carries the price of an hour-long cache write, and of a long prompt where the gateway has a field for its length', async () => {
+    const calls = stubGateway({});
+    const mod = await loadModule();
+    await mod.ensureModelPricingOverride({
+      ...OVERRIDE,
+      cacheWriteCentsPerMillion: 30,
+      cacheWrite1hCentsPerMillion: 60,
+      tiers: [
+        {
+          abovePromptTokens: 200_000,
+          inputCentsPerMillion: 30,
+          outputCentsPerMillion: 75,
+          cacheReadCentsPerMillion: 6,
+        },
+        // No field of the gateway's: corrected when the calls are booked.
+        {
+          abovePromptTokens: 128_000,
+          inputCentsPerMillion: 20,
+          outputCentsPerMillion: 60,
+        },
+      ],
+    });
+    const [, create] = pricingCalls(calls);
+    expect(create?.body?.patch).toEqual({
+      ...PATCH,
+      cache_creation_input_token_cost: 3e-7,
+      cache_creation_input_token_cost_above_1hr: 6e-7,
+      input_cost_per_token_above_200k_tokens: 3e-7,
+      output_cost_per_token_above_200k_tokens: 7.5e-7,
+      cache_read_input_token_cost_above_200k_tokens: 6e-8,
+    });
+  });
+
+  it('rewrites a stored patch whose long-prompt price the catalog no longer has', async () => {
+    const calls = stubGateway({
+      pricingOverrides: [
+        {
+          id: 'po-1',
+          name: NAME,
+          pattern: 'glm-5.3-flash',
+          match_type: 'exact',
+          request_types: ['chat_completion', 'responses', 'text_completion'],
+          pricing_patch: JSON.stringify({
+            ...PATCH,
+            input_cost_per_token_above_200k_tokens: 3e-7,
+          }),
+        },
+      ],
+    });
+    const mod = await loadModule();
+    await mod.ensureModelPricingOverride(OVERRIDE);
+    expect(pricingCalls(calls)[1]).toMatchObject({
+      method: 'PUT',
+      body: { patch: PATCH },
+    });
+  });
+
   it('updates an override whose stored patch prices the pair right but lacks the cache-hit price', async () => {
     // The pre-cache-price override is exactly this shape on every existing
     // deployment: input/output right, cache absent — it must be rewritten,
@@ -3185,6 +3242,132 @@ describe('ensureModelPricingOverride', () => {
     const calls = stubGateway({});
     await mod.ensureModelPricingOverride(OVERRIDE);
     expect(pricingCalls(calls).map((c) => c.method)).toEqual(['GET', 'POST']);
+  });
+});
+
+describe('readGatewayCalls', () => {
+  /** Rows as the pinned gateway (v2.2.4) logged them for real calls. */
+  const WHOLE = {
+    provider: 'org_1__mockant__claude-sonnet-5-5',
+    model: 'claude-sonnet-5-5',
+    status: 'success',
+    cost: 0.001995,
+    token_usage: {
+      prompt_tokens: 5_110,
+      prompt_tokens_details: {
+        cached_read_tokens: 5_000,
+        cached_write_tokens: 10,
+        cached_write_token_details: {
+          cached_write_tokens_5m: 6,
+          cached_write_tokens_1h: 4,
+        },
+      },
+      completion_tokens: 77,
+      completion_tokens_details: { reasoning_tokens: 20 },
+      total_tokens: 5_187,
+    },
+  };
+  /** A stream its caller left before the vendor counted anything. */
+  const LEFT = {
+    provider: 'org_1__mockoai__probe-model',
+    model: 'probe-model',
+    status: 'cancelled',
+  };
+
+  function stubLog(answer: (url: URL) => Response): URL[] {
+    const asked: URL[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: string | URL) => {
+        const url = new URL(String(input));
+        asked.push(url);
+        return Promise.resolve(answer(url));
+      }),
+    );
+    return asked;
+  }
+
+  it('reads every call of a key with the vendor’s own counts and what it cost', async () => {
+    const asked = stubLog(() => Response.json({ logs: [WHOLE, LEFT] }));
+    const { readGatewayCalls } = await loadModule();
+
+    const reading = await readGatewayCalls('vk 1');
+
+    expect(asked).toHaveLength(1);
+    expect(asked[0]?.pathname).toBe('/api/logs');
+    expect(asked[0]?.searchParams.get('virtual_key_ids')).toBe('vk 1');
+    expect(reading).toEqual({
+      status: 'ok',
+      calls: [
+        {
+          record: 'org_1__mockant__claude-sonnet-5-5',
+          model: 'claude-sonnet-5-5',
+          costCents: expect.closeTo(0.1995, 10),
+          inputTokens: 5_110,
+          outputTokens: 77,
+          cachedInputTokens: 5_000,
+          cacheWriteInputTokens: 10,
+          cacheWrite1hInputTokens: 4,
+          reasoningTokens: 20,
+        },
+      ],
+    });
+  });
+
+  it('reads on past the most rows one page holds', async () => {
+    const asked = stubLog((url) =>
+      Response.json({
+        logs:
+          url.searchParams.get('offset') === '0'
+            ? Array.from({ length: 1_000 }, () => WHOLE)
+            : [WHOLE],
+      }),
+    );
+    const { readGatewayCalls } = await loadModule();
+
+    const reading = await readGatewayCalls('vk-1');
+
+    expect(asked.map((url) => url.searchParams.get('offset'))).toEqual([
+      '0',
+      '1000',
+    ]);
+    expect(reading.status === 'ok' && reading.calls).toHaveLength(1_001);
+  });
+
+  it('tells a gateway that keeps no log from one that cannot answer now', async () => {
+    const { readGatewayCalls } = await loadModule();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    stubLog(() => new Response('not found', { status: 404 }));
+    await expect(readGatewayCalls('vk-1')).resolves.toEqual({
+      status: 'unsupported',
+    });
+    stubLog(() => Response.json({ message: 'logging is off' }));
+    await expect(readGatewayCalls('vk-1')).resolves.toEqual({
+      status: 'unsupported',
+    });
+    stubLog(() => new Response('busy', { status: 503 }));
+    await expect(
+      withRetryWaitsElapsed(() => readGatewayCalls('vk-1')),
+    ).resolves.toEqual({ status: 'unavailable' });
+  });
+});
+
+describe('gatewayRecordProvider', () => {
+  it('names the provider behind a record this module named', async () => {
+    const { gatewayRecordProvider, resolveGatewayRouting } = await loadModule();
+    for (const [provider, model] of [
+      ['openai', 'gpt-5.6-sol'],
+      ['zai', 'glm-5.3-flash'],
+      ['my-gateway', 'vendor/model-1'],
+    ] as const) {
+      const { gatewayProvider } = resolveGatewayRouting(ORG, provider, model);
+      expect(gatewayRecordProvider(ORG, gatewayProvider)).toBe(provider);
+    }
+    // A record of another organization is not taken apart.
+    expect(gatewayRecordProvider('org_2', 'org_1__zai__glm')).toBe(
+      'org_1__zai__glm',
+    );
   });
 });
 

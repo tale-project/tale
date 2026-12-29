@@ -19,11 +19,20 @@
 // Usage rides on assistant messages and is deduped by message.id: when the
 // model uses tools in parallel the same message id repeats, and counting each
 // would double-bill. A streamed assistant event carries its call's OPENING
-// usage stamp (0 or 1 output tokens), not the final count; the turn's totals
-// are the result's `usage`.
+// usage stamp (0 or 1 output tokens), not the final count. The final counts
+// are the result's: `usage` for the main loop's calls since the last result,
+// `modelUsage` for every call of the session, a resumed one's past included.
 
 import { z } from 'zod';
 
+import {
+  addTokenCounts,
+  type TokenCounts,
+} from '../../shared/pricing/token-cost';
+import {
+  tokenCountsSchema,
+  type ModelUsage,
+} from '../../shared/pricing/usage-report';
 import {
   asArray,
   asNumber,
@@ -86,6 +95,8 @@ const TERMINAL_TASK_STATUSES: ReadonlySet<string> = new Set([
 const checkpointSchema = z.object({
   lines: z.string(),
   seenUsageMsgIds: z.array(z.string()),
+  // Absent on a checkpoint an earlier release wrote mid-turn.
+  turn: tokenCountsSchema.optional(),
 });
 
 /** The result text Claude Code ends a turn with when the subscription's
@@ -103,6 +114,39 @@ function resetsAtMs(value: number): number {
   return value < 1e12 ? Math.round(value * 1000) : Math.round(value);
 }
 
+/**
+ * A `modelUsage` record — a result's, or a transcript's `cost-state` line's —
+ * as counts per model. Its `inputTokens` is the uncached remainder, like the
+ * vendor's. One model can stand there twice, with and without the window it
+ * ran at (`claude-sonnet-5-5[1m]`): the same model at the same price.
+ */
+export function claudeModelUsage(value: unknown): ModelUsage[] {
+  const byModel = new Map<string, TokenCounts>();
+  for (const [name, entry] of Object.entries(asRecord(value) ?? {})) {
+    const usage = asRecord(entry);
+    if (usage === undefined) continue;
+    const read = asNumber(usage.cacheReadInputTokens) ?? 0;
+    const written = asNumber(usage.cacheCreationInputTokens) ?? 0;
+    const thinking = asNumber(usage.thinkingTokens) ?? 0;
+    const counts: TokenCounts = {
+      inputTokens: (asNumber(usage.inputTokens) ?? 0) + read + written,
+      outputTokens: asNumber(usage.outputTokens) ?? 0,
+      ...(read > 0 ? { cachedInputTokens: read } : {}),
+      ...(written > 0 ? { cacheWriteInputTokens: written } : {}),
+      ...(thinking > 0 ? { reasoningTokens: thinking } : {}),
+    };
+    const model = name.replace(/\[[^\]]*\]$/, '');
+    const known = byModel.get(model);
+    byModel.set(
+      model,
+      known === undefined ? counts : addTokenCounts(known, counts),
+    );
+  }
+  return [...byModel]
+    .filter(([, counts]) => counts.inputTokens + counts.outputTokens > 0)
+    .map(([model, counts]) => Object.assign({ model }, counts));
+}
+
 class ClaudeStreamJsonParser implements HarnessEventParser {
   /** A `rejected` rate-limit event came in this turn, and the reset it named
    * (epoch ms): what the result reports as its usage limit. */
@@ -110,6 +154,10 @@ class ClaudeStreamJsonParser implements HarnessEventParser {
   private usageLimitResetsAtMs: number | undefined;
   private readonly lines = new LineReassembler();
   private readonly seenUsageMsgIds = new BoundedIdLedger();
+  /** The turn's own calls so far: a turn ends in more than one result when a
+   * background agent finishes after the first, and each result's `usage`
+   * counts the main loop's calls since the one before it alone. */
+  private turn: TokenCounts = { inputTokens: 0, outputTokens: 0 };
 
   constructor(private readonly slug: HarnessSlug) {}
 
@@ -117,6 +165,7 @@ class ClaudeStreamJsonParser implements HarnessEventParser {
     return {
       lines: this.lines.snapshot(),
       seenUsageMsgIds: [...this.seenUsageMsgIds],
+      turn: this.turn,
     };
   }
 
@@ -125,6 +174,7 @@ class ClaudeStreamJsonParser implements HarnessEventParser {
     this.lines.restore(state.lines);
     this.seenUsageMsgIds.clear();
     for (const item of state.seenUsageMsgIds) this.seenUsageMsgIds.add(item);
+    this.turn = state.turn ?? { inputTokens: 0, outputTokens: 0 };
   }
 
   feed(chunk: string): HarnessEvent[] {
@@ -135,19 +185,33 @@ class ClaudeStreamJsonParser implements HarnessEventParser {
     return this.lines.flush().flatMap((line) => this.line(line));
   }
 
-  /** Every input token a result's `usage` counts. Claude Code reports
-   * Anthropic's split — `input_tokens` is only the uncached remainder, and
-   * cache reads and writes are counted apart — so the three add up. Qwen
-   * Code's `input_tokens` is its whole prompt count already, its cache reads
-   * a share of it. */
-  private allInputTokens(usage: Record<string, unknown> | undefined): number {
-    const input = asNumber(usage?.input_tokens) ?? 0;
-    if (this.slug === 'qwen-code') return input;
-    return (
-      input +
-      (asNumber(usage?.cache_read_input_tokens) ?? 0) +
-      (asNumber(usage?.cache_creation_input_tokens) ?? 0)
+  /** The counts of one `usage` object. Claude Code reports Anthropic's split
+   * — `input_tokens` is only the uncached remainder, and cache reads and
+   * writes are counted apart — so the three add up. Qwen Code's
+   * `input_tokens` is its whole prompt count already, its cache reads a
+   * share of it. */
+  private countsOf(usage: Record<string, unknown>): TokenCounts {
+    const input = asNumber(usage.input_tokens) ?? 0;
+    const read = asNumber(usage.cache_read_input_tokens) ?? 0;
+    const written = asNumber(usage.cache_creation_input_tokens) ?? 0;
+    const forAnHour = asNumber(
+      asRecord(usage.cache_creation)?.ephemeral_1h_input_tokens,
     );
+    const thinking = asNumber(
+      asRecord(usage.output_tokens_details)?.thinking_tokens,
+    );
+    return {
+      inputTokens: this.slug === 'qwen-code' ? input : input + read + written,
+      outputTokens: asNumber(usage.output_tokens) ?? 0,
+      ...(read > 0 ? { cachedInputTokens: read } : {}),
+      ...(written > 0 ? { cacheWriteInputTokens: written } : {}),
+      ...(forAnHour !== undefined && forAnHour > 0
+        ? { cacheWrite1hInputTokens: forAnHour }
+        : {}),
+      ...(thinking !== undefined && thinking > 0
+        ? { reasoningTokens: thinking }
+        : {}),
+    };
   }
 
   private line(line: string): HarnessEvent[] {
@@ -435,18 +499,32 @@ class ClaudeStreamJsonParser implements HarnessEventParser {
         if (reset !== undefined) out.usageLimitResetsAtMs = reset;
       }
       if (typeof ev.duration_ms === 'number') out.durationMs = ev.duration_ms;
-      // The turn's totals are the result's own: its `usage` counts every
-      // model call of the turn, while a streamed assistant event carries
-      // only its call's opening stamp (the pinned CLI streamed 0 output
-      // tokens for a call its result counts 483 for).
+      // A streamed assistant event carries only its call's opening stamp (the
+      // pinned CLI streamed 0 output tokens for a call its result counts 483
+      // for); the result has the final counts.
       const usage = asRecord(ev.usage);
-      const cost = asNumber(ev.total_cost_usd);
-      if (usage !== undefined || cost !== undefined) {
-        out.usageTotals = {
-          inputTokens: this.allInputTokens(usage),
-          outputTokens: asNumber(usage?.output_tokens) ?? 0,
-          ...(cost !== undefined ? { costEstimateUsd: cost } : {}),
-        };
+      if (this.slug === 'qwen-code') {
+        // One running count for the session: a resumed turn's repeats every
+        // turn before it (0.24.7: 42,180 tokens for a turn of 34,410).
+        if (usage !== undefined) {
+          out.conversationUsage = [this.countsOf(usage)];
+        }
+      } else {
+        // `usage` is the main loop's calls alone. `modelUsage` has every call
+        // the session made — its subagents' and compactions' included — but
+        // starts from what a resumed conversation had used before.
+        if (usage !== undefined) {
+          this.turn = addTokenCounts(this.turn, this.countsOf(usage));
+        }
+        const cost = asNumber(ev.total_cost_usd);
+        if (usage !== undefined || cost !== undefined) {
+          out.usageTotals = {
+            ...this.turn,
+            ...(cost !== undefined ? { costEstimateUsd: cost } : {}),
+          };
+        }
+        const conversation = claudeModelUsage(ev.modelUsage);
+        if (conversation.length > 0) out.conversationUsage = conversation;
       }
       // Qwen 0.23.3 wraps a rejected API call as assistant text and reports
       // success even for HTTP 401 (including exit 0). Its generated error

@@ -1,0 +1,47 @@
+# What the records reader (lib/harnesses/records.ts) printed for a real turn of
+# the pinned Gemini CLI (0.62.0) that was stopped, against a mock vendor whose
+# n-th call counts 2^n: the turn's own call, then the one of the agent it
+# invoked, from a file of its own. The CLI writes a message once more when its
+# tools have answered. The call it was stopped in is nowhere.
+events:
+  - now: '2026-12-29T19:51:31Z'
+  - at: '2026-12-29T19:51:20.926Z'
+    id: '852a1cf2-b490-434a-ad2a-131a832c3f14'
+    model: 'gemini-2.5-pro'
+    tokens:
+      input: 1110
+      output: 7
+      cached: 1000
+      thoughts: 3
+      tool: 0
+      total: 1120
+  - at: '2026-12-29T19:51:20.926Z'
+    id: '852a1cf2-b490-434a-ad2a-131a832c3f14'
+    model: 'gemini-2.5-pro'
+    tokens:
+      input: 1110
+      output: 7
+      cached: 1000
+      thoughts: 3
+      tool: 0
+      total: 1120
+  - at: '2026-12-29T19:51:20.943Z'
+    id: '1e6b8b34-8ef0-4223-a71e-0002d4ed0ed3'
+    model: 'gemini-2.5-pro'
+    tokens:
+      input: 2220
+      output: 14
+      cached: 2000
+      thoughts: 6
+      tool: 0
+      total: 2240
+  - at: '2026-12-29T19:51:20.943Z'
+    id: '1e6b8b34-8ef0-4223-a71e-0002d4ed0ed3'
+    model: 'gemini-2.5-pro'
+    tokens:
+      input: 2220
+      output: 14
+      cached: 2000
+      thoughts: 6
+      tool: 0
+      total: 2240

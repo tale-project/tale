@@ -3,7 +3,7 @@
 // sharing the run_start/assistant_message/run_end skeleton) but NOT
 // identical: hermes streams text deltas and tool_call_start/_end events and
 // classifies a max-turns error; openclaw has neither and instead carries
-// usage and run duration. Kept separate so each harness's event handling is
+// run duration. Kept separate so each harness's event handling is
 // byte-for-byte what it was as a per-slug parser.
 //
 // Native shapes (the tale-hermes-run lifecycle dialect):
@@ -13,12 +13,23 @@
 //   { type: "tool_call_end", call_id, status, duration_ms? }
 //   { type: "assistant_message", text }
 //   { type: "session_id", session_id }
+//   { type: "usage_session", session_id } — where the run's calls are booked,
+//     said before there is a conversation to resume (0.5.117)
 //   { type: "run_end", status, session_id?, final_text?, error?,
-//     api_error_status? }
+//     api_error_status?, usage?: { input, cache_read, cache_write, output,
+//     reasoning, models?: [{ model, …the same counts }] } } — the run's own
+//     calls, its subagents' included; absent from a wrapper older than 0.5.117
 
 import { z } from 'zod';
 
-import { asNumber, asString, LineReassembler, parseJsonLine } from '../jsonl';
+import {
+  asNumber,
+  asRecord,
+  asString,
+  LineReassembler,
+  parseJsonLine,
+} from '../jsonl';
+import { hermesCounts, hermesModelUsage } from '../records';
 import type {
   HarnessEvent,
   HarnessEventParser,
@@ -149,8 +160,7 @@ class HermesJsonlParser implements HarnessEventParser {
       };
       if (ev.output !== undefined) out.output = ev.output;
       events.push(out);
-      // No usage event here: tale-hermes-run carries no per-call token
-      // counts, and a zero-token usage row would only pollute metering.
+      // No usage event here: tale-hermes-run counts the run, not its calls.
       return events;
     }
 
@@ -158,6 +168,11 @@ class HermesJsonlParser implements HarnessEventParser {
       const sid = asString(ev.session_id);
       if (sid) this.sessionId = sid;
       return this.maybeStart(ev);
+    }
+
+    if (type === 'usage_session') {
+      const sessionId = asString(ev.session_id);
+      return sessionId ? [{ type: 'usage-conversation', sessionId }] : [];
     }
 
     if (type === 'run_end') {
@@ -170,6 +185,17 @@ class HermesJsonlParser implements HarnessEventParser {
       if (this.sessionId) result.sessionId = this.sessionId;
       const finalText = asString(ev.final_text);
       if (finalText) result.finalText = finalText;
+      const usage = asRecord(ev.usage);
+      if (usage !== undefined) {
+        const totals = hermesCounts(usage);
+        const models = hermesModelUsage(usage.models);
+        if (totals.inputTokens + totals.outputTokens > 0) {
+          result.usageTotals = {
+            ...totals,
+            ...(models.length > 0 ? { models } : {}),
+          };
+        }
+      }
       if (err) {
         result.isError = true;
         events.push({ type: 'error', message: err, raw: ev });

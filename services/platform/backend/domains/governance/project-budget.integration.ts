@@ -550,7 +550,7 @@ export async function checkProjectBudgets(
       sessionId: runSession,
       execId: 'step',
       spentCents: 7,
-      usage: { inputTokens: 5, outputTokens: 2 },
+      usage: { models: [{ inputTokens: 5, outputTokens: 2 }] },
     });
     const booked = await sql<{ projectId: string; cost: number }[]>`
       SELECT project_id AS "projectId", cost_estimate_cents::float8 AS cost
@@ -1261,7 +1261,7 @@ export async function checkProjectBudgets(
     await settleCostFreeTurn(sql, {
       sessionId: opSession,
       execId: 'subscription',
-      usage: { inputTokens: 1_200, outputTokens: 300 },
+      streamed: { usageTotals: { inputTokens: 1_200, outputTokens: 300 } },
     });
     // Settled once: a second call books nothing more.
     await settleCostFreeTurn(sql, {

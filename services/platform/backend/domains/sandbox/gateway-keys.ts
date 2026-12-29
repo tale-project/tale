@@ -1,7 +1,7 @@
 import type { Sql } from 'postgres';
 
-import { settleGatewayKey } from '../../core/node_only/sandbox/gateway_key_settlement.ts';
 import { revokeVirtualKey } from '../../core/node_only/sandbox/llm_gateway_admin.ts';
+import { settleTurnKey } from '../../core/node_only/sandbox/turn_key_settlement.ts';
 import { pgGatewayKeySettlementPort } from './spend-settlement.ts';
 
 /**
@@ -28,7 +28,7 @@ import { pgGatewayKeySettlementPort } from './spend-settlement.ts';
  *
  * SPEND BEFORE DELETE. A key that minted for a turn carries that turn's
  * spend, and a deleted key answers 404 — so each claimed key runs the shared
- * settlement (`settleGatewayKey`): read and book the spend when its op has
+ * settlement (`settleTurnKey`): read and book the spend when its op has
  * not settled it yet, THEN delete. A teardown that reaches a key whose turn
  * is still being driven books the spend the turn's own settle would have.
  *
@@ -71,7 +71,7 @@ async function revokeGatewayKeys(
         outcomes.set(keyId, true);
         continue;
       }
-      const outcome = await settleGatewayKey(
+      const outcome = await settleTurnKey(
         { spendSettled: turn.spendSettled, keyRevoked: turn.keyRevoked },
         pgGatewayKeySettlementPort(sql, {
           sessionId,

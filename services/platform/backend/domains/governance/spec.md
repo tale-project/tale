@@ -103,9 +103,9 @@ alone, so connector calls never use it up.
 ### GOV-R16 · A turn on a subscription is a request at no cost
 
 An agent turn served by a provider subscription the organization pays its vendor for apart from
-Tale costs nothing per call. It is counted as one request, with the tokens its agent reports, and
-holds that request while it runs. Request and token limits bind it; a cost limit cannot, since it
-adds no cost.
+Tale costs nothing per call. It is counted as one request, with the tokens of its model calls
+(`GOV-R27`), and holds that request while it runs. Request and token limits bind it; a cost limit
+cannot, since it adds no cost.
 
 - **Example**: The organization's monthly cost limit is used up. Mia starts an agent that runs on
   the team's Claude subscription → it runs, and counts as one request.
@@ -128,6 +128,18 @@ shown to everyone chatting in the project, and names the project.
   of each is used.
 
 ## What the usage page counts
+
+### GOV-R27 · An agent's turn counts every model call it made
+
+The tokens are the provider's own count of each call, whichever agent ran and however its turn
+ended: finished, failed, cancelled, replaced by a newer turn, or stopped to ask a question. The
+calls of the agents it launched count too, and so do the ones that summarized a long
+conversation. A turn the gateway served is counted from the gateway's log. A turn on a
+subscription or a device's own sign-in is counted from the records the agent runtime keeps of its
+calls. Cursor keeps none, and is counted as it reports itself when its turn ends.
+
+- **Example**: Mia's agent runs on the team's Claude subscription and starts two agents of its
+  own. She cancels it halfway → the calls all three had made are counted.
 
 ### GOV-R25 · Every call also has its price at OpenRouter, whoever served it
 

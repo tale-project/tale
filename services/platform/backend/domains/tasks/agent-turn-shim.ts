@@ -26,9 +26,9 @@ import {
 import { sandboxToolShimHandlers } from '../sandbox/shim.ts';
 import {
   markSessionOpKeyRevoked,
+  recordTurnSpend,
   scheduleGatewayKeyReconcile,
   settleCostFreeTurn,
-  settleSessionOpSpend,
 } from '../sandbox/spend-settlement.ts';
 import { reserveTurnBudget } from '../sandbox/turn-budget.ts';
 import { saveAgentFileMetadata } from './agent-file-metadata.ts';
@@ -537,6 +537,9 @@ export function agentTurnShimHandlers(sql: Sql): ShimHandlers {
         progressText?: string;
         liveTimeline?: TimelinePart[];
         agentSessionId?: string;
+        /** The conversation the turn runs in, as soon as the harness names
+         * it: what its records are read under when it is booked. */
+        usageConversationId?: string;
         exitCode?: number;
         agentResultStatus?: string;
         userId?: string;
@@ -576,7 +579,8 @@ export function agentTurnShimHandlers(sql: Sql): ShimHandlers {
         const rows = await db<{ id: string }[]>`
           INSERT INTO app.sandbox_session_ops (
             org_id, session_id, thread_id, exec_id, kind, status,
-            progress_text, live_timeline, agent_session_id, exit_code,
+            progress_text, live_timeline, agent_session_id,
+            usage_conversation_id, exit_code,
             agent_result_status, user_id, model_ref, vision_model_ref,
             harness, agent_slug, deadline_ms, heartbeat_at_ms,
             last_event_at_ms, last_seq, minted_key_id, spent_cents,
@@ -586,7 +590,8 @@ export function agentTurnShimHandlers(sql: Sql): ShimHandlers {
             ${args.execId}, ${args.kind}, ${args.status},
             ${args.progressText ?? null},
             ${liveTimeline === undefined ? null : db.json(toJson(liveTimeline))},
-            ${args.agentSessionId ?? null}, ${args.exitCode ?? null},
+            ${args.agentSessionId ?? null}, ${args.usageConversationId ?? null},
+            ${args.exitCode ?? null},
             ${args.agentResultStatus ?? null}, ${args.userId ?? null},
             ${args.modelRef ?? null}, ${args.visionModelRef ?? null},
             ${args.harness ?? null},
@@ -612,6 +617,8 @@ export function agentTurnShimHandlers(sql: Sql): ShimHandlers {
               app.sandbox_session_ops.live_timeline),
             agent_session_id = coalesce(EXCLUDED.agent_session_id,
               app.sandbox_session_ops.agent_session_id),
+            usage_conversation_id = coalesce(EXCLUDED.usage_conversation_id,
+              app.sandbox_session_ops.usage_conversation_id),
             exit_code = coalesce(EXCLUDED.exit_code,
               app.sandbox_session_ops.exit_code),
             agent_result_status = coalesce(EXCLUDED.agent_result_status,
@@ -708,18 +715,12 @@ export function agentTurnShimHandlers(sql: Sql): ShimHandlers {
       return null;
     },
 
-    // The spend fact: books the figure on the op row AND into the org usage
-    // ledger in one transaction, once — a replay finds the fact closed.
-    'sandbox/session_mutations:recordSessionOpSpend': async (raw) => {
+    // The spend fact: keeps the figure on the op row and books the turn into
+    // the org usage ledger, once — a replay finds the fact closed. `pending`
+    // while the gateway's log does not name the turn's calls yet.
+    'sandbox/session_mutations:recordSessionOpSpend': (raw) =>
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- shim boundary: the host passes exactly this shape
-      const args = raw as {
-        sessionId: string;
-        execId: string;
-        spentCents: number | null;
-        usage?: { inputTokens: number; outputTokens: number };
-      };
-      return (await settleSessionOpSpend(sql, args)) === 'settled';
-    },
+      recordTurnSpend(sql, raw as Parameters<typeof recordTurnSpend>[1]),
 
     // The revoke fact — only ever after the gateway confirmed the delete.
     'sandbox/session_mutations:markSessionTokenRevokedByKeyId': async (raw) => {

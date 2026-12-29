@@ -46638,7 +46638,7 @@ async function checkSandboxGatewayKeyReclaim(
       sessionId: 'pa-gk-agent',
       execId: 'exec-gk-budget-1',
       spentCents: 30,
-      usage: { inputTokens: 1_000, outputTokens: 100 },
+      usage: { models: [{ inputTokens: 1_000, outputTokens: 100 }] },
     });
     const firstReplayed = await settlement.settleSessionOpSpend(sql, {
       sessionId: 'pa-gk-agent',
@@ -46738,7 +46738,7 @@ async function checkSandboxGatewayKeyReclaim(
           sessionId: run.id,
           execId: 'exec-attrib',
           spentCents: run.cents,
-          usage: { inputTokens: 10, outputTokens: 5 },
+          usage: { models: [{ inputTokens: 10, outputTokens: 5 }] },
         }),
       );
     }

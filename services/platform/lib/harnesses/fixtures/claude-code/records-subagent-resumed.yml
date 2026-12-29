@@ -1,0 +1,90 @@
+# What the records reader (lib/harnesses/records.ts) printed for a real
+# conversation of the pinned Claude Code (2.1.285) against a mock vendor whose
+# n-th call counts 2^n: a turn of four calls, one of them a subagent's
+# (cc3_1, in its own file), then a resumed turn of one (cc4_0).
+events:
+  - now: '2026-12-29T18:11:16Z'
+  - at: '2026-12-29T17:19:07.443Z'
+    id: 'msg_cc3_0'
+    model: 'claude-sonnet-5-5'
+    usage:
+      input_tokens: 100
+      output_tokens: 10
+      cache_read_input_tokens: 1000
+      cache_creation_input_tokens: 10
+      hour: 0
+      thinking: 0
+  - at: '2026-12-29T17:19:07.507Z'
+    id: 'msg_cc3_2'
+    model: 'claude-sonnet-5-5'
+    usage:
+      input_tokens: 400
+      output_tokens: 40
+      cache_read_input_tokens: 4000
+      cache_creation_input_tokens: 40
+      hour: 0
+      thinking: 0
+  - at: '2026-12-29T17:19:07.524Z'
+    id: 'msg_cc3_3'
+    model: 'claude-sonnet-5-5'
+    usage:
+      input_tokens: 800
+      output_tokens: 80
+      cache_read_input_tokens: 8000
+      cache_creation_input_tokens: 80
+      hour: 0
+      thinking: 0
+  - cost:
+      "claude-sonnet-5-5[1m]":
+        inputTokens: 1300
+        outputTokens: 130
+        thinkingTokens: 0
+        cacheReadInputTokens: 13000
+        cacheCreationInputTokens: 130
+        webSearchRequests: 0
+        costUSD: 0.0068249999999999995
+      "claude-sonnet-5-5":
+        inputTokens: 200
+        outputTokens: 20
+        thinkingTokens: 0
+        cacheReadInputTokens: 2000
+        cacheCreationInputTokens: 20
+        webSearchRequests: 0
+        costUSD: 0.00105
+  - at: '2026-12-29T17:19:08.118Z'
+    id: 'msg_cc4_0'
+    model: 'claude-sonnet-5-5'
+    usage:
+      input_tokens: 100
+      output_tokens: 10
+      cache_read_input_tokens: 1000
+      cache_creation_input_tokens: 10
+      hour: 0
+      thinking: 0
+  - cost:
+      "claude-sonnet-5-5[1m]":
+        inputTokens: 1400
+        outputTokens: 140
+        thinkingTokens: 0
+        cacheReadInputTokens: 14000
+        cacheCreationInputTokens: 140
+        webSearchRequests: 0
+        costUSD: 0.00735
+      "claude-sonnet-5-5":
+        inputTokens: 200
+        outputTokens: 20
+        thinkingTokens: 0
+        cacheReadInputTokens: 2000
+        cacheCreationInputTokens: 20
+        webSearchRequests: 0
+        costUSD: 0.00105
+  - at: '2026-12-29T17:19:07.469Z'
+    id: 'msg_cc3_1'
+    model: 'claude-sonnet-5-5'
+    usage:
+      input_tokens: 200
+      output_tokens: 20
+      cache_read_input_tokens: 2000
+      cache_creation_input_tokens: 20
+      hour: 0
+      thinking: 0

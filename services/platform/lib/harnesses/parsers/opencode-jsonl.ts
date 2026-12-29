@@ -30,6 +30,11 @@
 import { z } from 'zod';
 
 import {
+  addTokenCounts,
+  type TokenCounts,
+} from '../../shared/pricing/token-cost';
+import { tokenCountsSchema } from '../../shared/pricing/usage-report';
+import {
   asNumber,
   asRecord,
   asString,
@@ -58,8 +63,11 @@ const checkpointSchema = z.object({
   sessionId: z.string().optional(),
   lastText: z.string().optional(),
   toolStarted: z.array(z.string()),
+  // The pair the previous image reads and writes mid-roll; `turn` has every
+  // share of it.
   turnInput: z.number(),
   turnOutput: z.number(),
+  turn: tokenCountsSchema.optional(),
   turnCostUsd: z.number().optional(),
   heldEnd: heldEndSchema.optional(),
 });
@@ -100,8 +108,7 @@ class OpenCodeJsonlParser implements HarnessEventParser {
   /** The turn's totals so far. Every step (one model call) finishes with
    * its own counts, so the turn's are their sum — the terminal step alone
    * is only the last call. */
-  private turnInput = 0;
-  private turnOutput = 0;
+  private turn: TokenCounts = { inputTokens: 0, outputTokens: 0 };
   private turnCostUsd: number | undefined;
   /** The end the stream last reported, emitted once it ends (see header). */
   private heldEnd: HeldEnd | undefined;
@@ -115,8 +122,9 @@ class OpenCodeJsonlParser implements HarnessEventParser {
       sessionId: this.sessionId,
       lastText: this.lastText,
       toolStarted: [...this.toolStarted],
-      turnInput: this.turnInput,
-      turnOutput: this.turnOutput,
+      turnInput: this.turn.inputTokens,
+      turnOutput: this.turn.outputTokens,
+      turn: this.turn,
       turnCostUsd: this.turnCostUsd,
       heldEnd: this.heldEnd,
     };
@@ -130,8 +138,10 @@ class OpenCodeJsonlParser implements HarnessEventParser {
     this.lastText = state.lastText;
     this.toolStarted.clear();
     for (const item of state.toolStarted) this.toolStarted.add(item);
-    this.turnInput = state.turnInput;
-    this.turnOutput = state.turnOutput;
+    this.turn = state.turn ?? {
+      inputTokens: state.turnInput,
+      outputTokens: state.turnOutput,
+    };
     this.turnCostUsd = state.turnCostUsd;
     this.heldEnd = state.heldEnd;
   }
@@ -163,8 +173,7 @@ class OpenCodeJsonlParser implements HarnessEventParser {
     }
     if (this.turnCostUsd !== undefined) {
       result.usageTotals = {
-        inputTokens: this.turnInput,
-        outputTokens: this.turnOutput,
+        ...this.turn,
         costEstimateUsd: this.turnCostUsd,
       };
     }
@@ -274,9 +283,19 @@ class OpenCodeJsonlParser implements HarnessEventParser {
         ...(costUsd !== undefined ? { costEstimateUsd: costUsd } : {}),
       });
       // OpenCode's `input` is the uncached remainder (1.17.3 reports a
-      // 1000-token prompt with 400 cached as input 600, cache read 400).
-      this.turnInput += inputTokens + cacheReadTokens + cacheWriteTokens;
-      this.turnOutput += outputTokens;
+      // 1000-token prompt with 400 cached as input 600, cache read 400). The
+      // steps of an agent it launched run in a session of their own and are
+      // not printed: the gateway's log has them.
+      const reasoning = asNumber(tokens?.reasoning) ?? 0;
+      this.turn = addTokenCounts(this.turn, {
+        inputTokens: inputTokens + cacheReadTokens + cacheWriteTokens,
+        outputTokens,
+        ...(cacheReadTokens > 0 ? { cachedInputTokens: cacheReadTokens } : {}),
+        ...(cacheWriteTokens > 0
+          ? { cacheWriteInputTokens: cacheWriteTokens }
+          : {}),
+        ...(reasoning > 0 ? { reasoningTokens: reasoning } : {}),
+      });
       if (costUsd !== undefined) {
         this.turnCostUsd = (this.turnCostUsd ?? 0) + costUsd;
       }
