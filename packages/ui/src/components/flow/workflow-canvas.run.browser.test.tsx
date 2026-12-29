@@ -514,9 +514,19 @@ describe('WorkflowCanvas highlights', () => {
     expect(onHighlightChange).toHaveBeenLastCalledWith(
       expect.objectContaining({ nodes: expect.any(Set) }),
     );
-    await userEvent.unhover(no);
-    await waitFor(() => expect(look('__gate:urgent>urgent')).toBe('base'));
-    expect(onHighlightChange).toHaveBeenLastCalledWith(null);
+    // Park the pointer on an empty overlay that covers the viewport: `unhover`
+    // moves it to the body's centre, which can rest on another edge label.
+    const away = document.createElement('div');
+    away.style.cssText =
+      'position:fixed;inset:0;z-index:2147483647;background:transparent';
+    document.body.append(away);
+    try {
+      await userEvent.hover(away);
+      await waitFor(() => expect(look('__gate:urgent>urgent')).toBe('base'));
+      expect(onHighlightChange).toHaveBeenLastCalledWith(null);
+    } finally {
+      away.remove();
+    }
   });
 
   it('brings a node’s own lines forward under the pointer, quieting nothing', async () => {
