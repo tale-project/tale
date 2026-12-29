@@ -1,7 +1,9 @@
 import pkg from '../../../package.json';
-import { preconditionError, usageError } from '../../utils/fail';
+import { ExitCode, preconditionError, usageError } from '../../utils/fail';
+import { emitJson } from '../../utils/json-output';
 import { loadEnv } from '../../utils/load-env';
 import * as logger from '../../utils/logger';
+import { getOutputMode } from '../../utils/output-mode';
 import { confirm as promptConfirm, isInteractive } from '../../utils/prompt';
 import {
   type ServiceName,
@@ -92,6 +94,9 @@ const defaultDeps: RunDeployDeps = {
  * recorded `cliVersion` before any command runs, a bare `tale deploy` can only
  * ever (re)deploy that recorded version — it never needs to write `cliVersion`
  * itself. Moving to a new version is `tale update`'s job.
+ *
+ * A dry run whose preflight would block a real deploy previews the run all the
+ * same, then sets the exit code to `ExitCode.Precondition`.
  */
 export async function runDeploy(
   options: RunDeployOptions,
@@ -197,8 +202,8 @@ export async function runDeploy(
 
   // Catch fixable problems (daemon down, letsencrypt misconfig) before mutating
   // any container, for the host this run serves. Throws on a real deploy;
-  // warns on --dry-run.
-  await deps.runDeployPreflight({
+  // returns what blocks on --dry-run.
+  const preflight = await deps.runDeployPreflight({
     dryRun,
     env: origin
       ? { ...process.env, HOST: origin.host, SITE_URL: origin.siteUrl }
@@ -254,5 +259,13 @@ export async function runDeploy(
     runtime,
     ...(reviewedPlan === undefined ? {} : { plan: reviewedPlan }),
     ...(options.clearSandboxPlacement ? { clearSandboxPlacement: true } : {}),
+    ...(dryRun ? { preflight } : {}),
   });
+
+  if (!dryRun) return;
+  // The Incus deploy prints the envelope itself, with its plan.
+  if (getOutputMode().json && runtime.engine !== 'incus') {
+    emitJson('deploy', { dryRun, version, preflight }, preflight.ok);
+  }
+  if (!preflight.ok) process.exitCode = ExitCode.Precondition;
 }

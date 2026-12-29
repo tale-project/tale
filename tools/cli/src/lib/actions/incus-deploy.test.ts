@@ -444,7 +444,12 @@ describePosix('the first deploy (design 7.2)', () => {
     const stdout = spyOn(process.stdout, 'write').mockImplementation(collect);
     setActiveOutputMode(resolveOutputMode({ json: true }));
     try {
-      await deployOnIncus({ workspace, version: N, dryRun: true });
+      await deployOnIncus({
+        workspace,
+        version: N,
+        dryRun: true,
+        preflight: { ok: false, blocking: [{ message: 'blocked' }] },
+      });
     } finally {
       stdout.mockRestore();
       setActiveOutputMode(resolveOutputMode({}));
@@ -453,6 +458,10 @@ describePosix('the first deploy (design 7.2)', () => {
     expect(setup.fake.volumes.size).toBe(0);
     const printed = lines.join('');
     expect(printed).toContain('instance/platform-blue-1');
+    expect(JSON.parse(printed)).toMatchObject({
+      ok: false,
+      data: { preflight: { ok: false, blocking: [{ message: 'blocked' }] } },
+    });
 
     // The printed envelope is the reviewed plan `--plan <file>` reads.
     const reviewedFile = join(setup.deployDir, 'plan.json');

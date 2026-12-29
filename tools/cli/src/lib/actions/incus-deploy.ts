@@ -130,6 +130,7 @@ import {
   colorProject,
   retireColor,
 } from './color-lifecycle';
+import type { DeployPreflightResult } from './deploy-preflight';
 import {
   backendApiContainer,
   drainBackend,
@@ -193,9 +194,12 @@ export function readWorkspacePlan(file: string): WorkspacePlan {
     );
   }
   const envelope = z.object({ data: z.unknown() }).safeParse(parsed);
-  const plan = workspacePlanSchema.safeParse(
-    envelope.success ? envelope.data.data : parsed,
-  );
+  // A dry run prints its preflight result beside the plan; a real deploy
+  // runs its own preflight, so that field is not part of the review.
+  const plan = workspacePlanSchema
+    .extend({ preflight: z.unknown().optional() })
+    .transform(({ preflight: _preflight, ...reviewed }) => reviewed)
+    .safeParse(envelope.success ? envelope.data.data : parsed);
   if (!plan.success)
     throw preconditionError(
       `The reviewed plan ${file} is no workspace plan of the Incus runtime.`,
@@ -875,6 +879,8 @@ export interface DeployOnIncusOptions {
   /** `--clear-sandbox-placement`: leaving `runtime.incus.sandboxHosts`,
    * delete the spawner's record of each session's host. */
   clearSandboxPlacement?: boolean;
+  /** A dry run's preflight result, printed with its `--json` plan. */
+  preflight?: DeployPreflightResult;
 }
 
 /** The scopes a deploy would apply, planned against the node as it is. */
@@ -963,7 +969,10 @@ export async function deployOnIncus(
       options.dryRun,
     );
     if (options.dryRun) {
-      printPlan(await planDeploy(workspace, versions, currentColor, services));
+      printPlan(
+        await planDeploy(workspace, versions, currentColor, services),
+        options.preflight,
+      );
       if (clearPlacement) await clearSandboxPlacement(runtime, true);
       return;
     }
@@ -1009,7 +1018,10 @@ export async function deployOnIncus(
     options.dryRun,
   );
   if (options.dryRun) {
-    printPlan(await planDeploy(workspace, versions, flip.promoting));
+    printPlan(
+      await planDeploy(workspace, versions, flip.promoting),
+      options.preflight,
+    );
     if (clearPlacement) await clearSandboxPlacement(runtime, true);
     return;
   }
@@ -1094,9 +1106,16 @@ async function snapshotBeforeChange(
   await rotateSnapshots({ prefix, runtime: workspace.runtime });
 }
 
-function printPlan(plan: WorkspacePlan): void {
+function printPlan(
+  plan: WorkspacePlan,
+  preflight?: DeployPreflightResult,
+): void {
   if (getOutputMode().json) {
-    emitJson('deploy', plan);
+    emitJson(
+      'deploy',
+      preflight === undefined ? plan : { ...plan, preflight },
+      preflight?.ok ?? true,
+    );
     return;
   }
   const lines = plan.scopes.flatMap(({ scope, plan: made }) =>

@@ -45,6 +45,9 @@ beforeEach(() => {
 
 afterEach(() => {
   mock.restore();
+  // Bun keeps the last exit code when it is set back to undefined.
+  process.exitCode = 0;
+  setActiveOutputMode(resolveOutputMode({}));
   for (const key of Object.keys(process.env)) {
     if (!(key in savedEnv)) delete process.env[key];
   }
@@ -410,5 +413,54 @@ describe('tale deploy checks the project ID before Docker', () => {
       code: ExitCode.Precondition,
     });
     expect(calls).toEqual({ project: 1, docker: 0 });
+  });
+});
+
+describe('tale deploy --dry-run reports whether a real deploy would pass', () => {
+  /** A dry run with `--json`, over a preflight that finds these issues. */
+  async function dryRun(blocking: { message: string }[]) {
+    writeTaleJson('demo-abc123');
+    await writeDotEnv({});
+    spyOn(logger, 'info').mockImplementation(() => {});
+    const printed: string[] = [];
+    spyOn(process.stdout, 'write').mockImplementation((chunk) => {
+      printed.push(String(chunk));
+      return true;
+    });
+    setActiveOutputMode(resolveOutputMode({ json: true }));
+    const { calls, deps } = stubs();
+    deps.runDeployPreflight = async () => ({
+      ok: blocking.length === 0,
+      blocking,
+    });
+
+    await runDeploy({ dryRun: true }, deps);
+
+    return { calls, envelope: JSON.parse(printed.join('')) as unknown };
+  }
+
+  test('a blocked preflight exits 3 after the preview and says so', async () => {
+    const blocking = [{ message: 'Docker daemon not reachable.' }];
+
+    const { calls, envelope } = await dryRun(blocking);
+
+    expect(process.exitCode).toBe(ExitCode.Precondition);
+    expect(calls.deploy?.dryRun).toBe(true);
+    expect(envelope).toMatchObject({
+      ok: false,
+      command: 'deploy',
+      data: { dryRun: true, preflight: { ok: false, blocking } },
+    });
+  });
+
+  test('a clean preflight exits 0', async () => {
+    const { envelope } = await dryRun([]);
+
+    expect(process.exitCode).toBe(0);
+    expect(envelope).toMatchObject({
+      ok: true,
+      command: 'deploy',
+      data: { dryRun: true, preflight: { ok: true, blocking: [] } },
+    });
   });
 });

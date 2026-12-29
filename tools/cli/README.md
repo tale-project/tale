@@ -91,7 +91,8 @@ tale deploy --dry-run
 tale backup
 ```
 
-`status` and `logs` inspect the deployment. `deploy --dry-run` previews the change;
+`status` and `logs` inspect the deployment. `deploy --dry-run` previews the change
+and exits `3` when its preflight would block a real deploy;
 `backup` creates a snapshot. A backup is only useful when you have tested restoring
 it with the corresponding platform version and encryption secrets.
 

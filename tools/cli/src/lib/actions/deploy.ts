@@ -68,6 +68,7 @@ import {
   retireColor,
   startColor,
 } from './color-lifecycle';
+import type { DeployPreflightResult } from './deploy-preflight';
 import {
   BACKEND_API_LABEL,
   backendApiContainer,
@@ -176,6 +177,8 @@ interface DeployOptions {
    * `runtime.incus.sandboxHosts`, delete the spawner's record of each
    * session's host. */
   clearSandboxPlacement?: boolean;
+  /** A dry run's preflight result, for the `--json` plan on Incus. */
+  preflight?: DeployPreflightResult;
   /** The caller holds the deploy lock already (`tale runtime migrate`). */
   lockHeld?: boolean;
 }
@@ -296,6 +299,9 @@ export async function deploy(options: DeployOptions): Promise<void> {
           ...(options.clearSandboxPlacement
             ? { clearSandboxPlacement: true }
             : {}),
+          ...(options.preflight === undefined
+            ? {}
+            : { preflight: options.preflight }),
         });
         await finish();
         return;

@@ -116,7 +116,7 @@ interface DeployPreflightOptions {
   runtime?: StackRuntime;
 }
 
-interface DeployPreflightResult {
+export interface DeployPreflightResult {
   ok: boolean;
   blocking: PreflightIssue[];
 }
@@ -124,7 +124,8 @@ interface DeployPreflightResult {
 /**
  * Run the deploy preflight. Throws on a blocking failure (so the deploy
  * command exits non-zero before mutating anything); on `dryRun` it reports
- * problems as warnings and never throws.
+ * the problems and returns them without throwing, so the preview still runs.
+ * The caller makes that run fail.
  */
 export async function runDeployPreflight(
   options: DeployPreflightOptions = {},
