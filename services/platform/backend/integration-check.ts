@@ -135,7 +135,10 @@ import { checkRejectedUploadReclaim } from './domains/files/reject-blob.integrat
 import { checkHubFolderWriteRole } from './domains/folders/write-role.integration.ts';
 import { checkImmutableBudgetProjects } from './domains/governance/immutable-projects.integration.ts';
 import { checkProjectBudgets } from './domains/governance/project-budget.integration.ts';
-import { checkUsageMetricsBuckets } from './domains/governance/usage-metrics.integration.ts';
+import {
+  checkUsageBreakdown,
+  checkUsageMetricsBuckets,
+} from './domains/governance/usage-metrics.integration.ts';
 import { checkEmailedAttachments } from './domains/knowledge/attachment-mail.integration.ts';
 import { checkEmbeddingModelChange } from './domains/knowledge/embedding-model.integration.ts';
 import { checkInboundEmailBodies } from './domains/knowledge/message-index.integration.ts';
@@ -67354,6 +67357,7 @@ async function main(): Promise<void> {
         'checkUsageMetricsBuckets',
         () => checkUsageMetricsBuckets(sql, authCtx, record),
       ],
+      ['checkUsageBreakdown', () => checkUsageBreakdown(sql, record)],
       ['checkModelPriceRefresh', () => checkModelPriceRefresh(sql, record)],
       [
         'checkProjectTaskMetrics',

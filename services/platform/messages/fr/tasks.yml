@@ -658,3 +658,14 @@ metrics:
   humanLabel: Humains
   costTrend: Dépenses quotidiennes
   costLabel: Dépenses
+  usage:
+    title: 'Utilisation de l''IA ({days} j)'
+    inputTokens: 'Tokens d''entrée'
+    cached: '{share} en cache'
+    outputTokens: 'Tokens de sortie'
+    requests: '{count, plural, one {# requête} other {# requêtes}}'
+    cost: 'Coût'
+    costDetail: 'Facturé par tes fournisseurs'
+    listCost: 'Aux prix d''OpenRouter'
+    listCostDetail: 'Abonnements compris'
+    note: 'Compte tous les chats, toutes les exécutions d''agents et toutes les automatisations de ce projet. La carte « Dépenses » ci-dessus ne compte que ses agents de tâches.'

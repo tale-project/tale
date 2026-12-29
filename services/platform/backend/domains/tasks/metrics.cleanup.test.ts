@@ -15,6 +15,23 @@ vi.mock('./service.ts', () => ({
 }));
 vi.mock('./metrics.ts', () => ({ getProjectTaskMetrics: vi.fn() }));
 
+const NOTHING = {
+  requests: 0,
+  inputTokens: 0,
+  cachedInputTokens: 0,
+  cacheWriteTokens: 0,
+  outputTokens: 0,
+  reasoningTokens: 0,
+  tokens: 0,
+  costCents: 0,
+  listCostCents: 0,
+};
+const NO_METRICS = {
+  daily: [],
+  previousDaily: [],
+  usage: { current: NOTHING, previous: NOTHING },
+};
+
 describe('project metrics fixture cleanup', () => {
   it.each(['return', 'throw', 'archive throw'] as const)(
     'deletes all created fixture projects when metrics %s',
@@ -56,16 +73,10 @@ describe('project metrics fixture cleanup', () => {
           new Error('metrics read failed'),
         );
       } else {
-        vi.mocked(getProjectTaskMetrics).mockResolvedValue({
-          daily: [],
-          previousDaily: [],
-        });
+        vi.mocked(getProjectTaskMetrics).mockResolvedValue(NO_METRICS);
       }
       if (outcome === 'archive throw') {
-        vi.mocked(getProjectTaskMetrics).mockResolvedValueOnce({
-          daily: [],
-          previousDaily: [],
-        });
+        vi.mocked(getProjectTaskMetrics).mockResolvedValueOnce(NO_METRICS);
       }
       const run = checkProjectTaskMetrics(
         sql as unknown as Sql,

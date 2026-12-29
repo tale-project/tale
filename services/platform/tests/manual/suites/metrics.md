@@ -1,6 +1,6 @@
 # Metrics
 
-> **Prefix** `MET-` · **Reset** none · **Cost** 21 boxes
+> **Prefix** `MET-` · **Reset** none · **Cost** 26 boxes
 
 Exercise the org metrics section under Settings — six tabs (Usage, Feedback,
 Chat health, Harness turns, Automations, Projects), each with the shared
@@ -64,19 +64,26 @@ rollups**, so figures may legitimately lag same-day activity.
   tab strip on the section route.
 - [ ] `MET-F2` · **Usage tab renders** —
   `/dashboard/{org}/settings/metrics/usage` → Header **Usage metrics**
-  (`analytics.usage.title`); four KPI cards **Total Requests / Total Tokens /
-  Total Cost / Active Users** (`analytics.usage.cards.*`); a trend chart
-  section titled by the active metric; tables **Top Assistants**
-  (`analytics.usage.tables.topAgents.title`), **Top Models**, **Top Voice
-  Models**, **Per-User Usage** (`analytics.usage.tables.users.title`) — each
+  (`analytics.usage.title`); six KPI cards **Total requests / Total tokens /
+  Cached input / Total cost / At OpenRouter prices / Active users**
+  (`analytics.usage.cards.*`), three to a row on a wide window; under them the
+  line that names the day the prices were read (`analytics.usage.prices.asOf`)
+  with **Update prices** (`analytics.usage.prices.update`); a trend chart
+  section titled by the active metric; tables **Usage by team**
+  (`analytics.usage.tables.teams.title`), **Usage by project**
+  (`analytics.usage.tables.projects.title`), **Top assistants**
+  (`analytics.usage.tables.topAgents.title`), **Top models**, **Top voice
+  models**, **Per-user usage** (`analytics.usage.tables.users.title`) — each
   showing rows or its empty state (`analytics.usage.empty.title` /
   `…emptyModels.title` / `…emptyVoiceModels.title`)
 - [ ] `MET-F3` · **Usage granularity & metric** — On usage, open **Filter** →
   **Granularity** (`analytics.usage.granularity.label`: Daily/Weekly/Monthly)
   and **Metric** (`analytics.usage.metric.label`: Requests/Tokens/Cost) →
-  Switching the metric re-titles the chart section and (for Tokens) splits the
-  chart into **Input** / **Output** (`analytics.usage.chart.inputTokens` /
-  `…outputTokens`); the picks land in the URL search and survive reload;
+  Switching the metric re-titles the chart section; **Tokens** stacks **New
+  input** / **Cached input** / **Output** (`analytics.usage.chart.newInputTokens`
+  / `…cachedInputTokens` / `…outputTokens`), and **Cost** sets **Cost** beside
+  **At OpenRouter prices** (`analytics.usage.cards.listCost`); the picks land in
+  the URL search and survive reload;
   active drill-down filters render as chips
   (`analytics.usage.filterChips.agent` etc.) with **Clear filters**
   (`analytics.usage.filterChips.clear`)
@@ -189,6 +196,46 @@ rollups**, so figures may legitimately lag same-day activity.
   **Turns**, the summary **Success rate** / **Timeout rate** equal what the
   rows imply, and a turn that ended on the harness's own error or its turn
   limit counts as failed in both.
+- [ ] `MET-F14` · **A team or a project narrows the whole page** — With usage in
+  two teams and two projects, click a row of **Usage by team**
+  (`analytics.usage.tables.teams.title`), then a row of **Usage by project**
+  (`analytics.usage.tables.projects.title`) → the URL gains `team=`, then
+  `project=`, and a chip names each (`analytics.usage.filterChips.team` /
+  `…project`); the cards, the chart and the other tables show that team's
+  figures, then only what it used in that project; the table a filter comes from
+  leaves the page. A reload, and the copied URL opened by a second admin, show
+  the same page; removing a chip brings its table back. The rows **No team**
+  (`analytics.usage.tables.teams.none`) and **Not in a project**
+  (`…projects.none`) do nothing when clicked.
+- [ ] `MET-F15` · **Usage stays with the team it happened in** — Note the rows
+  of two teams in **Usage by team**; move a member who has usage from the first
+  to the second (**Settings → Teams**), then send one chat message as them → the
+  first team's row is unchanged, the second's grows by that message alone, and
+  **Total requests** by one.
+- [ ] `MET-F16` · **A subscription run shows what it would have cost** — With a
+  project agent on a Claude or ChatGPT subscription, or on a sandbox device's
+  own sign-in, start it on a task that has it launch a second agent of its own →
+  within about a minute of its end **Total tokens** rises, **Total cost** does
+  not and **At OpenRouter prices** does; the line under the cards
+  (`analytics.usage.notes.subscription`) names the tokens and that amount, and
+  **Top models** carries both on the model's row. Stop a second run halfway → its
+  tokens are counted too — env-gated: mark **ENVIRONMENT** without a
+  subscription.
+- [ ] `MET-F17` · **Update prices** — More than five minutes after the last
+  reading, click **Update prices** (`analytics.usage.prices.update`) → the
+  button is busy, then the toast **Prices are up to date**
+  (`analytics.usage.prices.updated`) and the line names today; no figure of the
+  days before changes. Keep the backend from reaching `openrouter.ai` and click
+  again after five minutes → `analytics.usage.prices.updateFailed`, once, and the
+  line adds `analytics.usage.prices.failed` with the old date. Restart the
+  backend with `MODEL_PRICE_REFRESH=off` → the button is gone and the line ends
+  in `analytics.usage.prices.off`.
+- [ ] `MET-F18` · **A project's AI usage** — On the Projects tab pick a project
+  with chats and a finished agent run → the page ends in **AI usage**
+  (`tasks.metrics.usage.title`) with **Input tokens**, **Output tokens**,
+  **Cost** and **At OpenRouter prices**; for the same period they equal the
+  project's row under **Usage by project** on the Usage tab, and the note
+  (`tasks.metrics.usage.note`) tells them from the **Spend** card.
 
 ## Boundary & error tests
 

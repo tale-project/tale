@@ -62,12 +62,9 @@ externalTurns:
     empty: No agent runtime turns have run in the selected period.
 usage:
   title: Usage metrics
-  description: Token consumption, requests, and active users over time.
-  cappedNotice: Results are capped because the time range contains too many
-    records. Narrow the range for complete data.
+  description: 'What the organization''s AI use adds up to: tokens, requests and cost, by team, project, model and person.'
   activeUsersTooltip: Users who made AI requests during this period.
   directApi: Direct API
-  connector: Connector
   transcription: Transcription
   tts: Voice output
   embedding: Knowledge indexing and search
@@ -82,26 +79,60 @@ usage:
     tokens: Tokens
     cost: Cost
   cards:
-    totalRequests: Total requests
-    totalTokens: Total tokens
-    totalCost: Total cost
-    activeUsers: Active users
+    totalRequests: 'Total requests'
+    totalTokens: 'Total tokens'
+    totalCost: 'Total cost'
+    totalCostHint: 'What your providers charged. Work on a subscription or a device''s own sign-in costs nothing per call.'
+    listCost: 'At OpenRouter prices'
+    listCostHint: 'What the same tokens cost at OpenRouter''s prices, whichever provider served them. Work on subscriptions and devices counts too, so you see what it would have cost.'
+    cachedInput: 'Cached input'
+    cachedInputHint: 'The share of the input tokens that the provider read from its prompt cache, at a lower price.'
+    activeUsers: 'Active users'
+  notes:
+    subscription: '{tokens} tokens ran on a subscription or a device''s own sign-in. At OpenRouter''s prices they would have cost {cost}.'
+    unpriced: 'OpenRouter has no price for {tokens} tokens. The figures at OpenRouter prices leave them out.'
+    estimated: 'Tale counted {tokens} tokens itself, because the call ended before the provider reported them.'
+    older: 'Cached input, teams, projects and OpenRouter prices are recorded since {date}. Older usage counts toward the teams each person is in today, and at OpenRouter prices with what it cost. A project filter leaves it out.'
+    olderOnly: 'Cached input, teams, projects and OpenRouter prices are recorded from the next AI call on. The usage shown counts toward the teams each person is in today.'
+  prices:
+    asOf: 'Prices from OpenRouter, read on {date}.'
+    none: 'No prices have been read from OpenRouter yet.'
+    failed: 'The last attempt to read newer prices failed. Tale tries again every hour.'
+    off: 'Automatic updates are switched off on this deployment.'
+    update: 'Update prices'
+    updated: 'Prices are up to date'
+    updateFailed: 'Couldn''t read the prices from OpenRouter'
+    updateFailedDescription: 'The prices you have stay in use. Try again later.'
   chart:
-    inputTokens: Input
-    outputTokens: Output
+    newInputTokens: 'New input'
+    cachedInputTokens: 'Cached input'
+    outputTokens: 'Output'
+  columns:
+    requests: 'Requests'
+    tokens: 'Tokens'
+    inputTokens: 'Input tokens'
+    outputTokens: 'Output tokens'
+    cost: 'Cost'
+    listCost: 'At OpenRouter prices'
   tables:
+    teams:
+      title: 'Usage by team'
+      team: 'Team'
+      none: 'No team'
+      deleted: 'Deleted team'
+      note: 'A team''s row counts what its members used while they were in the team. Someone in several teams counts in each, so the rows can add up to more than the total.'
+    projects:
+      title: 'Usage by project'
+      project: 'Project'
+      none: 'Not in a project'
+      deleted: 'Deleted project'
+      note: 'A project''s row counts its chats, agent runs and automations. An automation that serves several projects counts in each.'
     topAgents:
       title: Top assistants
       agent: Assistant
-      requests: Requests
-      tokens: Tokens
-      cost: Cost
     topModels:
       title: Top models
       model: Model
-      requests: Requests
-      tokens: Tokens
-      cost: Cost
     topVoiceModels:
       title: Top voice models
       model: Model
@@ -119,11 +150,9 @@ usage:
         run, or an API key that belongs to a team, a project or the
         organization rather than to a person. Runs that a schedule, a
         webhook, or an event started share the Automations (triggers) row.
-      inputTokens: Input tokens
-      outputTokens: Output tokens
-      requests: Requests
-      cost: Cost
   filterChips:
+    team: 'Team: {value}'
+    project: 'Project: {value}'
     agent: 'Assistant: {value}'
     model: 'Model: {value}'
     provider: 'Provider: {value}'
@@ -134,7 +163,7 @@ usage:
   emptyModels:
     title: No model usage yet
     description: No LLM calls have been recorded for the selected period.
-      Connector and transcription usage is shown under Top Assistants.
+      Transcription usage is shown under Top assistants.
   emptyVoiceModels:
     title: No voice usage yet
     description: No TTS synthesis has been recorded for the selected period.

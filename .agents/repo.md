@@ -797,6 +797,16 @@ xlsx,odt}.ts`) still reach the catch-all as `failed` + `indexer_error` and are r
   books only what the gateway kept (2026-09). Paying it down means a gateway release that keeps
   the usage a cancelled call had reached, then booking the gateway's figure alone in
   `metering.ts`.
+- **Cursor is counted as it reports itself** — its CLI calls Cursor's own service, which no gateway
+  of Tale's sees, and keeps no record of tokens the platform could read as it reads the other
+  runtimes' (`services/platform/lib/harnesses/records.ts`), so a Cursor turn that is stopped before
+  its closing report books no tokens, and the usage guide says so (2026-12). Paying it down means a
+  reader there once the CLI writes its calls down, or its service's usage API behind the credential.
+- **Usage booked before migration 0246 names no teams** — the usage page counts a row whose
+  `billing` is NULL toward the teams its person is in today, and at OpenRouter prices with what it
+  cost (`backend/domains/governance/usage-metrics.ts`), and says so on the page (2026-12). Paying it
+  down means removing that branch, its two notes and the `olderUsage` field once every retained
+  row was booked by an image that writes the column.
 - **Gemini CLI never continues a conversation** — the pinned CLI's `--resume` replays every tool
   result of the recorded session twice (its `toolCalls[].result` and the user record it also
   writes for the same response — google-gemini/gemini-cli#29365, fix PRs open), so the first

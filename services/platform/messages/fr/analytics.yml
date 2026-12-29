@@ -62,13 +62,9 @@ externalTurns:
     empty: Aucun tour d'environnement d'agent n'a tourné sur la période choisie.
 usage:
   title: Métriques d'utilisation
-  description: Consommation de tokens, requêtes et utilisateurs actifs au fil du temps.
-  cappedNotice:
-    Les résultats sont limités car la plage temporelle contient trop
-    d'enregistrements. Réduis la plage pour obtenir des données complètes.
+  description: 'Ce que représente l''utilisation de l''IA dans l''organisation : tokens, requêtes et coût, par équipe, projet, modèle et personne.'
   activeUsersTooltip: Utilisateurs ayant effectué des requêtes IA durant cette période.
   directApi: Appel API direct
-  connector: Connector
   transcription: Transcription
   tts: Sortie vocale
   embedding: Indexation et recherche des connaissances
@@ -83,26 +79,60 @@ usage:
     tokens: Tokens
     cost: Coût
   cards:
-    totalRequests: Requêtes totales
-    totalTokens: Tokens totaux
-    totalCost: Coût total
-    activeUsers: Utilisateurs actifs
+    totalRequests: 'Requêtes totales'
+    totalTokens: 'Tokens totaux'
+    totalCost: 'Coût total'
+    totalCostHint: 'Ce que tes fournisseurs ont facturé. Le travail sur un abonnement ou avec la connexion propre à un appareil ne coûte rien par appel.'
+    listCost: 'Aux prix d''OpenRouter'
+    listCostHint: 'Ce que coûtent les mêmes tokens aux prix d''OpenRouter, quel que soit le fournisseur qui les a traités. Le travail sur abonnement ou sur un appareil compte aussi : tu vois donc ce qu''il aurait coûté.'
+    cachedInput: 'Entrée en cache'
+    cachedInputHint: 'La part des tokens d''entrée que le fournisseur a lus dans son cache de prompts, à un prix plus bas.'
+    activeUsers: 'Utilisateurs actifs'
+  notes:
+    subscription: '{tokens} tokens sont passés par un abonnement ou par la connexion propre à un appareil. Aux prix d''OpenRouter, ils auraient coûté {cost}.'
+    unpriced: 'OpenRouter n''a pas de prix pour {tokens} tokens. Les chiffres aux prix d''OpenRouter ne les comprennent pas.'
+    estimated: 'Tale a compté {tokens} tokens lui-même, parce que l''appel s''est terminé avant que le fournisseur les communique.'
+    older: 'L''entrée en cache, les équipes, les projets et les prix d''OpenRouter sont enregistrés depuis le {date}. L''utilisation plus ancienne compte dans les équipes actuelles de chaque personne et, aux prix d''OpenRouter, pour ce qu''elle a coûté. Un filtre par projet la laisse de côté.'
+    olderOnly: 'L''entrée en cache, les équipes, les projets et les prix d''OpenRouter seront enregistrés à partir du prochain appel à l''IA. L''utilisation affichée compte dans les équipes actuelles de chaque personne.'
+  prices:
+    asOf: 'Prix d''OpenRouter, relevés le {date}.'
+    none: 'Aucun prix d''OpenRouter n''a encore été relevé.'
+    failed: 'Le dernier relevé de prix a échoué. Tale réessaie toutes les heures.'
+    off: 'La mise à jour automatique est désactivée sur ce déploiement.'
+    update: 'Mettre à jour les prix'
+    updated: 'Les prix sont à jour'
+    updateFailed: 'Impossible de relever les prix d''OpenRouter'
+    updateFailedDescription: 'Les prix actuels restent utilisés. Réessaie plus tard.'
   chart:
-    inputTokens: Entrée
-    outputTokens: Sortie
+    newInputTokens: 'Nouvelle entrée'
+    cachedInputTokens: 'Entrée en cache'
+    outputTokens: 'Sortie'
+  columns:
+    requests: 'Requêtes'
+    tokens: 'Tokens'
+    inputTokens: 'Tokens d''entrée'
+    outputTokens: 'Tokens de sortie'
+    cost: 'Coût'
+    listCost: 'Aux prix d''OpenRouter'
   tables:
+    teams:
+      title: 'Utilisation par équipe'
+      team: 'Équipe'
+      none: 'Sans équipe'
+      deleted: 'Équipe supprimée'
+      note: 'La ligne d''une équipe compte ce que ses membres ont utilisé pendant qu''ils en faisaient partie. Une personne dans plusieurs équipes compte dans chacune : la somme des lignes peut donc dépasser le total.'
+    projects:
+      title: 'Utilisation par projet'
+      project: 'Projet'
+      none: 'Hors projet'
+      deleted: 'Projet supprimé'
+      note: 'La ligne d''un projet compte ses chats, ses exécutions d''agents et ses automatisations. Une automatisation qui sert plusieurs projets compte dans chacun.'
     topAgents:
       title: Principaux assistants
       agent: Assistant
-      requests: Requêtes
-      tokens: Tokens
-      cost: Coût
     topModels:
       title: Principaux modèles
       model: Modèle
-      requests: Requêtes
-      tokens: Tokens
-      cost: Coût
     topVoiceModels:
       title: Principaux modèles vocaux
       model: Modèle
@@ -121,11 +151,9 @@ usage:
         un projet ou à l’organisation plutôt qu’à une personne. Les
         exécutions démarrées par une planification, un webhook ou un
         événement partagent la ligne « Automatisations (déclencheurs) ».
-      inputTokens: Tokens d'entrée
-      outputTokens: Tokens de sortie
-      requests: Requêtes
-      cost: Coût
   filterChips:
+    team: 'Équipe : {value}'
+    project: 'Projet : {value}'
     agent: 'Assistant : {value}'
     model: 'Modèle : {value}'
     provider: 'Fournisseur : {value}'
@@ -137,8 +165,8 @@ usage:
     title: Aucune utilisation de modèle
     description:
       Aucun appel LLM n'a été enregistré pour la période sélectionnée.
-      L'utilisation des connectors et des transcriptions est affichée dans
-      Top assistants.
+      L'utilisation des transcriptions est affichée dans Principaux
+      assistants.
   emptyVoiceModels:
     title: Aucune utilisation vocale
     description: Aucune synthèse TTS n'a été enregistrée pour la période sélectionnée.

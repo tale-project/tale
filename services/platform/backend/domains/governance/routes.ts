@@ -31,6 +31,7 @@ import { ContactError } from '../contacts/service.ts';
 import { syncRagDocumentScope } from '../knowledge/service.ts';
 import { readModelApiStanding } from '../model_api/access.ts';
 import { listModelApiModels } from '../model_api/models.ts';
+import { modelPriceStatus } from '../providers/model-prices.ts';
 import {
   describeRuleApiKeys,
   holdsApiKeys,
@@ -304,7 +305,8 @@ export function createGovernanceRoutes(deps: {
     });
   });
 
-  /** Org usage metrics (the metrics page; admin) — the 0.4 fold reused. */
+  /** What the organization used, and what it cost (the usage page; admin),
+   * with the prices its OpenRouter figures come from. */
   app.get('/usage-metrics', async (c) => {
     const denied = requireAdmin(c);
     if (denied) return denied;
@@ -318,21 +320,20 @@ export function createGovernanceRoutes(deps: {
     const granRaw = c.req.query('granularity');
     const granularity =
       granRaw === 'weekly' || granRaw === 'monthly' ? granRaw : 'daily';
-    return c.json(
-      await getOrgUsageMetricsPg(deps.sql, c.get('orgId'), {
+    const filters = Object.fromEntries(
+      (['agentSlug', 'model', 'provider', 'teamId', 'projectId'] as const)
+        .map((name) => [name, c.req.query(name)] as const)
+        .filter(([, value]) => value !== undefined),
+    );
+    const [metrics, prices] = await Promise.all([
+      getOrgUsageMetricsPg(deps.sql, c.get('orgId'), {
         periodDays,
         granularity,
-        ...(c.req.query('agentSlug') !== undefined
-          ? { agentSlug: c.req.query('agentSlug') ?? '' }
-          : {}),
-        ...(c.req.query('model') !== undefined
-          ? { model: c.req.query('model') ?? '' }
-          : {}),
-        ...(c.req.query('provider') !== undefined
-          ? { provider: c.req.query('provider') ?? '' }
-          : {}),
+        ...filters,
       }),
-    );
+      modelPriceStatus(deps.sql),
+    ]);
+    return c.json({ ...metrics, prices });
   });
 
   /**

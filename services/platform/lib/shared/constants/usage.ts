@@ -124,10 +124,6 @@ export function isDirectApiSlug(slug: string): boolean {
   return slug === DIRECT_API_AGENT_SLUG;
 }
 
-export function isConnectorSlug(slug: string): boolean {
-  return slug === CONNECTOR_SLUG;
-}
-
 export function isTranscriptionSlug(slug: string): boolean {
   return slug === TRANSCRIPTION_SLUG;
 }
@@ -145,7 +141,7 @@ export function isEmbeddingSlug(slug: string): boolean {
 export function isSyntheticAgentSlug(slug: string): boolean {
   return (
     isDirectApiSlug(slug) ||
-    isConnectorSlug(slug) ||
+    slug === CONNECTOR_SLUG ||
     isTranscriptionSlug(slug) ||
     isTtsSlug(slug) ||
     isEmbeddingSlug(slug)

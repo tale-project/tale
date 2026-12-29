@@ -69,6 +69,8 @@ const USAGE_KEYS = [
   'agentSlug',
   'model',
   'provider',
+  'teamId',
+  'projectId',
 ] as const;
 const FEEDBACK_STATS_KEYS = [
   'periodDays',

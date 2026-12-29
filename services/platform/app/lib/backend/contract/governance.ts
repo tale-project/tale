@@ -10,6 +10,7 @@
 import type { PolicyType } from '@tale/shared/schemas/governance';
 
 import type { RetentionCategory } from '@/lib/shared/schemas/retention';
+import type { UsageReportResponse } from '@/lib/shared/usage-metrics';
 
 /** One row of the competence register (`GET /governance/competences`) —
  * revoked and expired grants included, because the register is the audit
@@ -764,73 +765,13 @@ export interface GovernanceContract {
       agentSlug?: string;
       model?: string;
       provider?: string;
+      teamId?: string;
+      projectId?: string;
       organizationId: string;
       granularity: 'daily' | 'weekly' | 'monthly';
       periodDays: 7 | 30 | 90;
     };
-    returns: {
-      summary: {
-        totalRequests: number;
-        totalInputTokens: number;
-        totalOutputTokens: number;
-        totalTokens: number;
-        totalCostCents: number;
-        activeUsers: number;
-        capped: boolean;
-      };
-      previousSummary: {
-        totalRequests: number;
-        totalTokens: number;
-        totalCostCents: number;
-        activeUsers: number;
-      };
-      series: Array<{
-        periodKey: string;
-        requests: number;
-        inputTokens: number;
-        outputTokens: number;
-        tokens: number;
-        costCents: number;
-      }>;
-      topAgents: Array<{
-        agentSlug: string;
-        displayName?: string;
-        requests: number;
-        tokens: number;
-        costCents: number;
-      }>;
-      topModels: Array<{
-        provider: string;
-        model: string;
-        requests: number;
-        tokens: number;
-        costCents: number;
-      }>;
-      topVoiceModels: Array<{
-        provider: string;
-        model: string;
-        requests: number;
-        characters: number;
-        costCents: number;
-      }>;
-      users: Array<{
-        userId: string;
-        displayName: string;
-        teamId: null | string;
-        inputTokens: number;
-        outputTokens: number;
-        tokens: number;
-        costCents: number;
-        requests: number;
-        /** Set when the row is an API key's own identity, not a person:
-         * the team, project or organization the key belongs to. */
-        apiKey?: {
-          kind: 'team' | 'project' | 'organization';
-          teamName: string | null;
-          projectName: string | null;
-        };
-      }>;
-    };
+    returns: UsageReportResponse;
   };
   'governance/queries:getPendingRetentionChange': {
     kind: 'query';

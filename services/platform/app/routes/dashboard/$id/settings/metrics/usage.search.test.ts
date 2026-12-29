@@ -8,11 +8,15 @@ describe('usage report URL state', () => {
       period: '90',
       granularity: 'weekly',
       metric: 'cost',
+      team: 'team-1',
+      project: 'project-1',
     });
     expect(usageSearchSchema.parse(Object.fromEntries(params))).toEqual({
       period: '90',
       granularity: 'weekly',
       metric: 'cost',
+      team: 'team-1',
+      project: 'project-1',
     });
   });
 
@@ -22,6 +26,8 @@ describe('usage report URL state', () => {
         period: 7,
         granularity: 'never',
         metric: 'wrong',
+        team: '',
+        project: 7,
       }),
     ).toEqual({ period: '7', granularity: 'daily', metric: 'tokens' });
     expect(usageSearchSchema.parse({})).toEqual({});

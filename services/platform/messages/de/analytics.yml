@@ -62,13 +62,9 @@ externalTurns:
     empty: Im gewählten Zeitraum ist keine Runde der Agent-Laufzeit gelaufen.
 usage:
   title: Nutzungs-Metriken
-  description: Tokenverbrauch, Anfragen und aktive Benutzer im Zeitverlauf.
-  cappedNotice:
-    Ergebnisse sind begrenzt, weil der Zeitraum zu viele Datensätze
-    enthält. Verringere den Zeitraum für vollständige Daten.
+  description: 'Was die KI-Nutzung der Organisation ausmacht: Tokens, Anfragen und Kosten, nach Team, Projekt, Modell und Person.'
   activeUsersTooltip: Benutzer, die in diesem Zeitraum KI-Anfragen gestellt haben.
   directApi: Direkter API-Aufruf
-  connector: Connector
   transcription: Transkription
   tts: Sprachausgabe
   embedding: Wissensindexierung und -suche
@@ -83,26 +79,60 @@ usage:
     tokens: Tokens
     cost: Kosten
   cards:
-    totalRequests: Anfragen gesamt
-    totalTokens: Tokens gesamt
-    totalCost: Kosten gesamt
-    activeUsers: Aktive Benutzer
+    totalRequests: 'Anfragen gesamt'
+    totalTokens: 'Tokens gesamt'
+    totalCost: 'Kosten gesamt'
+    totalCostHint: 'Was deine Anbieter berechnet haben. Arbeit über ein Abonnement oder die eigene Anmeldung eines Geräts kostet pro Aufruf nichts.'
+    listCost: 'Zu OpenRouter-Preisen'
+    listCostHint: 'Was dieselben Tokens zu den Preisen von OpenRouter kosten, egal welcher Anbieter sie verarbeitet hat. Arbeit über Abonnements und Geräte zählt mit, du siehst also, was sie gekostet hätte.'
+    cachedInput: 'Eingabe aus dem Cache'
+    cachedInputHint: 'Der Anteil der Eingabe-Tokens, die der Anbieter zu einem niedrigeren Preis aus seinem Prompt-Cache gelesen hat.'
+    activeUsers: 'Aktive Benutzer'
+  notes:
+    subscription: '{tokens} Tokens liefen über ein Abonnement oder die eigene Anmeldung eines Geräts. Zu den Preisen von OpenRouter hätten sie {cost} gekostet.'
+    unpriced: 'Für {tokens} Tokens hat OpenRouter keinen Preis. In den Zahlen zu OpenRouter-Preisen fehlen sie.'
+    estimated: '{tokens} Tokens hat Tale selbst gezählt, weil der Aufruf endete, bevor der Anbieter sie gemeldet hat.'
+    older: 'Eingaben aus dem Cache, Teams, Projekte und OpenRouter-Preise werden seit dem {date} erfasst. Ältere Nutzung zählt bei den Teams, in denen die Person heute ist, und zu OpenRouter-Preisen mit dem, was sie gekostet hat. Ein Projektfilter lässt sie weg.'
+    olderOnly: 'Eingaben aus dem Cache, Teams, Projekte und OpenRouter-Preise werden ab dem nächsten KI-Aufruf erfasst. Die angezeigte Nutzung zählt bei den Teams, in denen die Person heute ist.'
+  prices:
+    asOf: 'Preise von OpenRouter, abgerufen am {date}.'
+    none: 'Es wurden noch keine Preise von OpenRouter abgerufen.'
+    failed: 'Der letzte Abruf neuerer Preise ist fehlgeschlagen. Tale versucht es jede Stunde erneut.'
+    off: 'Die automatische Aktualisierung ist in diesem Deployment ausgeschaltet.'
+    update: 'Preise aktualisieren'
+    updated: 'Die Preise sind aktuell'
+    updateFailed: 'Die Preise konnten nicht von OpenRouter abgerufen werden'
+    updateFailedDescription: 'Die bisherigen Preise gelten weiter. Versuche es später erneut.'
   chart:
-    inputTokens: Eingabe
-    outputTokens: Ausgabe
+    newInputTokens: 'Neue Eingabe'
+    cachedInputTokens: 'Eingabe aus dem Cache'
+    outputTokens: 'Ausgabe'
+  columns:
+    requests: 'Anfragen'
+    tokens: 'Tokens'
+    inputTokens: 'Eingabe-Tokens'
+    outputTokens: 'Ausgabe-Tokens'
+    cost: 'Kosten'
+    listCost: 'Zu OpenRouter-Preisen'
   tables:
+    teams:
+      title: 'Nutzung pro Team'
+      team: 'Team'
+      none: 'Kein Team'
+      deleted: 'Gelöschtes Team'
+      note: 'Die Zeile eines Teams zählt, was seine Mitglieder genutzt haben, während sie im Team waren. Wer in mehreren Teams ist, zählt in jedem, deshalb können die Zeilen zusammen mehr ergeben als die Gesamtzahl.'
+    projects:
+      title: 'Nutzung pro Projekt'
+      project: 'Projekt'
+      none: 'Ohne Projekt'
+      deleted: 'Gelöschtes Projekt'
+      note: 'Die Zeile eines Projekts zählt seine Chats, Agentenläufe und Automatisierungen. Eine Automatisierung für mehrere Projekte zählt in jedem.'
     topAgents:
       title: Top-Assistenten
       agent: Assistent
-      requests: Anfragen
-      tokens: Tokens
-      cost: Kosten
     topModels:
       title: Top-Modelle
       model: Modell
-      requests: Anfragen
-      tokens: Tokens
-      cost: Kosten
     topVoiceModels:
       title: Top-Sprachmodelle
       model: Modell
@@ -121,11 +151,9 @@ usage:
         Team, einem Projekt oder der Organisation gehört statt einer Person.
         Läufe, die ein Zeitplan, ein Webhook oder ein Ereignis gestartet hat,
         teilen sich die Zeile „Automatisierungen (Trigger)“.
-      inputTokens: Eingabe-Tokens
-      outputTokens: Ausgabe-Tokens
-      requests: Anfragen
-      cost: Kosten
   filterChips:
+    team: 'Team: {value}'
+    project: 'Projekt: {value}'
     agent: 'Assistent: {value}'
     model: 'Modell: {value}'
     provider: 'Anbieter: {value}'
@@ -137,8 +165,7 @@ usage:
     title: Noch keine Modellnutzung
     description:
       Für den ausgewählten Zeitraum wurden keine LLM-Aufrufe erfasst.
-      Connector- und Transkriptionsnutzung wird unter Top-Assistenten
-      angezeigt.
+      Transkriptionsnutzung wird unter Top-Assistenten angezeigt.
   emptyVoiceModels:
     title: Noch keine Sprachnutzung
     description: Für den ausgewählten Zeitraum wurde keine TTS-Synthese erfasst.

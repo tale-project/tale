@@ -7,21 +7,14 @@ import type { ColumnDef, Row } from '@tanstack/react-table';
 import { BarChart3 } from 'lucide-react';
 import { useCallback, useMemo } from 'react';
 
-import { useFormatNumber } from '@/app/hooks/use-format-number';
 import { useT } from '@/lib/i18n/client';
+import type { UsageTopModel } from '@/lib/shared/usage-metrics';
 
 import { DrilldownButton } from '../components/drilldown-button';
-
-export interface TopModelRow {
-  provider: string;
-  model: string;
-  requests: number;
-  tokens: number;
-  costCents: number;
-}
+import { useUsageFigureColumns } from './usage-figure-columns';
 
 interface TopModelsTableProps {
-  rows: TopModelRow[];
+  rows: UsageTopModel[];
   isLoading: boolean;
   onSelectModel: (model: string) => void;
 }
@@ -32,16 +25,16 @@ export function TopModelsTable({
   onSelectModel,
 }: TopModelsTableProps) {
   const { t } = useT('analytics');
-  const { formatNumber, formatCostCents } = useFormatNumber();
+  const figures = useUsageFigureColumns<UsageTopModel>('sum');
 
   const handleRowClick = useCallback(
-    (row: Row<TopModelRow>) => {
+    (row: Row<UsageTopModel>) => {
       onSelectModel(row.original.model);
     },
     [onSelectModel],
   );
 
-  const columns = useMemo<ColumnDef<TopModelRow>[]>(
+  const columns = useMemo<ColumnDef<UsageTopModel>[]>(
     () => [
       {
         id: 'model',
@@ -59,46 +52,9 @@ export function TopModelsTable({
         ),
         size: 260,
       },
-      {
-        id: 'requests',
-        header: () => (
-          <div className="text-right">
-            {t('usage.tables.topModels.requests')}
-          </div>
-        ),
-        cell: ({ row }) => (
-          <div className="text-right font-mono text-xs">
-            {formatNumber(row.original.requests)}
-          </div>
-        ),
-        meta: { align: 'right' as const },
-      },
-      {
-        id: 'tokens',
-        header: () => (
-          <div className="text-right">{t('usage.tables.topModels.tokens')}</div>
-        ),
-        cell: ({ row }) => (
-          <div className="text-right font-mono text-xs">
-            {formatNumber(row.original.tokens)}
-          </div>
-        ),
-        meta: { align: 'right' as const },
-      },
-      {
-        id: 'cost',
-        header: () => (
-          <div className="text-right">{t('usage.tables.topModels.cost')}</div>
-        ),
-        cell: ({ row }) => (
-          <div className="text-right font-mono text-xs">
-            {formatCostCents(row.original.costCents)}
-          </div>
-        ),
-        meta: { align: 'right' as const },
-      },
+      ...figures,
     ],
-    [t, formatNumber, formatCostCents, onSelectModel],
+    [t, figures, onSelectModel],
   );
 
   return (

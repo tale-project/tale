@@ -7,31 +7,21 @@ import type { ColumnDef, Row } from '@tanstack/react-table';
 import { BarChart3 } from 'lucide-react';
 import { useCallback, useMemo } from 'react';
 
-import { useFormatNumber } from '@/app/hooks/use-format-number';
 import { useT } from '@/lib/i18n/client';
 import {
   isDirectApiSlug,
-  isConnectorSlug,
   isSyntheticAgentSlug,
   isEmbeddingSlug,
   isTranscriptionSlug,
   isTtsSlug,
 } from '@/lib/shared/constants/usage';
+import type { UsageTopAgent } from '@/lib/shared/usage-metrics';
 
 import { DrilldownButton } from '../components/drilldown-button';
-
-export interface TopAgentRow {
-  agentSlug: string;
-  /** The name the backend resolved for a slug that is an id (a project
-   * agent); the slug itself is shown when there is none. */
-  displayName?: string;
-  requests: number;
-  tokens: number;
-  costCents: number;
-}
+import { useUsageFigureColumns } from './usage-figure-columns';
 
 interface TopAgentsTableProps {
-  rows: TopAgentRow[];
+  rows: UsageTopAgent[];
   isLoading: boolean;
   onSelectAgent: (agentSlug: string) => void;
 }
@@ -42,12 +32,11 @@ export function TopAgentsTable({
   onSelectAgent,
 }: TopAgentsTableProps) {
   const { t } = useT('analytics');
-  const { formatNumber, formatCostCents } = useFormatNumber();
+  const figures = useUsageFigureColumns<UsageTopAgent>('sum');
 
   const resolveName = useCallback(
     (slug: string): string => {
       if (isDirectApiSlug(slug)) return t('usage.directApi');
-      if (isConnectorSlug(slug)) return t('usage.connector');
       if (isTranscriptionSlug(slug)) return t('usage.transcription');
       // Reached when a TTS row has no real assistant slug (thread without
       // an attached agent) and falls back to the `__tts__` sentinel.
@@ -62,7 +51,7 @@ export function TopAgentsTable({
   );
 
   const handleRowClick = useCallback(
-    (row: Row<TopAgentRow>) => {
+    (row: Row<UsageTopAgent>) => {
       const slug = row.original.agentSlug;
       if (!isSyntheticAgentSlug(slug)) onSelectAgent(slug);
     },
@@ -74,14 +63,14 @@ export function TopAgentsTable({
   // clickable. tailwind-merge resolves cursor-default over the row-wide
   // cursor-pointer applied by DataTable when onRowClick is set.
   const rowClassName = useCallback(
-    (row: Row<TopAgentRow>) =>
+    (row: Row<UsageTopAgent>) =>
       isSyntheticAgentSlug(row.original.agentSlug)
         ? 'cursor-default hover:bg-transparent'
         : '',
     [],
   );
 
-  const columns = useMemo<ColumnDef<TopAgentRow>[]>(
+  const columns = useMemo<ColumnDef<UsageTopAgent>[]>(
     () => [
       {
         id: 'agent',
@@ -108,46 +97,9 @@ export function TopAgentsTable({
           ),
         size: 260,
       },
-      {
-        id: 'requests',
-        header: () => (
-          <div className="text-right">
-            {t('usage.tables.topAgents.requests')}
-          </div>
-        ),
-        cell: ({ row }) => (
-          <div className="text-right font-mono text-xs">
-            {formatNumber(row.original.requests)}
-          </div>
-        ),
-        meta: { align: 'right' as const },
-      },
-      {
-        id: 'tokens',
-        header: () => (
-          <div className="text-right">{t('usage.tables.topAgents.tokens')}</div>
-        ),
-        cell: ({ row }) => (
-          <div className="text-right font-mono text-xs">
-            {formatNumber(row.original.tokens)}
-          </div>
-        ),
-        meta: { align: 'right' as const },
-      },
-      {
-        id: 'cost',
-        header: () => (
-          <div className="text-right">{t('usage.tables.topAgents.cost')}</div>
-        ),
-        cell: ({ row }) => (
-          <div className="text-right font-mono text-xs">
-            {formatCostCents(row.original.costCents)}
-          </div>
-        ),
-        meta: { align: 'right' as const },
-      },
+      ...figures,
     ],
-    [t, resolveName, formatNumber, formatCostCents, onSelectAgent],
+    [t, resolveName, figures, onSelectAgent],
   );
 
   return (

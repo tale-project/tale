@@ -7,6 +7,8 @@ import {
   utcDateKey,
   utcDayStart,
 } from '../../../lib/shared/metrics-window.ts';
+import type { ProjectUsage } from '../../../lib/shared/usage-metrics.ts';
+import { readProjectUsage } from '../governance/usage-metrics.ts';
 import {
   loadProjectOrThrow,
   type ProjectAuthContext,
@@ -96,6 +98,12 @@ export interface ProjectTaskMetrics {
   daily: ProjectMetricsDay[];
   /** The equal-length window before `daily`, oldest first. */
   previousDaily: ProjectMetricsDay[];
+}
+
+/** The page's whole read: the board's figures, and the AI usage of the
+ * project's chats, agent runs and automations from the usage ledger. */
+export interface ProjectMetrics extends ProjectTaskMetrics {
+  usage: ProjectUsage;
 }
 
 /** A task as the fold reads it (every project task, newest first). */
@@ -507,15 +515,25 @@ export async function getProjectTaskMetrics(
   auth: ProjectAuthContext,
   projectId: string,
   args: { periodDays: ProjectMetricsPeriodDays },
-): Promise<ProjectTaskMetrics> {
+): Promise<ProjectMetrics> {
   const project = await loadProjectOrThrow(sql, projectId);
   assertTaskReadable(project, auth);
   const now = Date.now();
-  const sources = await loadProjectMetricsSources(
-    sql,
-    project.organizationId,
-    projectId,
-    projectMetricsScanStart(args.periodDays, now),
-  );
-  return foldProjectTaskMetrics(sources, { periodDays: args.periodDays, now });
+  const [sources, usage] = await Promise.all([
+    loadProjectMetricsSources(
+      sql,
+      project.organizationId,
+      projectId,
+      projectMetricsScanStart(args.periodDays, now),
+    ),
+    readProjectUsage(sql, {
+      organizationId: project.organizationId,
+      projectId,
+      periodDays: args.periodDays,
+    }),
+  ]);
+  return {
+    ...foldProjectTaskMetrics(sources, { periodDays: args.periodDays, now }),
+    usage,
+  };
 }

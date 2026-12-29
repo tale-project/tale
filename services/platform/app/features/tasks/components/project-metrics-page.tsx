@@ -35,6 +35,8 @@ import type { ReturnsOf } from '@/app/lib/backend/contract';
 import { readStateOf } from '@/app/lib/backend/read-state';
 import { useT } from '@/lib/i18n/client';
 
+import { ProjectUsageSection } from './project-usage-section';
+
 type ProjectMetricsDay =
   ReturnsOf<'tasks/queries:getProjectTaskMetrics'>['daily'][number];
 
@@ -524,6 +526,13 @@ export function ProjectMetricsPage({
                   </ChartCard>
                 </Grid>
               </div>
+
+              {data?.usage !== undefined && (
+                <ProjectUsageSection
+                  usage={data.usage}
+                  periodDays={periodDays}
+                />
+              )}
             </>
           )}
         </MetricsLayout>

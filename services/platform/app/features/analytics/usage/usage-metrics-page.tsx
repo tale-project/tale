@@ -1,6 +1,5 @@
 'use client';
 
-import { Alert } from '@tale/ui/alert';
 import { CatalogLoadError } from '@tale/ui/catalog/catalog-view';
 import {
   MetricsFilterChips,
@@ -13,7 +12,6 @@ import {
 } from '@tale/ui/metrics/metrics-period';
 import { MetricsPeriodSelect } from '@tale/ui/metrics/metrics-period-select';
 import { Skeletonize } from '@tale/ui/skeleton-context';
-import { AlertTriangle } from 'lucide-react';
 import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { useBackendQuery } from '@/app/hooks/use-backend-query';
@@ -25,6 +23,8 @@ import { useT } from '@/lib/i18n/client';
 import { TopAgentsTable } from './top-agents-table';
 import { TopModelsTable } from './top-models-table';
 import { TopVoiceModelsTable } from './top-voice-models-table';
+import { UsageNotes } from './usage-notes';
+import { UsageScopeTable, type UsageScopeRow } from './usage-scope-table';
 import { UsageSummaryCards } from './usage-summary-cards';
 import {
   UsageTrendChart,
@@ -33,6 +33,12 @@ import {
 } from './usage-trend-chart';
 import { UsersTable } from './users-table';
 
+/** The team and the project the page is narrowed to. */
+export interface UsageScope {
+  teamId?: string;
+  projectId?: string;
+}
+
 export interface UsageMetricsPageProps {
   organizationId: string;
   /** Controlled period (e.g. from the route's `?period=`); when provided with
@@ -40,9 +46,13 @@ export interface UsageMetricsPageProps {
   periodDays?: MetricsPeriodDays;
   granularity?: UsageGranularity;
   metric?: UsageMetric;
+  /** Held by the caller like the period, so a link can open the page on one
+   * team or project; with `onChangeScope`. */
+  scope?: UsageScope;
   onChangeGranularity?: (granularity: UsageGranularity) => void;
   onChangeMetric?: (metric: UsageMetric) => void;
   onChangePeriod?: (period: MetricsPeriodDays) => void;
+  onChangeScope?: (scope: UsageScope) => void;
 }
 
 type UsageMetricsData =
@@ -50,6 +60,7 @@ type UsageMetricsData =
   | undefined;
 
 interface UsageMetricsPageViewProps {
+  organizationId: string;
   /** Resolved metrics payload; `undefined` while loading (masked by the
    *  enclosing `<Skeletonize>` — cards/chart/tables stand in at full height). */
   data: UsageMetricsData;
@@ -66,12 +77,16 @@ interface UsageMetricsPageViewProps {
   agentSlug: string | undefined;
   model: string | undefined;
   provider: string | undefined;
+  teamId: string | undefined;
+  projectId: string | undefined;
   onPeriod: (v: string) => void;
   onGranularity: (v: string) => void;
   onMetric: (v: string) => void;
   onSelectAgent: (slug: string | undefined) => void;
   onSelectModel: (model: string | undefined) => void;
   onSelectProvider: (provider: string | undefined) => void;
+  onSelectTeam: (teamId: string | undefined) => void;
+  onSelectProject: (projectId: string | undefined) => void;
   onClearAll: () => void;
 }
 
@@ -80,10 +95,11 @@ interface UsageMetricsPageViewProps {
 // container) and as its own skeleton (wrapped in `<Skeletonize>`), so the
 // loading and loaded layouts are the SAME tree and cannot drift. The
 // skeleton-aware leaves (Select, Badge, Button) auto-mask; the summary cards
-// mask their numeric values; the chart reserves its `h-72` plot; the four
+// mask their numeric values; the chart reserves its `h-72` plot; the
 // DataTables render skeleton rows from `isLoading`.
 // =============================================================================
 function UsageMetricsPageView({
+  organizationId,
   data,
   isLoading,
   readFailure,
@@ -94,12 +110,16 @@ function UsageMetricsPageView({
   agentSlug,
   model,
   provider,
+  teamId,
+  projectId,
   onPeriod,
   onGranularity,
   onMetric,
   onSelectAgent,
   onSelectModel,
   onSelectProvider,
+  onSelectTeam,
+  onSelectProject,
   onClearAll,
 }: UsageMetricsPageViewProps) {
   const { t } = useT('analytics');
@@ -121,14 +141,65 @@ function UsageMetricsPageView({
     [t],
   );
 
-  const summary = data?.summary;
   const series = data?.series ?? [];
+  const teams = useMemo<UsageScopeRow[]>(
+    () =>
+      (data?.teams ?? []).map((row) =>
+        Object.assign({}, row, {
+          id: row.teamId,
+          label:
+            row.name ??
+            t(
+              row.teamId === null
+                ? 'usage.tables.teams.none'
+                : 'usage.tables.teams.deleted',
+            ),
+        }),
+      ),
+    [data?.teams, t],
+  );
+  const projects = useMemo<UsageScopeRow[]>(
+    () =>
+      (data?.projects ?? []).map((row) =>
+        Object.assign({}, row, {
+          id: row.projectId,
+          label:
+            row.name ??
+            t(
+              row.projectId === null
+                ? 'usage.tables.projects.none'
+                : 'usage.tables.projects.deleted',
+            ),
+        }),
+      ),
+    [data?.projects, t],
+  );
   const topAgents = data?.topAgents ?? [];
   const topModels = data?.topModels ?? [];
   const topVoiceModels = data?.topVoiceModels ?? [];
   const users = data?.users ?? [];
 
+  const narrowedTo = data?.narrowedTo;
   const filterChips: MetricsFilterChip[] = [];
+  if (teamId !== undefined)
+    filterChips.push({
+      key: 'team',
+      label: t('usage.filterChips.team', {
+        value: scopeName(narrowedTo?.teamName, t('usage.tables.teams.deleted')),
+      }),
+      onClear: () => onSelectTeam(undefined),
+    });
+  if (projectId !== undefined)
+    filterChips.push({
+      key: 'project',
+      label: t('usage.filterChips.project', {
+        value: scopeName(
+          narrowedTo?.projectName,
+          t('usage.tables.projects.deleted'),
+        ),
+      }),
+      onClear: () => onSelectProject(undefined),
+    });
   if (agentSlug !== undefined)
     filterChips.push({
       key: 'agent',
@@ -184,36 +255,53 @@ function UsageMetricsPageView({
           clearAllLabel={t('usage.filterChips.clear')}
         />
       }
-      notice={
-        readFailure || summary?.capped ? (
-          <>
-            {readFailure}
-            {summary?.capped ? (
-              <Alert
-                variant="warning"
-                icon={AlertTriangle}
-                title={t('usage.cappedNotice')}
-              />
-            ) : null}
-          </>
-        ) : undefined
-      }
+      notice={readFailure}
     >
       {unavailable ? null : (
         <>
           <UsageSummaryCards
-            totalRequests={summary?.totalRequests ?? 0}
-            totalTokens={summary?.totalTokens ?? 0}
-            totalCostCents={summary?.totalCostCents ?? 0}
-            activeUsers={summary?.activeUsers ?? 0}
+            summary={data?.summary}
             previous={data?.previousSummary}
           />
+
+          {data !== undefined && (
+            <UsageNotes
+              organizationId={organizationId}
+              summary={data.summary}
+              olderUsage={data.olderUsage}
+              prices={data.prices}
+            />
+          )}
 
           <UsageTrendChart
             series={series}
             metric={metric}
             granularity={granularity}
           />
+
+          {/* Narrowed to one team, a table of teams would list that one and
+              the others its people are in too; the same for projects. */}
+          {teamId === undefined && (
+            <UsageScopeTable
+              title={t('usage.tables.teams.title')}
+              nameHeader={t('usage.tables.teams.team')}
+              note={t('usage.tables.teams.note')}
+              rows={teams}
+              isLoading={isLoading}
+              onSelect={onSelectTeam}
+            />
+          )}
+
+          {projectId === undefined && (
+            <UsageScopeTable
+              title={t('usage.tables.projects.title')}
+              nameHeader={t('usage.tables.projects.project')}
+              note={t('usage.tables.projects.note')}
+              rows={projects}
+              isLoading={isLoading}
+              onSelect={onSelectProject}
+            />
+          )}
 
           <TopAgentsTable
             rows={topAgents}
@@ -240,6 +328,11 @@ function UsageMetricsPageView({
   );
 }
 
+/** A filter's team or project by name: still being read, or gone. */
+function scopeName(name: string | null | undefined, gone: string): string {
+  return name === undefined ? '…' : (name ?? gone);
+}
+
 // =============================================================================
 // Container — owns the filter/period state and the metrics query. Wraps the
 // plain view in `<Skeletonize>` so the same tree renders the skeleton while
@@ -251,8 +344,10 @@ export function UsageMetricsPage({
   onChangePeriod,
   granularity: granularityProp,
   metric: metricProp,
+  scope: scopeProp,
   onChangeGranularity,
   onChangeMetric,
+  onChangeScope,
 }: UsageMetricsPageProps) {
   const { t } = useT('analytics');
 
@@ -267,6 +362,9 @@ export function UsageMetricsPage({
   const [agentSlug, setAgentSlug] = useState<string | undefined>(undefined);
   const [model, setModel] = useState<string | undefined>(undefined);
   const [provider, setProvider] = useState<string | undefined>(undefined);
+  const [internalScope, setInternalScope] = useState<UsageScope>({});
+  const { teamId, projectId } = scopeProp ?? internalScope;
+  const setScope = onChangeScope ?? setInternalScope;
 
   const usage = useBackendQuery(
     'governance/queries:getOrgUsageMetrics',
@@ -277,6 +375,8 @@ export function UsageMetricsPage({
       agentSlug,
       model,
       provider,
+      teamId,
+      projectId,
     },
     { enabled: !!organizationId },
   );
@@ -327,7 +427,16 @@ export function UsageMetricsPage({
     setAgentSlug(undefined);
     setModel(undefined);
     setProvider(undefined);
-  }, []);
+    setScope({});
+  }, [setScope]);
+  const selectTeam = useCallback(
+    (next: string | undefined) => setScope({ teamId: next, projectId }),
+    [setScope, projectId],
+  );
+  const selectProject = useCallback(
+    (next: string | undefined) => setScope({ teamId, projectId: next }),
+    [setScope, teamId],
+  );
 
   return (
     <div
@@ -344,6 +453,7 @@ export function UsageMetricsPage({
         label={t('usage.title')}
       >
         <UsageMetricsPageView
+          organizationId={organizationId}
           data={data}
           isLoading={isLoading}
           readFailure={
@@ -366,12 +476,16 @@ export function UsageMetricsPage({
           agentSlug={agentSlug}
           model={model}
           provider={provider}
+          teamId={teamId}
+          projectId={projectId}
           onPeriod={handlePeriod}
           onGranularity={handleGranularity}
           onMetric={handleMetric}
           onSelectAgent={setAgentSlug}
           onSelectModel={setModel}
           onSelectProvider={setProvider}
+          onSelectTeam={selectTeam}
+          onSelectProject={selectProject}
           onClearAll={clearAll}
         />
       </Skeletonize>

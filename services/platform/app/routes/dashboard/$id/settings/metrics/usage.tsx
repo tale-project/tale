@@ -6,7 +6,10 @@ import {
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useCallback } from 'react';
 
-import { UsageMetricsPage } from '@/app/features/analytics/usage/usage-metrics-page';
+import {
+  UsageMetricsPage,
+  type UsageScope,
+} from '@/app/features/analytics/usage/usage-metrics-page';
 import { usageSearchSchema } from '@/app/features/analytics/usage/usage-metrics-search';
 import type {
   UsageGranularity,
@@ -20,12 +23,14 @@ export const Route = createFileRoute('/dashboard/$id/settings/metrics/usage')({
   loaderDeps: ({ search }) => ({
     periodDays: parseMetricsPeriodDays(search.period),
     granularity: search.granularity ?? 'daily',
+    teamId: search.team,
+    projectId: search.project,
   }),
   // Warm the aggregated metrics with the page's first-paint params (deep-linked
-  // period / granularity / no entity filters) so a warm navigation paints real
-  // cards+chart+tables instead of the skeleton. Bounded query (summary +
-  // capped series + top-N), safe to await; never fail the transition on a
-  // transient/auth error.
+  // period / granularity / team / project) so a warm navigation paints real
+  // cards+chart+tables instead of the skeleton. The database adds the ledger
+  // up, so it is safe to await; never fail the transition on a transient/auth
+  // error.
   loader: ({ context, params, deps }) =>
     ensureOrgSettingsQuery(
       context,
@@ -38,6 +43,8 @@ export const Route = createFileRoute('/dashboard/$id/settings/metrics/usage')({
         agentSlug: undefined,
         model: undefined,
         provider: undefined,
+        teamId: deps.teamId,
+        projectId: deps.projectId,
       },
     ).catch((error: unknown) => {
       console.warn('Failed to preload usage metrics', error);
@@ -47,7 +54,7 @@ export const Route = createFileRoute('/dashboard/$id/settings/metrics/usage')({
 
 function UsageRoute() {
   const { id: organizationId } = Route.useParams();
-  const { period, granularity, metric } = Route.useSearch();
+  const { period, granularity, metric, team, project } = Route.useSearch();
   const navigate = useNavigate();
 
   const periodDays = parseMetricsPeriodDays(period);
@@ -90,6 +97,22 @@ function UsageRoute() {
     [navigate, organizationId],
   );
 
+  const handleChangeScope = useCallback(
+    (next: UsageScope) => {
+      void navigate({
+        to: '/dashboard/$id/settings/metrics/usage',
+        params: { id: organizationId },
+        search: (previous) => ({
+          ...previous,
+          team: next.teamId,
+          project: next.projectId,
+        }),
+        replace: true,
+      });
+    },
+    [navigate, organizationId],
+  );
+
   return (
     // `fullWidth`: `UsersTable`'s columns declare an explicit ~900px
     // size floor, wider than the `max-w-3xl` other settings pages
@@ -100,6 +123,8 @@ function UsageRoute() {
         periodDays={periodDays}
         granularity={granularity ?? 'daily'}
         metric={metric ?? 'tokens'}
+        scope={{ teamId: team, projectId: project }}
+        onChangeScope={handleChangeScope}
         onChangeGranularity={handleChangeGranularity}
         onChangeMetric={handleChangeMetric}
         onChangePeriod={handleChangePeriod}

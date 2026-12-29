@@ -658,3 +658,14 @@ metrics:
   humanLabel: Menschen
   costTrend: Tägliche Ausgaben
   costLabel: Ausgaben
+  usage:
+    title: 'KI-Nutzung ({days} T.)'
+    inputTokens: 'Eingabe-Tokens'
+    cached: '{share} aus dem Cache'
+    outputTokens: 'Ausgabe-Tokens'
+    requests: '{count, plural, one {# Anfrage} other {# Anfragen}}'
+    cost: 'Kosten'
+    costDetail: 'Von deinen Anbietern berechnet'
+    listCost: 'Zu OpenRouter-Preisen'
+    listCostDetail: 'Abonnements eingerechnet'
+    note: 'Zählt alle Chats, Agentenläufe und Automatisierungen dieses Projekts. Die Karte „Ausgaben“ oben zählt nur seine Aufgaben-Agenten.'

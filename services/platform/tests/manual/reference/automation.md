@@ -372,12 +372,14 @@ Real-browser speech and layout remain manual.
 
 <a id="usage-reporting-windows-tale-195"></a>
 
-`backend/domains/governance/usage-metrics.test.ts` exercises the real reader and
-fold with a fake SQL boundary: daily, weekly and monthly charts preserve the
-same seven-day totals, detail tables and equal-length prior comparison. Partial
-months, ISO week-year boundaries, out-of-window and future days are covered;
-a foreign organization reads zero. Chart granularity groups only current-window
-daily rows. Real PostgreSQL query execution remains an integration proof.
+`backend/domains/governance/usage-metrics.integration.ts`
+(`checkUsageMetricsBuckets`) runs the real query on PostgreSQL: daily, weekly and
+monthly charts preserve the same totals, detail tables and equal-length prior
+comparison; partial months, ISO week-year boundaries, out-of-window and future
+days are covered, a foreign organization reads zero, and no number of people is
+cut off. `backend/domains/governance/usage-metrics.test.ts` owns the fold over
+the query's groups. How a team, a project, a subscription and a price are
+counted is in [`automation/metrics.md`](automation/metrics.md).
 
 Legal-hold lists distinguish settled read failures from successful empty responses
 and offer a retry for only the affected active-holds, pending-release,

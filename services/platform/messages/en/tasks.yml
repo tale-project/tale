@@ -650,3 +650,14 @@ metrics:
   humanLabel: Humans
   costTrend: Daily spend
   costLabel: Spend
+  usage:
+    title: 'AI usage ({days}d)'
+    inputTokens: 'Input tokens'
+    cached: '{share} cached'
+    outputTokens: 'Output tokens'
+    requests: '{count, plural, one {# request} other {# requests}}'
+    cost: 'Cost'
+    costDetail: 'Charged by your providers'
+    listCost: 'At OpenRouter prices'
+    listCostDetail: 'Subscriptions included'
+    note: 'Counts every chat, agent run and automation in this project. The Spend card above counts its task agents only.'

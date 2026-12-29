@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { FeedbackMetricsPage } from '@/app/features/analytics/feedback/feedback-metrics-page';
+import type { ReturnsOf } from '@/app/lib/backend/contract';
 import { i18n } from '@/lib/i18n/i18n';
 import { checkAccessibility } from '@/tests/utils/a11y';
 import {
@@ -57,13 +58,38 @@ function usageAnswer(summary: {
 }) {
   return () =>
     Response.json({
-      summary: { ...summary, capped: false },
+      summary: {
+        ...summary,
+        totalInputTokens: summary.totalTokens,
+        totalCachedInputTokens: 0,
+        totalOutputTokens: 0,
+        totalListCostCents: summary.totalCostCents,
+        subscriptionTokens: 0,
+        subscriptionListCostCents: 0,
+        unpricedTokens: 0,
+        estimatedTokens: 0,
+      },
+      previousSummary: {
+        totalRequests: 0,
+        totalTokens: 0,
+        totalCostCents: 0,
+        totalListCostCents: 0,
+        activeUsers: 0,
+      },
       series: [],
+      teams: [],
+      projects: [],
       topAgents: [],
       topModels: [],
       topVoiceModels: [],
       users: [],
-    });
+      prices: {
+        capturedAt: '2026-12-29T17:36:27.714Z',
+        origin: 'shipped',
+        failed: false,
+        automatic: true,
+      },
+    } satisfies ReturnsOf<'governance/queries:getOrgUsageMetrics'>);
 }
 
 const MEASURED = usageAnswer({

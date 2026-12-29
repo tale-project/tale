@@ -13,18 +13,10 @@ import { BarChart3 } from 'lucide-react';
 
 import { useFormatNumber } from '@/app/hooks/use-format-number';
 import { useT } from '@/lib/i18n/client';
+import type { UsageSeriesPoint } from '@/lib/shared/usage-metrics';
 
 export type UsageMetric = 'requests' | 'tokens' | 'cost';
 export type UsageGranularity = 'daily' | 'weekly' | 'monthly';
-
-export interface UsageSeriesPoint {
-  periodKey: string;
-  requests: number;
-  inputTokens: number;
-  outputTokens: number;
-  tokens: number;
-  costCents: number;
-}
 
 interface UsageTrendChartProps {
   series: UsageSeriesPoint[];
@@ -53,6 +45,8 @@ export function UsageTrendChart({
 
   const data = series.map((p) => ({
     ...p,
+    // The two parts of the input cost different prices, so they are two bars.
+    newInputTokens: p.inputTokens - p.cachedInputTokens,
     label: shortLabel(p.periodKey, granularity),
   }));
 
@@ -60,7 +54,8 @@ export function UsageTrendChart({
   // otherwise render a bare, lopsided axis frame. Detect "nothing to plot" and
   // show an empty state instead.
   const hasData = (() => {
-    if (metric === 'cost') return series.some((p) => p.costCents > 0);
+    if (metric === 'cost')
+      return series.some((p) => p.costCents > 0 || p.listCostCents > 0);
     if (metric === 'requests') return series.some((p) => p.requests > 0);
     return series.some((p) => p.inputTokens > 0 || p.outputTokens > 0);
   })();
@@ -69,9 +64,15 @@ export function UsageTrendChart({
     metric === 'tokens'
       ? [
           {
-            key: 'inputTokens',
-            label: t('usage.chart.inputTokens'),
+            key: 'newInputTokens',
+            label: t('usage.chart.newInputTokens'),
             color: CHART_COLORS.primary,
+            stackId: 'tokens',
+          },
+          {
+            key: 'cachedInputTokens',
+            label: t('usage.chart.cachedInputTokens'),
+            color: CHART_COLORS.neutral,
             stackId: 'tokens',
           },
           {
@@ -95,14 +96,17 @@ export function UsageTrendChart({
               label: t('usage.metric.cost'),
               color: CHART_COLORS.warning,
             },
+            {
+              key: 'listCostCents',
+              label: t('usage.cards.listCost'),
+              color: CHART_COLORS.primary,
+            },
           ];
 
-  const formatYTick = (value: number): string => {
-    if (metric === 'cost') return formatCostCents(value);
-    if (value >= 1000)
-      return `${(value / 1000).toFixed(value >= 10000 ? 0 : 1)}k`;
-    return String(value);
-  };
+  const formatYTick = (value: number): string =>
+    metric === 'cost'
+      ? formatCostCents(value)
+      : formatNumber(value, { notation: 'compact', maximumFractionDigits: 1 });
 
   const valueFormatter = (value: number): string => {
     if (metric === 'cost') return formatCostCents(value);
@@ -119,7 +123,7 @@ export function UsageTrendChart({
         emptyTitle={t('usage.empty.title')}
         emptyDescription={t('usage.empty.description')}
         legend={
-          metric === 'tokens' ? (
+          chartSeries.length > 1 ? (
             <ChartLegend items={seriesToLegend(chartSeries)} />
           ) : undefined
         }

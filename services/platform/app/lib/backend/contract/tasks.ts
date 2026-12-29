@@ -15,6 +15,7 @@ import type {
 } from '@/backend/domains/tasks/service';
 import type { AgentRunWaitingReason } from '@/lib/shared/agent-run-waiting';
 import type { TaskRepeat } from '@/lib/shared/task-repeat';
+import type { ProjectUsage } from '@/lib/shared/usage-metrics';
 
 /**
  * `tasks` — the wire contract for the backend calls the app makes into this
@@ -420,6 +421,8 @@ export interface TasksContract {
     returns: {
       daily: ProjectTaskMetricsDay[];
       previousDaily: ProjectTaskMetricsDay[];
+      /** The project's AI usage; a backend of the release before has none. */
+      usage?: ProjectUsage;
     };
   };
   'tasks/queries:getTask': {
