@@ -35,6 +35,7 @@ import { isDeepStrictEqual } from 'node:util';
 
 import { serve } from '@hono/node-server';
 import { transactSerializable } from '@tale/shared/db/serializable';
+import { DEFAULT_SANDBOX_QUOTA } from '@tale/shared/schemas/governance';
 import { computeContentHash } from '@tale/shared/utils/hashing';
 import type { PgBoss } from 'pg-boss';
 import type { Sql, TransactionSql } from 'postgres';
@@ -45141,96 +45142,107 @@ async function checkSandboxSessions(
       ? String(error.code)
       : String(error);
 
-  // Slots 1+2 fill the default project budget (maxSessionsPerOrg=2).
-  await reserve(1, 'project_agent');
-  await sessions.setSessionStatus(sql, {
-    organizationId: orgId,
-    sessionId: 'itest-sb-1',
-    status: 'active',
-  });
-  await reserve(2, 'project_agent');
-  // One live session per workspace: a project agent owns several (its
-  // standing one and one per member who starts its runs), so the duplicate
-  // is a second live row for the same workspace.
-  const dupOwner = await sessions
-    .reserveSessionSlot(sql, {
+  try {
+    // Slots 1+2 fill the default project budget (maxSessionsPerOrg=2).
+    await reserve(1, 'project_agent');
+    await sessions.setSessionStatus(sql, {
       organizationId: orgId,
       sessionId: 'itest-sb-1',
-      profile: {},
-      ownerType: 'project_agent',
-      ownerId: 'owner-1',
-      createdBy: userId,
-    })
-    .then(() => 'ok')
-    .catch(code);
-  const hardCap = await reserve(3, 'project_agent')
-    .then(() => 'ok')
-    .catch(code);
+      status: 'active',
+    });
+    await reserve(2, 'project_agent');
+    // One live session per workspace: a project agent owns several (its
+    // standing one and one per member who starts its runs), so the duplicate
+    // is a second live row for the same workspace.
+    const dupOwner = await sessions
+      .reserveSessionSlot(sql, {
+        organizationId: orgId,
+        sessionId: 'itest-sb-1',
+        profile: {},
+        ownerType: 'project_agent',
+        ownerId: 'owner-1',
+        createdBy: userId,
+      })
+      .then(() => 'ok')
+      .catch(code);
+    const hardCap = await reserve(3, 'project_agent')
+      .then(() => 'ok')
+      .catch(code);
 
-  // A hibernated session holds no slot: stopping slot 1 admits owner-3.
-  await sessions.setSessionStatus(sql, {
-    organizationId: orgId,
-    sessionId: 'itest-sb-1',
-    status: 'stopped',
-  });
-  const admitted3 = await reserve(3, 'project_agent')
-    .then(() => 'ok')
-    .catch(code);
-
-  // Resuming the hibernated slot 1 while the budget is full re-queues fairly.
-  const resumeFull = await sessions
-    .resumeSessionSlot(sql, {
+    // A hibernated session holds no slot: stopping slot 1 admits owner-3.
+    await sessions.setSessionStatus(sql, {
       organizationId: orgId,
       sessionId: 'itest-sb-1',
-    })
-    .then(() => 'ok')
-    .catch(code);
-  // Tokens: hash-only lifecycle — minted on slot 3, readable by hash, and
-  // revoked by the destroy that frees the slot (the ONE revocation path).
-  await sessions.insertSessionToken(sql, {
-    organizationId: orgId,
-    sessionId: 'itest-sb-3',
-    tokenHash: 'hash-abc',
-    scope: {
-      agentKind: 'claude-code',
-      allowedModels: ['m1'],
-      connectorGrants: [],
-      budgetCents: 100,
-    },
-    ttlMs: 60_000,
-  });
-  const tokenLive = await sessions.getSessionTokenByHash(sql, 'hash-abc');
-  await sessions.markSessionDestroyed(sql, {
-    organizationId: orgId,
-    sessionId: 'itest-sb-3',
-  });
-  const tokenRevoked = await sessions.getSessionTokenByHash(sql, 'hash-abc');
-  const resumeAfterFree = await sessions
-    .resumeSessionSlot(sql, {
+      status: 'stopped',
+    });
+    const admitted3 = await reserve(3, 'project_agent')
+      .then(() => 'ok')
+      .catch(code);
+
+    // Resuming the hibernated slot 1 while the budget is full re-queues fairly.
+    const resumeFull = await sessions
+      .resumeSessionSlot(sql, {
+        organizationId: orgId,
+        sessionId: 'itest-sb-1',
+      })
+      .then(() => 'ok')
+      .catch(code);
+    // Tokens: hash-only lifecycle — minted on slot 3, readable by hash, and
+    // revoked by the destroy that frees the slot (the ONE revocation path).
+    await sessions.insertSessionToken(sql, {
       organizationId: orgId,
-      sessionId: 'itest-sb-1',
-    })
-    .then(() => 'ok')
-    .catch(code);
+      sessionId: 'itest-sb-3',
+      tokenHash: 'hash-abc',
+      scope: {
+        agentKind: 'claude-code',
+        allowedModels: ['m1'],
+        connectorGrants: [],
+        budgetCents: 100,
+      },
+      ttlMs: 60_000,
+    });
+    const tokenLive = await sessions.getSessionTokenByHash(sql, 'hash-abc');
+    await sessions.markSessionDestroyed(sql, {
+      organizationId: orgId,
+      sessionId: 'itest-sb-3',
+    });
+    const tokenRevoked = await sessions.getSessionTokenByHash(sql, 'hash-abc');
+    const resumeAfterFree = await sessions
+      .resumeSessionSlot(sql, {
+        organizationId: orgId,
+        sessionId: 'itest-sb-1',
+      })
+      .then(() => 'ok')
+      .catch(code);
 
-  // Separate workflow budget (default 2) — untouched by the project fill.
-  const wf = await reserve(10, 'workflow_run')
-    .then(() => 'ok')
-    .catch(code);
+    // Separate workflow budget (default 2) — untouched by the project fill.
+    const wf = await reserve(10, 'workflow_run')
+      .then(() => 'ok')
+      .catch(code);
 
-  record(
-    'sandbox sessions (caps + freed slots + tokens)',
-    dupOwner === 'QUOTA_EXCEEDED' &&
-      hardCap === 'QUOTA_EXCEEDED' &&
-      admitted3 === 'ok' &&
-      resumeFull === 'QUOTA_EXCEEDED' &&
-      resumeAfterFree === 'ok' &&
-      wf === 'ok' &&
-      tokenLive !== null &&
-      tokenLive.scope.agentKind === 'claude-code' &&
-      tokenRevoked === null,
-    `dupOwner=${dupOwner}, hardCap=${hardCap}, admitAfterStop=${admitted3}, resume(full=${resumeFull},freed=${resumeAfterFree}), wfBudget=${wf}, token(live=${tokenLive !== null},revokedByDestroy=${tokenRevoked === null})`,
-  );
+    record(
+      'sandbox sessions (caps + freed slots + tokens)',
+      dupOwner === 'QUOTA_EXCEEDED' &&
+        hardCap === 'QUOTA_EXCEEDED' &&
+        admitted3 === 'ok' &&
+        resumeFull === 'QUOTA_EXCEEDED' &&
+        resumeAfterFree === 'ok' &&
+        wf === 'ok' &&
+        tokenLive !== null &&
+        tokenLive.scope.agentKind === 'claude-code' &&
+        tokenRevoked === null,
+      `dupOwner=${dupOwner}, hardCap=${hardCap}, admitAfterStop=${admitted3}, resume(full=${resumeFull},freed=${resumeAfterFree}), wfBudget=${wf}, token(live=${tokenLive !== null},revokedByDestroy=${tokenRevoked === null})`,
+    );
+  } finally {
+    // The later lanes share this organization and its budgets: a row left
+    // `creating` holds a slot for the rest of the run (#5780).
+    for (const n of [1, 2, 3, 10]) {
+      await sessions.markSessionDestroyed(sql, {
+        organizationId: orgId,
+        sessionId: `itest-sb-${n}`,
+      });
+    }
+  }
 }
 
 /** The settings view must name the workspace and its current task/run,
@@ -47098,6 +47110,24 @@ async function checkSandboxSpawner(
         status: 'active',
       });
     };
+    // The provisions below share the organization's workflow budget with
+    // every earlier lane. Name its holders, so that a refused provision
+    // says which lane left them.
+    const holders = await sql<
+      { sessionId: string; ownerId: string; status: string }[]
+    >`
+      SELECT session_id AS "sessionId", owner_id AS "ownerId", status
+      FROM app.sandbox_sessions
+      WHERE org_id = ${orgId} AND owner_type = 'workflow_run'
+        AND status IN ('creating', 'active')
+      ORDER BY created_at_ms
+    `;
+    record(
+      'sandbox spawner starts with a free workflow slot',
+      holders.length < DEFAULT_SANDBOX_QUOTA.maxWorkflowSessionsPerOrg &&
+        !holders.some((row) => row.sessionId.startsWith('itest-sb-')),
+      `holders=${holders.map((row) => `${row.sessionId} (owner ${row.ownerId}, ${row.status})`).join(', ') || 'none'}`,
+    );
     await provision('itest-spawn-1', {
       ownerType: 'workflow_run',
       ownerId: 'wf-20',
@@ -47536,13 +47566,6 @@ async function checkSandboxSpawner(
       ).json(),
     );
     const toolAgentId = agentRes.success ? agentRes.data.agentId : '';
-    // Free the project budget of every session earlier scenarios left live.
-    for (const leftover of ['itest-sb-1', 'itest-sb-2', 'itest-sb-3']) {
-      await sessions.markSessionDestroyed(sql, {
-        organizationId: orgId,
-        sessionId: leftover,
-      });
-    }
     // The agent's standing session: a project agent's session that serves
     // no task run acts for the project only when it is that one (#3810).
     const { standingSessionIdForProjectAgent } =
