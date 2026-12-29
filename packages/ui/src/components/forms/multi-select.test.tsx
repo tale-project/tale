@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from 'vitest';
+import { useState } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { render, screen } from '@/tests/utils/render';
 
@@ -298,6 +299,111 @@ describe('MultiSelect', () => {
       const input = screen.getByRole('combobox');
       await user.type(input, '{ArrowDown}{Enter}');
       expect(onValueChange).toHaveBeenCalledWith(['banana']);
+    });
+  });
+
+  // #5178: two providers offering the same model ids gave the list two options
+  // per value. React then kept rows of earlier searches on screen, beside the
+  // empty text, and they no longer followed the selection.
+  describe('repeated values', () => {
+    const ids = [
+      'mock/skill-runner',
+      'openai/gpt-5.6-luna',
+      'openai/gpt-5.6-sol',
+      'anthropic/claude-haiku-5.5',
+    ];
+    const repeated = [...ids, ...ids].map((id) => ({ value: id, label: id }));
+
+    function Harness({ initial }: { initial: string[] }) {
+      const [value, setValue] = useState(initial);
+      return (
+        <MultiSelect
+          value={value}
+          onValueChange={setValue}
+          options={repeated}
+          searchPlaceholder="Search"
+          emptyText="No results"
+          aria-label="Models"
+        />
+      );
+    }
+
+    const optionNames = () =>
+      screen.queryAllByRole('option').map((option) => option.textContent);
+
+    let warn: ReturnType<typeof vi.spyOn>;
+    let error: ReturnType<typeof vi.spyOn>;
+
+    beforeEach(() => {
+      warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    });
+
+    afterEach(() => {
+      warn.mockRestore();
+      error.mockRestore();
+    });
+
+    it('shows each value once and warns, naming the repeated values', async () => {
+      const { user } = render(<Harness initial={[]} />);
+      await user.click(screen.getByRole('combobox', { name: 'Models' }));
+
+      expect(optionNames()).toEqual(ids);
+      expect(error).not.toHaveBeenCalled();
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining('openai/gpt-5.6-luna'),
+      );
+    });
+
+    it('does not warn when every value is its own', () => {
+      renderSelect();
+      expect(warn).not.toHaveBeenCalled();
+    });
+
+    it('finds the model when "luna 5.6" is typed key by key', async () => {
+      const { user } = render(<Harness initial={ids.slice(1)} />);
+      await user.click(screen.getByRole('combobox', { name: 'Models' }));
+      await user.type(screen.getByPlaceholderText('Search'), 'luna 5.6');
+
+      expect(optionNames()).toEqual(['openai/gpt-5.6-luna']);
+      expect(screen.queryByText('No results')).not.toBeInTheDocument();
+      expect(error).not.toHaveBeenCalled();
+    });
+
+    it('leaves no row beside the empty text', async () => {
+      const { user } = render(<Harness initial={ids.slice(1)} />);
+      await user.click(screen.getByRole('combobox', { name: 'Models' }));
+      await user.type(screen.getByPlaceholderText('Search'), 'luna 9.9');
+
+      expect(screen.getByText('No results')).toBeInTheDocument();
+      expect(optionNames()).toEqual([]);
+    });
+
+    it('shows one chip for a value selected twice', () => {
+      render(
+        <Harness initial={['openai/gpt-5.6-sol', 'openai/gpt-5.6-sol']} />,
+      );
+      expect(screen.getAllByText('openai/gpt-5.6-sol')).toHaveLength(1);
+      expect(error).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('search by word', () => {
+    it.each([
+      ['words in another order', 'fruit red', ['Apple']],
+      ['words split between label and description', 'yellow ban', ['Banana']],
+      ['extra spaces', '  cherry ', ['Cherry']],
+      ['a word that is missing', 'apple yellow', []],
+    ])('matches %s', async (_case, query, expected) => {
+      const { user } = renderSelect();
+      await user.click(screen.getByText('Open select'));
+      await user.type(screen.getByRole('combobox'), query);
+      const rows = screen.queryAllByRole('option');
+      expect(rows).toHaveLength(expected.length);
+      expected.forEach((label, index) =>
+        expect(rows[index]).toHaveTextContent(label),
+      );
     });
   });
 

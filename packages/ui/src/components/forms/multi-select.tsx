@@ -19,6 +19,7 @@ import {
   useState,
 } from 'react';
 
+import { rankTokens, scoreText } from '../search/rank';
 import { Checkbox } from './checkbox';
 import { FieldShell } from './field-shell';
 import { Label } from './label';
@@ -41,7 +42,10 @@ export interface MultiSelectProps {
   value: ReadonlyArray<string>;
   /** Called with the COMPLETE next selection whenever an option is toggled. */
   onValueChange: (value: string[]) => void;
-  /** Array of options to display. */
+  /**
+   * Array of options to display. Each `value` must be its own: a repeated one
+   * shows its first option only, with a warning in development.
+   */
   options: ReadonlyArray<MultiSelectOption>;
   /**
    * Custom trigger element. If omitted, a default chip-rendering combobox
@@ -111,7 +115,7 @@ export interface MultiSelectProps {
    * never replacing it. Ignored by a custom `trigger`.
    */
   'aria-describedby'?: string;
-  /** Custom filter function; defaults to case-insensitive match on label + description. */
+  /** Custom filter function; defaults to every typed word appearing in label or description, in any case and order. */
   filterFn?: (option: MultiSelectOption, query: string) => boolean;
   /**
    * Builds the accessible label for a selected chip's remove button, e.g.
@@ -154,11 +158,19 @@ const CONTENT_CLASSES =
   'z-50 min-w-[14.5rem] rounded-lg ring-1 ring-border bg-popover text-popover-foreground dark:bg-muted shadow-md outline-none p-0 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 origin-[var(--radix-popover-content-transform-origin)] duration-[var(--duration-short)] motion-reduce:animate-none';
 
 function defaultFilterFn(option: MultiSelectOption, query: string) {
-  const lower = query.toLowerCase();
-  return (
-    option.label.toLowerCase().includes(lower) ||
-    (option.description?.toLowerCase().includes(lower) ?? false)
-  );
+  const text = `${option.label}\n${option.description ?? ''}`;
+  return scoreText(text, rankTokens(query)) > 0;
+}
+
+/** The first option of each value, and the values that came more than once. */
+function dedupeOptions(options: ReadonlyArray<MultiSelectOption>) {
+  const byValue = new Map<string, MultiSelectOption>();
+  const repeated = new Set<string>();
+  for (const option of options) {
+    if (byValue.has(option.value)) repeated.add(option.value);
+    else byValue.set(option.value, option);
+  }
+  return { options: [...byValue.values()], repeated: [...repeated] };
 }
 
 function findNextEnabledIndex(
@@ -181,7 +193,7 @@ function findNextEnabledIndex(
 function MultiSelectBase({
   value,
   onValueChange,
-  options,
+  options: providedOptions,
   trigger,
   label,
   placeholder,
@@ -229,20 +241,36 @@ function MultiSelectBase({
       .filter(Boolean)
       .join(' ') || undefined;
 
+  // Rows are keyed by value, and React leaves stale rows behind when keys
+  // repeat, so a repeated value never reaches the list.
+  const { options, repeated } = useMemo(
+    () => dedupeOptions(providedOptions),
+    [providedOptions],
+  );
+  const repeatedValues = repeated.join(', ');
+  useEffect(() => {
+    if (repeatedValues && process.env.NODE_ENV !== 'production') {
+      // eslint-disable-next-line no-console
+      console.warn(
+        `[MultiSelect] Several options share a value; only the first of each is shown: ${repeatedValues}`,
+      );
+    }
+  }, [repeatedValues]);
+
   const valueSet = useMemo(() => new Set(value), [value]);
 
   // Preserve selection order so chips read in the order the user picked them.
   // A value no option matches keeps a chip only when the caller builds one.
   const selectedOptions = useMemo(
     () =>
-      value.flatMap((v) => {
+      [...valueSet].flatMap((v) => {
         const option = options.find((o) => o.value === v);
         if (option !== undefined) return [{ option, unmatched: false }];
         return unmatchedOption === undefined
           ? []
           : [{ option: { ...unmatchedOption(v), value: v }, unmatched: true }];
       }),
-    [value, options, unmatchedOption],
+    [valueSet, options, unmatchedOption],
   );
 
   const isControlled = controlledOpen !== undefined;
