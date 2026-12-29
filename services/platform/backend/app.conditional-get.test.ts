@@ -35,6 +35,11 @@ function fakeSql(): Sql {
     if (text.includes('FROM app.rate_limits')) {
       return Promise.resolve([{ value: '0', ts: String(Date.now()) }]);
     }
+    // A live key-using grant: a plain member needs one to hold a key
+    // (APIKEY-R14).
+    if (text.includes('FROM app.competence_records')) {
+      return Promise.resolve([{ organizationId: 'org-1' }]);
+    }
     if (text.includes('FROM "member" WHERE "userId"')) {
       return Promise.resolve([{ organizationId: 'org-1', role: 'member' }]);
     }
