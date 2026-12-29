@@ -147,7 +147,7 @@ export function QuickstartTerminal({
           href={SELF_HOSTED_QUICKSTART_URL}
           tone="plain"
           showIcon
-          className="text-ink-terminal-fg/40 hover:text-ink-terminal-fg/75 text-[11px] transition-colors"
+          className="text-ink-terminal-fg/50 hover:text-ink-terminal-fg/75 text-[11px] transition-colors"
         >
           {docsLabel}
         </MarketingExternalLink>
