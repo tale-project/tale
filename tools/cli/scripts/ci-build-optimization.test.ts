@@ -42,6 +42,8 @@ type Workflow = {
     string,
     {
       if?: string;
+      'runs-on'?: string;
+      uses?: string;
       'continue-on-error'?: boolean;
       permissions?: Record<string, string>;
       needs?: string[];
@@ -1639,6 +1641,20 @@ test('standalone compose edits do not select the unrelated stack harness', async
     }
   }
   expect(matches(filters.ci_tests!, 'compose.test.yml')).toBe(true);
+});
+
+// Build's caps are time budgets, and the shared self-hosted machines LINUX_RUNNER
+// may name overran them on every measured push to main (#5614).
+test('every Build job takes its runner from LINUX_TEST_RUNNER', async () => {
+  // A job that calls a reusable workflow has no runner of its own.
+  const jobs = Object.entries((await workflow()).jobs).filter(
+    ([, job]) => !job.uses,
+  );
+  expect(jobs.length).toBeGreaterThan(0);
+  for (const [name, job] of jobs)
+    expect(job['runs-on'], name).toBe(
+      "${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.LINUX_TEST_RUNNER || 'ubuntu-latest' }}",
+    );
 });
 
 test('direct config validation avoids starting an unused Turbo cache server', async () => {
