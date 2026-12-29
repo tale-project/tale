@@ -108,6 +108,10 @@ export const RATE_LIMITS = {
     capacity: 20,
   },
 
+  // A person asking for the model prices to be read now: one public price
+  // list for the whole deployment, whoever asks.
+  'provider:price-refresh': { kind: 'fixed window', rate: 6, period: HOUR },
+
   // TIER 3: file & folder operations
   'folder:mutate': { kind: 'fixed window', rate: 60, period: MINUTE },
   'file:upload': { kind: 'fixed window', rate: 50, period: MINUTE },

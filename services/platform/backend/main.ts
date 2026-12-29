@@ -32,6 +32,7 @@ import { isBackendDraining } from './domains/control/service.ts';
 import { bootDefaultKnowledge } from './domains/knowledge/boot.ts';
 import { installCorpusHealthHook } from './domains/knowledge/index-health.ts';
 import { ensureDefaultObjectStore } from './domains/object_storage/bootstrap.ts';
+import { startModelPriceSync } from './domains/providers/model-prices.ts';
 import { seedDevUser } from './domains/provisioning/dev-seed.ts';
 import { installReviewHandoverHook } from './domains/tasks/reviews.ts';
 import { loadEnv } from './env.ts';
@@ -129,6 +130,11 @@ async function main(): Promise<void> {
   // factors. Refuse an altered/removed active fence before serving requests.
   if (auth !== null)
     await databaseWait(() => auth.initializeSessionAuthority());
+
+  // The model prices the deployment read since its image was built price
+  // this process's bookings from the first one on; until it has any, the
+  // shipped ones do (domains/providers/model-prices.ts).
+  const modelPrices = await startModelPriceSync(sql);
 
   // Metrics collectors need the pool and read app tables, so they register
   // once per process AFTER the schema is known to exist.
@@ -293,6 +299,7 @@ async function main(): Promise<void> {
     // The round in flight finishes; what it leaves the next worker seals.
     await auditSealer?.stop();
     await stopAuthRequestCache();
+    modelPrices.stop();
     await runShutdownSequence(signal, {
       role: env.ROLE,
       drainMs,

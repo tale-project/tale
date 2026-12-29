@@ -823,6 +823,11 @@ export function createTaskList(deps: TaskDeps): BackendTaskList {
       }
       await recoverStuckRagIndexing(deps.sql);
     },
+    'providers.refresh_model_prices': async () => {
+      const { refreshModelPrices } =
+        await import('../domains/providers/model-prices.ts');
+      await refreshModelPrices(deps.sql);
+    },
     'knowledge.resume_usage_limited': async () => {
       const { requeueUsageLimitedFiles } =
         await import('../domains/knowledge/usage-limit-resume.ts');

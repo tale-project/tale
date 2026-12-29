@@ -4,9 +4,9 @@
 
 A provider is a service an organization gets its AI models from. Some ship with Tale; an
 organization can also define its own, with its address and the models it offers. These rules
-cover who can change an organization's own provider definitions, what a change is held to, and
-whose models each provider lists. The rest of the shipped providers and the credentials are not
-covered; see Not yet.
+cover who can change an organization's own provider definitions, what a change is held to, whose
+models each provider lists, and where the prices of the shipped models come from. The rest of the
+shipped providers and the credentials are not covered; see Not yet.
 
 ## Defining a provider
 
@@ -65,6 +65,28 @@ provider shows the failure on its own entry.
 - **Example**: Ada's organization uses OpenRouter. She defines its own provider at an address
   that does not resolve → OpenRouter still lists all its models, and the new provider lists none
   and says its address cannot be reached.
+
+## Model prices
+
+### PROV-R7 · Prices are read from OpenRouter once a day, and the last ones read stay in use
+
+An installation starts with the prices its version shipped with. Once a day Tale reads
+OpenRouter's public price list and the shipped models' own pages there, and prices everything
+from then on with what it read: chats, limits, agents and the figures at OpenRouter's prices. A
+model is priced as its own vendor sells it, not as the cheapest host does. When a reading fails,
+the prices there are stay in use and it is tried again an hour later. An owner, an admin or a
+developer can have them read at once.
+
+- **Example**: A vendor halves a model's price on Monday → from Tuesday on, Mia's chats with it
+  cost half, without an upgrade of Tale.
+
+### PROV-R8 · Reading prices tells OpenRouter nothing about an organization
+
+What goes out names the models Tale ships and the ones whose listed price changed, the same for
+every installation, and no key, organization or person. An operator can switch the reading off.
+
+- **Example**: Ada's organization uses three models → the reading asks for the same pages as in an
+  installation that uses none of them.
 
 ## Not yet
 
