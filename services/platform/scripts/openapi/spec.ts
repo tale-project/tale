@@ -128,6 +128,7 @@ import {
 } from '../../lib/shared/schemas/common.ts';
 import { taskRepeatSchema } from '../../lib/shared/task-repeat.ts';
 import { FREE_FORM_JSON_BOUNDS } from '../../lib/shared/utils/json-bounds.ts';
+import { metricsPaths, metricsSchemas } from './metrics.ts';
 
 export type Json = Record<string, unknown>;
 
@@ -1954,6 +1955,21 @@ export function buildSpec(): Json {
       },
     },
   };
+
+  const metrics = {
+    ref,
+    queryParam,
+    pathParam,
+    paginationParams,
+    jsonResponse,
+    errorResponse,
+    nullable,
+    orgSlugHeaderParam,
+    security: sec,
+    standardErrors,
+    PAGINATION,
+  };
+  Object.assign(paths, metricsPaths(metrics));
 
   paths['/api/v1/teams'] = {
     get: {
@@ -8945,6 +8961,11 @@ curl -H "Authorization: Bearer <api-key>" \\
           'Mirroring external conversations into Inbox — versioned snapshots, reply claims, delivery receipts and staged uploads.',
       },
       {
+        name: 'Metrics',
+        description:
+          'What Settings → Metrics shows, as plain data and as a PDF report: usage and cost, chats, runs and projects for any range of days, narrowed by team, project, person, source, AI provider, model and more.',
+      },
+      {
         name: 'Notifications',
         description:
           'Read-only, recipient-scoped notification exports for connected applications.',
@@ -8975,6 +8996,7 @@ curl -H "Authorization: Bearer <api-key>" \\
         },
       },
       schemas: {
+        ...metricsSchemas(metrics),
         OpenAiError: {
           type: 'object',
           description:
