@@ -112,6 +112,15 @@ export const RATE_LIMITS = {
   // list for the whole deployment, whoever asks.
   'provider:price-refresh': { kind: 'fixed window', rate: 6, period: HOUR },
 
+  // A PDF report of the metrics reads up to two years of usage, chats, runs
+  // and tasks at once.
+  'metrics:report': {
+    kind: 'token bucket',
+    rate: 10,
+    period: MINUTE,
+    capacity: 10,
+  },
+
   // TIER 3: file & folder operations
   'folder:mutate': { kind: 'fixed window', rate: 60, period: MINUTE },
   'file:upload': { kind: 'fixed window', rate: 50, period: MINUTE },

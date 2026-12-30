@@ -1,82 +1,50 @@
 import {
+  daysOf,
+  previousRange,
+  type MetricsRange,
+} from '@tale/ui/metrics/metrics-range';
+
+import {
   bucketAgentSlug,
   classifyUsageRow,
   isAutomationSubject,
   usageLedgerSubject,
+  type UsageSource,
 } from '../../../lib/shared/constants/usage';
 import type {
   OrgUsageMetrics,
   UsageApiKeyIdentity,
+  UsageAssistantRow,
   UsageFigures,
+  UsageModelRow,
+  UsagePersonRow,
+  UsagePoint,
   UsageProjectRow,
-  UsageSeriesPoint,
-  UsageSummary,
+  UsageProviderRow,
+  UsageSourceRow,
   UsageTeamRow,
-  UsageTopAgent,
-  UsageTopModel,
-  UsageTopVoiceModel,
-  UsageUserRow,
+  UsageVoiceModelRow,
 } from '../../../lib/shared/usage-metrics';
-import { buildPeriodKeyFromTimestamp } from './helpers';
-
-export type PeriodDays = 7 | 30 | 90;
-export type Granularity = 'daily' | 'weekly' | 'monthly';
-
-const DAY_MS = 24 * 60 * 60 * 1000;
-const TOP_N = 10;
-
-export interface GetOrgUsageMetricsArgs {
-  organizationId: string;
-  periodDays: PeriodDays;
-  granularity: Granularity;
-  agentSlug?: string;
-  model?: string;
-  provider?: string;
-  teamId?: string;
-  projectId?: string;
-}
-
-function buildWindowKeys(
-  granularity: Granularity,
-  periodDays: PeriodDays,
-  now: number,
-): string[] {
-  const keys = new Set<string>();
-  // Walk backward in 1-day steps and collect distinct period keys. This
-  // naturally dedupes weekly/monthly buckets and guarantees pre-seed keys
-  // match what buildPeriodKeyFromTimestamp produced on write.
-  for (let i = periodDays - 1; i >= 0; i--) {
-    keys.add(buildPeriodKeyFromTimestamp(granularity, now - i * DAY_MS));
-  }
-  return [...keys];
-}
-
-/** The daily period keys the read covers: from the prior window's first day,
- * with the current window's first day between the two. */
-export function windowKeysFor(
-  periodDays: PeriodDays,
-  now: number,
-): { scanStart: string; currentStart: string; today: string } {
-  const day = (daysAgo: number) =>
-    buildPeriodKeyFromTimestamp('daily', now - daysAgo * DAY_MS);
-  return {
-    scanStart: day(periodDays * 2 - 1),
-    currentStart: day(periodDays - 1),
-    today: day(0),
-  };
-}
 
 /** One aggregate of the ledger, as SQL answers it: a window's rows added up
  * over the one dimension its section shows, and over what kind of row it is
  * (`classifyUsageRow`), which no aggregate may mix. */
 export interface UsageAggregate extends UsageFigures {
-  section: 'series' | 'user' | 'agent' | 'model' | 'team' | 'project';
-  /** The window asked for; `false` is the one before it. */
+  section:
+    | 'series'
+    | 'user'
+    | 'agent'
+    | 'model'
+    | 'source'
+    | 'team'
+    | 'project';
+  /** The range asked for; `false` is the days before it. */
   current: boolean;
-  /** The dimension's value: the chart bucket, the subject, the slug, the
-   * model, the team, the project. */
+  /** The dimension's value: the day, the subject, the slug, the model, the
+   * source, the team, the project. */
   key: string | null;
   provider: string | null;
+  runtime: string | null;
   connector: boolean;
   audio: boolean;
   speech: boolean;
@@ -129,9 +97,15 @@ function add(to: UsageFigures, from: UsageFigures): void {
   for (const figure of FIGURES) to[figure] += from[figure];
 }
 
+/** Cents to the millionth: what adding up floating point leaves behind that is
+ * noise. */
+const tidyCents = (cents: number): number => Math.round(cents * 1e6) / 1e6;
+
 export function sumFigures(rows: readonly UsageFigures[]): UsageFigures {
   const total = noFigures();
   for (const row of rows) add(total, row);
+  total.costCents = tidyCents(total.costCents);
+  total.listCostCents = tidyCents(total.listCostCents);
   return total;
 }
 
@@ -176,11 +150,7 @@ class Buckets<Row extends UsageFigures> {
  * the names it asks for. */
 export async function foldOrgUsageMetrics(
   aggregates: readonly UsageAggregate[],
-  args: Pick<
-    GetOrgUsageMetricsArgs,
-    'granularity' | 'periodDays' | 'teamId' | 'projectId'
-  >,
-  now: number,
+  range: MetricsRange,
   names: UsageNameResolvers,
 ): Promise<OrgUsageMetrics> {
   const total = noFigures();
@@ -191,16 +161,15 @@ export async function foldOrgUsageMetrics(
     unpricedTokens: 0,
     estimatedTokens: 0,
   };
-  const series = new Map<string, UsageSeriesPoint>(
-    buildWindowKeys(args.granularity, args.periodDays, now).map((periodKey) => [
-      periodKey,
-      { periodKey, ...noFigures() },
-    ]),
+  const series = new Map<string, UsagePoint>(
+    daysOf(range).map((day) => [day, { day, ...noFigures() }]),
   );
-  const agents = new Buckets<UsageTopAgent>();
-  const models = new Buckets<UsageTopModel>();
-  const voices = new Buckets<UsageFigures & UsageTopVoiceModel>();
-  const users = new Buckets<UsageUserRow>();
+  const assistants = new Buckets<UsageAssistantRow>();
+  const models = new Buckets<UsageModelRow>();
+  const providers = new Buckets<UsageProviderRow>();
+  const voices = new Buckets<UsageFigures & UsageVoiceModelRow>();
+  const sources = new Buckets<UsageSourceRow>();
+  const people = new Buckets<UsagePersonRow>();
   const teams = new Buckets<UsageTeamRow>();
   const projects = new Buckets<UsageProjectRow>();
   const active = { current: new Set<string>(), previous: new Set<string>() };
@@ -240,7 +209,7 @@ export async function foldOrgUsageMetrics(
           active[row.current ? 'current' : 'previous'].add(userId);
         }
         if (row.current) {
-          users.add(userId, row, () => ({
+          people.add(userId, row, () => ({
             userId,
             displayName: userId,
             ...noFigures(),
@@ -254,15 +223,22 @@ export async function foldOrgUsageMetrics(
           row.key === null ? {} : { agentSlug: row.key },
           kind,
         );
-        agents.add(agentSlug, row, () => ({ agentSlug, ...noFigures() }));
+        assistants.add(agentSlug, row, () => ({ agentSlug, ...noFigures() }));
         break;
       }
       case 'model': {
         if (!row.current || row.key === null || row.provider === null) break;
         const id = { provider: row.provider, model: row.key };
         const key = `${id.provider}::${id.model}`;
-        // Transcription rows stay out: they are billed per minute and have no
-        // section of their own. Speech is counted in characters, apart.
+        // Whatever it served — text, speech, a transcription — is the
+        // provider's.
+        providers.add(id.provider, row, () => ({
+          provider: id.provider,
+          ...noFigures(),
+        }));
+        // Transcription rows stay out of the models: they are billed per
+        // minute and have no section of their own. Speech is counted in
+        // characters, apart.
         if (kind === 'llm') {
           models.add(key, row, () => ({ ...id, ...noFigures() }));
         } else if (kind === 'tts') {
@@ -272,6 +248,18 @@ export async function foldOrgUsageMetrics(
             ...noFigures(),
           })).characters += row.characters;
         }
+        break;
+      }
+      case 'source': {
+        if (!row.current) break;
+        const { runtime } = row;
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the ledger's one writer takes a UsageSource
+        const source = row.key as UsageSource | null;
+        sources.add(`${source ?? ''}::${runtime ?? ''}`, row, () => ({
+          source,
+          runtime,
+          ...noFigures(),
+        }));
         break;
       }
       case 'team': {
@@ -293,27 +281,24 @@ export async function foldOrgUsageMetrics(
     }
   }
 
-  const userRows = users.ranked();
-  const agentRows = agents.ranked().slice(0, TOP_N);
+  const personRows = people.ranked();
+  const assistantRows = assistants.ranked();
   const teamRows = teams.ranked();
   const projectRows = projects.ranked();
   const [userNames, agentNames, teamNames, projectNames, apiKeys] =
     await Promise.all([
-      names.users(userRows.map((row) => row.userId)),
-      names.agents(agentRows.map((row) => row.agentSlug)),
-      names.teams([
-        ...teamRows.flatMap((row) => row.teamId ?? []),
-        ...(args.teamId === undefined ? [] : [args.teamId]),
-      ]),
-      names.projects([
-        ...projectRows.flatMap((row) => row.projectId ?? []),
-        ...(args.projectId === undefined ? [] : [args.projectId]),
-      ]),
+      names.users(personRows.map((row) => row.userId)),
+      names.agents(assistantRows.map((row) => row.agentSlug)),
+      names.teams(teamRows.flatMap((row) => row.teamId ?? [])),
+      names.projects(projectRows.flatMap((row) => row.projectId ?? [])),
       names.apiKeys([
-        ...new Set([...userRows.map((row) => row.userId), ...active.previous]),
+        ...new Set([
+          ...personRows.map((row) => row.userId),
+          ...active.previous,
+        ]),
       ]),
     ]);
-  for (const row of userRows) {
+  for (const row of personRows) {
     row.displayName = userNames.get(row.userId) ?? row.userId;
     // A key that is not a person spends under an identity of its own: it is
     // no active user, and its row says which team, project or organization it
@@ -321,7 +306,7 @@ export async function foldOrgUsageMetrics(
     const apiKey = apiKeys.get(row.userId);
     if (apiKey !== undefined) row.apiKey = apiKey;
   }
-  for (const row of agentRows) {
+  for (const row of assistantRows) {
     // A project agent books under its id; the table shows its name.
     const displayName = agentNames.get(row.agentSlug);
     if (displayName !== undefined) row.displayName = displayName;
@@ -330,37 +315,24 @@ export async function foldOrgUsageMetrics(
     row.name = teamNames.get(row.teamId ?? '') ?? null;
   for (const row of projectRows)
     row.name = projectNames.get(row.projectId ?? '') ?? null;
-  const people = (subjects: Set<string>): number =>
+  const countPeople = (subjects: Set<string>): number =>
     [...subjects].filter((subject) => !apiKeys.has(subject)).length;
 
-  const summary: UsageSummary = {
-    totalRequests: total.requests,
-    totalInputTokens: total.inputTokens,
-    totalCachedInputTokens: total.cachedInputTokens,
-    totalOutputTokens: total.outputTokens,
-    totalTokens: total.tokens,
-    totalCostCents: total.costCents,
-    totalListCostCents: total.listCostCents,
-    activeUsers: people(active.current),
-    ...apart,
-  };
   return {
-    summary,
-    previousSummary: {
-      totalRequests: previous.requests,
-      totalTokens: previous.tokens,
-      totalCostCents: previous.costCents,
-      totalListCostCents: previous.listCostCents,
-      activeUsers: people(active.previous),
-    },
+    range,
+    previousRange: previousRange(range),
+    summary: { ...total, activeUsers: countPeople(active.current), ...apart },
+    previous: { ...previous, activeUsers: countPeople(active.previous) },
     series: [...series.values()],
     teams: teamRows,
     projects: projectRows,
-    topAgents: agentRows,
-    topModels: models.ranked().slice(0, TOP_N),
-    topVoiceModels: voices
+    // Everybody, not the first ten: an admin looks one person up here.
+    people: personRows,
+    sources: sources.ranked(),
+    providers: providers.ranked(),
+    models: models.ranked(),
+    voiceModels: voices
       .ranked()
-      .slice(0, TOP_N)
       .map(({ provider, model, requests, characters, costCents }) => ({
         provider,
         model,
@@ -368,20 +340,7 @@ export async function foldOrgUsageMetrics(
         characters,
         costCents,
       })),
-    // Everybody, not the first ten: an admin looks one person up here.
-    users: userRows,
-    ...(args.teamId !== undefined || args.projectId !== undefined
-      ? {
-          narrowedTo: {
-            ...(args.teamId !== undefined
-              ? { teamName: teamNames.get(args.teamId) ?? null }
-              : {}),
-            ...(args.projectId !== undefined
-              ? { projectName: projectNames.get(args.projectId) ?? null }
-              : {}),
-          },
-        }
-      : {}),
+    assistants: assistantRows,
     ...(older ? { olderUsage: { detailedSince: null } } : {}),
   };
 }

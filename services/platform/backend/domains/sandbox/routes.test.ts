@@ -688,148 +688,35 @@ describe('agent-node op honours the run project read rule [SBX-R4]', () => {
   });
 });
 
-describe('external-turn metrics', () => {
-  it('reads every outcome the same way in the summary and the per-harness rows', async () => {
-    const op = (
-      outcome: string | null,
-      status: string,
-      harness: string | null,
-    ) => ({
-      outcome,
-      status,
-      harness,
-      durationMs: 1000,
-      spentCents: 1,
-      recovered: false,
-    });
-    query.mockResolvedValueOnce([
-      op('completed', 'completed', 'claude-code'),
-      op('error', 'failed', 'claude-code'),
-      op('max-turns', 'completed', 'claude-code'),
-      op('timeout', 'failed', 'claude-code'),
-      op('cancelled', 'cancelled', 'claude-code'),
-      op('awaiting_human', 'completed', 'claude-code'),
-      op(null, 'failed', null),
-    ] as never);
-
-    const response = await app().request('/external-turn-metrics?periodDays=7');
+describe('harness health', () => {
+  const readSql = async (): Promise<{ text: string; values: unknown[] }> => {
+    query.mockResolvedValueOnce([] as never);
+    const response = await app().request('/harness-health');
     expect(response.status).toBe(200);
-    const body = (await response.json()) as {
-      total: number;
-      completed: number;
-      failed: number;
-      cancelled: number;
-      timeout: number;
-      successRate: number | null;
-      timeoutRate: number | null;
-      byHarness: Array<{
-        harness: string;
-        total: number;
-        completed: number;
-        failed: number;
-        timeout: number;
-        successRate: number | null;
-      }>;
-    };
-    // The parked turn is in neither fold; error and max-turns are failures
-    // in both; the harness-less op is named 'unknown', not dropped.
-    expect(body).toMatchObject({
-      total: 6,
-      completed: 1,
-      failed: 3,
-      cancelled: 1,
-      timeout: 1,
-    });
-    expect(body.successRate).toBeCloseTo(1 / 5);
-    expect(body.timeoutRate).toBeCloseTo(1 / 5);
-    const claude = body.byHarness.find((row) => row.harness === 'claude-code');
-    const unknown = body.byHarness.find((row) => row.harness === 'unknown');
-    expect(claude).toMatchObject({
-      total: 5,
-      completed: 1,
-      failed: 2,
-      timeout: 1,
-    });
-    expect(claude?.successRate).toBeCloseTo(1 / 4);
-    expect(unknown).toMatchObject({ total: 1, completed: 0, failed: 1 });
-    const rows = body.byHarness;
-    expect(rows.reduce((sum, row) => sum + row.total, 0)).toBe(body.total);
-    expect(rows.reduce((sum, row) => sum + row.completed, 0)).toBe(
-      body.completed,
-    );
-    expect(rows.reduce((sum, row) => sum + row.failed, 0)).toBe(body.failed);
-    expect(rows.reduce((sum, row) => sum + row.timeout, 0)).toBe(body.timeout);
-  });
+    const [strings, ...values] = query.mock.calls[0] as unknown as [
+      TemplateStringsArray,
+      ...unknown[],
+    ];
+    return { text: strings.join('?').replace(/\s+/g, ' '), values };
+  };
 
   // Each start of an automation step that waits for sandbox room settles
-  // an op; hundreds an hour crowded every real turn out of a page of the
-  // newest 5000, and the cap read off the folded total said nothing.
-  it.each(['/external-turn-metrics?periodDays=7', '/harness-health'])(
-    'leaves turns that are no outcome out in SQL, before any cap (%s)',
-    async (path) => {
-      query.mockResolvedValueOnce([] as never);
-
-      const response = await app().request(path);
-
-      expect(response.status).toBe(200);
-      const [strings, ...values] = query.mock.calls[0] as unknown as [
-        TemplateStringsArray,
-        ...unknown[],
-      ];
-      const text = strings.join('?').replace(/\s+/g, ' ');
-      expect(text).toContain(
-        'AND (o.agent_result_status IS NULL OR o.agent_result_status <> ALL(?))',
-      );
-      expect(values).toContainEqual(['awaiting_human', 'awaiting_room']);
-    },
-  );
-
-  it('reports the cap the read hit, whatever the fold skipped', async () => {
-    query.mockResolvedValueOnce([
-      ...Array.from({ length: 4999 }, () => ({
-        outcome: 'completed',
-        status: 'completed',
-        harness: 'claude-code',
-        durationMs: 1000,
-        spentCents: 1,
-        recovered: false,
-      })),
-      {
-        outcome: 'awaiting_human',
-        status: 'completed',
-        harness: 'claude-code',
-        durationMs: 1000,
-        spentCents: 1,
-        recovered: false,
-      },
-    ] as never);
-
-    const response = await app().request('/external-turn-metrics?periodDays=7');
-
-    expect(await response.json()).toMatchObject({
-      capped: true,
-      total: 4999,
-    });
+  // an op; hundreds an hour would crowd every real turn out of the read.
+  it('leaves turns that are no outcome out in SQL, before any cap', async () => {
+    const { text, values } = await readSql();
+    expect(text).toContain(
+      'AND (o.agent_result_status IS NULL OR o.agent_result_status <> ALL(?))',
+    );
+    expect(values).toContainEqual(['awaiting_human', 'awaiting_room']);
   });
 
   // A project agent's session is standing: created once, resumed for every
   // turn, across the agent's harness switches. Its `agent_kind` names the
   // harness it was created with, so a read keyed on it counted a pi turn as
   // claude-code and every turn of an unstamped session as `unknown`.
-  it.each(['/external-turn-metrics?periodDays=7', '/harness-health'])(
-    'names a turn by the harness its op records, ahead of the session stamp (%s)',
-    async (path) => {
-      query.mockResolvedValueOnce([] as never);
-
-      const response = await app().request(path);
-
-      expect(response.status).toBe(200);
-      const [strings] = query.mock.calls[0] as unknown as [
-        TemplateStringsArray,
-      ];
-      const text = strings.join('?').replace(/\s+/g, ' ');
-      expect(text).toContain('coalesce(o.harness, s.agent_kind) AS harness');
-      expect(text).not.toContain('s.agent_kind AS harness');
-    },
-  );
+  it('names a turn by the harness its op records, ahead of the session stamp', async () => {
+    const { text } = await readSql();
+    expect(text).toContain('coalesce(o.harness, s.agent_kind) AS harness');
+    expect(text).not.toContain('s.agent_kind AS harness');
+  });
 });

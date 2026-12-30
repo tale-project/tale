@@ -1,7 +1,15 @@
+import type { MetricsRange } from '@tale/ui/metrics/metrics-range';
 import type { Sql, TransactionSql } from 'postgres';
 
 import { ARENA_VERDICTS } from '../../../lib/shared/arena.ts';
+import type { MetricsFilter } from '../../../lib/shared/metrics-filter.ts';
 import { loadOwnedThread, loadProjectSharedThread } from '../chat/threads.ts';
+import {
+  chatAssistant,
+  facetValues,
+  peopleOf,
+  scanWindow,
+} from '../metrics/scope.ts';
 
 /**
  * Message feedback — thumbs up/down on assistant messages, one row per
@@ -30,7 +38,7 @@ export interface FeedbackScope {
 
 /** What the vote is ABOUT, read off the message itself: the model and
  * provider that answered, and the assistant the thread runs under (NULL for
- * a plain chat — the metrics page's "Unattributed" bucket). */
+ * a plain chat, which the metrics count for the workspace's assistant). */
 export interface MessageAttribution {
   model: string | null;
   provider: string | null;
@@ -184,10 +192,8 @@ export async function listMyThreadFeedback(
   );
 }
 
-// ---------------------------------------------------------------- metrics
+// --------------------------------------------------------- recent ratings
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-const MAX_SCAN_ALL_TIME = 5000;
 const COMMENT_PROJECTION_MAX = 500;
 
 interface FeedbackFoldRow {
@@ -204,13 +210,6 @@ interface FeedbackFoldRow {
   createdAt: number;
 }
 
-const FOLD_COLUMNS = `
-  id, thread_id AS "threadId", message_id AS "messageId",
-  user_id AS "userId", rating, comment, metadata,
-  agent_slug AS "agentSlug", model, provider,
-  created_at_ms::float8 AS "createdAt"
-`;
-
 export async function getFeedbackComment(
   sql: Sql,
   organizationId: string,
@@ -225,143 +224,68 @@ export async function getFeedbackComment(
   return rows[0] === undefined ? undefined : rows[0].comment;
 }
 
-async function feedbackRowsSince(
-  sql: Sql,
-  organizationId: string,
-  sinceMs: number | null,
-  cap: number,
-): Promise<FeedbackFoldRow[]> {
-  return sql<FeedbackFoldRow[]>`
-    SELECT ${sql.unsafe(FOLD_COLUMNS)} FROM app.message_feedback
-    WHERE org_id = ${organizationId}
-      AND lifecycle_status IS DISTINCT FROM 'trashed'
-      AND (${sinceMs}::bigint IS NULL OR created_at_ms >= ${sinceMs})
-    ORDER BY created_at_ms DESC
-    LIMIT ${cap}
-  `;
-}
-
-/** The 0.4 `getFeedbackStats`: the PURE reducer reused over pg rows. */
-export async function getFeedbackStats(
-  sql: Sql,
-  organizationId: string,
-  args: {
-    periodDays?: 1 | 7 | 30 | 90;
-    agentSlug?: string;
-    model?: string;
-    provider?: string;
-  },
-): Promise<Record<string, unknown>> {
-  const { computeFeedbackStats } = await import('../../core/feedback/stats.ts');
-  const now = Date.now();
-  const cutoffMs =
-    args.periodDays !== undefined ? now - args.periodDays * DAY_MS : null;
-  const prevCutoffMs =
-    cutoffMs !== null && args.periodDays !== undefined
-      ? cutoffMs - args.periodDays * DAY_MS
-      : null;
-  const scanCutoffMs = prevCutoffMs ?? cutoffMs;
-
-  const probe = await sql<{ id: string }[]>`
-    SELECT id FROM app.message_feedback
-    WHERE org_id = ${organizationId} LIMIT 1
-  `;
-  const hasAnyFeedback = probe.length > 0;
-
-  const fetched = await feedbackRowsSince(
-    sql,
-    organizationId,
-    scanCutoffMs,
-    cutoffMs === null ? MAX_SCAN_ALL_TIME + 1 : 100_000,
-  );
-  const rows: FeedbackFoldRow[] = [];
-  const prevRows: FeedbackFoldRow[] = [];
-  for (const row of fetched) {
-    if (cutoffMs === null || row.createdAt >= cutoffMs) rows.push(row);
-    else prevRows.push(row);
-    if (cutoffMs === null && rows.length > MAX_SCAN_ALL_TIME) break;
-  }
-
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the reducer reads exactly the aliased fields (agentSlug/createdAt/metadata/model/provider/rating)
-  const docRows = rows as unknown as Parameters<typeof computeFeedbackStats>[0];
-  const stats = computeFeedbackStats(docRows, {
-    cutoffMs,
-    ...(args.agentSlug !== undefined ? { agentSlug: args.agentSlug } : {}),
-    ...(args.model !== undefined ? { model: args.model } : {}),
-    ...(args.provider !== undefined ? { provider: args.provider } : {}),
-    maxScan: cutoffMs === null ? MAX_SCAN_ALL_TIME : Number.POSITIVE_INFINITY,
-  });
-
-  let previous:
-    | { positive: number; negative: number; total: number }
-    | undefined;
-  if (prevCutoffMs !== null) {
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- same aliased shape
-    const prevDocRows = prevRows as unknown as Parameters<
-      typeof computeFeedbackStats
-    >[0];
-    const prevStats = computeFeedbackStats(prevDocRows, {
-      cutoffMs: prevCutoffMs,
-      ...(args.agentSlug !== undefined ? { agentSlug: args.agentSlug } : {}),
-      ...(args.model !== undefined ? { model: args.model } : {}),
-      ...(args.provider !== undefined ? { provider: args.provider } : {}),
-      maxScan: Number.POSITIVE_INFINITY,
-    });
-    previous = {
-      positive: prevStats.message.byRating.positive,
-      negative: prevStats.message.byRating.negative,
-      total: prevStats.message.total,
-    };
-  }
-
-  return { ...stats, hasAnyFeedback, ...(previous ? { previous } : {}) };
-}
-
-/** The 0.4 `listRecentFeedback` page (keyset; arena rows ride metadata). */
+/**
+ * The ratings and comparisons behind the chats page's figures, newest first:
+ * the same days, narrowed the same way (`domains/metrics/chats.ts`), one
+ * keyset page at a time.
+ */
 export async function listRecentFeedbackPage(
   sql: Sql,
   organizationId: string,
   args: {
+    range: MetricsRange;
+    filter?: MetricsFilter;
     numItems: number;
     cursor: { ts: number; id: string } | null;
-    periodDays?: 1 | 7 | 30 | 90;
     kind?: 'all' | 'message' | 'arena';
     withCommentOnly?: boolean;
-    agentSlug?: string;
-    model?: string;
-    provider?: string;
   },
 ): Promise<{ page: unknown[]; isDone: boolean; continueCursor: string }> {
-  const cutoffMs =
-    args.periodDays !== undefined
-      ? Date.now() - args.periodDays * DAY_MS
-      : null;
+  const { start, end } = scanWindow(args.range);
+  const filter = args.filter ?? {};
+  const people = await peopleOf(sql, organizationId, filter);
+  const [projects, agents, providers, models] = (
+    ['project', 'agent', 'provider', 'model'] as const
+  ).map((facet) => facetValues(filter, facet));
   const limit = Math.min(Math.max(1, args.numItems), 100);
+  const assistant = chatAssistant(sql, sql`f.agent_slug`);
   const rows = await sql<FeedbackFoldRow[]>`
-    SELECT ${sql.unsafe(FOLD_COLUMNS)} FROM app.message_feedback
-    WHERE org_id = ${organizationId}
-      AND lifecycle_status IS DISTINCT FROM 'trashed'
-      AND (${cutoffMs}::bigint IS NULL OR created_at_ms >= ${cutoffMs})
-      AND (${args.agentSlug ?? null}::text IS NULL OR agent_slug = ${args.agentSlug ?? null})
-      AND (${args.model ?? null}::text IS NULL OR model = ${args.model ?? null})
-      AND (${args.provider ?? null}::text IS NULL OR provider = ${args.provider ?? null})
-      AND (NOT ${args.withCommentOnly === true}::boolean OR NULLIF(comment, '') IS NOT NULL)
+    SELECT f.id, f.thread_id AS "threadId", f.message_id AS "messageId",
+           f.user_id AS "userId", f.rating, f.comment, f.metadata,
+           coalesce(agent.name, ${assistant}) AS "agentSlug",
+           f.model, f.provider, f.created_at_ms::float8 AS "createdAt"
+    FROM app.message_feedback f
+    LEFT JOIN app.thread_metadata tm
+      ON tm.thread_id = f.thread_id AND tm.org_id = f.org_id
+    LEFT JOIN app.project_agents agent
+      ON agent.id = tm.chat_agent_id AND agent.org_id = f.org_id
+    WHERE f.org_id = ${organizationId}
+      AND f.lifecycle_status IS DISTINCT FROM 'trashed'
+      AND f.created_at_ms >= ${start} AND f.created_at_ms < ${end}
+      AND (${people}::text[] IS NULL
+        OR coalesce(tm.user_id, f.user_id) = ANY(${people}::text[]))
+      AND (${projects}::text[] IS NULL
+        OR tm.project_id = ANY(${projects}::text[]))
+      AND (${agents}::text[] IS NULL
+        OR ${assistant} = ANY(${agents}::text[]))
+      AND (${providers}::text[] IS NULL
+        OR f.provider = ANY(${providers}::text[]))
+      AND (${models}::text[] IS NULL OR f.model = ANY(${models}::text[])
+        OR f.metadata ->> 'modelA' = ANY(${models}::text[])
+        OR f.metadata ->> 'modelB' = ANY(${models}::text[]))
+      AND (NOT ${args.withCommentOnly === true}::boolean OR NULLIF(f.comment, '') IS NOT NULL)
+      AND (${args.kind ?? 'all'} = 'all'
+        OR (f.metadata ->> 'arenaVerdict' IS NOT NULL)
+          = (${args.kind ?? 'all'} = 'arena'))
       AND (${args.cursor?.ts ?? null}::bigint IS NULL
-        OR (created_at_ms, id) < (${args.cursor?.ts ?? null}, ${args.cursor?.id ?? null}))
-    ORDER BY created_at_ms DESC, id DESC
+        OR (f.created_at_ms, f.id) < (${args.cursor?.ts ?? null}, ${args.cursor?.id ?? null}))
+    ORDER BY f.created_at_ms DESC, f.id DESC
     LIMIT ${limit + 1}
   `;
   const pageRows = rows.slice(0, limit);
   const isDone = rows.length <= limit;
 
-  const wanted = pageRows.filter((row) => {
-    const isArena = row.metadata?.arenaVerdict !== undefined;
-    if (args.kind === 'message' && isArena) return false;
-    if (args.kind === 'arena' && !isArena) return false;
-    return true;
-  });
-
-  const userIds = [...new Set(wanted.map((row) => row.userId))];
+  const userIds = [...new Set(pageRows.map((row) => row.userId))];
   const users =
     userIds.length === 0
       ? []
@@ -370,7 +294,7 @@ export async function listRecentFeedbackPage(
         `;
   const nameOf = new Map(users.map((user) => [user.id, user.name] as const));
 
-  const items = wanted.map((row) => {
+  const items = pageRows.map((row) => {
     const verdictRaw = row.metadata?.arenaVerdict;
     const arenaVerdict =
       ARENA_VERDICTS.find((verdict) => verdict === verdictRaw) ?? null;

@@ -195,7 +195,7 @@ dimension its column is `NULL`, which means not recorded, never none (`{}`).
 
 | Reader | What it assumes |
 | --- | --- |
-| Usage page (`usage-metrics.ts` adds up in SQL, uncapped; `core/governance/get_org_usage_metrics.ts` names and orders) | a row of an older table counts for its person's teams of today, and at OpenRouter's prices as what it cost; without a filter the projects' figures are their own buckets', which reach back further than the rows' `project_ids`; `user_id` is a `"user"` id or the sentinel, folded through `usageLedgerSubject` so a legacy door form (`user:<id>`, `api-key:<id>`) is the person's row and `trigger:<id>` the sentinel's; the sentinel is a labelled row and no active user; project agent slugs resolve to names; a row is a transcription or speech row only when its seconds or characters are `> 0` (the upsert once stamped `0` on every second request); a connector row counts no request and makes nobody active, an old one booked with a request included |
+| Usage metrics: the page and the PDF report (`usage-metrics.ts` adds up in SQL, uncapped; `core/governance/get_org_usage_metrics.ts` names and orders) and the API's rows (`usage-rows.ts`, which both read the ledger through) | a row of an older table counts for its person's teams of today, and at OpenRouter's prices as what it cost; without a filter the projects' figures are their own buckets', which reach back further than the rows' `project_ids`; `user_id` is a `"user"` id or the sentinel, folded through `usageLedgerSubject` so a legacy door form (`user:<id>`, `api-key:<id>`) is the person's row and `trigger:<id>` the sentinel's; the sentinel is a labelled row and no active user; project agent slugs resolve to names; a row is a transcription or speech row only when its seconds or characters are `> 0` (the upsert once stamped `0` on every second request); a connector row counts no request and makes nobody active, an old one booked with a request included |
 | Budget gate (`budget-gate.ts`, `budget-reservations.ts`) | personal caps sum `user_id = ANY(<bare id>, user:<id>, api-key:<id>)` (`usageLedgerSubjectForms`), team caps the members' ids — and the identities of the team's own keys — under the same forms, key caps `api_key_id`, a project cap `app.project_usage`; an impersonal subject has no personal bucket; a request cap sums the requests of rows no connector names (`GOV-R15`), so a connector row booked with a request before connector calls stopped carrying one counts none |
 | Member's own view (`/my/budget-status`, Settings > Usage) | the same `usageLedgerSubjectForms(<own id>)` as the gate |
 | Erasure (`domains/erasure/service.ts`) | the subject's rows are `user_id IN (<id>, user:<id>, api-key:<id>)` — the two door forms cover rows booked before rule 2 held |
@@ -274,7 +274,7 @@ dimension its column is `NULL`, which means not recorded, never none (`{}`).
   `domains/retention/audit-trail.integration.ts` — a sweep over parent and child rows deletes only
   the stale ones, leaving fresh, held and other tenants' rows in both tables, and counts exactly the
   batch it deleted.
-- `domains/governance/usage-metrics.test.ts`, `app/features/analytics/usage/usage-metrics-page.test.tsx`
+- `domains/governance/usage-metrics.test.ts`, `lib/shared/metrics-views/views.test.ts`
   — the sentinel is labelled and excluded from active users; a project agent shows its name; a
   key identity is its own row and no active user. `usage-metrics.integration.ts`
   (`checkUsageBreakdown`) proves the team, project and OpenRouter figures on the real schema: a

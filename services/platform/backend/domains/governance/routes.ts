@@ -31,7 +31,6 @@ import { ContactError } from '../contacts/service.ts';
 import { syncRagDocumentScope } from '../knowledge/service.ts';
 import { readModelApiStanding } from '../model_api/access.ts';
 import { listModelApiModels } from '../model_api/models.ts';
-import { modelPriceStatus } from '../providers/model-prices.ts';
 import {
   describeRuleApiKeys,
   holdsApiKeys,
@@ -66,7 +65,6 @@ import {
   proposeDsarPolicy,
   saveGovernanceSecret,
   readGovernanceSecretMasked,
-  getGuardrailStats,
 } from './settings-tail.ts';
 import {
   listTrashedRows,
@@ -74,7 +72,6 @@ import {
   TrashError,
   type TrashCursor,
 } from './trash.ts';
-import { getOrgUsageMetricsPg } from './usage-metrics.ts';
 
 /**
  * /api/app/governance — the governance SETTINGS core: policy file
@@ -303,37 +300,6 @@ export function createGovernanceRoutes(deps: {
       keys,
       ruleKeys: await describeRuleApiKeys(deps.sql, organizationId, ruleKeyIds),
     });
-  });
-
-  /** What the organization used, and what it cost (the usage page; admin),
-   * with the prices its OpenRouter figures come from. */
-  app.get('/usage-metrics', async (c) => {
-    const denied = requireAdmin(c);
-    if (denied) return denied;
-    const periodRaw = Number(c.req.query('periodDays') ?? '7');
-    const periodDays =
-      periodRaw === 30
-        ? (30 as const)
-        : periodRaw === 90
-          ? (90 as const)
-          : (7 as const);
-    const granRaw = c.req.query('granularity');
-    const granularity =
-      granRaw === 'weekly' || granRaw === 'monthly' ? granRaw : 'daily';
-    const filters = Object.fromEntries(
-      (['agentSlug', 'model', 'provider', 'teamId', 'projectId'] as const)
-        .map((name) => [name, c.req.query(name)] as const)
-        .filter(([, value]) => value !== undefined),
-    );
-    const [metrics, prices] = await Promise.all([
-      getOrgUsageMetricsPg(deps.sql, c.get('orgId'), {
-        periodDays,
-        granularity,
-        ...filters,
-      }),
-      modelPriceStatus(deps.sql),
-    ]);
-    return c.json({ ...metrics, prices });
   });
 
   /**
@@ -763,18 +729,6 @@ export function createGovernanceRoutes(deps: {
     if (!body.success) return invalidBodyResponse(c, body.error);
     return c.json(
       await testModerationProvider(deps.sql, c.get('orgId'), body.data),
-    );
-  });
-
-  /** Guardrail aggregates for the chat-health page (the 0.4
-   * `getGuardrailStats`: one bounded newest-first fold). */
-  app.get('/chat-filter-events/stats', async (c) => {
-    const denied = requireAdmin(c);
-    if (denied) return denied;
-    const periodRaw = Number(c.req.query('periodDays') ?? '7');
-    const periodDays = periodRaw === 1 ? 1 : periodRaw === 30 ? 30 : 7;
-    return c.json(
-      await getGuardrailStats(deps.sql, c.get('orgId'), { periodDays }),
     );
   });
 

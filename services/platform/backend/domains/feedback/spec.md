@@ -1,11 +1,12 @@
 # Feedback — who can rate a reply, and who can read the ratings
 
-> **Prefix** `FDBK-` · **Docs** [`admin/governance/feedback-analytics`](../../../../../docs/en/platform/admin/governance/feedback-analytics.md)
+> **Prefix** `FDBK-` · **Docs** [`admin/governance/chat-metrics`](../../../../../docs/en/platform/admin/governance/chat-metrics.md)
 
 People rate the assistant's replies in chat with a thumb up or down and an optional comment,
 and judge pairs of answers in arena mode. These rules cover which replies a person can rate,
-what a rating records, who can read the comments, and how the statistics count. Changing or
-withdrawing a rating and the list of recent feedback are not covered; see Not yet.
+what a rating records, and who can read the comments. Changing or withdrawing a rating and the
+list of the latest ratings are not covered; see Not yet. How ratings and comparisons are
+counted is the [metrics spec](../metrics/spec.md).
 
 ## Rating a reply
 
@@ -43,35 +44,10 @@ answered as not found.
 
 - **Example**: Ada opens a comment whose feedback was moved to the trash → not found.
 
-## Counting the ratings
-
-### FDBK-R5 · Statistics over a very large period stop at a limit and say they are partial
-
-- **Example**: Ada picks a 90-day period that holds more ratings than the limit → the figures
-  count ratings up to the limit, and the answer says the results are partial.
-
-### FDBK-R6 · An arena verdict never counts toward an assistant's or a model's ratings
-
-The tables of assistants and models count thumb ratings only. Arena verdicts have their own
-table of model pairs.
-
-- **Example**: Mia prefers the left answer in an arena round → the pairing's row changes, and
-  neither model's thumb counts move.
-
-### FDBK-R7 · An arena verdict on two copies of one model is counted apart
-
-It is left out of the table of model pairs and out of the verdict totals, and reported as its
-own figure, so the totals equal the table.
-
-- **Example**: Mia judges an arena round where both answers come from the same model → it is
-  counted under **Same model**, not as a win for either side.
-
 ## Not yet
 
 - **Changing and withdrawing a rating**, and reading one's own ratings in a thread
   (`service.ts`).
-- **Who can read the statistics and the list of recent feedback**: owners and admins. Only the
-  comment (`FDBK-R3`) has a test yet (`routes.ts`).
-- **The size of the limit** in `FDBK-R5`: the user docs say 50,000 ratings; no test holds the
-  number.
+- **Who can read the list of the latest ratings**: owners and admins. Only the comment
+  (`FDBK-R3`) has a test yet (`routes.ts`).
 - **Limits on a comment's length**, and how a long comment is shortened in the list.

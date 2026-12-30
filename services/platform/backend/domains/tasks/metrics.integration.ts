@@ -1,22 +1,29 @@
 import { randomUUID } from 'node:crypto';
 
 import { transactSerializable } from '@tale/shared/db/serializable';
+import {
+  addDays,
+  utcDay,
+  type MetricsRange,
+} from '@tale/ui/metrics/metrics-range';
 import type { Sql } from 'postgres';
 
+import type { ProjectDay } from '../../../lib/shared/project-metrics.ts';
 /** Real Postgres proof of the project metrics fold's SQL: every source row
- * the page's figures come from, joined and bucketed the way the fold says. */
+ * the page's figures come from, joined and bucketed the way the fold says —
+ * and that the list of the projects counts the same work the same way. */
 import { markAutomationWriterInTx } from '../automations/writer-protocol.ts';
-import { getProjectTaskMetrics, type ProjectMetricsDay } from './metrics.ts';
+import { getProjectTaskMetrics } from './metrics.ts';
+import { getProjectListMetrics } from './project-list-metrics.ts';
 import { archiveTask, createTask, restoreTask } from './service.ts';
 
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
 
-function sum(
-  days: ProjectMetricsDay[],
-  pick: (day: ProjectMetricsDay) => number,
-): number {
-  return days.reduce((acc, day) => acc + pick(day), 0);
+/** The last seven UTC days, today included. */
+function lastWeek(now: number): MetricsRange {
+  const today = utcDay(now);
+  return { from: addDays(today, -6), to: today };
 }
 
 export async function checkProjectTaskMetrics(
@@ -236,11 +243,10 @@ export async function checkProjectTaskMetrics(
         ${row.from}, ${row.to}, ${row.at})
     `;
   }
-  // Two agent runs on the agent task: one settled, one failed, each with
-  // its op row's spend (12.4 + 0.6 cents → 13 once rounded).
+  // Two agent runs on the agent task: one settled, one failed.
   const runs = [
-    { status: 'settled', startedAt: agentStarted, spentCents: 12.4 },
-    { status: 'failed', startedAt: now - DAY, spentCents: 0.6 },
+    { status: 'settled', startedAt: agentStarted },
+    { status: 'failed', startedAt: now - DAY },
   ];
   const sessionId = `itest-metrics-session-${randomUUID()}`;
   for (const run of runs) {
@@ -253,13 +259,6 @@ export async function checkProjectTaskMetrics(
         ${sessionId}, ${run.status}, 'claude-code', 'itest-model',
         ${`user:${userId}`}, ${run.startedAt}, ${run.startedAt + HOUR},
         ${run.startedAt + HOUR / 2}, ${run.startedAt + HOUR / 2})
-    `;
-    await sql`
-      INSERT INTO app.sandbox_session_ops (org_id, session_id, exec_id, kind,
-        status, spent_cents, started_at_ms, finished_at_ms)
-      VALUES (${orgId}, ${sessionId}, ${execId}, 'task-agent',
-        ${run.status === 'failed' ? 'failed' : 'completed'}, ${run.spentCents},
-        ${run.startedAt}, ${run.startedAt + HOUR / 2})
     `;
   }
   // The approve that moved the agent task to Done.
@@ -294,53 +293,78 @@ export async function checkProjectTaskMetrics(
   `;
 
   try {
-    const metrics = await getProjectTaskMetrics(
-      sql,
-      { organizationId: orgId, userId, role: 'owner', teamIds: [] },
-      projectId,
-      { periodDays: 7 },
-    );
-    const { daily, previousDaily } = metrics;
-    const today = daily[daily.length - 1];
-    const created = sum(daily, (d) => d.tasksCreated);
-    const completed = sum(daily, (d) => d.tasksCompleted);
-    const agentCompleted = sum(daily, (d) => d.agentCompleted);
-    const cycleCount = sum(daily, (d) => d.cycleTimeCount);
-    const cycleSum = sum(daily, (d) => d.cycleTimeSumMs);
-    const leadSum = sum(daily, (d) => d.leadTimeSumMs);
-    const changes = sum(daily, (d) => d.reviewsChangesRequested);
-    const passed = sum(daily, (d) => d.reviewsPassed);
-    const escalations = sum(daily, (d) => d.escalations);
-    const runsStarted = sum(daily, (d) => d.agentRunsStarted);
-    const runsFailed = sum(daily, (d) => d.agentRunsFailed);
-    const cost = sum(daily, (d) => d.totalCostCents);
-    const previousActivity =
-      sum(previousDaily, (d) => d.tasksCreated + d.tasksCompleted + d.wipEod) +
-      sum(previousDaily, (d) => d.statusCountsEod.in_progress);
+    const auth = { organizationId: orgId, userId, role: 'owner', teamIds: [] };
+    const range = lastWeek(now);
+    const metrics = await getProjectTaskMetrics(sql, auth, projectId, range);
+    const { summary, series, previous } = metrics;
+    const today = series.at(-1);
+    const want = {
+      created: 2,
+      completed: 1,
+      completedByAgents: 1,
+      cancelled: 0,
+      cycleMs: agentDone - agentStarted,
+      cycleCount: 1,
+      agentRuns: 2,
+      agentRunsFailed: 1,
+      reviewsPassed: 1,
+      changesRequested: 1,
+      questions: 1,
+    };
     record(
       'project task metrics fold over live rows',
-      daily.length === 7 &&
-        previousDaily.length === 7 &&
-        created === 2 &&
-        completed === 1 &&
-        agentCompleted === 1 &&
-        cycleCount === 1 &&
-        cycleSum === agentDone - agentStarted &&
-        leadSum === agentDone - agentCreated &&
-        changes === 1 &&
-        passed === 1 &&
-        escalations === 1 &&
-        runsStarted === 2 &&
-        runsFailed === 1 &&
-        cost === 13 &&
-        today?.statusCountsEod.in_progress === 1 &&
-        today.statusCountsEod.in_review === 0 &&
-        today.wipEod === 1 &&
-        today.overdueEod === 1 &&
-        today.staleEod === 1 &&
-        previousActivity === 0 &&
-        !daily.some((d) => d.capped),
-      `days=${daily.length}/${previousDaily.length} (want 7/7), created=${created} (want 2), completed=${completed} (want 1) agent=${agentCompleted} (want 1), cycle=${cycleCount}×${cycleSum} (want 1×${agentDone - agentStarted}), lead=${leadSum} (want ${agentDone - agentCreated}), changes=${changes} passed=${passed} escalations=${escalations} (want 1 each), runs=${runsStarted}/${runsFailed} failed (want 2/1), cost=${cost} (want 13), todayEod=${JSON.stringify(today?.statusCountsEod)} wip=${today?.wipEod} overdue=${today?.overdueEod} stale=${today?.staleEod} (want in_progress 1 / 1 / 1 / 1), previousActivity=${previousActivity} (want 0)`,
+      series.length === 7 &&
+        JSON.stringify(summary) === JSON.stringify(want) &&
+        JSON.stringify(today?.open) ===
+          JSON.stringify({
+            backlog: 0,
+            todo: 0,
+            in_progress: 1,
+            in_review: 0,
+          }) &&
+        today?.overdue === 1 &&
+        today.stale === 1 &&
+        Object.values(previous).every((figure) => figure === 0) &&
+        !metrics.capped,
+      `days=${series.length} (want 7), summary=${JSON.stringify(summary)} (want ${JSON.stringify(want)}), today=${JSON.stringify(today)}, previous=${JSON.stringify(previous)} (want zeros)`,
+    );
+    // The list of the projects is added up in the database, one project's
+    // page in the fold: both have to say the same of the same days — of the
+    // project whose tasks were filed as done and as cancelled as well.
+    const list = await getProjectListMetrics(sql, auth, range);
+    for (const id of [projectId, terminalProjectId]) {
+      const own = await getProjectTaskMetrics(sql, auth, id, range);
+      const row = list.projects.find((entry) => entry.projectId === id);
+      const figures = [
+        'created',
+        'completed',
+        'completedByAgents',
+        'cancelled',
+        'cycleMs',
+        'cycleCount',
+        'agentRuns',
+        'agentRunsFailed',
+      ] as const;
+      record(
+        `a project's row in the list counts what its own page counts (${id === projectId ? 'worked on' : 'filed as done'})`,
+        row !== undefined &&
+          figures.every((figure) => row[figure] === own.summary[figure]) &&
+          (id === projectId ||
+            (own.summary.created === 2 &&
+              own.summary.completed === 0 &&
+              own.summary.cancelled === 0)),
+        `list=${JSON.stringify(row)} page=${JSON.stringify(own.summary)}`,
+      );
+    }
+    const narrowed = await getProjectListMetrics(sql, auth, range, [projectId]);
+    record(
+      'the list narrowed to one project adds that one up alone',
+      narrowed.projects.length === 1 &&
+        narrowed.summary.created === want.created &&
+        narrowed.summary.completed === want.completed &&
+        narrowed.series.reduce((sum, day) => sum + day.created, 0) ===
+          want.created,
+      JSON.stringify(narrowed.summary),
     );
   } finally {
     await sql`DELETE FROM app.automation_human_asks WHERE org_id = ${orgId} AND run_id = ${automationRunId}`;
@@ -350,7 +374,6 @@ export async function checkProjectTaskMetrics(
     });
     await sql`DELETE FROM app.automations WHERE org_id = ${orgId} AND name = ${automation}`;
     await sql`DELETE FROM app.approvals WHERE org_id = ${orgId} AND resource_id = ${agentTaskId}`;
-    await sql`DELETE FROM app.sandbox_session_ops WHERE org_id = ${orgId} AND session_id = ${sessionId}`;
     await sql`DELETE FROM app.project_agent_runs WHERE project_id = ${projectId}`;
     await sql`DELETE FROM app.projects WHERE id = ${projectId}`;
     await sql`DELETE FROM app.projects WHERE id = ${terminalProjectId}`;
@@ -396,9 +419,8 @@ async function checkProjectTaskArchiveHistory(
       WHERE task_id = ${taskId} AND action = 'archived'
     `;
     const read = () =>
-      getProjectTaskMetrics(sql, auth, projectId, { periodDays: 7 });
-    const counts = (days: ProjectMetricsDay[]) =>
-      days.map((day) => day.statusCountsEod.todo);
+      getProjectTaskMetrics(sql, auth, projectId, lastWeek(now));
+    const counts = (days: ProjectDay[]) => days.map((day) => day.open.todo);
     const before = await read();
     await sql.begin((tx) => restoreTask(tx, auth, taskId));
     const restored = await read();
@@ -406,18 +428,19 @@ async function checkProjectTaskArchiveHistory(
     const expectedRestored = [0, 0, 1, 0, 0, 0, 1];
     record(
       'project task restore preserves historical archive interval',
-      JSON.stringify(counts(before.daily)) === JSON.stringify(expectedBefore) &&
-        JSON.stringify(counts(restored.daily)) ===
+      JSON.stringify(counts(before.series)) ===
+        JSON.stringify(expectedBefore) &&
+        JSON.stringify(counts(restored.series)) ===
           JSON.stringify(expectedRestored),
-      `before=${JSON.stringify(counts(before.daily))}, restored=${JSON.stringify(counts(restored.daily))} (want ${JSON.stringify(expectedBefore)} / ${JSON.stringify(expectedRestored)})`,
+      `before=${JSON.stringify(counts(before.series))}, restored=${JSON.stringify(counts(restored.series))} (want ${JSON.stringify(expectedBefore)} / ${JSON.stringify(expectedRestored)})`,
     );
     await sql.begin((tx) => archiveTask(tx, auth, taskId));
     const rearchived = await read();
     record(
       'project task archive today changes only today after restore',
-      JSON.stringify(counts(rearchived.daily)) ===
+      JSON.stringify(counts(rearchived.series)) ===
         JSON.stringify(expectedBefore),
-      `rearchived=${JSON.stringify(counts(rearchived.daily))} (want ${JSON.stringify(expectedBefore)})`,
+      `rearchived=${JSON.stringify(counts(rearchived.series))} (want ${JSON.stringify(expectedBefore)})`,
     );
     await sql`
       INSERT INTO app.task_activity (org_id, task_id, project_id, actor_type,
@@ -425,13 +448,13 @@ async function checkProjectTaskArchiveHistory(
       SELECT ${orgId}, ${taskId}, ${projectId}, 'user', ${userId},
         CASE WHEN sequence % 2 = 0 THEN 'archived' ELSE 'restored' END,
         ${archivedAt}::bigint + sequence
-      FROM generate_series(1, 5002) AS sequence
+      FROM generate_series(1, 100002) AS sequence
     `;
     const capped = await read();
     record(
       'project task archive event history overflow is explicitly capped',
-      [...capped.daily, ...capped.previousDaily].every((day) => day.capped),
-      `capped days=${[...capped.daily, ...capped.previousDaily].filter((day) => day.capped).length} (want 14)`,
+      capped.capped && !before.capped,
+      `capped=${String(capped.capped)} (want true), before=${String(before.capped)} (want false)`,
     );
   } finally {
     await sql`DELETE FROM app.projects WHERE id = ${projectId}`;

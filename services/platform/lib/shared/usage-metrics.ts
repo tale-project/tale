@@ -1,7 +1,12 @@
+import type { MetricsRange } from '@tale/ui/metrics/metrics-range';
+
+import type { UsageSource } from './constants/usage.ts';
+
 /**
- * What the usage page is told: the payload of `GET /governance/usage-metrics`,
- * as the backend folds it out of the usage ledger
- * (`backend/domains/governance/usage-metrics.ts`) and the page shows it.
+ * What the usage page is told: the payload of `GET /metrics/usage`, as the
+ * backend folds it out of the usage ledger
+ * (`backend/domains/governance/usage-metrics.ts`), the page shows it and the
+ * report prints it.
  */
 
 /** What every row of the usage page adds up. */
@@ -25,11 +30,12 @@ export interface UsageFigures {
   listCostCents: number;
 }
 
-export interface UsageSeriesPoint extends UsageFigures {
-  periodKey: string;
+/** One UTC day. */
+export interface UsagePoint extends UsageFigures {
+  day: string;
 }
 
-export interface UsageTopAgent extends UsageFigures {
+export interface UsageAssistantRow extends UsageFigures {
   // Real agent slug, or one of DIRECT_API_SLUG / CONNECTOR_SLUG /
   // TRANSCRIPTION_SLUG when the row has no owning assistant (direct-model
   // API call, agentless connector call, or file-pipeline transcription).
@@ -42,17 +48,29 @@ export interface UsageTopAgent extends UsageFigures {
   displayName?: string;
 }
 
-export interface UsageTopModel extends UsageFigures {
+export interface UsageProviderRow extends UsageFigures {
+  provider: string;
+}
+
+export interface UsageModelRow extends UsageFigures {
   provider: string;
   model: string;
 }
 
-export interface UsageTopVoiceModel {
+export interface UsageVoiceModelRow {
   provider: string;
   model: string;
   requests: number;
   characters: number;
   costCents: number;
+}
+
+/** What asked for the calls: a part of the product, and the agent runtime
+ * they ran on, if on one. */
+export interface UsageSourceRow extends UsageFigures {
+  /** `null`: booked before the ledger recorded it. */
+  source: UsageSource | null;
+  runtime: string | null;
 }
 
 /** What a team's people used while they were in it. Somebody in two teams
@@ -75,8 +93,10 @@ export interface UsageProjectRow extends UsageFigures {
 /** What one project used, on its own metrics page. */
 export interface ProjectUsage {
   current: UsageFigures;
-  /** The window of the same length before it. */
+  /** The days before it, as many. */
   previous: UsageFigures;
+  /** Every day of the range, oldest first. */
+  series: UsagePoint[];
 }
 
 /** An API key that is not a person, booking under its own identity
@@ -88,60 +108,52 @@ export interface UsageApiKeyIdentity {
   projectName: string | null;
 }
 
-export interface UsageUserRow extends UsageFigures {
+export interface UsagePersonRow extends UsageFigures {
   userId: string;
   displayName: string;
   /** Set when the row is an API key's own identity, not a person. */
   apiKey?: UsageApiKeyIdentity;
 }
 
-export interface UsageSummary {
-  totalRequests: number;
-  totalInputTokens: number;
-  totalCachedInputTokens: number;
-  totalOutputTokens: number;
-  totalTokens: number;
-  totalCostCents: number;
-  totalListCostCents: number;
+/** What a range adds up to. */
+export interface UsageTotals extends UsageFigures {
   activeUsers: number;
+}
+
+export interface UsageSummary extends UsageTotals {
   /** Tokens on a subscription or a device's own sign-in, which cost nothing
    * per call, and what they would have cost at OpenRouter's prices. */
   subscriptionTokens: number;
   subscriptionListCostCents: number;
   /** Tokens of models OpenRouter offers no price for: what
-   * `totalListCostCents` leaves out. */
+   * `listCostCents` leaves out. */
   unpricedTokens: number;
   /** Tokens Tale counted itself, because the call ended before its provider
    * reported any. */
   estimatedTokens: number;
 }
 
-/** Prior equal-length window totals — drives the summary-card deltas. */
-export interface UsagePrevSummary {
-  totalRequests: number;
-  totalTokens: number;
-  totalCostCents: number;
-  totalListCostCents: number;
-  activeUsers: number;
-}
-
 export interface OrgUsageMetrics {
+  /** The days the figures are of, and the days before they compare with. */
+  range: MetricsRange;
+  previousRange: MetricsRange;
   summary: UsageSummary;
-  previousSummary: UsagePrevSummary;
-  series: UsageSeriesPoint[];
+  previous: UsageTotals;
+  /** Every day of the range, oldest first. */
+  series: UsagePoint[];
   teams: UsageTeamRow[];
   projects: UsageProjectRow[];
-  topAgents: UsageTopAgent[];
-  topModels: UsageTopModel[];
-  topVoiceModels: UsageTopVoiceModel[];
-  users: UsageUserRow[];
-  /** The names behind a team or project filter; `null` for one that is gone. */
-  narrowedTo?: { teamName?: string | null; projectName?: string | null };
+  people: UsagePersonRow[];
+  sources: UsageSourceRow[];
+  providers: UsageProviderRow[];
+  models: UsageModelRow[];
+  voiceModels: UsageVoiceModelRow[];
+  assistants: UsageAssistantRow[];
   /**
-   * Set while the window reaches back before the ledger knew cached tokens,
-   * teams, projects and OpenRouter's prices: the first day it did, or `null`
-   * when it knows none yet. Older usage counts under today's teams, and at
-   * what it cost; the project breakdowns start on that day.
+   * Set while the range reaches back before the ledger knew cached tokens,
+   * teams, projects, sources and OpenRouter's prices: the first day it did,
+   * or `null` when it knows none yet. Older usage counts under today's teams,
+   * and at what it cost; the project breakdowns start on that day.
    */
   olderUsage?: { detailedSince: string | null };
 }
@@ -159,6 +171,5 @@ export interface UsagePrices {
   automatic: boolean;
 }
 
-/** The usage page's whole read. A backend of the release before this one,
- * which can still answer during an upgrade, says nothing of prices. */
-export type UsageReportResponse = OrgUsageMetrics & { prices?: UsagePrices };
+/** The usage page's whole read. */
+export type UsageReportResponse = OrgUsageMetrics & { prices: UsagePrices };

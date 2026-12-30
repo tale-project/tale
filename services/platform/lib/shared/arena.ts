@@ -7,8 +7,8 @@
  * copy. The verdict settles the pair by *choosing the surviving thread* —
  * no message ever migrates between columns — and records itself as a
  * `messageFeedback` row with a synthetic message id plus
- * `metadata.{arenaVerdict, modelA, modelB}`. The feedback analytics page
- * (`convex/feedback/stats.ts`) recognises arena rows purely by that
+ * `metadata.{arenaVerdict, modelA, modelB}`. The chat metrics
+ * (`backend/domains/metrics/chats.ts`) recognise arena rows purely by that
  * metadata shape, so the constants here are a cross-page contract: settle
  * writes them, the verdict bar renders them, and the analytics contract
  * test locks them.

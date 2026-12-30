@@ -620,8 +620,8 @@ measured, and the disk's free space and floor, or the organization's cap.
   produced, connector calls made from a sandbox, administering the gateway, and the platform
   version an agent is told (`render_fetch.ts`, `session_exec.ts`, `connectors_bridge.ts` and
   `llm_gateway_admin.ts` under `core/node_only/sandbox/`, `serving-platform.ts`).
-- **Harness metrics**: the harness-turn metrics and the harness health hint, and who can read
-  them. No test holds who can (`routes.ts`, `external-turn-outcome.ts`).
+- **The harness health hint**, and who can read it. No test holds who can (`routes.ts`). How
+  runs are counted is the [metrics spec](../metrics/spec.md).
 - **A legal hold keeps every workspace it covers**, whatever `SBX-R12` and `SBX-R13` say. Only
   the integration lane proves it (`workspace-cleanup.integration.ts`), so no test title can
   name it.

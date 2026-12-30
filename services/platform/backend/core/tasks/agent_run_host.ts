@@ -1932,7 +1932,7 @@ export async function startTaskAgentTurnImpl(
         // exec, so its next start mints its own and the wait counts as no
         // executed time; the refused exec's key and op row then close as
         // cancelled (the key revoked, nothing spent), marked as a room wait:
-        // no harness turn ran, so the external-turn metrics must not count
+        // no harness turn ran, so the run metrics must not count
         // the refusal, or each re-wake into a still-full workspace, as a
         // cancelled turn — as the automation lane marks its room waits.
         const execRefused = noRoom?.scope === 'session';
@@ -2454,7 +2454,7 @@ async function settleTaskAgentTurn(
   }
   // A restart refused for room ran no harness turn: its key and op row close
   // as the kick's room waits do — cancelled, nothing spent, marked as a room
-  // wait — so the external-turn metrics count no outcome for it.
+  // wait — so the run metrics count no outcome for it.
   const roomWait = result.failureCode === 'sandbox_capacity';
   const release = await releaseTurnKey(ctx, {
     organizationId: args.organizationId,

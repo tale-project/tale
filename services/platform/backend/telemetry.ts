@@ -103,6 +103,7 @@ const APP_ROUTE_DOMAINS: ReadonlySet<string> = new Set([
   'legal-holds',
   'mcp',
   'members',
+  'metrics',
   'notifications',
   'object-storage',
   'onedrive',

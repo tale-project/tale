@@ -155,6 +155,10 @@ import {
   checkConcurrentEntryUpdates,
 } from './domains/knowledge_entries/write-races.integration.ts';
 import { checkMemberAccountAuthority } from './domains/members/authority.integration.ts';
+import {
+  checkMetricsDoors,
+  checkMetricsReads,
+} from './domains/metrics/metrics.integration.ts';
 import { writeNotificationForOrgs } from './domains/notifications/service.ts';
 import { ensureDefaultObjectStore } from './domains/object_storage/bootstrap.ts';
 import { checkOrphanedOrgRowsBackfill } from './domains/organizations/orphaned-rows.integration.ts';
@@ -8516,12 +8520,12 @@ async function checkSmallDomains(
     );
   const stats = z
     .object({
-      message: z.object({
-        byRating: z.object({ positive: z.number(), negative: z.number() }),
-      }),
+      summary: z
+        .object({ helpful: z.number(), notHelpful: z.number() })
+        .loose(),
     })
     .loose()
-    .safeParse(await get(`/api/app/feedback/stats?orgId=${orgId}`));
+    .safeParse(await get(`/api/app/metrics/chats?orgId=${orgId}`));
   record(
     'message feedback upsert + stats',
     ownVote.status === 200 &&
@@ -8529,9 +8533,9 @@ async function checkSmallDomains(
       latch.data.feedback.length === 1 &&
       latch.data.feedback[0]?.rating === 'negative' &&
       stats.success &&
-      stats.data.message.byRating.negative === 1 &&
-      stats.data.message.byRating.positive === 0,
-    `ownVote → ${ownVote.status} (want 200), latch=${latch.success ? `${latch.data.feedback.length}/${latch.data.feedback[0]?.rating}` : 'ERR'} (want 1/negative after toggle), stats=${stats.success ? JSON.stringify(stats.data.message.byRating) : 'ERR'}`,
+      stats.data.summary.notHelpful === 1 &&
+      stats.data.summary.helpful === 0,
+    `ownVote → ${ownVote.status} (want 200), latch=${latch.success ? `${latch.data.feedback.length}/${latch.data.feedback[0]?.rating}` : 'ERR'} (want 1/negative after toggle), stats=${stats.success ? JSON.stringify(stats.data.summary) : 'ERR'}`,
   );
 
   // The vote is keyed by the SERVER: whatever a client puts in `metadata` is
@@ -18986,6 +18990,7 @@ async function checkGovernance(
       inputTokens: tokens,
       outputTokens: 0,
       costEstimateCents: cents,
+      source: 'chat',
       timestamp: Date.now(),
       agentSlug: 'itest-budget-probe',
       model: 'itest-budget-model',
@@ -56992,10 +56997,11 @@ async function checkAutomationsSurface(
         await get(`/api/app/automations/catalog/node-types?orgId=${orgId}`)
       ).json(),
     );
-  // The metrics need a run in their window. The lanes before this one left
+  // The metrics need a run in their range. The lanes before this one left
   // theirs; run alone the organization had none, and the check found
-  // `metrics=0t/7d/0top` (#5244). One finished mock run of the lane's own,
-  // removed after the check.
+  // `metrics=0t/7d/0top` (#5244). One finished run of the lane's own, and a
+  // test run beside it, which is no run of the automation's; both are removed
+  // after the check.
   const metricsRun = await sql.begin(async (fixtureTx) => {
     await markAutomationWriterInTx(fixtureTx);
     return fixtureTx<{ id: string }[]>`
@@ -57003,56 +57009,59 @@ async function checkAutomationsSurface(
         org_id, name, version, status, mode, started_by, input,
         started_at_ms, finished_at_ms
       ) VALUES (
-        ${orgId}, 'itest/metrics-probe', 1, 'success', 'mock', 'itest:metrics',
+        ${orgId}, 'itest/metrics-probe', 1, 'success', 'live', 'itest:metrics',
+        ${sql.json({})}, ${Date.now() - 60_000}, ${Date.now() - 30_000}
+      ), (
+        ${orgId}, 'itest/metrics-probe', 1, 'failed', 'mock', 'itest:metrics',
         ${sql.json({})}, ${Date.now() - 60_000}, ${Date.now() - 30_000}
       ) RETURNING id
     `;
   });
   const metrics = z
     .object({
-      summary: z
-        .object({
-          total: z.number(),
-          success: z.number(),
-          capped: z.boolean(),
-        })
-        .loose(),
-      previousSummary: z.object({ total: z.number() }).loose(),
-      series: z.array(
-        z.object({
-          dateKey: z.string(),
-          success: z.number(),
-          failed: z.number(),
-          running: z.number(),
-        }),
-      ),
-      topAutomations: z.array(
-        z.object({ name: z.string(), total: z.number() }).loose(),
-      ),
+      automations: z.object({
+        summary: z.object({ runs: z.number() }).loose(),
+        series: z.array(z.object({ day: z.string() }).loose()),
+        automations: z.array(
+          z
+            .object({
+              name: z.string(),
+              runs: z.number(),
+              succeeded: z.number(),
+              averageMs: z.number().nullable(),
+            })
+            .loose(),
+        ),
+      }),
     })
+    .loose()
     .safeParse(
-      await (
-        await get(
-          `/api/app/automations/metrics?orgId=${orgId}&periodDays=7&mode=mock`,
-        )
-      ).json(),
+      await (await get(`/api/app/metrics/runs?orgId=${orgId}`)).json(),
     );
+  const metricsRow = metrics.success
+    ? metrics.data.automations.automations.find(
+        (row) => row.name === 'itest/metrics-probe',
+      )
+    : undefined;
   const metricsHaveRuns =
     metrics.success &&
-    metrics.data.summary.total > 0 &&
-    metrics.data.series.length === 7 &&
-    metrics.data.topAutomations.length > 0;
+    metrics.data.automations.summary.runs > 0 &&
+    // Without days of its own the read is of the last thirty.
+    metrics.data.automations.series.length === 30 &&
+    metricsRow?.runs === 1 &&
+    metricsRow.succeeded === 1 &&
+    metricsRow.averageMs === 30_000;
   record(
     'automations surface: node-type catalog + run metrics',
     catalog.success &&
       catalog.data.nodeTypes.length > 0 &&
       catalog.data.nodeTypes.every((row) => row.type.includes('.')) &&
       metricsHaveRuns,
-    `catalog=${catalog.success ? catalog.data.nodeTypes.length : 'ERR'}, metrics=${metrics.success ? `${metrics.data.summary.total}t/${metrics.data.series.length}d/${metrics.data.topAutomations.length}top` : 'ERR'}`,
+    `catalog=${catalog.success ? catalog.data.nodeTypes.length : 'ERR'}, metrics=${metrics.success ? `${metrics.data.automations.summary.runs} runs/${metrics.data.automations.series.length} days, probe ${JSON.stringify(metricsRow)}` : 'ERR'}`,
   );
   await sql.begin(async (fixtureTx) => {
     await markAutomationWriterInTx(fixtureTx);
-    return fixtureTx`DELETE FROM app.automation_runs WHERE id = ${metricsRun[0]?.id ?? ''}`;
+    return fixtureTx`DELETE FROM app.automation_runs WHERE id = ANY(${metricsRun.map((run) => run.id)})`;
   });
 
   // --- Upload lane: text file + staged zip -------------------------------
@@ -57788,6 +57797,8 @@ async function checkMetricsSurface(
     fetch(`${base}${route}`, { headers: { cookie, origin: base } });
   const now = Date.now();
   const dayKey = new Date(now).toISOString().slice(0, 10);
+  // The rows below lie up to a minute back, which at midnight is yesterday.
+  const dayBefore = new Date(now - 86_400_000).toISOString().slice(0, 10);
 
   // ---- seeds -------------------------------------------------------------
   // Usage ledger: two daily buckets in today's key (distinct models).
@@ -57921,9 +57932,9 @@ async function checkMetricsSurface(
        'completed', 'other-tenant', ${now - 2000}, ${now - 1000})
   `;
   // An automation step waiting for sandbox room settles one op per refused
-  // start: not a harness turn, and newer than every real one. Enough of
-  // them to fill the metrics read's 5000-row cap on their own, plus one
-  // inside the harness-health window under a harness the real turns name.
+  // start: not a harness turn, and newer than every real one. Many of them,
+  // plus one inside the harness-health window under a harness the real turns
+  // name.
   await sql`
     INSERT INTO app.sandbox_session_ops (
       org_id, session_id, exec_id, kind, status, agent_result_status,
@@ -57935,77 +57946,99 @@ async function checkMetricsSurface(
   `;
 
   // ---- probes ------------------------------------------------------------
-  const usage = z
+  const usageShape = z
     .object({
       summary: z
         .object({
-          totalRequests: z.number(),
-          totalTokens: z.number(),
-          totalCostCents: z.number(),
+          requests: z.number(),
+          tokens: z.number(),
+          costCents: z.number(),
           activeUsers: z.number(),
         })
         .loose(),
-      series: z.array(z.object({}).loose()),
-      topModels: z.array(z.object({ model: z.string() }).loose()),
-      users: z.array(z.object({}).loose()),
+      series: z.array(z.object({ day: z.string() }).loose()),
+      models: z.array(z.object({ model: z.string() }).loose()),
+      people: z.array(z.object({ userId: z.string() }).loose()),
+      prices: z.object({ automatic: z.boolean() }).loose(),
     })
-    .loose()
-    .safeParse(
+    .loose();
+  const readUsage = async (filter: string) =>
+    usageShape.safeParse(
       await (
         await get(
-          `/api/app/governance/usage-metrics?orgId=${orgId}&periodDays=7&granularity=daily&agentSlug=mx-usage-agent`,
+          `/api/app/metrics/usage?orgId=${orgId}&agent=mx-usage-agent${filter}`,
         )
       ).json(),
     );
+  const [usage, usageOfModel, usageOfProviders, usageRefused] =
+    await Promise.all([
+      readUsage(`&from=${dayKey}&to=${dayKey}`),
+      readUsage('&model=gpt-t'),
+      readUsage('&provider=zai,openai'),
+      get(`/api/app/metrics/usage?orgId=${orgId}&source=nowhere`),
+    ]);
   const usageOk =
     usage.success &&
-    usage.data.summary.totalRequests === 3 &&
-    usage.data.summary.totalTokens === 165 &&
-    usage.data.summary.totalCostCents === 4 &&
+    usage.data.summary.requests === 3 &&
+    usage.data.summary.tokens === 165 &&
+    usage.data.summary.costCents === 4 &&
     usage.data.summary.activeUsers === 1 &&
-    usage.data.topModels.some((row) => row.model === 'glm-x');
-  const usageFiltered = z
-    .object({ summary: z.object({ totalTokens: z.number() }).loose() })
-    .loose()
-    .safeParse(
-      await (
-        await get(
-          `/api/app/governance/usage-metrics?orgId=${orgId}&periodDays=7&granularity=daily&agentSlug=mx-usage-agent&model=gpt-t`,
-        )
-      ).json(),
-    );
+    usage.data.series.length === 1 &&
+    usage.data.models.some((row) => row.model === 'glm-x');
   record(
-    'metrics: usage fold totals + model filter',
+    'metrics: usage of a range, narrowed by assistant, model and several providers',
     usageOk &&
-      usageFiltered.success &&
-      usageFiltered.data.summary.totalTokens === 15,
-    `shape=${usage.success}, totals=${usage.success ? `${usage.data.summary.totalRequests}/${usage.data.summary.totalTokens}/${usage.data.summary.totalCostCents}` : '-'}, filtered=${usageFiltered.success ? usageFiltered.data.summary.totalTokens : '-'}`,
+      usageOfModel.success &&
+      usageOfModel.data.summary.tokens === 15 &&
+      usageOfProviders.success &&
+      usageOfProviders.data.summary.tokens === 165 &&
+      usageRefused.status === 400,
+    `shape=${usage.success}, totals=${usage.success ? JSON.stringify(usage.data.summary) : '-'}, model=${usageOfModel.success ? usageOfModel.data.summary.tokens : '-'} (want 15), providers=${usageOfProviders.success ? usageOfProviders.data.summary.tokens : '-'} (want 165), unknown source → ${usageRefused.status} (want 400)`,
   );
 
-  const feedbackStats = z
+  const chatShape = z
     .object({
-      message: z.object({
-        total: z.number(),
-        byRating: z.object({ positive: z.number(), negative: z.number() }),
+      hasAnyReply: z.boolean(),
+      summary: z.object({
+        replies: z.number(),
+        failed: z.number(),
+        blocked: z.number(),
+        helpful: z.number(),
+        notHelpful: z.number(),
       }),
-      arena: z.object({ total: z.number() }).loose(),
-      hasAnyFeedback: z.boolean(),
+      assistants: z.array(
+        z.object({ agent: z.string().nullable(), replies: z.number() }).loose(),
+      ),
+      recentErrors: z.array(z.object({ code: z.string() }).loose()),
+      comparisons: z.object({ total: z.number() }).loose(),
+      guardrails: z
+        .object({
+          total: z.number(),
+          blocked: z.number(),
+          events: z.array(
+            z.object({
+              filter: z.string(),
+              kind: z.string(),
+              count: z.number(),
+            }),
+          ),
+        })
+        .loose()
+        .nullable(),
     })
-    .loose()
-    .safeParse(
+    .loose();
+  const readChats = async (filter: string) =>
+    chatShape.safeParse(
       await (
-        await get(
-          `/api/app/feedback/stats?orgId=${orgId}&periodDays=7&agentSlug=mx-fb-agent`,
-        )
+        await get(`/api/app/metrics/chats?orgId=${orgId}${filter}`)
       ).json(),
     );
+  const rated = await readChats('&agent=mx-fb-agent');
   const statsOk =
-    feedbackStats.success &&
-    feedbackStats.data.message.total === 2 &&
-    feedbackStats.data.message.byRating.positive === 1 &&
-    feedbackStats.data.message.byRating.negative === 1 &&
-    feedbackStats.data.arena.total === 1 &&
-    feedbackStats.data.hasAnyFeedback;
+    rated.success &&
+    rated.data.summary.helpful === 1 &&
+    rated.data.summary.notHelpful === 1 &&
+    rated.data.comparisons.total === 1;
 
   const pageEnvelope = z.object({
     page: z.array(
@@ -58024,14 +58057,14 @@ async function checkMetricsSurface(
   const recentTwo = pageEnvelope.safeParse(
     await (
       await get(
-        `/api/app/feedback/recent?orgId=${orgId}&limit=2&agentSlug=mx-fb-agent&cursorTs=${cursor.slice(0, at)}&cursorId=${encodeURIComponent(cursor.slice(at + 1))}`,
+        `/api/app/feedback/recent?orgId=${orgId}&limit=2&agent=mx-fb-agent&cursorTs=${cursor.slice(0, at)}&cursorId=${encodeURIComponent(cursor.slice(at + 1))}`,
       )
     ).json(),
   );
   const commentOnly = pageEnvelope.safeParse(
     await (
       await get(
-        `/api/app/feedback/recent?orgId=${orgId}&limit=10&agentSlug=mx-fb-agent&withCommentOnly=true`,
+        `/api/app/feedback/recent?orgId=${orgId}&limit=10&agent=mx-fb-agent&withCommentOnly=true`,
       )
     ).json(),
   );
@@ -58048,125 +58081,90 @@ async function checkMetricsSurface(
     commentOnly.data.page.length === 1 &&
     commentOnly.data.page[0]?.rating === 'positive';
   record(
-    'metrics: feedback stats + recent keyset walk',
+    'metrics: ratings + recent keyset walk',
     statsOk && recentOk,
-    `stats=${feedbackStats.success ? `${statsOk}` : 'shape-fail'}, page1=${recentOne.success ? recentOne.data.page.length : '-'}, page2=${recentTwo.success ? recentTwo.data.page.length : '-'}, commentOnly=${commentOnly.success ? commentOnly.data.page.length : '-'}`,
+    `stats=${rated.success ? JSON.stringify(rated.data.summary) : 'shape-fail'}, page1=${recentOne.success ? recentOne.data.page.length : '-'}, page2=${recentTwo.success ? recentTwo.data.page.length : '-'}, commentOnly=${commentOnly.success ? commentOnly.data.page.length : '-'}`,
   );
 
-  const health = z
-    .object({
-      summary: z
-        .object({
-          totalTurns: z.number(),
-          errorCount: z.number(),
-          blockedCount: z.number(),
-          tokens: z.object({ total: z.number() }).loose(),
-          hasAnyData: z.boolean(),
-        })
-        .loose(),
-      series: z.array(z.object({}).loose()),
-      byModel: z.array(z.object({ model: z.string() }).loose()),
-      byAgent: z.array(z.object({ agentSlug: z.string(), count: z.number() })),
-      errorsByType: z.array(z.object({ key: z.string() }).loose()),
-      recentErrors: z.array(z.object({ type: z.string() }).loose()),
-    })
-    .safeParse(
-      await (
-        await get(`/api/app/chat/health?orgId=${orgId}&periodDays=7`)
-      ).json(),
-    );
-  const healthOk =
-    health.success &&
-    health.data.summary.totalTurns >= 3 &&
-    health.data.summary.errorCount >= 1 &&
-    health.data.summary.blockedCount >= 1 &&
-    health.data.summary.tokens.total >= 15 &&
-    health.data.byAgent.some(
-      (row) => row.agentSlug === 'mx-health-agent' && row.count === 3,
-    ) &&
-    health.data.recentErrors.length >= 1;
-  const guardrails = z
-    .object({
-      byKind: z.array(z.object({ key: z.string(), count: z.number() })),
-      byDirection: z.array(z.object({ key: z.string() }).loose()),
-      byCategory: z.array(z.object({ key: z.string() }).loose()),
-      series: z.array(z.object({}).loose()),
-      capped: z.boolean(),
-    })
-    .loose()
-    .safeParse(
-      await (
-        await get(
-          `/api/app/governance/chat-filter-events/stats?orgId=${orgId}&periodDays=7`,
-        )
-      ).json(),
-    );
-  const guardrailsOk =
-    guardrails.success &&
-    guardrails.data.byKind.some(
-      (row) => row.key === 'detected' && row.count >= 1,
-    ) &&
-    guardrails.data.byCategory.some((row) => row.key === 'cat2');
+  const [health, ofModel] = await Promise.all([
+    readChats('&agent=mx-health-agent'),
+    readChats('&agent=mx-health-agent&model=glm-x&provider=zai'),
+  ]);
+  const everything = await readChats('');
   record(
-    'metrics: chat health + guardrail folds',
-    healthOk && guardrailsOk,
-    `health=${health.success ? `turns=${health.data.summary.totalTurns} err=${health.data.summary.errorCount} blk=${health.data.summary.blockedCount}` : 'shape-fail'}, guardrails=${guardrails.success ? guardrails.data.byKind.length : 'shape-fail'}`,
+    'metrics: how chat replies ended, and what the guardrails did',
+    health.success &&
+      health.data.hasAnyReply &&
+      health.data.summary.replies === 3 &&
+      health.data.summary.failed === 1 &&
+      health.data.summary.blocked === 1 &&
+      health.data.assistants.length === 1 &&
+      health.data.assistants[0]?.agent === 'mx-health-agent' &&
+      health.data.recentErrors.length === 1 &&
+      health.data.guardrails?.total === 2 &&
+      health.data.guardrails.blocked === 1 &&
+      health.data.guardrails.events.length === 2 &&
+      // A guardrail's event names no model, so a filter by one leaves it out.
+      ofModel.success &&
+      ofModel.data.summary.replies === 3 &&
+      ofModel.data.guardrails === null &&
+      everything.success &&
+      everything.data.summary.replies >= 3,
+    `health=${health.success ? JSON.stringify(health.data.summary) : 'shape-fail'}, guardrails=${health.success ? JSON.stringify(health.data.guardrails?.events) : '-'}, model=${ofModel.success ? JSON.stringify(ofModel.data.summary) : 'shape-fail'}`,
   );
 
   const turns = z
     .object({
-      periodDays: z.number(),
-      total: z.number(),
-      completed: z.number(),
-      failed: z.number(),
-      cancelled: z.number(),
-      timeout: z.number(),
-      recovered: z.number(),
-      successRate: z.union([z.number(), z.null()]),
-      timeoutRate: z.union([z.number(), z.null()]),
-      durationP50Ms: z.union([z.number(), z.null()]),
-      durationP95Ms: z.union([z.number(), z.null()]),
-      spentCents: z.number(),
-      byHarness: z.array(
-        z
-          .object({
-            harness: z.string(),
-            total: z.number(),
-            completed: z.number(),
-          })
-          .loose(),
-      ),
+      agents: z
+        .object({
+          summary: z.object({
+            runs: z.number(),
+            succeeded: z.number(),
+            failed: z.number(),
+            cancelled: z.number(),
+            timedOut: z.number(),
+            resumed: z.number(),
+            medianMs: z.number().nullable(),
+            p95Ms: z.number().nullable(),
+          }),
+          runtimes: z.array(
+            z
+              .object({
+                runtime: z.string().nullable(),
+                runs: z.number(),
+                succeeded: z.number(),
+              })
+              .loose(),
+          ),
+        })
+        .loose(),
     })
     .loose()
     .safeParse(
       await (
         await get(
-          `/api/app/sandbox/external-turn-metrics?orgId=${orgId}&periodDays=7`,
+          `/api/app/metrics/runs?orgId=${orgId}&from=${dayBefore}&to=${dayKey}`,
         )
       ).json(),
     );
-  const piTurns = turns.success
-    ? turns.data.byHarness.find((row) => row.harness === 'pi')
-    : undefined;
+  const agentTurns = turns.success ? turns.data.agents : undefined;
+  const piTurns = agentTurns?.runtimes.find((row) => row.runtime === 'pi');
   const turnsOk =
-    turns.success &&
-    turns.data.total === 8 &&
-    turns.data.completed === 2 &&
-    turns.data.failed === 4 &&
-    turns.data.cancelled === 1 &&
-    turns.data.timeout === 1 &&
-    turns.data.recovered === 1 &&
-    turns.data.successRate !== null &&
-    Math.abs(turns.data.successRate - 2 / 7) < 1e-9 &&
-    turns.data.durationP95Ms === 15_000 &&
-    turns.data.spentCents === 10 &&
+    agentTurns !== undefined &&
+    agentTurns.summary.runs === 8 &&
+    agentTurns.summary.succeeded === 2 &&
+    agentTurns.summary.failed === 4 &&
+    agentTurns.summary.cancelled === 1 &&
+    agentTurns.summary.timedOut === 1 &&
+    agentTurns.summary.resumed === 1 &&
+    agentTurns.summary.p95Ms === 15_000 &&
     // The six ops that record no harness fall back to the session's stamp;
     // the one that records `pi` is a pi turn, whatever its session says.
-    turns.data.byHarness.length === 3 &&
-    turns.data.byHarness[0]?.harness === 'claude-code' &&
-    turns.data.byHarness[0].total === 6 &&
-    piTurns?.total === 1 &&
-    piTurns.completed === 1;
+    agentTurns.runtimes.length === 3 &&
+    agentTurns.runtimes[0]?.runtime === 'claude-code' &&
+    agentTurns.runtimes[0].runs === 6 &&
+    piTurns?.runs === 1 &&
+    piTurns.succeeded === 1;
   const harnessHealthAfter = z
     .object({
       health: z.array(
@@ -58182,7 +58180,7 @@ async function checkMetricsSurface(
     ? harnessHealthAfter.data.health.find((row) => row.harness === 'pi')
     : undefined;
   record(
-    'metrics: external-turn outcomes + percentiles, named by the harness the op records',
+    'metrics: how agent runs ended + percentiles, named by the runtime the op records',
     turnsOk &&
       piHealth?.recentTotal === 1 &&
       harnessHealthAfter.success &&
@@ -58193,8 +58191,8 @@ async function checkMetricsSurface(
       harnessHealthAfter.data.health.find(
         (row) => row.harness === 'claude-code',
       )?.recentTotal === 5,
-    turns.success
-      ? `total=${turns.data.total} c/f/x/t=${turns.data.completed}/${turns.data.failed}/${turns.data.cancelled}/${turns.data.timeout} rec=${turns.data.recovered} p95=${turns.data.durationP95Ms} spent=${turns.data.spentCents} byHarness=${JSON.stringify(turns.data.byHarness.map((row) => [row.harness, row.total]))} (want claude-code 6 + pi 1 + codex 1, no foreign/old rows, no room waits) health=${JSON.stringify(harnessHealthAfter.success ? harnessHealthAfter.data.health.map((row) => [row.harness, row.recentTotal]) : 'shape-fail')} (want claude-code 5, pi 1, codex 1)`
+    agentTurns !== undefined
+      ? `summary=${JSON.stringify(agentTurns.summary)} runtimes=${JSON.stringify(agentTurns.runtimes.map((row) => [row.runtime, row.runs]))} (want claude-code 6 + pi 1 + codex 1, no foreign/old rows, no room waits) health=${JSON.stringify(harnessHealthAfter.success ? harnessHealthAfter.data.health.map((row) => [row.harness, row.recentTotal]) : 'shape-fail')} (want claude-code 5, pi 1, codex 1)`
       : 'shape-fail',
   );
   await sql`
@@ -67594,6 +67592,53 @@ async function main(): Promise<void> {
         () => checkEngagementSurface(sql, baseUrl, authCtx),
       ],
       ['checkMetricsSurface', () => checkMetricsSurface(sql, baseUrl, authCtx)],
+      ['checkMetricsReads', () => checkMetricsReads(sql, record)],
+      [
+        'checkMetricsDoors',
+        async () => {
+          const { orgId, userId, cookie } = authCtx;
+          const member = await signUpOrgMember(
+            sql,
+            baseUrl,
+            orgId,
+            'metrics-member',
+            'member',
+          );
+          const mintKey = async (asCookie: string): Promise<string> => {
+            const response = await fetch(`${baseUrl}/api/auth/api-key/create`, {
+              method: 'POST',
+              headers: {
+                'content-type': 'application/json',
+                cookie: asCookie,
+                origin: baseUrl,
+              },
+              body: JSON.stringify({ name: 'itest-metrics' }),
+            });
+            const minted = z
+              .looseObject({ key: z.string() })
+              .safeParse(await response.json());
+            return minted.success ? minted.data.key : '';
+          };
+          await checkMetricsDoors(
+            sql,
+            baseUrl,
+            {
+              orgId,
+              orgSlug: `itest-${orgSuffix}`,
+              userId,
+              cookie,
+              memberCookie: member.cookie,
+              ownerKey: await mintKey(cookie),
+              memberKey: await asKeyCreator(
+                sql,
+                { orgId, userId: member.userId },
+                () => mintKey(member.cookie),
+              ),
+            },
+            record,
+          );
+        },
+      ],
       ['checkArena', () => checkArena(sql, baseUrl, authCtx)],
       [
         'checkGovernanceEnforcement',

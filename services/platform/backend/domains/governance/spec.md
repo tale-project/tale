@@ -242,7 +242,9 @@ It counts only in the organization it was granted in.
 - **Content moderation**, guardrails and the handling of personal data in prompts
   (`moderation.ts`).
 - **API keys**: creating, listing and revoking one (`api-keys.ts`).
-- **The usage pages** and their figures (`usage-metrics.ts`).
+- **How usage adds up** on the pages, in the report and over the API (`usage-rows.ts`,
+  `usage-metrics.ts`). The days, the filter and who can read them are the
+  [metrics spec](../metrics/spec.md).
 - **Legacy voice reservations**: previous writers left no saved price or project stamp. `NULL`
   projects retain the current-thread fallback, unlike an explicitly empty project list; an
   unknown legacy price is not invented. Every new admission receives the reservation guarantee

@@ -8,9 +8,10 @@
  */
 
 import type { Sql } from 'postgres';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { AUTOMATION_SUBJECT_ID } from '../../../lib/shared/constants/usage.ts';
+import { METRICS_FACETS } from '../../../lib/shared/metrics-filter.ts';
 import type { UsageAggregate } from '../../core/governance/get_org_usage_metrics.ts';
 import { getOrgUsageMetricsPg } from './usage-metrics.ts';
 
@@ -19,7 +20,7 @@ interface Statement {
   values: unknown[];
 }
 
-const LEDGER = 'FROM app.usage_ledger AS booked';
+const LEDGER = 'SELECT name AS "section"';
 const PROJECT_BUCKETS = 'FROM app.project_usage';
 
 /** Answers by a piece of the statement; everything else is empty. */
@@ -49,6 +50,7 @@ function aggregate(
     current: true,
     key,
     provider: null,
+    runtime: null,
     connector: false,
     audio: false,
     speech: false,
@@ -71,12 +73,7 @@ function aggregate(
   };
 }
 
-const WEEK = { granularity: 'daily', periodDays: 7 } as const;
-
-beforeEach(() => {
-  vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-10-08T12:00:00Z'));
-});
-afterEach(() => vi.restoreAllMocks());
+const WEEK = { range: { from: '2026-10-02', to: '2026-10-08' } };
 
 /** A connector call: counted apart, never as a model request. */
 const CONNECTOR_CALL: Partial<UsageAggregate> = {
@@ -91,7 +88,7 @@ const CONNECTOR_CALL: Partial<UsageAggregate> = {
 };
 
 describe('getOrgUsageMetricsPg', () => {
-  it('adds the window up once, from its series, with the one before it beside it', async () => {
+  it('adds the range up once, from its series, with the days before it beside it', async () => {
     const { sql, statements } = fakeSql({
       [LEDGER]: [
         aggregate('series', '2026-10-08', {
@@ -107,38 +104,44 @@ describe('getOrgUsageMetricsPg', () => {
           unpricedTokens: 2,
         }),
         aggregate('series', '2026-10-01', { current: false, costCents: 7 }),
-        // The same usage, seen by person: never added again.
+        // The same usage, seen by person and by source: never added again.
         aggregate('user', 'user_1', { requests: 2, tokens: 30 }),
+        aggregate('source', 'chat', { requests: 2, tokens: 30 }),
       ],
     });
 
     const metrics = await getOrgUsageMetricsPg(sql, 'org_1', WEEK);
 
+    expect(metrics.range).toEqual(WEEK.range);
+    expect(metrics.previousRange).toEqual({
+      from: '2026-09-25',
+      to: '2026-10-01',
+    });
     expect(metrics.summary).toEqual({
-      totalRequests: 2,
-      totalInputTokens: 20,
-      totalCachedInputTokens: 8,
-      totalOutputTokens: 10,
-      totalTokens: 30,
-      totalCostCents: 4,
-      totalListCostCents: 13,
+      requests: 2,
+      inputTokens: 20,
+      cachedInputTokens: 8,
+      cacheWriteTokens: 0,
+      outputTokens: 10,
+      reasoningTokens: 2,
+      tokens: 30,
+      costCents: 4,
+      listCostCents: 13,
       activeUsers: 1,
       subscriptionTokens: 15,
       subscriptionListCostCents: 9,
       unpricedTokens: 2,
       estimatedTokens: 15,
     });
-    expect(metrics.previousSummary).toEqual({
-      totalRequests: 1,
-      totalTokens: 15,
-      totalCostCents: 7,
-      totalListCostCents: 1,
+    expect(metrics.previous).toMatchObject({
+      requests: 1,
+      tokens: 15,
+      costCents: 7,
+      listCostCents: 1,
       activeUsers: 0,
     });
-    // Every day of the window has its point, used or not.
-    expect(
-      metrics.series.map((point) => [point.periodKey, point.requests]),
-    ).toEqual([
+    // Every day of the range has its point, used or not.
+    expect(metrics.series.map((point) => [point.day, point.requests])).toEqual([
       ['2026-10-02', 1],
       ['2026-10-03', 0],
       ['2026-10-04', 0],
@@ -147,39 +150,14 @@ describe('getOrgUsageMetricsPg', () => {
       ['2026-10-07', 0],
       ['2026-10-08', 1],
     ]);
-    // Both windows of this organization, up to today.
-    const scan = statements.find((s) => s.text.includes(LEDGER));
+    // One scan of this organization's rows reaches over both.
+    const scan = statements.find((s) =>
+      s.text.includes('FROM app.usage_ledger AS entry'),
+    );
     expect(scan?.values).toEqual(
-      expect.arrayContaining([
-        'org_1',
-        '2026-09-25',
-        '2026-10-02',
-        '2026-10-08',
-      ]),
+      expect.arrayContaining(['org_1', '2026-09-25', '2026-10-08']),
     );
     expect(metrics).not.toHaveProperty('olderUsage');
-  });
-
-  it('puts a week that began in the prior window on the chart’s first bar', async () => {
-    vi.mocked(Date.now).mockReturnValue(Date.parse('2027-01-04T12:00:00Z'));
-    const { sql } = fakeSql({
-      [LEDGER]: [
-        aggregate('series', '2026-W53', { costCents: 4 }),
-        aggregate('series', '2027-W01', { costCents: 8 }),
-        aggregate('series', '2026-W53', { current: false, costCents: 2 }),
-      ],
-    });
-    const metrics = await getOrgUsageMetricsPg(sql, 'org_1', {
-      granularity: 'weekly',
-      periodDays: 7,
-    });
-    expect(
-      metrics.series.map((point) => [point.periodKey, point.costCents]),
-    ).toEqual([
-      ['2026-W53', 4],
-      ['2027-W01', 8],
-    ]);
-    expect(metrics.previousSummary.totalCostCents).toBe(2);
   });
 
   it('names each team and project, the ones that are gone and the usage outside them included [GOV-R26]', async () => {
@@ -230,24 +208,20 @@ describe('getOrgUsageMetricsPg', () => {
       { projectId: 'project_1', tokens: 900 },
     ]);
 
-    for (const filter of [
-      { agentSlug: 'assistant' },
-      { model: 'm' },
-      { provider: 'p' },
-      { teamId: 'team_a' },
-      { projectId: 'project_1' },
-    ]) {
+    for (const facet of METRICS_FACETS) {
       const narrowed = fakeSql(answers);
       const metrics = await getOrgUsageMetricsPg(narrowed.sql, 'org_1', {
         ...WEEK,
-        ...filter,
+        filter: { [facet]: ['a', 'b'] },
       });
-      expect(metrics.projects).toMatchObject([{ tokens: 100 }]);
+      expect(metrics.projects, facet).toMatchObject([{ tokens: 100 }]);
       const asked = narrowed.statements.map((s) => s.text);
       expect(asked.some((text) => text.includes(PROJECT_BUCKETS))).toBe(false);
-      expect(narrowed.statements[0]?.values).toEqual(
-        expect.arrayContaining(Object.values(filter)),
+      // The scan itself is narrowed, to both values.
+      const scan = narrowed.statements.find((s) =>
+        s.text.includes('FROM app.usage_ledger AS entry'),
       );
+      expect(scan?.values, facet).toContainEqual(['a', 'b']);
     }
   });
 
@@ -276,7 +250,7 @@ describe('getOrgUsageMetricsPg', () => {
       ],
     });
     const metrics = await getOrgUsageMetricsPg(sql, 'org_1', WEEK);
-    expect(metrics.users.map((user) => user.userId)).toEqual([
+    expect(metrics.people.map((row) => row.userId)).toEqual([
       'subscribed',
       'own-gateway',
       'metered',
@@ -294,10 +268,10 @@ describe('getOrgUsageMetricsPg', () => {
     });
     const metrics = await getOrgUsageMetricsPg(sql, 'org_1', WEEK);
     expect(metrics.summary.activeUsers).toBe(1);
-    expect(metrics.topAgents).toEqual([
+    expect(metrics.assistants).toEqual([
       expect.objectContaining({ agentSlug: 'assistant', requests: 1 }),
     ]);
-    expect(metrics.users.map((user) => user.userId)).toEqual(['user_1']);
+    expect(metrics.people.map((row) => row.userId)).toEqual(['user_1']);
   });
 
   it('names a project agent booked under its id and keeps the automation bucket out of the active users', async () => {
@@ -317,10 +291,10 @@ describe('getOrgUsageMetricsPg', () => {
 
     // The sentinel is not a person.
     expect(metrics.summary.activeUsers).toBe(1);
-    expect(metrics.users.map((user) => user.userId).toSorted()).toEqual(
+    expect(metrics.people.map((row) => row.userId).toSorted()).toEqual(
       [AUTOMATION_SUBJECT_ID, 'user_1'].toSorted(),
     );
-    const byAgent = new Map(metrics.topAgents.map((a) => [a.agentSlug, a]));
+    const byAgent = new Map(metrics.assistants.map((a) => [a.agentSlug, a]));
     expect(byAgent.get('agent-1')).toMatchObject({ displayName: 'Alice' });
     expect(byAgent.get('invoices/monthly')).not.toHaveProperty('displayName');
     // Work without an assistant keeps its kind, and connector calls, which
@@ -351,8 +325,8 @@ describe('getOrgUsageMetricsPg', () => {
 
     // Its spend counts; the key is no person, in either window.
     expect(metrics.summary.activeUsers).toBe(1);
-    expect(metrics.previousSummary.activeUsers).toBe(0);
-    const byUser = new Map(metrics.users.map((user) => [user.userId, user]));
+    expect(metrics.previous.activeUsers).toBe(0);
+    const byUser = new Map(metrics.people.map((row) => [row.userId, row]));
     expect(byUser.get('key_identity')?.apiKey).toEqual({
       kind: 'team',
       teamName: 'Finance',
@@ -385,7 +359,7 @@ describe('getOrgUsageMetricsPg', () => {
     // One person, one row, the whole spend; the trigger's spend is the
     // automation bucket's; neither door form is an "active user".
     expect(metrics.summary.activeUsers).toBe(1);
-    expect(metrics.users).toMatchObject([
+    expect(metrics.people).toMatchObject([
       { userId: 'user_1', displayName: 'Larry', requests: 3, costCents: 111 },
       { userId: AUTOMATION_SUBJECT_ID, requests: 1, costCents: 5 },
     ]);
@@ -412,11 +386,40 @@ describe('getOrgUsageMetricsPg', () => {
 
     const metrics = await getOrgUsageMetricsPg(sql, 'org_1', WEEK);
 
-    expect(metrics.topModels).toEqual([
+    expect(metrics.models).toEqual([
       expect.objectContaining({ model: 'm', requests: 2, costCents: 20 }),
     ]);
-    expect(metrics.topVoiceModels).toEqual([
+    expect(metrics.voiceModels).toEqual([
       { provider: 'p', model: 'm', requests: 1, characters: 500, costCents: 4 },
+    ]);
+    // Whatever it served, it is the provider's.
+    expect(metrics.providers).toEqual([
+      expect.objectContaining({ provider: 'p', requests: 4, costCents: 27 }),
+    ]);
+  });
+
+  it('tells what asked for the calls, a runtime apart from the next, and what nobody recorded', async () => {
+    const { sql } = fakeSql({
+      [LEDGER]: [
+        aggregate('source', 'agent', { runtime: 'codex', listCostCents: 9 }),
+        aggregate('source', 'agent', { runtime: 'claude-code' }),
+        aggregate('source', 'chat', { listCostCents: 5 }),
+        aggregate('source', null),
+        aggregate('source', 'chat', { current: false }),
+      ],
+    });
+    const metrics = await getOrgUsageMetricsPg(sql, 'org_1', WEEK);
+    expect(
+      metrics.sources.map(({ source, runtime, requests }) => [
+        source,
+        runtime,
+        requests,
+      ]),
+    ).toEqual([
+      ['agent', 'codex', 1],
+      ['chat', null, 1],
+      [null, null, 1],
+      ['agent', 'claude-code', 1],
     ]);
   });
 });

@@ -12,7 +12,7 @@
  * - the woken run launches only on its fresh exec, and its launch stamp is
  *   that launch's, so the wait never counts as executed time;
  * - the refused exec's op, closed the way the host closes it (cancelled, as
- *   a room wait), stays out of the external-turn metrics, where the same
+ *   a room wait), stays out of the run metrics, where the same
  *   close unmarked counts a cancelled turn.
  *
  * The host's own decision — an `EXEC_LIMIT` start window parks, any other
@@ -175,21 +175,28 @@ export async function checkExecLimitPark(
     await release({ organizationId: orgId, agentId, sessionId });
   };
   const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
-  /** The external-turn metrics' totals, as the developer page reads them. */
+  /** The agent runs' totals, as the runs page of the metrics reads them. */
   const turnMetrics = async (): Promise<
     { total: number; cancelled: number } | undefined
   > => {
-    const res = await fetch(
-      `${base}/api/app/sandbox/external-turn-metrics?orgId=${orgId}&periodDays=7`,
-      { headers: { cookie: ctx.cookie, origin: base } },
-    );
+    const res = await fetch(`${base}/api/app/metrics/runs?orgId=${orgId}`, {
+      headers: { cookie: ctx.cookie, origin: base },
+    });
     const body = z
-      .object({ total: z.number(), cancelled: z.number() })
+      .object({
+        agents: z
+          .object({
+            summary: z
+              .object({ runs: z.number(), cancelled: z.number() })
+              .loose(),
+          })
+          .loose(),
+      })
       .loose()
       .safeParse(await res.json());
-    return body.success
-      ? { total: body.data.total, cancelled: body.data.cancelled }
-      : undefined;
+    if (!body.success) return undefined;
+    const { runs, cancelled } = body.data.agents.summary;
+    return { total: runs, cancelled };
   };
   /** The host's ctx over the same shim, for the key release it runs: these
    * ops carry no minted key, so it touches only shim mutations and queries. */
@@ -297,7 +304,7 @@ export async function checkExecLimitPark(
       WHERE session_id = ${sessionId} AND exec_id = ${unmarkedExec}
     `;
     record(
-      'the refused exec closes as a room wait and stays out of the external-turn metrics, where an unmarked close counts a cancelled turn',
+      'the refused exec closes as a room wait and stays out of the run metrics, where an unmarked close counts a cancelled turn',
       refusedOp?.status === 'cancelled' &&
         refusedOp.outcome === AWAITING_ROOM_RESULT_STATUS &&
         refusedOp.finished &&
