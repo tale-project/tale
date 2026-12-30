@@ -761,8 +761,8 @@ async function sweepNotifications(
 /**
  * The `chatFilterEvents` category — `app.chat_filter_events`, one row per
  * non-pass guardrail verdict of a chat turn, which the Guardrails page's
- * recent events and the chat-health stats read. Written since the guardrail
- * chain landed and, until this sweep, never deleted, whatever the policy
+ * recent events and the chats page of the metrics read. Written since the
+ * guardrail chain landed and, until this sweep, never deleted, whatever the policy
  * said. Aged by `created_at_ms` (served by `chat_filter_events_org_created`)
  * past the window plus the grace, like the other row-level categories: the
  * table has no lifecycle column, so there is no Trash stop.

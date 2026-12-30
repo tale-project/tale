@@ -275,11 +275,6 @@ export async function resolveDirectModel(
   };
 }
 
-/** The agent slug the title call books its tokens under. Distinct from the
- *  turn's, so analytics can tell "what the conversation cost" from "what
- *  naming it cost" instead of blending them. */
-export const TITLE_AGENT_SLUG = 'thread-title';
-
 /** Where a naming attempt's call is held and booked. Injected rather than
  *  reached for, the way the connector bridge takes its dispatch: this body
  *  runs on a ctx shim that has no ledger of its own. Naming a thread is a

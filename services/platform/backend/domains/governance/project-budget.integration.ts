@@ -217,7 +217,7 @@ export async function checkProjectBudgets(
     const holdsBefore = await memberHolds();
     const unheld = await openDirectCall(sql, {
       organizationId: orgId,
-      lane: 'itest',
+      lane: 'improve',
       // No project: its booking stays out of the project buckets below.
       subject: { userId, agentSlug: unheldSlug },
       worstCase: { cents: 5, tokens: 10 },
@@ -285,6 +285,7 @@ export async function checkProjectBudgets(
       inputTokens: 10,
       outputTokens: 5,
       costEstimateCents: 60,
+      source: 'chat',
       timestamp: now,
       agentSlug,
       projectIds: [projectId],
@@ -365,6 +366,7 @@ export async function checkProjectBudgets(
       agentSlug,
       connectorName: 'itest-connector',
       connectorOperation: 'legacy',
+      source: null,
       connectorCallCount: 1,
       requestCount: 1,
     });
@@ -1077,7 +1079,7 @@ export async function checkProjectBudgets(
     const directSlug = `itest-direct-${suffix}`;
     const lost = await openDirectCall(sql, {
       organizationId: orgId,
-      lane: 'itest',
+      lane: 'improve',
       subject: { userId, agentSlug: directSlug, projectIds: [projectId] },
       worstCase: { cents: 5, tokens: 10 },
       // Already past its deadline: its process "died" at once.
@@ -1399,7 +1401,7 @@ export async function checkProjectBudgets(
     await sql`
       DELETE FROM app.sandbox_session_ops
       WHERE org_id = ${orgId}
-        AND (session_id = 'direct-call:itest'
+        AND (session_id = 'direct-call:improve'
           OR (session_id = 'direct-call:transcription'
               AND model_ref = ${`itest/itest-whisper-${suffix}`}))
     `;

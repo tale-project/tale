@@ -2,7 +2,10 @@ import { randomUUID } from 'node:crypto';
 
 import type { Sql, TransactionSql } from 'postgres';
 
-import { AUTOMATION_SUBJECT_ID } from '../../../lib/shared/constants/usage.ts';
+import {
+  AUTOMATION_SUBJECT_ID,
+  type UsageSource,
+} from '../../../lib/shared/constants/usage.ts';
 import type {
   CallUsage,
   TokenCounts,
@@ -62,6 +65,17 @@ const SETTLED_ROW_RETENTION_MS = 24 * 60 * 60 * 1000;
 const SWEEP_BATCH = 500;
 const SWEEP_MAX_BATCHES = 20;
 
+/** What each kind of direct call is made for, as the ledger names it. */
+const DIRECT_CALL_SOURCES = {
+  title: 'chat',
+  improve: 'inbox',
+  embedding: 'knowledge',
+  transcription: 'voice',
+} as const satisfies Record<string, UsageSource>;
+
+/** The lane as the op row names it: `direct-call:<lane>`. */
+export type DirectCallLane = keyof typeof DIRECT_CALL_SOURCES;
+
 /** Whose call it is, as the ledger books it. */
 export interface DirectCallSubject {
   /** A person, `__automation__` for work nobody started, or the identity of
@@ -77,6 +91,7 @@ export interface DirectCallSubject {
 /** One admitted call: its op row, and whose call it is. */
 export interface DirectCallLease {
   organizationId: string;
+  lane: DirectCallLane;
   sessionId: string;
   execId: string;
   subject: DirectCallSubject;
@@ -89,6 +104,7 @@ export function isDirectCallLease(value: unknown): value is DirectCallLease {
   const subject: unknown = Reflect.get(value, 'subject');
   return (
     typeof Reflect.get(value, 'organizationId') === 'string' &&
+    Object.hasOwn(DIRECT_CALL_SOURCES, String(Reflect.get(value, 'lane'))) &&
     typeof Reflect.get(value, 'sessionId') === 'string' &&
     typeof Reflect.get(value, 'execId') === 'string' &&
     typeof subject === 'object' &&
@@ -123,8 +139,7 @@ export async function openDirectCall(
   sql: Sql,
   args: {
     organizationId: string;
-    /** Names the lane on the op row: `direct-call:<lane>`. */
-    lane: string;
+    lane: DirectCallLane;
     subject: DirectCallSubject;
     worstCase: DirectCallWorstCase;
     /** `<providerSlug>/<modelId>`, the op row's record of the model. */
@@ -135,6 +150,7 @@ export async function openDirectCall(
 ): Promise<DirectCallAdmission> {
   const lease: DirectCallLease = {
     organizationId: args.organizationId,
+    lane: args.lane,
     sessionId: `${DIRECT_CALL_OP_KIND}:${args.lane}`,
     execId: randomUUID(),
     subject: args.subject,
@@ -223,7 +239,7 @@ export interface TokenCallModel {
 export async function openTokenCall(
   sql: Sql,
   args: TokenCallModel & {
-    lane: string;
+    lane: DirectCallLane;
     subject: DirectCallSubject;
     promptTokens: number;
     maxOutputTokens: number;
@@ -361,14 +377,14 @@ export async function settleDirectCall(
     `;
     const op = rows[0];
     if (op === undefined) return 'already_settled';
-    await bookDirectCall(tx, lease.organizationId, op, spend, now);
+    await bookDirectCall(tx, lease, op, spend, now);
     return 'settled';
   });
 }
 
 async function bookDirectCall(
   tx: TransactionSql,
-  organizationId: string,
+  lease: DirectCallLease,
   op: {
     userId: string | null;
     agentSlug: string | null;
@@ -380,7 +396,8 @@ async function bookDirectCall(
 ): Promise<void> {
   const { costCents, ...used } = spend;
   await incrementUsageLedger(tx, {
-    organizationId,
+    organizationId: lease.organizationId,
+    source: DIRECT_CALL_SOURCES[lease.lane],
     // Every lane names a subject; a row without one is nobody's spend.
     userId: op.userId ?? AUTOMATION_SUBJECT_ID,
     ...(op.apiKeyId !== null ? { apiKeyId: op.apiKeyId } : {}),

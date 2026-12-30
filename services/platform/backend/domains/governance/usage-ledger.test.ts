@@ -72,6 +72,7 @@ const NOON = Date.UTC(2026, 9, 7, 12);
 const ENTRY: UsageLedgerEntryInput = {
   organizationId: 'org_1',
   userId: 'user_1',
+  source: 'chat',
   provider: 'vendor',
   model: 'model-1',
   inputTokens: 10,

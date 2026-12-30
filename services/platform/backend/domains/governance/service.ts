@@ -2,7 +2,10 @@ import { createHash } from 'node:crypto';
 
 import type { Sql, TransactionSql } from 'postgres';
 
-import { isAutomationSubject } from '../../../lib/shared/constants/usage.ts';
+import {
+  isAutomationSubject,
+  type UsageSource,
+} from '../../../lib/shared/constants/usage.ts';
 import {
   summedTokenCostCents,
   tokenCostCents,
@@ -224,6 +227,11 @@ export interface UsageLedgerEntryInput extends TokenCounts {
    * Without them the sum is priced as short prompts. */
   calls?: readonly TokenCounts[];
   billing?: UsageBilling;
+  /** What asked for the call; `null` for a connector's, which is counted
+   * apart and is no part of any usage figure. */
+  source: UsageSource | null;
+  /** The agent runtime it ran on (`claude-code`, `codex`, …), if on one. */
+  runtime?: string;
   /** The counts are the platform's own: the call ended before its provider
    * reported any. */
   estimated?: boolean;
@@ -325,10 +333,13 @@ export async function incrementUsageLedger(
   const { listCostCents, unpricedTokens } = listCostOf(entry);
   const teamIds = await teamsOf(sql, entry.organizationId, entry.userId);
   const projectIds = [...new Set(entry.projectIds ?? [])].toSorted();
-  // The three dimensions a bucket key cannot hold as they are: the sets can
-  // outgrow an index entry.
+  const runtime = entry.runtime ?? null;
+  // The dimensions a bucket key cannot hold as they are: the sets can outgrow
+  // an index entry.
   const scopeKey = createHash('sha256')
-    .update(JSON.stringify([billing, teamIds, projectIds]))
+    .update(
+      JSON.stringify([billing, teamIds, projectIds, entry.source, runtime]),
+    )
     .digest('hex')
     .slice(0, 32);
   const now = Date.now();
@@ -338,7 +349,7 @@ export async function incrementUsageLedger(
       INSERT INTO app.usage_ledger_scoped AS ledger (
         org_id, user_id, period_key, granularity, agent_slug, model,
         provider, api_key_id, connector_name, connector_operation,
-        billing, team_ids, project_ids, scope_key,
+        billing, team_ids, project_ids, source, runtime, scope_key,
         input_tokens, output_tokens, total_tokens, cached_input_tokens,
         cache_write_tokens, reasoning_tokens, estimated_tokens,
         unpriced_tokens, cost_estimate_cents, list_cost_cents,
@@ -349,7 +360,8 @@ export async function incrementUsageLedger(
         ${entry.agentSlug ?? null}, ${entry.model ?? null},
         ${entry.provider ?? null}, ${entry.apiKeyId ?? null},
         ${entry.connectorName ?? null}, ${entry.connectorOperation ?? null},
-        ${billing}, ${teamIds}, ${projectIds}, ${scopeKey},
+        ${billing}, ${teamIds}, ${projectIds}, ${entry.source}, ${runtime},
+        ${scopeKey},
         ${entry.inputTokens}, ${entry.outputTokens}, ${totalTokens},
         ${cachedTokens}, ${cacheWriteTokens}, ${reasoningTokens},
         ${estimatedTokens}, ${unpricedTokens},
@@ -484,6 +496,7 @@ export async function recordConnectorUsage(
     ...(args.apiKeyId !== undefined ? { apiKeyId: args.apiKeyId } : {}),
     connectorName: args.connectorName,
     connectorOperation: args.connectorOperation,
+    source: null,
     connectorCallCount: 1,
     requestCount: 0,
   });

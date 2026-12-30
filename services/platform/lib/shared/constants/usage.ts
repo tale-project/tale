@@ -1,9 +1,9 @@
 import { parseRunStarter } from '../run-starter.ts';
 
 // Synthetic agentSlug sentinels for ledger rows that have no real assistant
-// owning the call. The governance/usage aggregation buckets each kind under
-// its own sentinel so the Top Assistants table renders precise labels
-// instead of collapsing everything into a single fallback.
+// owning the call. The usage metrics bucket each kind under its own sentinel,
+// so the table of assistants names it precisely instead of collapsing
+// everything into a single fallback.
 // `__direct_api__` also names the model endpoints for API keys: a request
 // relayed through `/api/v1/openai` or `/api/v1/anthropic` has no assistant,
 // so it books under this sentinel, beside the person and the key.
@@ -15,11 +15,16 @@ export const TTS_SLUG = '__tts__';
 // knowledge search reads with: their own row, never folded into an
 // assistant's.
 export const EMBEDDING_SLUG = '__embedding__';
-// The feedback / chat-health ranking key for a row with no agent attribution
-// (arena rows, legacy pre-attribution rows). Distinct from the usage-page
-// sentinels above so the tables can label it differently; the backend
-// reducers and the analytics pages share this one declaration.
-export const UNATTRIBUTED_AGENT_SLUG = '__unattributed__';
+
+/** The chat assistant every workspace has, which answers unless a project
+ * agent does. A chat keeps no assistant of its own for it, so a reader of
+ * chats fills this in. */
+export const CHAT_ASSISTANT_SLUG = 'assistant';
+/** The short call that names a new chat: apart from the chat's own, so what
+ * a conversation cost and what naming it cost are two figures. */
+export const TITLE_AGENT_SLUG = 'thread-title';
+/** A reply rewritten with "Improve with AI" in the inbox. */
+export const IMPROVE_AGENT_SLUG = 'inbox-improve';
 
 // The ledger's `user_id` for spend that no PERSON is responsible for: a
 // managed agent turn of an automation run that a trigger (schedule, webhook,
@@ -28,6 +33,29 @@ export const UNATTRIBUTED_AGENT_SLUG = '__unattributed__';
 // labels its row, the active-user count skips it, and the budget gate binds
 // only the organization's caps (and a key's, were one involved) to it.
 export const AUTOMATION_SUBJECT_ID = '__automation__';
+
+/**
+ * What asked for a booked call, in the order the pages list them:
+ *
+ *  - `chat`: the assistant's replies, with their titles, tools and images;
+ *  - `agent`: a project agent working on a task;
+ *  - `automation`: an automation's agents and AI steps;
+ *  - `api`: the model endpoints for API keys;
+ *  - `knowledge`: the vectors that index and search knowledge;
+ *  - `voice`: speech, read aloud and written down;
+ *  - `inbox`: a reply improved in the inbox.
+ */
+export const USAGE_SOURCES = [
+  'chat',
+  'agent',
+  'automation',
+  'api',
+  'knowledge',
+  'voice',
+  'inbox',
+] as const;
+
+export type UsageSource = (typeof USAGE_SOURCES)[number];
 
 export function isAutomationSubject(userId: string): boolean {
   return userId === AUTOMATION_SUBJECT_ID;
@@ -98,10 +126,10 @@ export function classifyUsageRow(row: UsageLedgerDiscriminators): UsageRowKind {
   return 'llm';
 }
 
-// Resolve the bucket key for Top Assistants. TTS rows always bucket under
-// the `TTS_SLUG` sentinel regardless of any stored `agentSlug` so voice
-// cost surfaces as its own Top Assistants row instead of silently folding
-// into the calling agent's row (this also routes pre-change historical
+// Resolve the bucket key for the table of assistants. TTS rows always bucket
+// under the `TTS_SLUG` sentinel regardless of any stored `agentSlug` so voice
+// cost surfaces as a row of its own there instead of silently folding into
+// the calling agent's row (this also routes pre-change historical
 // TTS rows correctly without a backfill). For other kinds, prefer the
 // real `agentSlug` when present and fall back to the kind sentinel.
 export function bucketAgentSlug(

@@ -1,7 +1,14 @@
 import type { Sql, TransactionSql } from 'postgres';
 
-import { AUTOMATION_SUBJECT_ID } from '../../../lib/shared/constants/usage.ts';
+import {
+  AUTOMATION_SUBJECT_ID,
+  type UsageSource,
+} from '../../../lib/shared/constants/usage.ts';
 import { parseRunStarter } from '../../../lib/shared/run-starter.ts';
+import {
+  MODEL_API_OP_KIND,
+  TASK_AGENT_OP_KIND,
+} from '../../core/sandbox/session_constants.ts';
 
 /**
  * The billing subject of a sandbox session op — the usage ledger's
@@ -35,6 +42,20 @@ export interface SessionOpAttribution {
   agentSlug?: string;
   apiKeyId?: string;
   projectIds?: readonly string[];
+}
+
+/** What an op's spend is booked as asked for by. Its kind says which part of
+ * the product ran it: a task's agent, a request through the model endpoints,
+ * and otherwise an automation — its agent steps and its AI steps. */
+export function usageSourceOfOp(kind: string): UsageSource {
+  switch (kind) {
+    case TASK_AGENT_OP_KIND:
+      return 'agent';
+    case MODEL_API_OP_KIND:
+      return 'api';
+    default:
+      return 'automation';
+  }
 }
 
 /** The projects a run's spend belongs to; nothing for none. */

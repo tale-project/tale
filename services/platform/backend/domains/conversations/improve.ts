@@ -1,6 +1,7 @@
 import type { Sql } from 'postgres';
 
 import { estimateTokens } from '../../../lib/chat/types.ts';
+import { IMPROVE_AGENT_SLUG } from '../../../lib/shared/constants/usage.ts';
 import {
   EmptyReplyError,
   type ReplyUsage,
@@ -31,8 +32,6 @@ import { ConversationError } from './service.ts';
  * original and the person accepts or rejects it.
  */
 
-/** The agent slug the rewrite books its tokens under. */
-const IMPROVE_AGENT_SLUG = 'inbox-improve';
 /** A rewrite outlives no one's patience past this. */
 const IMPROVE_TIMEOUT_MS = 20_000;
 /** A reply is a few paragraphs; a rewrite is never longer than that. */

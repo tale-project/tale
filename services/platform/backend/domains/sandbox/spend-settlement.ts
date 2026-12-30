@@ -36,6 +36,7 @@ import {
   resolveSessionOpAttribution,
   withSessionOpBillingProjects,
   splitModelRef,
+  usageSourceOfOp,
 } from './op-attribution.ts';
 import {
   gatewayUsage,
@@ -206,6 +207,7 @@ const CALL_LOG_GRACE_MS = 10 * 60_000;
 interface SettledOpRow {
   organizationId: string;
   kind: string;
+  harness: string | null;
   modelRef: string | null;
   inputTokens: number | null;
   outputTokens: number | null;
@@ -306,7 +308,8 @@ export async function settleSessionOpSpend(
         spend_settled_at_ms = ${now}
       WHERE session_id = ${args.sessionId} AND exec_id = ${args.execId}
         AND spend_settled_at_ms IS NULL
-      RETURNING org_id AS "organizationId", kind, model_ref AS "modelRef",
+      RETURNING org_id AS "organizationId", kind, harness,
+        model_ref AS "modelRef",
         input_tokens::float8 AS "inputTokens",
         output_tokens::float8 AS "outputTokens",
         usage_report AS "usageReport", spent_cents::float8 AS "spentCents",
@@ -370,6 +373,8 @@ export async function settleSessionOpSpend(
         costEstimateCents: costCents,
         requestCount,
         billing: op.subscription ? 'subscription' : 'metered',
+        source: usageSourceOfOp(op.kind),
+        ...(op.harness !== null ? { runtime: op.harness } : {}),
         timestamp: op.endedAtMs ?? now,
         ...(attribution.agentSlug !== undefined
           ? { agentSlug: attribution.agentSlug }

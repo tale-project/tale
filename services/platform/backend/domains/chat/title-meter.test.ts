@@ -31,6 +31,7 @@ const SUBJECT = {
 };
 const LEASE = {
   organizationId: 'org-1',
+  lane: 'title',
   sessionId: 'direct-call:title',
   execId: 'e1',
   subject: SUBJECT,

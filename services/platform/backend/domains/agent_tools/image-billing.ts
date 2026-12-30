@@ -157,6 +157,7 @@ export function turnImageBilling(
               : {}),
             provider,
             model,
+            source: 'chat',
             inputTokens: 0,
             outputTokens: 0,
             costEstimateCents: costCents,

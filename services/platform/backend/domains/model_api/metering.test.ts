@@ -642,11 +642,12 @@ function settlingSql(hints: {
       ],
     },
     {
-      match: 'RETURNING org_id AS "organizationId", kind, model_ref',
+      match: 'RETURNING org_id AS "organizationId", kind, harness, model_ref',
       rows: [
         {
           organizationId: 'org-1',
           kind: 'model-api',
+          harness: null,
           modelRef:
             'deepseek/org-1__deepseek__deepseek-v4-flash/deepseek-v4-flash',
           usageReport: hints.usage ?? null,
@@ -695,6 +696,7 @@ describe('settleModelApiOp', () => {
         'org-1',
         'user-1',
         '__direct_api__',
+        'api',
         'deepseek-v4-flash',
         'deepseek',
         'key-1',

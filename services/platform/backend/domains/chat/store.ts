@@ -865,6 +865,7 @@ export function createPgUsageLedger(sql: Sql): UsageLedger {
               : {}),
             model: entry.model,
             provider: entry.provider,
+            source: 'chat',
             ...(entry.projectIds !== undefined
               ? { projectIds: entry.projectIds }
               : {}),

@@ -546,7 +546,7 @@ export function agentTurnShimHandlers(sql: Sql): ShimHandlers {
         modelRef?: string;
         visionModelRef?: string;
         /** The harness the turn runs on — stamped by the open, read by the
-         * harness-turn metrics ahead of the session's create-time stamp. */
+         * run metrics ahead of the session's create-time stamp. */
         harness?: string;
         agentSlug?: string;
         deadlineMs?: number;
