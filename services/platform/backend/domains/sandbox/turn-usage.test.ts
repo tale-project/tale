@@ -28,7 +28,7 @@ beforeEach(() => {
 });
 
 describe('streamUsage', () => {
-  const none = { reports: [] };
+  const none = { booked: [] };
 
   it('takes a harness at its word about its own turn', () => {
     expect(
@@ -74,7 +74,7 @@ describe('streamUsage', () => {
           ],
         },
         {
-          reports: [
+          booked: [
             {
               models: [
                 {
@@ -111,7 +111,7 @@ describe('streamUsage', () => {
         ],
       },
       {
-        reports: [
+        booked: [
           {
             models: [{ model: 'sonnet', inputTokens: 400, outputTokens: 40 }],
           },
@@ -122,6 +122,45 @@ describe('streamUsage', () => {
       { model: 'sonnet', inputTokens: 600, outputTokens: 60 },
       { model: 'haiku', inputTokens: 500, outputTokens: 50 },
     ]);
+  });
+
+  it('knows a model by the name the gateway’s log gave it [GOV-R27]', () => {
+    // As a real turn of Claude Code on OpenRouter closed, and as the gateway
+    // had logged it: the next turn, which the vendor refused, repeats it.
+    const conversationUsage = [
+      {
+        model: 'openrouter/anthropic/claude-haiku-4.5',
+        inputTokens: 66_200,
+        outputTokens: 483,
+      },
+    ];
+    const booked = [
+      {
+        models: [
+          {
+            provider: 'openrouter',
+            model: 'anthropic/claude-haiku-4.5',
+            inputTokens: 66_200,
+            outputTokens: 483,
+          },
+        ],
+      },
+    ];
+    const usageTotals = { inputTokens: 0, outputTokens: 0 };
+    expect(
+      streamUsage({ usageTotals, conversationUsage }, { booked }),
+    ).toBeUndefined();
+  });
+
+  it('leaves the total alone where a turn before cannot say what it booked [GOV-R27]', () => {
+    const conversationUsage = [
+      { model: 'sonnet', inputTokens: 9_000, outputTokens: 900 },
+    ];
+    const usageTotals = { inputTokens: 880, outputTokens: 88 };
+    expect(streamUsage({ conversationUsage }, {})).toBeUndefined();
+    expect(streamUsage({ usageTotals, conversationUsage }, {})).toEqual({
+      models: [usageTotals],
+    });
   });
 
   it('believes the fuller of two accounts', () => {
@@ -138,7 +177,7 @@ describe('streamUsage', () => {
       streamUsage(
         { usageTotals, conversationUsage },
         {
-          reports: [{ models: [{ inputTokens: 1_500, outputTokens: 150 }] }],
+          booked: [{ models: [{ inputTokens: 1_500, outputTokens: 150 }] }],
         },
       ),
     ).toEqual({ models: [usageTotals] });
@@ -153,7 +192,7 @@ describe('streamUsage', () => {
 });
 
 describe('unmeteredUsage', () => {
-  const none = { reports: [] };
+  const none = { booked: [] };
   const counted = (inputTokens: number, outputTokens: number) => ({
     models: [{ model: 'gemini-2.5-pro', inputTokens, outputTokens }],
   });
@@ -196,13 +235,21 @@ describe('unmeteredUsage', () => {
     ).toEqual(counted(1_110, 10));
   });
 
-  it('goes by the stream where there are no records, or empty ones', () => {
+  it('goes by the stream where no records could be read', () => {
     const streamed = { conversationUsage: counted(9_990, 90).models };
-    for (const silent of [undefined, { models: [] }]) {
-      expect(unmeteredUsage(silent, streamed, none)).toEqual(
-        counted(9_990, 90),
-      );
-    }
+    expect(unmeteredUsage(undefined, streamed, none)).toEqual(
+      counted(9_990, 90),
+    );
+  });
+
+  it('believes records that show no call, whatever total the turn closed with [GOV-R27]', () => {
+    const nothing = { models: [] };
+    const streamed = {
+      usageTotals: { inputTokens: 0, outputTokens: 0 },
+      conversationUsage: counted(9_990, 90).models,
+    };
+    expect(unmeteredUsage(nothing, streamed, none)).toEqual(nothing);
+    expect(unmeteredUsage(nothing, streamed, {})).toEqual(nothing);
   });
 });
 
@@ -213,45 +260,107 @@ describe('readEarlierTurns', () => {
     conversationId: 'conv-1',
     startedAtMs: 3_000,
   };
-  const answering = (rows: unknown[]) => {
-    const query = vi.fn(async () => rows);
-    return { sql: query as unknown as Sql, query };
-  };
+  const used = (inputTokens: number) => ({
+    models: [{ inputTokens, outputTokens: 1 }],
+  });
+  /** A subscription turn this release booked from its harness's records. */
+  const earlier = (startedAtMs: number, overrides = {}) => ({
+    known: true,
+    followed: true,
+    metered: false,
+    settled: true,
+    cursor: `read-${startedAtMs}`,
+    report: used(startedAtMs),
+    startedAtMs,
+    ...overrides,
+  });
+  const read = (...rows: unknown[]) =>
+    readEarlierTurns(vi.fn(async () => rows) as unknown as Sql, TURN);
 
-  it('continues from the latest read of the conversation and what each turn booked', async () => {
-    const report = { models: [{ inputTokens: 5, outputTokens: 1 }] };
-    const { sql } = answering([
-      { known: true, cursor: null, report },
-      { known: true, cursor: 'second', report: null },
-      { known: true, cursor: 'first', report },
-    ]);
-    await expect(readEarlierTurns(sql, TURN)).resolves.toEqual({
-      resumed: true,
-      cursor: 'second',
-      reports: [report, report],
+  it('goes on from the last read of the conversation, less what each turn booked', async () => {
+    await expect(read(earlier(2_000), earlier(1_000))).resolves.toEqual({
+      cursor: 'read-2000',
+      sinceMs: 3_000,
+      booked: [used(2_000), used(1_000)],
     });
   });
 
-  it('counts a turn whose conversation nobody recorded as one that may have been in it, and nothing it booked', async () => {
-    const { sql } = answering([
-      {
-        known: false,
-        cursor: 'elsewhere',
-        report: { models: [{ inputTokens: 5, outputTokens: 1 }] },
-      },
-    ]);
-    await expect(readEarlierTurns(sql, TURN)).resolves.toEqual({
-      resumed: true,
-      cursor: null,
-      reports: [],
-    });
-  });
+  it.each([
+    ['the gateway’s log', { metered: true }],
+    [
+      'the gateway’s log, once that names its calls',
+      { metered: true, settled: false, report: null },
+    ],
+    ['its stream, because a read had failed', {}],
+    ['the release before, or nobody', { followed: false, report: null }],
+  ])(
+    'never reads a turn again that was counted from %s [GOV-R27]',
+    async (_source, counted) => {
+      const turn = earlier(2_000, { cursor: null, ...counted });
+      await expect(read(turn, earlier(1_000))).resolves.toMatchObject({
+        sinceMs: 3_000,
+      });
+      await expect(read(turn, earlier(1_000))).resolves.not.toHaveProperty(
+        'cursor',
+      );
+    },
+  );
 
-  it('asks nothing for a turn that never became a conversation', async () => {
-    const { sql, query } = answering([]);
+  it('counts a turn with this one that nobody could count', async () => {
+    const uncounted = { cursor: null, report: null };
     await expect(
-      readEarlierTurns(sql, { ...TURN, conversationId: null }),
-    ).resolves.toEqual({ resumed: false, cursor: null, reports: [] });
+      read(earlier(2_000, uncounted), earlier(1_000)),
+    ).resolves.toEqual({
+      cursor: 'read-1000',
+      sinceMs: 2_000,
+      booked: [used(1_000)],
+    });
+    // It was the first: all of the conversation is still to be counted.
+    await expect(read(earlier(2_000, uncounted))).resolves.toEqual({
+      booked: [],
+    });
+  });
+
+  it('sees that a later turn has counted this one’s calls with its own', async () => {
+    const before = earlier(1_000);
+    await expect(read(earlier(4_000), before)).resolves.toEqual({
+      taken: true,
+      cursor: 'read-1000',
+      sinceMs: 3_000,
+      // What a later turn booked is nothing to take off here.
+      booked: [used(1_000)],
+    });
+    // One that is still running has counted nothing.
+    await expect(
+      read(
+        earlier(4_000, { settled: false, cursor: null, report: null }),
+        before,
+      ),
+    ).resolves.not.toHaveProperty('taken');
+  });
+
+  it.each([
+    [
+      'ran before this release',
+      { followed: false, cursor: null, report: null },
+    ],
+    ['names no conversation', { known: false, followed: false, cursor: null }],
+    ['is still to be booked', { settled: false, cursor: null, report: null }],
+  ])('cannot say what a turn booked that %s', async (_why, turn) => {
+    await expect(
+      read(earlier(2_000, turn), earlier(1_000)),
+    ).resolves.not.toHaveProperty('booked');
+  });
+
+  it('knows a new conversation, and asks nothing for a turn that never became one', async () => {
+    await expect(read()).resolves.toEqual({ booked: [] });
+    const query = vi.fn(async () => []);
+    await expect(
+      readEarlierTurns(query as unknown as Sql, {
+        ...TURN,
+        conversationId: null,
+      }),
+    ).resolves.toEqual({});
     expect(query).not.toHaveBeenCalled();
   });
 });
@@ -261,31 +370,31 @@ describe('readTurnRecords', () => {
     sessionId: 'pa-alice',
     harness: 'claude-code',
     conversationId: 'conv-1',
-    startedAtMs: Date.now() - 60_000,
   };
-  const fresh = { resumed: false, cursor: null, reports: [] };
 
-  it('reads a conversation from its start, from the last cursor, or from the turn’s own start', async () => {
+  it('reads a conversation from its start, or from where its last turn was counted', async () => {
     records.readHarnessRecords.mockResolvedValue({ models: [], cursor: 'c' });
     const fromOf = () => records.readHarnessRecords.mock.lastCall?.[0].from;
 
-    await readTurnRecords(TURN, fresh, {});
+    await readTurnRecords(TURN, {}, {});
     expect(fromOf()).toEqual({});
 
-    await readTurnRecords(TURN, { ...fresh, resumed: true, cursor: 'x' }, {});
-    expect(fromOf()).toEqual({ cursor: 'x' });
-
-    // Older than this turn, and never read before.
-    await readTurnRecords(TURN, { ...fresh, resumed: true }, {});
+    const sinceMs = Date.now() - 60_000;
+    await readTurnRecords(TURN, { cursor: 'x', sinceMs }, {});
+    expect(fromOf().cursor).toBe('x');
     expect(fromOf().startedAgoMs).toBeGreaterThanOrEqual(60_000);
     expect(fromOf().startedAgoMs).toBeLessThan(70_000);
+
+    // Older than this turn, and counted by somebody else.
+    await readTurnRecords(TURN, { sinceMs }, {});
+    expect(fromOf()).toEqual({ startedAgoMs: expect.any(Number) });
   });
 
   it('hands on the total the turn’s last result gave', async () => {
     records.readHarnessRecords.mockResolvedValue(null);
     const conversationUsage = [{ inputTokens: 10, outputTokens: 1 }];
     await expect(
-      readTurnRecords(TURN, fresh, { conversationUsage }),
+      readTurnRecords(TURN, {}, { conversationUsage }),
     ).resolves.toBeNull();
     expect(records.readHarnessRecords.mock.lastCall?.[0].from).toEqual({
       latestTotal: conversationUsage,
@@ -294,10 +403,10 @@ describe('readTurnRecords', () => {
 
   it('reads nothing for a turn without a harness or a conversation', async () => {
     await expect(
-      readTurnRecords({ ...TURN, harness: null }, fresh, {}),
+      readTurnRecords({ ...TURN, harness: null }, {}, {}),
     ).resolves.toBeNull();
     await expect(
-      readTurnRecords({ ...TURN, conversationId: null }, fresh, {}),
+      readTurnRecords({ ...TURN, conversationId: null }, {}, {}),
     ).resolves.toBeNull();
     expect(records.readHarnessRecords).not.toHaveBeenCalled();
   });

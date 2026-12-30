@@ -30,6 +30,8 @@ import {
 import { modelIdMatchKey } from '@tale/shared/utils/model-ref';
 import { z } from 'zod/v4';
 
+import { DATE_STAMP, WINDOW_MARKER } from './model-key';
+
 const bookedPriceSchema = z
   .object({
     /** What OpenRouter charges for the model: from the model's own vendor
@@ -74,12 +76,6 @@ const AUTHOR_OF_PROVIDER: Readonly<Record<string, string>> = {
   xai: 'x-ai',
   zai: 'z-ai',
 };
-
-/** Claude Code marks the window it runs a model with: `claude-opus-5-5[1m]`. */
-const WINDOW_MARKER = /\[[0-9a-z]+\]$/i;
-/** A vendor's dated release of a model: `claude-haiku-4-5-20251001`,
- * `gpt-5.5-2026-04-12`. */
-const DATE_STAMP = /-20\d{2}(?:\d{4}|-\d{2}-\d{2})$/;
 
 export interface PriceBook {
   readonly capturedAtMs: number;

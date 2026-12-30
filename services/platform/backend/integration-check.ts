@@ -178,6 +178,7 @@ import { checkImageGenerationAdmission } from './domains/sandbox/image-generatio
 import { checkSandboxLifecycle } from './domains/sandbox/lifecycle.integration.ts';
 import { checkLightSessionSweep } from './domains/sandbox/light-sessions.integration.ts';
 import { checkSandboxRetiredTablesDropped } from './domains/sandbox/retired-tables.integration.ts';
+import { checkConversationUsage } from './domains/sandbox/turn-usage.integration.ts';
 import { checkWorkspaceCleanup } from './domains/sandbox/workspace-cleanup.integration.ts';
 import { checkSandboxDevices } from './domains/sandbox_devices/devices.integration.ts';
 import { checkSkillUploadAudience } from './domains/skills/upload-audience.integration.ts';
@@ -67356,6 +67357,10 @@ async function main(): Promise<void> {
         () => checkUsageMetricsBuckets(sql, authCtx, record),
       ],
       ['checkUsageBreakdown', () => checkUsageBreakdown(sql, record)],
+      [
+        'checkConversationUsage',
+        () => checkConversationUsage(sql, authCtx, record),
+      ],
       ['checkModelPriceRefresh', () => checkModelPriceRefresh(sql, record)],
       [
         'checkProjectTaskMetrics',

@@ -1,7 +1,7 @@
-import { modelIdsEquivalent } from '@tale/shared/utils/model-ref';
 import type { Sql, TransactionSql } from 'postgres';
 
 import type { StreamedUsage } from '../../../lib/harnesses/types.ts';
+import { modelKey } from '../../../lib/shared/pricing/model-key.ts';
 import {
   isEmptyUsage,
   readUsageReport,
@@ -239,7 +239,7 @@ function bookingsOf(
   const isOwn = (usage: ModelUsage) =>
     ref !== null &&
     usage.model !== undefined &&
-    modelIdsEquivalent(usage.model, ref.model);
+    modelKey(usage.model) === modelKey(ref.model);
   const [first, ...others] = [
     ...named.filter(isOwn),
     ...named
@@ -395,8 +395,10 @@ interface OpenTurn {
   kind: string;
   mintedKeyId: string | null;
   budgetCents: number | null;
-  /** The figure an earlier attempt read and kept. */
+  /** The figure an earlier attempt read and kept, and what the harness had
+   * said the turn used. */
   spentCents: number | null;
+  usageReport: unknown;
   harness: string | null;
   conversationId: string | null;
   startedAtMs: number;
@@ -414,7 +416,8 @@ async function readOpenTurn(
     SELECT org_id AS "organizationId", kind,
            minted_key_id AS "mintedKeyId",
            budget_cents::float8 AS "budgetCents",
-           spent_cents::float8 AS "spentCents", harness,
+           spent_cents::float8 AS "spentCents",
+           usage_report AS "usageReport", harness,
            coalesce(usage_conversation_id, agent_session_id)
              AS "conversationId",
            started_at_ms::float8 AS "startedAtMs",
@@ -452,6 +455,10 @@ export interface EndedTurn {
  * read the vendor's own counts off the one answer it is. A gateway that keeps
  * no log, or whose log never adds up, books the harness's account under the
  * gateway's figure.
+ *
+ * A key that spent nothing, and whose log shows no call, made none: the
+ * vendor refused the turn. Whatever its harness said is then the
+ * conversation's total, which the turns before have booked.
  */
 export async function recordTurnSpend(
   sql: Sql,
@@ -477,7 +484,7 @@ export async function recordTurnSpend(
   };
   const said =
     args.streamed === undefined
-      ? undefined
+      ? readUsageReport(op.usageReport)
       : streamUsage(
           args.streamed,
           await readEarlierTurns(sql, { ...args, ...op, conversationId }),
@@ -523,9 +530,13 @@ export async function recordTurnSpend(
     if (reading.calls.length > 0 && (complete || age >= CALL_LOG_GRACE_MS)) {
       return book(Math.max(spentCents ?? 0, costOf(usage)), usage);
     }
-    // Nothing logged and nothing spent, or a gateway that lost its log with
-    // its keys: there is nothing to wait for.
-    if (complete) return book(spentCents, said);
+    // A gateway that lost its log with its keys: there is nothing to wait for.
+    if (spentCents === null) return book(null, said);
+    // No call, and nothing spent. Where the harness says otherwise, a call of
+    // a model that costs nothing may still be on its way to the log.
+    if (complete && (said === undefined || age >= CALL_LOG_GRACE_MS)) {
+      return book(spentCents, { models: [] });
+    }
   }
   if (age < CALL_LOG_GRACE_MS) return 'pending';
   console.warn(
@@ -569,8 +580,12 @@ export async function settleCostFreeTurn(
   };
   const streamed = args.streamed ?? {};
   const earlier = await readEarlierTurns(sql, turn);
-  const records = await readTurnRecords(turn, earlier, streamed);
-  const usage = unmeteredUsage(records?.report, streamed, earlier);
+  const records = earlier.taken
+    ? null
+    : await readTurnRecords(turn, earlier, streamed);
+  const usage = earlier.taken
+    ? { models: [] }
+    : unmeteredUsage(records?.report, streamed, earlier);
   await settleSessionOpSpend(sql, {
     sessionId: args.sessionId,
     execId: args.execId,

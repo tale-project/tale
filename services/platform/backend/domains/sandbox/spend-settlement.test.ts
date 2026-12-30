@@ -974,6 +974,128 @@ describe('recordTurnSpend — a turn on a gateway key', () => {
     expect(booked()).toMatchObject([{ inputTokens: 700 }]);
   });
 
+  describe('that made no call, because the vendor refused it', () => {
+    // Claude Code closes such a turn with the total of its conversation.
+    const streamed = {
+      usageTotals: { inputTokens: 0, outputTokens: 0 },
+      conversationUsage: [
+        {
+          model: 'openrouter/anthropic/claude-sonnet-5-5',
+          inputTokens: 900_000,
+          outputTokens: 9_000,
+        },
+      ],
+    };
+    const before = (turn: object) => ({
+      match: 'AS "followed"',
+      rows: [
+        {
+          known: true,
+          followed: true,
+          metered: true,
+          settled: true,
+          cursor: null,
+          report: null,
+          startedAtMs: Date.now() - 7_200_000,
+          ...turn,
+        },
+      ],
+    });
+    const nothingSpent = { ...TURN, spentCents: 0, streamed };
+
+    it.each([
+      [
+        'booked from the gateway’s log',
+        {
+          report: {
+            models: [
+              {
+                provider: 'anthropic',
+                model: 'claude-sonnet-5.5',
+                inputTokens: 900_000,
+                outputTokens: 9_000,
+              },
+            ],
+          },
+        },
+      ],
+      ['run by the release before', { followed: false }],
+    ])(
+      'books nothing, though its harness closed with the total of the turns before, %s [GOV-R27]',
+      async (_how, turn) => {
+        gateway.readGatewayCalls.mockResolvedValue({ status: 'ok', calls: [] });
+        const { sql, statements } = fakeSql([
+          before(turn),
+          openTurn(),
+          SETTLED,
+          RUN,
+        ]);
+
+        await expect(recordTurnSpend(sql, nothingSpent)).resolves.toBe(
+          'booked',
+        );
+
+        expect(booked()).toMatchObject([
+          { inputTokens: 0, outputTokens: 0, costEstimateCents: 0 },
+        ]);
+        // Written down as an answer: the next turn has nothing to take off.
+        const stamp = statements.find((s) =>
+          s.text.includes('spend_settled_at_ms = ?'),
+        );
+        expect(stamp?.values).toContain('{"models":[]}');
+      },
+    );
+
+    it('nor where the gateway keeps no log', async () => {
+      const { sql } = fakeSql([
+        before({ followed: false }),
+        openTurn(),
+        SETTLED,
+        RUN,
+      ]);
+      await recordTurnSpend(sql, nothingSpent);
+      expect(booked()).toMatchObject([{ inputTokens: 0, outputTokens: 0 }]);
+    });
+  });
+
+  it('waits for the log of a model that costs nothing, then believes it', async () => {
+    gateway.readGatewayCalls.mockResolvedValue({ status: 'ok', calls: [] });
+    // What the harness said when the turn ended, kept on the op row.
+    const said = {
+      spentCents: 0,
+      usageReport: { models: [{ inputTokens: 700, outputTokens: 70 }] },
+    };
+    await expect(
+      recordTurnSpend(fakeSql([openTurn(said), SETTLED, RUN]).sql, {
+        ...TURN,
+        spentCents: null,
+      }),
+    ).resolves.toBe('pending');
+    expect(ledger.incrementUsageLedger).not.toHaveBeenCalled();
+
+    const late = openTurn({ ...said, endedAtMs: Date.now() - 11 * 60_000 });
+    await expect(
+      recordTurnSpend(fakeSql([late, SETTLED, RUN]).sql, {
+        ...TURN,
+        spentCents: null,
+      }),
+    ).resolves.toBe('booked');
+    expect(booked()).toMatchObject([{ inputTokens: 0, outputTokens: 0 }]);
+  });
+
+  it('books the harness’s account where the gateway lost its log with the key', async () => {
+    gateway.readGatewayCalls.mockResolvedValue({ status: 'ok', calls: [] });
+    const { sql } = fakeSql([openTurn(), SETTLED, RUN]);
+    await expect(
+      recordTurnSpend(sql, {
+        ...TURN,
+        spentCents: null,
+        streamed: { usageTotals: { inputTokens: 700, outputTokens: 70 } },
+      }),
+    ).resolves.toBe('booked');
+    expect(booked()).toMatchObject([{ inputTokens: 700, outputTokens: 70 }]);
+  });
+
   it('asks for no log of a model-endpoint request, and does nothing for a booked op', async () => {
     const request = fakeSql([
       openTurn({ kind: 'model-api', budgetCents: 3 }),
@@ -1068,6 +1190,50 @@ describe('settleCostFreeTurn', () => {
     // A cancel, a watchdog's failure: nobody has the stream's last word.
     await settleCostFreeTurn(sql, TURN);
     expect(booked()).toMatchObject([{ inputTokens: 100, outputTokens: 10 }]);
+  });
+
+  it('books a request alone for a turn whose records show no call, whatever total it closed with [GOV-R27]', async () => {
+    records.readHarnessRecords.mockResolvedValue({ models: [], cursor: 'c' });
+    const { sql } = fakeSql([openTurn(SUBSCRIPTION), settledRow, RUN]);
+    await settleCostFreeTurn(sql, {
+      ...TURN,
+      streamed: {
+        usageTotals: { inputTokens: 0, outputTokens: 0 },
+        conversationUsage: [
+          { model: 'claude-sonnet-5-5', inputTokens: 9_000, outputTokens: 900 },
+        ],
+      },
+    });
+    expect(booked()).toMatchObject([
+      { inputTokens: 0, outputTokens: 0, requestCount: 1 },
+    ]);
+  });
+
+  it('books a request alone for a turn whose calls a later one has counted [GOV-R27]', async () => {
+    // Its host died; the watchdog books it when the next turn is long over.
+    const later = {
+      match: 'AS "followed"',
+      rows: [
+        {
+          known: true,
+          followed: true,
+          metered: false,
+          settled: true,
+          cursor: 'read-past-it',
+          report: { models: [{ inputTokens: 5_000, outputTokens: 500 }] },
+          startedAtMs: Date.now(),
+        },
+      ],
+    };
+    const { sql } = fakeSql([later, openTurn(SUBSCRIPTION), settledRow, RUN]);
+    await settleCostFreeTurn(sql, {
+      ...TURN,
+      streamed: { usageTotals: { inputTokens: 1_200, outputTokens: 300 } },
+    });
+    expect(records.readHarnessRecords).not.toHaveBeenCalled();
+    expect(booked()).toMatchObject([
+      { inputTokens: 0, outputTokens: 0, requestCount: 1 },
+    ]);
   });
 
   it('books what the stream said where the harness keeps no records', async () => {

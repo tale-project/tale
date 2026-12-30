@@ -2,7 +2,8 @@
 # the pinned Codex (0.160.0) that spawned an agent, against a mock vendor whose
 # n-th call counts 2^n: the spawned thread's file first, then the turn's own.
 events:
-  - now: '2026-12-29T18:11:16Z'
+  # 2026-12-29T18:11:16Z
+  - now: 1798567876000
   - thread: true
   - model: 'probe/probe-model'
   - at: '2026-12-29T17:29:13.329Z'

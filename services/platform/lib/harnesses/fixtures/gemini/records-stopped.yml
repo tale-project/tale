@@ -4,7 +4,9 @@
 # invoked, from a file of its own. The CLI writes a message once more when its
 # tools have answered. The call it was stopped in is nowhere.
 events:
-  - now: '2026-12-29T19:51:31Z'
+  # 2026-12-29T19:51:31Z
+  - now: 1798573891000
+  - conversation: true
   - at: '2026-12-29T19:51:20.926Z'
     id: '852a1cf2-b490-434a-ad2a-131a832c3f14'
     model: 'gemini-2.5-pro'

@@ -136,7 +136,9 @@ ended: finished, failed, cancelled, replaced by a newer turn, or stopped to ask 
 calls of the agents it launched count too, and so do the ones that summarized a long
 conversation. A turn the gateway served is counted from the gateway's log. A turn on a
 subscription or a device's own sign-in is counted from the records the agent runtime keeps of its
-calls. Cursor keeps none, and is counted as it reports itself when its turn ends.
+calls. Cursor keeps none, and is counted as it reports itself when its turn ends. No call counts
+twice: a turn the provider refused has none, even when the agent closes it with the total of the
+whole conversation.
 
 - **Example**: Mia's agent runs on the team's Claude subscription and starts two agents of its
   own. She cancels it halfway → the calls all three had made are counted.

@@ -11,7 +11,8 @@
  *  - Claude Code: the conversation's transcript and one file per subagent,
  *    a line per message with its final `usage`; and, as its process ends, a
  *    `cost-state` line with every call the conversation ever made per model,
- *    compactions included (verified on the pinned 2.1.285);
+ *    compactions included (verified on the pinned 2.1.285,
+ *    {@link parseClaude});
  *  - Codex: a rollout file per thread, with a `token_count` event per call,
  *    and the spawned threads' files naming the thread they belong to (0.160.0);
  *  - Gemini CLI: a file per conversation and one per subagent, a line per
@@ -25,6 +26,9 @@
  * twice, and one a cancelled or crashed turn made is counted by whichever
  * turn reads next. The Hermes wrapper notes where each run began itself.
  *
+ * A read that finds the conversation and no new call is an answer: the turn
+ * made none. One that does not find the conversation is no answer (`null`).
+ *
  * The filter runs IN the session (`sh`, over its exec channel): a transcript
  * can be far larger than a file read allows, and a device that runs the
  * machine's own harness may have no Node. It prints usage lines only — no
@@ -34,7 +38,15 @@
 import { z } from 'zod/v4';
 
 import { addTokenCounts, type TokenCounts } from '../shared/pricing/token-cost';
-import type { ModelUsage } from '../shared/pricing/usage-report';
+import {
+  countsOf,
+  mergeModels,
+  modelKeyOf,
+  modelUsageSchema,
+  tokensIn,
+  usageBeyond,
+  type ModelUsage,
+} from '../shared/pricing/usage-report';
 import { asNumber, asRecord, asString } from './jsonl';
 import { claudeModelUsage } from './parsers/claude-stream-json';
 
@@ -50,15 +62,19 @@ export interface HarnessRecords {
 export interface HarnessRecordsReader {
   /** The command to run in the session for one conversation. */
   command(conversationId: string, from: RecordsStart): string[];
-  parse(output: string, from: RecordsStart): HarnessRecords;
+  /** `null` when the harness has no record of the conversation, or none that
+   * can be read. */
+  parse(output: string, from: RecordsStart): HarnessRecords | null;
 }
 
-/** Where a read starts: where the last one of this conversation stopped, or
- * — for a conversation nobody has read before, but that is older than this
- * turn — how long ago the turn began, in milliseconds. Neither: everything
- * in it is this turn's. */
+/** Where a read starts. With neither a cursor nor a time, the conversation is
+ * this turn's from its first call. */
 export interface RecordsStart {
+  /** Where the last read of this conversation stopped. */
   cursor?: string;
+  /** How long ago, in milliseconds, the first turn began whose calls nobody
+   * has counted: this one, or an earlier one that left no account. What is
+   * older is not to be counted, unless a cursor says where to go on from. */
   startedAgoMs?: number;
   /** The conversation's total as the turn's last result gave it: stands in
    * for the total Claude Code writes as its process ends, when the process
@@ -71,8 +87,9 @@ const HOME = '/agent/.runtime/home';
 const cursorSchema = z.object({
   /** The latest call counted, by the session's own clock. */
   at: z.string(),
-  /** Claude Code: how many `cost-state` lines had been read. */
-  costs: z.number().int().nonnegative().optional(),
+  /** Claude Code: the conversation's running total as far as it has been
+   * counted. Left out where that is not known. */
+  total: z.array(modelUsageSchema).optional(),
 });
 type Cursor = z.infer<typeof cursorSchema>;
 
@@ -106,21 +123,26 @@ function linesOf(output: string): Record<string, unknown>[] {
 }
 
 /**
- * The instant after which a call is this turn's. A conversation read before
- * says so itself. One that is not, but is older than the turn, is cut where
- * the turn began BY THE SESSION'S CLOCK: a device's may be minutes off the
- * server's, so the script prints its own and the age of the turn is taken
- * from that.
+ * When the turns to count began, BY THE SESSION'S CLOCK: a device's may be
+ * minutes off the server's, so the script prints its own (epoch ms) and the
+ * age of the turn is taken from that. It must never say a moment too early:
+ * the turn before, counted already, may have ended just then. So a program
+ * that knows whole seconds alone prints the last moment of the one it is.
+ * Empty when the read was given no time.
  */
+function startOf(from: RecordsStart, now: number | undefined): string {
+  if (from.startedAgoMs === undefined || now === undefined) return '';
+  return new Date(now - from.startedAgoMs).toISOString();
+}
+
+/** The instant after which a call is to be counted: the last one counted, or
+ * where the turns to count began. */
 function floorOf(
-  start: RecordsStart,
+  from: RecordsStart,
   cursor: Cursor | undefined,
-  now: string | undefined,
+  now: number | undefined,
 ): string {
-  if (cursor !== undefined) return cursor.at;
-  if (start.startedAgoMs === undefined || now === undefined) return '';
-  const instant = Date.parse(now) - start.startedAgoMs;
-  return Number.isFinite(instant) ? new Date(instant).toISOString() : '';
+  return cursor !== undefined ? cursor.at : startOf(from, now);
 }
 
 /** Compares two ISO instants whatever their precision (`…:07Z` and
@@ -177,17 +199,21 @@ const shares = (
 /** `$1` is the conversation, `$2` the instant the last read came to, so a
  * long conversation prints only what is new. A subagent's file sits below a
  * folder named after the conversation. jq is there wherever Claude Code's
- * turns run: Tale's hooks need it. */
+ * turns run: Tale's hooks need it. Without one, or with one that fails, the
+ * program fails too: a list that is cut short would read as "no more calls". */
 const CLAUDE_SCRIPT = `set -u
 export LC_ALL=C
-printf '{"now":"%s"}\\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+command -v jq >/dev/null || exit 3
+jq -nc '{now: (now * 1000 | floor)}'
 for main in ${HOME}/.claude/projects/*/"$1".jsonl; do
   [ -f "$main" ] || continue
+  printf '{"conversation":true}\\n'
   { printf '%s\\n' "$main"; find "\${main%.jsonl}" -type f -name '*.jsonl' 2>/dev/null; } |
   while IFS= read -r file; do
+    [ "$file" = "$main" ] || printf '{"agent":true}\\n'
     grep -a -e '"type":"assistant"' -e '"type":"cost-state"' "$file" | jq -Rrc --arg since "$2" '
       fromjson? |
-      if .type == "cost-state" then {cost: .modelUsage}
+      if .type == "cost-state" then {cost: .modelUsage, began: .startTime}
       elif .type == "assistant" and .message.usage != null and .message.id != null
         and ($since == "" or .timestamp > $since)
       then {at: .timestamp, id: .message.id, model: .message.model,
@@ -195,8 +221,8 @@ for main in ${HOME}/.claude/projects/*/"$1".jsonl; do
               cache_read_input_tokens, cache_creation_input_tokens,
               hour: .cache_creation.ephemeral_1h_input_tokens,
               thinking: .output_tokens_details.thinking_tokens})}
-      else empty end'
-  done
+      else empty end' || exit 4
+  done || exit 4
 done
 exit 0`;
 
@@ -206,50 +232,70 @@ interface ClaudeCall {
   at: string;
 }
 
-/** What the conversation had used by one `cost-state` line and not by an
- * earlier one, per model. */
-function costSince(
-  now: readonly ModelUsage[],
-  before: readonly ModelUsage[],
-): ModelUsage[] {
-  return now.map((usage) => {
-    const known = before.find((entry) => entry.model === usage.model);
-    if (known === undefined) return usage;
-    const less = (a = 0, b = 0) => Math.max(0, a - b);
-    return {
-      model: usage.model,
-      inputTokens: less(usage.inputTokens, known.inputTokens),
-      outputTokens: less(usage.outputTokens, known.outputTokens),
-      ...shares(
-        less(usage.cachedInputTokens, known.cachedInputTokens),
-        less(usage.cacheWriteInputTokens, known.cacheWriteInputTokens),
-        less(usage.reasoningTokens, known.reasoningTokens),
-      ),
-    };
-  });
+/** A `cost-state` line: what the conversation had used when a process of it
+ * ended, and since when that counts (epoch ms, by the session's clock). */
+interface RunningTotal {
+  models: ModelUsage[];
+  began: number | undefined;
 }
 
-function parseClaude(output: string, from: RecordsStart): HarnessRecords {
+/**
+ * Claude Code's messages, and what its running total holds beyond them.
+ *
+ * What no message line shows — a compaction, a call of the CLI's own — is
+ * only in the total. A resumed process goes on with the last total in the
+ * file, so it holds every turn before as well, and what is new in it is what
+ * lies beyond the total the turn began with:
+ *
+ *  - nothing, where the total began to count with the turns read here;
+ *  - what the last read had counted (`cursor.total`);
+ *  - or the last total written before the first of these turns spoke, where
+ *    that is less: a killed process wrote none, and the next one went on from
+ *    the total before.
+ *
+ * Where none of them is known, the total is left alone: a compaction may then
+ * go uncounted, but no turn is counted twice. The total lines cannot be
+ * counted off instead, because the CLI rewrites a long transcript and keeps
+ * only the last of them.
+ */
+function parseClaude(
+  output: string,
+  from: RecordsStart,
+): HarnessRecords | null {
   const lines = linesOf(output);
+  if (!lines.some((line) => line.conversation === true)) return null;
+  const now = asNumber(lines[0]?.now);
   const cursor = readCursor(from.cursor);
-  const floor = floorOf(from, cursor, asString(lines[0]?.now));
+  const floor = floorOf(from, cursor, now);
+  const start = startOf(from, now);
   // One message is written once per content block, its counts growing with
   // the answer: the last line of an id is the final one.
   const messages = new Map<string, ClaudeCall>();
-  const costs: ModelUsage[][] = [];
-  /** `cost-state` lines written before this turn's first message. */
-  let costsBefore: number | undefined;
+  let last: RunningTotal | undefined;
+  let before: RunningTotal | undefined;
+  let spoken = false;
+  let ofAgent = false;
   for (const line of lines) {
+    if (line.conversation === true || line.agent === true) {
+      ofAgent = line.agent === true;
+      continue;
+    }
     if ('cost' in line) {
-      costs.push(claudeModelUsage(line.cost));
+      last = {
+        models: claudeModelUsage(line.cost),
+        began: asNumber(line.began),
+      };
       continue;
     }
     const at = asString(line.at);
     const id = asString(line.id);
     const usage = asRecord(line.usage);
     if (at === undefined || id === undefined || usage === undefined) continue;
+    if (!spoken && !ofAgent && start !== '' && isAfter(at, start)) {
+      spoken = true;
+      before = last;
+    }
     if (!isAfter(at, floor)) continue;
-    costsBefore ??= costs.length;
     const read = asNumber(usage.cache_read_input_tokens) ?? 0;
     const written = asNumber(usage.cache_creation_input_tokens) ?? 0;
     const hour = asNumber(usage.hour) ?? 0;
@@ -275,35 +321,53 @@ function parseClaude(output: string, from: RecordsStart): HarnessRecords {
     calls.add(message.model, message.counts);
     at = later(at, message.at);
   }
-  // What no message line shows — a compaction, a call of the CLI's own — is
-  // in the running total its process left: this turn's part of it, less the
-  // messages counted above.
-  const before = cursor?.costs ?? costsBefore ?? 0;
-  const total = costs.length > before ? costs.at(-1) : from.latestTotal;
-  if (total !== undefined) {
-    for (const used of costSince(total, costs[before - 1] ?? [])) {
-      const seen = calls.sum(used.model);
-      const [rest] = costSince([used], [{ ...seen, model: used.model }]);
-      if (rest !== undefined) {
-        const { model, ...counts } = rest;
-        calls.add(model, counts);
-      }
+
+  const isNew =
+    (cursor === undefined && from.startedAgoMs === undefined) ||
+    (floor !== '' && (last?.began ?? 0) > Date.parse(floor));
+  const base = isNew ? [] : least(cursor?.total, before?.models);
+  const total = [last?.models ?? [], from.latestTotal ?? []].toSorted(
+    (a, b) => tokensIn(b) - tokensIn(a),
+  )[0];
+  if (base !== undefined && total !== undefined) {
+    const seen = calls.models();
+    for (const rest of usageBeyond(total, [...base, ...seen])) {
+      // Under the name its messages have, where the two spell it apart.
+      const named = seen.find(
+        (usage) => modelKeyOf(usage) === modelKeyOf(rest),
+      );
+      calls.add(named?.model ?? rest.model, countsOf(rest));
     }
   }
+  const models = calls.models();
   return {
-    models: calls.models(),
-    cursor: JSON.stringify({ at, costs: costs.length } satisfies Cursor),
+    models,
+    cursor: JSON.stringify({
+      at,
+      ...(base !== undefined
+        ? { total: mergeModels([...base, ...models]) }
+        : {}),
+    } satisfies Cursor),
   };
+}
+
+/** The account with the fewer tokens of the ones there are. */
+function least(
+  ...accounts: (ModelUsage[] | undefined)[]
+): ModelUsage[] | undefined {
+  return accounts
+    .filter((models) => models !== undefined)
+    .toSorted((a, b) => tokensIn(a) - tokensIn(b))[0];
 }
 
 // ------------------------------------------------------------------- Codex
 
 /** `$1` is the thread. `last_token_usage` and `total_token_usage` are flat
  * objects, so a stream editor can lift them out: a machine with Codex may
- * have no jq. */
+ * have no jq, and its `date` may know whole seconds only ({@link startOf}). */
 const CODEX_SCRIPT = `set -u
 export LC_ALL=C
-printf '{"now":"%s"}\\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+printf '{"now":%s999}\\n' "$(date +%s)"
 find ${HOME}/.codex/sessions -type f -name 'rollout-*.jsonl' -exec grep -la -- "$1" {} + 2>/dev/null |
 while IFS= read -r file; do
   printf '{"thread":true}\\n'
@@ -313,13 +377,15 @@ while IFS= read -r file; do
 done
 exit 0`;
 
-function parseCodex(output: string, from: RecordsStart): HarnessRecords {
+function parseCodex(output: string, from: RecordsStart): HarnessRecords | null {
   const lines = linesOf(output);
-  const floor = floorOf(from, readCursor(from.cursor), asString(lines[0]?.now));
+  if (!lines.some((line) => line.thread === true)) return null;
+  const floor = floorOf(from, readCursor(from.cursor), asNumber(lines[0]?.now));
   const calls = new ModelCalls();
   let at = floor;
   let model: string | undefined;
   let total: string | undefined;
+  let counted = false;
   for (const line of lines) {
     if (line.thread === true) {
       model = undefined;
@@ -333,6 +399,7 @@ function parseCodex(output: string, from: RecordsStart): HarnessRecords {
     const instant = asString(line.at);
     const last = asRecord(line.last);
     if (instant === undefined || last === undefined) continue;
+    counted = true;
     // The event also repeats when only the rate limits moved: the thread's
     // total then stands where it was.
     const now = JSON.stringify(line.total);
@@ -350,6 +417,9 @@ function parseCodex(output: string, from: RecordsStart): HarnessRecords {
     });
     at = later(at, instant);
   }
+  // A thread that says it used tokens and shows no call it ever made writes
+  // them down in a way this does not know: a machine may run a later CLI.
+  if (!counted && tokensIn(from.latestTotal ?? []) > 0) return null;
   return {
     models: calls.models(),
     cursor: JSON.stringify({ at } satisfies Cursor),
@@ -363,24 +433,30 @@ function parseCodex(output: string, from: RecordsStart): HarnessRecords {
  * first line decides; a subagent's file sits in a folder named after it. */
 const GEMINI_SCRIPT = `set -u
 export LC_ALL=C
-printf '{"now":"%s"}\\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+command -v jq >/dev/null || exit 3
+jq -nc '{now: (now * 1000 | floor)}'
 for main in ${HOME}/.gemini/tmp/*/chats/*.jsonl; do
   [ -f "$main" ] || continue
   head -n 1 "$main" | grep -qF -- "\\"sessionId\\":\\"$1\\"" || continue
+  printf '{"conversation":true}\\n'
   { printf '%s\\n' "$main"; find "$(dirname "$main")/$1" -type f -name '*.jsonl' 2>/dev/null; } |
   while IFS= read -r file; do
     grep -a '"tokens":{' "$file" | jq -Rrc --arg since "$2" '
       fromjson? | (.["$set"].messages // [.])[] |
       select(.type == "gemini" and .tokens != null and .id != null) |
       select($since == "" or .timestamp > $since) |
-      {at: .timestamp, id, model, tokens}'
-  done
+      {at: .timestamp, id, model, tokens}' || exit 4
+  done || exit 4
 done
 exit 0`;
 
-function parseGemini(output: string, from: RecordsStart): HarnessRecords {
+function parseGemini(
+  output: string,
+  from: RecordsStart,
+): HarnessRecords | null {
   const lines = linesOf(output);
-  const floor = floorOf(from, readCursor(from.cursor), asString(lines[0]?.now));
+  if (!lines.some((line) => line.conversation === true)) return null;
+  const floor = floorOf(from, readCursor(from.cursor), asNumber(lines[0]?.now));
   // A message is written again once its tools have answered: one id, one call.
   const messages = new Map<string, Record<string, unknown>>();
   for (const line of lines) {
@@ -447,9 +523,12 @@ const HERMES: HarnessRecordsReader = {
       ? ['--since-ms', String(Math.ceil(from.startedAgoMs))]
       : []),
   ],
-  parse: (output) => ({
-    models: linesOf(output).flatMap((line) => hermesModelUsage(line.models)),
-  }),
+  parse: (output) => {
+    const lines = linesOf(output);
+    return lines.length === 0
+      ? null
+      : { models: lines.flatMap((line) => hermesModelUsage(line.models)) };
+  },
 };
 
 function inShell(script: string): HarnessRecordsReader['command'] {

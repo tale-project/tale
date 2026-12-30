@@ -4,7 +4,9 @@
 # line has it, only the running total does. A compaction also writes the messages
 # it keeps once more, and every message stands there once per content block.
 events:
-  - now: '2026-12-29T18:11:16Z'
+  # 2026-12-29T18:11:16Z
+  - now: 1798567876000
+  - conversation: true
   - at: '2026-12-29T17:53:55.979Z'
     id: 'msg_cp1_0'
     model: 'claude-sonnet-5-5'
@@ -304,3 +306,4 @@ events:
         cacheCreationInputTokens: 81910
         webSearchRequests: 0
         costUSD: 4.3617075
+    began: 1798566835770

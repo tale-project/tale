@@ -1,0 +1,71 @@
+# What the records reader (lib/harnesses/records.ts) printed for a real
+# conversation of the pinned Claude Code (2.1.285) against a mock vendor whose
+# n-th call counts 2^n: a turn of two calls (rf1), a resumed turn the vendor
+# refused with a 429, and a resumed turn stopped before its first reply. The
+# refused one leaves a message of the CLI's own, with no tokens; the stopped
+# one none at all. Both leave the conversation's total once more, as the
+# refused turn's closing result does.
+events:
+  # 2026-12-30T10:23:03Z
+  - now: 1798626183000
+  - conversation: true
+  - at: '2026-12-30T10:06:46.274Z'
+    id: 'msg_rf1_0'
+    model: 'probe/probe-model'
+    usage:
+      input_tokens: 100
+      output_tokens: 10
+      cache_read_input_tokens: 1000
+      cache_creation_input_tokens: 10
+      hour: 5
+      thinking: 0
+  - at: '2026-12-30T10:06:46.355Z'
+    id: 'msg_rf1_1'
+    model: 'probe/probe-model'
+    usage:
+      input_tokens: 200
+      output_tokens: 20
+      cache_read_input_tokens: 2000
+      cache_creation_input_tokens: 20
+      hour: 10
+      thinking: 0
+  - cost:
+      "probe/probe-model":
+        inputTokens: 300
+        outputTokens: 30
+        thinkingTokens: 0
+        cacheReadInputTokens: 3000
+        cacheCreationInputTokens: 30
+        webSearchRequests: 0
+        costUSD: 0.00399375
+    began: 1798625205815
+  - at: '2026-12-30T10:06:47.006Z'
+    id: 'e1b291d1-e9dc-47df-8aa0-5ab9d62b3a5b'
+    model: '<synthetic>'
+    usage:
+      input_tokens: 0
+      output_tokens: 0
+      cache_read_input_tokens: 0
+      cache_creation_input_tokens: 0
+      hour: 0
+      thinking: null
+  - cost:
+      "probe/probe-model":
+        inputTokens: 300
+        outputTokens: 30
+        thinkingTokens: 0
+        cacheReadInputTokens: 3000
+        cacheCreationInputTokens: 30
+        webSearchRequests: 0
+        costUSD: 0.00399375
+    began: 1798625205815
+  - cost:
+      "probe/probe-model":
+        inputTokens: 300
+        outputTokens: 30
+        thinkingTokens: 0
+        cacheReadInputTokens: 3000
+        cacheCreationInputTokens: 30
+        webSearchRequests: 0
+        costUSD: 0.00399375
+    began: 1798625205815

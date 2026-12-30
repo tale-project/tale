@@ -3,7 +3,9 @@
 # n-th call counts 2^n: a turn of four calls, one of them a subagent's
 # (cc3_1, in its own file), then a resumed turn of one (cc4_0).
 events:
-  - now: '2026-12-29T18:11:16Z'
+  # 2026-12-29T18:11:16Z
+  - now: 1798567876000
+  - conversation: true
   - at: '2026-12-29T17:19:07.443Z'
     id: 'msg_cc3_0'
     model: 'claude-sonnet-5-5'
@@ -51,6 +53,7 @@ events:
         cacheCreationInputTokens: 20
         webSearchRequests: 0
         costUSD: 0.00105
+    began: 1798564747234
   - at: '2026-12-29T17:19:08.118Z'
     id: 'msg_cc4_0'
     model: 'claude-sonnet-5-5'
@@ -78,6 +81,8 @@ events:
         cacheCreationInputTokens: 20
         webSearchRequests: 0
         costUSD: 0.00105
+    began: 1798564747234
+  - agent: true
   - at: '2026-12-29T17:19:07.469Z'
     id: 'msg_cc3_1'
     model: 'claude-sonnet-5-5'
