@@ -77,6 +77,7 @@ import {
 } from './core/tasks/helpers.ts';
 import { setUrlSafetyResolverForTests } from './core/video_links/url_safety.ts';
 import { createBootDatabaseWait } from './db/boot-wait.ts';
+import { checkLargeTableIndexes } from './db/concurrent-index.integration.ts';
 import { runBootMigrations } from './db/migrate.ts';
 import { createSql } from './db/sql.ts';
 import { checkAgentConnections } from './domains/agent_connections/agent-connections.integration.ts';
@@ -66289,7 +66290,7 @@ async function main(): Promise<void> {
 
   // 1a'. Sign-in, the member and user doors and the owner checks all match
   //      `lower("email")`, which Better Auth's raw-column unique index
-  //      cannot serve. `indexUserEmailLower` in `db/migrate.ts` builds an
+  //      cannot serve. `USER_EMAIL_INDEX` in `db/migrate.ts` builds an
   //      expression index at boot (concurrently, rebuilt when a crashed
   //      build left it invalid); this proves it exists and is usable.
   const emailIndex = await sql<{ valid: boolean; def: string }[]>`
@@ -67362,6 +67363,11 @@ async function main(): Promise<void> {
         () => checkConversationUsage(sql, authCtx, record),
       ],
       ['checkModelPriceRefresh', () => checkModelPriceRefresh(sql, record)],
+      [
+        'checkLargeTableIndexes',
+        () =>
+          checkLargeTableIndexes(sql, process.env.DATABASE_URL ?? '', record),
+      ],
       [
         'checkProjectTaskMetrics',
         () => checkProjectTaskMetrics(sql, authCtx, record),

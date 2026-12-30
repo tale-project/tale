@@ -20,6 +20,12 @@ import { describe, expect, it } from 'vitest';
  *   spend and a deleter leaves the rest behind;
  * - an index is not inherited, so a later migration that indexes the root
  *   and not its children leaves every row the current image books to a scan.
+ *
+ * A booking also writes `app.project_usage` and `app.sandbox_session_ops`, and
+ * not always in one order: an agent's turn locks its op row first, an image
+ * generation the ledger. The image before keeps booking while a new one
+ * migrates, so a migration that alters two of the three in its one transaction
+ * can deadlock with it.
  */
 
 const PLATFORM_ROOT = path.resolve(
@@ -34,6 +40,13 @@ const CHILD_TABLES = [
   ['app.usage_ledger_provider', '0204'],
   ['app.usage_ledger_scoped', '0246'],
 ] as const;
+
+/** What one booking writes; the ledger is one of them with its children. */
+const BOOKING_TABLES = [
+  'app\\.usage_ledger(?:_\\w+)?',
+  'app\\.project_usage',
+  'app\\.sandbox_session_ops',
+];
 
 const ONLY_THE_PARENT = /\bONLY\s+app\.usage_ledger\b(?!_)/i;
 
@@ -90,6 +103,31 @@ describe('the usage ledger is read and indexed as one tree', () => {
       }
     }
     expect(missing).toEqual([]);
+  });
+
+  it('no migration holds two of the tables one booking writes', () => {
+    const altered = (sql: string) =>
+      BOOKING_TABLES.filter((table) =>
+        new RegExp(
+          `ALTER\\s+TABLE\\s+(?:IF\\s+EXISTS\\s+)?${table}\\b`,
+          'i',
+        ).test(sql),
+      );
+    const add = (table: string) => `ALTER TABLE ${table}\n  ADD x int;\n`;
+    expect(
+      altered(add('app.usage_ledger') + add('app.usage_ledger_scoped')),
+    ).toHaveLength(1);
+    expect(
+      altered(add('app.project_usage') + add('app.usage_ledger_scoped')),
+    ).toHaveLength(2);
+    // The ones before 0246 have run everywhere.
+    const offenders = readdirSync(MIGRATIONS)
+      .filter((name) => name.endsWith('.sql') && name.slice(0, 4) >= '0246')
+      .filter(
+        (name) =>
+          altered(readFileSync(path.join(MIGRATIONS, name), 'utf8')).length > 1,
+      );
+    expect(offenders).toEqual([]);
   });
 
   it('knows every table that inherits the ledger', () => {

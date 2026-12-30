@@ -55,6 +55,8 @@ OLD code working**. That is the whole discipline:
 | Rename a column         | Two steps: add the new one + backfill, ship the code that writes both, then drop the old.    |
 | New constraint          | Only if existing rows already satisfy it — otherwise clean the data in the same file, first. |
 | New index               | Plain `CREATE INDEX` (each migration is one transaction, so `CONCURRENTLY` is unavailable).  |
+| … on a table that can be large and is written to all the time (`app.messages`) | Not here: a plain build holds every write off until it is done. Add it to `LARGE_TABLE_INDEXES` in `backend/db/concurrent-index.ts`, which a worker builds `CONCURRENTLY` after its boot. |
+| Two tables one booking writes (the usage ledger, `app.project_usage`, `app.sandbox_session_ops`) | A file each: the previous image locks them in either order, so a transaction that holds two deadlocks with it (`0246`). |
 | Backfill                | Set-based `UPDATE … WHERE` in the same file; idempotent and bounded (`.ts`: see below).       |
 
 **Encode the rule in the schema when you can.** A partial unique index that says "at most one live

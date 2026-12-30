@@ -20,6 +20,7 @@ import {
   setKnowledgeOutageReporter,
 } from './core/knowledge/pool.ts';
 import { createBootDatabaseWait } from './db/boot-wait.ts';
+import { buildLargeTableIndexes } from './db/concurrent-index.ts';
 import { runBootMigrations } from './db/migrate.ts';
 import { createSql } from './db/sql.ts';
 import {
@@ -208,6 +209,9 @@ async function main(): Promise<void> {
     await databaseWait(() => registerSchedules(boss));
     await sweepRunsAtBoot(sql);
     auditSealer = startAuditSealer(sql);
+    // Beside the worker's own work: it may take minutes, and nothing waits
+    // for it.
+    void buildLargeTableIndexes(env.DATABASE_URL);
   }
 
   // The deployment-default BLOB store. S3 is the only blob backend, so an

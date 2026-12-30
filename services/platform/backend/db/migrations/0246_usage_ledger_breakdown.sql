@@ -33,17 +33,13 @@
 -- `app.usage_ledger` covers it. `scope_key` stands for the three new
 -- dimensions in the key: the sets themselves can outgrow a btree entry.
 --
--- `app.project_usage` stays the bucket a project's budget is measured against;
--- it gains the same measures, so a project's total needs no ledger scan and
--- still covers what was booked before its rows named projects.
---
--- `sandbox_session_ops` gains what a managed turn's settlement works from:
--- what it used, per model (`usage_report`); the harness conversation it ran in
--- (`usage_conversation_id`, written as soon as the harness names it, so a turn
--- that is cut short is still counted — `agent_session_id` is the handle a
--- later turn may resume, which comes at a window's end and is withheld from a
--- turn whose own resume failed); and how far that conversation's records have
--- been read (`usage_cursor`), which its next turn continues from.
+-- `app.project_usage` gains the same measures in 0248, and
+-- `app.sandbox_session_ops` what a turn's settlement works from in 0249: each
+-- in a file, and so a transaction, of its own. The previous image keeps
+-- booking during the roll, and one booking locks the ledger first and the op
+-- row second (an image generation), another the op row first (an agent's
+-- turn). A migration that held two of these tables would deadlock with one of
+-- them; one that holds a single table waits its turn.
 --
 -- Rolling-deploy safe: new columns with defaults or NULL, a new child table,
 -- no index the previous image infers a conflict target from is touched.
@@ -77,16 +73,3 @@ CREATE UNIQUE INDEX IF NOT EXISTS usage_ledger_scoped_bucket
 
 CREATE INDEX IF NOT EXISTS usage_ledger_scoped_org_period
   ON app.usage_ledger_scoped (org_id, period_key);
-
-ALTER TABLE app.project_usage
-  ADD COLUMN IF NOT EXISTS cached_input_tokens bigint NOT NULL DEFAULT 0,
-  ADD COLUMN IF NOT EXISTS cache_write_tokens bigint NOT NULL DEFAULT 0,
-  ADD COLUMN IF NOT EXISTS reasoning_tokens bigint NOT NULL DEFAULT 0,
-  ADD COLUMN IF NOT EXISTS estimated_tokens bigint NOT NULL DEFAULT 0,
-  ADD COLUMN IF NOT EXISTS unpriced_tokens bigint NOT NULL DEFAULT 0,
-  ADD COLUMN IF NOT EXISTS list_cost_cents double precision NOT NULL DEFAULT 0;
-
-ALTER TABLE app.sandbox_session_ops
-  ADD COLUMN IF NOT EXISTS usage_report jsonb,
-  ADD COLUMN IF NOT EXISTS usage_conversation_id text,
-  ADD COLUMN IF NOT EXISTS usage_cursor text;
