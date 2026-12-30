@@ -188,9 +188,10 @@ Tale is a monorepo on Bun workspaces; every workspace script runs through
   take it, after its feature-line pull request had been verified, and the owner then ruled that the
   work that makes projects from the folders of such a NAS goes into that same line and release; the
   feature line drops its own copy of that work when it rebases onto `main`. The third is the
-  owner's too: usage by team and project, a token count that holds for every agent runtime, and
-  model prices read from OpenRouter go into 0.5.x, and the feature line takes them when it rebases
-  onto `main`. None is a precedent for another feature. The merge trains `train` and
+  owner's too: usage by team and project, a token count that holds for every agent runtime, model
+  prices read from OpenRouter, and one set of metrics pages for all of it, with a date range,
+  filters, a PDF report and the same figures over the API, go into 0.5.x, and the feature line
+  takes them when it rebases onto `main`. None is a precedent for another feature. The merge trains `train` and
   `feature-train` carry the
   autonomous development cycle's work into them, and a person's change goes beside them as a pull
   request of its own, branched from the line it belongs to. [`train.md`](train.md) holds the

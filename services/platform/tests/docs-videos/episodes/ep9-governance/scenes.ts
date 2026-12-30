@@ -24,7 +24,7 @@ export async function warmup(
     `/dashboard/${ctx.orgId}/settings/governance/guardrails`,
     `/dashboard/${ctx.orgId}/settings/governance/logs`,
     `/dashboard/${ctx.orgId}/settings/metrics/usage`,
-    `/dashboard/${ctx.orgId}/settings/metrics/feedback`,
+    `/dashboard/${ctx.orgId}/settings/metrics/chats`,
     `/dashboard/${ctx.orgId}/settings/data-residency`,
     `/dashboard/${ctx.orgId}/chat`,
   ];
@@ -128,7 +128,7 @@ export const SCENES: readonly SceneChoreography[] = [
     },
   },
   {
-    // Usage analytics: cost with names on it.
+    // Usage metrics: cost with names on it.
     id: 'usage',
     run: async (rt) => {
       const { page, cursor, cue, ctx } = rt;
@@ -144,13 +144,13 @@ export const SCENES: readonly SceneChoreography[] = [
     },
   },
   {
-    // Feedback analytics: quality measured, arena verdicts included.
+    // Chat metrics: quality measured, arena verdicts included.
     id: 'feedback',
     run: async (rt) => {
       const { page, cursor, cue, ctx } = rt;
       await spaNavigate(
         page,
-        `/dashboard/${ctx.orgId}/settings/metrics/feedback`,
+        `/dashboard/${ctx.orgId}/settings/metrics/chats?show=ratings`,
       );
       await page
         .waitForLoadState('networkidle', { timeout: 10_000 })

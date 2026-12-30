@@ -227,7 +227,7 @@ Die Freigabe privater Crawl-Ziele betrifft zwei Grenzen: Website-Registrierung u
 
 ## Modellpreise {#model-prices}
 
-Der Worker liest einmal täglich die aktuellen Modellpreise von OpenRouter. Mit ihnen berechnet Tale die Kosten von Chats, Agenten und Automatisierungen, die Prüfung gegen [Budgets](/de/platform/admin/governance/policies-and-limits) und die Beträge zu OpenRouter-Preisen in der [Nutzungsanalyse](/de/platform/admin/governance/usage-analytics#openrouter-prices). Bis zum ersten Abruf gilt die Preisliste, die mit der installierten Version kommt, und nach einem Upgrade wieder, wenn es eine neuere mitbringt.
+Der Worker liest einmal täglich die aktuellen Modellpreise von OpenRouter. Mit ihnen berechnet Tale die Kosten von Chats, Agenten und Automatisierungen, die Prüfung gegen [Budgets](/de/platform/admin/governance/policies-and-limits) und die Beträge zu OpenRouter-Preisen in den [Nutzungsmetriken](/de/platform/admin/governance/usage-analytics#openrouter-prices). Bis zum ersten Abruf gilt die Preisliste, die mit der installierten Version kommt, und nach einem Upgrade wieder, wenn es eine neuere mitbringt.
 
 | Name | Default | Beschreibung |
 | --- | --- | --- |

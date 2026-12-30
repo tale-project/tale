@@ -17,6 +17,7 @@ Ein Token-Bucket füllt sich kontinuierlich bis zu seiner Burst-Kapazität auf. 
 | Laufstarts, Modellnachrichten, Aufgabenstarts und MCP-Ausführungen | 20/Minute | 40 | Schlüsselinhaber |
 | Einstellungsänderungen über MCP (`apply_settings`) | 30/Minute | 60 | Schlüsselinhaber |
 | Upload-Freigabe und Dateizuordnung im Projekt | 240/Minute | 300 | Schlüsselinhaber |
+| Metrik-Berichte als PDF (`GET /api/v1/metrics/report`), die aus der App eingeschlossen | 10/Minute | 10 | Schlüsselinhaber |
 | Fehlgeschlagene API-Schlüsselprüfung | 20/Minute | 40 | Quell-IP |
 | Selbstregistrierung eines Coding-Agents am Anmeldeserver | 10/Stunde je Quelle, 500/Tag für das Deployment | Keiner | Quell-IP, Deployment |
 | Vom Anmeldeserver abgelehnte Token-Anfragen | 20/Minute | 40 | Quell-IP |

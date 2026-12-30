@@ -1251,16 +1251,69 @@
       "height": 1080
     },
     {
-      "file": "images/platform/metrics-chat-health.webp",
-      "shot": "metrics-chat-health",
-      "route": "/dashboard/:orgId/settings/metrics/chat-health",
+      "file": "images/platform/metrics-chats.webp",
+      "shot": "metrics-chats",
+      "route": "/dashboard/:orgId/settings/metrics/chats",
+      "viewport": {
+        "width": 1440,
+        "height": 1100
+      },
+      "dpr": 2,
+      "width": 2880,
+      "height": 2200,
+      "locale": "en"
+    },
+    {
+      "file": "images/platform/metrics-overview.webp",
+      "shot": "metrics-overview",
+      "route": "/dashboard/:orgId/settings/metrics/overview",
+      "viewport": {
+        "width": 1440,
+        "height": 1240
+      },
+      "dpr": 2,
+      "width": 2880,
+      "height": 2480,
+      "locale": "en"
+    },
+    {
+      "file": "images/platform/metrics-period.webp",
+      "shot": "metrics-period",
+      "route": "/dashboard/:orgId/settings/metrics/usage",
       "viewport": {
         "width": 1440,
         "height": 900
       },
       "dpr": 2,
       "width": 2880,
-      "height": 1800
+      "height": 1800,
+      "locale": "en"
+    },
+    {
+      "file": "images/platform/metrics-project.webp",
+      "shot": "metrics-project",
+      "route": "/dashboard/:orgId/settings/metrics/projects",
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "dpr": 2,
+      "width": 2880,
+      "height": 2000,
+      "locale": "en"
+    },
+    {
+      "file": "images/platform/metrics-runs.webp",
+      "shot": "metrics-runs",
+      "route": "/dashboard/:orgId/settings/metrics/runs",
+      "viewport": {
+        "width": 1440,
+        "height": 1240
+      },
+      "dpr": 2,
+      "width": 2880,
+      "height": 2480,
+      "locale": "en"
     },
     {
       "file": "images/platform/metrics-usage.webp",

@@ -227,7 +227,7 @@ L’autorisation des cibles privées concerne deux contrôles : l’enregistreme
 
 ## Prix des modèles {#model-prices}
 
-Le worker relève une fois par jour les prix actuels des modèles chez OpenRouter. Tale calcule avec eux le coût des chats, des agents et des automatisations, le contrôle des [budgets](/fr/platform/admin/governance/policies-and-limits) et les montants aux prix d’OpenRouter dans l’[analyse de l’usage](/fr/platform/admin/governance/usage-analytics#openrouter-prices). La liste de prix fournie avec la version installée s’applique jusqu’au premier relevé, puis de nouveau après une mise à niveau qui en apporte une plus récente.
+Le worker relève une fois par jour les prix actuels des modèles chez OpenRouter. Tale calcule avec eux le coût des chats, des agents et des automatisations, le contrôle des [budgets](/fr/platform/admin/governance/policies-and-limits) et les montants aux prix d’OpenRouter dans les [métriques d’utilisation](/fr/platform/admin/governance/usage-analytics#openrouter-prices). La liste de prix fournie avec la version installée s’applique jusqu’au premier relevé, puis de nouveau après une mise à niveau qui en apporte une plus récente.
 
 | Nom | Défaut | Description |
 | --- | --- | --- |

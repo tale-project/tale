@@ -39,7 +39,7 @@ Des identifiants de type **Clé d'abonnement** ou **Courtier d'abonnement** ne f
 
 Tale exécute donc un abonnement dans les tâches et les automatisations, où son environnement travaille dans une sandbox. Le chat ne propose que les modèles servis par des identifiants de type **Clé API** ou **Variable d'environnement**. L’application l’indique à trois endroits : le formulaire d’ajout affiche **Tâches et automatisations uniquement** quand tu choisis une méthode d’abonnement, chaque ligne d’abonnement du tableau des identifiants porte la même mention, et la liste des modèles du chat nomme les abonnements qu’elle laisse de côté.
 
-Ces exécutions ne coûtent rien par appel. Tale compte quand même leurs tokens, et l’[analyse de l’usage](/fr/platform/admin/governance/usage-analytics#lire-les-couts-avec-les-tokens) montre ce qu’elles auraient coûté aux prix d’OpenRouter.
+Ces exécutions ne coûtent rien par appel. Tale compte quand même leurs tokens, et les [métriques d’utilisation](/fr/platform/admin/governance/usage-analytics#lire-les-couts-avec-les-tokens) montrent ce qu’elles auraient coûté aux prix d’OpenRouter.
 
 Pour discuter avec un modèle auquel tu accèdes par un abonnement, ajoute des identifiants par clé API ou variable d’environnement pour le même fournisseur, ou connecte un fournisseur comme OpenRouter qui sert ce modèle.
 

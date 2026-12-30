@@ -96,7 +96,7 @@ Un appareil peut garder sa propre connexion Claude Code, pour que les tâches et
 
 Les exécutions avec un tel identifiant ne démarrent que sur un appareil connecté qui détient une connexion, jamais sur le serveur Tale. Quand un abonnement atteint sa limite d’utilisation, la connexion de l’appareil est retenue jusqu’à la réinitialisation de la limite, et l’exécution passe sur un autre appareil dont la connexion est libre. Quand toutes les connexions ont atteint leur limite, l’exécution attend la plus proche réinitialisation et affiche **En attente de la réinitialisation d’une connexion**. Une exécution en attente ne consomme aucune tentative. La liste **Appareils** montre chaque connexion, et jusqu’à quand l’une a atteint sa limite.
 
-Ces exécutions ne coûtent rien par appel. Tale compte quand même leurs tokens, et l’[analyse de l’usage](/fr/platform/admin/governance/usage-analytics#lire-les-couts-avec-les-tokens) montre ce qu’elles auraient coûté aux prix d’OpenRouter.
+Ces exécutions ne coûtent rien par appel. Tale compte quand même leurs tokens, et les [métriques d’utilisation](/fr/platform/admin/governance/usage-analytics#lire-les-couts-avec-les-tokens) montrent ce qu’elles auraient coûté aux prix d’OpenRouter.
 
 ## Comprendre où s’exécutent les sandboxes
 

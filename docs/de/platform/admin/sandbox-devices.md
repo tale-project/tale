@@ -96,7 +96,7 @@ Ein Gerät kann eine eigene Claude-Code-Anmeldung behalten, sodass die Aufgaben 
 
 Läufe mit einer solchen Zugangsangabe starten nur auf einem verbundenen Gerät mit einer Anmeldung, nie auf dem Tale-Server. Erreicht ein Abonnement sein Nutzungslimit, wird die Anmeldung des Geräts zurückgehalten, bis das Limit zurückgesetzt ist, und der Lauf wechselt auf ein anderes Gerät, dessen Anmeldung frei ist. Haben alle Anmeldungen ihr Limit erreicht, wartet der Lauf, bis die früheste zurückgesetzt ist, und zeigt **Wartet, bis eine Anmeldung wieder frei ist**. Ein wartender Lauf verbraucht keinen Versuch. Die Liste **Geräte** zeigt jede Anmeldung und bis wann eine ihr Limit erreicht hat.
 
-Diese Läufe kosten pro Aufruf nichts. Tale zählt ihre Tokens trotzdem, und die [Nutzungsanalyse](/de/platform/admin/governance/usage-analytics#kosten-zusammen-mit-tokens-lesen) zeigt, was sie zu OpenRouter-Preisen gekostet hätten.
+Diese Läufe kosten pro Aufruf nichts. Tale zählt ihre Tokens trotzdem, und die [Nutzungsmetriken](/de/platform/admin/governance/usage-analytics#kosten-zusammen-mit-tokens-lesen) zeigen, was sie zu OpenRouter-Preisen gekostet hätten.
 
 ## Verstehen, wo Sandboxes laufen
 

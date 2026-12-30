@@ -97,6 +97,21 @@ definition and credential binding there through the normal scaffolder. Without t
 the existing `tests/e2e/fixtures/config` root. It deliberately does not inherit `TALE_CONFIG_DIR`,
 so running the command from an unrelated deployment shell cannot select that deployment's config.
 
+### Give the metrics shots a past
+
+The metrics pages show weeks of work, and everything the seeder makes is made today. For the
+`metrics-*` shots, name the application database of the disposable stack:
+
+```bash
+TALE_SCREENSHOT_DATABASE_URL=postgresql://tale:<password>@127.0.0.1:<port>/tale_app \
+  bun run docs:screenshots -- --grep '^metrics-'
+```
+
+Before each of these shots, [`metrics-history.ts`](metrics-history.ts) writes two months of usage,
+chats, runs and tasks into that database, and removes them after it, so no other shot shows them.
+It refuses a database on another machine. Without the variable, these shots fail and the others
+are taken. The figures are the same on every retake; only their days move with the calendar.
+
 English remains the default and uses the existing `images/<section>/<shot>.webp` URLs.
 `--locales en,de,fr` captures each scene in its native interface language; German and French
 sources go under `images/<section>/de/` and `images/<section>/fr/`. The manifest records the locale.

@@ -37,7 +37,7 @@ Die Antwort der anderen Spalte wird verworfen und landet im [Papierkorb](/de/pla
 
 ## Gespeichertes Feedback finden
 
-Wenn beide Modelle geantwortet haben, fließt die Bewertung in die [Feedback-Analyse](/de/platform/admin/governance/feedback-analytics) der Organisation ein. Administratoren können dort die Arena-Bewertungen und Modellvergleiche prüfen. Eine Runde, in der nur eine Spalte geantwortet hat, wird nie gespeichert: Die Bewertung wird abgelehnt, sodass die Analyse nur Vergleiche zweier fertiger Antworten enthält. **Ohne Bewertung beenden** erzeugt keine Bewertung.
+Wenn beide Modelle geantwortet haben, fließt die Bewertung in die [Chat-Metriken](/de/platform/admin/governance/chat-metrics#comparisons) der Organisation ein. Administratoren finden dort unter **Vergleiche** jedes Modellpaar mit seinem Ergebnis. Eine Runde, in der nur eine Spalte geantwortet hat, wird nie gespeichert: Die Bewertung wird abgelehnt, sodass die Metriken nur Vergleiche zweier fertiger Antworten enthalten. **Ohne Bewertung beenden** erzeugt keine Bewertung.
 
 Vergleiche mehrere typische Aufgaben, bevor du ein Modell beurteilst. Ein Ergebnis für kurze Zusammenfassungen sagt wenig über Code oder lange Dokumente aus. Organisationsweite Vorlieben enthalten außerdem Aufgaben anderer Personen.
 

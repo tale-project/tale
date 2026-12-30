@@ -227,7 +227,7 @@ The private-crawl opt-in affects two boundaries: website registration and crawle
 
 ## Model prices {#model-prices}
 
-The worker reads the current model prices from OpenRouter once a day. They price chats, agents, and automations, the checks against [budgets](/platform/admin/governance/policies-and-limits), and the figures at OpenRouter prices in [Usage analytics](/platform/admin/governance/usage-analytics#openrouter-prices). The price list that comes with the installed version applies until the first reading, and again after an upgrade that brings a newer one.
+The worker reads the current model prices from OpenRouter once a day. They price chats, agents, and automations, the checks against [budgets](/platform/admin/governance/policies-and-limits), and the figures at OpenRouter prices in the [usage metrics](/platform/admin/governance/usage-analytics#openrouter-prices). The price list that comes with the installed version applies until the first reading, and again after an upgrade that brings a newer one.
 
 | Name | Default | Description |
 | --- | --- | --- |

@@ -39,7 +39,7 @@ Zugangsdaten vom Typ **Abo-Schlüssel** oder **Abo-Broker** funktionieren nur in
 
 Tale führt ein Abo deshalb in Aufgaben und Automatisierungen aus, wo seine Laufzeit in einer Sandbox arbeitet. Der Chat bietet nur Modelle an, die Zugangsdaten vom Typ **API-Schlüssel** oder **Umgebungsvariable** bereitstellen. Die App weist an drei Stellen darauf hin: Das Formular zum Hinzufügen zeigt **Nur für Aufgaben und Automatisierungen**, sobald du eine Abo-Methode wählst, jede Abo-Zeile in der Tabelle der Zugangsdaten trägt denselben Hinweis, und die Modellliste im Chat nennt die Abos, die sie auslässt.
 
-Diese Läufe kosten pro Aufruf nichts. Tale zählt ihre Tokens trotzdem, und die [Nutzungsanalyse](/de/platform/admin/governance/usage-analytics#kosten-zusammen-mit-tokens-lesen) zeigt, was sie zu OpenRouter-Preisen gekostet hätten.
+Diese Läufe kosten pro Aufruf nichts. Tale zählt ihre Tokens trotzdem, und die [Nutzungsmetriken](/de/platform/admin/governance/usage-analytics#kosten-zusammen-mit-tokens-lesen) zeigen, was sie zu OpenRouter-Preisen gekostet hätten.
 
 Um mit einem Modell zu chatten, das du über ein Abo erreichst, füge für denselben Anbieter Zugangsdaten per API-Schlüssel oder Umgebungsvariable hinzu oder verbinde einen Anbieter wie OpenRouter, der das Modell bereitstellt.
 

@@ -39,7 +39,7 @@ A **Subscription key** or **Subscription broker** credential works only inside t
 
 Tale therefore runs a subscription in tasks and automations, where its runtime works in a sandbox. Chat offers only models that an **API key** or **Environment variable** credential serves. The app says so in three places: the add form shows **Tasks and automations only** when you choose a subscription method, every subscription row in the credentials table carries the same note, and the chat model list names the subscriptions it leaves out.
 
-These runs cost nothing per call. Tale still counts their tokens, and [Usage analytics](/platform/admin/governance/usage-analytics#read-cost-alongside-tokens) shows what they would have cost at OpenRouter prices.
+These runs cost nothing per call. Tale still counts their tokens, and the [usage metrics](/platform/admin/governance/usage-analytics#read-cost-alongside-tokens) show what they would have cost at OpenRouter prices.
 
 To chat with a model you reach through a subscription, add an API key or environment-variable credential for the same provider, or connect a provider such as OpenRouter that serves the model.
 

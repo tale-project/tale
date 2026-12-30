@@ -1,9 +1,9 @@
 ---
 title: How usage is counted
-description: Who each chat reply, agent run, or voice request counts against, which limits apply, and where it appears in Usage analytics.
+description: Who each chat reply, agent run, or voice request counts against, which limits apply, and where it appears in the usage metrics.
 ---
 
-Every AI request Tale makes for your organization is recorded once, against one person, and measured against the [budget rules](/platform/admin/governance/policies-and-limits) that apply to that person. This page explains who that person is for each kind of work, which limits the work counts against, and where you find it in [Usage analytics](/platform/admin/governance/usage-analytics). Members see their own share under [Settings > Usage](/platform/member/preferences#usage-limits).
+Every AI request Tale makes for your organization is recorded once, against one person, and measured against the [budget rules](/platform/admin/governance/policies-and-limits) that apply to that person. This page explains who that person is for each kind of work, which limits the work counts against, and where you find it in the [usage metrics](/platform/admin/governance/usage-analytics). Members see their own share under [Settings > Usage](/platform/member/preferences#usage-limits).
 
 ## What counts as usage
 
@@ -24,19 +24,19 @@ The turn counts as one request. Its tokens and cost appear under each model it c
 
 The rule is the same everywhere: a request counts against the person who asked for the work. The door the request came through, such as the app, the REST API, the MCP endpoint, or the model endpoints, changes nothing about who that is.
 
-| Work | Counts against | Also counts toward | Appears in Usage analytics as |
+| Work | Counts against | Also counts toward | Appears in the usage metrics as |
 | --- | --- | --- | --- |
-| A chat reply, or the title of a new chat | The member who sent the message | The API key, when the message was sent through the REST API | The assistant used; a title under `thread-title` |
-| A rewrite with **Improve with AI** in the inbox | The member who asked for it | — | `inbox-improve` under **Top assistants** |
-| An agent run on a task | The member who started the run from the task, or with a comment or a task description that mentions the agent; for a run another agent or an automation step started, the member that agent's or automation's run counts against | The API key, when the run was started with one: through the REST API, or by a step of an automation run started with one | The agent's name under **Top assistants** |
-| An automation run someone started | The member who started it from the run list, the builder, a chat, a task, the REST API, or the MCP endpoint | The API key, when the run was started with one | The automation's name under **Top assistants** |
-| An automation run a trigger started | Nobody: a schedule, a webhook, or an event has no person behind it | — | The **Automations (triggers)** row under **Per-user usage** |
-| A project agent's run a schedule began, or one another agent started for such a run | Nobody, as for the schedule's own run | — | The **Automations (triggers)** row under **Per-user usage**, and the agent's name under **Top assistants** |
-| An image an agent generates | The person the agent's run counts against: its starter, or nobody for a run a trigger started | The API key, when the run was started with one | The agent's or automation's name under **Top assistants**, and the image model under **Top models** |
-| Voice output or a transcription | The member who requested it; for a recording's transcription, whoever added the recording, a retry included | — | **Voice output** or **Transcription** under **Top assistants**; voice output also under **Top voice models** |
-| Knowledge indexing and search (embeddings) | Indexing: the member who added the file — the owner of a synced drive — or the organization for an emailed attachment, an inbound email and a website scan a schedule started. A search: the member searching; for an automation's search step, whoever its run counts against | The API key a search, or a website added through the API, came with; for an automation's search step, its run's | **Knowledge indexing and search** under **Top assistants**; an automation's search step under the automation's name |
+| A chat reply, or the title of a new chat | The member who sent the message | The API key, when the message was sent through the REST API | The assistant used, **Chat assistant** or a project agent; a title under **Chat titles** |
+| A rewrite with **Improve with AI** in the inbox | The member who asked for it | — | **Improve with AI** under **Assistants** |
+| An agent run on a task | The member who started the run from the task, or with a comment or a task description that mentions the agent; for a run another agent or an automation step started, the member that agent's or automation's run counts against | The API key, when the run was started with one: through the REST API, or by a step of an automation run started with one | The agent's name under **Assistants** |
+| An automation run someone started | The member who started it from the run list, the builder, a chat, a task, the REST API, or the MCP endpoint | The API key, when the run was started with one | The automation's name under **Assistants** |
+| An automation run a trigger started | Nobody: a schedule, a webhook, or an event has no person behind it | — | The **Automations (triggers)** row under **People** |
+| A project agent's run a schedule began, or one another agent started for such a run | Nobody, as for the schedule's own run | — | The **Automations (triggers)** row under **People**, and the agent's name under **Assistants** |
+| An image an agent generates | The person the agent's run counts against: its starter, or nobody for a run a trigger started | The API key, when the run was started with one | The agent's or automation's name under **Assistants**, and the image model under **Models** |
+| Voice output or a transcription | The member who requested it; for a recording's transcription, whoever added the recording, a retry included | — | **Voice output** or **Transcription** under **Assistants**; voice output also under **Voice** |
+| Knowledge indexing and search (embeddings) | Indexing: the member who added the file — the owner of a synced drive — or the organization for an emailed attachment, an inbound email and a website scan a schedule started. A search: the member searching; for an automation's search step, whoever its run counts against | The API key a search, or a website added through the API, came with; for an automation's search step, its run's | **Knowledge indexing and search** under **Assistants**; an automation's search step under the automation's name |
 | A connector call: an assistant's search or web tool, an agent's or an automation's connector step, an email sent from the inbox | The member who made it; for an agent's or an automation's step, whoever its run counts against; for an email, the member who sent it | The API key it came with | Not as a request: connector calls are counted apart and add nothing to the request figures |
-| A call to the [model endpoints](/develop/use-tale-from-your-editor#model-endpoints) | The member whose API key sent it | The API key | **Direct API** under **Top assistants** |
+| A call to the [model endpoints](/develop/use-tale-from-your-editor#model-endpoints) | The member whose API key sent it | The API key | **Direct API** under **Assistants** |
 
 A retry of an agent run continues the run its starter kicked off, so its usage stays with that person and with the API key the run was started with. When a comment that mentions a working agent restarts its turn, the rest of that turn counts against the comment's writer, and against the API key the comment was written with. When an integration uses an API key to act for another member, the run counts against the member acted for, and the key's own limit counts it too.
 
@@ -46,7 +46,7 @@ A request also counts toward every team its person is in when it is made, and wh
 
 Chat turns, voice attempts and automation model calls keep the projects recorded when admitted. Moving the chat or changing an automation’s project installations while work is running does not move its reservation or eventual booking. An attempt admitted without a project stays outside project budgets.
 
-An API key an Admin made for a member counts against that member, like the member's own key. A key that belongs to a team, a project, or the organization ([API keys](/platform/admin/api-keys#create-a-key-for-someone-else)) is not a person: what it asks for counts against the key itself. Usage analytics shows it as a row of its own under **Per-user usage**, under the key's name with its team, project, or organization beneath, and never counts it as an active user. A team's key also counts toward its team's usage.
+An API key an Admin made for a member counts against that member, like the member's own key. A key that belongs to a team, a project, or the organization ([API keys](/platform/admin/api-keys#create-a-key-for-someone-else)) is not a person: what it asks for counts against the key itself. The usage metrics show it as a row of its own under **People**, under the key's name with its team, project, or organization beneath, and never count it as an active person. A team's key also counts toward its team's usage.
 
 ## Which limits apply
 
@@ -63,7 +63,7 @@ Voice output holds its estimated cost and one request while pending. A reserved 
 
 **A teammate mentions your agent in a task comment or a task description.** Posting the comment or saving the description starts a run, and that run counts against the teammate who wrote it, not against you as the agent's creator.
 
-**A scheduled automation spends every night.** Its runs appear on the **Automations (triggers)** row. They never raise anyone's personal usage or the active-user count, and only the organization's limits can stop them, or a project's limits when the automation runs in a project. Set an organization or project cost or request limit when you need a ceiling for them.
+**A scheduled automation spends every night.** Its runs appear on the **Automations (triggers)** row. They never raise anyone's personal usage or the number of active people, and only the organization's limits can stop them, or a project's limits when the automation runs in a project. Set an organization or project cost or request limit when you need a ceiling for them.
 
 **An integration uses an API key on behalf of a member.** The member's personal and team limits see the run, and so does the key's limit. Two ceilings apply, and the stricter one refuses first.
 
