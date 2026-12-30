@@ -3,7 +3,7 @@
 import {
   CHART_AXIS_PROPS,
   CHART_GRID_PROPS,
-  CHART_TOOLTIP_CONTENT_STYLE,
+  CHART_LINE_CURSOR,
 } from '@tale/ui/chart-theme';
 import {
   Area,
@@ -15,6 +15,7 @@ import {
   YAxis,
 } from 'recharts';
 
+import { ChartTooltip } from './chart-tooltip';
 import type { ChartRow, ChartSeries } from './types';
 import { useChartAnimation } from './use-chart-animation';
 
@@ -24,7 +25,10 @@ interface TrendAreaChartProps {
   xKey: string;
   xTickFormatter?: (value: string) => string;
   yTickFormatter?: (value: number) => string;
+  /** Format series values in the tooltip. */
   valueFormatter?: (value: number) => string;
+  /** The tooltip's heading for an X value; the value itself without it. */
+  xLabelFormatter?: (value: string) => string;
   allowDecimals?: boolean;
 }
 
@@ -40,6 +44,7 @@ export function TrendAreaChart({
   xTickFormatter,
   yTickFormatter,
   valueFormatter,
+  xLabelFormatter,
   allowDecimals = false,
 }: TrendAreaChartProps) {
   const animate = useChartAnimation();
@@ -61,12 +66,18 @@ export function TrendAreaChart({
           {...CHART_AXIS_PROPS}
         />
         <Tooltip
-          contentStyle={CHART_TOOLTIP_CONTENT_STYLE}
-          formatter={(value) =>
-            typeof value === 'number' && valueFormatter
-              ? valueFormatter(value)
-              : String(value)
-          }
+          cursor={CHART_LINE_CURSOR}
+          content={({ active, label, payload }) => (
+            <ChartTooltip
+              active={active}
+              label={label}
+              payload={payload}
+              series={series}
+              stacked
+              xLabelFormatter={xLabelFormatter}
+              valueFormatter={valueFormatter}
+            />
+          )}
         />
         {series.map((s) => (
           <Area

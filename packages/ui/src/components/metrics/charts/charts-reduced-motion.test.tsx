@@ -2,7 +2,6 @@ import { render } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { DonutChart } from './donut-chart';
 import { TrendAreaChart } from './trend-area-chart';
 import { TrendBarChart } from './trend-bar-chart';
 import { TrendLineChart } from './trend-line-chart';
@@ -23,16 +22,13 @@ vi.mock('recharts', () => {
     BarChart: pass,
     AreaChart: pass,
     LineChart: pass,
-    PieChart: pass,
     CartesianGrid: none,
     XAxis: none,
     YAxis: none,
     Tooltip: none,
-    Cell: none,
     Bar: series,
     Area: series,
     Line: series,
-    Pie: series,
   };
 });
 
@@ -60,9 +56,6 @@ function renderEveryChart() {
       <TrendBarChart data={DATA} series={SERIES} xKey="day" />
       <TrendAreaChart data={DATA} series={SERIES} xKey="day" />
       <TrendLineChart data={DATA} series={SERIES} xKey="day" />
-      <DonutChart
-        segments={[{ key: 'ok', label: 'Successful', value: 7, color: '#000' }]}
-      />
     </>,
   );
 }
@@ -75,12 +68,12 @@ describe('metrics charts under reduced motion', () => {
   it('animates every series by default', () => {
     setReducedMotion(false);
     renderEveryChart();
-    expect(recorded.animation).toEqual([true, true, true, true]);
+    expect(recorded.animation).toEqual([true, true, true]);
   });
 
   it('shows the final figures at once for a reader who reduces motion', () => {
     setReducedMotion(true);
     renderEveryChart();
-    expect(recorded.animation).toEqual([false, false, false, false]);
+    expect(recorded.animation).toEqual([false, false, false]);
   });
 });

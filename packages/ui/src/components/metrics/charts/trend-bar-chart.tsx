@@ -2,8 +2,8 @@
 
 import {
   CHART_AXIS_PROPS,
+  CHART_BAR_CURSOR,
   CHART_GRID_PROPS,
-  CHART_TOOLTIP_CONTENT_STYLE,
 } from '@tale/ui/chart-theme';
 import {
   Bar,
@@ -15,6 +15,7 @@ import {
   YAxis,
 } from 'recharts';
 
+import { ChartTooltip } from './chart-tooltip';
 import type { ChartRow, ChartSeries } from './types';
 import { useChartAnimation } from './use-chart-animation';
 
@@ -28,6 +29,8 @@ interface TrendBarChartProps {
   yTickFormatter?: (value: number) => string;
   /** Format series values in the tooltip. */
   valueFormatter?: (value: number) => string;
+  /** The tooltip's heading for an X value; the value itself without it. */
+  xLabelFormatter?: (value: string) => string;
   allowDecimals?: boolean;
 }
 
@@ -44,9 +47,13 @@ export function TrendBarChart({
   xTickFormatter,
   yTickFormatter,
   valueFormatter,
+  xLabelFormatter,
   allowDecimals = false,
 }: TrendBarChartProps) {
   const animate = useChartAnimation();
+  const stacked = series.every(
+    ({ stackId }) => stackId !== undefined && stackId === series[0]?.stackId,
+  );
   return (
     <ResponsiveContainer width="100%" height="100%">
       <BarChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
@@ -65,12 +72,18 @@ export function TrendBarChart({
           {...CHART_AXIS_PROPS}
         />
         <Tooltip
-          contentStyle={CHART_TOOLTIP_CONTENT_STYLE}
-          formatter={(value) =>
-            typeof value === 'number' && valueFormatter
-              ? valueFormatter(value)
-              : String(value)
-          }
+          cursor={CHART_BAR_CURSOR}
+          content={({ active, label, payload }) => (
+            <ChartTooltip
+              active={active}
+              label={label}
+              payload={payload}
+              series={series}
+              stacked={stacked}
+              xLabelFormatter={xLabelFormatter}
+              valueFormatter={valueFormatter}
+            />
+          )}
         />
         {series.map((s, i) => {
           const isLast = i === series.length - 1;

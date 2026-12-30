@@ -17,31 +17,11 @@ export interface ChartSeries {
   stackId?: string;
 }
 
-/** A single donut segment. */
-export interface DonutSegment {
-  key: string;
-  label: string;
-  value: number;
-  color: string;
-}
-
 /** Build `ChartLegend` items from a series list (labels + swatch colors). */
 export function seriesToLegend(
   series: readonly ChartSeries[],
 ): ChartLegendItem[] {
   return series.map((s) => ({ label: s.label, color: s.color }));
-}
-
-/** Build `ChartLegend` items (with counts) from donut segments. */
-export function segmentsToLegend(
-  segments: readonly DonutSegment[],
-  valueFormatter?: (value: number) => string,
-): ChartLegendItem[] {
-  return segments.map((s) => ({
-    label: s.label,
-    color: s.color,
-    value: valueFormatter ? valueFormatter(s.value) : s.value,
-  }));
 }
 
 /** Generic row shape accepted by the trend charts. `null` leaves a gap (e.g. a
