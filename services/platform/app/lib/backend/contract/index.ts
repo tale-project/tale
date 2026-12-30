@@ -36,6 +36,7 @@ import type { KnowledgeEntriesContract } from './knowledge-entries';
 import type { LibContract } from './lib';
 import type { LoginAttemptsContract } from './login-attempts';
 import type { MembersContract } from './members';
+import type { MetricsContract } from './metrics';
 import type { NodeOnlyContract } from './node-only';
 import type { NotificationsContract } from './notifications';
 import type { ObjectStorageContract } from './object-storage';
@@ -88,6 +89,7 @@ export interface BackendContract
     LibContract,
     LoginAttemptsContract,
     MembersContract,
+    MetricsContract,
     NodeOnlyContract,
     NotificationsContract,
     ObjectStorageContract,

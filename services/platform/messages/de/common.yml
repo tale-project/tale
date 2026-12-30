@@ -93,9 +93,6 @@ aria:
   mainNavigation: Hauptnavigation
   projectsNavigation: Projektnavigation
   automationsNavigation: Automatisierungsnavigation
-  sortAscending: aufsteigend sortiert
-  sortDescending: absteigend sortiert
-  sortAvailable: sortierbar
 mentions:
   unresolvedTitle: Erwähnung nicht erkannt
   unresolvedDescription:

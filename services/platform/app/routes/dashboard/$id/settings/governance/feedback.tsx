@@ -7,9 +7,9 @@ export const Route = createFileRoute(
 )({
   loader: ({ params, location }) => {
     throw redirect({
-      to: '/dashboard/$id/settings/metrics/feedback',
+      to: '/dashboard/$id/settings/metrics/chats',
       params: { id: params.id },
-      search: location.search,
+      search: { ...location.search, show: 'ratings' },
     });
   },
 });

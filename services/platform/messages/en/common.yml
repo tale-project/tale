@@ -93,9 +93,6 @@ aria:
   mainNavigation: Main navigation
   projectsNavigation: Projects navigation
   automationsNavigation: Automations navigation
-  sortAscending: sorted ascending
-  sortDescending: sorted descending
-  sortAvailable: sort available
 mentions:
   unresolvedTitle: Mention not recognized
   unresolvedDescription:

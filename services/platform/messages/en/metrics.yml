@@ -1,15 +1,381 @@
 title: Metrics
 groups:
+  overview: Overview
   usage: Usage
-  feedback: Feedback
-  chat-health: Chat health
-  external-turns: Agent runtime turns
-  automations: Automations
+  chats: Chats
+  runs: Runs
   projects: Projects
+compared: '{range}, compared with {previous}'
+errors:
+  load: Couldn't load these metrics.
+  refresh: Couldn't refresh these metrics. The figures shown may be out of date.
+report:
+  download: Download PDF
+  failed: Couldn't create the PDF report
+  title: Metrics report
+  created: 'Created on {date}'
+  page: 'Page {page} of {pages}'
+  filter: Filter
+  noFilter: None. The report covers the whole organization.
+  leftOut: 'Not in this report, because the filter by {facets} does not apply to them: {sections}'
+  previously: '{value} before'
+  perDay: per day
+  perWeek: per week
+  perMonth: per month
+  chart: '{title}: {shown}, {per}'
+  more: '{count} more rows are in Tale and in the API.'
+  missingLetters: A name in this report has letters its font cannot print. A question mark stands in their place.
+  points: '{change} pts'
+filter:
+  clear: Clear filters
+  remove: 'Remove filter {filter}'
+  notApplied: 'This page can''t be filtered by these, so its figures cover all of them: {facets}'
+  chip: '{facet}: {values}'
+  facets:
+    team: Team
+    project: Project
+    person: Person
+    source: Source
+    runtime: Agent runtime
+    provider: AI provider
+    model: Model
+    agent: Assistant or agent
+    billing: Billing
+  gone:
+    team: Deleted team
+    project: Deleted project
+    person: Former member
+billing:
+  metered: Paid per use
+  subscription: Subscription or device sign-in
+sources:
+  chat: Chat
+  agent: Agents on tasks
+  automation: Automations
+  api: API
+  knowledge: Knowledge
+  voice: Voice
+  inbox: Inbox
+  unknown: Not recorded
+chart:
+  shows: What the chart shows
+  bars:
+    label: One bar per
+    day: Day
+    week: Week
+    month: Month
+breakdown:
+  more: More
+table:
+  open: 'Open {name}'
+  filterBy: 'Filter by {name}'
+  share: Share
+  more: Show more
+usage:
+  chart:
+    title: Usage over time
+    newInput: New input
+    cachedInput: Input from cache
+    output: Output
+  show:
+    tokens: Tokens
+    cost: Cost
+    requests: Requests
+  cards:
+    tokens: Tokens
+    tokensDetail: '{input} in, {output} out'
+    cost: Cost
+    costHint: What your providers charged. Work on a subscription or a device's own sign-in costs nothing per call.
+    listCost: At OpenRouter prices
+    listCostHint: What the same tokens cost at OpenRouter's prices, whichever provider served them. Work on subscriptions and devices counts too, so you see what it would have cost.
+    subscriptionDetail: '{cost} on subscriptions'
+    requests: Requests
+    cached: Input from cache
+    cachedHint: The share of the input tokens that the provider read from its prompt cache, at a lower price.
+    people: Active people
+    peopleHint: People who used AI in these days. Automations that a schedule, a webhook or an event started count for no one.
+  columns:
+    tokens: Tokens
+    cost: Cost
+    listCost: At OpenRouter
+    requests: Requests
+    input: Input
+    cached: From cache
+    output: Output
+    characters: Characters
+  tabs:
+    title: Who and what used it
+    team:
+      label: Teams
+      name: Team
+      none: No team
+      note: A team's row counts what its members used while they were in the team. Someone in several teams counts in each, so the rows can add up to more than the total.
+    project:
+      label: Projects
+      name: Project
+      none: Not in a project
+      note: A project's row counts its chats, agent runs and automations. An automation that serves several projects counts in each.
+    person:
+      label: People
+      name: Person
+      automations: Automations (triggers)
+      note: Each row is the person who sent the chat or started the agent run, or an API key that belongs to a team, a project or the organization. Runs that a schedule, a webhook or an event started share the Automations (triggers) row.
+    provider:
+      label: AI providers
+      name: AI provider
+    model:
+      label: Models
+      name: Model
+    source:
+      label: Sources
+      name: Source
+      note: The source is the part of Tale that asked for the AI call. Where an agent runtime did the work, it stands below the source.
+    agent:
+      label: Assistants
+      name: Assistant or agent
+    voice:
+      label: Voice
+  empty:
+    title: No usage
+    description: No AI usage was recorded for these days and this filter.
+  assistants:
+    chat: Chat assistant
+    titles: Chat titles
+    inbox: Improve with AI
+    api: Direct API
+    transcription: Transcription
+    voice: Voice output
+    knowledge: Knowledge indexing and search
+  keys:
+    team: 'API key of team {name}'
+    project: 'API key of project {name}'
+    organization: API key of the organization
+  notes:
+    title: About these figures
+    unpriced: 'OpenRouter has no price for {tokens} tokens. The figures at OpenRouter prices leave them out.'
+    estimated: 'Tale counted {tokens} tokens itself, because the call ended before the provider reported them.'
+    older: 'Input from cache, teams, projects, sources and OpenRouter prices are recorded since {date}. Older usage counts toward the teams each person is in today, and at OpenRouter prices with what it cost. A filter by project, source or agent runtime leaves it out.'
+    olderOnly: Input from cache, teams, projects, sources and OpenRouter prices are recorded from the next AI call on. The usage shown counts toward the teams each person is in today.
+    days: A day runs from midnight to midnight UTC.
+  prices:
+    asOf: 'Prices from OpenRouter, read on {date}.'
+    none: No prices have been read from OpenRouter yet.
+    failed: The last attempt to read newer prices failed. Tale tries again every hour.
+    'off': Automatic updates are switched off on this deployment.
+    update: Update prices
+    updated: Prices are up to date
+    updateFailed: Couldn't read the prices from OpenRouter
+    updateFailedDescription: The prices you have stay in use. Try again later.
+chats:
+  unknownModel: Unknown model
+  guardrailEvent: '{guardrail}: {event}'
+  chart:
+    title: Chats over time
+    ok: Answered
+    failed: Failed
+    blocked: Withheld by a guardrail
+    helpful: Helpful
+    notHelpful: Not helpful
+    detected: Detected
+    withheld: Blocked
+    filterErrors: Check failed
+  show:
+    replies: Replies
+    ratings: Ratings
+    guardrails: Guardrails
+  cards:
+    replies: Replies
+    failed: Failed replies
+    ofReplies: '{count} of {total}'
+    helpful: Rated helpful
+    helpfulHint: The share of the ratings that were a thumbs up. Comparisons of two models are not part of it.
+    ofRatings: '{count} of {total}'
+    guardrails: Guardrail events
+    guardrailsHint: What your guardrails detected, blocked or could not check. One message can cause several events.
+    guardrailsNotFiltered: Not recorded by provider or model
+    guardrailsDetail: '{blocked} blocked'
+  columns:
+    replies: Replies
+    failed: Failed
+    helpful: Helpful
+    ratings: Ratings
+    blocked: Withheld
+    assistant: Assistant or agent
+    model: Model
+    error: Error
+    guardrail: Guardrail and event
+    events: Events
+  tabs:
+    title: Behind the figures
+    assistants: Assistants
+    models: Models
+    errors: Errors
+    guardrails: Guardrails
+    comparisons: Comparisons
+  comparisons:
+    pair: Models
+    score: Score
+    ties: Ties
+    bothBad: Both bad
+    total: Verdicts
+    note: People compare two models in Arena Mode and say which reply is better.
+    sameModel: 'Verdicts left out because both sides were the same model: {count}.'
+    emptyTitle: No comparisons
+    emptyDescription: Nobody compared two models in Arena Mode in these days.
+  empty:
+    title: No replies
+    description: No assistant replied in these days and with this filter.
+  ratings:
+    emptyTitle: No ratings
+    emptyDescription: Nobody rated a reply in these days.
+  guardrails:
+    emptyTitle: No guardrail events
+    emptyDescription: Your guardrails had nothing to report in these days.
+  recentRatings:
+    title: Latest ratings
+    helpful: Helpful
+    notHelpful: Not helpful
+    kind: Kind of rating
+    kinds:
+      all: All
+      message: Replies
+      arena: Comparisons
+    commented: With a comment
+  recentErrors:
+    title: Latest errors
+    emptyTitle: No errors
+    emptyDescription: Every reply in these days came through.
+  errors:
+    missing_api_key: Missing API key
+    credit_exhausted: Credit exhausted
+    model_not_entitled: Model not in plan
+    auth_error: Auth error
+    model_not_found: Model not found
+    unsupported_parameter: Unsupported parameter
+    output_cap_too_high: Output cap too high
+    token_limit: Token limit
+    rate_limited: Rate limited
+    content_filter: Content filter
+    context_length: Context length
+    tool_failure: Tool failure
+    provider_unreachable: Provider unreachable
+    provider_error: Provider error
+    thread_busy: Chat busy
+    budget_exceeded: Usage limit reached
+    generic: Other
+runs:
+  agents:
+    title: Agents
+  automations:
+    title: Automations
+  chart:
+    title: Runs over time
+  show:
+    agents: Agents
+    automations: Automations
+  outcomes:
+    succeeded: Succeeded
+    failed: Failed
+    timedOut: Timed out
+    cancelled: Stopped
+    cancelledOrOpen: Stopped or not finished
+  cards:
+    runs: Runs
+    resumed: '{count} resumed after an interruption'
+    success: Success rate
+    successHint: The share of the finished runs that succeeded. Runs that someone stopped and runs that are not finished are left out.
+    failedDetail: '{failed} failed'
+    timedOut: Timed out
+    timedOutHint: Runs that ended because they reached their time limit.
+    cancelledDetail: '{cancelled} stopped by someone'
+    median: Typical duration
+    medianHint: Half of the runs were faster than this, half took longer.
+    p95Detail: '95% done within {duration}'
+    open: '{count} not finished'
+    failed: Failed
+    average: Average duration
+  columns:
+    runs: Runs
+    success: Succeeded
+    failed: Failed
+    timedOut: Timed out
+    last: Last run
+    agent: Agent
+    runtime: Agent runtime
+    automation: Automation
+    median: Typical duration
+    average: Average duration
+    inAutomation: In an automation
+    onTasks: On tasks
+  tabs:
+    title: Behind the figures
+    agents: Agents
+    runtimes: Agent runtimes
+    automations: Automations
+  empty:
+    title: No runs
+    description: Nothing ran in these days and with this filter.
 projects:
-  selectLabel: Project
-  selectPlaceholder: Select a project
-  searchPlaceholder: Search projects
-  searchEmpty: No projects found
-  emptyTitle: Select a project
-  emptyDescription: Choose a project to view its metrics.
+  archived: Archived
+  back: All projects
+  capped: This project's history is longer than Tale can add up at once. The figures are at least this high.
+  note: A task counts on the day it was created or completed. The AI figures count every chat, agent run and automation in this project.
+  list:
+    title: All projects
+  chart:
+    title: Work over time
+    created: Created
+    completed: Completed
+  show:
+    tasks: Tasks
+    board: Open tasks
+    cycle: Cycle time
+    usage: AI tokens
+  cards:
+    completed: Tasks completed
+    completedDetail: '{count} by agents'
+    created: Tasks created
+    cycle: Average cycle time
+    cycleHint: How long a completed task took from the moment work on it began.
+    agentRuns: Agent runs
+    intervention: People stepped in
+    interventionHint: How often people had to step in, per agent run. It counts reviews that sent a task back and questions an agent asked.
+    interventionDetail: 'Sent back: {changes}, questions: {questions}'
+  columns:
+    project: Project
+    completed: Completed
+    byAgents: By agents
+    cycle: Cycle time
+    created: Created
+    agentRuns: Agent runs
+  none:
+    title: No projects
+    description: There is no project to show yet.
+  empty:
+    title: Nothing to show
+    description: No task was created or completed in these days.
+    board: No task was open in these days.
+    cycle: No task that was in progress was completed in these days.
+overview:
+  cards:
+    listCost: '{cost} at OpenRouter prices'
+    replies: Chat replies
+    repliesFailed: '{share} failed'
+    agentRuns: Agent runs
+    automationRuns: Automation runs
+    succeeded: '{share} succeeded'
+  top:
+    team: Top teams
+    project: Top projects
+    provider: Top AI providers
+    model: Top models
+    note: The rankings go by what the usage is worth at OpenRouter prices, so work on subscriptions counts too.
+    all: Show all
+    allOf: 'Show all: {title}'
+  attention:
+    name: Automation, agent or error
+    failures: What failed
+    title: Needs attention
+    runs: '{failed, number} of {total, plural, one {# run} other {# runs}} failed'
+    replies: '{count, plural, one {# reply failed} other {# replies failed}}'
+    none: Nothing failed in these days.

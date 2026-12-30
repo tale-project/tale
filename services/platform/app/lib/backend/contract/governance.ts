@@ -10,7 +10,6 @@
 import type { PolicyType } from '@tale/shared/schemas/governance';
 
 import type { RetentionCategory } from '@/lib/shared/schemas/retention';
-import type { UsageReportResponse } from '@/lib/shared/usage-metrics';
 
 /** One row of the competence register (`GET /governance/competences`) —
  * revoked and expired grants included, because the register is the audit
@@ -758,20 +757,6 @@ export interface GovernanceContract {
        * revoke whether or not they may create another. */
       holdsKeys: boolean;
     };
-  };
-  'governance/queries:getOrgUsageMetrics': {
-    kind: 'query';
-    args: {
-      agentSlug?: string;
-      model?: string;
-      provider?: string;
-      teamId?: string;
-      projectId?: string;
-      organizationId: string;
-      granularity: 'daily' | 'weekly' | 'monthly';
-      periodDays: 7 | 30 | 90;
-    };
-    returns: UsageReportResponse;
   };
   'governance/queries:getPendingRetentionChange': {
     kind: 'query';

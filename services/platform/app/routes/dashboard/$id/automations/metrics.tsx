@@ -1,14 +1,14 @@
 import { createFileRoute, redirect } from '@tanstack/react-router';
 
-// Automation metrics moved under Settings → Metrics (#2382). The standalone
-// page predates the Apps→Automations rework; this redirect keeps old links /
-// bookmarks (including ?period=) working.
+// Automation metrics are a part of Settings → Metrics → Runs. The redirect
+// keeps the links and bookmarks of the standalone page working, `?period=`
+// included.
 export const Route = createFileRoute('/dashboard/$id/automations/metrics')({
   loader: ({ params, location }) => {
     throw redirect({
-      to: '/dashboard/$id/settings/metrics/automations',
+      to: '/dashboard/$id/settings/metrics/runs',
       params: { id: params.id },
-      search: location.search,
+      search: { ...location.search, show: 'automations', by: 'automations' },
     });
   },
 });

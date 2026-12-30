@@ -439,7 +439,7 @@ retentionPolicy:
       Télémétrie des déclencheurs de filtre de contenu (PII, profanité,
       règles personnalisées). Chaque événement contient le filtre, les
       catégories, la direction et les comptages, jamais le texte détecté.
-      La page Garde-fous et la Santé de l'assistant n'affichent que les
+      La page Garde-fous et les métriques des chats n'affichent que les
       événements encore conservés.
     placeholder: ex. 90
     helper: Les lignes de télémétrie de filtre plus anciennes seront supprimées.

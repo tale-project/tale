@@ -171,9 +171,8 @@ component-level axe coverage comes from `vitest-axe` via
   press Enter; press Enter on **Assignee** (`tasks.fields.assignee`), Tab into
   it, press ArrowDown twice, then End; press Shift+Tab, then Tab twice to reach
   **Priority** (`tasks.fields.priority`); press Enter, Tab, ArrowDown and Space,
-  then Escape. Repeat on **Settings → Metrics → Projects**
-  (`/dashboard/{org}/settings/metrics/projects`), whose **Period**
-  (`metrics.period.label`) always holds a value → The panel opens with the
+  then Escape. Repeat on **Settings → Metrics → Usage**
+  (`/dashboard/{org}/settings/metrics/usage`) → The panel opens with the
   focus on its first facet's header, not on **Clear all** and not left on
   **Filter**, and Tab stays inside the panel; a single-choice facet is one Tab
   stop (its chosen option, else its first) and its other options are out of the
