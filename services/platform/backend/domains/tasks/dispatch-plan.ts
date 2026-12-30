@@ -10,12 +10,20 @@ import {
  * the facts and then starts the picks one at a time, asking the sandbox
  * host before each.
  *
- * Ready work is ranked by the column it waits in (the order the dispatch
- * lists them, or a source lists its own), then by priority, then by its
- * place on the board, then by age, in one order across every board the
- * dispatch serves: ranking is what people and their manager agents decide,
- * by setting priorities, ordering the board and moving work between
- * columns.
+ * A board's ready work is ranked by the column it waits in (the order the
+ * dispatch lists them, or a source lists its own), then by priority, then by
+ * its place on the board, then by age: ranking is what people and their
+ * manager agents decide, by setting priorities, ordering the board and
+ * moving work between columns.
+ *
+ * The boards a dispatch serves share its workers. Each next task is chosen
+ * among the boards' next ones: the better column, then a p0, then the board
+ * holding the fewest runs, then the higher priority, then the older task.
+ * So, p0 aside, one board's long list does not take every worker while
+ * another's work waits in a column as early as its own, and a board with
+ * nothing ready takes no share. A task whose start a recent pass refused
+ * goes after all other work, so it keeps neither a slot nor its board's
+ * turn.
  *
  * An agent of the pool works at most `perAgentConcurrency` runs at once,
  * and the pool at most `maxConcurrentRuns`, counting its runs on every
@@ -128,34 +136,160 @@ function priorityOrder(priority: string | null): number {
   return priority === null ? 4 : (PRIORITY_ORDER[priority] ?? 4);
 }
 
-/** Ready work in the order a dispatch takes it, across every board it
- * serves: by the column a task waits in (its own board's order of
- * preference), then priority, board order and age. */
+/** Where a task's status stands in its own board's order of preference. */
+function columnOf(
+  candidate: DispatchCandidate,
+  statuses: readonly DispatchStatus[],
+): number {
+  if (candidate.column !== undefined && candidate.column >= 0) {
+    return candidate.column;
+  }
+  const index = statuses.indexOf(candidate.status);
+  return index === -1 ? statuses.length : index;
+}
+
+function ageOrder(a: DispatchCandidate, b: DispatchCandidate): number {
+  return (
+    a.createdAt - b.createdAt ||
+    (a.taskId < b.taskId ? -1 : a.taskId > b.taskId ? 1 : 0)
+  );
+}
+
+/** A task a recent pass was refused goes after every other. */
+function refusedOrder(
+  a: DispatchCandidate,
+  b: DispatchCandidate,
+  refused: ReadonlySet<string>,
+): number {
+  return Number(refused.has(a.taskId)) - Number(refused.has(b.taskId));
+}
+
+/** Two tasks of one board: column, priority, board order and age. */
+function onBoardOrder(
+  a: DispatchCandidate,
+  b: DispatchCandidate,
+  statuses: readonly DispatchStatus[],
+  refused: ReadonlySet<string>,
+): number {
+  return (
+    refusedOrder(a, b, refused) ||
+    columnOf(a, statuses) - columnOf(b, statuses) ||
+    priorityOrder(a.priority) - priorityOrder(b.priority) ||
+    (a.rank < b.rank ? -1 : a.rank > b.rank ? 1 : 0) ||
+    ageOrder(a, b)
+  );
+}
+
+/** The next tasks of two boards: column, then a p0, then the board holding
+ * fewer runs, then priority and age. A place on one board says nothing
+ * about a place on another, so board order plays no part. */
+function acrossBoardsOrder(
+  a: DispatchCandidate,
+  b: DispatchCandidate,
+  statuses: readonly DispatchStatus[],
+  runs: ReadonlyMap<string, number>,
+  refused: ReadonlySet<string>,
+): number {
+  const urgent = (candidate: DispatchCandidate) =>
+    priorityOrder(candidate.priority) === 0 ? 0 : 1;
+  return (
+    refusedOrder(a, b, refused) ||
+    columnOf(a, statuses) - columnOf(b, statuses) ||
+    urgent(a) - urgent(b) ||
+    (runs.get(a.projectId) ?? 0) - (runs.get(b.projectId) ?? 0) ||
+    priorityOrder(a.priority) - priorityOrder(b.priority) ||
+    ageOrder(a, b)
+  );
+}
+
+/**
+ * Walks ready work in the order a dispatch takes it. Each board's tasks keep
+ * their own order, and the next one is chosen among the boards' next tasks.
+ * `visit` says what became of a task: one `taken` counts as a run of its
+ * board from then on, one `passed` does not, and `stop` ends the walk.
+ */
+function walkBoards(
+  candidates: readonly DispatchCandidate[],
+  statuses: readonly DispatchStatus[],
+  boardRuns: ReadonlyMap<string, number>,
+  refused: ReadonlySet<string>,
+  visit: (candidate: DispatchCandidate) => 'taken' | 'passed' | 'stop',
+): void {
+  const queues = new Map<
+    string,
+    { tasks: DispatchCandidate[]; next: number }
+  >();
+  for (const candidate of [...candidates].sort((a, b) =>
+    onBoardOrder(a, b, statuses, refused),
+  )) {
+    const queue = queues.get(candidate.projectId);
+    if (queue === undefined) {
+      queues.set(candidate.projectId, { tasks: [candidate], next: 0 });
+    } else {
+      queue.tasks.push(candidate);
+    }
+  }
+  const runs = new Map(boardRuns);
+  for (;;) {
+    let best: DispatchCandidate | undefined;
+    for (const queue of queues.values()) {
+      const head = queue.tasks[queue.next];
+      if (
+        head !== undefined &&
+        (best === undefined ||
+          acrossBoardsOrder(head, best, statuses, runs, refused) < 0)
+      ) {
+        best = head;
+      }
+    }
+    if (best === undefined) return;
+    const queue = queues.get(best.projectId);
+    if (queue !== undefined) queue.next += 1;
+    const outcome = visit(best);
+    if (outcome === 'stop') return;
+    if (outcome === 'taken') {
+      runs.set(best.projectId, (runs.get(best.projectId) ?? 0) + 1);
+    }
+  }
+}
+
+/** Ready work in the boards' own order taken together, column, priority,
+ * board order and age, as before the boards shared the workers: the order a
+ * gate spends its spaced starts in. */
+export function boardOrder(
+  candidates: readonly DispatchCandidate[],
+  statuses: readonly DispatchStatus[],
+  refused: ReadonlySet<string> = new Set(),
+): DispatchCandidate[] {
+  return [...candidates].sort((a, b) => onBoardOrder(a, b, statuses, refused));
+}
+
+/** Ready work in the order a dispatch takes it across the boards it serves,
+ * when every task is started: `boardRuns` holds the runs each board has
+ * now, by project id, and `refused` the tasks the last pass was refused. */
 export function rankCandidates(
   candidates: readonly DispatchCandidate[],
   statuses: readonly DispatchStatus[],
+  boardRuns: ReadonlyMap<string, number> = new Map(),
+  refused: ReadonlySet<string> = new Set(),
 ): DispatchCandidate[] {
-  const column = (candidate: DispatchCandidate) => {
-    if (candidate.column !== undefined && candidate.column >= 0) {
-      return candidate.column;
-    }
-    const index = statuses.indexOf(candidate.status);
-    return index === -1 ? statuses.length : index;
-  };
-  return [...candidates].sort(
-    (a, b) =>
-      column(a) - column(b) ||
-      priorityOrder(a.priority) - priorityOrder(b.priority) ||
-      (a.rank < b.rank ? -1 : a.rank > b.rank ? 1 : 0) ||
-      a.createdAt - b.createdAt ||
-      (a.taskId < b.taskId ? -1 : a.taskId > b.taskId ? 1 : 0),
-  );
+  const ranked: DispatchCandidate[] = [];
+  walkBoards(candidates, statuses, boardRuns, refused, (candidate) => {
+    ranked.push(candidate);
+    return 'taken';
+  });
+  return ranked;
 }
 
 export function planDispatch(input: {
   config: ProjectDispatch;
   agents: readonly DispatchAgent[];
   candidates: readonly DispatchCandidate[];
+  /** The runs each board holds now, by project id, which the boards share
+   * the workers by. A board missing here holds none. */
+  boardRuns?: ReadonlyMap<string, number>;
+  /** The tasks whose start a recent pass refused: they go last. */
+  refusedLast?: ReadonlySet<string>;
   /** Agent-worker slots the organization has left; null when unknown. */
   workerRoom: number | null;
   /** The models of the pool that still ramp up after a hold, by
@@ -195,8 +329,7 @@ export function planDispatch(input: {
     }
     free = Math.min(free, input.workerRoom);
   }
-  const ranked = rankCandidates(input.candidates, config.statuses);
-  if (ranked.length === 0) {
+  if (input.candidates.length === 0) {
     return {
       capacity,
       occupied,
@@ -257,57 +390,66 @@ export function planDispatch(input: {
     if (key !== undefined && left !== undefined) rampRoom.set(key, left - 1);
     free -= 1;
   };
-  for (const candidate of ranked) {
-    if (free === 0) break;
-    const own = candidate.assigneeAgentId;
-    if (own !== null && pool.has(own)) {
-      if (!held.has(own) && !ramped(own) && (room.get(own) ?? 0) > 0) {
-        take(candidate.taskId, own, 'assigned');
-        continue;
+  const boardRuns = input.boardRuns ?? new Map<string, number>();
+  const refused = input.refusedLast ?? new Set<string>();
+  walkBoards(
+    input.candidates,
+    config.statuses,
+    boardRuns,
+    refused,
+    (candidate) => {
+      if (free === 0) return 'stop';
+      const own = candidate.assigneeAgentId;
+      if (own !== null && pool.has(own)) {
+        if (!held.has(own) && !ramped(own) && (room.get(own) ?? 0) > 0) {
+          take(candidate.taskId, own, 'assigned');
+          return 'taken';
+        }
+        if (config.rebalance === true && !candidate.hasRuns) {
+          const other = roomiest();
+          if (other !== null) {
+            take(candidate.taskId, other, 'rebalance');
+            return 'taken';
+          }
+        }
+        const reason: DispatchHoldReason = held.has(own)
+          ? 'model_capacity'
+          : (room.get(own) ?? 0) > 0
+            ? 'model_ramp'
+            : 'agent_busy';
+        if (reason === 'model_ramp') noteRamped(own);
+        holds.push({ taskId: candidate.taskId, agentId: own, reason });
+        return 'passed';
       }
-      if (config.rebalance === true && !candidate.hasRuns) {
+      if (own === null && config.assignment === 'pool') {
         const other = roomiest();
         if (other !== null) {
-          take(candidate.taskId, other, 'rebalance');
-          continue;
+          take(candidate.taskId, other, 'pool');
+          return 'taken';
         }
+        // Nobody took it: agents with room left wait only for their model's
+        // ramp; else every agent whose model answers is busy.
+        const answering = agents.filter((agent) => !held.has(agent.agentId));
+        const waitingForRamp = answering.filter(
+          (agent) => (room.get(agent.agentId) ?? 0) > 0,
+        );
+        for (const agent of waitingForRamp) noteRamped(agent.agentId);
+        holds.push({
+          taskId: candidate.taskId,
+          agentId: null,
+          reason:
+            agents.length === 0
+              ? 'no_agent'
+              : answering.length === 0
+                ? 'model_capacity'
+                : waitingForRamp.length > 0
+                  ? 'model_ramp'
+                  : 'agent_busy',
+        });
       }
-      const reason: DispatchHoldReason = held.has(own)
-        ? 'model_capacity'
-        : (room.get(own) ?? 0) > 0
-          ? 'model_ramp'
-          : 'agent_busy';
-      if (reason === 'model_ramp') noteRamped(own);
-      holds.push({ taskId: candidate.taskId, agentId: own, reason });
-      continue;
-    }
-    if (own === null && config.assignment === 'pool') {
-      const other = roomiest();
-      if (other !== null) {
-        take(candidate.taskId, other, 'pool');
-        continue;
-      }
-      // Nobody took it: agents with room left wait only for their model's
-      // ramp; else every agent whose model answers is busy.
-      const answering = agents.filter((agent) => !held.has(agent.agentId));
-      const waitingForRamp = answering.filter(
-        (agent) => (room.get(agent.agentId) ?? 0) > 0,
-      );
-      for (const agent of waitingForRamp) noteRamped(agent.agentId);
-      holds.push({
-        taskId: candidate.taskId,
-        agentId: null,
-        reason:
-          agents.length === 0
-            ? 'no_agent'
-            : answering.length === 0
-              ? 'model_capacity'
-              : waitingForRamp.length > 0
-                ? 'model_ramp'
-                : 'agent_busy',
-      });
-    }
-  }
+      return 'passed';
+    },
+  );
   const nextWaves = [...rampHeld].flatMap((key) => {
     const ramp = input.modelRamps?.get(key);
     return ramp === undefined ? [] : [ramp.nextWaveAtMs];

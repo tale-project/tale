@@ -598,7 +598,7 @@ dispatch:
   sources:
     title: Bediente Boards
     caption: Andere Projekte, deren bereite Aufgaben diese Arbeitsverteilung ebenfalls übernimmt
-    description: Ihr Pool übernimmt die bereiten Aufgaben dieser Projekte zusätzlich zu denen dieses Projekts, in einer gemeinsamen Reihenfolge. Solange sie diese Projekte bedient, dürfen ihr Pool, die Agenten ihrer ständigen Rollen und ihre Reviewer deren Aufgaben zugewiesen bekommen, darauf gestartet werden und daran arbeiten.
+    description: Ihr Pool übernimmt die bereiten Aufgaben dieser Projekte zusätzlich zu denen dieses Projekts, und die Projekte teilen sich die Worker. Solange sie diese Projekte bedient, dürfen ihr Pool, die Agenten ihrer ständigen Rollen und ihre Reviewer deren Aufgaben zugewiesen bekommen, darauf gestartet werden und daran arbeiten.
     project: Projekt
     state: Status
     columns: Übernimmt Arbeit aus

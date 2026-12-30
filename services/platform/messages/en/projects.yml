@@ -570,7 +570,7 @@ dispatch:
   sources:
     title: Boards it serves
     caption: Other projects whose ready tasks this dispatch takes too
-    description: Its pool takes the ready tasks of these projects as well as this one's, in one order. Its pool, standing-role agents and reviewers may be assigned to, started on and work their tasks while it serves them.
+    description: Its pool takes the ready tasks of these projects as well as this one's, and the projects share its workers. Its pool, standing-role agents and reviewers may be assigned to, started on and work their tasks while it serves them.
     project: Project
     state: State
     columns: Takes work from

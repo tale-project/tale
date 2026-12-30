@@ -300,7 +300,7 @@ export async function checkDispatchAcrossProjects(
     const importerRun = afterFirst.find((run) => run.taskId === tasks.importer);
     const importer = await loadTaskOrThrow(sql, tasks.importer, orgId);
     record(
-      'dispatch across projects: one pass ranks the ready work of every board it serves in one order [TASK-R71]',
+      'dispatch across projects: one pass takes the ready work of every board it serves, urgent first [TASK-R71]',
       first !== null &&
         first.started.length === 1 &&
         first.started[0]?.taskId === tasks.importer &&
@@ -960,6 +960,138 @@ export async function checkDispatchAcrossProjects(
     await sql`DELETE FROM "team" WHERE "id" = ANY(${[billingTeam, devTeam]})`;
     await sql`DELETE FROM "member" WHERE "userId" = ANY(${[bea, dan]})`;
     await sql`DELETE FROM "user" WHERE "id" = ANY(${[bea, dan]})`;
+    await restoreQuota();
+    await release();
+  }
+}
+
+/**
+ * Real PostgreSQL proof that the boards of one dispatch share its workers:
+ * with one board holding every run, the next worker goes to the other
+ * board's task, though the busy board has a more urgent one waiting.
+ */
+export async function checkDispatchShare(
+  sql: Sql,
+  ctx: { orgId: string; userId: string },
+  record: (name: string, ok: boolean, detail: string) => void,
+): Promise<void> {
+  const { orgId, userId } = ctx;
+  const suffix = randomUUID().slice(0, 8);
+  const operations = randomUUID();
+  const development = randomUUID();
+  const coder = randomUUID();
+  const tasks = {
+    first: randomUUID(),
+    second: randomUUID(),
+    third: randomUUID(),
+    other: randomUUID(),
+  };
+  const now = Date.now();
+  const release = await holdAgentJobs(
+    sql,
+    `share_${suffix}`,
+    [operations, development],
+    { extraQueues: ['tasks.dispatch_project', 'task.agent_park_wake'] },
+  );
+  const owner: ProjectAuthContext = {
+    organizationId: orgId,
+    userId,
+    role: 'owner',
+    teamIds: [],
+  };
+  const restoreQuota = await raiseAgentWorkers(sql, orgId, 10);
+  try {
+    await sql`
+      INSERT INTO app.projects (id, org_id, name, key, instructions,
+        created_by, created_at_ms, updated_at_ms)
+      VALUES (${operations}, ${orgId}, 'Operations', ${`OPS-${suffix}`}, '',
+          ${userId}, ${now}, ${now}),
+        (${development}, ${orgId}, 'Development', ${`SHR-${suffix}`}, '',
+          ${userId}, ${now}, ${now})
+    `;
+    await sql`
+      INSERT INTO app.project_agents (id, org_id, project_id, name, harness,
+        model, tools, created_by, created_at_ms, updated_at_ms)
+      VALUES (${coder}, ${orgId}, ${operations}, 'Coder', 'codex',
+        ${`itest-share-${suffix}`}, ${['task_comment']}, ${userId}, ${now},
+        ${now})
+    `;
+    const insertTask = async (
+      id: string,
+      projectId: string,
+      priority: string,
+      rank: string,
+    ) => {
+      await sql`
+        INSERT INTO app.tasks (id, org_id, project_id, title, status, priority,
+          rank, created_by, created_by_type, created_at_ms, updated_at_ms)
+        VALUES (${id}, ${orgId}, ${projectId}, ${`Share ${rank}`}, 'todo',
+          ${priority}, ${rank}, ${userId}, 'user', ${now}, ${now})
+      `;
+    };
+    await insertTask(tasks.first, operations, 'p1', 'a');
+    await insertTask(tasks.second, operations, 'p1', 'b');
+    const dispatch: ProjectDispatch = {
+      enabled: true,
+      agents: [coder],
+      maxConcurrentRuns: 2,
+      perAgentConcurrency: 2,
+      statuses: ['todo'],
+      assignment: 'pool',
+      admission: { preset: 'default', startSpacingSeconds: 0 },
+      sources: [{ projectId: development }],
+    };
+    await transactSerializable(sql, (tx) =>
+      saveProjectDispatch(tx, owner, {
+        projectId: operations,
+        dispatch,
+        expectedHash: null,
+      }),
+    );
+    const pass = () =>
+      runDispatchPass(
+        sql,
+        {
+          organizationId: orgId,
+          projectId: operations,
+          trigger: 'manual',
+        },
+        { askHost: () => Promise.resolve(ADMIT) },
+      );
+    const filled = await pass();
+    await insertTask(tasks.third, operations, 'p1', 'c');
+    await insertTask(tasks.other, development, 'p3', 'a');
+    await transactSerializable(sql, (tx) =>
+      saveProjectDispatch(tx, owner, {
+        projectId: operations,
+        dispatch: {
+          ...dispatch,
+          maxConcurrentRuns: 3,
+          perAgentConcurrency: 3,
+        },
+      }),
+    );
+    const next = await pass();
+    record(
+      'dispatch across projects: a new worker goes to the board holding fewer runs, ahead of the busy board’s more urgent task [TASK-R71]',
+      filled !== null &&
+        filled.started.length === 2 &&
+        next !== null &&
+        next.started.length === 1 &&
+        next.started[0]?.taskId === tasks.other,
+      `filled=${JSON.stringify(filled)} next=${JSON.stringify(next)}`,
+    );
+  } finally {
+    await sql`
+      UPDATE app.project_dispatch SET enabled = false
+      WHERE project_id = ${operations}
+    `;
+    await sql`
+      UPDATE app.project_agent_runs SET status = 'cancelled',
+        settled_at_ms = ${Date.now()}, updated_at_ms = ${Date.now()}
+      WHERE project_id = ANY(${[operations, development]})
+        AND status IN ('queued', 'running')
+    `;
     await restoreQuota();
     await release();
   }

@@ -1228,11 +1228,13 @@ export async function withdrawWaitingAgentRunInTx(
 /**
  * Claim ONE parked run — the next of one organization, or the next of every
  * organization but one — and re-enqueue its turn. Next is fair between
- * agents before it is first-come: the parked run of the agent with the
- * fewest runs working (running, or queued and not parked) goes first, the
- * oldest park among those. One agent handed thirty tasks at once would
- * otherwise park twenty-eight runs ahead of every other agent's later start
- * and take every worker that frees, one after another. A spurious wake
+ * agents, then between projects, before it is first-come: the parked run of
+ * the agent with the fewest runs working (running, or queued and not parked)
+ * goes first, among those the one on the project with the fewest runs
+ * working, and among those the oldest park. One agent handed thirty tasks at
+ * once would otherwise park twenty-eight runs ahead of every other agent's
+ * later start and take every worker that frees, one after another, and one
+ * agent working several boards would do the same with one board's tasks. A spurious wake
  * (nobody parked) is a cheap no-op; a failed restart re-parks, re-arming
  * the claim. A parked run already past its deadline is NOT a candidate: it
  * belongs to the task-agent watchdog's deadline lane (failed as "waited for
@@ -1264,6 +1266,15 @@ async function wakeOldestParkedAgentRun(
       ORDER BY (
           SELECT count(*) FROM app.project_agent_runs working
           WHERE working.org_id = r.org_id AND working.agent_id = r.agent_id
+            AND working.engine = 'harness'
+            AND (working.status = 'running'
+              OR (working.status = 'queued'
+                AND working.waiting_for_capacity_at_ms IS NULL))
+        ),
+        (
+          SELECT count(*) FROM app.project_agent_runs working
+          WHERE working.org_id = r.org_id
+            AND working.project_id = r.project_id
             AND working.engine = 'harness'
             AND (working.status = 'running'
               OR (working.status = 'queued'

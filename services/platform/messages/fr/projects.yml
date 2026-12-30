@@ -588,7 +588,7 @@ dispatch:
   sources:
     title: Tableaux desservis
     caption: Autres projets dont cette répartition du travail prend aussi les tâches prêtes
-    description: Son pool prend les tâches prêtes de ces projets en plus de celles de ce projet, dans un seul ordre. Tant qu’elle les dessert, son pool, les agents de ses rôles permanents et ses relecteurs peuvent se voir attribuer leurs tâches, y être lancés et y travailler.
+    description: Son pool prend les tâches prêtes de ces projets en plus de celles de ce projet, et les projets se partagent ses workers. Tant qu’elle les dessert, son pool, les agents de ses rôles permanents et ses relecteurs peuvent se voir attribuer leurs tâches, y être lancés et y travailler.
     project: Projet
     state: État
     columns: Prend le travail dans

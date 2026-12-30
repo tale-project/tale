@@ -369,7 +369,8 @@ has room. A run the host put in its line keeps its place there until it asks aga
 the platform is too busy to ask at once, so starts that asked after it do not overtake it. The
 wait uses no attempt, and the run gets its full working time from the moment it starts. It waits at most 12 hours from the start request, then fails as having waited too long.
 When several runs wait, a freed worker goes to the run of the agent with the fewest runs
-working, and among those to the one that has waited longest. A start that has not waited never
+working, among those to the one on the project with the fewest runs working, and among those to
+the one that has waited longest. A start that has not waited never
 takes the room freed for a waiting run: it waits behind that run.
 
 - **Example**: Both of Scribe's workers are busy. Ada starts Scribe on a third task → it reads
@@ -535,7 +536,7 @@ of its pool, as the sandbox host allows.
 
 Ready work is a task in one of the dispatch's columns that no run works on, whose last run is not
 about to retry on its own, that nothing open blocks, and that is assigned to an agent of the pool.
-It is taken by column, then priority, then board order, then age. An agent of the pool holds one run at a time (or as many as the dispatch
+A board's ready work is taken by column, then priority, then board order, then age; how the boards a dispatch serves share its workers is `TASK-R71`. An agent of the pool holds one run at a time (or as many as the dispatch
 allows), and the pool as many as its limit, counting every run of its agents whoever started it.
 Nothing starts while the organization's agent workers are all in use. Each start is an ordinary
 automated start: the task's hourly limit and its dependencies apply (`TASK-R12`).
@@ -857,13 +858,26 @@ reads, hashes and behaves as it did before they existed.
   the dispatch off in the app → saved; the next day she raises its pool to three agents → saved,
   and Billing stays skipped as archived.
 
-### TASK-R71 · A dispatch takes ready work from every board it serves in one order
+### TASK-R71 · A dispatch takes ready work from every board it serves and shares its workers
 
 Each board's ready work is chosen as on the dispatch's own (`TASK-R41`), by that board's columns —
-the dispatch's unless the source names its own — and that board's labels. All of it is ranked in
-one order: the column a task waits in, by its board's preference, then priority, board order and
-age; a pass reads up to 500 tasks across all of them (`TASK-R63`). An agent's runs count on every
-board against its own limit and the pool's.
+the dispatch's unless the source names its own — and that board's labels. The boards share the
+dispatch's workers: each next task is chosen among the boards' next ones — the better column, by
+each board's preference; then a p0; then the board holding the fewest runs, whichever agents'
+they are, a standing role's aside; then the higher priority; then the older task. A board's runs
+that take no worker, parked for capacity or the standard agent's, do not count. So among next
+tasks in equally early columns, p0 aside, the workers spread evenly over the boards. A place on
+one board says nothing about a place on another, so board order counts only within a board. A
+task an automation holds is not ready work. A task whose start was refused goes after all other
+work until the time the refusal named, or for ten minutes, so it keeps neither a slot nor its
+board's turn. A gate still spends its spaced starts in the boards' own order, so while another
+board holds fewer runs, the work a gate chose may wait for it. A pass
+reads up to 500 tasks across all of them, cut in that order (`TASK-R63`). An agent's runs count
+on every board against its own limit and the pool's.
+
+- **Example**: The Coder holds eleven of its twelve runs, all on Billing. A p1 task waits on
+  Billing and a p3 task on Development, where it holds no run → the next pass starts Development's
+  task, and Billing's waits for the next free run.
 
 - **Example**: Development's Coder may hold 256 runs and holds 255, on Development, Tale and
   Billing. A p0 To do task waits on Billing and a p2 To do task on Development → the Coder starts

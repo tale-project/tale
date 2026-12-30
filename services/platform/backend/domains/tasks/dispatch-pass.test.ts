@@ -3,6 +3,8 @@ import { describe, expect, it, vi } from 'vitest';
 
 import {
   dispatchBoards,
+  refusalsFirst,
+  refusedTasks,
   startPicks,
   type DispatchStopReason,
   type HostVerdict,
@@ -127,7 +129,13 @@ describe('a pass starts work for two minutes at most, and the next goes on at on
     const { effects } = world({ refuse: 'task-0' });
     const result = await run(effects, { picks: picks(2) });
     expect(result.held).toEqual([
-      { taskId: 'task-0', agentId: 'coder', reason: 'paused', retryAfter: 9 },
+      {
+        taskId: 'task-0',
+        agentId: 'coder',
+        reason: 'paused',
+        retryAfter: 9,
+        refused: true,
+      },
     ]);
     expect(result.started.map((start) => start.taskId)).toEqual(['task-1']);
     expect(result.stop).toBe('started');
@@ -262,5 +270,53 @@ describe('a pass reads every board its dispatch reaches [TASK-R71]', () => {
     expect(
       dispatchBoards('p-dev', config, []).map((board) => board.projectId),
     ).toEqual(['p-dev']);
+  });
+});
+
+describe('a refused start is recorded for the next pass [TASK-R71]', () => {
+  it('marks the refused hold, and records such holds first', async () => {
+    const { effects } = world({ refuse: 'task-1' });
+    const result = await run(effects, { picks: picks(2) });
+    expect(result.held).toEqual([
+      {
+        taskId: 'task-1',
+        agentId: 'coder',
+        reason: 'paused',
+        retryAfter: 9,
+        refused: true,
+      },
+    ]);
+    const waiting = { taskId: 'task-7', agentId: null, reason: 'agent_busy' };
+    expect(refusalsFirst([waiting, ...result.held])).toEqual([
+      ...result.held,
+      waiting,
+    ]);
+  });
+});
+
+describe('a refused task stays last over the passes that skip it [TASK-R71]', () => {
+  const hold = (taskId: string, retryAfter?: number) => ({
+    taskId,
+    agentId: 'coder',
+    reason: 'paused',
+    refused: true,
+    ...(retryAfter === undefined ? {} : { retryAfter }),
+  });
+  const now = 10_000_000;
+
+  it('keeps a refusal for ten minutes, or until the time it named', () => {
+    const passes = [
+      { startedAt: now - 11 * 60_000, held: [hold('old')] },
+      {
+        startedAt: now - 30 * 60_000,
+        held: [hold('paused', now + 60_000), hold('over', now - 1)],
+      },
+      { startedAt: now - 9 * 60_000, held: [hold('recent')] },
+      {
+        startedAt: now - 1,
+        held: [{ taskId: 'waiting', agentId: null, reason: 'agent_busy' }],
+      },
+    ];
+    expect([...refusedTasks(passes, now)].sort()).toEqual(['paused', 'recent']);
   });
 });

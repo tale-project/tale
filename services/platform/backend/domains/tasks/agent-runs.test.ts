@@ -1102,7 +1102,13 @@ describe('wakeParkedAgentRuns — the deadline lane owns a parked run past its d
     // runs never stands ahead of every other agent's later start.
     expect(order).toContain('working.agent_id = r.agent_id');
     expect(order).toContain("working.status = 'running'");
+    // Then the project's: one agent working several boards never wakes one
+    // board's parked runs ahead of another's that has fewer working.
+    expect(order).toContain('working.project_id = r.project_id');
     expect(order.indexOf('working.agent_id')).toBeLessThan(
+      order.indexOf('working.project_id'),
+    );
+    expect(order.indexOf('working.project_id')).toBeLessThan(
       order.indexOf('r.waiting_for_capacity_at_ms'),
     );
   });
