@@ -763,6 +763,32 @@ describe('normalizeCatalogModel — undescribed gateway entries', () => {
     ).toBe(false);
   });
 
+  it('takes the reply limit Tale knows where the listing gives none', () => {
+    const { max_output_tokens: _, ...bare } = GATEWAY_GPT;
+    const knownModel = () => ({ ...knownGpt, maxOutputTokens: 128_000 });
+    const limitOf = (row: Record<string, unknown>) =>
+      normalizeCatalogModel(row, 'bifrost', { ...CUSTOM, knownModel })
+        ?.maxOutputTokens;
+    expect(limitOf(bare)).toBe(128_000);
+    // A row that describes the model but not its limit takes it too.
+    expect(limitOf({ ...bare, supported_parameters: ['tools'] })).toBe(128_000);
+    // A published limit wins; one as large as the window is no limit.
+    expect(limitOf({ ...bare, max_output_tokens: 8_000 })).toBe(8_000);
+    expect(limitOf({ ...bare, max_output_tokens: 1_050_000 })).toBe(128_000);
+    // A window the shipped limit does not fit gets half the window.
+    expect(limitOf({ ...bare, context_length: 100_000 })).toBe(50_000);
+    // Neither an unknown model nor one that is no chat model is given one.
+    expect(normalizeCatalogModel(bare, 'bifrost', CUSTOM)).not.toHaveProperty(
+      'maxOutputTokens',
+    );
+    expect(
+      normalizeCatalogModel(bare, 'bifrost', {
+        ...CUSTOM,
+        knownModel: () => ({ ...knownModel(), tags: ['embedding'] }),
+      }),
+    ).not.toHaveProperty('maxOutputTokens');
+  });
+
   it('offers no model Tale knows is not a chat model as one', () => {
     // An embedding model is offered as the embedding model it is.
     const embedding = normalizeCatalogModel(

@@ -1339,6 +1339,29 @@ describe('getProviderCatalog — a gateway listing that does not describe its mo
     });
   });
 
+  it("gives a row without a reply limit the one Tale's shipped catalogs know", async () => {
+    const bare = (id: string) => ({ ...row(id), max_output_tokens: undefined });
+    mockedFetch.mockResolvedValue(
+      listingResponse({
+        data: [
+          bare('openai/gpt-6-luna'),
+          bare('anthropic/claude-opus-5-5'),
+          bare('anthropic/claude-example-9-9'),
+        ],
+      }),
+    );
+    const entries = await getProviderCatalog(GATEWAY, { maxAttempts: 1 });
+    expect(
+      Object.fromEntries(
+        entries.map((entry) => [entry.id, entry.maxOutputTokens]),
+      ),
+    ).toStrictEqual({
+      'openai/gpt-6-luna': 128_000,
+      'anthropic/claude-opus-5-5': 128_000,
+      'anthropic/claude-example-9-9': undefined,
+    });
+  });
+
   it('gives an embedding row the width a shipped catalog curates for that very model', async () => {
     /** Bifrost's row for a model it routes to OpenRouter (2026-11-02),
      * described in OpenRouter's words: tagged by the listing itself. */

@@ -290,7 +290,7 @@ export interface NormalizedCatalog {
  * that names the model without describing it leaves out. */
 export type KnownModel = Pick<
   ModelCatalogEntry,
-  'tags' | 'supportsTools' | 'supportsVision' | 'reasoning'
+  'tags' | 'supportsTools' | 'supportsVision' | 'reasoning' | 'maxOutputTokens'
 >;
 
 export interface NormalizeCatalogOptions {
@@ -310,8 +310,9 @@ export interface NormalizeCatalogOptions {
    * What Tale knows about a model the listing names without describing it
    * (see {@link normalizeCatalogModel}): a gateway lists the vendor models it
    * routes by id, window and price only. Only facts of the MODEL are taken —
-   * whether it sees images, takes tools, and whether its reasoning effort can
-   * be set — never how one vendor's wire spells them (a reasoning-off value,
+   * whether it sees images, takes tools, whether its reasoning effort can be
+   * set, and how long a reply it gives (asked for any chat row without a
+   * usable limit) — never how one vendor's wire spells them (a reasoning-off value,
    * a Responses-only tool API): a gateway translates the wire its own way.
    * The direct chat call still reads those vendor facts to ask a gateway's
    * own Responses API for such a model, since a gateway's translation back
@@ -474,12 +475,29 @@ export function normalizeCatalogModel(
   // Some catalogs report a "max completion" equal to (or above) the full
   // context window; sending that as max output makes every non-trivial
   // request fail (input + output > context), so treat it as unreported.
-  const maxOutputTokens =
+  const publishedMaxOutput =
     !isTranscription &&
     rawMaxOutput !== undefined &&
     rawMaxOutput < contextWindow
       ? rawMaxOutput
       : undefined;
+  // A chat model the listing gives no usable limit takes the one Tale's
+  // catalogs know, however much else the row says about it: without it a
+  // reply is capped at the fallback (`lib/chat/effort.ts`).
+  const knownMaxOutput =
+    publishedMaxOutput === undefined && !isTranscription && !notChat
+      ? (known ?? options.knownModel?.(m.id))
+      : undefined;
+  // The listed window may be smaller than the one the shipped limit was
+  // written for; a limit that does not fit it would fail requests.
+  const maxOutputTokens =
+    publishedMaxOutput ??
+    (knownMaxOutput?.tags.includes('chat') &&
+    knownMaxOutput.maxOutputTokens !== undefined
+      ? knownMaxOutput.maxOutputTokens < contextWindow
+        ? knownMaxOutput.maxOutputTokens
+        : Math.floor(contextWindow / 2)
+      : undefined);
 
   const pricing = isTranscription ? undefined : readTokenPricing(m.pricing);
   const centsPerAudioMinute = isTranscription
