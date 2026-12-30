@@ -231,9 +231,9 @@ Le worker relève une fois par jour les prix actuels des modèles chez OpenRoute
 
 | Nom | Défaut | Description |
 | --- | --- | --- |
-| `MODEL_PRICE_REFRESH` | activé | **Optionnel.** Mets la valeur `off` sur un déploiement qui ne doit pas demander de prix à OpenRouter. **Mettre à jour les prix** disparaît alors de la page d’utilisation, et les nouveaux prix arrivent avec une nouvelle version de Tale. Lu par l’API backend et le worker ; recrée les deux après un changement. |
+| `MODEL_PRICE_REFRESH` | activé | **Optionnel.** Mets la valeur `off` sur un déploiement qui ne doit pas demander de prix à OpenRouter. Tale calcule alors avec les prix de la version installée, même s’il en avait relevé de plus récents, et les nouveaux prix arrivent avec une nouvelle version de Tale. **Mettre à jour les prix** disparaît de la page d’utilisation. Lu par l’API backend et le worker ; recrée les deux après un changement. |
 
-Les requêtes vont directement à `https://openrouter.ai`, sans passer par les [proxys sortants](#outbound-proxies), et n’ont pas besoin de clé. Elles récupèrent la liste publique des modèles, ainsi que les pages de prix des modèles fournis avec Tale et de ceux dont le prix affiché a changé. Elles ne nomment aucune organisation, aucune personne et aucun modèle utilisé. Si un relevé échoue, les prix en place restent utilisés et le worker réessaie une heure plus tard.
+Les requêtes vont directement à `https://openrouter.ai`, sans passer par les [proxys sortants](#outbound-proxies), et n’ont pas besoin de clé. Elles récupèrent la liste publique des modèles, ainsi que les pages de prix des modèles fournis avec Tale et de ceux dont le prix affiché a changé. Elles ne nomment aucune organisation, aucune personne et aucun modèle utilisé. Si un relevé échoue, les prix en place restent utilisés et le worker réessaie une heure plus tard. Un prix multiplié ou divisé par plus de dix depuis le dernier relevé n’est pas repris : le modèle garde l’ancien jusqu’à ce qu’une nouvelle version de Tale apporte le nouveau, et le worker nomme le modèle dans son journal.
 
 ## Proxys sortants {#outbound-proxies}
 

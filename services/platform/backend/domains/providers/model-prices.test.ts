@@ -275,6 +275,66 @@ describe('refreshModelPrices', () => {
     });
   });
 
+  it('works with the shipped prices where it was switched off, whatever it had read before', async () => {
+    vi.stubEnv('MODEL_PRICE_REFRESH', 'off');
+    const { startModelPriceSync, modelPriceStatus, currentPriceSnapshot } =
+      await loadModule();
+    // The last attempt before it was switched off had failed, too.
+    const { sql } = table({
+      captured_at_ms: NOW,
+      snapshot: { ...shipped, capturedAt: new Date(NOW).toISOString() },
+      error: 'no route',
+    });
+    const { stop } = await startModelPriceSync(sql);
+    expect(currentPriceSnapshot()?.origin).toBe('shipped');
+    await vi.advanceTimersByTimeAsync(20 * 60_000);
+    expect(currentPriceSnapshot()?.origin).toBe('shipped');
+    await expect(modelPriceStatus(sql)).resolves.toEqual({
+      capturedAt: shipped.capturedAt,
+      origin: 'shipped',
+      failed: false,
+      automatic: false,
+    });
+    stop();
+  });
+
+  it('does not believe a price that moved more than any vendor moves one [PROV-R7]', async () => {
+    const { refreshModelPrices, currentPriceSnapshot } = await loadModule();
+    const paid = Object.entries(shipped.models).filter(
+      ([, { listedPricing, pricing }]) =>
+        (listedPricing ?? pricing).inputCentsPerMillion > 0,
+    );
+    const [zeroed, dearer] = paid.map(([id]) => id) as [string, string];
+    const was = shipped.models[dearer] as PriceSnapshot['models'][string];
+    const twice = 2 * (was.listedPricing ?? was.pricing).inputCentsPerMillion;
+    answerListing({ [zeroed]: 0, [dearer]: twice });
+    await expect(refreshModelPrices(table().sql)).resolves.toBe('refreshed');
+    const models = currentPriceSnapshot()?.snapshot.models;
+    expect(models?.[zeroed]).toEqual(shipped.models[zeroed]);
+    expect(models?.[dearer]?.pricing.inputCentsPerMillion).toBe(twice);
+    expect(console.warn).toHaveBeenCalledWith(
+      expect.stringContaining(`: ${zeroed}`),
+    );
+  });
+
+  it('takes nothing of a list that is broken as a whole', async () => {
+    const { refreshModelPrices, currentPriceSnapshot } = await loadModule();
+    answerListing(
+      Object.fromEntries(
+        Object.entries(shipped.models).map(
+          ([id, { listedPricing, pricing }]) => [
+            id,
+            1_000 * (listedPricing ?? pricing).inputCentsPerMillion,
+          ],
+        ),
+      ),
+    );
+    const { sql, state } = table();
+    await expect(refreshModelPrices(sql)).resolves.toBe('failed');
+    expect(state.row?.error).toMatch(/moved \d+ of \d+ prices/);
+    expect(currentPriceSnapshot()?.origin).toBe('shipped');
+  });
+
   it('takes no broken answer for a price list', async () => {
     const { refreshModelPrices, currentPriceSnapshot } = await loadModule();
     wire.fetchListingPayload.mockResolvedValue({ data: [] });

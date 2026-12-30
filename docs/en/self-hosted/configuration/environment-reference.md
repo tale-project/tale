@@ -231,9 +231,9 @@ The worker reads the current model prices from OpenRouter once a day. They price
 
 | Name | Default | Description |
 | --- | --- | --- |
-| `MODEL_PRICE_REFRESH` | on | **Optional.** Set it to `off` on a deployment that must not ask OpenRouter for prices. **Update prices** then disappears from the usage page, and newer prices arrive with a new version of Tale. Read by the backend API and the worker; recreate both after a change. |
+| `MODEL_PRICE_REFRESH` | on | **Optional.** Set it to `off` on a deployment that must not ask OpenRouter for prices. Tale then works with the prices of the installed version, even if it had read newer ones before, and newer prices arrive with a new version of Tale. **Update prices** disappears from the usage page. Read by the backend API and the worker; recreate both after a change. |
 
-The requests go to `https://openrouter.ai` directly, not through the [outbound proxies](#outbound-proxies), and need no key. They fetch the public model list, and the price pages of the models Tale ships and of those whose listed price changed. They name no organization, no person, and no model in use. When a reading fails, the prices you have stay in use and the worker tries again an hour later.
+The requests go to `https://openrouter.ai` directly, not through the [outbound proxies](#outbound-proxies), and need no key. They fetch the public model list, and the price pages of the models Tale ships and of those whose listed price changed. They name no organization, no person, and no model in use. When a reading fails, the prices you have stay in use and the worker tries again an hour later. A price that rose or fell more than tenfold since the last reading is not taken over: the model keeps the price it had until a new version of Tale brings the new one, and the worker names the model in its log.
 
 ## Outbound proxies {#outbound-proxies}
 

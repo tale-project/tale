@@ -231,9 +231,9 @@ Der Worker liest einmal täglich die aktuellen Modellpreise von OpenRouter. Mit 
 
 | Name | Default | Beschreibung |
 | --- | --- | --- |
-| `MODEL_PRICE_REFRESH` | an | **Optional.** Setze den Wert `off` in einem Deployment, das OpenRouter nicht nach Preisen fragen darf. Auf der Nutzungsseite fehlt dann **Preise aktualisieren**, und neuere Preise kommen mit einer neuen Version von Tale. Gelesen von Backend-API und Worker; erstelle nach einer Änderung beide neu. |
+| `MODEL_PRICE_REFRESH` | an | **Optional.** Setze den Wert `off` in einem Deployment, das OpenRouter nicht nach Preisen fragen darf. Tale rechnet dann mit den Preisen der installierten Version, auch wenn es vorher neuere abgerufen hatte, und neuere Preise kommen mit einer neuen Version von Tale. Auf der Nutzungsseite fehlt dann **Preise aktualisieren**. Gelesen von Backend-API und Worker; erstelle nach einer Änderung beide neu. |
 
-Die Anfragen gehen direkt an `https://openrouter.ai`, nicht über die [ausgehenden Proxys](#outbound-proxies), und brauchen keinen Schlüssel. Sie rufen die öffentliche Modellliste ab, dazu die Preisseiten der Modelle, die Tale mitliefert, und derjenigen, deren Listenpreis sich geändert hat. Sie nennen keine Organisation, keine Person und kein genutztes Modell. Schlägt ein Abruf fehl, gelten die bisherigen Preise weiter, und der Worker versucht es eine Stunde später erneut.
+Die Anfragen gehen direkt an `https://openrouter.ai`, nicht über die [ausgehenden Proxys](#outbound-proxies), und brauchen keinen Schlüssel. Sie rufen die öffentliche Modellliste ab, dazu die Preisseiten der Modelle, die Tale mitliefert, und derjenigen, deren Listenpreis sich geändert hat. Sie nennen keine Organisation, keine Person und kein genutztes Modell. Schlägt ein Abruf fehl, gelten die bisherigen Preise weiter, und der Worker versucht es eine Stunde später erneut. Ist ein Preis seit dem letzten Abruf auf mehr als das Zehnfache gestiegen oder auf weniger als ein Zehntel gefallen, übernimmt Tale ihn nicht: Das Modell behält seinen bisherigen Preis, bis eine neue Version von Tale den neuen mitbringt, und der Worker nennt das Modell im Log.
 
 ## Ausgehende Proxys {#outbound-proxies}
 

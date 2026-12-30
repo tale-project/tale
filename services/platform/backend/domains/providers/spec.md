@@ -74,8 +74,9 @@ An installation starts with the prices its version shipped with. Once a day Tale
 OpenRouter's public price list and the shipped models' own pages there, and prices everything
 from then on with what it read: chats, limits, agents and the figures at OpenRouter's prices. A
 model is priced as its own vendor sells it, not as the cheapest host does. When a reading fails,
-the prices there are stay in use and it is tried again an hour later. An owner, an admin or a
-developer can have them read at once.
+the prices there are stay in use and it is tried again an hour later. A price that moved more
+than tenfold is not believed: the model keeps the one it had until a new version of Tale brings
+the new one. An owner, an admin or a developer can have the prices read at once.
 
 - **Example**: A vendor halves a model's price on Monday → from Tuesday on, Mia's chats with it
   cost half, without an upgrade of Tale.
@@ -83,7 +84,8 @@ developer can have them read at once.
 ### PROV-R8 · Reading prices tells OpenRouter nothing about an organization
 
 What goes out names the models Tale ships and the ones whose listed price changed, the same for
-every installation, and no key, organization or person. An operator can switch the reading off.
+every installation, and no key, organization or person. An operator can switch the reading off;
+the prices the installed version shipped with then apply, whatever had been read before.
 
 - **Example**: Ada's organization uses three models → the reading asks for the same pages as in an
   installation that uses none of them.

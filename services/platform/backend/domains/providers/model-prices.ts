@@ -5,9 +5,13 @@ import {
   priceSnapshotSchema,
   type PriceSnapshot,
 } from '../../../lib/shared/pricing/price-book.ts';
+import { withoutPriceJumps } from '../../../lib/shared/pricing/price-jumps.ts';
 import type { UsagePrices } from '../../../lib/shared/usage-metrics.ts';
 import { fetchListingPayload } from '../../core/lib/providers/catalog_fetch.ts';
-import { loadStaticCatalogs } from '../../core/lib/providers/load_system_config.ts';
+import {
+  loadPriceSnapshot,
+  loadStaticCatalogs,
+} from '../../core/lib/providers/load_system_config.ts';
 import {
   currentPriceBook,
   currentPriceSnapshot,
@@ -26,8 +30,9 @@ import { jsonParam } from '../../db/sql.ts';
  *
  * What goes out is the request for the public list, and for the price pages of
  * the models Tale ships and of the ones whose listed price moved: never which
- * models an organization uses. `MODEL_PRICE_REFRESH=off` keeps a deployment
- * that must not call out on the prices its image brought.
+ * models an organization uses. `MODEL_PRICE_REFRESH=off` puts a deployment
+ * that must not call out, or whose readings went wrong, on the prices its
+ * image brought, whatever it had read before.
  */
 
 /** A reading younger than this is current. */
@@ -88,12 +93,18 @@ async function syncModelPrices(sql: Sql): Promise<void> {
 
 /**
  * Put the deployment's own prices to work in this process, now and whenever a
- * later reading arrives. A database that does not answer leaves the prices
- * there are; nothing here fails a boot.
+ * later reading arrives — or the image's alone, where the reading is switched
+ * off. A database that does not answer leaves the prices there are; nothing
+ * here fails a boot.
  */
 export async function startModelPriceSync(
   sql: Sql,
 ): Promise<{ stop: () => void }> {
+  if (!modelPriceRefreshEnabled()) {
+    setRefreshedPrices(undefined);
+    loadedAtMs = null;
+    return { stop: () => undefined };
+  }
   const sync = () =>
     syncModelPrices(sql).catch((error: unknown) => {
       console.warn(
@@ -207,7 +218,7 @@ async function readAndStore(
   }
   try {
     const previous = currentPriceSnapshot()?.snapshot;
-    const { snapshot, unanswered } = await readOpenRouterPrices({
+    const { snapshot: read, unanswered } = await readOpenRouterPrices({
       now: new Date(now),
       ...(previous !== undefined ? { previous } : {}),
       askAgain: shippedModelIds(),
@@ -215,6 +226,15 @@ async function readAndStore(
       fetchJson: (url) =>
         fetchListingPayload(url, 'openrouter prices', manual ? 1 : 3),
     });
+    const { snapshot, doubted } =
+      previous === undefined
+        ? { snapshot: read, doubted: [] }
+        : withoutPriceJumps(read, previous, loadPriceSnapshot());
+    if (doubted.length > 0) {
+      console.warn(
+        `[prices] ${doubted.length} model(s) keep the price they had: the one read moved more than any vendor moves one, and waits for a new version of Tale: ${doubted.join(', ')}`,
+      );
+    }
     await storeReading(sql, snapshot);
     setRefreshedPrices(snapshot);
     loadedAtMs = Date.parse(snapshot.capturedAt);
@@ -234,6 +254,14 @@ async function readAndStore(
 
 /** What the usage page says about the prices its figures come from. */
 export async function modelPriceStatus(sql: Sql): Promise<UsagePrices> {
+  if (!modelPriceRefreshEnabled()) {
+    return {
+      capturedAt: loadPriceSnapshot()?.capturedAt ?? null,
+      origin: 'shipped',
+      failed: false,
+      automatic: false,
+    };
+  }
   const stored = await readStored(sql);
   // Whatever another process read a moment ago is in use here too.
   if (stored?.capturedAtMs != null && stored.capturedAtMs !== loadedAtMs) {
@@ -244,6 +272,6 @@ export async function modelPriceStatus(sql: Sql): Promise<UsagePrices> {
     capturedAt: current?.snapshot.capturedAt ?? null,
     origin: current?.origin ?? 'shipped',
     failed: stored?.error != null,
-    automatic: modelPriceRefreshEnabled(),
+    automatic: true,
   };
 }

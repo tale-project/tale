@@ -40,7 +40,10 @@ export async function checkModelPriceRefresh(
     shipped.find(([id]) => id.startsWith('anthropic/')) ?? [];
   const price = () => openRouterPriceOf(undefined, moved)?.inputCentsPerMillion;
   const before = price();
+  /** What the stub says it costs now. */
+  const dearer = 2 * (before ?? 0);
 
+  const switchedBefore = process.env.MODEL_PRICE_REFRESH;
   const realFetch = globalThis.fetch;
   let answers = false;
   /** Runs while the list is being read, as another process would. */
@@ -71,7 +74,7 @@ export async function checkModelPriceRefresh(
         id,
         pricing: listedAs(
           id === moved
-            ? { ...pricing, inputCentsPerMillion: 12_345 }
+            ? { ...pricing, inputCentsPerMillion: dearer }
             : (listedPricing ?? pricing),
         ),
       })),
@@ -130,9 +133,9 @@ export async function checkModelPriceRefresh(
       'model prices: a reading is kept whole and prices calls from then on [PROV-R7]',
       read === 'refreshed' &&
         first?.kind === 'object' &&
-        first.input === 12_345 &&
+        first.input === dearer &&
         first.error === null &&
-        price() === 12_345 &&
+        price() === dearer &&
         !statusRead.failed &&
         statusRead.origin === 'refreshed' &&
         statusRead.capturedAt ===
@@ -148,9 +151,9 @@ export async function checkModelPriceRefresh(
       'model prices: a later reading that fails leaves the last good one in use [PROV-R7]',
       failedLater === 'failed' &&
         kept?.capturedAtMs === (first?.capturedAtMs ?? 0) - DAY &&
-        kept.input === 12_345 &&
+        kept.input === dearer &&
         kept.error !== null &&
-        price() === 12_345 &&
+        price() === dearer &&
         (await modelPriceStatus(sql)).failed,
       JSON.stringify({ failedLater, kept, price: price() }),
     );
@@ -175,8 +178,20 @@ export async function checkModelPriceRefresh(
       raced?.capturedAtMs === newer && raced.input === 777 && price() === 777,
       JSON.stringify({ raced, newer, price: price() }),
     );
+
+    // Switched off, a deployment is back on what its image brought.
+    process.env.MODEL_PRICE_REFRESH = 'off';
+    (await startModelPriceSync(sql)).stop();
+    const statusOff = await modelPriceStatus(sql);
+    record(
+      'model prices: switched off, the shipped prices are in use, whatever was read before',
+      price() === before && statusOff.origin === 'shipped',
+      JSON.stringify({ price: price(), before, statusOff }),
+    );
   } finally {
     globalThis.fetch = realFetch;
+    if (switchedBefore === undefined) delete process.env.MODEL_PRICE_REFRESH;
+    else process.env.MODEL_PRICE_REFRESH = switchedBefore;
     await sql`DELETE FROM app.model_price_snapshots`;
     setRefreshedPrices(undefined);
   }
