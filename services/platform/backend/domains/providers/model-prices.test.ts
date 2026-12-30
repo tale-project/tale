@@ -5,12 +5,12 @@
  * the wire and the one table row replaced.
  */
 
-import type { ModelPricing } from '@tale/shared/schemas/providers';
 import type { Sql } from 'postgres';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { PriceSnapshot } from '../../../lib/shared/pricing/price-book.ts';
 import { loadPriceSnapshot } from '../../core/lib/providers/load_system_config.ts';
+import { openRouterListing } from './test-helpers.ts';
 
 const wire = vi.hoisted(() => ({ fetchListingPayload: vi.fn() }));
 vi.mock('../../core/lib/providers/catalog_fetch.ts', async (original) => ({
@@ -92,56 +92,14 @@ function table(initial: Partial<Row> | null = null) {
 }
 
 const shipped = loadPriceSnapshot() as PriceSnapshot;
-/** One price as OpenRouter writes it: dollars per token, as text. */
-function listedAs(pricing: ModelPricing): Record<string, unknown> {
-  const fields = (prices: Partial<ModelPricing>) =>
-    Object.fromEntries(
-      (
-        [
-          ['prompt', prices.inputCentsPerMillion],
-          ['completion', prices.outputCentsPerMillion],
-          ['input_cache_read', prices.cacheReadCentsPerMillion],
-          ['input_cache_write', prices.cacheWriteCentsPerMillion],
-          ['input_cache_write_1h', prices.cacheWrite1hCentsPerMillion],
-        ] as const
-      ).flatMap(([key, cents]) =>
-        cents === undefined ? [] : [[key, (cents / 1e8).toFixed(16)]],
-      ),
-    );
-  return {
-    ...fields(pricing),
-    overrides: (pricing.tiers ?? []).map((tier) =>
-      Object.assign(
-        { min_prompt_tokens: tier.abovePromptTokens },
-        fields(tier),
-      ),
-    ),
-  };
-}
-/** OpenRouter's list as it was when the image was built, but for the models
- * whose input price `moved` names. */
-function listing(moved: Record<string, number> = {}) {
-  return {
-    data: Object.entries(shipped.models).map(([id, price]) => {
-      const pricing = price.listedPricing ?? price.pricing;
-      const input = moved[id];
-      return {
-        id,
-        pricing: listedAs(
-          input === undefined
-            ? pricing
-            : { ...pricing, inputCentsPerMillion: input },
-        ),
-      };
-    }),
-  };
-}
 
 /** Answers both lists, and no endpoint page: those keep their prices. */
 function answerListing(moved: Record<string, number> = {}) {
   wire.fetchListingPayload.mockImplementation(async (url: string) => {
     if (url.endsWith('/endpoints')) return { data: { endpoints: [] } };
-    return url.includes('embeddings') ? { data: [] } : listing(moved);
+    return url.includes('embeddings')
+      ? { data: [] }
+      : openRouterListing(shipped.models, moved);
   });
 }
 

@@ -5,7 +5,6 @@
  * with the list the image shipped, one price of it moved.
  */
 
-import type { ModelPricing } from '@tale/shared/schemas/providers';
 import type { Sql } from 'postgres';
 
 import { loadPriceSnapshot } from '../../core/lib/providers/load_system_config.ts';
@@ -18,26 +17,18 @@ import {
   refreshModelPrices,
   startModelPriceSync,
 } from './model-prices.ts';
+import { openRouterListing } from './test-helpers.ts';
 
 const HOUR = 60 * 60_000;
 const DAY = 24 * HOUR;
-
-/** One price as OpenRouter writes it: dollars per token, as text. */
-function listedAs(pricing: ModelPricing): Record<string, string> {
-  const perToken = (cents: number) => (cents / 1e8).toFixed(16);
-  return {
-    prompt: perToken(pricing.inputCentsPerMillion),
-    completion: perToken(pricing.outputCentsPerMillion),
-  };
-}
 
 export async function checkModelPriceRefresh(
   sql: Sql,
   record: (name: string, ok: boolean, detail: string) => void,
 ): Promise<void> {
-  const shipped = Object.entries(loadPriceSnapshot()?.models ?? {});
-  const [moved = ''] =
-    shipped.find(([id]) => id.startsWith('anthropic/')) ?? [];
+  const shipped = loadPriceSnapshot()?.models ?? {};
+  const moved =
+    Object.keys(shipped).find((id) => id.startsWith('anthropic/')) ?? '';
   const price = () => openRouterPriceOf(undefined, moved)?.inputCentsPerMillion;
   const before = price();
   /** What the stub says it costs now. */
@@ -46,6 +37,8 @@ export async function checkModelPriceRefresh(
   const switchedBefore = process.env.MODEL_PRICE_REFRESH;
   const realFetch = globalThis.fetch;
   let answers = false;
+  /** A field the list has dropped, by OpenRouter's name for it. */
+  let dropped: string | undefined;
   /** Runs while the list is being read, as another process would. */
   let meanwhile: (() => Promise<unknown>) | undefined;
   const openRouter = async (
@@ -69,16 +62,13 @@ export async function checkModelPriceRefresh(
       return Response.json({ data: [] });
     }
     await meanwhile?.();
-    return Response.json({
-      data: shipped.map(([id, { pricing, listedPricing }]) => ({
-        id,
-        pricing: listedAs(
-          id === moved
-            ? { ...pricing, inputCentsPerMillion: dearer }
-            : (listedPricing ?? pricing),
-        ),
-      })),
-    });
+    return new Response(
+      JSON.stringify(
+        openRouterListing(shipped, { [moved]: dearer }),
+        (key, value: unknown) => (key === dropped ? undefined : value),
+      ),
+      { headers: { 'content-type': 'application/json' } },
+    );
   };
   const row = async () => {
     const [stored] = await sql<
@@ -158,8 +148,22 @@ export async function checkModelPriceRefresh(
       JSON.stringify({ failedLater, kept, price: price() }),
     );
 
-    // Another process stores a reading an hour newer while this one reads.
     answers = true;
+    dropped = 'input_cache_read';
+    const refused = await refreshModelPrices(sql, { manual: true });
+    dropped = undefined;
+    const keptAgain = await row();
+    record(
+      'model prices: a list without its prices for cached input is not believed, and the last good one stays in use [PROV-R7]',
+      refused === 'failed' &&
+        keptAgain?.capturedAtMs === kept?.capturedAtMs &&
+        keptAgain?.input === dearer &&
+        /moved \d+ of \d+ prices/.test(keptAgain.error ?? '') &&
+        price() === dearer,
+      JSON.stringify({ refused, keptAgain, price: price() }),
+    );
+
+    // Another process stores a reading an hour newer while this one reads.
     const newer = Date.now() + HOUR;
     meanwhile = () => sql`
       UPDATE app.model_price_snapshots

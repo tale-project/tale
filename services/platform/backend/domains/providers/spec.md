@@ -74,12 +74,16 @@ An installation starts with the prices its version shipped with. Once a day Tale
 OpenRouter's public price list and the shipped models' own pages there, and prices everything
 from then on with what it read: chats, limits, agents and the figures at OpenRouter's prices. A
 model is priced as its own vendor sells it, not as the cheapest host does. When a reading fails,
-the prices there are stay in use and it is tried again an hour later. A price that moved more
-than tenfold is not believed: the model keeps the one it had until a new version of Tale brings
-the new one. An owner, an admin or a developer can have the prices read at once.
+the prices there are stay in use and it is tried again an hour later. A price that rose tenfold
+or fell below a tenth is not believed: the model keeps the one it had until a new version of Tale
+brings the new one. What counts is what a call would be charged, and without a price of its own
+cached input is charged like any other. An owner, an admin or a developer can have the prices read
+at once.
 
 - **Example**: A vendor halves a model's price on Monday → from Tuesday on, Mia's chats with it
   cost half, without an upgrade of Tale.
+- **Example**: One day OpenRouter's list leaves out what cached input costs → Mia's long chats
+  still cost what they did the day before.
 
 ### PROV-R8 · Reading prices tells OpenRouter nothing about an organization
 

@@ -9,16 +9,27 @@
  * see it: the model keeps the price it had, and a new version of Tale brings
  * the new one (`bun run prices:update` shows every change it writes).
  *
+ * What moves is what a call is CHARGED, so a price that is missing from the
+ * reading counts as well: without its price for cached input a model charges
+ * every cached token in full, and a list that dropped that one field would
+ * make every long conversation several times as dear.
+ *
  * Pure: the snapshots are handed in.
  */
 
 import type { ModelPricing } from '@tale/shared/schemas/providers';
 
 import type { BookedPrice, PriceSnapshot } from './price-book';
+import { chargedPrices, type ChargedPrices } from './token-cost';
 
-/** Further than this, up or down, a price is doubted. The furthest one seen
- * between two readings is a cut to a fifth (2026-12). */
+/** A price this many times as dear is doubted, and one that fell further than
+ * that. The furthest move seen between two readings is a cut to a fifth
+ * (2026-12). Cached input most often sells at a tenth, so a model that loses
+ * its price for it is charged ten times as much, which is doubted, and one
+ * that is given such a price a tenth, which is believed. */
 const FURTHEST_MOVE = 10;
+/** Prices are decimals: 0.7 over 0.07 is a little less than ten. */
+const ROUNDING = 1e-9;
 /** With more of the known models doubted than this, the list is broken. */
 const MOST_DOUBTED = 0.1;
 
@@ -28,36 +39,72 @@ const PRICES = [
   'cacheReadCentsPerMillion',
   'cacheWriteCentsPerMillion',
   'cacheWrite1hCentsPerMillion',
-] as const satisfies readonly (keyof ModelPricing)[];
+] as const satisfies readonly (keyof ChargedPrices)[];
 
-type Prices = Pick<Partial<ModelPricing>, (typeof PRICES)[number]>;
-
-/** A free model may get any price; a paid one never turns free by itself. */
-function tooFar(before: Prices, after: Prices): boolean {
-  return PRICES.some((price) => {
-    const was = before[price];
-    const is = after[price];
-    if (was === undefined || is === undefined || was === 0) return false;
-    return is > was * FURTHEST_MOVE || is < was / FURTHEST_MOVE;
-  });
+/** A free model may get any price. */
+function tooDear(was: number, is: number): boolean {
+  return was > 0 && is / was > FURTHEST_MOVE - ROUNDING;
 }
 
-function jumped(before: BookedPrice, after: BookedPrice): boolean {
-  return (['pricing', 'vendorPricing', 'listedPricing'] as const).some(
-    (kind) => {
-      const was = before[kind];
-      const is = after[kind];
-      if (was === undefined || is === undefined) return false;
-      return (
-        tooFar(was, is) ||
-        (is.tiers ?? []).some((tier) => {
-          const same = was.tiers?.find(
-            (known) => known.abovePromptTokens === tier.abovePromptTokens,
-          );
-          return same !== undefined && tooFar(same, tier);
-        })
-      );
-    },
+/** A paid model never turns free by itself. */
+function tooCheap(was: number, is: number): boolean {
+  return was > 0 && is / was < 1 / FURTHEST_MOVE - ROUNDING;
+}
+
+/** Whether a prompt of any length would be charged at a price to doubt. */
+function doubtful(
+  was: ModelPricing,
+  is: ModelPricing,
+  doubt: (was: ChargedPrices, is: ChargedPrices) => boolean,
+): boolean {
+  const lengths = [was, is].flatMap((pricing) =>
+    (pricing.tiers ?? []).map((tier) => tier.abovePromptTokens + 1),
+  );
+  return [0, ...lengths].some((promptTokens) =>
+    doubt(chargedPrices(was, promptTokens), chargedPrices(is, promptTokens)),
+  );
+}
+
+function moved(was: ModelPricing, is: ModelPricing): boolean {
+  return doubtful(was, is, (before, after) =>
+    PRICES.some(
+      (price) =>
+        tooDear(before[price], after[price]) ||
+        tooCheap(before[price], after[price]),
+    ),
+  );
+}
+
+/** By its input and its output alone: a host that sells no cached input asks
+ * the full price for it, which can be fifty times the vendor's. */
+function farAbove(price: ModelPricing, other: ModelPricing): boolean {
+  return doubtful(
+    other,
+    price,
+    (its, own) =>
+      tooDear(its.inputCentsPerMillion, own.inputCentsPerMillion) ||
+      tooDear(its.outputCentsPerMillion, own.outputCentsPerMillion),
+  );
+}
+
+/**
+ * Whether one of an entry's prices is to be doubted. The vendor's own is
+ * written down only where OpenRouter sells below it.
+ *
+ * The listed price is that of whichever host heads OpenRouter's list that
+ * day. Some ask a fifteenth of what the vendor does, and tomorrow another one
+ * is there, so it is held against the vendor's price rather than against
+ * yesterday's, and doubted only far above it. One far below does little harm:
+ * a call through OpenRouter is booked at what OpenRouter says it charged.
+ */
+function jumped(was: BookedPrice, is: BookedPrice): boolean {
+  const listed = is.listedPricing;
+  return (
+    moved(was.pricing, is.pricing) ||
+    moved(was.vendorPricing ?? was.pricing, is.vendorPricing ?? is.pricing) ||
+    (listed !== undefined &&
+      farAbove(listed, is.pricing) &&
+      farAbove(listed, was.listedPricing ?? was.pricing))
   );
 }
 
@@ -93,7 +140,7 @@ export function withoutPriceJumps(
   );
   if (doubted.length > known * MOST_DOUBTED) {
     throw new Error(
-      `OpenRouter's list moved ${doubted.length} of ${known} prices more than ${FURTHEST_MOVE} times over; keeping the prices there are`,
+      `OpenRouter's list moved ${doubted.length} of ${known} prices ${FURTHEST_MOVE} times over or further; keeping the prices there are`,
     );
   }
   return { snapshot: { ...reading, models }, doubted };

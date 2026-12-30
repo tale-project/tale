@@ -32,6 +32,9 @@ export interface TokenCounts {
 
 type TokenPrices = Omit<ModelPricing, 'tiers' | 'imageInputCentsPerMillion'>;
 
+/** What each kind of token is charged, with no price left open. */
+export type ChargedPrices = Required<TokenPrices>;
+
 /** The prices of a call with this many prompt tokens: the base ones, with
  * whatever the longest tier the prompt reaches changes. */
 function pricesForPrompt(
@@ -53,6 +56,25 @@ function pricesForPrompt(
   return { ...pricing, ...prices };
 }
 
+/** What a call with this many prompt tokens is charged, kind by kind. A share
+ * with no price of its own bills at the input rate; an hour-long write with
+ * none bills as an ordinary write. */
+export function chargedPrices(
+  pricing: ModelPricing,
+  promptTokens: number,
+): ChargedPrices {
+  const prices = pricesForPrompt(pricing, promptTokens);
+  const input = prices.inputCentsPerMillion;
+  const write = prices.cacheWriteCentsPerMillion ?? input;
+  return {
+    inputCentsPerMillion: input,
+    outputCentsPerMillion: prices.outputCentsPerMillion,
+    cacheReadCentsPerMillion: prices.cacheReadCentsPerMillion ?? input,
+    cacheWriteCentsPerMillion: write,
+    cacheWrite1hCentsPerMillion: prices.cacheWrite1hCentsPerMillion ?? write,
+  };
+}
+
 /** A count as the formula may use it: a payload that reports a negative or
  * unreadable share must not bill negative tokens. */
 function share(value: number | undefined, whole: number): number {
@@ -60,22 +82,18 @@ function share(value: number | undefined, whole: number): number {
   return Math.min(Math.max(value, 0), whole);
 }
 
-function centsAt(tokens: TokenCounts, prices: TokenPrices): number {
+function centsAt(tokens: TokenCounts, prices: ChargedPrices): number {
   const cached = share(tokens.cachedInputTokens, tokens.inputTokens);
   const written = share(
     tokens.cacheWriteInputTokens,
     tokens.inputTokens - cached,
   );
   const writtenForAnHour = share(tokens.cacheWrite1hInputTokens, written);
-  const input = prices.inputCentsPerMillion;
-  // A share with no price of its own bills at the input rate; an hour-long
-  // write with none bills as an ordinary write.
-  const write = prices.cacheWriteCentsPerMillion ?? input;
   const cents =
-    ((tokens.inputTokens - cached - written) * input +
-      cached * (prices.cacheReadCentsPerMillion ?? input) +
-      (written - writtenForAnHour) * write +
-      writtenForAnHour * (prices.cacheWrite1hCentsPerMillion ?? write) +
+    ((tokens.inputTokens - cached - written) * prices.inputCentsPerMillion +
+      cached * prices.cacheReadCentsPerMillion +
+      (written - writtenForAnHour) * prices.cacheWriteCentsPerMillion +
+      writtenForAnHour * prices.cacheWrite1hCentsPerMillion +
       tokens.outputTokens * prices.outputCentsPerMillion) /
     1_000_000;
   // Rounded to a millionth of a cent: the doubles the rates produce carry
@@ -96,7 +114,7 @@ export function tokenCostCents(
   pricing: ModelPricing | undefined,
 ): number {
   if (pricing === undefined) return 0;
-  return centsAt(tokens, pricesForPrompt(pricing, tokens.inputTokens));
+  return centsAt(tokens, chargedPrices(pricing, tokens.inputTokens));
 }
 
 /** One call, with what its provider said it charged for it. */
@@ -154,7 +172,7 @@ export function summedTokenCostCents(
   pricing: ModelPricing | undefined,
 ): number {
   if (pricing === undefined) return 0;
-  return centsAt(tokens, pricing);
+  return centsAt(tokens, chargedPrices(pricing, 0));
 }
 
 /** Two sets of counts added up; a share neither side knows stays unknown. */
