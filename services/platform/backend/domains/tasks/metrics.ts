@@ -55,15 +55,17 @@ import { assertTaskReadable } from './service.ts';
 const PROJECT_METRICS_MAX_SCAN = 100_000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+const OPEN_STATUSES = [
+  'backlog',
+  'todo',
+  'in_progress',
+  'in_review',
+] as const satisfies readonly (keyof OpenTasks)[];
+
 function isOpenStatus(
   value: string | null | undefined,
 ): value is keyof OpenTasks {
-  return (
-    value === 'backlog' ||
-    value === 'todo' ||
-    value === 'in_progress' ||
-    value === 'in_review'
-  );
+  return OPEN_STATUSES.some((status) => status === value);
 }
 
 /** A task as the fold reads it (every project task, newest first). */
@@ -181,6 +183,117 @@ function cycleStartOf(
 }
 
 /**
+ * The board as each day ended: open tasks by status, the overdue and the
+ * stale ones among them. Every task is walked back from its current state
+ * through its own status and archive changes, the newest first, and each
+ * stretch between two of them is counted by the days it covers, not day by
+ * day: a year of a large project is one pass over its tasks and changes.
+ */
+function countBoard(
+  sources: ProjectMetricsSources,
+  days: readonly ProjectDay[],
+): void {
+  const first = days[0];
+  if (first === undefined) return;
+  const start = dayStart(first.day);
+  const count = days.length;
+  /** The first day that ends after this moment; `count` for none here. */
+  const dayOf = (at: number) =>
+    Math.min(count, Math.max(0, Math.floor((at - start) / DAY_MS)));
+  /** Per figure, how many tasks more or fewer count from a day on. */
+  const steps = () => new Int32Array(count + 1);
+  const open = {
+    backlog: steps(),
+    todo: steps(),
+    in_progress: steps(),
+    in_review: steps(),
+  } satisfies Record<keyof OpenTasks, Int32Array>;
+  const overdue = steps();
+  const stale = steps();
+  const cover = (figure: Int32Array, from: number, to: number) => {
+    if (from >= to) return;
+    figure[from] = (figure[from] ?? 0) + 1;
+    figure[to] = (figure[to] ?? 0) - 1;
+  };
+
+  const changes = new Map<string, MetricsActivityRow[]>();
+  for (const change of sources.activity
+    .filter((row) =>
+      ['status.changed', 'archived', 'restored'].includes(row.action),
+    )
+    .toSorted((a, b) => b.createdAt - a.createdAt)) {
+    const own = changes.get(change.taskId);
+    if (own === undefined) changes.set(change.taskId, [change]);
+    else own.push(change);
+  }
+
+  for (const task of sources.tasks) {
+    const own = changes.get(task.id) ?? [];
+    const moves = own.filter((change) => change.action === 'status.changed');
+    const born = dayOf(task.createdAt);
+    const due = task.dueDate === null ? count : dayOf(task.dueDate);
+    const archivedFrom =
+      task.archivedAt === null ? count : dayOf(task.archivedAt);
+    let status: string = task.status;
+    let undone = 0;
+    /** Unknown until an archive or a restore is undone: up to there, the
+     * task's own stamp says since when it is archived. */
+    let archived: boolean | undefined;
+    let until = count;
+    for (let i = 0; i <= own.length; i += 1) {
+      // The change this stretch began with; none for the one before them all.
+      const change = own[i];
+      const since = change === undefined ? 0 : dayOf(change.createdAt);
+      const from = Math.max(since, born);
+      const to =
+        archived === undefined
+          ? Math.min(until, archivedFrom)
+          : archived
+            ? 0
+            : until;
+      if (isOpenStatus(status)) {
+        cover(open[status], from, to);
+        cover(overdue, Math.max(from, due), to);
+        if (status === 'in_progress') {
+          // No scanned change on the task: the row's own stamp is exact.
+          // Every scanned change undone: the real last move predates the
+          // scan, and the creation is a lower bound that answers "stale" the
+          // same way.
+          const lastMove =
+            moves[undone]?.createdAt ??
+            (moves.length === 0
+              ? (task.statusChangedAt ?? task.createdAt)
+              : task.createdAt);
+          // A whole day without a move: from the second day's end on.
+          const idle = Math.floor((lastMove - start) / DAY_MS) + 1;
+          cover(stale, Math.max(from, idle), to);
+        }
+      }
+      if (change === undefined) break;
+      until = since;
+      if (change.action === 'status.changed') {
+        undone += 1;
+        if (change.fromValue !== null) status = change.fromValue;
+      } else {
+        archived = !(archived ?? task.archivedAt !== null);
+      }
+    }
+  }
+
+  const running = { ...first.open, overdue: 0, stale: 0 };
+  for (const [i, day] of days.entries()) {
+    for (const status of OPEN_STATUSES) {
+      running[status] += open[status][i] ?? 0;
+      day.open[status] = running[status];
+    }
+    running.overdue += overdue[i] ?? 0;
+    running.stale += stale[i] ?? 0;
+    day.overdue = running.overdue;
+    day.stale = running.stale;
+  }
+}
+
+/**
  * Fold the loaded sources into the range's days and the days before it. Pure:
  * the range is an argument, so the fold is testable without a clock or a
  * database. Rows outside both (a source read up to now, for the replay) are
@@ -265,71 +378,7 @@ export function foldProjectTaskMetrics(
     if (day !== undefined) day.questions += 1;
   }
 
-  // ---- the board as each day ended: status and archive changes undone ----
-  // Newest first: walking the days from the last back, every change stamped
-  // at or after a day's end is undone (the task returns to its `from` status)
-  // before that day is counted.
-  const changes = sources.activity
-    .filter((row) =>
-      ['status.changed', 'archived', 'restored'].includes(row.action),
-    )
-    .sort((a, b) => b.createdAt - a.createdAt);
-  const changesByTask = new Map<string, MetricsActivityRow[]>();
-  for (let i = changes.length - 1; i >= 0; i--) {
-    const change = changes[i];
-    if (change === undefined || change.action !== 'status.changed') continue;
-    const own = changesByTask.get(change.taskId);
-    if (own === undefined) changesByTask.set(change.taskId, [change]);
-    else own.push(change);
-  }
-  const state = new Map<string, string>();
-  for (const task of sources.tasks) state.set(task.id, task.status);
-  const archiveState = new Map<string, boolean>();
-  const undone = new Map<string, number>();
-  let cursor = 0;
-  for (const day of [...days.values()].toReversed()) {
-    const end = dayStart(day.day) + DAY_MS;
-    while (cursor < changes.length) {
-      const change = changes[cursor];
-      if (change === undefined || change.createdAt < end) break;
-      cursor += 1;
-      if (change.action === 'archived' || change.action === 'restored') {
-        const archived =
-          archiveState.get(change.taskId) ??
-          tasks.get(change.taskId)?.archivedAt != null;
-        archiveState.set(change.taskId, !archived);
-        continue;
-      }
-      if (change.fromValue !== null) state.set(change.taskId, change.fromValue);
-      undone.set(change.taskId, (undone.get(change.taskId) ?? 0) + 1);
-    }
-    for (const task of sources.tasks) {
-      if (task.createdAt >= end) continue;
-      const archived =
-        archiveState.get(task.id) ??
-        (task.archivedAt !== null && task.archivedAt < end);
-      if (archived) continue;
-      const status = state.get(task.id);
-      if (!isOpenStatus(status)) continue;
-      day.open[status] += 1;
-      if (task.dueDate !== null && task.dueDate < end) day.overdue += 1;
-      if (status === 'in_progress') {
-        const own = changesByTask.get(task.id) ?? [];
-        const kept = own.length - (undone.get(task.id) ?? 0);
-        const lastKept = kept > 0 ? own[kept - 1] : undefined;
-        // No scanned change on the task: the row's own stamp is exact. Every
-        // scanned change undone: the real last move predates the scan, and
-        // the creation is a lower bound that answers "stale" the same way.
-        const lastMove =
-          lastKept !== undefined
-            ? lastKept.createdAt
-            : own.length === 0
-              ? (task.statusChangedAt ?? task.createdAt)
-              : task.createdAt;
-        if (lastMove < end - DAY_MS) day.stale += 1;
-      }
-    }
-  }
+  countBoard(sources, [...days.values()]);
   return { series: [...days.values()], previous: sumOf([...earlier.values()]) };
 }
 

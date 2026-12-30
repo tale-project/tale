@@ -112,6 +112,14 @@ export const RATE_LIMITS = {
   // list for the whole deployment, whoever asks.
   'provider:price-refresh': { kind: 'fixed window', rate: 6, period: HOUR },
 
+  // One project's metrics fold up to two years of its tasks and changes, for
+  // anyone who can read the project.
+  'metrics:project': {
+    kind: 'token bucket',
+    rate: 60,
+    period: MINUTE,
+    capacity: 60,
+  },
   // A PDF report of the metrics reads up to two years of usage, chats, runs
   // and tasks at once.
   'metrics:report': {

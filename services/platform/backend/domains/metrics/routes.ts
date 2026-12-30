@@ -9,6 +9,7 @@ import { rateLimitedResponse } from '../../lib/rate-limit-response.ts';
 import {
   checkUserRateLimit,
   RateLimitExceededError,
+  type RateLimitName,
 } from '../../lib/rate-limit.ts';
 import { getOrgUsageMetricsPg } from '../governance/usage-metrics.ts';
 import { getProjectAuthContext, ProjectError } from '../projects/service.ts';
@@ -86,6 +87,22 @@ export function createMetricsRoutes(deps: {
     readMetricsOptions(deps.sql, c.get('orgId'), range),
   );
 
+  /** Counts one read of the person's against a rule: the answer to give when
+   * they have had too many, or nothing. */
+  const charge = async (
+    c: Context<OrgEnv>,
+    rule: RateLimitName,
+  ): Promise<Response | null> => {
+    try {
+      await checkUserRateLimit(deps.sql, rule, c.get('sessionBundle').user.id);
+      return null;
+    } catch (error) {
+      if (error instanceof RateLimitExceededError)
+        return rateLimitedResponse(c, error);
+      throw error;
+    }
+  };
+
   /** A project that is gone, or not the reader's to see, is a refusal and not
    * a fault. */
   const refusalOf = (c: Context<OrgEnv>, error: unknown): Response => {
@@ -101,6 +118,8 @@ export function createMetricsRoutes(deps: {
   app.get('/projects/:projectId', async (c) => {
     const query = readPageQuery(c);
     if (query instanceof Response) return query;
+    const limited = await charge(c, 'metrics:project');
+    if (limited) return limited;
     try {
       return c.json(
         await getProjectTaskMetrics(
@@ -120,17 +139,8 @@ export function createMetricsRoutes(deps: {
     if (denied) return denied;
     const query = readReportQuery(c);
     if (query instanceof Response) return query;
-    try {
-      await checkUserRateLimit(
-        deps.sql,
-        'metrics:report',
-        c.get('sessionBundle').user.id,
-      );
-    } catch (error) {
-      if (error instanceof RateLimitExceededError)
-        return rateLimitedResponse(c, error);
-      throw error;
-    }
+    const limited = await charge(c, 'metrics:report');
+    if (limited) return limited;
     try {
       return await sendMetricsReport(deps.sql, await projectAuth(c), query);
     } catch (error) {
