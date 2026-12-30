@@ -82,7 +82,7 @@ export function workspaceManifests(root: string): Manifest[] {
 }
 
 /** The manifests a root-install closure needs, starting from `seeds`. */
-export function requiredManifests(
+function requiredManifests(
   manifests: readonly Manifest[],
   seeds: readonly string[],
 ): string[] {

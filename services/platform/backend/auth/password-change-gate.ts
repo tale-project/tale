@@ -25,7 +25,7 @@ import { authRequestCache, type PasswordFacts } from './request-cache.ts';
  * one that does not).
  */
 
-export const PASSWORD_CHANGE_REQUIRED_MESSAGE =
+const PASSWORD_CHANGE_REQUIRED_MESSAGE =
   'Your password must be changed before you can continue';
 
 /** The app endpoints the change takes, as `METHOD path`. */

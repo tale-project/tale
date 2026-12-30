@@ -66,7 +66,7 @@ export async function listTeamDirectory(
  * restriction on the wrong one (2026-09-26 evaluation, E-01); SSO group sync
  * and SCIM already looked teams up by `lower("name")`.
  */
-export function teamNameKey(name: string): string {
+function teamNameKey(name: string): string {
   return name.trim().replaceAll(/\s+/g, ' ').toLowerCase();
 }
 
