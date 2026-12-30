@@ -601,7 +601,7 @@ describe('runTurn — the happy path', () => {
     expect(unpriced.usage.costEstimateCents).toBeUndefined();
   });
 
-  it('stamps what the provider said it charged, over a price of ours', async () => {
+  it('stamps what the provider said it charged where there is no price here', async () => {
     const charging: ModelCall = async function* stream() {
       yield {
         text: 'answer',
@@ -613,7 +613,6 @@ describe('runTurn — the happy path', () => {
         },
       };
     };
-    // The default model has no price here; the charge needs none.
     const d = deps({ model: charging });
     const outcome = await runTurn(request(), d.deps);
     if (outcome.status !== 'completed') throw new Error('expected completion');
@@ -622,6 +621,39 @@ describe('runTurn — the happy path', () => {
       { inputTokens: 1000, outputTokens: 200, chargedUsd: 0.0123 },
     ]);
   });
+
+  it.each([
+    ['openrouter', 1.23],
+    // 1,000 × 100 + 200 × 200 cents per million.
+    ['my-gateway', 0.14],
+  ])(
+    'stamps the cost of a priced model at %s as the ledger books it',
+    async (provider, cents) => {
+      const model: ModelCall = async function* stream() {
+        yield {
+          text: 'answer',
+          usage: {
+            inputTokens: 1000,
+            outputTokens: 200,
+            totalTokens: 1200,
+            chargedUsd: 0.0123,
+          },
+        };
+      };
+      const priced = modelCatalogEntrySchema.parse({
+        ...MODEL,
+        provider,
+        pricing: { inputCentsPerMillion: 100, outputCentsPerMillion: 200 },
+      });
+      const outcome = await runTurn(
+        request({ model: priced }),
+        deps({ model }).deps,
+      );
+      if (outcome.status !== 'completed')
+        throw new Error('expected completion');
+      expect(outcome.usage.costEstimateCents).toBe(cents);
+    },
+  );
 
   it('prices each round at its own prompt’s length, never the sum of them', async () => {
     const tiered = modelCatalogEntrySchema.parse({

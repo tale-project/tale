@@ -34,10 +34,11 @@ dimension its column is `NULL`, which means not recorded, never none (`{}`).
   to it where its answer is read (`core/chat/stream_decode.ts`, `lib/harnesses/parsers/`).
   `estimated_tokens` are the ones Tale counted itself, because a call ended before its provider
   reported any.
-- **`cost_estimate_cents`** is what the calls cost the organization: the provider's own charge
-  where the answer reports one (OpenRouter), else each call's tokens at the serving provider's
-  catalog price, 0 on a subscription. One formula, `lib/shared/pricing/token-cost.ts`, prices
-  every lane, one call at a time: a long prompt can be dearer, and a sum of short ones is not one.
+- **`cost_estimate_cents`** is what the calls cost the organization: OpenRouter's own charge, which
+  comes with its answer, else each call's tokens at the serving provider's catalog price, 0 on a
+  subscription. A charge another provider reports counts only where it has no price for the model:
+  it may be in a unit of its own. One formula, `lib/shared/pricing/token-cost.ts`, prices every
+  lane, one call at a time: a long prompt can be dearer, and a sum of short ones is not one.
 - **`list_cost_cents`** is what the same tokens cost through OpenRouter at that moment, whoever
   served them (`GOV-R25`): `lib/shared/pricing/price-book.ts` finds the model there, and prices it
   at its own vendor's endpoint rather than at the cheapest host's. `unpriced_tokens` are the ones

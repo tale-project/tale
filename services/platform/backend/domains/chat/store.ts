@@ -808,16 +808,15 @@ export async function catalogPricingOf(
 }
 
 /**
- * What one call cost in cents: the provider's own charge where it reported
- * one, else its tokens at the serving connector's catalog price — through the
- * ONE cost formula the pipeline also stamps on the message
- * (`lib/shared/pricing/token-cost.ts`).
+ * What one call cost in cents: OpenRouter's own charge, else its tokens at the
+ * serving connector's catalog price — through the ONE cost formula the
+ * pipeline also stamps on the message (`lib/shared/pricing/token-cost.ts`).
  */
 export async function estimateTurnCostCents(
   sql: Sql,
   call: PricedModel & CallUsage,
 ): Promise<number> {
-  return callCostCents(call, await catalogPricingOf(sql, call));
+  return callCostCents(call, await catalogPricingOf(sql, call), call.provider);
 }
 
 /** The usage ledger: the governance period-bucket aggregates
@@ -840,6 +839,7 @@ export function createPgUsageLedger(sql: Sql): UsageLedger {
         const costEstimateCents = sumCallCostCents(
           entry.calls,
           await catalogPricingOf(sql, entry),
+          entry.provider,
         );
         const tokens = entry.calls.reduce<TokenCounts>(addTokenCounts, {
           inputTokens: 0,

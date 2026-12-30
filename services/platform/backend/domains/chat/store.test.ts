@@ -164,6 +164,18 @@ describe('estimateTurnCostCents', () => {
     expect(getProviderCatalog).toHaveBeenCalledWith(OPENROUTER);
   });
 
+  it('takes what OpenRouter charged over the catalog, and the catalog over what any other provider reports', async () => {
+    const { sql } = capturingSql();
+    const charged = { ...ENTRY, ...CALL, chargedUsd: 1.5 };
+    await expect(estimateTurnCostCents(sql, charged)).resolves.toBe(150);
+    resolveProvidersForOrg.mockReturnValue([
+      { ...OPENROUTER, name: 'my-gateway' },
+    ]);
+    await expect(
+      estimateTurnCostCents(sql, { ...charged, provider: 'my-gateway' }),
+    ).resolves.toBe(200);
+  });
+
   it('prices the reported cache hits at the catalog cache-hit rate', async () => {
     const { sql } = capturingSql();
     // 1M input of which 900k were prompt-cache hits, 10k output:

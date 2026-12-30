@@ -187,25 +187,41 @@ describe('addTokenCounts', () => {
 describe('callCostCents', () => {
   const call = { inputTokens: 1_000_000, outputTokens: 0 };
 
-  it('takes the provider’s own charge over a price of ours', () => {
-    expect(callCostCents({ ...call, chargedUsd: 2.5 }, price(300, 1500))).toBe(
+  const costAt = (
+    provider: string,
+    chargedUsd: number | undefined,
+    pricing = price(300, 1500) as ReturnType<typeof price> | undefined,
+  ) =>
+    callCostCents(
+      { ...call, ...(chargedUsd !== undefined ? { chargedUsd } : {}) },
+      pricing,
+      provider,
+    );
+
+  it('takes what OpenRouter charged over a price of ours', () => {
+    expect(costAt('openrouter', 2.5)).toBe(250);
+    expect(callCostCents({ ...call, chargedUsd: 2.5 }, undefined, 'x')).toBe(
       250,
     );
-    expect(callCostCents({ ...call, chargedUsd: 2.5 }, undefined)).toBe(250);
+  });
+
+  it('takes the price a provider has over what its reply reports, in whatever unit', () => {
+    // 300 cents of tokens, reported as cents: a hundred times too much.
+    expect(costAt('my-gateway', 300)).toBe(300);
+    // One set to cost nothing costs nothing.
+    expect(costAt('my-gateway', 2.5, price(0, 0))).toBe(0);
   });
 
   it('works the price out where none is reported', () => {
-    expect(callCostCents(call, price(300, 1500))).toBe(300);
-    expect(callCostCents(call, undefined)).toBe(0);
+    expect(costAt('openrouter', undefined)).toBe(300);
+    expect(callCostCents(call, undefined, 'my-gateway')).toBe(0);
   });
 
   it('believes a reported zero only where no price says otherwise', () => {
     // A gateway that knows no price for a model reports 0 for every call.
-    expect(callCostCents({ ...call, chargedUsd: 0 }, price(300, 1500))).toBe(
-      300,
-    );
-    expect(callCostCents({ ...call, chargedUsd: 0 }, price(0, 0))).toBe(0);
-    expect(callCostCents({ ...call, chargedUsd: 0 }, undefined)).toBe(0);
+    expect(costAt('openrouter', 0)).toBe(300);
+    expect(costAt('openrouter', 0, price(0, 0))).toBe(0);
+    expect(callCostCents({ ...call, chargedUsd: 0 }, undefined, 'x')).toBe(0);
   });
 
   it('adds several calls up, each at its own price', () => {
@@ -218,7 +234,7 @@ describe('callCostCents', () => {
         },
       ],
     });
-    // Two short prompts, one long one, and one the provider priced itself.
+    // Two short prompts, one long one, and one OpenRouter said the price of.
     expect(
       sumCallCostCents(
         [
@@ -228,6 +244,7 @@ describe('callCostCents', () => {
           { inputTokens: 300_000, outputTokens: 0, chargedUsd: 0.01 },
         ],
         tiered,
+        'openrouter',
       ),
     ).toBe(15 + 15 + 60 + 1);
   });

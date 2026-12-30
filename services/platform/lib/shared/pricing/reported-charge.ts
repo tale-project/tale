@@ -1,8 +1,8 @@
 /**
  * What a provider says a reply cost, read off the reply's `usage`. OpenRouter
  * reports the amount it billed with every answer, and a gateway that prices
- * its calls (Bifrost) relays one: a provider's own charge is the cost, and
- * beats any price × tokens worked out here.
+ * its calls (Bifrost) relays one. Which word is the cost is decided where the
+ * call is priced (`callCostCents` in `token-cost.ts`).
  */
 
 import { isRecord } from '../../utils/type-utils';

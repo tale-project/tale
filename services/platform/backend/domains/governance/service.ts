@@ -219,8 +219,8 @@ export type UsageBilling = 'metered' | 'subscription';
 export interface UsageLedgerEntryInput extends TokenCounts {
   organizationId: string;
   userId: string;
-  /** What the call cost the organization: the provider's own charge where it
-   * reports one, else its price for these tokens; 0 on a subscription. */
+  /** What the call cost the organization (`callCostCents`); 0 on a
+   * subscription. */
   costEstimateCents: number;
   /** The calls the counts add up, when the lane knows them: a long prompt is
    * dearer, so what they cost through OpenRouter is worked out call by call.

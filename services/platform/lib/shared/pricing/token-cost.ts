@@ -105,29 +105,40 @@ export interface CallUsage extends TokenCounts {
   chargedUsd?: number;
 }
 
+/** Bills each call by itself, in US dollars, and says with the answer how
+ * much: routing, fees and discounts are in it, which no price list shows. */
+const BILLS_EACH_CALL = 'openrouter';
+
 /**
- * What ONE call cost the organization, in cents: the provider's own charge
- * where the reply reported one, else its tokens at the provider's price. A
- * reported zero is believed only where no price says otherwise: a gateway
- * that knows no price for a model reports 0 for every call of it.
+ * What ONE call cost the organization, in cents. OpenRouter's own charge is
+ * the cost. At any other provider it is the call's tokens at the price the
+ * provider has here, and a charge the reply reports is taken only where there
+ * is no such price: an endpoint may count in credits of its own, or in another
+ * currency, and a price somebody set is what they mean to be charged. A
+ * reported zero is believed only where no price says otherwise: a gateway that
+ * knows no price for a model reports 0 for every call of it.
  */
 export function callCostCents(
   call: CallUsage,
   pricing: ModelPricing | undefined,
+  provider: string,
 ): number {
   const priced = tokenCostCents(call, pricing);
   const charged = call.chargedUsd;
   if (charged === undefined || (charged === 0 && priced > 0)) return priced;
+  if (pricing !== undefined && provider !== BILLS_EACH_CALL) return priced;
   return Math.round(charged * 100 * 1e6) / 1e6;
 }
 
-/** What several calls cost the organization, each at its own price. */
+/** What several calls to one provider cost the organization, each at its own
+ * price. */
 export function sumCallCostCents(
   calls: readonly CallUsage[],
   pricing: ModelPricing | undefined,
+  provider: string,
 ): number {
   const cents = calls.reduce(
-    (sum, call) => sum + callCostCents(call, pricing),
+    (sum, call) => sum + callCostCents(call, pricing, provider),
     0,
   );
   return Math.round(cents * 1e6) / 1e6;

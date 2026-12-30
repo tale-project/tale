@@ -372,7 +372,14 @@ export function automationLlmCall(
         sessionId: admission.sessionId,
         execId: admission.execId,
         usage: reported
-          ? { ...countsOf(usage), cents: callCostCents(usage, model.pricing) }
+          ? {
+              ...countsOf(usage),
+              cents: callCostCents(
+                usage,
+                model.pricing,
+                model.target.providerSlug,
+              ),
+            }
           : null,
       });
     };

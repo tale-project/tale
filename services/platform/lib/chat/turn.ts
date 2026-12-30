@@ -1321,12 +1321,12 @@ interface RoundUsage {
 }
 
 /** The counts a turn stamps for its rounds, and what they cost: each round
- * at what its provider said it charged, else at the catalog price for ITS
- * prompt — the way the ledger prices the same calls. The finish reason,
- * timings and the step-limit flag are the settle's to add. */
+ * by itself, at the price for ITS prompt — the way the ledger prices the same
+ * calls (`callCostCents`). The finish reason, timings and the step-limit flag
+ * are the settle's to add. */
 function summedUsage(
   rounds: readonly RoundUsage[],
-  pricing: ModelCatalogEntry['pricing'] | undefined,
+  { pricing, provider }: Pick<ModelCatalogEntry, 'pricing' | 'provider'>,
 ): TurnUsage {
   const sum = rounds.reduce<TokenCounts>(
     (total, round) => addTokenCounts(total, round.call),
@@ -1353,6 +1353,7 @@ function summedUsage(
           costEstimateCents: sumCallCostCents(
             rounds.map((round) => round.call),
             pricing,
+            provider,
           ),
         }
       : {}),
@@ -2238,7 +2239,7 @@ export async function runTurn(
             ? 'length'
             : streamed.finishReason;
     const usage: TurnUsage = {
-      ...summedUsage(rounds, request.model.pricing),
+      ...summedUsage(rounds, request.model),
       ...(toolRounds >= maxToolRounds ? { stepLimitHit: true } : {}),
       ...(request.workToolsUnavailable !== undefined
         ? { workToolsUnavailable: request.workToolsUnavailable }
@@ -2364,7 +2365,7 @@ export async function runTurn(
       }
       if (rounds.length > 0) {
         consumed = {
-          ...summedUsage(rounds, request.model.pricing),
+          ...summedUsage(rounds, request.model),
           ...servingStamp(),
           ...(request.author !== undefined ? { agent: request.author } : {}),
         };

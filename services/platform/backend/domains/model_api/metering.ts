@@ -507,7 +507,7 @@ export function spendFactsOf(ending: ModelApiEnding): ModelApiSpendFacts {
     if (usage === undefined || usage.inputTokens + usage.outputTokens === 0) {
       return NO_FACTS;
     }
-    const cents = callCostCents(usage, model.pricing);
+    const cents = callCostCents(usage, model.pricing, model.providerSlug);
     return {
       ...NO_FACTS,
       expectedCents: cents > 0 ? cents : null,

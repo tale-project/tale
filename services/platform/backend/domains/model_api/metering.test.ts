@@ -461,10 +461,11 @@ describe('spendFactsOf', () => {
     });
   });
 
-  it('takes the provider’s own charge over the catalog’s price', () => {
+  it('takes OpenRouter’s own charge over the catalog’s price', () => {
     expect(
       spendFactsOf({
         ...ending,
+        model: { ...ending.model, providerSlug: 'openrouter' },
         outcome: {
           status: 'completed',
           usage: {
