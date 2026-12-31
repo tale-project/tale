@@ -25,6 +25,8 @@ import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 
+import { writeGenerated } from './write-generated';
+
 const CLI_ROOT = resolve(dirname(Bun.main), '..');
 const REPO_ROOT = resolve(CLI_ROOT, '../..');
 
@@ -176,9 +178,9 @@ async function main(): Promise<void> {
   );
   lines.push('');
   const outPath = join(CLI_ROOT, 'src', 'generated', 'raw-runtime.ts');
-  await Bun.write(outPath, lines.join('\n'));
+  const outcome = await writeGenerated(outPath, lines.join('\n'));
   console.log(
-    `Raw device runtime: ${names.length} files written to ${relative(CLI_ROOT, outPath)}`,
+    `${relative(CLI_ROOT, outPath)} ${outcome}\n  Raw device runtime: ${names.length} files`,
   );
 }
 
