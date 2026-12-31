@@ -1013,6 +1013,18 @@ those workflows. They fail a change when the generator crashes on a workflow, wh
 that adds, renames or removes one runs `bun tools/cli/scripts/forgejo-port.ts checks --write`),
 or when a composite action or a script the port names is renamed or removed.
 
+**Images** builds what a release builds, with Docker itself (`scripts/build-images.sh`,
+`bun run docker:check` on your machine), and keeps nothing, so it needs no credential. An image holds
+only what its `Dockerfile` copies and its own ignore list lets through: a file missing there fails no
+job that has the whole tree. A pull request builds all but two in Checks. Of the sandbox runtime it
+builds the stages with our sources, because the rest is some 2 GB of downloads, and the database's image
+is built and started by Backend integration. From an empty cache that took 257 seconds on a builder as
+big as the job's machine, with 2.5 GB of downloads, 4.2 GiB of memory and 16 GB of disk (December 2026).
+Every night at 01:00 UTC `images.yml` builds all of them complete and without a cache, because a
+download can break an image without a change of ours. A new service or stage goes on the list in
+`checks.yml`, or into `tools/cli/scripts/image-builds.test.ts` with the reason why it can wait for the
+night: that test fails until it has one of the two.
+
 **Isolated tests** (`isolated-tests.yml`) runs every night, an hour after E2E, and by hand. It gives the
 suites whose workers run many files a worker for every file again (`TALE_TEST_ISOLATE=true`). A
 package stays in a shared worker with whatever one file did to it, so code that leans on that passes
@@ -1020,9 +1032,9 @@ in Checks. No pull request waits for this run: red here and green in Checks on t
 such a case, and the workflow's header says what to do.
 
 **Scheduled runs** (`scheduled-runs.yml`) looks every morning at 06:30 UTC at the runs that were due
-since midnight: E2E and Isolated tests every night, Security on Monday, SAST on Tuesday. One that is
-not green, or never started, opens an issue. While that issue is open, every further such morning adds
-a comment to it. A workflow that gets a schedule needs a line in its table:
+since midnight: Images, E2E and Isolated tests every night, Security on Monday, SAST on Tuesday. One
+that is not green, or never started, opens an issue. While that issue is open, every further such
+morning adds a comment to it. A workflow that gets a schedule needs a line in its table:
 `tools/cli/scripts/scheduled-runs.test.ts` fails until it has one.
 
 **Every workflow gives Node five seconds for an address** (`NODE_OPTIONS` above its jobs). The runner
@@ -1039,9 +1051,9 @@ list, as a file under `.forgejo/checkouts/`):
 
 | The job…                                                             | Leaves out                                                                   | Moves  |
 | -------------------------------------------------------------------- | ---------------------------------------------------------------------------- | ------ |
-| opens no picture and no film: all but the five below                 | `*.avif`, `*.mp4`, `*.webm`, `*.webp` and the pictures in `design/sources/`  | 41 MB  |
+| opens no picture and no film: all but the six below                  | `*.avif`, `*.mp4`, `*.webm`, `*.webp` and the pictures in `design/sources/`  | 41 MB  |
 | opens the sites' pictures: static sites, isolated tests, screenshots | the pictures in `design/sources/` and the films of the docs                  | 102 MB |
-| opens the films of the docs too: Build and Unit (workspaces)         | the pictures in `design/sources/`                                            | 337 MB |
+| opens the films of the docs too: Build, Unit (workspaces), `images.yml` | the pictures in `design/sources/`                                            | 337 MB |
 
 - **Every text file comes**, captions, manifests and design files included, so the format, conflict,
   link and secret checks read what a whole checkout has. `lint:links` asks Git for the names of the

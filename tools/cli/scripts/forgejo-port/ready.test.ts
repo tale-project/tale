@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 
 import { BUILD_SERVICES, CI_JOBS, COMPOSE_SERVICES } from '../ci-ready';
 import {
+  FORGE_JOBS,
   judgeReadiness,
   parseRemoved,
   readInput,
@@ -52,7 +53,7 @@ function removedFor(workflow: Workflow): Record<string, JobResult> {
 /** A fully green pull request of one workflow, as `toJSON(needs)` of its ready job on Forgejo. */
 function greenNeeds(workflow: Workflow): Record<string, Job> {
   const needs: Record<string, Job> = {};
-  for (const id of CI_JOBS[workflow]) {
+  for (const id of [...CI_JOBS[workflow], ...(FORGE_JOBS[workflow] ?? [])]) {
     if (id in removedFor(workflow)) continue;
     needs[id] = { result: 'success', outputs: {} };
   }
@@ -178,6 +179,22 @@ describe('judgeReadiness', () => {
     expect(judgeReadiness(onPullRequest('checks', { needs })).passed).toBe(
       false,
     );
+  });
+
+  test('names a job only the forge has, and what became of it', () => {
+    const needs = greenNeeds('checks');
+    needs.images = { result: 'failure', outputs: {} };
+    const red = judgeReadiness(onPullRequest('checks', { needs }));
+    expect(red.reasons).toEqual(['images: expected success, got failure']);
+    expect(red.jobs).toContainEqual({
+      job: 'images',
+      result: 'failure',
+      policy: 'required',
+    });
+    delete needs.images;
+    expect(judgeReadiness(onPullRequest('checks', { needs })).reasons).toEqual([
+      'images: expected success, got missing',
+    ]);
   });
 
   test('does not hold a work-in-progress pull request: Forgejo refuses to merge one', () => {

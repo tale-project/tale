@@ -42,6 +42,7 @@ jobs:
           # The workflow, its weekday (1 is Monday, * every day), and what to do about a run that is not green.
           DUE: |
             e2e.yml * The policy in the workflow's header applies: a red run counts as a regression until somebody has shown that it is none.
+            images.yml * A release cannot be built until this is green. The log names the image and the step, and the workflow's header the command that repeats it.
             isolated-tests.yml * The workflow's header says what a red run means and what to do.
             sast.yml 2 `bun run lint:sast` runs the same scan on your machine.
             security.yml 1 An advisory that came out since the last merge turns this red without a change of ours. Take the version that fixes it. If there is none yet, the comments on the workflow's two jobs say how to accept the risk with a date.

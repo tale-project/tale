@@ -292,6 +292,7 @@
         "$TURBO_ROOT$/tools/plop/templates/service/react/package.json.hbs",
         "$TURBO_ROOT$/renovate.json",
         "$TURBO_ROOT$/scripts/bun-test-files.ts",
+        "$TURBO_ROOT$/scripts/build-images.sh",
         "$TURBO_ROOT$/.github/release-notes/**",
         "$TURBO_ROOT$/scripts/ci-task-cache.ts",
         "$TURBO_ROOT$/services/platform/tests/integration/lib/**",

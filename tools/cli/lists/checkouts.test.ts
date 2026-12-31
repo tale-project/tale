@@ -47,6 +47,7 @@ const OPEN_PICTURES = new Map<string, keyof typeof LEAVES_OUT>([
   ['checks.yml#test-workspaces', 'films'],
   ['docs-screenshots.yml#capture', 'pictures'],
   ['e2e.yml#static-sites', 'pictures'],
+  ['images.yml#images', 'films'],
   ['isolated-tests.yml#isolated-tests', 'pictures'],
 ]);
 
@@ -58,6 +59,10 @@ const COMMAND_AT_RUN_TIME = ['e2e.yml#static-sites'];
  * read, so this one says why they need no picture. Try a new one in such a
  * checkout before it gets a line (CI.md, "What a checkout brings"). */
 const NEEDS_NO_PICTURE = new Map([
+  [
+    'bash scripts/build-images.sh',
+    'copies pictures into stages it throws away',
+  ],
   ['bash tools/opengrep/run.sh', 'scans source text'],
   ['bun run "$BUILD_SCRIPT"', 'compiles the CLI'],
   ['bun run backend:integration', 'makes the files it stores itself'],

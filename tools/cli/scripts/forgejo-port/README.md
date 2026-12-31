@@ -24,9 +24,9 @@ and the generator is not run again. Until then it stays current with `.github/` 
 re-run, which is why it names no job or step that Tale edits daily: a workflow is ported by
 rules that find what to change from what it says.
 
-The cut-over is made (#5591). `.forgejo/workflows/docs-screenshots.yml`, `issue-labeler.yml`,
-`isolated-tests.yml` and `scheduled-runs.yml` have no source under `.github/`, so
-`generate --write --force` would delete them.
+The cut-over is made (#5591). `.forgejo/workflows/docs-screenshots.yml`, `images.yml`,
+`issue-labeler.yml`, `isolated-tests.yml` and `scheduled-runs.yml` have no source under `.github/`, so
+`generate --write --force` would delete them, and the job `images` of `checks.yml` with them.
 
 ## Commands
 
@@ -54,7 +54,7 @@ until `--force` is given.
 | Release candidate | the `candidate-source` and `candidate-gate` jobs, `run-name`, and every condition on them | the candidate runs are GitHub's dispatch, which only the release lane on GitHub receives |
 | Conditions | folded by what the port knows (the events the workflow has, the jobs it lost, the size of a matrix); a job or step that can never run is removed; a condition that called `always()`, `cancelled()`, `failure()` or `success()` still calls one when it folds to true | Forgejo evaluates `if` on the runner, so a skipped job still takes a runner; an `if:` that calls no status function waits for its `needs` to succeed |
 | Scope | the `ci-scope` step is replaced by what it answers when a run owes everything (below); Security runs on every pull request | the answer is then a function of the event, and the files a pull request touches need GitHub's API |
-| Readiness | each `CI ready (…)` job sets up the Bun of Tale's toolchain action (the manifest's `toolchain`: its pinned `oven-sh/setup-bun` and `bun-version` default) and runs `forgejo-port/ready.ts`, which hands a pull request's needs to Tale's own policy (`../ci-ready.ts`) | the check a pull request waits for is the one GitHub's pull request waits for; GitHub's version runs on `actions/github-script`, and the lane's machines hold no Bun |
+| Readiness | each `CI ready (…)` job sets up the Bun of Tale's toolchain action (the manifest's `toolchain`: its pinned `oven-sh/setup-bun` and `bun-version` default) and runs `forgejo-port/ready.ts`, which hands a pull request's needs to Tale's own policy (`../ci-ready.ts`) and requires what only the forge has (`FORGE_JOBS`) itself | the check a pull request waits for is the one GitHub's pull request waits for; GitHub's version runs on `actions/github-script`, and the lane's machines hold no Bun |
 | Services | `services:` become `docker run` steps on the loopback address; a service's `credentials` and `volumes` are not carried over and are reported as warnings | a runner in host mode never starts them |
 | Matrix | `strategy.job-total` is written as the number; rows whose runner the pool does not serve are removed | the runner leaves `job-total` empty, and a label it does not serve falls back to a Docker image instead of waiting |
 | Runner | a `runs-on` that takes its label from a repository variable (`vars.LINUX_RUNNER`, `vars.LINUX_TEST_RUNNER`), with or without the fork guard, is written as the label it falls back to, when the pool serves it | the label must be known when the file is generated, and a pull request from a fork is not validated on Forgejo |
@@ -86,7 +86,7 @@ fleet. A job runs natively on arm64; an amd64 program runs through Rosetta once 
 | Of | What the generated workflows need |
 | --- | --- |
 | Mirrors (the instance resolves `uses:` at itself) | `actions/checkout`, `actions/setup-node`, `aquasecurity/trivy-action`, `astral-sh/setup-uv`, `docker/bake-action`, `docker/build-push-action`, `docker/login-action`, `docker/setup-buildx-action`, `dorny/paths-filter`, `forgejo/download-artifact`, `forgejo/upload-artifact`, `oven-sh/setup-bun`; and the pins those actions resolve before a job starts: `aquasecurity/setup-trivy`, `actions/cache` |
-| Runner labels | `tale-ci` (the standard machine: 4 CPUs, 6 GiB of memory, 80 GiB of disk) and `tale-ci-large` (8 CPUs, 12 GiB, 150 GiB: Type check, whose Node heap is 8 GiB); a job that names a label no Mac offers waits for one |
+| Runner labels | `tale-ci` (the standard machine: 4 CPUs, 6 GiB of memory, 80 GiB of disk) and `tale-ci-large` (8 CPUs, 12 GiB, 150 GiB: Type check, whose Node heap is 8 GiB, and by night `images.yml`); a job that names a label no Mac offers waits for one |
 | Runner image | Node (JavaScript actions run in host mode), git, jq, Docker with buildx and compose, and passwordless `sudo` for the runner's user; each job sets up its own Bun |
 | amd64 programs | Rosetta, registered as the x86_64 `binfmt_misc` handler so containers use it too: the CLI's `linux` row runs its x64 binary, Checks' backend integration and docs screenshots build `tale-db` for `linux/amd64` and run the object store's amd64-only pin. Without it those jobs fail; every other job runs natively on arm64 |
 | Secrets of the repository | none: the lane holds no credential, and no ported workflow reads a secret but the job's own token |

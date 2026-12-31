@@ -142,6 +142,15 @@ Tale is a monorepo on Bun workspaces; every workspace script runs through
   back by digest, and a release publishes one OCI image index per service with
   `docker buildx imagetools create`, never `docker manifest`. The plop service templates scaffold
   the same, and `tools/cli/scripts/oci-image-metadata.test.ts` holds every part of it.
+- **An image holds a part of the tree** — what its `Dockerfile` copies and its own
+  `Dockerfile.dockerignore` lets through, so a file missing from it fails no test that has the whole
+  checkout. `bun run docker:check <image>` builds one as a release does and keeps nothing
+  (`<image>:<stage>` for a stage, no name for all of them). A pull request builds what runs our own
+  code (**Images** in Checks), the night every image without a cache (`images.yml`);
+  `tools/cli/scripts/image-builds.test.ts` fails for a stage that is on neither list. An image that
+  runs from source (the platform's, the spawner's) also follows its imports once while it is built,
+  so a missing file fails the build and not the first start: what such an image starts by path
+  instead of importing it goes into that `RUN`.
 - **Five manual layers, one shape** — `services/{platform,web,docs,ui-docs}/tests/manual/`
   and `tools/cli/tests/manual/` each carry the standard tree (`AGENTS.md` "Manual tests"), gated
   by `bun run lint:manual`; a unit that has none gets it from `bun run gen:manual`. Suites under

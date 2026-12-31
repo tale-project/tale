@@ -175,6 +175,7 @@ describe('the morning check over the scheduled runs', () => {
     expect(tuesday).toMatchObject({ exitCode: 0, stderr: '', written: [] });
     expect(tuesday.asked).toEqual([
       'e2e.yml',
+      'images.yml',
       'isolated-tests.yml',
       'sast.yml',
     ]);
@@ -183,7 +184,11 @@ describe('the morning check over the scheduled runs', () => {
       runs: green(WEDNESDAY),
     });
     expect(wednesday).toMatchObject({ exitCode: 0, written: [] });
-    expect(wednesday.asked).toEqual(['e2e.yml', 'isolated-tests.yml']);
+    expect(wednesday.asked).toEqual([
+      'e2e.yml',
+      'images.yml',
+      'isolated-tests.yml',
+    ]);
   });
 
   test.each(['failure', 'cancelled', 'running', 'waiting'])(
