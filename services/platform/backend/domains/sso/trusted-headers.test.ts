@@ -9,6 +9,7 @@ import { parseTeamsHeader } from '../../core/trusted_headers_auth/authenticate_h
 import { readGovernancePolicyForOrg } from '../../lib/org-config.ts';
 import { checkIpRateLimit } from '../../lib/rate-limit.ts';
 import { resolveTrustedHeaderKey } from '../trusted_headers/service.ts';
+import { anchorTwoFactorGraceOnSignIn } from '../two_factor/service.ts';
 import { syncTeamsFromGroupLinks } from './team-sync.ts';
 import {
   createTrustedHeadersRoutes,
@@ -147,6 +148,29 @@ function strangerScript(): { match: RegExp; rows: object[] }[] {
   ];
 }
 
+/** A member of org-1 whose seat is disabled, with a live session of theirs. */
+function disabledSeatScript(): { match: RegExp; rows: object[] }[] {
+  return [
+    {
+      match: /SELECT "id", "name" FROM "user"/,
+      rows: [{ id: 'user-1', name: 'Name Before' }],
+    },
+    { match: /SELECT "role" FROM "member"/, rows: [{ role: 'disabled' }] },
+    {
+      match: /SELECT .* FROM "session"/,
+      rows: [
+        {
+          id: 'sess-1',
+          userId: 'user-1',
+          token: 'tok-1',
+          expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+          trustedOrganizationId: 'org-1',
+        },
+      ],
+    },
+  ];
+}
+
 const ENV_KEYS = [
   'BETTER_AUTH_SECRET',
   'SITE_URL',
@@ -168,6 +192,7 @@ beforeEach(() => {
   });
   vi.mocked(checkIpRateLimit).mockReset().mockResolvedValue(undefined);
   vi.mocked(syncTeamsFromGroupLinks).mockClear();
+  vi.mocked(anchorTwoFactorGraceOnSignIn).mockClear();
   vi.mocked(readGovernancePolicyForOrg).mockReset().mockResolvedValue(null);
 });
 
@@ -337,6 +362,41 @@ describe('trustedHeadersAuthenticate — the org-binding contract', () => {
       queries.some((q) => q.text.startsWith('INSERT INTO app.audit_logs')),
     ).toBe(false);
     expect(syncTeamsFromGroupLinks).not.toHaveBeenCalled();
+  });
+
+  it.each([undefined, 'tok-1'])(
+    'refuses a disabled seat before any write, whatever the proxy asserts (session cookie: %s) [SSO-R29]',
+    async (existingSessionToken) => {
+      const { sql, queries } = fakeSql(disabledSeatScript());
+
+      await expect(
+        trustedHeadersAuthenticate(sql, {
+          ...baseArgs,
+          role: 'admin',
+          teams: [{ id: 't-fin', name: 'Finance' }],
+          ...(existingSessionToken !== undefined
+            ? { existingSessionToken }
+            : {}),
+        }),
+      ).rejects.toMatchObject({
+        name: 'TrustedHeadersRefusedError',
+        reason: 'seat_disabled',
+      });
+      expect(writes(queries)).toEqual([]);
+      expect(anchorTwoFactorGraceOnSignIn).not.toHaveBeenCalled();
+      expect(syncTeamsFromGroupLinks).not.toHaveBeenCalled();
+    },
+  );
+
+  it('reads the seat under a row lock, after the person’s [SSO-R29]', async () => {
+    const { sql, queries } = fakeSql(memberScript());
+
+    await trustedHeadersAuthenticate(sql, baseArgs);
+
+    const locks = queries
+      .filter((q) => q.text.endsWith('FOR UPDATE'))
+      .map((q) => /FROM "(\w+)"/.exec(q.text)?.[1]);
+    expect(locks).toEqual(['user', 'member']);
   });
 
   it('syncs by the asserted team ids after the transaction, and leaves teams alone without a header [SSO-R6]', async () => {
@@ -637,6 +697,46 @@ describe('GET /api/trusted-headers/authenticate — the hand-off door', () => {
     expect(await res.text()).toContain('not a member of the organization');
     expect(res.headers.get('set-cookie')).toBeNull();
     expect(writes(queries)).toHaveLength(0);
+  });
+
+  it('answers 403 for a disabled seat and names who can restore it, with or without a session cookie [SSO-R29]', async () => {
+    const setCookie = await buildSessionCookie(
+      'tok-1',
+      origin,
+      'session-signing-secret',
+    );
+    const cookie = setCookie.split(';')[0] ?? '';
+
+    for (const headers of [withKey, { ...withKey, cookie }]) {
+      const { app, queries } = makeApp(disabledSeatScript());
+      const res = await request(app, headers);
+
+      expect(res.status).toBe(403);
+      const body = await res.text();
+      expect(body).toContain('access to this organization is switched off');
+      expect(body).toContain('administrator');
+      expect(res.headers.get('set-cookie')).toBeNull();
+      expect(writes(queries)).toEqual([]);
+    }
+  });
+
+  it("names the disabled seat on the app's sign-in page [SSO-R29]", async () => {
+    const { app } = makeApp(disabledSeatScript());
+
+    const res = await app.request(`${origin}/authenticate?via=app`, {
+      headers: withKey,
+    });
+
+    expect(res.status).toBe(302);
+    const location = new URL(res.headers.get('location') ?? '', origin);
+    expect(location.pathname).toBe('/log-in');
+    expect(location.searchParams.get('error')).toBe(
+      'login.proxyHandoff.errors.seatDisabled',
+    );
+    expect(location.searchParams.get('error_code')).toBe(
+      'trusted_headers.seat_disabled',
+    );
+    expect(res.headers.get('set-cookie')).toBeNull();
   });
 
   it("looks the cookie's session up by its bare token, not the signed cookie value", async () => {

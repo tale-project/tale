@@ -54,6 +54,7 @@ login:
         später erneut.
       disabled: Vertrauenswürdige Header sind für diese Organisation ausgeschaltet.
       missingEmail: Der Proxy hat keine E-Mail-Adresse gesendet.
+      seatDisabled: Dein Zugang zu dieser Organisation ist ausgeschaltet. Bitte die Administration der Organisation, ihn wiederherzustellen, und melde dich dann erneut an.
       notMember:
         Dein Konto ist kein Mitglied der Organisation, in die dieser Proxy
         anmeldet.
@@ -172,6 +173,7 @@ sso:
     userNotAssigned:
       Dein Konto ist dieser Anwendung nicht zugewiesen. Wende dich an
       deine Administration, um Zugriff anzufordern.
+    seatDisabled: Dein Zugang zu dieser Organisation ist ausgeschaltet. Bitte die Administration der Organisation, ihn wiederherzustellen, und melde dich dann erneut an.
     notOrgMember: Dein Konto ist kein Mitglied dieser Organisation. Bitte die
       Administration dieser Organisation, dich einzuladen, und melde dich
       danach erneut an.

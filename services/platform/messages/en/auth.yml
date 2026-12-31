@@ -47,6 +47,7 @@ login:
       rateLimited: Too many failed hand-off attempts from this address. Try again later.
       disabled: Trusted headers are switched off for this organization.
       missingEmail: The proxy sent no email address.
+      seatDisabled: Your access to this organization is switched off. Ask an administrator of the organization to restore it, then sign in again.
       notMember: Your account is not a member of the organization this proxy signs into.
       configError: The server is not configured for proxy sign-in.
       failed: Proxy sign-in could not be completed.
@@ -157,6 +158,7 @@ sso:
     userNotAssigned:
       Your account is not assigned to this application. Contact your
       administrator to request access.
+    seatDisabled: Your access to this organization is switched off. Ask an administrator of the organization to restore it, then sign in again.
     notOrgMember:
       Your account is not a member of this organization. Ask an admin of
       this organization to invite you, then sign in again.

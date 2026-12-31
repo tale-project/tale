@@ -254,6 +254,7 @@ entries:
   # core/enterprise_sso/login/flow_cookie.ts) ride the same redirect.
   - 'auth.sso.errors.multipleConnections'
   - 'auth.sso.errors.notOrgMember'
+  - 'auth.sso.errors.seatDisabled'
   - 'auth.sso.errors.assertionNotEncrypted'
   - 'auth.sso.errors.flowMismatch'
 

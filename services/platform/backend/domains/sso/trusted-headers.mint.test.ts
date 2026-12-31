@@ -62,7 +62,7 @@ interface Captured {
 }
 
 /** An existing member of org-1 with no session yet; audits answer inline. */
-function fakeSql(): { sql: Sql; queries: Captured[] } {
+function fakeSql(seatRole: string): { sql: Sql; queries: Captured[] } {
   const queries: Captured[] = [];
   const tag = (strings: TemplateStringsArray, ...values: unknown[]) => {
     const text = strings.join('$?').replace(/\s+/g, ' ').trim();
@@ -77,7 +77,7 @@ function fakeSql(): { sql: Sql; queries: Captured[] } {
       return Promise.resolve([{ id: 'user-1', name: 'Proxy User' }]);
     }
     if (text.startsWith('SELECT "role" FROM "member"')) {
-      return Promise.resolve([{ role: 'member' }]);
+      return Promise.resolve([{ role: seatRole }]);
     }
     return Promise.resolve([]);
   };
@@ -97,8 +97,8 @@ function fakeSql(): { sql: Sql; queries: Captured[] } {
  * the cookie it was handed, and a `get-session` twin that reports what the
  * forwarded request carried.
  */
-function makeApp() {
-  const { sql, queries } = fakeSql();
+function makeApp(seatRole = 'member') {
+  const { sql, queries } = fakeSql(seatRole);
   const seen: { gateCookie: string | null; forwardedCookie: string | null } = {
     gateCookie: null,
     forwardedCookie: null,
@@ -200,6 +200,38 @@ describe('trustedHeadersSessionMint — signing the app in on its own request', 
     expect(seen.forwardedCookie).toMatch(
       /^theme=dark; better-auth\.session_token=/,
     );
+  });
+
+  it('answers a disabled seat 403 with the reason, and mints nothing [SSO-R29]', async () => {
+    const { app, queries } = makeApp('disabled');
+
+    const res = await app.request('http://localhost/api/app/users/me', {
+      headers: identity,
+    });
+
+    expect(res.status).toBe(403);
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    const body: unknown = await res.json();
+    expect(body).toMatchObject({ code: 'SEAT_DISABLED' });
+    expect(JSON.stringify(body)).toContain(
+      'access to this organization is switched off',
+    );
+    expect(res.headers.get('set-cookie')).toBeNull();
+    expect(queries.some((q) => /^(INSERT|UPDATE|DELETE)/.test(q.text))).toBe(
+      false,
+    );
+  });
+
+  it('still answers the session probe for a disabled seat, so the sign-in page can load [SSO-R29]', async () => {
+    const { app, seen } = makeApp('disabled');
+
+    const res = await app.request('http://localhost/api/auth/get-session', {
+      headers: identity,
+    });
+
+    expect(res.status).toBe(200);
+    expect(res.headers.get('set-cookie')).toBeNull();
+    expect(seen.forwardedCookie).toBeNull();
   });
 
   it('leaves a request without the proxy headers alone', async () => {

@@ -5,7 +5,9 @@
  * The session door (`backend/auth/session.ts`) refuses a request whose
  * session has ended — signed out in another tab, expired, revoked — with a
  * 401 `UNAUTHORIZED`. (The API-key header guard answers the same pair, but
- * only to a request carrying a key header, which the app never sends.) The
+ * only to a request carrying a key header, which the app never sends.) Behind
+ * an authenticating proxy it answers 403 `SEAT_DISABLED` instead when there is
+ * no session because the person's seat is disabled; sign-in says so. The
  * refusal's words are normalized in `toBackendError`; the tab is taken to
  * sign-in by `useSessionLapseRedirect`, which listens here. Kept free of
  * imports so the fetch seam can report without pulling in the auth client.
@@ -58,12 +60,15 @@ export function sessionLapseCheckVersion(): number | null {
   return transitionCount === 0 ? transitionVersion : null;
 }
 
-/** True for the session door's answer: the session this tab had is gone. */
+/** True for the session door's answers: this tab has no session (any more). */
 export function isLapsedSessionAnswer(
   status: number,
   code: string | undefined,
 ): boolean {
-  return status === 401 && code === 'UNAUTHORIZED';
+  return (
+    (status === 401 && code === 'UNAUTHORIZED') ||
+    (status === 403 && code === 'SEAT_DISABLED')
+  );
 }
 
 /** A backend answer said the session has ended. */

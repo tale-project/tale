@@ -109,6 +109,11 @@ describe('shouldSyncMemberRole [SSO-R5]', () => {
     expect(shouldSyncMemberRole(true, 'owner', 'admin')).toBe(false);
   });
 
+  it('never touches a disabled seat [SSO-R29]', () => {
+    expect(shouldSyncMemberRole(true, 'disabled', 'admin')).toBe(false);
+    expect(shouldSyncMemberRole(true, 'Disabled', 'member')).toBe(false);
+  });
+
   it('does nothing when auto-assign is off', () => {
     expect(shouldSyncMemberRole(false, 'member', 'admin')).toBe(false);
     expect(shouldSyncMemberRole(undefined, 'member', 'admin')).toBe(false);
@@ -584,6 +589,111 @@ describe('handleSsoLogin — a group role rule reads the group ID [SSO-R24]', ()
       await mappedRoleWrites(['99999999-2222-4333-8444-555555555555']),
     ).toEqual([]);
   });
+});
+
+describe('handleSsoLogin — a disabled seat stays disabled [SSO-R29]', () => {
+  async function writeConnection(autoProvisionRole: boolean): Promise<void> {
+    const dir = path.join(configRoot, 'acme', 'governance', 'sso');
+    await mkdir(dir, { recursive: true });
+    await writeFile(
+      path.join(dir, 'connection.yml'),
+      JSON.stringify({
+        enabled: true,
+        protocol: 'oidc',
+        displayName: 'Acme',
+        oidc: {
+          providerId: 'entra-id',
+          issuer: 'https://login.microsoftonline.com/tenant/v2.0',
+          scopes: ['openid'],
+        },
+        provisioning: {
+          autoProvisionRole,
+          defaultRole: 'editor',
+          roleMappingRules: [],
+        },
+      }),
+    );
+    await writeFile(
+      path.join(dir, 'connection.secrets.json'),
+      JSON.stringify({ clientId: 'client-1', clientSecret: 'secret' }),
+    );
+  }
+
+  /** Zoe, linked to the provider already, with the seat the test gives her. */
+  const zoe = (role: string) =>
+    fakeSql((text) => {
+      if (text.startsWith('SELECT "slug" FROM "organization"')) {
+        return [{ slug: 'acme' }];
+      }
+      if (text.startsWith('SELECT "id" FROM "user"')) return [{ id: 'zoe' }];
+      if (text.startsWith('SELECT "id", "role" FROM "member"')) {
+        return [{ id: 'm-zoe', role }];
+      }
+      if (text.startsWith('SELECT "id", "accountId" FROM "account"')) {
+        return [{ id: 'acc-zoe', accountId: 'ext-zoe' }];
+      }
+      return [];
+    });
+
+  const signIn = (sql: Sql) =>
+    handleSsoLogin(sql, {
+      email: 'zoe@example.com',
+      emailVerified: true,
+      name: 'Zoe',
+      externalId: 'ext-zoe',
+      providerId: 'entra-id',
+      accessToken: 'token',
+      organizationId: 'org-1',
+      teamGroupIds: ['g-1'],
+    });
+
+  beforeEach(() => {
+    vi.mocked(syncTeamsFromGroupLinks).mockReset().mockResolvedValue({
+      membershipsAdded: 0,
+      membershipsRemoved: 0,
+      errors: [],
+    });
+  });
+
+  it.each([true, false])(
+    'refuses the sign-in before any write (automatic role assignment: %s)',
+    async (autoProvisionRole) => {
+      await writeConnection(autoProvisionRole);
+      const { sql, queries } = zoe('disabled');
+
+      expect(await signIn(sql)).toEqual({
+        success: false,
+        error: 'sso.errors.seatDisabled',
+      });
+      // No role, account link, verification, two-factor clock or session.
+      expect(writes(queries)).toEqual([]);
+      expect(syncTeamsFromGroupLinks).not.toHaveBeenCalled();
+    },
+  );
+
+  it('reads the seat under a row lock, after the person’s', async () => {
+    await writeConnection(true);
+    const { sql, queries } = zoe('member');
+    await signIn(sql);
+
+    const locks = queries
+      .filter((q) => q.text.endsWith('FOR UPDATE'))
+      .map((q) => /FROM "(\w+)"/.exec(q.text)?.[1]);
+    expect(locks).toEqual(['user', 'member']);
+  });
+
+  it.each(['member', 'editor', 'admin'])(
+    'signs the person in again once their seat is restored to %s',
+    async (role) => {
+      await writeConnection(true);
+      const { sql, queries } = zoe(role);
+
+      expect((await signIn(sql)).success).toBe(true);
+      expect(
+        queries.some((q) => q.text.startsWith('INSERT INTO "session"')),
+      ).toBe(true);
+    },
+  );
 });
 
 describe('handleSsoLogin — team sync through the group links [SSO-R6]', () => {

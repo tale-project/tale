@@ -186,6 +186,7 @@ import { checkConversationUsage } from './domains/sandbox/turn-usage.integration
 import { checkWorkspaceCleanup } from './domains/sandbox/workspace-cleanup.integration.ts';
 import { checkSandboxDevices } from './domains/sandbox_devices/devices.integration.ts';
 import { checkSkillUploadAudience } from './domains/skills/upload-audience.integration.ts';
+import { checkDisabledSeatSignIn } from './domains/sso/disabled-seat.integration.ts';
 import {
   checkSsoGroupLinks,
   plantLinkedTeam,
@@ -68014,6 +68015,10 @@ async function main(): Promise<void> {
         () => checkApiKeyOrgBlocks(sql, baseUrl, authCtx, record),
       ],
       ['checkSsoGroupLinks', () => checkSsoGroupLinks(sql, baseUrl, record)],
+      [
+        'checkDisabledSeatSignIn',
+        () => checkDisabledSeatSignIn(sql, baseUrl, record),
+      ],
       [
         'checkProjectBudgets',
         () => checkProjectBudgets(sql, baseUrl, authCtx, record),

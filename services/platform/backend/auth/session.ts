@@ -7,6 +7,7 @@ import {
   passwordChangeRequiredResponse,
 } from './password-change-gate.ts';
 import { authRequestCache, soleCookieValue } from './request-cache.ts';
+import { seatRefusalResponse } from './seat-refusal.ts';
 
 /**
  * The subset of Better Auth's session bundle the backend consumes. Kept
@@ -72,7 +73,8 @@ export async function sessionOfRequest(
 /**
  * Reject with 401 unless the request carries a valid Better Auth session,
  * and with 403 `PASSWORD_CHANGE_REQUIRED` while its person must change their
- * password first (`password-change-gate.ts`).
+ * password first (`password-change-gate.ts`), or 403 `SEAT_DISABLED` when a
+ * proxy's sign-in on this request met a disabled seat (`seat-refusal.ts`).
  */
 export function requireSession<E extends AuthEnv>(
   auth: Auth,
@@ -80,6 +82,8 @@ export function requireSession<E extends AuthEnv>(
   return async (c, next) => {
     const bundle = await sessionOfRequest(auth, c.req.raw);
     if (!bundle) {
+      const seatRefusal = seatRefusalResponse(c.req.raw);
+      if (seatRefusal !== null) return seatRefusal;
       // The one flat envelope every door speaks — `code` beside the
       // sentence — where the session doors used to answer a bare
       // `{"error":"unauthorized"}` a client branching on `code` could not

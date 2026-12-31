@@ -10,6 +10,7 @@ import type {
 import { normalizeAuthEmail } from '../../core/lib/auth/normalize_auth_email.ts';
 import { anchorTwoFactorGraceOnSignIn } from '../two_factor/service.ts';
 import { resolveProvisioning } from './config.ts';
+import { isDisabledSeat } from './seat.ts';
 import { syncTeamsFromGroupLinks } from './team-sync.ts';
 
 /**
@@ -47,7 +48,8 @@ function toDate(ms: number | undefined): Date | null {
 /**
  * Whether to overwrite an existing membership's role with the IdP-mapped role on
  * login. Only when "auto-assign roles from the IdP" is on (`syncRole`), never
- * for an `owner` (that would orphan the org), and not for a no-op.
+ * for an `owner` (that would orphan the org) or a disabled seat (only an
+ * explicit act restores it), and not for a no-op.
  */
 export function shouldSyncMemberRole(
   syncRole: boolean | undefined,
@@ -55,7 +57,10 @@ export function shouldSyncMemberRole(
   newRole: string,
 ): boolean {
   return (
-    Boolean(syncRole) && currentRole !== 'owner' && currentRole !== newRole
+    Boolean(syncRole) &&
+    currentRole !== 'owner' &&
+    !isDisabledSeat(currentRole) &&
+    currentRole !== newRole
   );
 }
 
@@ -68,8 +73,14 @@ export interface FindOrCreateSsoUserResult {
    * write. Org admins self-serve their IdP config, so honouring the match
    * would let a hostile org's IdP assert any known email and walk away with
    * a session as that user (cross-org account takeover).
+   *
+   * `seat_disabled`: the person's seat in the org is disabled — refused
+   * before any write too, whether or not roles sync [SSO-R29].
    */
-  refusal?: 'existing_user_not_in_org' | 'provider_identity_conflict';
+  refusal?:
+    | 'existing_user_not_in_org'
+    | 'provider_identity_conflict'
+    | 'seat_disabled';
 }
 
 /**
@@ -79,7 +90,7 @@ export interface FindOrCreateSsoUserResult {
  * and may JIT-create users NEW to the deployment, but never attaches to an
  * existing user from outside the org. Token columns refresh on every login;
  * an existing membership's role syncs only under `syncRole` and never off
- * `owner` (that would orphan the org).
+ * `owner` (that would orphan the org). A disabled seat signs nobody in.
  */
 export async function findOrCreateSsoUser(
   sql: Sql,
@@ -110,12 +121,14 @@ export async function findOrCreateSsoUser(
     if (existingUserId !== undefined) {
       // Membership gates EVERYTHING for an existing user — checked first,
       // inside the transaction, so a refusal writes nothing (no account
-      // link, no auto-join, no session for the caller to mint).
+      // link, no auto-join, no session for the caller to mint). The row lock
+      // makes a change of the seat wait for this sign-in or this sign-in for
+      // it, so the role judged here is the role the writes below meet.
       const members = await tx<{ id: string; role: string }[]>`
         SELECT "id", "role" FROM "member"
         WHERE "organizationId" = ${args.organizationId}
           AND "userId" = ${existingUserId}
-        LIMIT 1
+        LIMIT 1 FOR UPDATE
       `;
       const member = members[0];
       if (member === undefined) {
@@ -123,6 +136,13 @@ export async function findOrCreateSsoUser(
           userId: null,
           isNewUser: false,
           refusal: 'existing_user_not_in_org' as const,
+        };
+      }
+      if (isDisabledSeat(member.role)) {
+        return {
+          userId: null,
+          isNewUser: false,
+          refusal: 'seat_disabled' as const,
         };
       }
 
@@ -338,6 +358,9 @@ export async function handleSsoLogin(
         // i18n key — the login page renders it; the raw string still reads
         // as an answer if a locale ever misses the key.
         return { success: false, error: 'sso.errors.notOrgMember' };
+      }
+      if (result.refusal === 'seat_disabled') {
+        return { success: false, error: 'sso.errors.seatDisabled' };
       }
       return { success: false, error: 'Failed to create or find user' };
     }

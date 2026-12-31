@@ -10,6 +10,10 @@ import {
 } from '../../../lib/shared/schemas/trusted_headers.ts';
 import { sanitizeInternalRedirect } from '../../../lib/shared/utils/safe-redirect.ts';
 import { rememberMintedCookie } from '../../auth/minted-cookie.ts';
+import {
+  rememberSeatRefusal,
+  SEAT_DISABLED_MESSAGE,
+} from '../../auth/seat-refusal.ts';
 import type { AuthEnv } from '../../auth/session.ts';
 import { readCookie } from '../../core/enterprise_sso/login/cookies.ts';
 import {
@@ -31,6 +35,7 @@ import {
   touchTrustedHeaderKeyLastUsed,
 } from '../trusted_headers/service.ts';
 import { anchorTwoFactorGraceOnSignIn } from '../two_factor/service.ts';
+import { isDisabledSeat } from './seat.ts';
 import { syncTeamsFromGroupLinks } from './team-sync.ts';
 
 /**
@@ -52,7 +57,8 @@ import { syncTeamsFromGroupLinks } from './team-sync.ts';
  * members the organization already has and JIT-creates users NEW to the
  * deployment, but never attaches to an existing user from outside the
  * organization — a proxy asserting a stranger's address would otherwise walk
- * away with that stranger's session.
+ * away with that stranger's session. A member whose seat is disabled is
+ * refused as well, whatever role the proxy asserts [SSO-R29].
  */
 
 export interface TrustedHeadersAuthResult {
@@ -63,7 +69,15 @@ export interface TrustedHeadersAuthResult {
   role: TrustedHeaderAssertableRole;
 }
 
-export type TrustedHeadersRefusal = 'existing_user_not_in_org';
+export type TrustedHeadersRefusal =
+  | 'existing_user_not_in_org'
+  | 'seat_disabled';
+
+/** The refusal the browser is told for each reason a sign-in is refused. */
+const REFUSAL_KIND: Record<TrustedHeadersRefusal, HandOffRefusalKind> = {
+  existing_user_not_in_org: 'not_member',
+  seat_disabled: 'seat_disabled',
+};
 
 /** A sign-in the contract refuses before any write. */
 export class TrustedHeadersRefusedError extends Error {
@@ -117,6 +131,7 @@ export async function trustedHeadersAuthenticate(
     // ---- find-or-create the user inside the key's organization ----------
     const users = await tx<{ id: string; name: string }[]>`
       SELECT "id", "name" FROM "user" WHERE "email" = ${email} LIMIT 1
+      FOR UPDATE
     `;
     let userId: string;
     let isNewUser = false;
@@ -125,14 +140,19 @@ export async function trustedHeadersAuthenticate(
       // The org-binding contract, judged BEFORE any write: an existing user
       // signs in only as a member of this organization. A stranger's
       // address is refused — the proxy holds this organization's key, not
-      // a warrant for every account on the deployment.
+      // a warrant for every account on the deployment. Both rows are read
+      // under a lock, the person's first as at the SSO and SCIM doors, so
+      // the seat judged here is the seat the writes below meet.
       const members = await tx<{ role: string }[]>`
         SELECT "role" FROM "member"
         WHERE "userId" = ${userId} AND "organizationId" = ${args.organizationId}
-        LIMIT 1
+        LIMIT 1 FOR UPDATE
       `;
       if (members[0] === undefined) {
         throw new TrustedHeadersRefusedError('existing_user_not_in_org');
+      }
+      if (isDisabledSeat(members[0].role)) {
+        throw new TrustedHeadersRefusedError('seat_disabled');
       }
       // The proxy is the role authority for this organization: the seat
       // follows the (clamped) assertion on every sign-in, so Settings >
@@ -495,6 +515,7 @@ type HandOffRefusalKind =
   | 'disabled'
   | 'missing_email'
   | 'not_member'
+  | 'seat_disabled'
   | 'config_error'
   | 'failed';
 
@@ -523,6 +544,7 @@ const REFUSAL_STATUS: Record<HandOffRefusalKind, 400 | 401 | 403 | 429 | 500> =
     disabled: 403,
     missing_email: 400,
     not_member: 403,
+    seat_disabled: 403,
     config_error: 500,
     failed: 500,
   };
@@ -535,6 +557,7 @@ const REFUSAL_MESSAGE_KEY: Record<HandOffRefusalKind, string> = {
   disabled: 'login.proxyHandoff.errors.disabled',
   missing_email: 'login.proxyHandoff.errors.missingEmail',
   not_member: 'login.proxyHandoff.errors.notMember',
+  seat_disabled: 'login.proxyHandoff.errors.seatDisabled',
   config_error: 'login.proxyHandoff.errors.configError',
   failed: 'login.proxyHandoff.errors.failed',
 };
@@ -551,6 +574,7 @@ function refusalMessage(
     missing_email: `Missing required header: ${names.email}`,
     not_member:
       'This account is not a member of the organization this key belongs to. Ask an administrator to add you, then try again.',
+    seat_disabled: SEAT_DISABLED_MESSAGE,
     config_error: 'Server configuration error',
     failed: 'Failed to complete login',
   };
@@ -682,7 +706,7 @@ async function handOffFromHeaders(
       console.warn(
         `[Trusted Headers] refused: ${error.reason} (organization ${organizationId})`,
       );
-      return { ok: false, kind: 'not_member', organizationId };
+      return { ok: false, kind: REFUSAL_KIND[error.reason], organizationId };
     }
     console.error('[Trusted Headers] Error:', error);
     return { ok: false, kind: 'failed', organizationId };
@@ -750,8 +774,9 @@ export function createTrustedHeadersRoutes(deps: { sql: Sql }): Hono {
  * sees a sign-in page. Held back by the hold cookie the app sets after an
  * inactivity sign-out (the notice must stay visible, #1502) and by any
  * session cookie already present (a stale one is the sign-in page's case).
- * A refusal is silent here — the request goes on unauthenticated and the
- * sign-in page, whose hand-off names the reason, takes over.
+ * A refusal goes on unauthenticated and the sign-in page, whose hand-off
+ * names the reason, takes over. A disabled seat is remembered on the
+ * request, so the session door answers it 403 with the reason [SSO-R29].
  */
 export function trustedHeadersSessionMint(deps: {
   sql: Sql;
@@ -779,6 +804,7 @@ export function trustedHeadersSessionMint(deps: {
       console.warn(
         `[Trusted Headers] transparent sign-in refused: ${outcome.kind}`,
       );
+      if (outcome.kind === 'seat_disabled') rememberSeatRefusal(c.req.raw);
       return next();
     }
     rememberMintedCookie(c.req.raw, outcome.cookiePair);

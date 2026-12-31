@@ -41,8 +41,8 @@ arriving under another local email.
 ### SSO-R5 · A role mapped from the provider updates the member's role, never the owner's
 
 When the connection assigns roles automatically, a member whose mapped role differs is moved
-to it at sign-in, up or down. The owner's role is never changed. With automatic assignment
-off, no role is touched.
+to it at sign-in, up or down. The owner's role is never changed, and a disabled seat is refused
+(SSO-R29). With automatic assignment off, no role is touched.
 
 - **Example**: The provider maps Mia's group to Editor, and she is a Member. She signs in →
   she is an Editor.
@@ -192,7 +192,7 @@ organization is refused, and nothing is changed.
 
 The role is first held to the organization's ceiling. A member whose seat differs is moved to
 it and the change is written to the audit log. An owner keeps the Owner role whatever the
-proxy names.
+proxy names, and a disabled seat is refused (SSO-R29).
 
 - **Example**: Ada is the owner. The proxy hands her in as Member → she is signed in, still as
   Owner.
@@ -213,6 +213,20 @@ framing.
 
 - **Example**: Ada's organization allows `https://portal.example`. The hand-off is opened in a
   frame on another site → the browser refuses to show it.
+
+## Disabled members
+
+### SSO-R29 · A disabled seat stays disabled at every sign-in
+
+Single sign-on and a trusted proxy both refuse someone whose seat in the organization is
+disabled, whatever role the provider or the proxy names and whether or not roles are assigned
+automatically. Nothing is changed and no session is created or renewed, also when the seat is
+disabled while the sign-in runs. The person is told that their access to the organization is
+switched off and that an administrator can restore it; a proxy's request is answered 403. Only
+an Owner or Admin who selects a role, or a SCIM reactivation, restores the seat.
+
+- **Example**: Ada disables Zoe. The proxy hands Zoe in as Editor → refused, and she is still
+  disabled. Ada selects Member for her → Zoe signs in again.
 
 ## Linking groups to teams
 

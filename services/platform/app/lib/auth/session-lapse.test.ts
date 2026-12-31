@@ -2,6 +2,10 @@
 import { Hono } from 'hono';
 import { describe, expect, it, vi } from 'vitest';
 
+import {
+  rememberSeatRefusal,
+  seatRefusalResponse,
+} from '@/backend/auth/seat-refusal';
 import { requireSession } from '@/backend/auth/session';
 import { LAPSED_SESSION_ANSWER } from '@/tests/utils/lapsed-session';
 
@@ -34,6 +38,17 @@ describe('isLapsedSessionAnswer', () => {
     // The fixture the surface tests feed their error handlers IS that
     // answer, so they prove the app's reading of the real door.
     expect({ status: res.status, body }).toEqual(LAPSED_SESSION_ANSWER);
+  });
+
+  it('reads a disabled seat behind a proxy as no session [SSO-R29]', async () => {
+    const req = new Request('http://localhost/users/me');
+    rememberSeatRefusal(req);
+    const res = seatRefusalResponse(req);
+    const body: unknown = await res?.json();
+    expect(res?.status).toBe(403);
+    expect(
+      isLapsedSessionAnswer(403, (body as { code?: string } | null)?.code),
+    ).toBe(true);
   });
 
   it('is false for every other refusal', () => {
