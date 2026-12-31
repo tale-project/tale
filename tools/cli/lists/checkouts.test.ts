@@ -201,7 +201,9 @@ describe("what a job's checkout brings", () => {
     }
     expect(missing).toEqual([]);
     expect([...new Set(unread)]).toEqual(COMMAND_AT_RUN_TIME);
-    // Turbo lists what is on disk.
+    // Turbo lists what is on disk. The CLI workflow runs this file as well, in
+    // a checkout without pictures; the lane `test:lists` has them, and judges.
+    if (process.env.TURBO_HASH === undefined) return;
     expect(
       seen,
       'a checkout without pictures cannot judge this',
