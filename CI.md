@@ -1019,7 +1019,8 @@ or when a composite action or a script the port names is renamed or removed.
 suites whose workers run many files a worker for every file again (`TALE_TEST_ISOLATE=true`). A
 package stays in a shared worker with whatever one file did to it, so code that leans on that passes
 in Checks. No pull request waits for this run: red here and green in Checks on the same commit is
-such a case, and the workflow's header says what to do.
+such a case, and the workflow's header says what to do. A red night opens an issue, and every further
+one adds a comment to it while it is open.
 
 ### What a checkout brings
 
