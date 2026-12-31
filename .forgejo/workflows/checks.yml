@@ -63,6 +63,9 @@ jobs:
       - name: Setup uv
         uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
         with:
+          # Pinned: without a version the action asks GitHub's API for the newest one, without a token,
+          # and fails once the runners' shared address has used up its anonymous requests for the hour.
+          version: '0.13.12'
           # The only Python formatter is uvx ruff, pinned in this manifest.
           # Avoid recursively scanning node_modules for unrelated requirements.
           cache-dependency-glob: package.json
@@ -140,19 +143,11 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
-    # This repo's one deviation from the standard job. The platform checks
-    # its frontend, backend and tests as ONE program (about 9,500 files, a
-    # million lines), which has outgrown V8's default heap under the image's
-    # Node: about 4 GiB on this 16 GB runner, where cold runs died with
-    # "Ineffective mark-compacts near heap limit" at ~4,015 MB retained
-    # (exit 137, #4005). It then filled a 6 GiB budget: about 11,300 files
-    # used 6.0 GiB of the 6,192 MiB limit, and a feature train 0.7% larger
-    # died at ~6,026 MB retained (#5197). A bounded budget for every Node
-    # process of this job; Turbo's strict env mode passes NODE_OPTIONS
-    # through to each task's tsc. Programs, strictness and every other gate
-    # are unchanged.
-    env:
-      NODE_OPTIONS: --max-old-space-size=8192 --network-family-autoselection-attempt-timeout=5000
+    # The platform checks its frontend, backend and tests as ONE program
+    # (about 11,300 files, a million lines). The compiler is native and keeps
+    # it outside Node's heap, so no NODE_OPTIONS bounds it: at its peak it
+    # holds about 4 GiB. The machine has to have that much, and the other
+    # workspaces' compilers run two at a time beside it.
 
     steps:
       - name: Checkout
@@ -166,26 +161,21 @@ jobs:
           start-turbo-cache: 'false'
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
-      # The budget the compiler runs under: the production Node selected by
-      # setup-turbo and V8's heap limit under this job's
-      # NODE_OPTIONS.
-      - name: Report the compiler's heap budget
+      # What the compiler has to fit into: a run the kernel ends for want of
+      # memory (exit 137) prints no diagnostic of its own.
+      - name: Report the compiler and the machine
         run: |
           set -euo pipefail
-          echo "node $(node --version) at $(command -v node), V8 $(node -p 'process.versions.v8')"
-          echo "NODE_OPTIONS=${NODE_OPTIONS}"
-          echo "heap_size_limit: $(node -p 'Math.round(require("node:v8").getHeapStatistics().heap_size_limit / 1048576)') MiB"
+          echo "tsc $(bunx tsc --version)"
           echo "runner: $(nproc) CPUs"
           free -m
 
       # --extendedDiagnostics logs each program's size, memory and check
-      # time, so the log shows how close the platform runs to its budget. As
-      # a pass-through argument it is part of every typecheck task's hash,
-      # which NODE_OPTIONS is not. GNU time (the image's `time` package) logs
-      # the peak RSS of the largest process, the platform's tsc.
+      # time, so the log shows how close the platform runs to the machine's
+      # memory. As a pass-through argument it is part of every typecheck
+      # task's hash. GNU time (the image's `time` package) logs the peak RSS
+      # of the largest process, the platform's tsc.
       - name: Run type check
-        # The lane's machine has 12 GiB: the workspaces' compilers, each allowed 8 GiB of heap, run
-        # two at a time so their peaks do not meet.
         run: |
           set -euo pipefail
           if [ -x /usr/bin/time ]; then
@@ -227,14 +217,10 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           cache-scope: build
 
+      # Two at a time: most of a site's build is one process, and this machine
+      # holds two of them.
       - name: Run build
-        run: bunx turbo run build --output-logs=errors-only --summarize
-        env:
-          # Forgejo's runner puts the job token in every step's GITHUB_TOKEN, and GitHub
-          # refuses it: emptied here. With no GitHub token on this lane, the web build keeps
-          # the committed release snapshot and calls api.github.com not at all.
-          GITHUB_TOKEN: ''
-          TALE_RELEASES_SNAPSHOT: committed
+        run: bunx turbo run build --concurrency=2 --output-logs=errors-only --summarize
 
       # The built docs sites, served by their own servers and crawled through
       # every address their pages, llms.txt, sitemap and Markdown exports
@@ -321,10 +307,12 @@ jobs:
         env:
           YOUTUBE_LIVE_TEST: '1'
           VIDEO_INGEST_POT_PROVIDER_URL: http://127.0.0.1:4416
-          # Reuse Node's parsed dependency bytecode across isolated workers.
-          # This caches no test results and leaves every file's isolation intact.
+          # Reuse Node's parsed dependency bytecode across workers. This caches
+          # no test results.
           NODE_COMPILE_CACHE: ${{ runner.temp }}/node-compile-cache
-        run: bunx turbo run test --filter=@tale/platform --output-logs=errors-only --summarize -- --shard=${{ matrix.shard }}/2
+        # Every lane by its name: Turbo hands --shard to the tasks the command names, and to none it
+        # starts beside them (`with`), whatever its dry run prints.
+        run: bunx turbo run test test:app test:guards test:image test:pii --filter=@tale/platform --output-logs=errors-only --summarize -- --shard=${{ matrix.shard }}/2
 
       - name: Upload Turbo execution summary
         if: always()
@@ -335,11 +323,11 @@ jobs:
           name: turbo-test-platform-shards-${{ matrix.shard }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             .turbo/runs/*.json
-            packages/*/.turbo/turbo-test.log
-            services/*/.turbo/turbo-test.log
-            services/sandbox-runtime/daemon/.turbo/turbo-test.log
-            tools/*/.turbo/turbo-test.log
-            configs/platform/custom/skills/*/.turbo/turbo-test.log
+            packages/*/.turbo/turbo-test*.log
+            services/*/.turbo/turbo-test*.log
+            services/sandbox-runtime/daemon/.turbo/turbo-test*.log
+            tools/*/.turbo/turbo-test*.log
+            configs/platform/custom/skills/*/.turbo/turbo-test*.log
           include-hidden-files: true
           if-no-files-found: ignore
           retention-days: 7
@@ -381,11 +369,11 @@ jobs:
           name: turbo-test-workspaces-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             .turbo/runs/*.json
-            packages/*/.turbo/turbo-test.log
-            services/*/.turbo/turbo-test.log
-            services/sandbox-runtime/daemon/.turbo/turbo-test.log
-            tools/*/.turbo/turbo-test.log
-            configs/platform/custom/skills/*/.turbo/turbo-test.log
+            packages/*/.turbo/turbo-test*.log
+            services/*/.turbo/turbo-test*.log
+            services/sandbox-runtime/daemon/.turbo/turbo-test*.log
+            tools/*/.turbo/turbo-test*.log
+            configs/platform/custom/skills/*/.turbo/turbo-test*.log
           include-hidden-files: true
           if-no-files-found: ignore
           retention-days: 7
@@ -1022,7 +1010,7 @@ jobs:
       - name: Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: '1.4.2'
+          bun-version: '1.4.4'
       - name: Evaluate native workflow
         env:
           CI_WORKFLOW: checks

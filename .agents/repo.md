@@ -285,22 +285,22 @@ verified local hits can skip provisioning while still running its normal Turbo c
 The probe and verdict disable archive eviction to keep those hits available. See [the CI scheduling guide](../CI.md).
 
 Web E2E's SEO step runs the workspace script directly against its browser-tested build:
-release fetching rewrites a tracked snapshot, so another Turbo prerequisite invocation
-would rebuild different bytes. Historical candidates keep forced, uncached static builds
-because their browser configs can predate preview reuse and overwrite prerendered HTML.
+the build of an older candidate fetches the releases into a tracked snapshot, so another
+Turbo prerequisite invocation would rebuild different bytes. Historical candidates keep
+forced, uncached static builds because their browser configs can predate preview reuse and
+overwrite prerendered HTML.
 
 E2E pull requests first compute a fail-closed platform, web and docs service scope;
 candidates, nightly and manual runs select every service. Candidate receipts require
 the scope, the stable UI aggregate and every individual UI and E2E shard.
 
-The **Type check** job gives every `tsc` an 8 GiB Node heap (`NODE_OPTIONS`, #4005, #5197). The
-platform checks its frontend, backend and tests as one program, which outgrew V8's default of
-about 4 GiB on the hosted runner. The job logs the Node it resolves, the heap limit, each
-program's `--extendedDiagnostics` and the largest process's peak RSS. `NODE_OPTIONS` is not
-part of a task's hash, so a budget change alone replays cached verdicts; the pass-through
-`--extendedDiagnostics` is. A job that dies with `Ineffective mark-compacts near heap limit`
-(exit 137) and no TypeScript diagnostic has run out of budget. Measure before you read it as a
-type error or raise the budget.
+The **Type check** job needs a machine that has about 4 GiB for one compiler. The platform
+checks its frontend, backend and tests as one program, and the native compiler keeps it outside
+Node's heap, where no `NODE_OPTIONS` bounds it. The job logs the compiler's version, the
+machine's memory, each program's `--extendedDiagnostics` and the largest process's peak RSS. A
+job that ends with exit 137 and no TypeScript diagnostic ran out of memory: measure before you
+read it as a type error. GitHub's copy of the job still sets the Node heap of the former compiler:
+the candidate contract Ops pins holds that job's text, and the setting bounds nothing now.
 
 The **Backend integration** check is always a run: it calls `backend:integration` directly,
 never through turbo, with `ITEST_REQUIRE_ALL_LANES=1`, so a lane that cannot run fails instead of
@@ -320,6 +320,68 @@ before you call a run clean; the platform shards and the static sites share the 
 `tools/cli/scripts/deployment-ci.test.ts` holds both to it. When the step cannot read
 `test-results/`, it fails the job with a **Playwright diagnostics** error instead of reading
 clean, and the upload runs as for any failure.
+
+What one edit re-runs is decided by these rules:
+
+- **A suite is split into lanes by what can turn it.** `@tale/platform#test` starts `test:app`,
+  `test:guards`, `test:image` and `test:pii` beside it, `@tale/cli#test` starts `test:ci` and
+  `test:lists` (`with` in their `turbo.json`), and each lane hashes inputs of its own: a component
+  leaves the backend's suites alone, a manual page the PII corpus. Under Turbo a `test` script runs
+  its own lane;
+  called directly (`bun run --filter @tale/platform test <path>`) it runs all of them. Every test
+  file belongs to exactly one lane, which `services/platform/vitest.config.ts` and
+  `tools/cli/scripts/test.ts` name.
+- **A suite hashes what it can load.** The component suites leave `backend/` out, except for the
+  files that `backend-surface` names: a task that runs nothing, whose hash joins theirs. The CLI's
+  suites take of the platform what the generator embeds and what their modules load, and no task
+  hashes another workspace's tests. A test that reads sources or documentation as text runs with
+  the guards (`REPOSITORY_READERS`), wherever it sits.
+- **A package's consumers see its surface.** `transit` and `build` of the packages leave out what
+  no consumer can load (tests, stories, lint rules, READMEs), and a site's `build` leaves out its
+  own. The root depends on no workspace: one it depended on joined the hash of every task there is.
+- **Turbo runs a fifth as many tasks as there are processors** (`concurrency` in the root
+  `turbo.json`), one at a time on a machine of up to nine: a compiler or a test runner uses up to
+  eight itself. With four suites at once on twelve processors the tests took 15 % less time, and in
+  every run some timed out; ten compilers at once ended for want of memory in a sandbox of 12 GB.
+  `bun run build` takes a third. A command that starts servers or watchers, which hold their slot
+  for good, passes `--concurrency=20`.
+- **`bun run check:affected`** lints, type-checks and tests only the tasks whose inputs differ from
+  the base branch (`TURBO_SCM_BASE`, `main` unless you set it), without needing a cache. A full
+  `bun run check` with a warm cache does the same work and replays the rest.
+- **In an agent's sandbox Turbo's results outlive the checkout** (`TURBO_CACHE_DIR` under the
+  session's home, `services/sandbox-runtime/README.md`): a run that clones again replays what did
+  not change. Deleting a checkout's `.turbo` is fine; deleting that directory starts from nothing.
+
+**Test workers run many files.** The platform's node and component suites, `@tale/ui` and the marketing site turn Vitest's `isolate` off and use the pool of
+`@tale/ui/testing/shared-workers`; `@tale/ui/testing/fresh-file` puts back what a file leaves behind
+before the next one is imported, and its header says what. It cannot put back what a *package* keeps
+for the whole process: empty that in the suite's setup file. A test that fails only in a full run,
+or only in some, usually has such a predecessor or holds an element the page has since replaced.
+`--sequence.shuffle.files --sequence.seed=<n>` gives you an order you can repeat, and with
+`--maxWorkers=1` one worker runs every file, so a single run tries half of all pairs; its heap
+grows to some 4 GB, and what a test times there means nothing. Fix the leak or the test, and do not
+isolate the one file.
+
+The opposite case hides: code that forgot a package's set-up passes after a file that did it, and
+fails in production. `reloadedPackages` (`@tale/ui/testing/reloaded-packages`) therefore loads dayjs
+anew for each file; a package our modules change as they load belongs there. For one nobody thought
+of, `TALE_TEST_ISOLATE=true` gives every file a worker of its own again, and a run each night does
+(`.forgejo/workflows/isolated-tests.yml`). A new suite that shares its workers sets `isolate` to
+`isolatesFiles()` and joins that run; `tools/cli/scripts/isolated-tests.test.ts` asks for both.
+
+**A test server says where it listens**, `hostname: '127.0.0.1'`. On every address macOS may hand it
+a port another program holds there, and that one then answers the test. `scripts/bun-test-files.ts`
+refuses a file that leaves the address out.
+
+**A budget on a calculation counts its processor time**, with `processorTime` of
+`@tale/ui/testing/processor-time`. Suites run side by side, and the clock on the wall also counts
+the time the calculation waited for a processor.
+
+**Two compilers, one job each.** `tsc` is TypeScript 7, the native compiler (`@typescript/native`).
+`import ts from 'typescript'` is 6.0, for the scripts and guards written for its API: 7.1 brought an
+API of its own, and a different one. Raise `@typescript/native` in every manifest that names it at
+once, the generator's template and the two nested lock files (`services/sandbox`, its runtime's
+`daemon`) included.
 
 Turbo's default source inputs cover a task's own workspace. A task that reads a file outside
 it lists the file in its workspace's `turbo.json` `inputs`; otherwise an edit to that file
@@ -391,7 +453,19 @@ own files), then list the outside files as `$TURBO_ROOT$/<path>`:
 These guards ask `turbo --dry=json` whether the files are hashed. Each also reads its
 `turbo.json` to hold the two-entry prefix, since the dry run hashes the same files with or
 without `$TURBO_EXTENDS$` while no root task declares inputs. A suite that starts reading
-another outside file adds it to both the task's inputs and its guard.
+another outside file adds it to both the task's inputs and its guard. A few platform tasks
+(`build`, `configs:validate`, `test:image`, `test:pii`) name every source instead of opening with the
+prefix, so that nothing else can turn them; the platform's guard holds those lists to the modules
+they load and, for the build, to what Tailwind scans.
+
+Three guards in `tools/cli/lists/cache-lists.test.ts` hold every workspace at once: the compiler
+lists the files of each program, and `typecheck` and `lint` must hash them all; Bun's bundler lists
+the modules of each suite Bun runs, and the suite must hash them; and the manual gate's test must
+hash every page of every manual tree. An import written anywhere can turn them, so their lane,
+`@tale/cli#test:lists`, hashes every source: in a narrower one the cache would answer with the
+verdict from before that import. What a test reads as text, or what a program it starts loads, no
+tool can list. To prove such a list, run the task in a copy of the repository that holds only the
+files `--dry=json` names for it: what it misses fails there.
 
 Generic workspace checks depend on `^transit`: scriptless nodes recursively hash
 dependency workspaces. A shared package change therefore invalidates its consumers
@@ -402,12 +476,8 @@ Explicit outside-file inputs remain necessary for imports and reads that are not
 workspace dependencies. The platform's UI input guards still hold its direct source
 reads and exported files to that contract. Every root `tsconfig*.json`, `bunfig.toml`,
 lint and formatter configuration, patch and the setup action participate in the global hash.
-The UI, marketing-UI and E2E transit lists omit only package-root `README.md` prose;
-package-owned checks and ordinary `^build` consumers keep their default inputs, and CLI
-publication tests explicitly hash the published READMEs. Source, catalogs, exports and
-toolchains still invalidate consumers. The dependency fixture also models the root's
-`@tale/shared` dependency: its README must retain global invalidation, since narrowing
-only shared transit would not change that separate hash.
+The packages' own checks keep their default inputs, and CLI publication tests explicitly hash the
+published READMEs. Source, catalogs, exports and toolchains still invalidate consumers.
 
 Checks skip echo-only setup tasks. The CLI keeps its real generation prerequisite explicitly;
 a workspace that adds substantive setup must attach it to its checks. The dependency fixture

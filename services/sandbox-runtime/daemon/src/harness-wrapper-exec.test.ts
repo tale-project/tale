@@ -592,7 +592,11 @@ describe('tale-pi-run runs node itself on a node-script CLI', () => {
     ['-e', 'process.stdout.write(process.execPath)'],
     { encoding: 'utf8' },
   );
-  const nodeTest = PYTHON !== null && nodeBin.status === 0 ? test : test.skip;
+  // The stand-in names its own program from Linux's /proc.
+  const nodeTest =
+    PYTHON !== null && nodeBin.status === 0 && existsSync('/proc/self/exe')
+      ? test
+      : test.skip;
   // The wrapper runs the runtime image's own node and takes the PATH's only
   // where that one is missing. A CI host can carry the image's path too.
   const node =

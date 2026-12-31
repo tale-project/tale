@@ -1,6 +1,10 @@
 {
   "$schema": "https://turbo.build/schema.v2.json",
-  "globalEnv": ["TALE_CI_RUNTIME"],
+  "concurrency": "20%",
+  "futureFlags": {
+    "affectedUsingTaskInputs": true
+  },
+  "globalEnv": ["TALE_CI_RUNTIME", "TALE_TEST_ISOLATE"],
   "globalPassThroughEnv": [
     "DO_NOT_TRACK",
     "TURBO_TELEMETRY_DISABLED",

@@ -29,7 +29,7 @@
 #     not reinstall them, and one of them changing re-ships only its own layer.
 
 # --- daemon build stage: bundle runnerd to a single Node-target file --------
-FROM oven/bun:1.4.2@sha256:9114c058aeae42162ee16dd5084b95fe9473970bb6bcb5b232ab1630f0546895 AS daemon-build
+FROM oven/bun:1.4.4@sha256:1d22548f177f4ff38e0c15baa3c2c46c6c2060ba2d1bc573bb4720b407548f1d AS daemon-build
 WORKDIR /build
 COPY services/sandbox-runtime/daemon/ ./
 RUN bun build --target=node src/main.ts --outfile /runnerd.mjs \
@@ -37,7 +37,7 @@ RUN bun build --target=node src/main.ts --outfile /runnerd.mjs \
 
 # Gemini's system settings must be immutable and root-owned. Derive them
 # from the platform's existing harness interpreter, without a package install.
-FROM oven/bun:1.4.2@sha256:9114c058aeae42162ee16dd5084b95fe9473970bb6bcb5b232ab1630f0546895 AS gemini-settings-build
+FROM oven/bun:1.4.4@sha256:1d22548f177f4ff38e0c15baa3c2c46c6c2060ba2d1bc573bb4720b407548f1d AS gemini-settings-build
 WORKDIR /build
 COPY services/platform/lib/harnesses/ services/platform/lib/harnesses/
 COPY configs/platform/system/harnesses/gemini/harness.yml configs/platform/system/harnesses/gemini/harness.yml

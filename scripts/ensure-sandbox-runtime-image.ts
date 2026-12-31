@@ -31,7 +31,7 @@ import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import process from 'node:process';
 
-import { doneLine, errorLine, infoLine } from '@tale/shared/tux';
+import { doneLine, errorLine, infoLine } from '../packages/shared/src/tux';
 
 const IMAGE = 'tale-sandbox-runtime:latest';
 const DOCKERFILE = 'services/sandbox-runtime/Dockerfile';

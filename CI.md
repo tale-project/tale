@@ -91,10 +91,10 @@ GitHub-hosted runners.
   The web and docs suites restore/build their complete output once through
   Turbo and opt into `E2E_USE_BUILD=1` preview. Web SEO runs the workspace script directly
   against those production bytes and still runs after a browser failure when the build
-  succeeded. Calling its Turbo prerequisite again would rebuild after release fetching
-  changes the tracked snapshot. Historical candidates use an uncached compatibility lane with forced
-  complete builds before browsers and SEO: their older browser configs may rebuild only
-  the client and overwrite prerendered HTML. Pull requests first compute affected service
+  succeeded. Calling its Turbo prerequisite again would rebuild an older candidate, whose
+  build fetches the releases into a tracked snapshot. Historical candidates use an
+  uncached compatibility lane with forced complete builds before browsers and SEO: their
+  older browser configs may rebuild only the client and overwrite prerendered HTML. Pull requests first compute affected service
   scope from the PR diff; missing or nonboolean filter results fail the scope job.
   Nightly, manual and candidate rounds always select platform, web and docs. The web and docs
   suites use two workers. Ordinary
@@ -237,13 +237,15 @@ Turbo owns workspace task caching. Generic checks depend on `^transit`: scriptle
 nodes hash dependency workspaces recursively and propagate shared-package changes
 without forcing real tests or compilers to run sequentially. Each check's effective
 inputs still hash its own selected source; component tasks can omit unrelated trees.
-The UI, marketing-UI and E2E packages' transit omits only each package-root README:
-an edit to that prose keeps consumer check hashes stable, while the package's own checks,
-ordinary builds through `^build` and the CLI's publication tests retain their inputs.
-Runtime source, exports, catalogs and the Tailwind preset continue to invalidate consumers.
-The shared package's README still participates in Turbo's global internal-dependency hash
-because the root depends on `@tale/shared`; a transit exclusion alone would save no work.
-The isolated real-Turbo fixture includes that root dependency and guards both boundaries.
+The packages' transit and build omit what no consumer can load (tests, stories, lint rules and
+the README): an edit there keeps consumer hashes stable, while the package's own checks and the
+CLI's publication tests retain their inputs. Runtime source, exports, catalogs and the Tailwind
+preset continue to invalidate consumers. The root manifest depends on no workspace, since Turbo
+adds one it depends on to the hash of every task; the isolated real-Turbo fixture guards both.
+The platform's and the CLI's unit suites are split into lanes with inputs of their own, which
+Turbo starts together (`with`): `--filter=@tale/platform` runs all five. A shard reaches only the
+tasks the command names, whatever Turbo's dry run prints, so Forgejo's Unit jobs name every lane;
+GitHub's copy names `test` alone, and each of its two shards runs the other four lanes whole.
 Explicit `inputs` cover files read outside a workspace dependency. Catalog input lists
 omit nested task logs and TypeScript's incremental `*.tsbuildinfo` outputs, which
 CLI embedding already skips. Creating or rewriting these artifacts preserves
@@ -285,7 +287,7 @@ command disable size and age eviction so planned verdict archives stay available
 malformed version fails
 before cache restoration or browser installation.
 
-Unit and UI jobs also share a job-local Node compile cache between isolated workers.
+Unit and UI jobs also share a job-local Node compile cache between their workers.
 It stores bytecode, not test verdicts, and its temporary location passes through Turbo
 without affecting task hashes. The formatter's uv cache hashes the manifest that
 pins Ruff instead of walking installed dependencies.
@@ -741,7 +743,9 @@ required job changes, update `CANDIDATE_JOBS` in
 `tools/cli/scripts/release-candidate-gate.ts` and its workflow graph tests together.
 A release receipt must reject missing or skipped shards even if an aggregate is green.
 
-Type check retains its 8 GiB heap, compiler diagnostics and peak memory evidence. Other
+Type check logs the compiler's version, its diagnostics and its peak memory. The compiler is
+native, so no Node heap bounds it: the platform's program needs a machine with about 4 GiB for
+it. Other
 Turbo check commands print failing logs; the seven-day `turbo-*` artifacts preserve task
 hashes, timings and cache status, including failed jobs. Use `--output-logs=full` to inspect
 replayed logs locally and `--force` for fresh execution. Candidate SAST and dependency scans
@@ -1004,6 +1008,12 @@ those workflows. They fail a change when the generator crashes on a workflow, wh
 `declared-checks.yml` no longer lists the `CI ready (…)` checks the workflows define (a change
 that adds, renames or removes one runs `bun tools/cli/scripts/forgejo-port.ts checks --write`),
 or when a composite action or a script the port names is renamed or removed.
+
+**Isolated tests** (`isolated-tests.yml`) runs every night, an hour after E2E, and by hand. It gives the
+suites whose workers run many files a worker for every file again (`TALE_TEST_ISOLATE=true`). A
+package stays in a shared worker with whatever one file did to it, so code that leans on that passes
+in Checks. No pull request waits for this run: red here and green in Checks on the same commit is
+such a case, and the workflow's header says what to do.
 
 On Forgejo too a pull request runs its whole suite and lands on its own: which files it touches
 would take GitHub's API to list, so the port's scope answers that it owes everything, Security

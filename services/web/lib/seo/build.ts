@@ -172,26 +172,35 @@ export function webOptionalPages(): OptionalPage[] {
   ];
 }
 
+/** Every marketing URL the site serves, in every locale. Reads the message
+ * catalogs and all published content, so ask once where neither changes. */
+export function marketingUrls(): ReadonlySet<string> {
+  return new Set(
+    MARKETING_LOCALES.flatMap((locale) =>
+      marketingRoutesForLocale(locale).map((route) => route.url),
+    ),
+  );
+}
+
 /**
  * Build a `loadBody` for the marketing site. Marketing routes go through
  * the SSR renderer + `htmlToMarkdown`; legal routes read directly from
  * disk. The SSR renderer is passed in so dev (Vite's `ssrLoadModule`)
  * and prod (`import('dist-ssr/entry-server.js')`) plug in different
- * implementations.
+ * implementations. So is the question which URLs are marketing pages: dev
+ * asks anew for every request and shows a page the moment it is published,
+ * a build loads hundreds of bodies from sources that stand still.
  */
 export function makeWebLoadBody(
   ssr: SsrRenderer,
+  isMarketingUrl: (url: string) => boolean = (url) => marketingUrls().has(url),
 ): (url: string) => Promise<string | null> {
   // Artifact compilation requests bodies concurrently, but this site's SSR
   // renderer owns one i18n instance. Keep locale changes and React rendering
   // together; a rejected render must not poison the following request.
   let renderQueue: Promise<void> = Promise.resolve();
   return async (url) => {
-    if (
-      MARKETING_LOCALES.some((locale) =>
-        marketingRoutesForLocale(locale).some((route) => route.url === url),
-      )
-    ) {
+    if (isMarketingUrl(url)) {
       const rendering = renderQueue.then(() => ssr.render(url));
       renderQueue = rendering.then(
         () => undefined,

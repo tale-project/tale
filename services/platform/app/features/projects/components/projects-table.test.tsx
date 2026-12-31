@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AbilityContext } from '@/app/context/ability-context';
 import { defineAbilityFor } from '@/lib/permissions/ability';
 import { checkAccessibility } from '@/tests/utils/a11y';
-import { render, screen } from '@/tests/utils/render';
+import { render, screen, waitFor } from '@/tests/utils/render';
 
 vi.mock('@tale/ui/i18n/client', () => ({
   useT: (ns: string) => ({
@@ -427,7 +427,11 @@ describe('ProjectsTable — Last activity', () => {
 
     renderTable([row({ updatedAt: Date.now() - 3 * DAY_MS })]);
 
-    expect(await screen.findByText('vor 3 Tagen')).toBeInTheDocument();
+    // The dates' own locale loads after the first render and replaces the
+    // cell, so an element found a moment earlier may be gone.
+    await waitFor(() =>
+      expect(screen.getByText('vor 3 Tagen')).toBeInTheDocument(),
+    );
     expect(screen.queryByText('3 days ago')).not.toBeInTheDocument();
   });
 

@@ -72,7 +72,7 @@ The autonomous development cycle's tasks open no pull request of their own:
    ```bash
    bun install --frozen-lockfile
    bun run format:check
-   NODE_OPTIONS=--max-old-space-size=6144 bunx turbo run typecheck build --continue
+   bunx turbo run typecheck build --continue
    ```
 
 4. The task's branch is deleted. The full CI runs once for the whole train, on its pull request.

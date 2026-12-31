@@ -1461,7 +1461,7 @@ describe('AutomationEditor', () => {
           warnings: [],
         }),
     );
-    const { user } = renderPage();
+    const { user, rerender } = renderPage();
     await editTheNode(user);
     await user.click(screen.getByRole('button', { name: 'Test run' }));
     const dialog = screen.getByRole('dialog', { name: 'Test run' });
@@ -1512,13 +1512,17 @@ describe('AutomationEditor', () => {
     screen.getByRole('button', { name: 'select summary' }).focus();
     await user.keyboard('{Control>}{Shift>}{Enter}{/Shift}{/Control}');
     expect(tryMutation.mutate).toHaveBeenCalledTimes(3);
+    // The flag is a stand-in's, no state of the page: each change of it needs
+    // a render, or the page shows the one it last happened to see.
     tryMutation.isPending = true;
     try {
+      rerender(page());
       await user.keyboard('{Control>}{Shift>}{Enter}{/Shift}{/Control}');
       expect(tryMutation.mutate).toHaveBeenCalledTimes(3);
     } finally {
       tryMutation.isPending = false;
     }
+    rerender(page());
 
     // The try can become a test: it failed at Summary, so the test may
     // expect it to fail there.

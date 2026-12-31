@@ -49,7 +49,7 @@ FROM docker:29-cli@sha256:cc8dfc3346c62e18fef4a763004e6a4a09edbe23c2796b5a531bc4
 # =============================================================================
 # Stage 1: BUILDER — install full deps (incl. devDeps) for typecheck/tests
 # =============================================================================
-FROM oven/bun:1.4.2-debian@sha256:4f6e31d1a54d6a3dd312daef655fc998101b5043d52e12592ac293ef04b9bc73 AS builder
+FROM oven/bun:1.4.4-debian@sha256:93d5032fe06d163427822dc1598f420363759bb18155c9cc90eb1be05a64a19e AS builder
 
 WORKDIR /app
 
@@ -75,7 +75,7 @@ COPY packages/shared/src/monitoring/privacy.ts /packages/shared/src/monitoring/p
 # Stage 2: RUNNER — production deps only + docker CLI for spawning siblings
 # =============================================================================
 # trivy:ignore:AVD-DS-0002 -- runs as root by design; needs /var/run/docker.sock
-FROM oven/bun:1.4.2-debian@sha256:4f6e31d1a54d6a3dd312daef655fc998101b5043d52e12592ac293ef04b9bc73 AS runner
+FROM oven/bun:1.4.4-debian@sha256:93d5032fe06d163427822dc1598f420363759bb18155c9cc90eb1be05a64a19e AS runner
 
 WORKDIR /app
 

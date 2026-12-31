@@ -126,6 +126,7 @@ describe('runControlCommand against the real control routes', () => {
       sessionIds: () => ['ses-live'],
     }));
     server = Bun.serve({
+      hostname: '127.0.0.1',
       port: 0,
       fetch: async (req) => {
         const res = await control.handle(req, new URL(req.url));

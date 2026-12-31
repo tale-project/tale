@@ -92,22 +92,25 @@ of the box. Set these at deploy time (compose, systemd, K8s), or via a local
 - `WEB_FORMS_REQUIRED` — when `true`, `/api/health` returns `503` if
   `WEB_DISCORD_WEBHOOK_URL` is unset so deploy health checks catch the
   misconfiguration before users do. Recommended for production tale.dev.
-- `GITHUB_TOKEN` / `GH_TOKEN` — optional, build-time only: raises the GitHub
-  API rate limit for `fetch-releases`. The runtime release feed is always
-  unauthenticated, so no deployment needs a token.
-- `TALE_RELEASES_SNAPSHOT` — optional, build-time only: `committed` makes
-  `fetch-releases` keep the committed snapshot and call nothing, for a runner
-  that holds no GitHub token and shares its address with others (Forgejo's CI
-  lane). Any other non-empty value fails the build.
+- `GITHUB_TOKEN` / `GH_TOKEN` — optional, for `fetch-releases` alone: raises
+  GitHub's API rate limit. The runtime release feed is always unauthenticated,
+  so no deployment needs a token.
+- `TALE_RELEASES_SNAPSHOT` — optional, for `fetch-releases` alone: `committed`
+  makes it keep the committed snapshot and call nothing, for a runner that
+  holds no GitHub token and shares its address with others. Any other non-empty
+  value fails it.
 
 ## Changelog data
 
 `/changelog` renders two layers of the same GitHub Releases list:
 
-- **Build-time snapshot** — `fetch-releases` writes the complete fetched release
-  history to `app/generated/releases-manifest.ts`. The prerendered HTML and
-  SEO/LLM artifacts use this snapshot; it also provides the cold-start and
-  offline feed fallback.
+- **Build-time snapshot** — `app/generated/releases-manifest.ts`, the committed
+  release history. The prerendered HTML and SEO/LLM artifacts use this snapshot;
+  it also provides the cold-start and offline feed fallback. `build` takes it as
+  it is and calls nobody, so the same sources build the same site and a build
+  leaves the checkout clean. `bun run --filter @tale/web fetch-releases` brings it
+  up to date; the site's image does that for itself before it builds
+  ([Dockerfile](Dockerfile)).
 - **Runtime feed** — `GET /api/releases` (`lib/releases/feed.ts`) re-fetches up
   to ten 100-release pages on a 30-minute TTL and the page swaps it in after
   hydration, displaying the complete fetched history. `GET /changelog.json`

@@ -10,30 +10,20 @@
 // request through node-fetch@2 (gen/http/isomorphic-fetch.js does
 // `import fetch from "node-fetch"` and passes `agent: request.getAgent()`).
 // The kubeconfig's TLS knobs are applied as options on that https.Agent. Under
-// Bun, node-fetch resolves to a fetch-backed shim that does NOT propagate the
-// Agent's TLS options to the handshake, so those knobs are INERT. Verified
-// empirically against a self-signed HTTPS server under Bun 1.3.14 (issue #1849;
-// see the end-to-end tests in k8s-client.test.ts):
+// Bun, node-fetch resolves to a fetch-backed shim. It dropped the Agent's TLS
+// options until Bun 1.4.4, so the knobs did nothing (issue #1849); now they
+// reach the handshake (see the end-to-end tests in k8s-client.test.ts):
 //
-//   • caFile / caData in the kubeconfig  → INERT; custom CA is NOT loaded.
-//     Real CA trust requires NODE_EXTRA_CA_CERTS (e.g. pointed at the SA
-//     ca.crt: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt), which
-//     Bun's fetch DOES honor at the process level.
+//   • caFile / caData in the kubeconfig  → the apiserver is verified against
+//     that CA. NODE_EXTRA_CA_CERTS counts only where the kubeconfig names none.
 //
-//   • skipTLSVerify: true in the kubeconfig → INERT; TLS is still verified.
-//     It looks like a security bypass but does nothing — do not rely on it.
+//   • skipTLSVerify: true in the kubeconfig → TLS is NOT verified. Never set it.
 //
-//   • Client certificates (cert/key) in the kubeconfig → INERT; the cluster
-//     treats the request as system:anonymous.
+//   • Client certificates (cert/key) in the kubeconfig → sent.
 //
-// (Note: a direct node:https.request DOES honor an Agent's `ca`/
-// `rejectUnauthorized` under Bun — but that is not the path this library
-// takes, so it does not help here.)
-//
-// The real in-cluster path works because it uses a ServiceAccount bearer token
-// (an Authorization header Bun sends correctly) and sets NODE_EXTRA_CA_CERTS
-// to the SA ca.crt so Bun trusts the apiserver's TLS certificate.  Local dev
-// must use a token-based kubeconfig, not kind's default client-cert kubeconfig.
+// The real in-cluster path uses a ServiceAccount bearer token and the SA
+// ca.crt, which loadFromCluster names as the caFile. Local dev uses a token
+// too.
 
 import {
   type ConfigurationOptions,
@@ -98,13 +88,10 @@ export function makeK8sClient(namespace: string): K8sClient {
   const server = process.env.SANDBOX_K8S_SERVER;
   const token = process.env.SANDBOX_K8S_TOKEN;
   if (server && token) {
-    // Explicit bearer-token config (dev / Bun-friendly). Bun can't use a
-    // client-cert kubeconfig, so point at the apiserver with an SA token.
-    // CA trust: set NODE_EXTRA_CA_CERTS to the cluster CA file — caFile here
-    // is inert under Bun (see TLS NOTE above) but is kept for documentation
-    // of intent and compatibility with non-Bun runtimes.
-    // skipTLSVerify is intentionally absent: it is also inert under Bun and
-    // looks like a security bypass without providing one.
+    // Explicit bearer-token config (dev): point at the apiserver with an SA
+    // token. CA trust: SANDBOX_K8S_CAFILE, or NODE_EXTRA_CA_CERTS when that is
+    // unset (see TLS NOTE above).
+    // skipTLSVerify is intentionally absent: it would turn verification off.
     kc.loadFromOptions({
       clusters: [
         {

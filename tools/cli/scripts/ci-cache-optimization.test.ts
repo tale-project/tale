@@ -11,100 +11,29 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, relative, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { dirname, join, resolve } from 'node:path';
 
 import { parse } from 'yaml';
 import { z } from 'zod';
 
-const REPO_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
-const CHECK_TASKS = [
-  'lint',
-  'typecheck',
-  'test',
-  'test:ui',
-  'test:browser',
-  'test:coverage',
-  'storybook:build',
-];
-const summarySchema = z.object({
-  globalCacheInputs: z.object({ files: z.record(z.string(), z.string()) }),
-  tasks: z.array(
-    z.object({
-      taskId: z.string(),
-      task: z.string(),
-      hash: z.string(),
-      directory: z.string(),
-      command: z.string(),
-      inputs: z.record(z.string(), z.string()),
-      dependencies: z.array(z.string()),
-      resolvedTaskDefinition: z.object({
-        cache: z.boolean(),
-        outputs: z.array(z.string()),
-      }),
-    }),
-  ),
-});
-type Task = z.infer<typeof summarySchema>['tasks'][number];
-
-const posixPath = (file: string) => file.replaceAll('\\', '/');
-
-function repoInputs(task: Task): Set<string> {
-  return new Set(
-    Object.keys(task.inputs).map((file) =>
-      posixPath(
-        relative(
-          REPO_ROOT,
-          resolve(REPO_ROOT, posixPath(task.directory), posixPath(file)),
-        ),
-      ),
-    ),
-  );
-}
-
-/** Checks may reach package sources through their own transit task, which
- * also hashes outside-workspace CLI sources. Follow the actual dependency
- * graph instead of requiring only direct `^transit` edges. */
-function dependencyClosure(task: Task, tasks: Map<string, Task>): Set<string> {
-  const dependencies = new Set<string>();
-  const queue = [...task.dependencies];
-  while (queue.length > 0) {
-    const id = queue.pop();
-    if (id === undefined || dependencies.has(id)) continue;
-    dependencies.add(id);
-    const dependency = tasks.get(id);
-    if (!dependency) throw new Error(`Turbo did not describe ${id}`);
-    queue.push(...dependency.dependencies);
-  }
-  return dependencies;
-}
+import {
+  CHECK_TASKS,
+  dependencyClosure,
+  describeTasks,
+  posixPath,
+  REPO_ROOT,
+  repoInputs,
+  summarySchema,
+  type Summary,
+  type Task,
+} from './task-inputs';
 
 describe('CI cache boundaries', () => {
-  let summary: z.infer<typeof summarySchema>;
+  let summary: Summary;
   let tasks: Map<string, Task>;
 
   beforeAll(() => {
-    const run = spawnSync(
-      process.execPath,
-      [
-        'x',
-        'turbo',
-        'run',
-        ...CHECK_TASKS,
-        'build',
-        'setup',
-        '--dry=json',
-        '--cache=local:,remote:',
-      ],
-      { cwd: REPO_ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
-    );
-    if (run.status !== 0) {
-      throw new Error(`turbo dry run failed: ${run.error ?? run.stderr}`);
-    }
-    summary = summarySchema.parse(
-      JSON.parse(run.stdout.slice(run.stdout.indexOf('{'))),
-    );
-    tasks = new Map(summary.tasks.map((task) => [task.taskId, task]));
+    ({ summary, tasks } = describeTasks([...CHECK_TASKS, 'build', 'setup']));
   }, 60_000);
 
   test('transit remains a no-command node across every declared workspace', () => {
@@ -196,7 +125,8 @@ describe('CI cache boundaries', () => {
   });
 
   test('dependency sources invalidate checks without scheduling dependency checks', () => {
-    const ownInputs = repoInputs(tasks.get('@tale/cli#test')!);
+    // This suite is part of the lane `test:ci`.
+    const ownInputs = repoInputs(tasks.get('@tale/cli#test:ci')!);
     for (const task of summary.tasks) {
       if (
         !CHECK_TASKS.includes(task.task) ||
@@ -295,9 +225,8 @@ describe('CI cache boundaries', () => {
     for (const patch of patches) expect(files).toContain(posixPath(patch));
   });
 
-  test('the shared platform build cache includes catalog validation and its output', () => {
+  test('the platform build runs beside catalog validation, each on its own inputs', () => {
     const task = tasks.get('@tale/platform#build')!;
-    expect(task.command).toContain('configs:validate');
     expect(task.resolvedTaskDefinition.outputs).toContain('dist/**');
     const inputs = repoInputs(task);
     const catalogs = Array.from(
@@ -305,9 +234,18 @@ describe('CI cache boundaries', () => {
         cwd: REPO_ROOT,
         onlyFiles: true,
       }),
-    );
+    ).map(posixPath);
     expect(catalogs.length).toBeGreaterThan(0);
-    expect(catalogs.filter((file) => !inputs.has(posixPath(file)))).toEqual([]);
+    // `turbo run build` still validates the catalogs, in a task whose verdict
+    // an edit to the app leaves standing, and the reverse.
+    const validation = tasks.get('@tale/platform#configs:validate')!;
+    expect(validation.command).toContain('validate-builtin-configs');
+    const validated = repoInputs(validation);
+    expect(catalogs.filter((file) => !validated.has(file))).toEqual([]);
+    expect(catalogs.filter((file) => inputs.has(file))).toEqual([]);
+    expect([...dependencyClosure(task, tasks)]).not.toContain(
+      '@tale/platform#configs:validate',
+    );
     expect(task.dependencies).toContain('@tale/ui#build');
     expect(task.dependencies).toContain('@tale/shared#build');
     for (const source of [
@@ -374,7 +312,7 @@ test('component hashes reuse unrelated backend edits and invalidate imported pol
       JSON.stringify({
         name: 'component-input-fixture',
         private: true,
-        packageManager: 'bun@1.4.2',
+        packageManager: 'bun@1.4.4',
         workspaces: ['services/*'],
       }),
     );
@@ -392,14 +330,19 @@ test('component hashes reuse unrelated backend edits and invalidate imported pol
       'services/platform/turbo.json',
       readFileSync(join(REPO_ROOT, 'services/platform/turbo.json'), 'utf8'),
     );
-    const unrelated = 'services/platform/backend/domains/chat/runtime.ts';
+    const unrelated = [
+      'services/platform/backend/core/chat/turn.ts',
+      'services/platform/backend/domains/chat/runtime.ts',
+      'services/platform/backend/domains/tasks/task-writer.ts',
+      'services/platform/backend/jobs/runner.ts',
+    ];
     const policies = [
       'services/platform/backend/core/tasks/helpers.ts',
-      'services/platform/backend/domains/tasks/task-writer.ts',
+      'services/platform/backend/jobs/tasks.ts',
     ];
     const original = 'export const version = 1;\n';
     const changed = 'export const version = 2;\n';
-    for (const file of [unrelated, ...policies]) write(file, original);
+    for (const file of [...unrelated, ...policies]) write(file, original);
     const install = spawnSync(
       process.execPath,
       ['install', '--lockfile-only', '--ignore-scripts'],
@@ -433,7 +376,7 @@ test('component hashes reuse unrelated backend edits and invalidate imported pol
       '@tale/platform#test:browser',
       '@tale/platform#test:ui',
     ]);
-    write(unrelated, changed);
+    for (const file of unrelated) write(file, changed);
     expect(snapshots()).toEqual(baseline);
     for (const file of policies) {
       write(file, changed);
@@ -472,7 +415,7 @@ test('transitive source edits invalidate only consumers, for builds and checks',
     write('package.json', {
       name: 'cache-proof',
       private: true,
-      packageManager: 'bun@1.4.2',
+      packageManager: 'bun@1.4.4',
       workspaces: ['packages/*'],
     });
     const scripts = Object.fromEntries(
@@ -907,10 +850,10 @@ test('actual Bun, Node and runner identity reach Turbo hashes while telemetry re
     expect(config.globalEnv).toContain('TALE_CI_RUNTIME');
     const hashes: string[][] = [];
     for (const identity of [
-      'Linux-X64-ubuntu-24.04-v22.21.1-1.4.2',
-      'Linux-X64-ubuntu-24.04-v22.21.2-1.4.2',
+      'Linux-X64-ubuntu-24.04-v22.21.1-1.4.4',
+      'Linux-X64-ubuntu-24.04-v22.21.2-1.4.4',
       'Linux-X64-ubuntu-24.04-v22.21.1-1.4.3',
-      'Linux-X64-ubuntu-26.04-v22.21.1-1.4.2',
+      'Linux-X64-ubuntu-26.04-v22.21.1-1.4.4',
     ]) {
       const dry = spawnSync(
         process.execPath,
@@ -963,7 +906,7 @@ test('build archive writers share restore prefixes without sharing immutable key
     const expressions: Record<string, string> = {
       'runner.os': 'Linux',
       'runner.arch': 'X64',
-      'inputs.bun-version': '1.4.2',
+      'inputs.bun-version': '1.4.4',
       'inputs.cache-scope || github.job': scope || job,
       "hashFiles('bun.lock')": 'lockfile-hash',
       'steps.cache-source.outputs.revision': source,
@@ -1110,7 +1053,7 @@ test('catalog readers ignore local artifacts but retain source and toolchain edi
     writeFileSync(target, value);
   };
   const readers = [
-    '@tale/platform#build',
+    '@tale/platform#configs:validate',
     '@tale/platform#test',
     '@tale/cli#generate',
     '@tale/cli#setup',
@@ -1195,6 +1138,7 @@ test('catalog readers ignore local artifacts but retain source and toolchain edi
           name,
           scripts: {
             build: 'echo unused',
+            'configs:validate': 'echo unused',
             generate: 'echo unused',
             setup: 'echo unused',
             test: 'echo unused',

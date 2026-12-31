@@ -39,7 +39,7 @@ const TOOLCHAIN = `name: Setup toolchain
 inputs:
   bun-version:
     description: Bun version
-    default: '1.4.2'
+    default: '1.4.4'
 runs:
   using: composite
   steps:
@@ -133,7 +133,7 @@ jobs:
       'Evaluate native workflow',
     ]);
     expect(steps[1]?.uses).toBe(`oven-sh/setup-bun@${'b'.repeat(40)}`);
-    expect(steps[1]?.with).toEqual({ 'bun-version': '1.4.2' });
+    expect(steps[1]?.with).toEqual({ 'bun-version': '1.4.4' });
     expect(text).toContain(`uses: oven-sh/setup-bun@${'b'.repeat(40)} # v2`);
   });
 
@@ -179,7 +179,7 @@ jobs:
 
 describe('bunSetupOf', () => {
   test("finds the toolchain's pinned setup-bun and its Bun version", () => {
-    expect(BUN?.version).toBe('1.4.2');
+    expect(BUN?.version).toBe('1.4.4');
     expect(BUN?.uses.value).toBe(`oven-sh/setup-bun@${'b'.repeat(40)}`);
   });
 
@@ -191,7 +191,7 @@ describe('bunSetupOf', () => {
       ),
     ).toBeUndefined();
     expect(
-      bunSetupOf(TOOLCHAIN.replace("    default: '1.4.2'\n", ''), 'action.yml'),
+      bunSetupOf(TOOLCHAIN.replace("    default: '1.4.4'\n", ''), 'action.yml'),
     ).toBeUndefined();
   });
 });

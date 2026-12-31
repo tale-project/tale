@@ -77,7 +77,7 @@ async function fixture(): Promise<string> {
     JSON.stringify({
       name: 'browser-cache-fixture',
       private: true,
-      packageManager: 'bun@1.4.2',
+      packageManager: 'bun@1.4.4',
       workspaces: ['packages/*'],
     }),
   );

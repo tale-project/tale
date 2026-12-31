@@ -149,6 +149,43 @@ Run that build with `bun --bun vite build` and import `@tale/ui/globals.css` in 
 stylesheet. Optional PWA and Storybook imports need the corresponding optional peers listed in
 `package.json`; a component consumer does not need to install the entire Storybook stack.
 
+A site that prerenders adds `serverBundleOnly()` from `@tale/ui/vite/server-bundle`: Vite copies
+`public/` into the server bundle too, where nothing reads it.
+
+## Run a large test suite in shared workers
+
+Vitest starts every test file in a worker of its own, which loads React, jsdom and every module
+again. A suite of more than a few dozen files spends most of its time on that. Turn it off with the
+pool and the reset this package tests itself with:
+
+```ts
+import { reloadedPackages } from '@tale/ui/testing/reloaded-packages';
+import {
+  isolatesFiles,
+  sharedWorkers,
+  workerCount,
+} from '@tale/ui/testing/shared-workers';
+
+plugins: [reloadedPackages()],
+test: {
+  isolate: isolatesFiles(),
+  pool: sharedWorkers('forks'),
+  maxWorkers: workerCount(6),
+  setupFiles: ['@tale/ui/testing/fresh-file', './tests/setup.ts'],
+}
+```
+
+`fresh-file` comes first: it puts back what the last file left behind (its header lists what), and
+the pool replaces a worker that has grown too large. The suite's own setup calls testing-library's
+`cleanup` after each test, since that package registers it for a worker's first file alone. Run the
+suite with `--sequence.shuffle.files` a few times when you switch: a file that only passes after
+another one shows then.
+
+A worker keeps the packages it loaded, with whatever a file did to them. `reloadedPackages` loads
+dayjs anew for each file: otherwise a module that forgets a plugin passes after one that loaded it.
+For any other package, run the suite with `TALE_TEST_ISOLATE=true` now and then, in a nightly job for
+example. Every file gets a worker of its own then, and what leaned on an earlier file fails.
+
 ## Keep labels and documentation with their component
 
 Shared labels belong in `src/i18n/messages/{en,de,fr}.yml`, with sparse Swiss German overrides

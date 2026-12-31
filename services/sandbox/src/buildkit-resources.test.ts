@@ -194,7 +194,7 @@ if (a[0] === 'run') {
   const name = flag('--name');
   if (s.requireParallelMirrors && name.startsWith('tale-buildkitd-mirror-')) {
     writeFileSync(join(dir, 'mirror-start-' + name), '');
-    const deadline = Date.now() + 2000;
+    const deadline = Date.now() + 60_000;
     while (readdirSync(dir).filter(name => name.startsWith('mirror-start-')).length < 3) {
       if (Date.now() > deadline) fail('mirrors did not start concurrently');
       await Bun.sleep(2);
@@ -306,6 +306,9 @@ const cfg: SpawnerConfig = {
   hostSessionRoot: '/unused',
   cacheVolumePrefix: { pip: 'pip', npm: 'npm', bun: 'bun' },
   egressNetwork: 'tale-sandbox-net',
+  // These tests are not about how fast the stand-in docker starts, which on a
+  // machine that runs other suites takes longer than the default allows.
+  buildkitdProvisionTimeoutMs: 60_000,
   egressProxy: 'http://sandbox-egress:3128',
   stdoutMaxBytes: 1000,
   stderrMaxBytes: 1000,

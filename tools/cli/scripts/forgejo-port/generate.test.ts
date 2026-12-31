@@ -340,7 +340,7 @@ describe('the Bun a readiness job sets up', () => {
   const TOOLCHAIN = `name: Setup turbo
 inputs:
   bun-version:
-    default: '1.4.2'
+    default: '1.4.4'
 runs:
   using: composite
   steps:
@@ -363,7 +363,7 @@ runs:
     expect(generated.problems).toEqual([]);
     const text = generated.files.get('.forgejo/workflows/w.yml') ?? '';
     expect(text).toContain(`uses: oven-sh/setup-bun@${SHA} # v2`);
-    expect(text).toContain("bun-version: '1.4.2'");
+    expect(text).toContain("bun-version: '1.4.4'");
   });
 
   test('a toolchain that sets up no Bun is a problem, not a readiness job without one', () => {

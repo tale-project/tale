@@ -49,6 +49,7 @@ const head = (value: unknown): unknown =>
 const startStub = (opts: { failFirst?: boolean } = {}) => {
   const requests: StubRequest[] = [];
   const server = Bun.serve({
+    hostname: '127.0.0.1',
     port: 0,
     fetch: async (req) => {
       const body: unknown = await req.json();

@@ -72,7 +72,7 @@ jobs:
           # @stoplight/prism-http mock server (postman-collection pins it and
           # no upstream release lifts the pin). 1.4.0 keeps reporting real
           # production findings (verified against the fast-uri/mysql2 lock).
-          bun-version: '1.4.2'
+          bun-version: '1.4.4'
 
       - name: Gate on high/critical advisories
         # JSON retains every advisory severity; Bun's native threshold judges
@@ -244,7 +244,7 @@ jobs:
       - name: Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: '1.4.2'
+          bun-version: '1.4.4'
       - name: Evaluate native workflow
         env:
           CI_WORKFLOW: security

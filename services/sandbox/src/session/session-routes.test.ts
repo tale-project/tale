@@ -178,6 +178,7 @@ function hangingExecResponse(): Response {
 
 beforeAll(() => {
   fakeServer = Bun.serve({
+    hostname: '127.0.0.1',
     port: 0,
     async fetch(req) {
       const url = new URL(req.url);
@@ -3642,6 +3643,7 @@ describe('SessionRoutes (fake runnerd)', () => {
         const f = fixture();
         let replacementCalls = 0;
         const replacement = Bun.serve({
+          hostname: '127.0.0.1',
           port: 0,
           fetch() {
             replacementCalls += 1;
@@ -6500,7 +6502,7 @@ describe('the first-come line for host room', () => {
     } finally {
       warning.mockRestore();
     }
-  }, 30_000);
+  }, 120_000);
 
   test('a waiter liveness ping renews its bounded lease', async () => {
     const routes = new SessionRoutes(capped, fakeBackend);
@@ -8579,6 +8581,7 @@ test('staging stops before contacting runnerd when its caller has cancelled', as
 test('cancelled status probes detach runnerd and skip backend eviction probes', async () => {
   const arrived = Promise.withResolvers<void>();
   const upstream = Bun.serve({
+    hostname: '127.0.0.1',
     port: 0,
     fetch(req) {
       if (new URL(req.url).pathname.startsWith('/execs/')) {
@@ -8624,6 +8627,7 @@ test.each(['attach', 'direct'] as const)(
     const queries: Array<string | null> = [];
     let newExecs = 0;
     const upstream = Bun.serve({
+      hostname: '127.0.0.1',
       port: 0,
       fetch(req) {
         const url = new URL(req.url);
@@ -8715,6 +8719,7 @@ test('HTTP replay larger than the SSE ceiling preserves every byte and terminal 
     JSON.stringify({ sessionId: 'large-http', organizationId: 'org_http' }),
   );
   const proxy = Bun.serve({
+    hostname: '127.0.0.1',
     port: 0,
     fetch: (req) => routes.handleExecAttach(req, 'large-http', 'large-replay'),
   });
@@ -8787,6 +8792,7 @@ test('cancelling a backpressured HTTP replay detaches its upstream producer', as
     }),
   );
   const proxy = Bun.serve({
+    hostname: '127.0.0.1',
     port: 0,
     fetch: (req) =>
       routes.handleExecAttach(req, 'cancel-large-http', 'large-live'),

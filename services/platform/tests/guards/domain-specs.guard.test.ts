@@ -25,7 +25,7 @@ import { z } from 'zod';
  *   workspace's tests: a rule no running test names fails, and so does a
  *   title that names a rule no spec states. A skipped test holds nothing.
  * - **The links.** The Suite a spec names declares the same prefix. A Docs
- *   page outside this workspace is an input of the `test` task in
+ *   page outside this workspace is an input of the `test:guards` task in
  *   `turbo.json`, or an edit to the page alone would replay this verdict.
  *
  * Whether a rule is TRUE is not judged here: that is the job of the test
@@ -67,7 +67,7 @@ interface World {
   /** A file's text by its path from `services/platform`, or null when absent. */
   platformText: (file: string) => string | null;
   /** A path from the repository root, outside this workspace: whether it
-   * exists, and whether the `test` task hashes it. */
+   * exists, and whether the `test:guards` task hashes it. */
   outsideInput: (file: string) => 'hashed' | 'unhashed' | 'missing';
   /** Whether a running test names the rule in its title. */
   holds: (rule: string) => boolean;
@@ -206,7 +206,7 @@ function lintSpec(file: string, source: string, world: World): string[] {
       } else if (state === 'unhashed') {
         report(
           headerIndex + 1,
-          `${target} is outside this workspace and no input of the \`test\` task: add \`$TURBO_ROOT$/${target}\` to its inputs in services/platform/turbo.json (and to OUTSIDE_READS in turbo-inputs.guard.test.ts), or an edit to the page replays this verdict`,
+          `${target} is outside this workspace and no input of the \`test:guards\` task: add \`$TURBO_ROOT$/${target}\` to its inputs in services/platform/turbo.json (and to OUTSIDE_READS in turbo-inputs.guard.test.ts), or an edit to the page replays this verdict`,
         );
       }
     }
@@ -428,13 +428,15 @@ function testFiles(directory = PLATFORM_ROOT): string[] {
 
 /** The slice of `services/platform/turbo.json` this guard reads. */
 const turboJsonSchema = z.object({
-  tasks: z.object({ test: z.object({ inputs: z.array(z.string()) }) }),
+  tasks: z.object({
+    'test:guards': z.object({ inputs: z.array(z.string()) }),
+  }),
 });
 
-/** The `$TURBO_ROOT$` inputs of the `test` task, as path patterns. */
+/** The `$TURBO_ROOT$` inputs of the `test:guards` task, as path patterns. */
 function testInputPatterns(): RegExp[] {
   const { tasks } = turboJsonSchema.parse(JSON.parse(read('turbo.json')));
-  return tasks.test.inputs
+  return tasks['test:guards'].inputs
     .filter((input) => input.startsWith('$TURBO_ROOT$/'))
     .map((input) => {
       const pattern = input
@@ -664,13 +666,13 @@ describe('the spec grammar', () => {
       'the Docs link names no file: docs/en/platform/gone.md',
     ]);
     expect(problemsAfter('platform/probe.md', 'platform/unlisted.md')).toEqual([
-      'docs/en/platform/unlisted.md is outside this workspace and no input of the `test` task: add `$TURBO_ROOT$/docs/en/platform/unlisted.md` to its inputs in services/platform/turbo.json (and to OUTSIDE_READS in turbo-inputs.guard.test.ts), or an edit to the page replays this verdict',
+      'docs/en/platform/unlisted.md is outside this workspace and no input of the `test:guards` task: add `$TURBO_ROOT$/docs/en/platform/unlisted.md` to its inputs in services/platform/turbo.json (and to OUTSIDE_READS in turbo-inputs.guard.test.ts), or an edit to the page replays this verdict',
     ]);
   });
 
   it('reads the turbo inputs as path patterns', () => {
     // One page listed by name, in every locale.
-    expect(tree.outsideInput('docs/de/platform/projects/tasks.md')).toBe(
+    expect(tree.outsideInput('docs/de/platform/admin/connectors.md')).toBe(
       'hashed',
     );
     // Every English page, at any depth: the pages a spec links as its Docs.

@@ -1,0 +1,30 @@
+{
+  "$schema": "https://turbo.build/schema.v2.json",
+  "extends": ["//"],
+  "tasks": {
+    "transit": {
+      "description": "What a consumer can see of this package. Its own tests, stories, lint rules and README are nobody else's input: an edit to one re-runs this package's checks and leaves its consumers' results standing.",
+      "inputs": [
+        "$TURBO_EXTENDS$",
+        "$TURBO_DEFAULT$",
+        "!README.md",
+        "!.oxlintrc.json",
+        "!.gitignore",
+        "!**/*.test.{ts,tsx}",
+        "!vitest.config.ts"
+      ]
+    },
+    "build": {
+      "description": "The same surface, for the builds that bundle this package's source.",
+      "inputs": [
+        "$TURBO_EXTENDS$",
+        "$TURBO_DEFAULT$",
+        "!README.md",
+        "!.oxlintrc.json",
+        "!.gitignore",
+        "!**/*.test.{ts,tsx}",
+        "!vitest.config.ts"
+      ]
+    }
+  }
+}

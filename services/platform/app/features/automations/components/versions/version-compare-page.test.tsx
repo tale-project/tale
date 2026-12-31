@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { BackendApiError } from '@/app/lib/backend/api-client';
 import { checkAccessibility } from '@/tests/utils/a11y';
-import { render, screen, waitFor, within } from '@/tests/utils/render';
+import { render, screen, within } from '@/tests/utils/render';
 
 import { VersionComparePage } from './version-compare-page';
 
@@ -235,15 +235,18 @@ describe('VersionComparePage', () => {
     const panel = screen.getByRole('complementary', {
       name: 'Changes of the node',
     });
-    // The panel settles on one entry for the node: while it loads under a
-    // busy machine its content can be drawn twice for a moment.
-    await waitFor(
-      () => expect(within(panel).getByText('Summarize')).toBeVisible(),
-      // The suite runs beside other heavy ones: the settling can take longer
-      // than the default second, and the test's 15s ceiling leaves it room
-      // (the 5s default ended the test while the panel was still settling).
-      { timeout: 10_000 },
-    );
+    // The panel names the node at once. The table of what changed in it loads
+    // after that, on a busy machine well after, and is named for it again.
+    expect(
+      within(panel).getByText('Summarize', { selector: 'span' }),
+    ).toBeVisible();
+    expect(
+      await within(panel).findByRole(
+        'table',
+        { name: 'Summarize' },
+        { timeout: 10_000 },
+      ),
+    ).toBeVisible();
     renderPage(2, { node: 'collect' });
     expect(
       screen.getAllByText('This node did not change.').at(-1),

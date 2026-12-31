@@ -208,6 +208,9 @@ function resolveTasks(command: string, taskName: string) {
   );
 }
 
+/** The platform's node lanes beside `test` (services/platform/scripts/test.ts). */
+const PLATFORM_LANES = ['test:app', 'test:guards', 'test:image', 'test:pii'];
+
 describe('Checks execution optimizations', () => {
   test.each(['performance', 'backend-integration'])(
     '%s pins production Node for historical candidates without repeating modern setup',
@@ -359,11 +362,23 @@ describe('Checks execution optimizations', () => {
         'test',
       );
       expect(tasks.map((task) => task.taskId)).toEqual(['@tale/platform#test']);
-      expect(tasks[0]!.command).toBe(
-        'bunx vitest --run --project server --project pii',
-      );
+      expect(tasks[0]!.command).toBe('bun scripts/test.ts');
       expect(tasks[0]!.cliArguments).toEqual([`--shard=${shard}/2`]);
       hashes.add(tasks[0]!.hash);
+      // The task is the server lane. Turbo starts the others beside it, whole:
+      // it hands arguments only to the tasks a command names, though its dry
+      // run prints them for these too.
+      for (const lane of PLATFORM_LANES) {
+        const [task, ...more] = resolveTasks(
+          script.replaceAll('${{ matrix.shard }}', String(shard)),
+          lane,
+        );
+        expect(more).toEqual([]);
+        expect(task?.taskId, lane).toBe(`@tale/platform#${lane}`);
+        expect(task?.command, lane).toContain(
+          `vitest --run --project ${lane.slice('test:'.length)}`,
+        );
+      }
     }
     expect(hashes.size).toBe(shards.length);
     const otherStep = others.steps.find(
@@ -387,7 +402,7 @@ describe('Checks execution optimizations', () => {
     );
   });
 
-  test('platform Unit retains the installed Vitest server and PII project coverage and isolation', async () => {
+  test('platform Unit workers run many files and are reset before each', async () => {
     // Inspect the actual resolved project policy without discovering platform
     // source filenames: those belong to the platform task's inputs, not the
     // CLI task's. The complete real shard inventory is recorded with CI proof.
@@ -400,12 +415,13 @@ describe('Checks execution optimizations', () => {
         import { createVitest } from 'vitest/node';
         const ctx = await createVitest('test', {
           root: process.cwd(), config: 'vitest.config.ts',
-          project: ['server', 'pii'], watch: false,
+          project: ['server', 'app', 'guards', 'image', 'pii'], watch: false,
         });
         try {
           console.log(JSON.stringify(ctx.projects.map(project => ({
             name: project.name,
             isolate: project.config.isolate,
+            setupFiles: project.config.setupFiles,
             include: project.config.include,
             exclude: project.config.exclude,
           }))));
@@ -416,7 +432,7 @@ describe('Checks execution optimizations', () => {
         cwd: join(repository, 'services/platform'),
         // Keep this server/PII policy probe independent of a caller running
         // inside Vitest; the Storybook addon uses this flag to load stories.
-        env: { ...process.env, VITEST: 'false' },
+        env: { ...process.env, VITEST: 'false', TALE_TEST_ISOLATE: '' },
       },
     );
     expect(child.exitCode, child.stderr.toString()).toBe(0);
@@ -425,23 +441,39 @@ describe('Checks execution optimizations', () => {
         z.object({
           name: z.string(),
           isolate: z.boolean(),
+          setupFiles: z.array(z.string()),
           include: z.array(z.string()),
           exclude: z.array(z.string()),
         }),
       )
       .parse(JSON.parse(child.stdout.toString()));
-    expect(projects.map((project) => project.name)).toEqual(['server', 'pii']);
-    expect(projects[0]).toMatchObject({
-      isolate: true,
-      include: ['**/*.test.{ts,tsx}'],
-    });
-    expect(projects[0]!.exclude).toEqual(
+    expect(projects.map((project) => project.name)).toEqual([
+      'server',
+      'app',
+      'guards',
+      'image',
+      'pii',
+    ]);
+    for (const { name, isolate, setupFiles } of projects) {
+      expect(isolate, name).toBe(false);
+      // The PII engine is pure and the image suites load none of our modules:
+      // they alone run without the reset between files.
+      if (name === 'pii' || name === 'image') expect(setupFiles).toEqual([]);
+      else
+        expect(setupFiles[0], name).toMatch(
+          /packages\/ui\/src\/testing\/fresh-file\.ts$/,
+        );
+    }
+    const [server, , , , pii] = projects;
+    // A file no other lane names runs in the server lane.
+    expect(server?.include).toEqual(['**/*.test.{ts,tsx}']);
+    expect(server?.exclude).toEqual(
       expect.arrayContaining(['tests/pii/**', 'lib/pii/**/*.test.{ts,tsx}']),
     );
-    expect(projects[1]).toMatchObject({
-      isolate: false,
-      include: ['tests/pii/**/*.test.ts', 'lib/pii/**/*.test.ts'],
-    });
+    expect(pii?.include).toEqual([
+      'tests/pii/**/*.test.ts',
+      'lib/pii/**/*.test.ts',
+    ]);
   });
 
   test('only platform Unit workers provision the live YouTube service and each lane has its own cache scope', async () => {

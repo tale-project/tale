@@ -26,13 +26,13 @@ everything except forms and prerendered-HTML checks ([seo.md](suites/seo.md) F-r
 need the built output or the live site — the dev server serves the unbuilt
 `index.html` fallback head).
 
-**Mode B network note**: `build` starts with `bun run fetch-releases`
-(`scripts/fetch-releases.ts`), which snapshots GitHub Releases into
-`app/generated/releases-manifest.ts` for `/changelog` — it needs network
-access to `api.github.com` and **fails the build** on a non-OK response.
-Export `GITHUB_TOKEN` (or `GH_TOKEN`) to authenticate the call if the
-unauthenticated rate limit (60 req/h/IP) bites, or `TALE_RELEASES_SNAPSHOT=committed`
-to keep the committed snapshot without calling GitHub at all.
+**Mode B changelog note**: `build` renders `/changelog` from the committed
+snapshot of GitHub Releases (`app/generated/releases-manifest.ts`) and needs no
+network. To review the page with today's releases, run
+`bun run --filter @tale/web fetch-releases` first, as the site's image does: it calls
+`api.github.com` and fails on a non-OK response. Export `GITHUB_TOKEN` (or
+`GH_TOKEN`) if the unauthenticated rate limit (60 req/h/IP) bites. Put the snapshot
+back afterwards (`git restore services/web/app/generated/releases-manifest.ts`).
 
 ## 2. Conventions
 

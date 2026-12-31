@@ -33,7 +33,23 @@
         "$TURBO_ROOT$/services/platform/tests/docs-screenshots/capture-runtime.ts",
         "$TURBO_ROOT$/services/platform/tests/docs-videos/lib/screencast.ts",
         "$TURBO_ROOT$/services/platform/tests/docs-videos/lib/frame-playlist.ts",
-        "$TURBO_ROOT$/services/platform/tests/docs-videos/lib/ffmpeg.ts"
+        "$TURBO_ROOT$/services/platform/tests/docs-videos/lib/ffmpeg.ts",
+        "$TURBO_ROOT$/packages/shared/src/schemas/governance.ts",
+        "$TURBO_ROOT$/packages/shared/src/schemas/pii.ts",
+        "$TURBO_ROOT$/packages/shared/src/utils/session-idle.ts",
+        "$TURBO_ROOT$/services/platform/tests/docs-screenshots/agent-demo.ts",
+        "$TURBO_ROOT$/services/platform/tests/e2e/helpers/automations.ts",
+        "$TURBO_ROOT$/packages/shared/src/net/private-ip.ts",
+        "$TURBO_ROOT$/packages/shared/src/schemas/{configuration,providers}.ts",
+        "$TURBO_ROOT$/packages/shared/src/utils/model-ref.ts",
+        "$TURBO_ROOT$/services/platform/backend/core/lib/providers/{load_system_config,price_overlay}.ts",
+        "$TURBO_ROOT$/services/platform/lib/shared/{chat-errors,run-starter}.ts",
+        "$TURBO_ROOT$/services/platform/lib/shared/config/{system-root,yaml}.ts",
+        "$TURBO_ROOT$/services/platform/lib/shared/constants/usage.ts",
+        "$TURBO_ROOT$/services/platform/lib/shared/pricing/{model-key,price-book,token-cost}.ts",
+        "$TURBO_ROOT$/services/platform/lib/shared/providers/chat_turn_models.ts",
+        "$TURBO_ROOT$/services/platform/lib/shared/schemas/format-error.ts",
+        "$TURBO_ROOT$/services/platform/tests/docs-screenshots/metrics-history.ts"
       ]
     },
     "typecheck": {
@@ -57,16 +73,41 @@
         "$TURBO_ROOT$/services/platform/tests/docs-screenshots/capture-runtime.ts",
         "$TURBO_ROOT$/services/platform/tests/docs-videos/lib/screencast.ts",
         "$TURBO_ROOT$/services/platform/tests/docs-videos/lib/frame-playlist.ts",
-        "$TURBO_ROOT$/services/platform/tests/docs-videos/lib/ffmpeg.ts"
+        "$TURBO_ROOT$/services/platform/tests/docs-videos/lib/ffmpeg.ts",
+        "$TURBO_ROOT$/packages/shared/src/schemas/governance.ts",
+        "$TURBO_ROOT$/packages/shared/src/schemas/pii.ts",
+        "$TURBO_ROOT$/packages/shared/src/utils/session-idle.ts",
+        "$TURBO_ROOT$/services/platform/tests/docs-screenshots/agent-demo.ts",
+        "$TURBO_ROOT$/services/platform/tests/e2e/helpers/automations.ts",
+        "$TURBO_ROOT$/packages/shared/src/net/private-ip.ts",
+        "$TURBO_ROOT$/packages/shared/src/schemas/{configuration,providers}.ts",
+        "$TURBO_ROOT$/packages/shared/src/utils/model-ref.ts",
+        "$TURBO_ROOT$/services/platform/backend/core/lib/providers/{load_system_config,price_overlay}.ts",
+        "$TURBO_ROOT$/services/platform/lib/shared/{chat-errors,run-starter}.ts",
+        "$TURBO_ROOT$/services/platform/lib/shared/config/{system-root,yaml}.ts",
+        "$TURBO_ROOT$/services/platform/lib/shared/constants/usage.ts",
+        "$TURBO_ROOT$/services/platform/lib/shared/pricing/{model-key,price-book,token-cost}.ts",
+        "$TURBO_ROOT$/services/platform/lib/shared/providers/chat_turn_models.ts",
+        "$TURBO_ROOT$/services/platform/lib/shared/schemas/format-error.ts",
+        "$TURBO_ROOT$/services/platform/tests/docs-screenshots/metrics-history.ts"
       ]
     },
     "build": {
-      "env": ["TALE_RELEASES_SNAPSHOT"],
-      "outputs": [
+      "description": "Builds the site. What only a test, a story, a lint rule or the image reads is no input, so an edit there builds nothing.",
+      "outputs": ["$TURBO_EXTENDS$", "dist-ssr/**", "dist-seo/**"],
+      "inputs": [
         "$TURBO_EXTENDS$",
-        "dist-ssr/**",
-        "dist-seo/**",
-        "app/generated/releases-manifest.ts"
+        "$TURBO_DEFAULT$",
+        "!**/*.{test,stories}.{ts,tsx}",
+        "!tests/**",
+        "!.storybook/**",
+        "!vitest*.config.ts",
+        "!playwright.config.ts",
+        "!README.md",
+        "!.oxlintrc.json",
+        "!.env.example",
+        "!Dockerfile*",
+        "!docker-entrypoint.sh"
       ]
     }
   }

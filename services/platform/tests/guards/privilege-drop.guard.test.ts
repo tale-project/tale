@@ -19,6 +19,10 @@ const ENTRYPOINT = fileURLToPath(
 );
 const tempDirs: string[] = [];
 
+/** Ends a script that hangs. Beside the other suites one that works has taken
+ * 25 s, most of it waiting for its turn on the processor. */
+const HANG_LIMIT_MS = 100_000;
+
 afterEach(() => {
   for (const dir of tempDirs.splice(0)) {
     rmSync(dir, { recursive: true, force: true });
@@ -60,7 +64,7 @@ function runRootStartup(role: string, gosuExit: number, rmExit = 0) {
       TALE_ROLE: role,
     },
     encoding: 'utf8',
-    timeout: 5000,
+    timeout: HANG_LIMIT_MS,
   });
   return { ...result, calls: readFileSync(log, 'utf8').trim().split('\n') };
 }

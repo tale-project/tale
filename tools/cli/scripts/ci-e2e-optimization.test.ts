@@ -466,7 +466,7 @@ test('SAST verifies reporting and blocking behavior on its provisioned engine', 
     job,
     'Verify scanner reporting and blocking behavior',
   );
-  expect(setup.with?.['bun-version']).toBe('1.4.2');
+  expect(setup.with?.['bun-version']).toBe('1.4.4');
   expect(setup.if).toBe("hashFiles('tools/opengrep/run.test.ts') != ''");
   expect(regression.run).toBe('bun test tools/opengrep/run.test.ts');
   expect(regression.if).toBe(
@@ -706,7 +706,9 @@ describe('security failure paths', () => {
       expect(failed.stderr).toMatch(
         /^error: POST http:\/\/127\.0\.0\.1:\d+\/-\/npm\/v1\/security\/advisories\/bulk - 503\n$/,
       );
-      expect(requests).toHaveLength(5);
+      // Bun 1.4.4 sends the lookup again five times after a server error, then
+      // gives up with the same line; 1.4.2 sent it once.
+      expect(requests).toHaveLength(10);
     } finally {
       await server.stop(true);
     }

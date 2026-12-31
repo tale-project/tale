@@ -5,7 +5,7 @@
   "scripts": {
     "generate": "bun run scripts/generate-embedded.ts && bun run scripts/generate-raw-runtime.ts",
     "setup": "bun run generate",
-    "build": "bun run generate && bun run build:backend-local && bun run build:linux && bun run build:mac && bun run check:bundle",
+    "build": "bun run build:host && bun run build:backend-local",
     "build:backend-local": "bun build --bundle --target=bun --outfile=dist/tale.mjs src/index.ts",
     "build:linux": "bun build --compile --define TALE_COMPILED=true --target=bun-linux-x64 --outfile=dist/tale src/index.ts",
     "build:linux-baseline": "bun build --compile --define TALE_COMPILED=true --target=bun-linux-x64-baseline --outfile=dist/tale src/index.ts",
@@ -19,7 +19,9 @@
     "lint": "bunx oxlint",
     "lint:fix": "bunx oxlint --fix",
     "typecheck": "bunx tsc --noEmit",
-    "test": "bun test --timeout 30000",
+    "test": "bun scripts/test.ts",
+    "test:ci": "bun ../../scripts/bun-test-files.ts --timeout 120000 scripts/",
+    "test:lists": "bun test --timeout 120000 ./lists/",
     "test:e2e:incus": "bun test --timeout 14400000 ./e2e/incus/suites/bootstrap.e2e.ts ./e2e/incus/suites/managed.e2e.ts ./e2e/incus/suites/fresh-noop.e2e.ts ./e2e/incus/suites/logs.e2e.ts ./e2e/incus/suites/crash-loop.e2e.ts ./e2e/incus/suites/stop.e2e.ts ./e2e/incus/suites/sandbox.e2e.ts ./e2e/incus/suites/export-client.e2e.ts ./e2e/incus/suites/flip.e2e.ts ./e2e/incus/suites/streams.e2e.ts ./e2e/incus/suites/infra-skew.e2e.ts ./e2e/incus/suites/services-rollback.e2e.ts ./e2e/incus/suites/resume.e2e.ts ./e2e/incus/suites/withdraw-restart.e2e.ts ./e2e/incus/suites/backup.e2e.ts ./e2e/incus/suites/reset-keeps-backups.e2e.ts ./e2e/incus/suites/restore-history.e2e.ts ./e2e/incus/suites/reboot.e2e.ts ./e2e/incus/suites/migrate.e2e.ts ./e2e/incus/suites/secrets.e2e.ts"
   },
   "dependencies": {
@@ -49,8 +51,9 @@
     "@types/bun": "1.3.11",
     "@types/picomatch": "2.3.4",
     "@types/yauzl": "3.4.0",
+    "@typescript/native": "npm:typescript@7.1.2",
     "better-auth": "1.7.16",
     "picomatch": "2.3.2",
-    "typescript": "6.0.2"
+    "typescript": "npm:@typescript/typescript6@6.0.2"
   }
 }

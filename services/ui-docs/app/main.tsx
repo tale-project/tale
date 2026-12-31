@@ -12,7 +12,7 @@ import { i18n } from '@/lib/i18n/i18n';
 
 import { router } from './router';
 
-import './globals.css';
+import './shipped.css';
 import './locals.css';
 
 initBrowserMonitoring();

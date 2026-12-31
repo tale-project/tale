@@ -408,6 +408,7 @@ describe('runnerd HTTP service', () => {
     const entered = Promise.withResolvers<void>();
     const release = Promise.withResolvers<Response>();
     const source = Bun.serve({
+      hostname: '127.0.0.1',
       port: 0,
       fetch: () => {
         entered.resolve();
@@ -486,6 +487,7 @@ describe('runnerd HTTP service', () => {
     const fetched = Promise.withResolvers<void>();
     const complete = Promise.withResolvers<void>();
     const source = Bun.serve({
+      hostname: '127.0.0.1',
       port: 0,
       async fetch() {
         fetched.resolve();

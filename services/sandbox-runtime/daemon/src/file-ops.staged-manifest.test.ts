@@ -32,6 +32,7 @@ const ROOT = realpathSync(mkdtempSync(`${tmpdir()}/runnerd-manifest-`));
 const MANIFEST = join(ROOT, '.runtime/staged-sources.json');
 let fetched = 0;
 const server = Bun.serve({
+  hostname: '127.0.0.1',
   port: 0,
   fetch() {
     fetched += 1;

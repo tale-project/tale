@@ -1,4 +1,5 @@
 import { artifactsPlugin } from '@tale/ui/seo/vite-plugin-artifacts';
+import { serverBundleOnly } from '@tale/ui/vite/server-bundle';
 import { yamlImports } from '@tale/ui/vite/yaml';
 import { tanstackRouter } from '@tanstack/router-plugin/vite';
 import viteReact from '@vitejs/plugin-react';
@@ -115,6 +116,7 @@ export default defineConfig({
   plugins: [
     marketingContentImports(),
     yamlImports(),
+    serverBundleOnly(),
     tanstackRouter({ autoCodeSplitting: true }),
     viteReact(),
     {

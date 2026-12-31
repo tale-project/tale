@@ -20,7 +20,7 @@ most headroom and keeps it there ([docs/incus.md](docs/incus.md#several-hosts)).
 
 ```bash
 bun run --filter @tale/sandbox dev    # bun --hot src/server.ts (local session root in /tmp)
-bun run --filter @tale/sandbox test   # bun test
+bun run --filter @tale/sandbox test   # bun test, each file in a process of its own
 ```
 
 Set `SENTRY_DSN` to enable optional Sentry-compatible error reporting, including

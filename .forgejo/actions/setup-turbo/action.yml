@@ -14,7 +14,7 @@ inputs:
     # stall at the build's explicit exit; the docs Playwright webServer then
     # timed out with zero tests run. The pin is hashed into every Turbo task
     # (`globalDependencies`), so a bump reruns the cached tasks under it.
-    default: '1.4.2'
+    default: '1.4.4'
   turbo-cache:
     description: Restore and save the local Turbo task cache through GitHub Actions cache
     default: 'true'

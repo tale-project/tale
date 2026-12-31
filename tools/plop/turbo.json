@@ -1,0 +1,15 @@
+{
+  "$schema": "https://turbo.build/schema.v2.json",
+  "extends": ["//"],
+  "tasks": {
+    "test": {
+      "description": "The manual layer a generator writes goes through the real gate.",
+      "inputs": [
+        "$TURBO_EXTENDS$",
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/tools/lint-manual/cli.ts",
+        "$TURBO_ROOT$/tools/lint-manual/src/**"
+      ]
+    }
+  }
+}

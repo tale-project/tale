@@ -12,7 +12,7 @@ ARG VERSION=dev
 ARG AUTOMATION_WRITER_PROTOCOL=2
 
 # Bun binary for all stages
-FROM oven/bun:1.4.2@sha256:9114c058aeae42162ee16dd5084b95fe9473970bb6bcb5b232ab1630f0546895 AS bun-bin
+FROM oven/bun:1.4.4@sha256:1d22548f177f4ff38e0c15baa3c2c46c6c2060ba2d1bc573bb4720b407548f1d AS bun-bin
 
 # Node binary for the 0.5 backend roles (api/worker). The backend runs its .ts
 # sources directly via Node's type stripping (>= 22.18); only the binary is
@@ -250,6 +250,7 @@ RUN HUSKY=0 bun install --production \
               /app/node_modules/lightningcss* \
               /app/node_modules/@parcel/watcher* \
               /app/node_modules/typescript \
+              /app/node_modules/@typescript \
               /app/node_modules/@types \
               /app/node_modules/@storybook \
               /app/node_modules/storybook \

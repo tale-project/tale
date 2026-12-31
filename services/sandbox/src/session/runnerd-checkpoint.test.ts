@@ -23,6 +23,7 @@ describe('checkpoint transport', () => {
     }> = [];
     let status = 200;
     server = Bun.serve({
+      hostname: '127.0.0.1',
       port: 0,
       async fetch(req) {
         calls.push({

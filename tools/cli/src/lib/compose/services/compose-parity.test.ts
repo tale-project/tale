@@ -1619,7 +1619,7 @@ if [ "$SERVICE" = "$TEST_FAILED_VALIDATION" ]; then exit 37; fi
     expect(setup.uses).toBe(
       'oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6',
     );
-    expect(setup.with?.['bun-version']).toBe('1.4.2');
+    expect(setup.with?.['bun-version']).toBe('1.4.4');
     expect(step.if).toBe("matrix.service.name == 'sandbox-runtime'");
     expect(setup.if).toBe(step.if);
     expect(job.steps.indexOf(image)).toBeLessThan(job.steps.indexOf(setup));

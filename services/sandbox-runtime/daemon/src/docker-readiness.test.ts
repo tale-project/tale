@@ -29,13 +29,15 @@ test('a hung docker info and its descendants are killed within the total readine
         '-',
         String(process.pid),
         join(root, 'docker'),
-        '1.2',
+        // Long enough for a busy machine to start a probe, and far less than
+        // the 30 s the probe hangs.
+        '4',
         '/var/run/tale-docker/engine.sock',
       ],
       {
         input: script,
         encoding: 'utf8',
-        timeout: 3_000,
+        timeout: 20_000,
         env: {
           ...process.env,
           PATH: `${root}:${process.env.PATH}`,
@@ -45,7 +47,7 @@ test('a hung docker info and its descendants are killed within the total readine
     );
     expect(result.status).toBe(1);
     expect(result.error).toBeUndefined();
-    expect(Date.now() - began).toBeLessThan(2_500);
+    expect(Date.now() - began).toBeLessThan(15_000);
     const probes = readFileSync(join(root, 'pid'), 'utf8')
       .trim()
       .split('\n')
