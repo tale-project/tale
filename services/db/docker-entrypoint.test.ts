@@ -236,6 +236,20 @@ describe('Dockerfile privilege drop', () => {
       ].join('\n'),
       { mode: 0o755 },
     );
+    if (process.platform === 'darwin') {
+      // The step is written for the image's sed; a Mac's takes `-i` only with
+      // a suffix, an empty one here.
+      writeFileSync(
+        join(bin, 'sed'),
+        [
+          '#!/bin/sh',
+          '[ "$1" = -i ] && shift && set -- -i "" "$@"',
+          'exec /usr/bin/sed "$@"',
+          '',
+        ].join('\n'),
+        { mode: 0o755 },
+      );
+    }
     const step = (steps[0] ?? '')
       .slice('RUN '.length)
       .replaceAll('/usr/local/bin', bin);
