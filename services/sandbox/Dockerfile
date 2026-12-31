@@ -123,6 +123,13 @@ COPY --from=builder /app/node_modules/@tale/incus ./node_modules/@tale/incus
 COPY --from=builder /app/tsconfig.json ./tsconfig.json
 COPY --from=builder /packages/shared/src/monitoring/privacy.ts /packages/shared/src/monitoring/privacy.ts
 
+# Fail the build, not the first start: all that is started here runs from
+# source, so a file or a package missing from the copies above would only show
+# when it starts. Bundling follows every import; the bundles are thrown away.
+RUN bun build --target=bun --outdir /tmp/imports \
+      src/server.ts src/devices/apply-cli.ts src/control-cli.ts > /dev/null \
+    && rm -rf /tmp/imports
+
 # Two-file entrypoint pair. `docker-entrypoint.sh` owns container-level
 # bootstrap (host-side directory perms, env init); `entrypoint.sh` owns
 # the app launch and is what gets `exec`'d into PID 1.

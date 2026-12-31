@@ -480,6 +480,16 @@ RUN chmod +x ./docker-entrypoint.sh \
     && mkdir -p /app/data \
     && chown app:app /app/data
 
+# Fail the build, not the first start: every role runs from source, so a file or
+# a package missing from the copies above would only show when one starts.
+# Bundling follows every import; the bundles are thrown away. The backend also
+# starts files by path, which no import names: the automation engine's child
+# process and the data migrations.
+RUN bun build --target=node --outdir /tmp/imports \
+      backend/main.ts lib/engine/runners/node-vm-child.ts backend/db/migrations/*.ts > /dev/null \
+    && bun build --target=bun --outdir /tmp/imports server.ts > /dev/null \
+    && rm -rf /tmp/imports
+
 ARG AUTOMATION_WRITER_PROTOCOL
 RUN test "$(bun -e 'import { ENGINE_PROTOCOL } from "./lib/engine/core/protocol.ts"; console.log(ENGINE_PROTOCOL)')" = "$AUTOMATION_WRITER_PROTOCOL"
 
