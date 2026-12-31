@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom/vitest';
 import { toast } from '@tale/ui/use-toast';
-import { cleanup } from '@testing-library/react';
+import { cleanup, configure } from '@testing-library/react';
 import { afterEach, vi } from 'vitest';
 
 // Initialise this service's i18n instance as a side-effect so components that
@@ -15,6 +15,11 @@ afterEach(() => {
   // ends keeps it from reading as the next test's.
   toast({}).dismiss();
 });
+
+// How long `findBy…` and `waitFor` look before they give up. The default of one
+// second is over before a busy machine has rendered; what is there is found at
+// once either way.
+configure({ asyncUtilTimeout: 10_000 });
 
 // jsdom performs no layout and ships none of the observer APIs the shared
 // components reach for. Mirrors `packages/ui/tests/setup.ts` (which is not

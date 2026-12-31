@@ -1,20 +1,14 @@
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { storybookTest } from '@storybook/addon-vitest/vitest-plugin';
+import { workerCount } from '@tale/ui/testing/shared-workers';
 import { yamlImports } from '@tale/ui/vite/yaml';
 import react from '@vitejs/plugin-react';
 import { playwright } from '@vitest/browser-playwright';
 import { defineConfig } from 'vitest/config';
 
 const dirname = path.dirname(fileURLToPath(import.meta.url));
-
-// Component tests hold a jsdom + React heap each; the same worker window
-// `@tale/ui` uses keeps CI's 2-core runner unchanged and bounds a wide dev
-// machine.
-const cpuCount = os.availableParallelism?.() ?? os.cpus().length;
-const unitMaxWorkers = Math.max(2, Math.min(cpuCount - 1, 6));
 
 export default defineConfig({
   plugins: [yamlImports(), react()],
@@ -37,7 +31,7 @@ export default defineConfig({
           setupFiles: ['./tests/setup.ts'],
           globals: true,
           pool: 'threads',
-          maxWorkers: unitMaxWorkers,
+          maxWorkers: workerCount(6),
           include: ['src/**/*.test.{ts,tsx}', 'tests/**/*.test.{ts,tsx}'],
           exclude: ['node_modules', 'dist'],
         },

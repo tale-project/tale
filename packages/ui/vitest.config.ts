@@ -1,4 +1,3 @@
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -7,15 +6,11 @@ import react from '@vitejs/plugin-react';
 import { playwright } from '@vitest/browser-playwright';
 import { defineConfig } from 'vitest/config';
 
+import { reloadedPackages } from './src/testing/reloaded-packages';
+import { sharedWorkers, workerCount } from './src/testing/shared-workers';
 import { yamlImports } from './src/vite/yaml';
 
 const dirname = path.dirname(fileURLToPath(import.meta.url));
-
-// Component tests hold a heavy jsdom + axe + React heap each, so the worker
-// count is the memory/speed knob: a floor of 2 keeps CI's 2-core runner
-// unchanged, the cap of 6 bounds peak heap on a wide dev machine.
-const cpuCount = os.availableParallelism?.() ?? os.cpus().length;
-const unitMaxWorkers = Math.max(2, Math.min(cpuCount - 1, 6));
 
 export default defineConfig({
   plugins: [yamlImports(), react()],
@@ -45,13 +40,20 @@ export default defineConfig({
     projects: [
       {
         extends: true,
+        plugins: [reloadedPackages()],
         test: {
           name: 'unit',
           environment: 'jsdom',
-          setupFiles: ['./tests/setup.ts'],
+          // A worker keeps jsdom and the packages it loaded and runs many
+          // files; the first setup file resets it before each.
+          isolate: false,
+          pool: sharedWorkers('forks'),
+          maxWorkers: workerCount(6),
+          setupFiles: ['./src/testing/fresh-file.ts', './tests/setup.ts'],
+          // A ceiling for each test, not added time: beside the other suites
+          // the 5 s default ends tests that only wait for the processor.
+          testTimeout: 30_000,
           globals: true,
-          pool: 'threads',
-          maxWorkers: unitMaxWorkers,
           include: ['src/**/*.test.{ts,tsx}', 'tests/**/*.test.{ts,tsx}'],
           // `*.browser.test.tsx` are real-Chromium component tests owned by
           // the `browser` project: they assert things jsdom fakes (layout,

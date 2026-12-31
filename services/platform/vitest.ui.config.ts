@@ -1,24 +1,11 @@
-import os from 'node:os';
 import path from 'node:path';
 
+import { reloadedPackages } from '@tale/ui/testing/reloaded-packages';
+import { sharedWorkers, workerCount } from '@tale/ui/testing/shared-workers';
 import { messageTopics } from '@tale/ui/vite/message-topics';
 import { yamlImports } from '@tale/ui/vite/yaml';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vitest/config';
-
-// Each test file holds a heavy jsdom + axe + React heap, so concurrency is the
-// memory/speed knob for this suite. `threads` is deliberate: a single heavy
-// file (e.g. the governance editors) can exceed a forked process's default
-// old-space and crash that worker, whereas thread workers reuse a roomier
-// shared heap.
-//
-// The worker count was pinned at 2 — right for CI's 2-core runner, but it left
-// a multi-core dev machine running the full suite in ~5 min. Scale it to the
-// host instead: floor of 2 keeps CI unchanged (2 cores ⇒ 2 workers), and the
-// cap of 6 bounds peak heap so more cores speed the run up (~5 min → ~2 min on
-// a 12-core box) without reintroducing the OOM an unbounded pool hit.
-const cpuCount = os.availableParallelism?.() ?? os.cpus().length;
-const uiMaxWorkers = Math.max(2, Math.min(cpuCount - 1, 6));
 
 export default defineConfig({
   // The yaml transform matches the root vitest config — UI components import
@@ -26,6 +13,7 @@ export default defineConfig({
   // and bring the English topics they read as they do in the app.
   plugins: [
     react(),
+    reloadedPackages(),
     yamlImports(),
     messageTopics({ messagesDir: path.join(import.meta.dirname, 'messages') }),
   ],
@@ -35,9 +23,18 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     globals: true,
-    pool: 'threads',
-    // (`maxWorkers` is top-level in Vitest 4; `poolOptions` was removed.)
-    maxWorkers: uiMaxWorkers,
+    // A worker keeps jsdom and the packages it loaded and runs many files; the
+    // first setup file resets it before each. A worker per file loaded them
+    // 861 times over, half of the run.
+    isolate: false,
+    pool: sharedWorkers('forks'),
+    // Each worker holds a jsdom + axe + React heap of up to a gigabyte, so the
+    // count is what bounds the memory of a wide machine.
+    maxWorkers: workerCount(6),
+    setupFiles: ['@tale/ui/testing/fresh-file', './tests/setup-ui.ts'],
+    // A ceiling for each test, not added time: beside the other suites the 5 s
+    // default ends tests that only wait for their turn on the processor.
+    testTimeout: 30_000,
     // jsdom logs "Not implemented: getComputedStyle … pseudo-elements" on every
     // axe pseudo-element probe — thousands per run. Vitest buffers captured
     // console output, so dropping this known-noise keeps the buffer small.
@@ -45,7 +42,6 @@ export default defineConfig({
       if (log.includes('Not implemented:')) return false;
       return undefined;
     },
-    setupFiles: ['./tests/setup-ui.ts'],
     include: [
       'app/components/**/*.test.{ts,tsx}',
       'app/features/**/*.test.{ts,tsx}',

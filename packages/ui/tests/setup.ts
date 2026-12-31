@@ -1,10 +1,15 @@
-import { cleanup } from '@testing-library/react';
+import { cleanup, configure } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import { afterEach, vi } from 'vitest';
 
 afterEach(() => {
   cleanup();
 });
+
+// How long `findBy…` and `waitFor` look before they give up. The default of one
+// second is over before a busy machine has rendered; what is there is found at
+// once either way.
+configure({ asyncUtilTimeout: 10_000 });
 
 class MockResizeObserver implements ResizeObserver {
   observe = vi.fn();

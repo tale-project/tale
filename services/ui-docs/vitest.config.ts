@@ -15,6 +15,9 @@ export default defineConfig({
     },
   },
   test: {
+    // A ceiling for each test, not added time: beside the other suites the 5 s
+    // default ends tests that only wait for the processor.
+    testTimeout: 30_000,
     projects: [
       {
         extends: true,
@@ -40,10 +43,6 @@ export default defineConfig({
           setupFiles: ['./tests/setup.ts'],
           globals: true,
           include: ['app/**/*.test.{ts,tsx}'],
-          // Every chrome test ends in an axe audit of a full rail/strip
-          // render; under a parallel turbo run that can outlast vitest's 5 s
-          // default without anything being wrong.
-          testTimeout: 15_000,
         },
       },
     ],
