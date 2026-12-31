@@ -18,7 +18,7 @@
     "@kubernetes/client-node": "^1.4.0",
     "@sentry/bun": "10.54.0",
     "@tale/incus": "workspace:*",
-    "ip-address": "10.7.1",
+    "ip-address": "10.7.4",
     "yaml": "2.8.3"
   },
   "devDependencies": {
@@ -28,7 +28,7 @@
   },
   "overrides": {
     "form-data": "4.0.6",
-    "js-yaml": "4.3.2",
-    "ws": "8.23.0"
+    "js-yaml": "4.3.3",
+    "ws": "8.23.4"
   }
 }
