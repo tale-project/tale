@@ -1,21 +1,20 @@
 import type { TaskAgentReviewReceipt } from '@tale/shared/schemas/task-review';
 import { describe, expect, it } from 'vitest';
 
+import type { ProjectDay } from '../../../lib/shared/project-metrics.ts';
 import {
   foldProjectTaskMetrics,
   type MetricsActivityRow,
   type MetricsTaskRow,
-  type ProjectMetricsDay,
   type ProjectMetricsSources,
-  projectMetricsScanStart,
 } from './metrics.ts';
 
 /**
- * The read-time fold behind the project metrics page: every figure derives
- * from the rows as the 0.3 rollup defined it, and the end-of-day flow is a
- * backwards replay of status and archive changes — exact for every day, not a
- * snapshot of the compute day. Pinned here on a hand-built week so a change
- * to the bucketing, the cycle-time clock, or the replay shows up as a number.
+ * The read-time fold behind a project's metrics: every figure derives from the
+ * project's rows, and the board at a day's end is a backwards replay of status
+ * and archive changes — exact for every day, not a snapshot of the day it is
+ * read. Pinned here on a hand-built week so a change to the bucketing, the
+ * cycle-time clock, or the replay shows up as a number.
  */
 
 const T = (month: number, day: number, hour = 0): number =>
@@ -23,6 +22,9 @@ const T = (month: number, day: number, hour = 0): number =>
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
 const NOW = T(9, 27, 12);
+const WEEK = { from: '2026-09-21', to: '2026-09-27' };
+/** The week and the one before it, day by day. */
+const FORTNIGHT = { from: '2026-09-14', to: '2026-09-27' };
 
 function task(
   overrides: Partial<MetricsTaskRow> & { id: string },
@@ -160,32 +162,32 @@ function week(): ProjectMetricsSources {
       ['t-e', T(9, 21, 10)],
     ]),
     runs: [
-      { status: 'settled', startedAt: T(9, 25, 13), spentCents: 2.6 },
-      { status: 'failed', startedAt: T(9, 25, 14), spentCents: 1.2 },
-      { status: 'settled', startedAt: T(9, 1), spentCents: 99 },
+      { status: 'settled', startedAt: T(9, 25, 13) },
+      { status: 'failed', startedAt: T(9, 25, 14) },
+      { status: 'settled', startedAt: T(9, 1) },
     ],
     reviewsPassedAt: [T(9, 25, 12)],
-    escalationsAt: [T(9, 24, 11)],
+    questionsAt: [T(9, 24, 11)],
     capped: false,
   };
 }
 
-function byKey(days: ProjectMetricsDay[]): Map<string, ProjectMetricsDay> {
-  return new Map(days.map((day) => [day.dateKey, day]));
-}
-
 describe('foldProjectTaskMetrics', () => {
-  const result = foldProjectTaskMetrics(week(), { periodDays: 7, now: NOW });
-  const daily = byKey(result.daily);
-  const previous = byKey(result.previousDaily);
-  const day = (key: string): ProjectMetricsDay => {
-    const found = daily.get(key) ?? previous.get(key);
+  const result = foldProjectTaskMetrics(week(), WEEK);
+  const days = new Map(
+    foldProjectTaskMetrics(week(), FORTNIGHT).series.map((row) => [
+      row.day,
+      row,
+    ]),
+  );
+  const day = (key: string): ProjectDay => {
+    const found = days.get(key);
     if (found === undefined) throw new Error(`no day ${key}`);
     return found;
   };
 
-  it('answers one row per UTC day of the window and of the window before', () => {
-    expect(result.daily.map((d) => d.dateKey)).toEqual([
+  it('answers one row per UTC day of the range, the same however long it is', () => {
+    expect(result.series.map((row) => row.day)).toEqual([
       '2026-09-21',
       '2026-09-22',
       '2026-09-23',
@@ -194,68 +196,82 @@ describe('foldProjectTaskMetrics', () => {
       '2026-09-26',
       '2026-09-27',
     ]);
-    expect(result.previousDaily.map((d) => d.dateKey)).toEqual([
-      '2026-09-14',
-      '2026-09-15',
-      '2026-09-16',
-      '2026-09-17',
-      '2026-09-18',
-      '2026-09-19',
-      '2026-09-20',
-    ]);
+    expect(result.series).toEqual([...days.values()].slice(7));
+  });
+
+  it('adds the days before up for the comparison', () => {
+    // t-a was filed on the 20th; the run of the 1st is in neither.
+    expect(result.previous).toEqual({
+      created: 1,
+      completed: 0,
+      completedByAgents: 0,
+      cancelled: 0,
+      cycleMs: 0,
+      cycleCount: 0,
+      agentRuns: 0,
+      agentRunsFailed: 0,
+      reviewsPassed: 0,
+      changesRequested: 0,
+      questions: 0,
+    });
+  });
+
+  it('takes a task filed as done for a created one, never a finished one', () => {
+    const filed = { ...created('t-x', T(9, 24)), toValue: 'done' };
+    const counted = foldProjectTaskMetrics(
+      {
+        ...week(),
+        tasks: [task({ id: 't-x', status: 'done', createdAt: T(9, 24) })],
+        activity: [filed],
+      },
+      WEEK,
+    );
+    expect(counted.series[3]).toMatchObject({ created: 1, completed: 0 });
   });
 
   it('counts creations and completions on the day they happened, by assignee kind', () => {
-    expect(day('2026-09-20').tasksCreated).toBe(1);
-    expect(day('2026-09-26').tasksCreated).toBe(1);
+    expect(day('2026-09-20').created).toBe(1);
+    expect(day('2026-09-26').created).toBe(1);
     expect(day('2026-09-25')).toMatchObject({
-      tasksCompleted: 1,
-      agentCompleted: 1,
-      humanCompleted: 0,
+      completed: 1,
+      completedByAgents: 1,
     });
     expect(day('2026-09-22')).toMatchObject({
-      tasksCreated: 1,
-      tasksCompleted: 1,
-      agentCompleted: 0,
-      humanCompleted: 1,
+      created: 1,
+      completed: 1,
+      completedByAgents: 0,
     });
     expect(day('2026-09-21')).toMatchObject({
-      tasksCreated: 1,
-      tasksCompleted: 1,
-      humanCompleted: 1,
+      created: 1,
+      completed: 1,
     });
   });
 
   it('clocks cycle time from the first move into In progress, or the earlier claim', () => {
     // t-a: in progress 21st 10:00 → done 25th 12:00.
     expect(day('2026-09-25')).toMatchObject({
-      cycleTimeCount: 1,
-      cycleTimeSumMs: 4 * DAY + 2 * HOUR,
-      leadTimeCount: 1,
-      leadTimeSumMs: 5 * DAY + 3 * HOUR,
+      cycleCount: 1,
+      cycleMs: 4 * DAY + 2 * HOUR,
     });
     // t-e: claimed 09:00 beats the 10:00 move → 3h to done at 12:00.
     expect(day('2026-09-21')).toMatchObject({
-      cycleTimeCount: 1,
-      cycleTimeSumMs: 3 * HOUR,
-      leadTimeSumMs: 4 * HOUR,
+      cycleCount: 1,
+      cycleMs: 3 * HOUR,
     });
-    // t-d went Todo → Done: a lead time, no cycle time.
+    // t-d went Todo → Done: no cycle time.
     expect(day('2026-09-22')).toMatchObject({
-      cycleTimeCount: 0,
-      cycleTimeSumMs: 0,
-      leadTimeCount: 1,
-      leadTimeSumMs: HOUR,
+      cycleCount: 0,
+      cycleMs: 0,
     });
   });
 
   it('reads a person sending a task back out of review as changes requested', () => {
-    expect(day('2026-09-23').reviewsChangesRequested).toBe(1);
+    expect(day('2026-09-23').changesRequested).toBe(1);
     // The agent's own moves into review are not interventions.
-    expect(day('2026-09-22').reviewsChangesRequested).toBe(0);
-    expect(day('2026-09-24').reviewsChangesRequested).toBe(0);
+    expect(day('2026-09-22').changesRequested).toBe(0);
+    expect(day('2026-09-24').changesRequested).toBe(0);
     expect(day('2026-09-25').reviewsPassed).toBe(1);
-    expect(day('2026-09-24').escalations).toBe(1);
+    expect(day('2026-09-24').questions).toBe(1);
   });
 
   it('counts a native agent verdict once alongside a human send-back', () => {
@@ -268,11 +284,10 @@ describe('foldProjectTaskMetrics', () => {
           agentChanges(),
         ],
       },
-      { periodDays: 7, now: NOW },
+      WEEK,
     );
     expect(
-      counted.daily.find((row) => row.dateKey === '2026-09-23')
-        ?.reviewsChangesRequested,
+      counted.series.find((row) => row.day === '2026-09-23')?.changesRequested,
     ).toBe(2);
   });
 
@@ -323,42 +338,37 @@ describe('foldProjectTaskMetrics', () => {
   ])('does not count %s as requested changes', (_description, activity) => {
     const counted = foldProjectTaskMetrics(
       { ...week(), activity: [activity] },
-      { periodDays: 7, now: NOW },
+      WEEK,
     );
     expect(
-      counted.daily.reduce(
-        (total, row) => total + row.reviewsChangesRequested,
-        0,
-      ),
+      counted.series.reduce((total, row) => total + row.changesRequested, 0),
     ).toBe(0);
   });
 
-  it('attributes runs and their spend to the start day, rounded to cents', () => {
+  it('counts a run on the day it started', () => {
     expect(day('2026-09-25')).toMatchObject({
-      agentRunsStarted: 2,
+      agentRuns: 2,
       agentRunsFailed: 1,
-      totalCostCents: 4,
     });
-    // The run from the 1st predates both windows: ignored, never mis-bucketed.
-    const runsSeen = [...daily.values(), ...previous.values()].reduce(
-      (sum, d) => sum + d.agentRunsStarted,
+    // The run from the 1st predates the range: ignored, never mis-bucketed.
+    const seen = [...days.values()].reduce(
+      (sum, row) => sum + row.agentRuns,
       0,
     );
-    expect(runsSeen).toBe(2);
+    expect(seen).toBe(2);
   });
 
   it('replays the status changes into exact end-of-day counts', () => {
     // 14th: only t-b exists, in progress since the 10th; its due date (15th
     // 00:00) has not passed at that day's end.
     expect(day('2026-09-14')).toMatchObject({
-      statusCountsEod: { backlog: 0, todo: 0, in_progress: 1, in_review: 0 },
-      wipEod: 1,
-      overdueEod: 0,
-      staleEod: 1,
+      open: { backlog: 0, todo: 0, in_progress: 1, in_review: 0 },
+      overdue: 0,
+      stale: 1,
     });
-    expect(day('2026-09-15').overdueEod).toBe(1);
+    expect(day('2026-09-15').overdue).toBe(1);
     // 20th: t-a filed (todo), t-b still in progress.
-    expect(day('2026-09-20').statusCountsEod).toEqual({
+    expect(day('2026-09-20').open).toEqual({
       backlog: 0,
       todo: 1,
       in_progress: 1,
@@ -367,12 +377,11 @@ describe('foldProjectTaskMetrics', () => {
     // 21st: t-a moved into progress at 10:00 — not stale by that evening;
     // t-e is done by then and drops out.
     expect(day('2026-09-21')).toMatchObject({
-      statusCountsEod: { backlog: 0, todo: 0, in_progress: 2, in_review: 0 },
-      wipEod: 2,
-      staleEod: 1,
+      open: { backlog: 0, todo: 0, in_progress: 2, in_review: 0 },
+      stale: 1,
     });
     // 22nd: t-a in review; t-d done the same morning never shows as open.
-    expect(day('2026-09-22').statusCountsEod).toEqual({
+    expect(day('2026-09-22').open).toEqual({
       backlog: 0,
       todo: 0,
       in_progress: 1,
@@ -380,43 +389,32 @@ describe('foldProjectTaskMetrics', () => {
     });
     // 23rd: sent back to In progress at 10:00 — moved that day, not stale.
     expect(day('2026-09-23')).toMatchObject({
-      statusCountsEod: { backlog: 0, todo: 0, in_progress: 2, in_review: 0 },
-      staleEod: 1,
+      open: { backlog: 0, todo: 0, in_progress: 2, in_review: 0 },
+      stale: 1,
     });
-    expect(day('2026-09-24').statusCountsEod).toEqual({
+    expect(day('2026-09-24').open).toEqual({
       backlog: 0,
       todo: 0,
       in_progress: 1,
       in_review: 1,
     });
     // 25th on: t-a is done; 26th: t-c was archived before the day ended.
-    expect(day('2026-09-25').statusCountsEod).toEqual({
+    expect(day('2026-09-25').open).toEqual({
       backlog: 0,
       todo: 0,
       in_progress: 1,
       in_review: 0,
     });
-    expect(day('2026-09-26').statusCountsEod).toEqual({
+    expect(day('2026-09-26').open).toEqual({
       backlog: 0,
       todo: 0,
       in_progress: 1,
       in_review: 0,
     });
     expect(day('2026-09-27')).toMatchObject({
-      wipEod: 1,
-      overdueEod: 1,
-      staleEod: 1,
+      overdue: 1,
+      stale: 1,
     });
-  });
-
-  it('stamps every day capped when any source overflowed its page', () => {
-    const capped = foldProjectTaskMetrics(
-      { ...week(), capped: true },
-      { periodDays: 7, now: NOW },
-    );
-    expect(capped.daily.every((d) => d.capped)).toBe(true);
-    expect(capped.previousDaily.every((d) => d.capped)).toBe(true);
-    expect(result.daily.some((d) => d.capped)).toBe(false);
   });
 
   it.each([
@@ -482,15 +480,13 @@ describe('foldProjectTaskMetrics', () => {
             }),
           ),
         },
-        { periodDays: 7, now: NOW },
+        WEEK,
       );
-      expect(counted.daily.map((row) => row.statusCountsEod.todo)).toEqual(
-        expected,
-      );
+      expect(counted.series.map((row) => row.open.todo)).toEqual(expected);
     },
   );
 
-  it('replays archive intervals through the previous comparison window', () => {
+  it('replays archive intervals through every day of a longer range', () => {
     const counted = foldProjectTaskMetrics(
       {
         ...week(),
@@ -508,17 +504,14 @@ describe('foldProjectTaskMetrics', () => {
           },
         ],
       },
-      { periodDays: 7, now: NOW },
+      FORTNIGHT,
     );
-    expect(
-      counted.previousDaily.map((row) => row.statusCountsEod.todo),
-    ).toEqual([1, 1, 1, 1, 0, 0, 0]);
-    expect(counted.daily.map((row) => row.statusCountsEod.todo)).toEqual([
-      0, 0, 0, 1, 1, 1, 1,
+    expect(counted.series.map((row) => row.open.todo)).toEqual([
+      1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1,
     ]);
   });
 
-  it('keeps an archive interval that began before both windows', () => {
+  it('keeps an archive interval that began before the range', () => {
     const counted = foldProjectTaskMetrics(
       {
         ...week(),
@@ -531,13 +524,22 @@ describe('foldProjectTaskMetrics', () => {
           },
         ],
       },
-      { periodDays: 7, now: NOW },
+      WEEK,
     );
-    expect(
-      counted.previousDaily.every((row) => row.statusCountsEod.todo === 0),
-    ).toBe(true);
-    expect(counted.daily.map((row) => row.statusCountsEod.todo)).toEqual([
+    expect(counted.series.map((row) => row.open.todo)).toEqual([
       0, 0, 0, 0, 0, 0, 1,
+    ]);
+  });
+
+  it('shows the board of a range that is long over as it was then', () => {
+    // Read later: everything since the 23rd is undone, the approval too.
+    const past = foldProjectTaskMetrics(week(), {
+      from: '2026-09-22',
+      to: '2026-09-23',
+    });
+    expect(past.series.map((row) => row.open)).toEqual([
+      day('2026-09-22').open,
+      day('2026-09-23').open,
     ]);
   });
 
@@ -558,13 +560,9 @@ describe('foldProjectTaskMetrics', () => {
             }),
           ),
         },
-        { periodDays: 7, now: NOW },
+        WEEK,
       );
-      expect(
-        [...counted.previousDaily, ...counted.daily].every(
-          (row) => row.statusCountsEod.todo === 1,
-        ),
-      ).toBe(true);
+      expect(counted.series.every((row) => row.open.todo === 1)).toBe(true);
     },
   );
 
@@ -595,31 +593,28 @@ describe('foldProjectTaskMetrics', () => {
           moved('archive-task', 'in_progress', 'in_review', NOW),
         ],
       },
-      { periodDays: 7, now: NOW },
+      WEEK,
     );
-    expect(counted.daily[0]).toMatchObject({
-      statusCountsEod: { in_progress: 1 },
-      wipEod: 1,
-      overdueEod: 1,
-      staleEod: 1,
+    expect(counted.series[0]).toMatchObject({
+      open: { in_progress: 1 },
+      overdue: 1,
+      stale: 1,
     });
-    for (const row of counted.daily.slice(2, -1)) {
+    for (const row of counted.series.slice(2, -1)) {
       expect(row).toMatchObject({
-        statusCountsEod: { backlog: 0, todo: 0, in_progress: 0, in_review: 0 },
-        wipEod: 0,
-        overdueEod: 0,
-        staleEod: 0,
+        open: { backlog: 0, todo: 0, in_progress: 0, in_review: 0 },
+        overdue: 0,
+        stale: 0,
       });
     }
-    expect(counted.daily[6]).toMatchObject({
-      statusCountsEod: { in_review: 1 },
-      wipEod: 1,
-      overdueEod: 1,
-      staleEod: 0,
+    expect(counted.series[6]).toMatchObject({
+      open: { in_review: 1 },
+      overdue: 1,
+      stale: 0,
     });
   });
 
-  it('answers an all-zero window for a project with no rows', () => {
+  it('answers zeros for every day of a project with no rows', () => {
     const empty = foldProjectTaskMetrics(
       {
         tasks: [],
@@ -627,28 +622,19 @@ describe('foldProjectTaskMetrics', () => {
         firstInProgressAt: new Map(),
         runs: [],
         reviewsPassedAt: [],
-        escalationsAt: [],
+        questionsAt: [],
         capped: false,
       },
-      { periodDays: 30, now: NOW },
+      { from: '2026-08-29', to: '2026-09-27' },
     );
-    expect(empty.daily).toHaveLength(30);
-    expect(empty.previousDaily).toHaveLength(30);
+    expect(empty.series).toHaveLength(30);
     expect(
-      empty.daily.every(
-        (d) =>
-          d.tasksCreated === 0 &&
-          d.tasksCompleted === 0 &&
-          d.wipEod === 0 &&
-          d.totalCostCents === 0,
+      empty.series.every(
+        (row) =>
+          row.created === 0 &&
+          row.completed === 0 &&
+          Object.values(row.open).every((count) => count === 0),
       ),
     ).toBe(true);
-  });
-});
-
-describe('projectMetricsScanStart', () => {
-  it('starts at the first UTC day of the previous window', () => {
-    expect(projectMetricsScanStart(7, NOW)).toBe(T(9, 14));
-    expect(projectMetricsScanStart(30, NOW)).toBe(T(9, 27) - 59 * DAY);
   });
 });

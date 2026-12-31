@@ -13,6 +13,7 @@
  * secret's value.
  */
 
+import { rangeOfPreset, utcDay } from '@tale/ui/metrics/metrics-range';
 import type { Sql } from 'postgres';
 
 import { EVENT_DESCRIPTIONS } from '../../../lib/shared/event-types.ts';
@@ -21,11 +22,14 @@ import {
   offeredToHarness,
   toModelOptions,
 } from '../../../lib/shared/harness-offer.ts';
+import {
+  successShare,
+  type AutomationRunFigures,
+} from '../../../lib/shared/run-metrics.ts';
 import { isAdminOrDeveloperRole } from '../../auth/membership.ts';
 import { listConnectorSummaries } from '../../core/connector_credentials/connector_catalog.ts';
 import { loadHarnesses } from '../../core/lib/providers/load_system_config.ts';
 import { listAgentSecrets } from '../agent_secrets/service.ts';
-import { getOrgAutomationMetrics } from '../automations/metrics.ts';
 import {
   automationVisible,
   readableProject,
@@ -38,12 +42,24 @@ import {
   listProjectCapabilities,
 } from '../chat/composer.ts';
 import { listConnectedConnectorSlugs } from '../connector_credentials/service.ts';
+import { readAutomationRuns } from '../metrics/runs.ts';
 import { getProjectAuthContext, listProjects } from '../projects/service.ts';
 import type { McpCaller } from './caller.ts';
 import { dispatchSettingsTool } from './settings/tools.ts';
 
-/** The run figures the automations metrics page shows — every member reads
- * them in the app, so every member's agent does. */
+/** Runs in the words of this tool's contract. */
+function runTotals(runs: AutomationRunFigures) {
+  return {
+    total: runs.runs,
+    success: runs.succeeded,
+    failed: runs.failed,
+    successRate: (successShare(runs) ?? 0) * 100,
+    avgDurationSeconds: Math.round((runs.averageMs ?? 0) / 1000),
+  };
+}
+
+/** The run figures the metrics pages show, for the days up to today — every
+ * member's agent may read them. */
 async function automationMetrics(
   sql: Sql,
   caller: McpCaller,
@@ -52,13 +68,36 @@ async function automationMetrics(
   const periodDays =
     params.periodDays === 30 ? 30 : params.periodDays === 90 ? 90 : 7;
   const mode = params.mode === 'mock' ? 'mock' : 'live';
+  const { summary, previous, series, automations } = await readAutomationRuns(
+    sql,
+    caller.organizationId,
+    { range: rangeOfPreset(`${periodDays}d`, utcDay(Date.now())), mode },
+  );
+  const lastRun = Math.max(0, ...automations.map((row) => row.lastRunAt));
   return {
     periodDays,
     mode,
-    ...(await getOrgAutomationMetrics(sql, caller.organizationId, {
-      periodDays,
-      mode,
+    summary: {
+      ...runTotals(summary),
+      running: summary.running,
+      waiting: summary.waiting,
+      queued: summary.queued,
+      cancelled: summary.cancelled,
+      lastRun: lastRun === 0 ? null : lastRun,
+      capped: false,
+    },
+    previousSummary: runTotals(previous),
+    series: series.map((point) => ({
+      dateKey: point.day,
+      success: point.succeeded,
+      failed: point.failed,
+      running: point.runs - point.succeeded - point.failed - point.cancelled,
     })),
+    topAutomations: automations.slice(0, 10).map((row) =>
+      Object.assign({ name: row.name }, runTotals(row), {
+        lastRun: row.lastRunAt,
+      }),
+    ),
   };
 }
 

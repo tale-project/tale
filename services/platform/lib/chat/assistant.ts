@@ -23,9 +23,10 @@
  */
 
 import { renderWorkLadder, type WorkLoadout } from '../agent/ladder';
+import { CHAT_ASSISTANT_SLUG } from '../shared/constants/usage';
 import type { ResolvedAgent } from './turn';
 
-export const CHAT_ASSISTANT_SLUG = 'assistant';
+export { CHAT_ASSISTANT_SLUG };
 
 /**
  * The index of Tale's public documentation, which the persona points

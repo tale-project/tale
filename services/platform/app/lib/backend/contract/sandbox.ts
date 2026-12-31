@@ -40,33 +40,6 @@ export interface SandboxContract {
       status: 'running' | 'failed' | 'cancelled' | 'completed';
     };
   };
-  'sandbox/session_queries_public:getExternalTurnMetrics': {
-    kind: 'query';
-    args: { periodDays?: number; organizationId: string };
-    returns: null | {
-      periodDays: number;
-      capped: boolean;
-      total: number;
-      completed: number;
-      failed: number;
-      cancelled: number;
-      timeout: number;
-      recovered: number;
-      successRate: null | number;
-      timeoutRate: null | number;
-      durationP50Ms: number;
-      durationP95Ms: number;
-      spentCents: number;
-      byHarness: Array<
-        { harness: string } & {
-          total: number;
-          completed: number;
-          failed: number;
-          timeout: number;
-        } & { successRate: null | number }
-      >;
-    };
-  };
   'sandbox/session_queries_public:getHarnessHealth': {
     kind: 'query';
     args: { organizationId: string };

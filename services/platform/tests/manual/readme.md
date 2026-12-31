@@ -46,7 +46,7 @@ directory and greppable as one token.
 | [governance](suites/governance.md) | `GOV-` | content models, guardrails, policies, legal hold, DSAR, logs, trash | 103 |
 | [knowledge](suites/knowledge.md) | `KNOW-` | documents, knowledge entries, products, contacts, websites | 70 |
 | [mcp](suites/mcp.md) | `MCP-` | the MCP endpoint from a coding agent: connecting five clients with a key on either protocol era, a stale save, mock runs in Runs, the ask before a deploy, answering a run's question, prompts, resources and the Tale skill, its saves in the audit log, a database restart | 18 |
-| [metrics](suites/metrics.md) | `MET-` | org metrics tabs: usage, feedback, chat health, harness turns, automations, projects | 21 |
+| [metrics](suites/metrics.md) | `MET-` | the org metrics: overview, usage, chats, runs, projects; the period, the filter, the PDF report and the API | 28 |
 | [navigation](suites/navigation.md) | `NAV-` | side-nav rail + the Home panel, section panels, breadcrumbs, command palette, changelog, page-loads | 70 |
 | [notifications](suites/notifications.md) | `NOTIF-` | the notification bell + panel | 35 |
 | [origins](suites/origins.md) | `ORIGIN-` | one deployment on several origins: sessions, file links, sign-in doors, an external TLS terminator | 12 |
@@ -104,7 +104,7 @@ Change-scoped, by area:
 | content models | [governance](suites/governance.md) (`GOV-`) |
 | documents | [knowledge](suites/knowledge.md) (`KNOW-`) |
 | the MCP endpoint from a coding agent | [mcp](suites/mcp.md) (`MCP-`) |
-| org metrics tabs: usage | [metrics](suites/metrics.md) (`MET-`) |
+| the org metrics: overview | [metrics](suites/metrics.md) (`MET-`) |
 | side-nav rail + the Home panel | [navigation](suites/navigation.md) (`NAV-`) |
 | the notification bell + panel | [notifications](suites/notifications.md) (`NOTIF-`) |
 | one deployment on several origins | [origins](suites/origins.md) (`ORIGIN-`) |

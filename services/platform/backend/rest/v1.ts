@@ -56,6 +56,7 @@ import { createRestBrowserSessionRoutes } from './v1-browser-sessions.ts';
 import { createConversationRestRoutes } from './v1-conversations.ts';
 import { createCoreRoutes } from './v1-core.ts';
 import { createRestMcpRoutes } from './v1-mcp.ts';
+import { createMetricsRestRoutes } from './v1-metrics.ts';
 import { createModelApiRestRoutes } from './v1-model-api.ts';
 import { createNotificationRestRoutes } from './v1-notifications.ts';
 import { createProjectRestRoutes } from './v1-projects.ts';
@@ -89,6 +90,7 @@ import { createRestWebsiteRoutes } from './v1-websites.ts';
  * this door: v1-core (contacts, products, documents, knowledge, agents,
  * skills), v1-automations (+ runs), v1-projects (folders, uploads, files),
  * v1-tasks (external-ref intake, comments, start), v1-threads (chat).
+ * `/metrics` is the plain data behind Settings → Metrics (v1-metrics).
  * `/websites` rides the crawler family (v1-websites), `/browser-sessions`
  * is the operator door to the video-ingest cookie pool
  * (v1-browser-sessions), `/api/v1/mcp` rides automations_builder
@@ -589,6 +591,7 @@ export function createRestV1Routes(deps: {
   app.route('/', createAutomationRestRoutes({ sql: deps.sql }));
   app.route('/', createRestWebsiteRoutes({ sql: deps.sql }));
   app.route('/', createRestBrowserSessionRoutes({ sql: deps.sql }));
+  app.route('/', createMetricsRestRoutes({ sql: deps.sql }));
   app.route('/', createRestMcpRoutes({ sql: deps.sql }));
   app.route('/', createModelApiRestRoutes({ sql: deps.sql }));
 

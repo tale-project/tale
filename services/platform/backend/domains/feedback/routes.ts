@@ -8,12 +8,12 @@ import { isAdminRole } from '../../auth/membership.ts';
 import { requireOrgMember, type OrgEnv } from '../../auth/org.ts';
 import { requireSession } from '../../auth/session.ts';
 import { invalidBodyResponse } from '../../lib/invalid-body-response.ts';
+import { readPageQuery } from '../metrics/query.ts';
 import {
   FeedbackError,
   listMyThreadFeedback,
   removeMessageFeedback,
   submitMessageFeedback,
-  getFeedbackStats,
   listRecentFeedbackPage,
   getFeedbackComment,
 } from './service.ts';
@@ -35,8 +35,8 @@ const submitSchema = z.object({
   comment: z.string().max(5000).optional(),
 });
 
-/** /api/app/feedback — thumbs on assistant messages + the metrics-page
- * reads (`/stats`, `/recent`). */
+/** /api/app/feedback — thumbs on assistant messages, and the chats page's
+ * list of recent ratings (`/recent`). */
 export function createFeedbackRoutes(deps: {
   sql: Sql;
   auth: Auth;
@@ -88,31 +88,6 @@ export function createFeedbackRoutes(deps: {
     });
   });
 
-  /** Metrics-page stats (the 0.4 `getFeedbackStats`; admin). */
-  app.get('/stats', async (c) => {
-    if (!isAdminRole(c.get('orgMember').role)) {
-      return c.json({ error: 'forbidden' }, 403);
-    }
-    const periodRaw = Number(c.req.query('periodDays') ?? Number.NaN);
-    const periodDays =
-      periodRaw === 1 || periodRaw === 7 || periodRaw === 30 || periodRaw === 90
-        ? periodRaw
-        : undefined;
-    return c.json(
-      await getFeedbackStats(deps.sql, c.get('orgId'), {
-        ...(periodDays !== undefined ? { periodDays } : {}),
-        ...(c.req.query('agentSlug') !== undefined
-          ? { agentSlug: c.req.query('agentSlug') ?? '' }
-          : {}),
-        ...(c.req.query('model') !== undefined
-          ? { model: c.req.query('model') ?? '' }
-          : {}),
-        ...(c.req.query('provider') !== undefined
-          ? { provider: c.req.query('provider') ?? '' }
-          : {}),
-      }),
-    );
-  });
   /** Full comment for an expanded metrics-page feedback row. */
   app.get('/recent/:feedbackId/comment', async (c) => {
     if (!isAdminRole(c.get('orgMember').role)) {
@@ -129,16 +104,13 @@ export function createFeedbackRoutes(deps: {
     return c.json({ comment });
   });
 
-  /** Metrics-page recent-feedback page (the 0.4 `listRecentFeedback`). */
+  /** One page of the ratings behind the chats page's figures. */
   app.get('/recent', async (c) => {
     if (!isAdminRole(c.get('orgMember').role)) {
       return c.json({ error: 'forbidden' }, 403);
     }
-    const periodRaw = Number(c.req.query('periodDays') ?? Number.NaN);
-    const periodDays =
-      periodRaw === 1 || periodRaw === 7 || periodRaw === 30 || periodRaw === 90
-        ? periodRaw
-        : undefined;
+    const query = readPageQuery(c);
+    if (query instanceof Response) return query;
     const kindRaw = c.req.query('kind');
     const kind =
       kindRaw === 'all' || kindRaw === 'message' || kindRaw === 'arena'
@@ -149,24 +121,15 @@ export function createFeedbackRoutes(deps: {
     const limitRaw = Number(c.req.query('limit') ?? '25');
     return c.json(
       await listRecentFeedbackPage(deps.sql, c.get('orgId'), {
+        ...query,
         numItems: Number.isFinite(limitRaw) ? limitRaw : 25,
         cursor:
           Number.isFinite(cursorTs) && cursorId !== undefined
             ? { ts: cursorTs, id: cursorId }
             : null,
-        ...(periodDays !== undefined ? { periodDays } : {}),
         ...(kind !== undefined ? { kind } : {}),
         ...(c.req.query('withCommentOnly') === 'true'
           ? { withCommentOnly: true }
-          : {}),
-        ...(c.req.query('agentSlug') !== undefined
-          ? { agentSlug: c.req.query('agentSlug') ?? '' }
-          : {}),
-        ...(c.req.query('model') !== undefined
-          ? { model: c.req.query('model') ?? '' }
-          : {}),
-        ...(c.req.query('provider') !== undefined
-          ? { provider: c.req.query('provider') ?? '' }
           : {}),
       }),
     );

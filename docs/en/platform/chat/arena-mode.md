@@ -37,7 +37,7 @@ The other column's answer is discarded and goes to the organization's [Trash](/p
 
 ## Find the recorded feedback
 
-When both models have produced replies, a verdict contributes to the organization’s [Feedback analytics](/platform/admin/governance/feedback-analytics). Administrators can inspect **Arena verdicts** and model matchups there. A round in which only one column answered is never recorded: the verdict is refused, so the analytics only contain comparisons of two finished replies. Exiting without a verdict does not add a rating.
+When both models have produced replies, a verdict contributes to the organization’s [chat metrics](/platform/admin/governance/chat-metrics#comparisons). Administrators find each pair of models and its score there, under **Comparisons**. A round in which only one column answered is never recorded: the verdict is refused, so the metrics only contain comparisons of two finished replies. Exiting without a verdict does not add a rating.
 
 Use several representative questions before drawing a conclusion about a model. A result for a short summary may not predict its performance on code or long documents, and organization-wide preferences include other people’s tasks.
 

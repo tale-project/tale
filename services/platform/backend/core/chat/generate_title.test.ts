@@ -130,7 +130,7 @@ beforeEach(() => {
   catalogMock.mockResolvedValue([chatEntry('gpt-5'), chatEntry('gpt-4o-mini')]);
   createBuilderModelMock.mockReturnValue(async () => ({
     content: 'Weekend Plans',
-    usage: { prompt: 12, completion: 3 },
+    usage: { inputTokens: 12, outputTokens: 3 },
   }));
 });
 
@@ -377,7 +377,9 @@ describe('generateThreadTitleImpl — model choice', () => {
 
   it('books the spend of a reply that carried no text, logs one line, and writes the fallback title', async () => {
     createBuilderModelMock.mockReturnValue(() =>
-      Promise.reject(new EmptyReplyError({ prompt: 40, completion: 48 })),
+      Promise.reject(
+        new EmptyReplyError({ inputTokens: 40, outputTokens: 48 }),
+      ),
     );
     const { ctx, runMutation } = servingCtx();
     const meter = fakeMeter();
@@ -422,7 +424,7 @@ describe('generateThreadTitleImpl — model choice', () => {
   it('frames the first message as data to name, not a turn to answer', async () => {
     const call = vi.fn(async () => ({
       content: 'Tool Names',
-      usage: { prompt: 30, completion: 3 },
+      usage: { inputTokens: 30, outputTokens: 3 },
     }));
     createBuilderModelMock.mockReturnValue(call);
     const { ctx } = servingCtx();
@@ -450,11 +452,11 @@ describe('generateThreadTitleImpl — model choice', () => {
     const call = vi
       .fn()
       .mockRejectedValueOnce(
-        new EmptyReplyError({ prompt: 40, completion: 48 }),
+        new EmptyReplyError({ inputTokens: 40, outputTokens: 48 }),
       )
       .mockResolvedValueOnce({
         content: 'Damaged Order Return',
-        usage: { prompt: 40, completion: 180 },
+        usage: { inputTokens: 40, outputTokens: 180 },
       });
     createBuilderModelMock.mockReturnValue(call);
     const { ctx, runMutation } = servingCtx();
@@ -501,7 +503,7 @@ describe('generateThreadTitleImpl — model choice', () => {
 
   it('asks once when the empty reply left its budget unspent', async () => {
     createBuilderModelMock.mockReturnValue(() =>
-      Promise.reject(new EmptyReplyError({ prompt: 40, completion: 5 })),
+      Promise.reject(new EmptyReplyError({ inputTokens: 40, outputTokens: 5 })),
     );
     const { ctx, runMutation } = servingCtx();
     vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -734,7 +736,7 @@ describe('generateThreadTitleImpl — the deadline race', () => {
             () =>
               resolve({
                 content: 'Team Offsite Invitation',
-                usage: { prompt: 40, completion: 900 },
+                usage: { inputTokens: 40, outputTokens: 900 },
               }),
             15_000,
           ),
@@ -796,7 +798,7 @@ describe('generateThreadTitleImpl — the deadline race', () => {
         return () =>
           Promise.resolve({
             content: 'Damaged Order Return',
-            usage: { prompt: 40, completion: 6 },
+            usage: { inputTokens: 40, outputTokens: 6 },
           });
       },
     );

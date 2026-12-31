@@ -628,6 +628,7 @@ describe('settleImageGeneration', () => {
       apiKeyId: 'key_1',
       provider: 'openrouter',
       model: 'google/gemini-2.5-flash-image',
+      source: 'agent',
       inputTokens: 0,
       outputTokens: 0,
       costEstimateCents: 3.9,

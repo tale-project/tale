@@ -7,6 +7,7 @@ import { FilterButton } from '@tale/ui/filters/filter-button';
 import { FilterSection } from '@tale/ui/filters/filter-section';
 import { useT } from '@tale/ui/i18n/client';
 import { Popover } from '@tale/ui/popover';
+import { SearchInput } from '@tale/ui/search-input';
 import { Text } from '@tale/ui/text';
 import { Circle } from 'lucide-react';
 import { Fragment, useId, useRef, useState } from 'react';
@@ -62,6 +63,18 @@ function toSegments(options: readonly FilterOption[]): OptionSegment[] {
   return segments;
 }
 
+/** The options a facet's search leaves: the ones it finds, and the selected
+ * ones, so a tick never disappears with what is typed. */
+function optionsFound(filter: FilterConfig, query: string): FilterOption[] {
+  const wanted = query.trim().toLocaleLowerCase();
+  if (wanted === '') return filter.options;
+  return filter.options.filter(
+    (option) =>
+      option.label.toLocaleLowerCase().includes(wanted) ||
+      filter.selectedValues.includes(option.value),
+  );
+}
+
 /** The keys Radix moves a radio group's focus with, and the choice with it. */
 const FOCUS_KEYS = new Set([
   'ArrowUp',
@@ -101,6 +114,11 @@ export interface FilterConfig {
   columns?: 1 | 2;
   /** Whether multiple options can be selected (default: false) */
   multiSelect?: boolean;
+  /**
+   * Offer a search over the options, for a facet whose list runs long — an
+   * organization's people, its models. What is selected stays in view.
+   */
+  searchable?: boolean;
   /**
    * This filter can WIDEN the result set beyond the default view (e.g.
    * "show archived" reveals rows the default query hides). Its presence keeps
@@ -215,6 +233,7 @@ export function FilterPanel({
   const [expandedSections, setExpandedSections] = useState<
     Record<string, boolean>
   >({});
+  const [searches, setSearches] = useState<Record<string, string>>({});
 
   // No facet, no panel — and a panel that goes is closed, not left set to
   // pop open, unasked, when facets come back.
@@ -355,162 +374,180 @@ export function FilterPanel({
             }
             hasSelection={!filter.multiSelect && isFilterActive(filter)}
           >
-            {toSegments(filter.options).map((segment, segmentIndex) => {
-              const groupHeadingId = `filter-${filter.key}-group-${segmentIndex}`;
-              return (
-                <Fragment
-                  key={segment.group ?? `ungrouped-${String(segmentIndex)}`}
-                >
-                  {segment.group !== undefined && (
-                    <Text
-                      as="span"
-                      variant="label-sm"
-                      id={groupHeadingId}
-                      className="text-muted-foreground px-2 pt-2"
-                    >
-                      {segment.group}
-                    </Text>
-                  )}
-                  {filter.multiSelect ? (
-                    <div
-                      {...(segment.group === undefined
-                        ? {}
-                        : { role: 'group', 'aria-labelledby': groupHeadingId })}
-                      className={cn(
-                        'flex flex-col gap-1',
-                        filter.columns === 2 && 'grid grid-cols-2',
-                      )}
-                    >
-                      {segment.options.map((option) => {
-                        const checkboxId = `filter-${filter.key}-${option.value}`;
-                        const isChecked = filter.selectedValues.includes(
-                          option.value,
-                        );
-                        return (
-                          <label
-                            key={option.value}
-                            htmlFor={checkboxId}
-                            className={cn(
-                              'flex cursor-pointer items-center gap-2 rounded-lg p-2',
-                              isChecked ? 'bg-muted' : 'hover:bg-muted/70',
-                            )}
-                          >
-                            <Checkbox
-                              id={checkboxId}
-                              checked={isChecked}
-                              onCheckedChange={(checked) =>
-                                handleFilterChange(
-                                  filter,
-                                  option.value,
-                                  !!checked,
-                                )
-                              }
-                            />
-                            <Text
-                              as="span"
-                              variant="muted"
-                              className="font-medium"
-                            >
-                              {option.label}
-                            </Text>
-                          </label>
-                        );
-                      })}
-                    </div>
-                  ) : (
-                    // The radio group primitive `RadioGroup` is built on: one
-                    // Tab stop (the chosen option, else the first), keys that
-                    // move the focus and the choice together, and Tab and
-                    // Shift+Tab to leave the group.
-                    <RadioGroupPrimitive.Root
-                      value={filter.selectedValues[0] ?? null}
-                      onValueChange={(value) => filter.onChange([value])}
-                      onKeyDown={(event) => {
-                        if (FOCUS_KEYS.has(event.key)) {
-                          navigatedFrom.current = event.target;
-                        }
-                        if (ARROW_KEYS.has(event.key)) arrowDown.current = true;
-                      }}
-                      onKeyUp={() => {
-                        arrowDown.current = false;
-                      }}
-                      onPointerDown={() => {
-                        navigatedFrom.current = null;
-                      }}
-                      aria-label={segment.group ?? filter.title}
-                      className={cn(
-                        'flex flex-col gap-1',
-                        filter.columns === 2 && 'grid grid-cols-2',
-                      )}
-                    >
-                      {segment.options.map((option) => {
-                        const isSelected =
-                          filter.selectedValues[0] === option.value;
-                        return (
-                          <RadioGroupPrimitive.Item
-                            key={option.value}
-                            value={option.value}
-                            // Pressing the chosen option again (a click or
-                            // Space) sets the facet back to its resting
-                            // selection: how an optional one is cleared. The
-                            // click Radix sends an option an arrow key lands
-                            // on is no such press.
-                            onClick={() => {
-                              if (isSelected && !arrowDown.current) {
-                                filter.onChange(filter.defaultValues ?? []);
-                              }
-                            }}
-                            // A key that moves the focus to this option moves
-                            // the choice with it. Radix checks the option only
-                            // for an arrow key still down when its deferred
-                            // focus lands; Home, End, and an arrow key a busy
-                            // page lets come up first left the focus on one
-                            // option and the choice on another. Those choose
-                            // here, so one of the two chooses, never both.
-                            onFocus={(event) => {
-                              const navigated =
-                                event.relatedTarget !== null &&
-                                event.relatedTarget === navigatedFrom.current;
-                              navigatedFrom.current = null;
-                              if (
-                                navigated &&
-                                !arrowDown.current &&
-                                !isSelected
-                              ) {
-                                filter.onChange([option.value]);
-                              }
-                            }}
-                            className={cn(
-                              'focus-visible:ring-ring flex cursor-pointer items-center gap-2 rounded-lg p-2 focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset',
-                              isSelected ? 'bg-muted' : 'hover:bg-muted/70',
-                            )}
-                          >
-                            <span
+            {filter.searchable && (
+              <SearchInput
+                placeholder={t('search.placeholder')}
+                aria-label={`${t('search.placeholder')} ${filter.title}`}
+                value={searches[filter.key] ?? ''}
+                onChange={(event) => {
+                  const { value } = event.target;
+                  setSearches((prev) => ({ ...prev, [filter.key]: value }));
+                }}
+                wrapperClassName="mx-1 mb-1"
+              />
+            )}
+            {toSegments(optionsFound(filter, searches[filter.key] ?? '')).map(
+              (segment, segmentIndex) => {
+                const groupHeadingId = `filter-${filter.key}-group-${segmentIndex}`;
+                return (
+                  <Fragment
+                    key={segment.group ?? `ungrouped-${String(segmentIndex)}`}
+                  >
+                    {segment.group !== undefined && (
+                      <Text
+                        as="span"
+                        variant="label-sm"
+                        id={groupHeadingId}
+                        className="text-muted-foreground px-2 pt-2"
+                      >
+                        {segment.group}
+                      </Text>
+                    )}
+                    {filter.multiSelect ? (
+                      <div
+                        {...(segment.group === undefined
+                          ? {}
+                          : {
+                              role: 'group',
+                              'aria-labelledby': groupHeadingId,
+                            })}
+                        className={cn(
+                          'flex flex-col gap-1',
+                          filter.columns === 2 && 'grid grid-cols-2',
+                        )}
+                      >
+                        {segment.options.map((option) => {
+                          const checkboxId = `filter-${filter.key}-${option.value}`;
+                          const isChecked = filter.selectedValues.includes(
+                            option.value,
+                          );
+                          return (
+                            <label
+                              key={option.value}
+                              htmlFor={checkboxId}
                               className={cn(
-                                'border-primary flex size-4 shrink-0 items-center justify-center rounded-full border transition-colors duration-150',
-                                isSelected && 'text-primary',
+                                'flex cursor-pointer items-center gap-2 rounded-lg p-2',
+                                isChecked ? 'bg-muted' : 'hover:bg-muted/70',
                               )}
-                              aria-hidden="true"
                             >
-                              {isSelected && (
-                                <Circle className="size-2.5 fill-current" />
+                              <Checkbox
+                                id={checkboxId}
+                                checked={isChecked}
+                                onCheckedChange={(checked) =>
+                                  handleFilterChange(
+                                    filter,
+                                    option.value,
+                                    !!checked,
+                                  )
+                                }
+                              />
+                              <Text
+                                as="span"
+                                variant="muted"
+                                className="font-medium"
+                              >
+                                {option.label}
+                              </Text>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      // The radio group primitive `RadioGroup` is built on: one
+                      // Tab stop (the chosen option, else the first), keys that
+                      // move the focus and the choice together, and Tab and
+                      // Shift+Tab to leave the group.
+                      <RadioGroupPrimitive.Root
+                        value={filter.selectedValues[0] ?? null}
+                        onValueChange={(value) => filter.onChange([value])}
+                        onKeyDown={(event) => {
+                          if (FOCUS_KEYS.has(event.key)) {
+                            navigatedFrom.current = event.target;
+                          }
+                          if (ARROW_KEYS.has(event.key))
+                            arrowDown.current = true;
+                        }}
+                        onKeyUp={() => {
+                          arrowDown.current = false;
+                        }}
+                        onPointerDown={() => {
+                          navigatedFrom.current = null;
+                        }}
+                        aria-label={segment.group ?? filter.title}
+                        className={cn(
+                          'flex flex-col gap-1',
+                          filter.columns === 2 && 'grid grid-cols-2',
+                        )}
+                      >
+                        {segment.options.map((option) => {
+                          const isSelected =
+                            filter.selectedValues[0] === option.value;
+                          return (
+                            <RadioGroupPrimitive.Item
+                              key={option.value}
+                              value={option.value}
+                              // Pressing the chosen option again (a click or
+                              // Space) sets the facet back to its resting
+                              // selection: how an optional one is cleared. The
+                              // click Radix sends an option an arrow key lands
+                              // on is no such press.
+                              onClick={() => {
+                                if (isSelected && !arrowDown.current) {
+                                  filter.onChange(filter.defaultValues ?? []);
+                                }
+                              }}
+                              // A key that moves the focus to this option moves
+                              // the choice with it. Radix checks the option only
+                              // for an arrow key still down when its deferred
+                              // focus lands; Home, End, and an arrow key a busy
+                              // page lets come up first left the focus on one
+                              // option and the choice on another. Those choose
+                              // here, so one of the two chooses, never both.
+                              onFocus={(event) => {
+                                const navigated =
+                                  event.relatedTarget !== null &&
+                                  event.relatedTarget === navigatedFrom.current;
+                                navigatedFrom.current = null;
+                                if (
+                                  navigated &&
+                                  !arrowDown.current &&
+                                  !isSelected
+                                ) {
+                                  filter.onChange([option.value]);
+                                }
+                              }}
+                              className={cn(
+                                'focus-visible:ring-ring flex cursor-pointer items-center gap-2 rounded-lg p-2 focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset',
+                                isSelected ? 'bg-muted' : 'hover:bg-muted/70',
                               )}
-                            </span>
-                            <Text
-                              as="span"
-                              variant="muted"
-                              className="font-medium"
                             >
-                              {option.label}
-                            </Text>
-                          </RadioGroupPrimitive.Item>
-                        );
-                      })}
-                    </RadioGroupPrimitive.Root>
-                  )}
-                </Fragment>
-              );
-            })}
+                              <span
+                                className={cn(
+                                  'border-primary flex size-4 shrink-0 items-center justify-center rounded-full border transition-colors duration-150',
+                                  isSelected && 'text-primary',
+                                )}
+                                aria-hidden="true"
+                              >
+                                {isSelected && (
+                                  <Circle className="size-2.5 fill-current" />
+                                )}
+                              </span>
+                              <Text
+                                as="span"
+                                variant="muted"
+                                className="font-medium"
+                              >
+                                {option.label}
+                              </Text>
+                            </RadioGroupPrimitive.Item>
+                          );
+                        })}
+                      </RadioGroupPrimitive.Root>
+                    )}
+                  </Fragment>
+                );
+              },
+            )}
           </FilterSection>
         ))}
       </div>

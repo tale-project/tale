@@ -86,7 +86,7 @@ describe('improveConversationMessage and the writer’s limits', () => {
     mocks.openTokenCall.mockResolvedValue({ allowed: true, lease: LEASE });
     mocks.modelCall.mockResolvedValue({
       content: 'Hello, and thank you for writing.',
-      usage: { prompt: 300, completion: 12 },
+      usage: { inputTokens: 300, outputTokens: 12 },
     });
   });
 
@@ -157,7 +157,7 @@ describe('improveConversationMessage and the writer’s limits', () => {
     expect(mocks.settleTokenCall).not.toHaveBeenCalled();
 
     mocks.modelCall.mockRejectedValueOnce(
-      new EmptyReplyError({ prompt: 300, completion: 1_500 }),
+      new EmptyReplyError({ inputTokens: 300, outputTokens: 1_500 }),
     );
     await expect(improveConversationMessage(SQL, ARGS)).rejects.toMatchObject({
       code: 'IMPROVE_FAILED',

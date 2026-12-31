@@ -13,9 +13,8 @@ import {
 
 interface ChartCardProps {
   /**
-   * Chart title. Omit when the parent already owns the section heading
-   * (e.g. a metrics page `MetricsSection`) so the label sits outside the card
-   * like sibling tables.
+   * Chart title. Omit when the parent already owns the section heading, as a
+   * metrics page does, so the label sits outside the card like sibling tables.
    */
   title?: string;
   /** Optional explainer shown via an info tooltip next to the title. */

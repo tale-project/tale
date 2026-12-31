@@ -220,6 +220,7 @@ const {
   removeStagedInstructions,
   removeStagedSubscription,
   spendRefusalReason,
+  streamedUsageOf,
   turnVisionSpec,
 } = await import('./external_turn_shared');
 const { SessionNotFoundError } =
@@ -385,6 +386,101 @@ describe('drainHarnessWindow end-of-turn rules', () => {
     expect(transport.resumedAt).toEqual([0, 1]);
     expect(delays).toEqual([566, 2_009, 4_413]);
     expect(transport.cancelled).toEqual([]);
+  });
+
+  it('names the conversation to its caller as soon as the harness announces it, once', async () => {
+    const announced: string[] = [];
+    const args = {
+      sessionId: 'sandbox',
+      execId: 'announced',
+      harness: 'claude-code',
+      windowMs: 10,
+      onConversation: (id: string) => {
+        announced.push(id);
+      },
+    };
+    // Not from a result alone: a resume of a conversation that is gone
+    // echoes the handle it was given on its error.
+    transport.stdout = ndjson([CLAUDE_RESULT]);
+    transport.exitAfterStdout = true;
+    await drainHarnessWindow({ ...args, execId: 'echoed' });
+    expect(announced).toEqual([]);
+
+    transport.checkpoint = null;
+    transport.exitAfterStdout = false;
+    transport.stdout = ndjson([CLAUDE_INIT, CLAUDE_INIT]);
+    expect((await drainHarnessWindow(args)).kind).toBe('running');
+    expect(announced).toEqual(['claude-1']);
+
+    // Hermes books its calls under a conversation it does not offer to resume
+    // yet: whoever counts the turn is told, and the turn's own handle is not.
+    announced.length = 0;
+    transport.checkpoint = null;
+    transport.stdout = ndjson([
+      { type: 'run_start', model: 'hermes-4', session_id: null },
+      { type: 'usage_session', session_id: 'hermes-1' },
+    ]);
+    const window = await drainHarnessWindow({
+      ...args,
+      execId: 'hermes',
+      harness: 'hermes',
+    });
+    expect(announced).toEqual(['hermes-1']);
+    expect(window).toMatchObject({ kind: 'running' });
+    expect(window).not.toHaveProperty('agentSessionId');
+  });
+
+  it('hands what an ended turn used, and the usage limit it met, on to the window that settles it', async () => {
+    const args = {
+      sessionId: 'sandbox',
+      execId: 'ended-with-tasks',
+      harness: 'claude-code',
+      windowMs: 10,
+    };
+    const modelUsage = {
+      'claude-sonnet-5-5': {
+        inputTokens: 100,
+        cacheReadInputTokens: 900,
+        outputTokens: 40,
+      },
+    };
+    transport.stdout = ndjson([
+      CLAUDE_INIT,
+      CLAUDE_TASK_STARTED,
+      {
+        ...CLAUDE_RESULT,
+        is_error: true,
+        api_error_status: 429,
+        result: 'Claude AI usage limit reached|1798000000',
+        usage: { input_tokens: 100, output_tokens: 10 },
+        modelUsage,
+      },
+    ]);
+    // Its background agent still runs, so the end waits in the checkpoint.
+    expect((await drainHarnessWindow(args)).kind).toBe('running');
+    transport.stdout = ndjson([CLAUDE_TASK_SETTLED]);
+    transport.exitAfterStdout = true;
+    const result = await drainHarnessWindow({ ...args, windowMs: 2_000 });
+    expect(result.kind).toBe('terminal');
+    if (result.kind !== 'terminal') return;
+    expect(result.ended).toMatchObject({
+      providerErrorKind: 'usage_limit',
+      usageLimitResetsAtMs: 1_798_000_000_000,
+    });
+    expect(streamedUsageOf(result.ended)).toEqual({
+      streamed: {
+        usageTotals: { inputTokens: 100, outputTokens: 10 },
+        conversationUsage: [
+          {
+            model: 'claude-sonnet-5-5',
+            inputTokens: 1_000,
+            cachedInputTokens: 900,
+            outputTokens: 40,
+          },
+        ],
+      },
+    });
+    expect(streamedUsageOf(undefined)).toEqual({});
   });
 
   it.each(['missing', 'failed'] as const)(
@@ -1638,9 +1734,14 @@ describe('classifyHarnessEnd', () => {
     expect(result.kind).toBe('terminal');
     if (result.kind === 'terminal') {
       expect(result.timeline).toEqual([]);
-      expect(result.ended?.usageTotals).toEqual({
-        inputTokens: 900,
-        outputTokens: 12,
+      // The thread's count: never the turn's own on a resumed one.
+      expect(result.ended?.usageTotals).toBeUndefined();
+      expect(streamedUsageOf(result.ended)).toEqual({
+        streamed: {
+          conversationUsage: [
+            { inputTokens: 900, outputTokens: 12, reasoningTokens: 12 },
+          ],
+        },
       });
       expect(result.outputTokens).toBe(12);
       expect(classifyHarnessEnd(result).errored).toBe(false);

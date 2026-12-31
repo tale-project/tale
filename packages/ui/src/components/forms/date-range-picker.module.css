@@ -84,6 +84,8 @@
         .react-datepicker__day--selected
       ):not(.react-datepicker__day--range-start):not(
         .react-datepicker__day--range-end
+      ):not(.react-datepicker__day--selecting-range-start):not(
+        .react-datepicker__day--selecting-range-end
       )
   ) {
   background-color: hsl(var(--accent)) !important;

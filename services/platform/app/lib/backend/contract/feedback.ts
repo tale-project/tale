@@ -7,76 +7,19 @@
  * actually serve them.
  */
 
+import type { MetricsReadArgs } from './metrics';
+
 export interface FeedbackContract {
   'feedback/queries:getFeedbackComment': {
     kind: 'query';
     args: { feedbackId: string };
     returns: { comment: null | string };
   };
-  'feedback/queries:getFeedbackStats': {
-    kind: 'query';
-    args: {
-      agentSlug?: string;
-      model?: string;
-      provider?: string;
-      periodDays?: 1 | 7 | 30 | 90;
-      organizationId: string;
-    };
-    returns: null | {
-      hasAnyFeedback: boolean;
-      previous?: { positive: number; negative: number; total: number };
-      message: {
-        byRating: { positive: number; negative: number };
-        total: number;
-      };
-      arena: {
-        byVerdict: {
-          a_better: number;
-          b_better: number;
-          tie: number;
-          both_bad: number;
-        };
-        selfMatches: number;
-        total: number;
-      };
-      series: Array<{ dateKey: string; positive: number; negative: number }>;
-      topAgents: Array<{
-        agentSlug: string;
-        positive: number;
-        negative: number;
-        total: number;
-      }>;
-      topModels: Array<{
-        provider: string;
-        model: string;
-        positive: number;
-        negative: number;
-        total: number;
-      }>;
-      topMatchups: Array<{
-        modelLeft: string;
-        modelRight: string;
-        leftWins: number;
-        rightWins: number;
-        ties: number;
-        bothBad: number;
-        total: number;
-      }>;
-      capped: boolean;
-      scanned: number;
-      windowStartMs: null | number;
-    };
-  };
   'feedback/queries:listRecentFeedback': {
     kind: 'query';
-    args: {
+    args: MetricsReadArgs & {
       kind?: 'arena' | 'message' | 'all';
-      agentSlug?: string;
-      model?: string;
-      provider?: string;
-      periodDays?: 1 | 7 | 30 | 90;
       withCommentOnly?: boolean;
-      organizationId: string;
       paginationOpts: {
         id?: number;
         endCursor?: null | string;

@@ -1,23 +1,30 @@
 /**
  * The PG side of the settlement: booking a spend stamps the op row and
- * increments the org usage ledger ONCE, under the run's billing subject —
- * the person the starter names by bare id and the agent's id (task runs),
- * the person or the automation sentinel plus the key (workflow ops); a
- * replay finds the fact closed and books nothing; the reconcile sweep
- * selects only finalized ops whose settlement is still open past the grace.
- * The gateway client is replaced; the SQL shapes are asserted on a scripted
- * `sql`.
+ * increments the org usage ledger ONCE, one row per model the turn used,
+ * under the run's billing subject — the person the starter names by bare id
+ * and the agent's id (task runs), the person or the automation sentinel plus
+ * the key (workflow ops); a replay finds the fact closed and books nothing;
+ * a gateway turn is booked from the gateway's call log, once that names every
+ * call; the reconcile sweep selects only ops whose settlement is still open
+ * past the grace. The gateway client and the harness's records are replaced;
+ * the SQL shapes are asserted on a scripted `sql`.
  */
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const gateway = vi.hoisted(() => ({
+  gatewayRecordProvider: (_organizationId: string, record: string) => record,
+  readGatewayCalls: vi.fn(),
   readVirtualKeySpend: vi.fn(),
   revokeVirtualKey: vi.fn(),
 }));
 const ledger = vi.hoisted(() => ({ incrementUsageLedger: vi.fn() }));
+const records = vi.hoisted(() => ({ readHarnessRecords: vi.fn() }));
+const store = vi.hoisted(() => ({ catalogPricingOf: vi.fn() }));
 
 vi.mock('../../core/node_only/sandbox/llm_gateway_admin.ts', () => gateway);
+vi.mock('../../core/node_only/sandbox/harness_records.ts', () => records);
+vi.mock('../chat/store.ts', () => store);
 vi.mock('../governance/service.ts', () => ledger);
 vi.mock('../../jobs/enqueue.ts', () => ({ addJobInTx: vi.fn() }));
 
@@ -25,6 +32,7 @@ const {
   adjustSpendReading,
   reconcilePendingSessionOpKeys,
   reconcileSessionOpKey,
+  recordTurnSpend,
   settleCostFreeTurn,
   settleSessionOpSpend,
   ZERO_READING_GRACE_MS,
@@ -47,6 +55,7 @@ function fakeSql(answers: Array<{ match: string; rows: unknown[] }>) {
   };
   const sql = Object.assign(run, {
     begin: async (fn: (tx: unknown) => Promise<unknown>) => fn(sql),
+    json: (value: unknown) => value,
   });
   return { sql: sql as never, statements };
 }
@@ -59,6 +68,9 @@ const WORKFLOW_SESSION = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  gateway.readGatewayCalls.mockResolvedValue({ status: 'unsupported' });
+  records.readHarnessRecords.mockResolvedValue(null);
+  store.catalogPricingOf.mockResolvedValue(undefined);
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   vi.spyOn(console, 'error').mockImplementation(() => {});
 });
@@ -86,7 +98,7 @@ describe('settleSessionOpSpend', () => {
       sessionId: 'pa-alice',
       execId: 'exec-1',
       spentCents: 25,
-      usage: { inputTokens: 1_200, outputTokens: 300 },
+      usage: { models: [{ inputTokens: 1_200, outputTokens: 300 }] },
     });
 
     expect(outcome).toBe('settled');
@@ -103,9 +115,85 @@ describe('settleSessionOpSpend', () => {
       costEstimateCents: 25,
       inputTokens: 1_200,
       outputTokens: 300,
+      requestCount: 1,
+      billing: 'metered',
       provider: 'openai',
       model: 'gpt-5',
     });
+  });
+
+  it('books one row per model, the request and the unnamed rest of the spend on the turn’s own', async () => {
+    const endedAtMs = 1_700_000_000_000;
+    const { sql } = fakeSql([
+      {
+        match: 'UPDATE app.sandbox_session_ops SET spent_cents',
+        rows: [
+          {
+            organizationId: 'org-1',
+            kind: 'task-agent',
+            modelRef: 'openai/openai/gpt-5',
+            endedAtMs,
+          },
+        ],
+      },
+      {
+        match: 'FROM app.project_agent_runs r',
+        rows: [{ startedBy: 'user-1', agentId: 'agent-alice' }],
+      },
+    ]);
+    const calls = [{ inputTokens: 900, outputTokens: 90 }];
+
+    await settleSessionOpSpend(sql, {
+      sessionId: 'pa-alice',
+      execId: 'exec-1',
+      spentCents: 25,
+      usage: {
+        models: [
+          {
+            provider: 'openai',
+            model: 'gpt-5-nano',
+            inputTokens: 100,
+            outputTokens: 10,
+            costCents: 1,
+          },
+          {
+            provider: 'zai',
+            model: 'glm-5.3',
+            inputTokens: 200,
+            outputTokens: 20,
+            costCents: 4,
+          },
+          {
+            provider: 'openai',
+            model: 'gpt-5',
+            inputTokens: 900,
+            outputTokens: 90,
+            cachedInputTokens: 600,
+            costCents: 19,
+            calls,
+          },
+        ],
+      },
+    });
+
+    const rows = ledger.incrementUsageLedger.mock.calls.map((call) => call[1]);
+    expect(rows).toMatchObject([
+      {
+        provider: 'openai',
+        model: 'gpt-5',
+        inputTokens: 900,
+        cachedInputTokens: 600,
+        calls,
+        // 25 less the 5 the other two cost: a cent no call accounts for
+        // stays with the model the turn was started on.
+        costEstimateCents: 20,
+        requestCount: 1,
+        // The day the turn ended, whenever it settles.
+        timestamp: endedAtMs,
+      },
+      { model: 'glm-5.3', costEstimateCents: 4, requestCount: 0 },
+      { model: 'gpt-5-nano', costEstimateCents: 1, requestCount: 0 },
+    ]);
   });
 
   it('books an agent’s turn to the project its run is in [GOV-R14]', async () => {
@@ -135,7 +223,7 @@ describe('settleSessionOpSpend', () => {
       sessionId: 'pa-alice',
       execId: 'exec-2',
       spentCents: 25,
-      usage: { inputTokens: 1_200, outputTokens: 300 },
+      usage: { models: [{ inputTokens: 1_200, outputTokens: 300 }] },
     });
     expect(ledger.incrementUsageLedger.mock.calls[0]?.[1]).toMatchObject({
       userId: '__automation__',
@@ -399,10 +487,6 @@ describe('reconcileSessionOpKey', () => {
         ],
       },
       {
-        match: 'SELECT budget_cents::float8 AS "budgetCents"',
-        rows: [{ budgetCents: 0, mintedKeyId: null, spendSettledAt: null }],
-      },
-      {
         match: 'UPDATE app.sandbox_session_ops SET spent_cents',
         rows: [
           {
@@ -507,6 +591,11 @@ describe('reconcilePendingSessionOpKeys', () => {
     expect(select?.text).toContain(
       '(spend_settled_at_ms IS NULL OR (minted_key_id IS NOT NULL AND key_revoked_at_ms IS NULL))',
     );
+    // And a turn nobody finalized, once a teardown has read and deleted its
+    // key: nothing more can be spent on it.
+    expect(select?.text).toContain(
+      'OR (key_revoked_at_ms < ? AND spent_cents IS NOT NULL)',
+    );
     expect(select?.text).toContain('ORDER BY finalized_at_ms ASC');
     // The grace: now − 2 min.
     expect(select?.values).toContain(1_000_000 - 120_000);
@@ -592,6 +681,7 @@ describe('reconcileSessionOpKey — a model-endpoint request', () => {
             organizationId: 'org-1',
             kind: 'model-api',
             mintedKeyId: 'vk-1',
+            spentCents: null,
             finalizedAt: Date.now(),
             spendSettledAt: null,
             keyRevokedAt: null,
@@ -664,26 +754,517 @@ describe('reconcilePendingSessionOpKeys — deferred settlements', () => {
   });
 });
 
+/** The op as `readOpenTurn` answers it: a gateway turn that ended long ago
+ * unless a test says otherwise. */
+function openTurn(overrides: Record<string, unknown> = {}) {
+  return {
+    match: 'minted_key_id AS "mintedKeyId", budget_cents::float8',
+    rows: [
+      {
+        organizationId: 'org-1',
+        kind: 'task-agent',
+        mintedKeyId: 'vk-1',
+        budgetCents: 500,
+        spentCents: null,
+        harness: 'claude-code',
+        conversationId: 'conv-1',
+        startedAtMs: Date.now() - 3_600_000,
+        endedAtMs: Date.now() - 60_000,
+        ...overrides,
+      },
+    ],
+  };
+}
+
+const SETTLED = {
+  match: 'spend_settled_at_ms = ? WHERE',
+  rows: [
+    {
+      organizationId: 'org-1',
+      kind: 'task-agent',
+      modelRef:
+        'anthropic/org-1__anthropic__claude-sonnet-5-5/claude-sonnet-5-5',
+    },
+  ],
+};
+const RUN = {
+  match: 'FROM app.project_agent_runs r',
+  rows: [{ startedBy: 'user-1', agentId: 'agent-alice' }],
+};
+const TURN = { sessionId: 'pa-alice', execId: 'exec-1' };
+/** One call as the gateway logged it. */
+const logged = (
+  model: string,
+  costCents: number,
+  inputTokens = 1_000,
+  outputTokens = 100,
+) => ({ record: 'anthropic', model, costCents, inputTokens, outputTokens });
+const booked = () =>
+  ledger.incrementUsageLedger.mock.calls.map((call) => call[1]);
+
+describe('recordTurnSpend — a turn on a gateway key', () => {
+  it('books what the gateway logged, call by call, subagents on other models included [GOV-R27]', async () => {
+    gateway.readGatewayCalls.mockResolvedValue({
+      status: 'ok',
+      calls: [
+        logged('claude-sonnet-5-5', 3, 2_000),
+        logged('claude-haiku-5-5', 0.5),
+        logged('claude-sonnet-5-5', 6.5, 4_000),
+      ],
+    });
+    const { sql } = fakeSql([openTurn(), SETTLED, RUN]);
+
+    await expect(
+      recordTurnSpend(sql, { ...TURN, spentCents: 10 }),
+    ).resolves.toBe('booked');
+
+    expect(gateway.readGatewayCalls).toHaveBeenCalledWith('vk-1');
+    expect(booked()).toMatchObject([
+      {
+        provider: 'anthropic',
+        model: 'claude-sonnet-5-5',
+        inputTokens: 6_000,
+        outputTokens: 200,
+        calls: [{ inputTokens: 2_000 }, { inputTokens: 4_000 }],
+        costEstimateCents: 9.5,
+        requestCount: 1,
+      },
+      {
+        model: 'claude-haiku-5-5',
+        inputTokens: 1_000,
+        costEstimateCents: 0.5,
+        requestCount: 0,
+      },
+    ]);
+  });
+
+  it('keeps the figure and waits while the log may still lack a call', async () => {
+    gateway.readGatewayCalls.mockResolvedValue({ status: 'ok', calls: [] });
+    const { sql, statements } = fakeSql([
+      openTurn({ endedAtMs: Date.now() - 500 }),
+    ]);
+
+    await expect(
+      recordTurnSpend(sql, { ...TURN, spentCents: 10 }),
+    ).resolves.toBe('pending');
+
+    expect(ledger.incrementUsageLedger).not.toHaveBeenCalled();
+    const kept = statements.find((s) =>
+      s.text.startsWith('UPDATE app.sandbox_session_ops SET spent_cents = ?'),
+    );
+    expect(kept?.values).toContain(10);
+    // The hold becomes what the turn spent; nobody else settles it before
+    // the log had its time.
+    expect(kept?.text).toContain('settle_after_ms = CASE');
+    expect(kept?.text).toContain('AND spend_settled_at_ms IS NULL');
+  });
+
+  it('waits for a log that does not add up to the figure, then books the calls it has under it', async () => {
+    gateway.readGatewayCalls.mockResolvedValue({
+      status: 'ok',
+      calls: [logged('claude-sonnet-5-5', 6)],
+    });
+    const early = fakeSql([openTurn(), SETTLED, RUN]);
+    await expect(
+      recordTurnSpend(early.sql, { ...TURN, spentCents: 10 }),
+    ).resolves.toBe('pending');
+
+    const late = fakeSql([
+      openTurn({ endedAtMs: Date.now() - 11 * 60_000 }),
+      SETTLED,
+      RUN,
+    ]);
+    await expect(
+      recordTurnSpend(late.sql, { ...TURN, spentCents: 10 }),
+    ).resolves.toBe('booked');
+    expect(booked()).toMatchObject([
+      { inputTokens: 1_000, costEstimateCents: 10 },
+    ]);
+  });
+
+  it('prices a prompt the gateway has no long-prompt price for', async () => {
+    gateway.readGatewayCalls.mockResolvedValue({
+      status: 'ok',
+      calls: [
+        logged('claude-sonnet-5-5', 30, 100_000, 0),
+        logged('claude-sonnet-5-5', 90, 300_000, 0),
+      ],
+    });
+    store.catalogPricingOf.mockResolvedValue({
+      inputCentsPerMillion: 300,
+      outputCentsPerMillion: 1_500,
+      tiers: [
+        {
+          abovePromptTokens: 200_000,
+          inputCentsPerMillion: 600,
+          outputCentsPerMillion: 2_250,
+        },
+      ],
+    });
+    const { sql } = fakeSql([openTurn(), SETTLED, RUN]);
+    await recordTurnSpend(sql, { ...TURN, spentCents: 120 });
+    // 100,000 at 300¢/M, 300,000 at 600¢/M: the gateway said 90 for it.
+    expect(booked()[0]).toMatchObject({ costEstimateCents: 30 + 180 });
+  });
+
+  it('books by the log alone when the key was gone before its spend was read', async () => {
+    gateway.readGatewayCalls.mockResolvedValue({
+      status: 'ok',
+      calls: [logged('claude-sonnet-5-5', 6), logged('claude-sonnet-5-5', 1)],
+    });
+    const { sql } = fakeSql([openTurn(), SETTLED, RUN]);
+    await expect(
+      recordTurnSpend(sql, { ...TURN, spentCents: null }),
+    ).resolves.toBe('booked');
+    expect(booked()).toMatchObject([
+      { inputTokens: 2_000, costEstimateCents: 7 },
+    ]);
+  });
+
+  it('takes the figure an earlier attempt kept once the key is deleted', async () => {
+    const { sql } = fakeSql([openTurn({ spentCents: 10 }), SETTLED, RUN]);
+    await recordTurnSpend(sql, { ...TURN, spentCents: null });
+    expect(booked()).toMatchObject([{ costEstimateCents: 10 }]);
+  });
+
+  it('books the harness’s own account under the figure where the gateway keeps no log', async () => {
+    const { sql } = fakeSql([
+      openTurn({ endedAtMs: Date.now() }),
+      SETTLED,
+      RUN,
+    ]);
+    await expect(
+      recordTurnSpend(sql, {
+        ...TURN,
+        spentCents: 10,
+        streamed: { usageTotals: { inputTokens: 700, outputTokens: 70 } },
+      }),
+    ).resolves.toBe('booked');
+    expect(booked()).toMatchObject([
+      {
+        provider: 'anthropic',
+        model: 'claude-sonnet-5-5',
+        inputTokens: 700,
+        outputTokens: 70,
+        costEstimateCents: 10,
+      },
+    ]);
+  });
+
+  it('gives an unreadable log its time, then books the harness’s own account', async () => {
+    gateway.readGatewayCalls.mockRejectedValue(new Error('gateway down'));
+    const streamed = { usageTotals: { inputTokens: 700, outputTokens: 70 } };
+    await expect(
+      recordTurnSpend(fakeSql([openTurn(), SETTLED, RUN]).sql, {
+        ...TURN,
+        spentCents: 10,
+        streamed,
+      }),
+    ).resolves.toBe('pending');
+    await expect(
+      recordTurnSpend(
+        fakeSql([
+          openTurn({ endedAtMs: Date.now() - 11 * 60_000 }),
+          SETTLED,
+          RUN,
+        ]).sql,
+        { ...TURN, spentCents: 10, streamed },
+      ),
+    ).resolves.toBe('booked');
+    expect(booked()).toMatchObject([{ inputTokens: 700 }]);
+  });
+
+  describe('that made no call, because the vendor refused it', () => {
+    // Claude Code closes such a turn with the total of its conversation.
+    const streamed = {
+      usageTotals: { inputTokens: 0, outputTokens: 0 },
+      conversationUsage: [
+        {
+          model: 'openrouter/anthropic/claude-sonnet-5-5',
+          inputTokens: 900_000,
+          outputTokens: 9_000,
+        },
+      ],
+    };
+    const before = (turn: object) => ({
+      match: 'AS "followed"',
+      rows: [
+        {
+          known: true,
+          followed: true,
+          metered: true,
+          settled: true,
+          cursor: null,
+          report: null,
+          startedAtMs: Date.now() - 7_200_000,
+          ...turn,
+        },
+      ],
+    });
+    const nothingSpent = { ...TURN, spentCents: 0, streamed };
+
+    it.each([
+      [
+        'booked from the gateway’s log',
+        {
+          report: {
+            models: [
+              {
+                provider: 'anthropic',
+                model: 'claude-sonnet-5.5',
+                inputTokens: 900_000,
+                outputTokens: 9_000,
+              },
+            ],
+          },
+        },
+      ],
+      ['run by the release before', { followed: false }],
+    ])(
+      'books nothing, though its harness closed with the total of the turns before, %s [GOV-R27]',
+      async (_how, turn) => {
+        gateway.readGatewayCalls.mockResolvedValue({ status: 'ok', calls: [] });
+        const { sql, statements } = fakeSql([
+          before(turn),
+          openTurn(),
+          SETTLED,
+          RUN,
+        ]);
+
+        await expect(recordTurnSpend(sql, nothingSpent)).resolves.toBe(
+          'booked',
+        );
+
+        expect(booked()).toMatchObject([
+          { inputTokens: 0, outputTokens: 0, costEstimateCents: 0 },
+        ]);
+        // Written down as an answer: the next turn has nothing to take off.
+        const stamp = statements.find((s) =>
+          s.text.includes('spend_settled_at_ms = ?'),
+        );
+        expect(stamp?.values).toContain('{"models":[]}');
+      },
+    );
+
+    it('nor where the gateway keeps no log', async () => {
+      const { sql } = fakeSql([
+        before({ followed: false }),
+        openTurn(),
+        SETTLED,
+        RUN,
+      ]);
+      await recordTurnSpend(sql, nothingSpent);
+      expect(booked()).toMatchObject([{ inputTokens: 0, outputTokens: 0 }]);
+    });
+  });
+
+  it('waits for the log of a model that costs nothing, then believes it', async () => {
+    gateway.readGatewayCalls.mockResolvedValue({ status: 'ok', calls: [] });
+    // What the harness said when the turn ended, kept on the op row.
+    const said = {
+      spentCents: 0,
+      usageReport: { models: [{ inputTokens: 700, outputTokens: 70 }] },
+    };
+    await expect(
+      recordTurnSpend(fakeSql([openTurn(said), SETTLED, RUN]).sql, {
+        ...TURN,
+        spentCents: null,
+      }),
+    ).resolves.toBe('pending');
+    expect(ledger.incrementUsageLedger).not.toHaveBeenCalled();
+
+    const late = openTurn({ ...said, endedAtMs: Date.now() - 11 * 60_000 });
+    await expect(
+      recordTurnSpend(fakeSql([late, SETTLED, RUN]).sql, {
+        ...TURN,
+        spentCents: null,
+      }),
+    ).resolves.toBe('booked');
+    expect(booked()).toMatchObject([{ inputTokens: 0, outputTokens: 0 }]);
+  });
+
+  it('books the harness’s account where the gateway lost its log with the key', async () => {
+    gateway.readGatewayCalls.mockResolvedValue({ status: 'ok', calls: [] });
+    const { sql } = fakeSql([openTurn(), SETTLED, RUN]);
+    await expect(
+      recordTurnSpend(sql, {
+        ...TURN,
+        spentCents: null,
+        streamed: { usageTotals: { inputTokens: 700, outputTokens: 70 } },
+      }),
+    ).resolves.toBe('booked');
+    expect(booked()).toMatchObject([{ inputTokens: 700, outputTokens: 70 }]);
+  });
+
+  it('asks for no log of a model-endpoint request, and does nothing for a booked op', async () => {
+    const request = fakeSql([
+      openTurn({ kind: 'model-api', budgetCents: 3 }),
+      SETTLED,
+      { match: 'SELECT user_id AS "userId"', rows: [{ userId: 'user-1' }] },
+    ]);
+    await expect(
+      recordTurnSpend(request.sql, { ...TURN, spentCents: 2 }),
+    ).resolves.toBe('booked');
+    expect(gateway.readGatewayCalls).not.toHaveBeenCalled();
+
+    const settled = fakeSql([]);
+    await expect(
+      recordTurnSpend(settled.sql, { ...TURN, spentCents: 2 }),
+    ).resolves.toBe('booked');
+    expect(settled.statements).toHaveLength(1);
+  });
+});
+
 describe('settleCostFreeTurn', () => {
+  const SUBSCRIPTION = { mintedKeyId: null, budgetCents: 0 };
+  const settledRow = {
+    ...SETTLED,
+    rows: SETTLED.rows.map((row) =>
+      Object.assign({}, row, { subscription: true }),
+    ),
+  };
+
+  it('books what the harness’s own records show, over what its stream said [GOV-R16]', async () => {
+    records.readHarnessRecords.mockResolvedValue({
+      models: [
+        {
+          model: 'claude-sonnet-5-5',
+          inputTokens: 9_000,
+          outputTokens: 900,
+          cachedInputTokens: 8_000,
+        },
+        { model: 'claude-haiku-5-5', inputTokens: 500, outputTokens: 50 },
+      ],
+      cursor: 'read-to-here',
+    });
+    const { sql, statements } = fakeSql([
+      openTurn(SUBSCRIPTION),
+      settledRow,
+      RUN,
+    ]);
+
+    await settleCostFreeTurn(sql, {
+      ...TURN,
+      streamed: { usageTotals: { inputTokens: 4_000, outputTokens: 400 } },
+    });
+
+    expect(records.readHarnessRecords).toHaveBeenCalledWith({
+      sessionId: 'pa-alice',
+      harness: 'claude-code',
+      conversationId: 'conv-1',
+      from: {},
+    });
+    expect(booked()).toMatchObject([
+      {
+        provider: 'anthropic',
+        model: 'claude-sonnet-5-5',
+        inputTokens: 9_000,
+        cachedInputTokens: 8_000,
+        costEstimateCents: 0,
+        requestCount: 1,
+        billing: 'subscription',
+      },
+      {
+        provider: 'anthropic',
+        model: 'claude-haiku-5-5',
+        inputTokens: 500,
+        costEstimateCents: 0,
+        requestCount: 0,
+      },
+    ]);
+    // The next turn of the conversation reads on from there.
+    const stamp = statements.find((s) =>
+      s.text.includes('spend_settled_at_ms = ?'),
+    );
+    expect(stamp?.values).toEqual(
+      expect.arrayContaining(['conv-1', 'read-to-here']),
+    );
+  });
+
+  it('counts a turn that was cut short from the conversation the op row names [GOV-R27]', async () => {
+    records.readHarnessRecords.mockResolvedValue({
+      models: [{ inputTokens: 100, outputTokens: 10 }],
+      cursor: 'c',
+    });
+    const { sql } = fakeSql([openTurn(SUBSCRIPTION), settledRow, RUN]);
+    // A cancel, a watchdog's failure: nobody has the stream's last word.
+    await settleCostFreeTurn(sql, TURN);
+    expect(booked()).toMatchObject([{ inputTokens: 100, outputTokens: 10 }]);
+  });
+
+  it('books a request alone for a turn whose records show no call, whatever total it closed with [GOV-R27]', async () => {
+    records.readHarnessRecords.mockResolvedValue({ models: [], cursor: 'c' });
+    const { sql } = fakeSql([openTurn(SUBSCRIPTION), settledRow, RUN]);
+    await settleCostFreeTurn(sql, {
+      ...TURN,
+      streamed: {
+        usageTotals: { inputTokens: 0, outputTokens: 0 },
+        conversationUsage: [
+          { model: 'claude-sonnet-5-5', inputTokens: 9_000, outputTokens: 900 },
+        ],
+      },
+    });
+    expect(booked()).toMatchObject([
+      { inputTokens: 0, outputTokens: 0, requestCount: 1 },
+    ]);
+  });
+
+  it('books a request alone for a turn whose calls a later one has counted [GOV-R27]', async () => {
+    // Its host died; the watchdog books it when the next turn is long over.
+    const later = {
+      match: 'AS "followed"',
+      rows: [
+        {
+          known: true,
+          followed: true,
+          metered: false,
+          settled: true,
+          cursor: 'read-past-it',
+          report: { models: [{ inputTokens: 5_000, outputTokens: 500 }] },
+          startedAtMs: Date.now(),
+        },
+      ],
+    };
+    const { sql } = fakeSql([later, openTurn(SUBSCRIPTION), settledRow, RUN]);
+    await settleCostFreeTurn(sql, {
+      ...TURN,
+      streamed: { usageTotals: { inputTokens: 1_200, outputTokens: 300 } },
+    });
+    expect(records.readHarnessRecords).not.toHaveBeenCalled();
+    expect(booked()).toMatchObject([
+      { inputTokens: 0, outputTokens: 0, requestCount: 1 },
+    ]);
+  });
+
+  it('books what the stream said where the harness keeps no records', async () => {
+    const { sql } = fakeSql([openTurn(SUBSCRIPTION), settledRow, RUN]);
+    await settleCostFreeTurn(sql, {
+      ...TURN,
+      streamed: { usageTotals: { inputTokens: 1_200, outputTokens: 300 } },
+    });
+    expect(booked()).toMatchObject([
+      { inputTokens: 1_200, outputTokens: 300, billing: 'subscription' },
+    ]);
+  });
+
   it.each([
     [
       'a gateway turn, which books what its key spent',
-      { budgetCents: 500, mintedKeyId: 'vk-1', spendSettledAt: null },
+      [openTurn({ budgetCents: 500, mintedKeyId: 'vk-1' })],
     ],
-    [
-      'a turn already booked',
-      { budgetCents: 0, mintedKeyId: null, spendSettledAt: 1 },
-    ],
+    ['a turn already booked', []],
     [
       'an op that reserved nothing',
-      { budgetCents: null, mintedKeyId: null, spendSettledAt: null },
+      [openTurn({ budgetCents: null, mintedKeyId: null })],
     ],
-  ])('books nothing for %s', async (_label, op) => {
-    const { sql, statements } = fakeSql([
-      { match: 'SELECT budget_cents::float8 AS "budgetCents"', rows: [op] },
-    ]);
+    [
+      'an automation’s llm call on a model that costs nothing',
+      [openTurn({ kind: 'automation-llm', budgetCents: 0, mintedKeyId: null })],
+    ],
+  ])('books nothing for %s', async (_label, answers) => {
+    const { sql, statements } = fakeSql(answers);
 
-    await settleCostFreeTurn(sql, { sessionId: 'pa-alice', execId: 'exec-1' });
+    await settleCostFreeTurn(sql, TURN);
 
     expect(statements).toHaveLength(1);
     expect(ledger.incrementUsageLedger).not.toHaveBeenCalled();
@@ -785,6 +1366,7 @@ describe('direct LLM reconciliation', () => {
         costEstimateCents: 8,
         inputTokens: 8000,
         outputTokens: 0,
+        estimated: true,
       }),
     );
     expect(

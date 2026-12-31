@@ -964,5 +964,17 @@
  * person, or an admin, has set up. Additive but for a caller that wrote such a
  * key itself, or saved such a trigger without being that member or an owner or
  * admin; no request shape changes.
+ *
+ * 3.56.0 — 2026-12-30: the metrics as plain data, for any range of whole UTC
+ * days of at most a year (`from`, `to`) and narrowed by team, project, person,
+ * source, agent runtime, AI provider, model, agent and billing.
+ * `GET /api/v1/metrics/usage` answers AI usage as rows, one per combination of
+ * the dimensions `groupBy` names, with the tokens, what they cost and what the
+ * same tokens cost at OpenRouter's prices; `GET /api/v1/metrics/chats`,
+ * `GET /api/v1/metrics/runs` and `GET /api/v1/metrics/projects` answer how
+ * replies, runs and tasks went; `GET /api/v1/metrics/report` is the PDF
+ * report of the same. All of them are an owner's or an admin's
+ * (`ROLE_FORBIDDEN`). `GET /api/v1/projects/{id}/metrics` answers for one
+ * project, to whoever can read it. Additive.
  */
-export const API_CONTRACT_VERSION = '3.55.0';
+export const API_CONTRACT_VERSION = '3.56.0';

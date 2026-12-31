@@ -19,7 +19,7 @@ Nenne bei Rückfragen den Abrechnungszeitraum, die Organisation und die Rechnung
 
 ## Modellnutzung nachvollziehen
 
-Unter [Nutzungsanalyse](/de/platform/admin/governance/usage-analytics) siehst du die erfasste Nutzung. Grenze den Zeitraum ein und prüfe die Aufschlüsselung nach Modell oder Person, um die Aktivität zuzuordnen.
+[Nutzung und Kosten](/de/platform/admin/governance/usage-analytics) zeigt die erfasste Nutzung. Wähle die Tage und vergleiche Modelle, Personen und KI-Anbieter, um die Aktivität zuzuordnen.
 
 Ein angezeigter Nutzungswert und eine Rechnung erfüllen unterschiedliche Zwecke. Der Vertrag und die Abrechnungsregeln des Anbieters bestimmen den geschuldeten Betrag. Eine Dashboard-Summe ist weder eine Schlussrechnung noch ein Steuerbeleg.
 

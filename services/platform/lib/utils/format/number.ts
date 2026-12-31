@@ -5,7 +5,7 @@
  * Uses Intl.NumberFormat for proper localization.
  */
 
-import { defaultLocale } from '@/lib/i18n/config';
+import { defaultLocale } from '../../i18n/config';
 
 /**
  * Format a number with locale-aware thousand separators

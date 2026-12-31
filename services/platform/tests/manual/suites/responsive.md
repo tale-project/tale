@@ -165,7 +165,7 @@ if you want to keep a write.
   with the full value on hover.
 - [ ] `RESP-F15` · **The column, not the window** — At **768×1024** (desktop
   chrome, a ~400 px page column) open `/dashboard/{org}/settings/organization`,
-  `/dashboard/{org}/projects`, `/dashboard/{org}/settings/metrics/chat-health`
+  `/dashboard/{org}/projects`, `/dashboard/{org}/settings/metrics/chats`
   and an automation's editor → The settings fields stack, each label above a
   full-width control (at 1024 px they read label-left/control-right, labels on
   one or two lines — never a word per line); the list toolbar keeps search and

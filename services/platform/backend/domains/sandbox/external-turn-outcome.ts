@@ -1,9 +1,9 @@
 import { AWAITING_ROOM_RESULT_STATUS } from '../../core/sandbox/session_constants.ts';
 
 /**
- * One reading of a settled harness turn's outcome, shared by every fold of
- * the external-turn metrics (the summary cards and the per-harness rows), so
- * the totals equal the sum of the rows.
+ * One reading of a settled harness turn's outcome, shared by every part of
+ * the run metrics (`domains/metrics/runs.ts`: the cards, the days and the rows
+ * by agent and runtime), so the totals equal the sum of the rows.
  *
  * `outcome` is the op's `agent_result_status` — the harness's own turn-ended
  * status (`completed` / `error` / `max-turns` / `cancelled`,

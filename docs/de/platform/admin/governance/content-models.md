@@ -48,7 +48,7 @@ Mit **Modell-Endpunkte für API-Schlüssel** nutzen Personen die Modelle, die di
 - **Wer aufrufen darf.** Inhaber, Admins und Entwickler über ihre Rolle. Jedes andere Mitglied nur mit der Kompetenz **Modelle über die API aufrufen**, die du unter [Kompetenzen](/de/platform/admin/governance/competences) zuweist.
 - **Welche Modelle.** Die Chatmodelle, die deine Anbieter-Zugangsdaten mit API-Schlüssel oder Umgebungsvariable bereitstellen, eingeschränkt durch die erlaubten Modelle der jeweiligen Zugangsdaten. Die Zugriffsregeln oben gelten für jeden Aufruf, und zwar für die Person, deren Schlüssel ihn gesendet hat. Der Schalter wirkt unabhängig von **Modellzugriffsrichtlinie aktivieren**: Ist diese Richtlinie aus, grenzen nur die erlaubten Modelle der Zugangsdaten die Liste ein.
 - **Was jeder Aufruf durchläuft.** Die Budgets unter [Richtlinien und Limits](/de/platform/admin/governance/policies-and-limits) und die Eingabe-Guardrails unter [Guardrails](/de/platform/admin/governance/guardrails#model-endpoints). Die Antworten der Modelle werden nicht gefiltert.
-- **Wo er erscheint.** Jeder Aufruf wird unter der Person und dem Schlüssel verbucht, in der [Nutzungsanalyse](/de/platform/admin/governance/usage-analytics) als **Direkter API-Aufruf**.
+- **Wo er erscheint.** Jeder Aufruf wird unter der Person und dem Schlüssel verbucht, in den [Nutzungsmetriken](/de/platform/admin/governance/usage-analytics) als **Direkter API-Aufruf**.
 
 <Frame caption="Richtlinien > Modelle — Modell-Endpunkte für API-Schlüssel, eingeschaltet.">
 

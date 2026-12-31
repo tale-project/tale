@@ -34,30 +34,40 @@ function fakeSql(rows: ReturnType<typeof feedbackRow>[]) {
   return { sql: tag as unknown as Sql, queries };
 }
 
+const NOVEMBER = { from: '2023-11-01', to: '2023-11-30' };
+
 describe('listRecentFeedbackPage — Comments only pagination', () => {
   it.each([true, false, undefined])(
     'filters comments in SQL before LIMIT (withCommentOnly=%s)',
     async (withCommentOnly) => {
       const { sql, queries } = fakeSql([]);
       await listRecentFeedbackPage(sql, 'org-1', {
+        range: NOVEMBER,
         numItems: 25,
         cursor: null,
         withCommentOnly,
       });
 
-      const query = queries[0];
+      // A fragment the read is built from is a call of the tag as well.
+      const query = queries.find(({ text }) =>
+        text.includes('FROM app.message_feedback'),
+      );
       expect(query).toBeDefined();
       const predicate =
-        "AND (NOT $?::boolean OR NULLIF(comment, '') IS NOT NULL)";
+        "AND (NOT $?::boolean OR NULLIF(f.comment, '') IS NOT NULL)";
       expect(query?.text).toContain(predicate);
       expect(query?.text.indexOf(predicate)).toBeLessThan(
         query?.text.indexOf('ORDER BY') ?? 0,
       );
       expect(query?.values).toContain(withCommentOnly === true);
       expect(query?.values.at(-1)).toBe(26);
-      expect(query?.text).toContain('WHERE org_id = $?');
+      expect(query?.text).toContain('WHERE f.org_id = $?');
       expect(query?.text).toContain(
-        "lifecycle_status IS DISTINCT FROM 'trashed'",
+        "f.lifecycle_status IS DISTINCT FROM 'trashed'",
+      );
+      // Whole UTC days, the last one included.
+      expect(query?.values).toEqual(
+        expect.arrayContaining([Date.UTC(2023, 10, 1), Date.UTC(2023, 11, 1)]),
       );
     },
   );
@@ -65,6 +75,7 @@ describe('listRecentFeedbackPage — Comments only pagination', () => {
   it('returns an older matching comment on the first filtered page', async () => {
     const { sql } = fakeSql([feedbackRow(25)]);
     const result = await listRecentFeedbackPage(sql, 'org-1', {
+      range: NOVEMBER,
       numItems: 25,
       cursor: null,
       withCommentOnly: true,
@@ -87,6 +98,7 @@ describe('listRecentFeedbackPage — Comments only pagination', () => {
     const rows = Array.from({ length: 26 }, (_, index) => feedbackRow(index));
     const { sql } = fakeSql(rows);
     const result = await listRecentFeedbackPage(sql, 'org-1', {
+      range: NOVEMBER,
       numItems: 25,
       cursor: null,
       withCommentOnly: true,
@@ -100,6 +112,7 @@ describe('listRecentFeedbackPage — Comments only pagination', () => {
   it('preserves unfiltered ratings without written comments', async () => {
     const { sql } = fakeSql([feedbackRow(0, null), feedbackRow(1, '')]);
     const result = await listRecentFeedbackPage(sql, 'org-1', {
+      range: NOVEMBER,
       numItems: 25,
       cursor: null,
     });

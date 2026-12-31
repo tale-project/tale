@@ -27,10 +27,7 @@ import {
   scheduleSessionDestroy,
   sessionDestroyStates,
 } from './destroy-schedule.ts';
-import {
-  classifyOutcome,
-  NO_OUTCOME_RESULT_STATUSES,
-} from './external-turn-outcome.ts';
+import { NO_OUTCOME_RESULT_STATUSES } from './external-turn-outcome.ts';
 import { readActiveHeavyLeases } from './heavy-leases.ts';
 import { getSandboxDeploymentLimits } from './limits.ts';
 import { pinSession } from './service.ts';
@@ -42,9 +39,6 @@ import {
 } from './sessions.ts';
 import { reconcileOrgSessions } from './watchdogs.ts';
 import { unusedWorkspaceDeletions } from './workspace-cleanup.ts';
-
-/** The most settled agent ops the external-turn metrics read folds. */
-const EXTERNAL_TURN_METRICS_ROW_CAP = 5000;
 
 /**
  * /api/app/sandbox — the sandbox-management surface: the org's live
@@ -168,137 +162,6 @@ export function createSandboxRoutes(deps: {
           nearLimit: cap > 0 && u / cap >= 0.8,
         };
       }),
-    });
-  });
-
-  /** External-turn KPIs for the Harness-turns metrics page (the 0.4
-   * `getExternalTurnMetrics` fold over settled agent ops; outcome =
-   * agent_result_status with the op status as fallback, recovered =
-   * a continued turn). A turn is named by the harness its op row records —
-   * the session's `agent_kind` is a create-time stamp a standing session
-   * keeps across the agent's harness switches, so it is only the fallback
-   * for rows written before the op carried its own. Session ids may have
-   * several incarnations: the fallback reads one latest row in this tenant.
-   * An op whose start failed before a session existed still counts.
-   * Developer-gated like the 0.4 read. */
-  app.get('/external-turn-metrics', async (c) => {
-    if (!isAdminOrDeveloperRole(c.get('orgMember').role)) {
-      return c.json({ error: 'developer role required' }, 403);
-    }
-    const periodRaw = Number(c.req.query('periodDays') ?? '7');
-    const periodDays = Number.isFinite(periodRaw)
-      ? Math.min(Math.max(1, periodRaw), 90)
-      : 7;
-    const since = Date.now() - periodDays * 24 * 60 * 60 * 1000;
-    const rows = await deps.sql<
-      {
-        outcome: string | null;
-        status: string;
-        harness: string | null;
-        durationMs: number;
-        spentCents: number | null;
-        recovered: boolean;
-      }[]
-    >`
-      SELECT o.agent_result_status AS outcome, o.status,
-             coalesce(o.harness, s.agent_kind) AS harness,
-             (o.finished_at_ms - o.started_at_ms)::float8 AS "durationMs",
-             o.spent_cents AS "spentCents",
-             coalesce(o.continuation_count, 0) > 0 AS recovered
-      FROM app.sandbox_session_ops o
-      LEFT JOIN LATERAL (
-        SELECT agent_kind FROM app.sandbox_sessions
-        WHERE org_id = o.org_id AND session_id = o.session_id
-          AND o.harness IS NULL
-        ORDER BY created_at_ms DESC, id DESC
-        LIMIT 1
-      ) s ON true
-      WHERE o.org_id = ${c.get('orgId')}
-        AND o.kind = ANY(${[...SANDBOX_AGENT_OP_KINDS]})
-        AND o.finished_at_ms IS NOT NULL
-        AND o.started_at_ms >= ${since}
-        -- Not an outcome (parked on a question, waiting for room): left
-        -- out before the cap, which their volume would otherwise fill.
-        AND (o.agent_result_status IS NULL
-          OR o.agent_result_status <> ALL(${[...NO_OUTCOME_RESULT_STATUSES]}))
-      ORDER BY o.started_at_ms DESC
-      LIMIT ${EXTERNAL_TURN_METRICS_ROW_CAP}
-    `;
-    let total = 0;
-    let completed = 0;
-    let failed = 0;
-    let cancelled = 0;
-    let timeout = 0;
-    let recovered = 0;
-    let spentCents = 0;
-    const durations: number[] = [];
-    const byHarness = new Map<
-      string,
-      { total: number; completed: number; failed: number; timeout: number }
-    >();
-    for (const row of rows) {
-      // ONE classification for the summary and the per-harness row, so the
-      // cards equal the table (a harness `error` or `max-turns` is a failed
-      // turn in both; a turn parked on a question is in neither).
-      const outcome = classifyOutcome(row.outcome, row.status);
-      if (outcome === 'parked') continue;
-      total += 1;
-      durations.push(row.durationMs);
-      if (row.spentCents !== null) spentCents += row.spentCents;
-      if (row.recovered) recovered += 1;
-      if (outcome === 'completed') completed += 1;
-      else if (outcome === 'failed') failed += 1;
-      else if (outcome === 'cancelled') cancelled += 1;
-      else timeout += 1;
-      const harness = row.harness ?? 'unknown';
-      const bucket = byHarness.get(harness) ?? {
-        total: 0,
-        completed: 0,
-        failed: 0,
-        timeout: 0,
-      };
-      bucket.total += 1;
-      if (outcome === 'completed') bucket.completed += 1;
-      else if (outcome === 'failed') bucket.failed += 1;
-      else if (outcome === 'timeout') bucket.timeout += 1;
-      byHarness.set(harness, bucket);
-    }
-    const ratedTotal = completed + failed + timeout;
-    durations.sort((a, b) => a - b);
-    const percentile = (sorted: number[], p: number): number | null => {
-      if (sorted.length === 0) return null;
-      const index = Math.min(
-        sorted.length - 1,
-        Math.ceil((p / 100) * sorted.length) - 1,
-      );
-      return sorted[Math.max(0, index)] ?? null;
-    };
-    return c.json({
-      periodDays,
-      // The cap the read hit, whatever the fold then skipped.
-      capped: rows.length >= EXTERNAL_TURN_METRICS_ROW_CAP,
-      total,
-      completed,
-      failed,
-      cancelled,
-      timeout,
-      recovered,
-      successRate: ratedTotal === 0 ? null : completed / ratedTotal,
-      timeoutRate: ratedTotal === 0 ? null : timeout / ratedTotal,
-      durationP50Ms: percentile(durations, 50),
-      durationP95Ms: percentile(durations, 95),
-      spentCents,
-      byHarness: [...byHarness.entries()]
-        .map(([harness, stats]) =>
-          Object.assign({ harness }, stats, {
-            successRate:
-              stats.completed + stats.failed + stats.timeout === 0
-                ? null
-                : stats.completed /
-                  (stats.completed + stats.failed + stats.timeout),
-          }),
-        )
-        .sort((a, b) => b.total - a.total),
     });
   });
 

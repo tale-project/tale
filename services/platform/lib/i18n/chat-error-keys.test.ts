@@ -7,9 +7,9 @@
  *   1. The chat bubble renders the hint `CHAT_ERROR_I18N_KEY[code]` (plus the
  *      richer `CHAT_ERROR_I18N_KEY_NAMED[code]` when the model is known) from
  *      the `chat` namespace.
- *   2. The chat-health metrics page labels every bucket it gets back from
- *      `getOrgChatHealth` — which classifies through the same codes — with
- *      `analytics.chatHealth.errorType.<code>`.
+ *   2. The chats page of the metrics, and its PDF report, name every reason a
+ *      reply failed for — `readChatMetrics` classifies through the same codes —
+ *      with `metrics.chats.errors.<code>`.
  *
  * Surface 2 is built from a template literal, so the i18n usage scanner only
  * sees the constant prefix and cannot tell a missing code from a covered one:
@@ -33,16 +33,15 @@ const LOCALES = {
   fr: frMessages,
 };
 
-describe('analytics.chatHealth.errorType — one label per classified code', () => {
+describe('metrics.chats.errors — one label per classified code', () => {
   for (const [locale, bundle] of Object.entries(LOCALES)) {
-    const labels: Record<string, string> =
-      bundle.analytics?.chatHealth?.errorType ?? {};
+    const labels: Record<string, string> = bundle.metrics?.chats?.errors ?? {};
 
     for (const code of CHAT_ERROR_CODES) {
       it(`${locale}: ${code} has a breakdown label`, () => {
         expect(
           labels[code],
-          `missing analytics.chatHealth.errorType.${code} in ${locale}`,
+          `missing metrics.chats.errors.${code} in ${locale}`,
         ).toBeTruthy();
       });
     }

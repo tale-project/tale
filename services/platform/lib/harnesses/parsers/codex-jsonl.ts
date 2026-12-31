@@ -12,7 +12,8 @@
 //             | "file_change" | "mcp_tool_call" | "web_search" | "todo_list"
 //             | "error", ... }
 //   { type: "turn.completed", usage: { input_tokens, cached_input_tokens,
-//     output_tokens, reasoning_output_tokens } }
+//     cache_write_input_tokens, output_tokens, reasoning_output_tokens } }
+//     — the THREAD's running total, resumed turns included
 //   { type: "turn.failed", error: { message } }
 //   { type: "error", message }   // includes TRANSIENT stream reconnects
 
@@ -223,26 +224,26 @@ class CodexJsonlParser implements HarnessEventParser {
     if (type === 'turn.completed') {
       const events = this.maybeStart(ev);
       const usage = isRecord(ev.usage) ? ev.usage : undefined;
-      const inputTokens = asNumber(usage?.input_tokens) ?? 0;
-      const outputTokens = asNumber(usage?.output_tokens) ?? 0;
-      const cacheReadTokens = asNumber(usage?.cached_input_tokens) ?? 0;
-      // Zero-token turns emit NO usage event — a zero row would only pollute
-      // metering.
-      if (inputTokens > 0 || outputTokens > 0) {
-        events.push({
-          type: 'usage',
-          inputTokens,
-          outputTokens,
-          ...(cacheReadTokens > 0 && { cacheReadTokens }),
-        });
-      }
+      const read = asNumber(usage?.cached_input_tokens) ?? 0;
+      const written = asNumber(usage?.cache_write_input_tokens) ?? 0;
+      const reasoning = asNumber(usage?.reasoning_output_tokens) ?? 0;
       const result: HarnessEvent = { type: 'turn-ended', status: 'completed' };
       if (this.sessionId) result.sessionId = this.sessionId;
       if (this.finalText) result.finalText = this.finalText;
-      // Vendor-direct subscription turns have no gateway usage to book.
-      // Codex's input total already includes cache reads.
+      // The thread's running total, not the turn's: a resumed turn's counts
+      // every turn before it (0.160.0: 4,440 tokens for a turn of 1,110), and
+      // the threads of the agents it spawned are not in it. Codex's input
+      // total already includes the cache reads and writes.
       if (usage !== undefined) {
-        result.usageTotals = { inputTokens, outputTokens };
+        result.conversationUsage = [
+          {
+            inputTokens: asNumber(usage.input_tokens) ?? 0,
+            outputTokens: asNumber(usage.output_tokens) ?? 0,
+            ...(read > 0 ? { cachedInputTokens: read } : {}),
+            ...(written > 0 ? { cacheWriteInputTokens: written } : {}),
+            ...(reasoning > 0 ? { reasoningTokens: reasoning } : {}),
+          },
+        ];
       }
       events.push(result);
       return events;

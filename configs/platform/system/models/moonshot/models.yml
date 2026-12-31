@@ -1,12 +1,10 @@
 # Static model catalog for the moonshot connector — captured from
 # the live OpenRouter listing on 2026-07-21 (vendor-native ids; the
 # vendor publishes no usable public listing endpoint). Pricing is
-# cents per million tokens where the source published it.
-# Refreshed 2026-09-20 from platform.moonshot.ai/docs/pricing/chat: kimi-k3
-# $3/$15 with cache hits $0.30 and 5-minute cache writes $3; the K2 series is
-# $0.95/$4 with cache hits $0.19 (k2.7-code) / $0.16 (k2.6). kimi-k2.5 keeps the
-# OpenRouter figures (the vendor page no longer lists it; hit price from the
-# 2026-09-20 listing).
+# cents per million tokens, written by `bun run prices:update` from the vendor's
+# own endpoint on OpenRouter; never edit a price here by hand.
+# kimi-k2.5 is no longer served by the vendor there: its figures are the
+# 2026-09-20 listing's, kept by hand.
 - id: kimi-k3
   provider: moonshot
   tags:
@@ -21,7 +19,6 @@
     inputCentsPerMillion: 300
     outputCentsPerMillion: 1500
     cacheReadCentsPerMillion: 30
-    cacheWriteCentsPerMillion: 300
 - id: kimi-k2.7-code
   provider: moonshot
   tags:

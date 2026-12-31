@@ -5,8 +5,8 @@
 Exercise the org-wide governance controls — content/model defaults, guardrails
 (content-safety / PII / moderation), policies & limits (budgets, upload,
 retention), security & monitoring (login / password / 2FA / session), the
-competence register, legal hold, data-subject requests (DSAR), and the read-only surfaces (feedback
-metrics, usage metrics, logs, trash). Most write controls are
+competence register, legal hold, data-subject requests (DSAR), and the read-only surfaces (logs,
+trash; the usage and feedback addresses lead to the metrics). Most write controls are
 admin/owner-gated. **Restore every toggle you flip** — these are org-wide
 settings. > Mock-LLM mode is fine for everything except F3's actual
 content-safety filtering, which exercises a local chat-filter (no LLM needed)
@@ -27,7 +27,7 @@ All routes are under `/dashboard/{org}/settings/governance/…`. The bare
 | Competences           | `competences`                             | Competence register: grants (member, competence, status, granted, evidence); **Grant competence**, per-row **Revoke** |
 | Guardrails            | `guardrails`                              | Guardrails overview, Custom instructions, Content safety, PII protection, Moderation provider |
 | Logs                  | `logs` (+ `?category=`)                   | Tabs: Audit logs · Sign-in blocks · Activity logs · Error logs; Export CSV/JSON             |
-| Usage                 | `usage`                                   | Read-only org usage metrics (cards + chart + tables)                                        |
+| Usage                 | `usage`                                   | Leads to the Usage metrics ([metrics.md](metrics.md))                                       |
 | Legal hold            | `legal-hold`                              | Active holds + Release requests; **Place legal hold**                                       |
 | DSAR                  | `data-subject-requests` · `…/{requestId}` | DSAR governance policy + request list; **File request**                                     |
 | Trash                 | `trash`                                   | Filterable list of retention-trashed rows; per-row **Restore** (no manual permanent delete) |
@@ -151,10 +151,9 @@ agent.
   (`governance.budgets.apiKeyOwnerOrganization`). Send REST chat messages
   with the team's key until the team's cap is reached → the next send answers
   429 `BUDGET_EXCEEDED` naming the team's cap, while no member's personal
-  usage under **Settings → Usage** grew; **Usage analytics** lists the key as
-  its own row, **API key of team Finance**
-  (`analytics.usage.tables.users.teamKey`), and the active-user count does
-  not count it. **Delete the rule after**
+  usage under **Settings → Usage** grew; **People** on the Usage metrics lists
+  the key as its own row, **API key of team Finance**
+  (`metrics.usage.keys.team`), and **Active people** does not count it. **Delete the rule after**
 - [ ] `GOV-F54` · **A project's budget caps the project** — GOV-F4 → **Add
   rule**, **Scope** = **Project** (`governance.budgets.scopeLabels.project`):
   the **Project** select appears (placeholder
@@ -181,9 +180,9 @@ agent.
 - [ ] `GOV-F55` · **An automation's `llm` step is held to the budget** —
   install an automation with one `llm` node in a new project P1, and
   GOV-F54-style give P1 a **Project** rule with **Max requests** 1. Deploy
-  it and choose **Run live** in the editor → it succeeds, and **Usage
-  analytics** counts the call under the automation's name in **Top
-  assistants**. **Run live** again → the run fails with `failureCode`
+  it and choose **Run live** in the editor → it succeeds, and the Usage
+  metrics count the call under the automation's name in **Assistants**. **Run
+  live** again → the run fails with `failureCode`
   `budget_exceeded`, its detail reading **‹node id›: the llm call was
   refused: Usage limit reached. This project's monthly request limit is
   used up until … — wait until the limit resets, or ask an administrator
@@ -199,8 +198,9 @@ agent.
   GOV-F4-style give yourself a **User** rule with **Max requests** one above
   them. Send the first message of a new chat → the reply comes, and the
   chat is named from the first words of the message, not by a model: the
-  reply took the last request, so the naming call was refused, and **Usage
-  analytics** books no `thread-title` request for it. In the Inbox, choose
+  reply took the last request, so the naming call was refused, and the Usage
+  metrics book no request under **Chat titles**
+  (`metrics.usage.assistants.titles`) for it. In the Inbox, choose
   **Improve with AI** on a draft → it is refused with **Usage limit
   reached** (`conversations.editor.improveLimitReached`), its description
   sending you to **Settings → Usage**
@@ -219,8 +219,8 @@ agent.
   recognition (Firefox), dictate into the composer → the toast reads
   `chat.dictation.limitReached`. Paste a YouTube link → refused before any
   download. Delete the rule, choose **Try again**
-  (`chat.transcription.retry`) on the chip → it transcribes, and **Usage
-  analytics** books **Transcription** under you at 0.6¢ a minute — and the
+  (`chat.transcription.retry`) on the chip → it transcribes, and the Usage
+  metrics book **Transcription** under you at 0.6¢ a minute — and the
   project's usage counts it too, though the chat had no thread yet
 - [ ] `GOV-F58` · **Knowledge indexing and search wait for a reached limit**
   — with an embedding model set, GOV-F4-style give yourself a **User** rule
@@ -236,8 +236,8 @@ agent.
   is left, and the assistant says the search did not run because of a
   usage limit, naming it, never that nothing was found. Delete the rule →
   within the hour the document reads **Indexed**, the website's notice is
-  gone, and **Usage analytics** lists **Knowledge indexing and search**
-  (`analytics.usage.embedding`) under you
+  gone, and the Usage metrics list **Knowledge indexing and search**
+  (`metrics.usage.assistants.knowledge`) for you
 - [ ] `GOV-F59` · **A connector call never counts as a request** — read your
   monthly requests under **Settings → Usage**, then GOV-F4-style give
   yourself a **User** rule with **Max requests** two above that figure. In a
@@ -250,7 +250,7 @@ agent.
   project agent whose model a provider subscription serves (a Claude or
   ChatGPT subscription credential), GOV-F4-style give yourself a **User**
   rule with **Max cost** at your monthly cost under **Settings → Usage**.
-  Start the agent on a task → it runs, and **Usage analytics** books one
+  Start the agent on a task → it runs, and the Usage metrics book one
   request for it at $0.00, with its tokens. Change the rule to **Max
   requests** at your monthly requests and start it again → the run fails
   at its start with the request limit named, and no subscription account
@@ -289,11 +289,10 @@ agent.
   in this organization…** (`governance.budgets.apiKeyInactive`) above it, and
   the select offers only live keys besides it. Every label reads in German
   and French too.
-- [ ] `GOV-F6` · **Feedback metrics** — `feedback` → Read-only **Feedback
-  Metrics** dashboard renders (`analytics.feedback.title`); with no feedback
-  it shows the empty state **No feedback collected yet**
-  (`analytics.feedback.empty.title`). **There is nothing to configure/save
-  here.**.
+- [ ] `GOV-F6` · **Feedback leads to the chat metrics** — `feedback` → the page
+  opens on **Settings → Metrics → Chats** with **Ratings** in its chart
+  (`metrics.chats.show.ratings`); without ratings the chart says **No ratings**
+  (`metrics.chats.ratings.emptyTitle`). There is nothing to configure or save.
 - [ ] `GOV-F7` · **Legal hold** — `legal-hold` → **Place legal hold**
   (`governance.legalHold.actions.placeHold`) opens a dialog; place a hold;
   view **Active holds** (`governance.legalHold.sections.activeHolds.title`);
@@ -327,8 +326,8 @@ agent.
   **Password policy → Minimum length** (`governance.passwordPolicy.minLength`)
   → **Save** → reload → Each editor's value survives reload (the page is
   login/password/2FA/session policy, **not** alert/anomaly rules)
-- [ ] `GOV-F10` · **Usage** — `usage` → Org-wide usage metrics (cards + chart
-  + tables) render read-only; empty org shows zeroed cards, no error.
+- [ ] `GOV-F10` · **Usage** — `usage` → the page opens on **Settings → Metrics →
+  Usage**; an empty org shows zeroed cards, no error.
 - [ ] `GOV-F11` · **Logs tabs** — `logs` → click each tab: **Audit logs**
   (`settings.logs.auditLogs`), **Sign-in blocks**
   (`settings.logs.blockCounters.tabLabel`), **Activity logs**
@@ -459,14 +458,14 @@ agent.
 - [ ] `GOV-F20` · **Automation spend lands on the person; triggers on one row** —
   Start a deployed automation that has an agent step by hand from its run
   list and let the run finish; let a schedule or webhook trigger start
-  another run of it; open `usage` → In **Per-user usage**
-  (`analytics.usage.tables.users.title`) the run you started sits on YOUR
+  another run of it; open `usage` → Under **People**
+  (`metrics.usage.tabs.person.label`) the run you started sits on YOUR
   row — no row reads `user:…` or `api-key:…` — and the trigger's run sits on
   the single **Automations (triggers)** row
-  (`analytics.usage.tables.users.automations`), which does not raise
-  **Active users** (`analytics.usage.cards.activeUsers`); in **Top
-  assistants** (`analytics.usage.tables.topAgents.title`) the automation
-  appears under its name and a project agent under its name, never an id.
+  (`metrics.usage.tabs.person.automations`), which does not raise
+  **Active people** (`metrics.usage.cards.people`); under **Assistants**
+  (`metrics.usage.tabs.agent.label`) the automation appears under its name and
+  a project agent under its name, never an id.
 
 - [ ] `GOV-F21` · **Trash scrolls its rows, not the page** — Seed >20 trashed
   rows (e.g. delete several contacts), open `trash` at 1280×720 and scroll
@@ -719,10 +718,10 @@ agent.
   error at once instead of retrying. **Delete the rule after**.
 - [ ] `GOV-F45` · **Model calls land in Usage as Direct API** — Mode B. Make a
   few chat completions and messages with a Developer's key, then open `usage`
-  → In **Top assistants** (`analytics.usage.tables.topAgents.title`) the calls
-  sit on one **Direct API** row (`analytics.usage.directApi`) whose request
-  count equals the calls made and whose cost is above zero; in **Per-user
-  usage** (`analytics.usage.tables.users.title`) they sit on the Developer's
+  → Under **Assistants** (`metrics.usage.tabs.agent.label`) the calls
+  sit on one **Direct API** row (`metrics.usage.assistants.api`) whose request
+  count equals the calls made and whose cost is above zero; under **People**
+  (`metrics.usage.tabs.person.label`) they sit on the Developer's
   own row — no row reads `api-key:…`; a GOV-F4b rule on that key and the
   Developer's personal caps under **Settings → Usage** count the same requests.
 - [ ] `GOV-F46` · **Input guardrails judge model calls** — On `guardrails`,

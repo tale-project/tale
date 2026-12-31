@@ -59,13 +59,13 @@ describe('StatCardGrid', () => {
       expect(stripOf(container)).toHaveClass('grid-cols-2');
     });
 
-    it('applies cols=3 as a single column until the strip is 28rem wide', () => {
+    it('applies cols=3 as two columns until the strip is 36rem wide', () => {
       const { container } = render(
         <StatCardGrid cols={3}>
           <StatCard label="A" value="1" />
         </StatCardGrid>,
       );
-      expect(stripOf(container)).toHaveClass('grid-cols-1', '@md:grid-cols-3');
+      expect(stripOf(container)).toHaveClass('grid-cols-2', '@xl:grid-cols-3');
     });
 
     it('spans both columns for colSpan=2', () => {

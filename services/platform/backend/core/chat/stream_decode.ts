@@ -21,6 +21,7 @@ import type {
   TurnFinishReason,
   TurnUsage,
 } from '../../../lib/chat/types';
+import { reportedChargeUsd } from '../../../lib/shared/pricing/reported-charge';
 import { isRecord } from '../../../lib/utils/type-utils';
 
 /** What a stream is read as: a connector's API format, or the OpenAI
@@ -57,6 +58,39 @@ function anthropicPromptTokens(usage: Record<string, unknown>): number {
   );
 }
 
+/** Keep the charge a usage frame reports, whichever dialect carries it. */
+function noteCharge(
+  running: StreamDecodeState['running'],
+  usage: Record<string, unknown>,
+): void {
+  const charged = reportedChargeUsd(usage);
+  if (charged !== undefined) running.chargedUsd = charged;
+}
+
+/** The shares of an Anthropic usage frame beside its totals: what it read
+ * from the cache, what it wrote there and for how long, and what the model
+ * spent thinking. A frame that names one replaces what an earlier one said. */
+function noteAnthropicShares(
+  running: StreamDecodeState['running'],
+  usage: Record<string, unknown>,
+): void {
+  const cached = optionalTokenCount(usage, 'cache_read_input_tokens');
+  if (cached !== undefined) running.cached = cached;
+  const written = optionalTokenCount(usage, 'cache_creation_input_tokens');
+  if (written !== undefined) running.cacheWrite = written;
+  const forAnHour = optionalTokenCount(
+    asRecord(usage.cache_creation),
+    'ephemeral_1h_input_tokens',
+  );
+  if (forAnHour !== undefined) running.cacheWrite1h = forAnHour;
+  const thinking = optionalTokenCount(
+    asRecord(usage.output_tokens_details),
+    'thinking_tokens',
+  );
+  if (thinking !== undefined) running.reasoning = thinking;
+  noteCharge(running, usage);
+}
+
 /** Like {@link tokenCount}, but absence stays `undefined` — for the cache
  * and reasoning counts only some dialects report, where a made-up zero
  * would render as a fact in the message-info panel. */
@@ -82,10 +116,9 @@ export interface ToolCallDraft {
 
 /** Mutable per-stream decode state: running usage plus the tool-call drafts,
  * keyed by the provider's block/call index. Cache and reasoning counts stay
- * absent until the dialect reports one — Anthropic sends
- * `cache_read_input_tokens` (thinking bills inside `output_tokens`, so no
- * reasoning count); OpenAI-compatible usage frames carry both details
- * objects. */
+ * absent until the dialect reports one: `cache_read_input_tokens` and, of
+ * the newer models, `output_tokens_details.thinking_tokens` from Anthropic,
+ * the two details objects of an OpenAI-compatible usage frame. */
 export interface StreamDecodeState {
   readonly running: {
     input: number;
@@ -93,7 +126,11 @@ export interface StreamDecodeState {
     cached?: number;
     /** Prompt tokens written to the cache (Anthropic bills them apart). */
     cacheWrite?: number;
+    /** The share of them kept for an hour. */
+    cacheWrite1h?: number;
     reasoning?: number;
+    /** The charge in US dollars the usage frame reported. */
+    chargedUsd?: number;
   };
   readonly drafts: Map<number, ToolCallDraft>;
 }
@@ -217,11 +254,17 @@ function readResponsesEvent(
           'cached_tokens',
         );
         if (cached !== undefined) state.running.cached = cached;
+        const written = optionalTokenCount(
+          asRecord(usage.input_tokens_details),
+          'cache_write_tokens',
+        );
+        if (written !== undefined) state.running.cacheWrite = written;
         const reasoning = optionalTokenCount(
           asRecord(usage.output_tokens_details),
           'reasoning_tokens',
         );
         if (reasoning !== undefined) state.running.reasoning = reasoning;
+        noteCharge(state.running, usage);
       }
       const finishReason = responsesFinishReason(
         type,
@@ -325,13 +368,7 @@ export function readEvent(
       const usage = asRecord(message?.usage);
       if (usage) {
         runningUsage.input = anthropicPromptTokens(usage);
-        const cached = optionalTokenCount(usage, 'cache_read_input_tokens');
-        if (cached !== undefined) runningUsage.cached = cached;
-        const written = optionalTokenCount(
-          usage,
-          'cache_creation_input_tokens',
-        );
-        if (written !== undefined) runningUsage.cacheWrite = written;
+        noteAnthropicShares(runningUsage, usage);
         // Surfaced NOW, not on the closing delta: the prompt is billed in
         // full before the first output token, and a cancel that aborts the
         // fetch before `message_delta` used to lose the count entirely.
@@ -387,13 +424,7 @@ export function readEvent(
         }
         // Some Anthropic-compatible servers repeat the cache counts on the
         // closing delta rather than on message_start.
-        const cached = optionalTokenCount(usage, 'cache_read_input_tokens');
-        if (cached !== undefined) runningUsage.cached = cached;
-        const written = optionalTokenCount(
-          usage,
-          'cache_creation_input_tokens',
-        );
-        if (written !== undefined) runningUsage.cacheWrite = written;
+        noteAnthropicShares(runningUsage, usage);
       }
       const finishReason = anthropicStopReason(
         asRecord(event.delta)?.stop_reason,
@@ -457,6 +488,7 @@ export function readEvent(
       'reasoning_tokens',
     );
     if (reasoning !== undefined) runningUsage.reasoning = reasoning;
+    noteCharge(runningUsage, usage);
     return {
       text,
       ...(reasoningDelta ? { reasoning: reasoningDelta } : {}),
@@ -469,6 +501,29 @@ export function readEvent(
     ...(reasoningDelta ? { reasoning: reasoningDelta } : {}),
     ...(finishReason !== undefined ? { finishReason } : {}),
   };
+}
+
+/**
+ * The usage a whole (non-streamed) answer reports, through the decoder a
+ * stream's events go through — so a reply counts the same whichever way it
+ * came. `undefined` for an answer that carries no usage.
+ */
+export function readAnswerUsage(
+  apiFormat: ApiFormat,
+  answer: Record<string, unknown>,
+): TurnUsage | undefined {
+  const state: StreamDecodeState = {
+    running: { input: 0, output: 0 },
+    drafts: new Map(),
+  };
+  if (apiFormat === 'openai') return readEvent('openai', answer, state).usage;
+  if (!isRecord(answer.usage)) return undefined;
+  readEvent('anthropic', { type: 'message_start', message: answer }, state);
+  return readEvent(
+    'anthropic',
+    { type: 'message_delta', usage: answer.usage },
+    state,
+  ).usage;
 }
 
 /**
@@ -631,8 +686,14 @@ function totals(running: StreamDecodeState['running']): TurnUsage {
     ...(running.cacheWrite !== undefined
       ? { cacheWriteInputTokens: running.cacheWrite }
       : {}),
+    ...(running.cacheWrite1h !== undefined
+      ? { cacheWrite1hInputTokens: running.cacheWrite1h }
+      : {}),
     ...(running.reasoning !== undefined
       ? { reasoningTokens: running.reasoning }
+      : {}),
+    ...(running.chargedUsd !== undefined
+      ? { chargedUsd: running.chargedUsd }
       : {}),
   };
 }

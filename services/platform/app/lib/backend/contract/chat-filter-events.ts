@@ -8,23 +8,6 @@
  */
 
 export interface ChatFilterEventsContract {
-  'chat_filter_events/queries:getGuardrailStats': {
-    kind: 'query';
-    args: { organizationId: string; periodDays: 1 | 7 | 30 };
-    returns: {
-      byKind: Array<{ key: string; count: number }>;
-      byFilter: Array<{ key: string; count: number }>;
-      byDirection: Array<{ key: string; count: number }>;
-      byCategory: Array<{ key: string; count: number }>;
-      series: Array<{
-        dateKey: string;
-        detected: number;
-        blocked: number;
-        errors: number;
-      }>;
-      capped: boolean;
-    };
-  };
   'chat_filter_events/queries:listRecent': {
     kind: 'query';
     args: {

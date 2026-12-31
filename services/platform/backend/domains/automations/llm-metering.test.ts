@@ -51,7 +51,8 @@ function fakeSql(live = true, duplicate = false) {
       return [];
     },
   );
-  return { sql: query as unknown as Sql, query, statements };
+  const sql = Object.assign(query, { json: (value: unknown) => value });
+  return { sql: sql as unknown as Sql, query, statements };
 }
 beforeEach(() => {
   vi.resetAllMocks();
@@ -148,9 +149,20 @@ describe('durable direct LLM terminal facts', () => {
     const { sql, statements } = fakeSql();
     await recordLlmStepUsage(sql, {
       ...op,
-      usage: { inputTokens: 40, outputTokens: 10, cents: 0.5 },
+      usage: {
+        inputTokens: 40,
+        cachedInputTokens: 30,
+        outputTokens: 10,
+        cents: 0.5,
+      },
     });
     expect(statements[0]?.values).toContain(0.5);
+    // Every share, for whichever attempt settles it.
+    expect(statements[0]?.values).toContain(
+      JSON.stringify({
+        models: [{ inputTokens: 40, outputTokens: 10, cachedInputTokens: 30 }],
+      }),
+    );
     expect(statements[0]?.text).toContain(
       'AND finalized_at_ms IS NULL AND spend_settled_at_ms IS NULL',
     );

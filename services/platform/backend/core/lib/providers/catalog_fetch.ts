@@ -6,7 +6,8 @@
  * lists:
  *
  *  - `static`          — the shipped `configs/platform/system/models/<name>.yml`
- *                        (mtime-cached by the system-config loader).
+ *                        (mtime-cached by the system-config loader), at the
+ *                        prices in use (`price_overlay.ts`).
  *  - `openrouter-api`  — OpenRouter's public `/api/v1/models`.
  *  - `models-endpoint` — the provider's own OpenAI-compatible `/models`
  *                        listing (e.g. the Vercel AI Gateway).
@@ -65,6 +66,7 @@ import {
   loadStaticCatalogs,
   type LoadSystemConfigOptions,
 } from './load_system_config';
+import { withCurrentPrices } from './price_overlay';
 
 const OPENROUTER_CATALOG_URL = 'https://openrouter.ai/api/v1/models';
 /** OpenRouter EXCLUDES embedding models from its default listing — they are
@@ -279,9 +281,10 @@ export function catalogFailureCode(
  * gets a couple of retries with each attempt logged (including an explicit
  * offline hint) before the last error propagates. An answer the next
  * attempt would get again (a {@link CatalogListingError} that is not
- * transient: no model list, a refused key) propagates at once.
+ * transient: no model list, a refused key) propagates at once. The daily
+ * price reading goes out through it too (`domains/providers/model-prices.ts`).
  */
-async function fetchListingPayload(
+export async function fetchListingPayload(
   url: string,
   provider: string,
   maxAttempts: number,
@@ -574,7 +577,9 @@ async function cachedLiveCatalog(
 ): Promise<readonly ModelCatalogEntry[]> {
   // A live source may ship a curated default set (`models/<name>.yml`) —
   // the offline floor and the guaranteed-flagships overlay.
-  const shipped = loadStaticCatalogs(options).get(providerName);
+  const catalog = loadStaticCatalogs(options).get(providerName);
+  const shipped =
+    catalog === undefined ? undefined : withCurrentPrices(catalog, options);
   const requiredCapability = options.requiredCapability;
   const defaults =
     requiredCapability === undefined
@@ -860,7 +865,7 @@ export async function getProviderCatalog(
         );
         return [];
       }
-      return catalog;
+      return withCurrentPrices(catalog, options);
     }
     case 'openrouter-api': {
       const transcription = cachedLiveCatalog(

@@ -9,9 +9,7 @@ import { useSkeleton } from '@tale/ui/skeleton-context';
 import { Text } from '@tale/ui/text';
 import { useDateFnsLocale } from '@tale/ui/use-date-fns-locale';
 import {
-  format,
   isSameDay,
-  type Locale,
   startOfDay,
   subDays,
   subMonths,
@@ -22,8 +20,6 @@ import {
 import {
   CalendarDays as CalendarIcon,
   ChevronDown,
-  ChevronLeft,
-  ChevronRight,
   Info,
   Loader2,
 } from 'lucide-react';
@@ -33,7 +29,6 @@ import 'react-datepicker/dist/react-datepicker.css';
 import {
   useState,
   forwardRef,
-  memo,
   useCallback,
   useId,
   useEffect,
@@ -42,6 +37,7 @@ import {
 import ReactDatePicker from 'react-datepicker';
 import type { DateRange } from 'react-day-picker';
 
+import { DatePickerMonthHeader } from './date-picker-month-header';
 import {
   DatePickerCalendarContainer,
   DatePickerPopperContainer,
@@ -153,53 +149,6 @@ export interface DatePickerWithRangeProps extends Omit<
   /** Additional className for the outer label+picker+description frame. */
   wrapperClassName?: string;
 }
-
-interface DateInputHeaderProps {
-  date: Date;
-  locale: Locale;
-  decreaseMonth: () => void;
-  increaseMonth: () => void;
-  prevMonthButtonDisabled: boolean;
-  nextMonthButtonDisabled: boolean;
-}
-
-const DateInputHeader = memo(function DateInputHeader({
-  date,
-  locale,
-  decreaseMonth,
-  increaseMonth,
-  prevMonthButtonDisabled,
-  nextMonthButtonDisabled,
-}: DateInputHeaderProps) {
-  const { t } = useT('common');
-  return (
-    <div className="mb-2 flex items-center justify-between px-1">
-      <Button
-        type="button"
-        variant="secondary"
-        size="sm"
-        disabled={prevMonthButtonDisabled}
-        aria-label={t('datePicker.previousMonth')}
-        onClick={decreaseMonth}
-        className="hover:bg-accent size-6 p-0"
-      >
-        <ChevronLeft className="text-foreground size-3.5" aria-hidden="true" />
-      </Button>
-      <Text>{format(date, 'LLLL yyyy', { locale })}</Text>
-      <Button
-        type="button"
-        size="sm"
-        variant="secondary"
-        disabled={nextMonthButtonDisabled}
-        aria-label={t('datePicker.nextMonth')}
-        onClick={increaseMonth}
-        className="hover:bg-accent size-6 p-0"
-      >
-        <ChevronRight className="text-foreground size-3.5" aria-hidden="true" />
-      </Button>
-    </div>
-  );
-});
 
 interface CustomInputProps {
   value?: string;
@@ -415,7 +364,7 @@ function DatePickerWithRangeBase({
           prevMonthButtonDisabled,
           nextMonthButtonDisabled,
         }) => (
-          <DateInputHeader
+          <DatePickerMonthHeader
             date={date}
             locale={locale}
             decreaseMonth={decreaseMonth}

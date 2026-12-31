@@ -7,8 +7,9 @@
  *    still stamps the op terminal, and schedules the reconcile;
  *  - a failed remote DELETE keeps the spend booked, does NOT mark the token
  *    revoked, and schedules the reconcile;
- *  - a clean settle books the spend with the turn's token totals, revokes,
- *    marks, and schedules nothing.
+ *  - a clean settle hands the spend on with what the turn's harness said it
+ *    used, revokes, marks, and schedules nothing — or the reconcile, when the
+ *    booking waits for the gateway's log.
  */
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -42,6 +43,8 @@ function makeCtx(
     /** Null: the op never minted a key (a subscription turn). */
     mintedKeyId?: string | null;
     budgetCents?: number;
+    /** What the spend's booking answers. */
+    recorded?: 'booked' | 'pending';
   } = {},
 ) {
   const mutations: Call[] = [];
@@ -51,7 +54,8 @@ function makeCtx(
       const name = functionRefName(ref);
       mutations.push({ name, args });
       if (name.endsWith(':claimSessionOpFinalize')) return true;
-      if (name.endsWith(':recordSessionOpSpend')) return true;
+      if (name.endsWith(':recordSessionOpSpend'))
+        return op.recorded ?? 'booked';
       return null;
     },
     runQuery: async () => ({
@@ -103,7 +107,8 @@ describe('releaseTurnKey', () => {
 
     const result = await releaseTurnKey(ctx, {
       ...ARGS,
-      usageTotals: { inputTokens: 900, outputTokens: 120 },
+      streamed: { usageTotals: { inputTokens: 900, outputTokens: 120 } },
+      conversationId: 'conv-1',
     });
 
     expect(result).toEqual({ won: true, spentCents: 25 });
@@ -117,10 +122,29 @@ describe('releaseTurnKey', () => {
       sessionId: 'pa-alice',
       execId: 'exec-A',
       spentCents: 25,
-      usage: { inputTokens: 900, outputTokens: 120 },
+      streamed: { usageTotals: { inputTokens: 900, outputTokens: 120 } },
+      conversationId: 'conv-1',
     });
     expect(gateway.revokeVirtualKey).toHaveBeenCalledWith('vk-1');
     expect(scheduled).toEqual([]);
+  });
+
+  it('deletes the key at once and leaves the booking to the reconcile while the gateway’s log lags', async () => {
+    gateway.readVirtualKeySpend.mockResolvedValue({ status: 'ok', cents: 25 });
+    gateway.revokeVirtualKey.mockResolvedValue(undefined);
+    const { ctx, mutations, scheduled } = makeCtx({ recorded: 'pending' });
+
+    const result = await releaseTurnKey(ctx, ARGS);
+
+    // The figure is known, the turn is over, the key is gone.
+    expect(result).toEqual({ won: true, spentCents: 25 });
+    expect(names(mutations)).toEqual([
+      'claimSessionOpFinalize',
+      'recordSessionOpSpend',
+      'markSessionTokenRevokedByKeyId',
+      'upsertSessionOp',
+    ]);
+    expect(names(scheduled)).toEqual(['reconcileSessionOpKey']);
   });
 
   it('defers everything when the spend read throws — no booking, no delete, reconcile scheduled', async () => {
@@ -213,7 +237,7 @@ describe('releaseTurnKey', () => {
       await expect(
         releaseTurnKey(ctx, {
           ...ARGS,
-          usageTotals: { inputTokens: 1_200, outputTokens: 300 },
+          streamed: { usageTotals: { inputTokens: 1_200, outputTokens: 300 } },
         }),
       ).resolves.toEqual({ won: true, spentCents: 0 });
 
@@ -227,7 +251,7 @@ describe('releaseTurnKey', () => {
         sessionId: 'pa-alice',
         execId: 'exec-A',
         spentCents: 0,
-        usage: { inputTokens: 1_200, outputTokens: 300 },
+        streamed: { usageTotals: { inputTokens: 1_200, outputTokens: 300 } },
       });
     });
 

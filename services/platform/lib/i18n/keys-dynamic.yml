@@ -338,3 +338,20 @@ entries:
   # the catalog to the engine's reasons and the run failure codes instead.
   - 'automationRuns.runtime'
   - 'automationRuns.runFailure'
+
+  # What a metrics page shows is described once, for the page and for its PDF
+  # report (lib/shared/metrics-views/), through the `t` its caller hands in:
+  # the tables by the facet or the tab they are for, a source, a billing and a
+  # failed reply by its code. backend/domains/metrics/report/words.test.ts
+  # renders every one of them in every language and holds these families to the lists
+  # they are named by.
+  - 'metrics.groups'
+  - 'metrics.sources'
+  - 'metrics.billing'
+  - 'metrics.filter.facets'
+  - 'metrics.filter.gone'
+  - 'metrics.usage.tabs'
+  - 'metrics.chats.tabs'
+  - 'metrics.chats.errors'
+  - 'metrics.runs.tabs'
+  - 'metrics.runs.show'

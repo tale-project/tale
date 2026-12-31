@@ -96,6 +96,8 @@ A device can keep a Claude Code sign-in of its own, so your organization's tasks
 
 Runs on such a credential start only on a connected device that holds a sign-in, never on the Tale server. When a subscription reaches its usage limit, the device's sign-in is held until the limit resets, and the run moves to another device whose sign-in is free. When every sign-in is at its limit, the run waits until the earliest one resets and reads **Waiting for a sign-in to reset**. A waiting run uses no retry. The **Devices** list shows each sign-in, and until when one is at its limit.
 
+These runs cost nothing per call. Tale still counts their tokens, and the [usage metrics](/platform/admin/governance/usage-analytics#read-cost-alongside-tokens) show what they would have cost at OpenRouter prices.
+
 ## Understand where sandboxes run
 
 New agent and automation workspaces start on a connected device that has room. When none has, they start on the Tale server. A workspace stays with its files on the machine where it started, so an agent that already has a workspace on the server keeps using it. When the server is full, though, a task run whose workspace is there moves to another workspace of its agent that can start, such as one on a device with room or a new one there; its workspace on the server keeps its files. Pages rendered for website crawling always stay on the server.

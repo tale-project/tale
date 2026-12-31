@@ -7,29 +7,53 @@ The ledger is `app.usage_ledger` (`db/migrations/0020_governance_usage.sql`): pe
 daily, weekly, monthly — per (organization, user, agent, model, provider, API key, connector
 operation). `incrementUsageLedger` in [`service.ts`](service.ts) is its one writer; the usage
 page, the budget gate, erasure and retention are its readers. Beside it, `app.project_usage`
-(`0155_project_usage.sql`) sums the same bookings per project, for a `project` budget rule
-(rule 9); the same writer fills it.
+(`0155_project_usage.sql`) sums the same bookings per project, for a `project` budget rule and a
+project's own usage figures (rule 10); the same writer fills it.
 
-New writes target `app.usage_ledger_provider`, which inherits `app.usage_ledger`
-(`db/migrations/0204_usage_ledger_provider.sql`). Its unique bucket key includes
-provider because wire model IDs are only unique within a provider catalog.
-Ordinary reads and deletes of the parent include both tables, so budgets,
-metrics, erasure and retention continue to use the same logical ledger. Do not
-use `ONLY app.usage_ledger` in those readers. Indexes are not inherited: future
-ledger index changes must cover both tables. `tests/guards/usage-ledger-tree.guard.test.ts`
-holds both rules.
+New writes target `app.usage_ledger_scoped`, which inherits `app.usage_ledger`
+(`db/migrations/0246_usage_ledger_breakdown.sql`), as `app.usage_ledger_provider`
+does, the table of the releases before it (`0204_usage_ledger_provider.sql`). Its
+unique bucket key holds the provider, because wire model IDs are only unique within
+a provider catalog, and `scope_key`, a hash of the three newest dimensions: `billing`
+(`metered` or `subscription`), `team_ids` and `project_ids`. Ordinary reads and deletes
+of the parent include all three tables, so budgets, metrics, erasure and retention
+continue to use the same logical ledger. Do not use `ONLY app.usage_ledger` in those
+readers. Indexes are not inherited: future ledger index changes must cover all three
+tables. `tests/guards/usage-ledger-tree.guard.test.ts` holds both rules.
 
-During rolling deployment the previous image can still upsert the parent using
-its original conflict target. Those writes retain the old attribution behavior
-until that image retires; new-image writes preserve each provider separately.
-Existing parent rows are left unchanged, including their recorded provider and
-totals. Previously merged rows cannot be split without original request data;
-the migration does not guess or reattribute historical spend.
+During rolling deployment the previous image can still upsert the older tables using
+their original conflict targets. Those writes retain the old attribution behavior
+until that image retires. Existing rows are left unchanged: on a row that predates a
+dimension its column is `NULL`, which means not recorded, never none (`{}`).
+
+### What a row measures
+
+- **Tokens** follow one convention in every lane: `input_tokens` is ALL input and
+  `output_tokens` ALL output. `cached_input_tokens` and `cache_write_tokens` are shares of the
+  input, `reasoning_tokens` a share of the output. A provider that counts them apart is brought
+  to it where its answer is read (`core/chat/stream_decode.ts`, `lib/harnesses/parsers/`).
+  `estimated_tokens` are the ones Tale counted itself, because a call ended before its provider
+  reported any.
+- **`cost_estimate_cents`** is what the calls cost the organization: OpenRouter's own charge, which
+  comes with its answer, else each call's tokens at the serving provider's catalog price, 0 on a
+  subscription. A charge another provider reports counts only where it has no price for the model:
+  it may be in a unit of its own. One formula, `lib/shared/pricing/token-cost.ts`, prices every
+  lane, one call at a time: a long prompt can be dearer, and a sum of short ones is not one.
+- **`list_cost_cents`** is what the same tokens cost through OpenRouter at that moment, whoever
+  served them (`GOV-R25`): `lib/shared/pricing/price-book.ts` finds the model there, and prices it
+  at its own vendor's endpoint rather than at the cheapest host's. `unpriced_tokens` are the ones
+  it has no price for. The prices ship with the image (`bun run prices:update` writes them) and are
+  read again once a day (`domains/providers/model-prices.ts`).
+- **An agent's turn** (`GOV-R27`) is booked from the best record of its calls there is, never from
+  the harness's word where a better one exists: the gateway's call log, else the harness's own
+  files in the session, else its stream, less what the conversation's earlier turns booked
+  (`domains/sandbox/turn-usage.ts` says why). It books one row per model; the request, and any
+  part of the spend no logged call explains, stand on the model the turn was started on.
 
 ## Rules
 
 1. **One ledger.** Every billable call books into `app.usage_ledger` — through its
-   `app.usage_ledger_provider` child table — and nowhere else. The
+   `app.usage_ledger_scoped` child table — and nowhere else. The
    per-turn `app.usage_events` table the chat lane used to write beside it had no reader; it is
    write-retired and goes in a later release (see _Not yet_).
 2. **`user_id` is a bare user id** — the person responsible for the spend — or the one sentinel
@@ -106,13 +130,17 @@ the migration does not guess or reattribute historical spend.
    (`loadBudgetSubject`), whose spend a team cap counts beside its members' (the key's binding,
    `o.team_id`, never the ledger's `team_id`). The usage page shows a key identity as its own
    labelled row and no active user.
-9. **Spend in a project is the project's too.** Work that belongs to a project — a chat turn or
+9. **A row names the teams of its moment** (`GOV-R26`). The writer stamps `team_ids`, the teams the
+   subject is in as the call is booked — or the team a team's own key belongs to — so the usage
+   page's team figures never move with a member. A budget rule for a team still sums its members of
+   today (rule 8): a cap is about who may spend now. The retired `team_id` column stays empty.
+10. **Spend in a project is the project's too.** Work that belongs to a project — a chat turn or
    title in one of its threads, an answer read aloud there, the chat's tool calls, a turn of one
    of its agents or of an automation run in it (and that turn's images), a model call of such a
    run's `llm` step, a call made with the
    project's own API key — names its projects to `incrementUsageLedger` (`projectIds`), which
-   books the same figures into each project's buckets, `app.project_usage`, beside the ledger
-   row. An automation run that names no project belongs to every project its automation is bound
+   stamps them on the ledger row (`project_ids`) and books the same figures into each project's
+   buckets, `app.project_usage`, beside it. An automation run that names no project belongs to every project its automation is bound
    to — the set its language context, skills and session reach already use — so it counts toward
    each, as a member's spend counts toward each of their teams; an automation bound to none
    spends in no project. A `project` budget rule (the project caps file, `project-budgets.yml`;
@@ -155,7 +183,7 @@ the migration does not guess or reattribute historical spend.
 | Inbox Improve with AI | `domains/conversations/improve.ts`, held and booked as a direct call | the writer | `inbox-improve` | — | — |
 | Project agent turn (`task-agent` op) | `resolveSessionOpAttribution` | `project_agent_runs.started_by` (bare); `__automation__` for `trigger:` | `project_agents.id` | `project_agent_runs.api_key_id` | `project_agent_runs.project_id` |
 | Automation agent turn (`workflow-agent` op) | `resolveSessionOpAttribution` | the person `started_by` names; `__automation__` for `trigger:` | automation name | `automation_runs.api_key_id` | `automation_runs.project_id`, else every project the automation is bound to |
-| A managed turn on a provider subscription (either op) | as above; held as one request at no cost (`reserveTurnBudget` `costFree`, `budget_cents` 0) and booked at 0 cents with its harness's tokens when it ends (`releaseTurnKey`), or as a bare request when a watchdog ends it (`settleCostFreeTurn`) | as above | as above | as above | as above |
+| A managed turn on a provider subscription (either op) | as above; held as one request at no cost (`reserveTurnBudget` `costFree`, `budget_cents` 0) and booked at 0 cents, as `subscription`, with the tokens its harness's own records show, however it ends (`settleCostFreeTurn`) | as above | as above | as above | as above |
 | Automation `llm` step | `resolveAutomationRunAttribution` → immutable `automation-llm` op → `settleSessionOpSpend` | the person `started_by` names; `__automation__` for `trigger:` | automation name | `automation_runs.api_key_id` | `automation_runs.project_id`, else every project the automation is bound to |
 | Agent image generation (`generate_image`, one row per billed request, no tokens) | `resolveSessionOpAttribution` on the op the turn's token names (`domains/sandbox/image-generation.ts`) | the turn's person, as above; `__automation__` for `trigger:` | the turn's agent id or automation name | the run's key, as above | the run's, as above |
 | Voice output | `domains/tts` | the requester | `__tts__` | — | captured at admission; legacy `NULL` uses the current thread |
@@ -168,7 +196,7 @@ the migration does not guess or reattribute historical spend.
 
 | Reader | What it assumes |
 | --- | --- |
-| Usage page (`core/governance/get_org_usage_metrics.ts`, `usage-metrics.ts`) | `user_id` is a `"user"` id or the sentinel, folded through `usageLedgerSubject` so a legacy door form (`user:<id>`, `api-key:<id>`) is the person's row and `trigger:<id>` the sentinel's; the sentinel is a labelled row and no active user; project agent slugs resolve to names; a row is a transcription or speech row only when its seconds or characters are `> 0` (the upsert once stamped `0` on every second request); a connector row counts no request and makes nobody active, an old one booked with a request included |
+| Usage metrics: the page and the PDF report (`usage-metrics.ts` adds up in SQL, uncapped; `core/governance/get_org_usage_metrics.ts` names and orders) and the API's rows (`usage-rows.ts`, which both read the ledger through) | a row of an older table counts for its person's teams of today, and at OpenRouter's prices as what it cost; without a filter the projects' figures are their own buckets', which reach back further than the rows' `project_ids`; `user_id` is a `"user"` id or the sentinel, folded through `usageLedgerSubject` so a legacy door form (`user:<id>`, `api-key:<id>`) is the person's row and `trigger:<id>` the sentinel's; the sentinel is a labelled row and no active user; project agent slugs resolve to names; a row is a transcription or speech row only when its seconds or characters are `> 0` (the upsert once stamped `0` on every second request); a connector row counts no request and makes nobody active, an old one booked with a request included |
 | Budget gate (`budget-gate.ts`, `budget-reservations.ts`) | personal caps sum `user_id = ANY(<bare id>, user:<id>, api-key:<id>)` (`usageLedgerSubjectForms`), team caps the members' ids — and the identities of the team's own keys — under the same forms, key caps `api_key_id`, a project cap `app.project_usage`; an impersonal subject has no personal bucket; a request cap sums the requests of rows no connector names (`GOV-R15`), so a connector row booked with a request before connector calls stopped carrying one counts none |
 | Member's own view (`/my/budget-status`, Settings > Usage) | the same `usageLedgerSubjectForms(<own id>)` as the gate |
 | Erasure (`domains/erasure/service.ts`) | the subject's rows are `user_id IN (<id>, user:<id>, api-key:<id>)` — the two door forms cover rows booked before rule 2 held |
@@ -237,8 +265,9 @@ the migration does not guess or reattribute historical spend.
   `domains/tts/service.project-budget.test.ts`, `jobs/task-list.generate-title.test.ts` — each lane
   names the project (`GOV-R14`); `domains/governance/project-budget.integration.ts` proves the
   buckets, the holds and the refusal on the real schema.
-- `domains/governance/usage-ledger.test.ts` — the writer books `app.usage_ledger_provider` with
-  provider in its conflict key and never rewrites it on conflict; `usage-ledger.integration.ts`
+- `domains/governance/usage-ledger.test.ts` — the writer books `app.usage_ledger_scoped` with
+  provider and scope in its conflict key and never rewrites a dimension on conflict, names the
+  teams and projects of the moment, and prices every call at OpenRouter; `usage-ledger.integration.ts`
   (`verifyProviderUsageLedger`, in `checkGovernance`) proves it on the real schema: two providers'
   calls of one wire model ID are two rows in every period, a repeated provider folds into one, an
   unknown provider never merges with a known one, the previous image's conflict target still books
@@ -246,9 +275,18 @@ the migration does not guess or reattribute historical spend.
   `domains/retention/audit-trail.integration.ts` — a sweep over parent and child rows deletes only
   the stale ones, leaving fresh, held and other tenants' rows in both tables, and counts exactly the
   batch it deleted.
-- `domains/governance/usage-metrics.test.ts`, `app/features/analytics/usage/usage-metrics-page.test.tsx`
+- `domains/governance/usage-metrics.test.ts`, `lib/shared/metrics-views/views.test.ts`
   — the sentinel is labelled and excluded from active users; a project agent shows its name; a
-  key identity is its own row and no active user.
+  key identity is its own row and no active user. `usage-metrics.integration.ts`
+  (`checkUsageBreakdown`) proves the team, project and OpenRouter figures on the real schema: a
+  member who changes teams, an automation of two projects, a subscription, a model without a
+  price, and rows from before the ledger knew any of it.
+- `lib/shared/pricing/*.test.ts` — the one cost formula, tiers and shares included; the price book
+  and its reading of OpenRouter. `core/lib/providers/price_overlay.test.ts` holds the shipped
+  catalogs to the shipped price list.
+- `domains/sandbox/turn-usage.test.ts`, `spend-settlement.test.ts`, `lib/harnesses/records.test.ts`,
+  `core/node_only/sandbox/llm_gateway_admin.test.ts` — an agent's turn is booked from the gateway's
+  log or the harness's records (recorded from the pinned CLIs), per model, whatever ended it.
 - `backend/integration-check.ts` — `checkSandboxGatewayKeyReclaim`: a trigger run books under the
   sentinel, a keyed run under person + key; the MCP one-shot run records its key.
 - `domains/tasks/agent-run-keys.integration.ts` (`checkAgentRunApiKeys`) — a keyed REST comment

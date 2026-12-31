@@ -437,7 +437,7 @@ quick pass; deep coverage lives in the per-area guides.
 | `/dashboard/{org}/settings/api/mcp`                   | MCP endpoint details                                     |
 | `/dashboard/{org}/settings/api/webdav`                | WebDAV connection details                                |
 | `/dashboard/{org}/settings/providers`                 | provider list                                            |
-| `/dashboard/{org}/settings/metrics/usage`             | usage metrics (metrics group entry)                      |
+| `/dashboard/{org}/settings/metrics/overview`          | the metrics overview (metrics group entry)               |
 | `/dashboard/{org}/settings/data-residency`            | data-residency page (read-only notice for non-operators) |
 | `/dashboard/{org}/settings/governance/content-models` | governance entry (index redirects here)                  |
 | `/dashboard/changelog`                                | release notes                                            |

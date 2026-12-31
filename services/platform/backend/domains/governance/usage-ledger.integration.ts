@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 
+import { addDays, utcDay } from '@tale/ui/metrics/metrics-range';
 import type { Sql } from 'postgres';
 
 import { buildPeriodKeyFromTimestamp } from '../../core/governance/helpers.ts';
@@ -15,8 +16,11 @@ export async function verifyProviderUsageLedger(sql: Sql): Promise<void> {
     userId: '__automation__',
     inputTokens: 10,
     outputTokens: 5,
+    source: 'automation',
     timestamp,
-  };
+  } as const;
+  const today = utcDay(timestamp);
+  const range = { from: addDays(today, -6), to: today };
   try {
     await incrementUsageLedger(sql, {
       ...entry,
@@ -30,26 +34,35 @@ export async function verifyProviderUsageLedger(sql: Sql): Promise<void> {
       provider: 'provider-b',
       costEstimateCents: 90,
     });
-    for (const granularity of ['daily', 'weekly', 'monthly'] as const) {
-      const args = { granularity, periodDays: 7 as const };
-      const metrics = await getOrgUsageMetricsPg(sql, organizationId, args);
-      assert.equal(metrics.summary.totalCostCents, 100);
-      assert.equal(metrics.summary.totalRequests, 2);
-      assert.equal(metrics.topModels.length, 2);
-      for (const [provider, cents] of [
-        ['provider-a', 10],
+    const both = await getOrgUsageMetricsPg(sql, organizationId, { range });
+    assert.equal(both.summary.costCents, 100);
+    assert.equal(both.summary.requests, 2);
+    assert.equal(both.models.length, 2);
+    assert.deepEqual(
+      both.providers.map(({ provider, costCents }) => [provider, costCents]),
+      [
         ['provider-b', 90],
-      ] as const) {
-        const filtered = await getOrgUsageMetricsPg(sql, organizationId, {
-          ...args,
-          provider,
-          model: 'shared-model',
-        });
-        assert.equal(filtered.summary.totalRequests, 1);
-        assert.equal(filtered.summary.totalCostCents, cents);
-        assert.equal(filtered.topModels[0]?.provider, provider);
-      }
+        ['provider-a', 10],
+      ],
+    );
+    for (const [provider, cents] of [
+      ['provider-a', 10],
+      ['provider-b', 90],
+    ] as const) {
+      const filtered = await getOrgUsageMetricsPg(sql, organizationId, {
+        range,
+        filter: { provider: [provider], model: ['shared-model'] },
+      });
+      assert.equal(filtered.summary.requests, 1);
+      assert.equal(filtered.summary.costCents, cents);
+      assert.equal(filtered.models[0]?.provider, provider);
     }
+    // Two values of one facet widen each other.
+    const either = await getOrgUsageMetricsPg(sql, organizationId, {
+      range,
+      filter: { provider: ['provider-a', 'provider-b'] },
+    });
+    assert.equal(either.summary.costCents, 100);
     await incrementUsageLedger(sql, {
       ...entry,
       model: 'shared-model',
@@ -70,20 +83,16 @@ export async function verifyProviderUsageLedger(sql: Sql): Promise<void> {
         costEstimateCents: 3,
       });
     }
-    const metrics = await getOrgUsageMetricsPg(sql, organizationId, {
-      granularity: 'daily',
-      periodDays: 7,
-    });
-    assert.equal(metrics.summary.totalRequests, 6);
-    assert.equal(metrics.summary.totalCostCents, 131);
-    const repeated = metrics.topModels.find(
+    const metrics = await getOrgUsageMetricsPg(sql, organizationId, { range });
+    assert.equal(metrics.summary.requests, 6);
+    assert.equal(metrics.summary.costCents, 131);
+    const repeated = metrics.models.find(
       (row) => row.provider === 'provider-a' && row.model === 'shared-model',
     );
     assert.equal(repeated?.requests, 2);
     assert.equal(repeated?.costCents, 15);
     assert.equal(
-      metrics.topModels.find((row) => row.model === 'distinct-model')
-        ?.costCents,
+      metrics.models.find((row) => row.model === 'distinct-model')?.costCents,
       20,
     );
     const aggregate = await sql<{ cents: number; requests: number }[]>`
@@ -116,14 +125,12 @@ export async function verifyProviderUsageLedger(sql: Sql): Promise<void> {
       `;
     }
     const rolling = await getOrgUsageMetricsPg(sql, organizationId, {
-      granularity: 'daily',
-      periodDays: 7,
-      provider: 'provider-a',
-      model: 'shared-model',
+      range,
+      filter: { provider: ['provider-a'], model: ['shared-model'] },
     });
-    assert.equal(rolling.summary.totalRequests, 4);
-    assert.equal(rolling.summary.totalCostCents, 19);
-    assert.equal(rolling.topModels.length, 1);
+    assert.equal(rolling.summary.requests, 4);
+    assert.equal(rolling.summary.costCents, 19);
+    assert.equal(rolling.models.length, 1);
   } finally {
     await sql`DELETE FROM app.usage_ledger WHERE org_id = ${organizationId}`;
     const remaining = await sql<{ count: number }[]>`

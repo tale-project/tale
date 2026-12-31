@@ -19,7 +19,7 @@ Indique la période, l’organisation et la référence de facture dans ta deman
 
 ## Comprendre l’utilisation des modèles
 
-Ouvre [l’analyse de l’utilisation](/fr/platform/admin/governance/usage-analytics) pour consulter l’activité enregistrée. Choisis une période, puis examine les répartitions par modèle ou par personne pour en trouver l’origine.
+[Utilisation et coût](/fr/platform/admin/governance/usage-analytics) montre l’activité enregistrée. Choisis les jours, puis compare les modèles, les personnes et les fournisseurs d’IA pour en trouver l’origine.
 
 Le coût affiché dans une vue d’utilisation et le montant d’une facture répondent à des besoins différents. Ton contrat et les règles de facturation du fournisseur déterminent le montant à payer. Le total du Dashboard ne remplace ni une facture définitive ni un justificatif fiscal.
 

@@ -539,6 +539,14 @@ describe('claude-stream-json parser', () => {
           outputTokens: 483,
           costEstimateUsd: 0.343075,
         },
+        // `modelUsage`: the same call, under the id the CLI was started with.
+        conversationUsage: [
+          {
+            model: 'openrouter/anthropic/claude-haiku-4.5',
+            inputTokens: 66200,
+            outputTokens: 483,
+          },
+        ],
       },
     ]);
   });
@@ -589,6 +597,9 @@ describe('claude-stream-json parser', () => {
         outputTokens: 1,
         costEstimateUsd: 0.000014999999999999999,
       },
+      conversationUsage: [
+        { model: 'claude-sonnet-4-5', inputTokens: 0, outputTokens: 1 },
+      ],
     });
     expect(events.map((event) => event.type)).toEqual([
       'turn-started',
@@ -640,6 +651,9 @@ describe('claude-stream-json parser', () => {
           outputTokens: 30,
           costEstimateUsd: 0.0006000000000000001,
         },
+        conversationUsage: [
+          { model: 'claude-sonnet-4-5', inputTokens: 50, outputTokens: 30 },
+        ],
       },
     ]);
   });
@@ -679,50 +693,137 @@ describe('claude-stream-json parser', () => {
     ]);
   });
 
-  it.each([
-    [
-      // Anthropic's split, as Claude Code reports it: `input_tokens` is
-      // only the uncached remainder, so cache reads and writes add up to the
-      // turn's input (a live Haiku turn read 81 input tokens for 13 cents).
-      'claude-code',
-      {
-        input_tokens: 81,
-        cache_read_input_tokens: 20_000,
-        cache_creation_input_tokens: 90_000,
-        output_tokens: 3_965,
+  it('counts every input token of a claude-code turn once, with its cached and written shares', () => {
+    // Anthropic's split: `input_tokens` is only the uncached remainder, so
+    // cache reads and writes add up to the turn's input (a live Haiku turn
+    // read 81 input tokens for 13 cents).
+    const events = collectEvents(
+      createParser('claude-code'),
+      JSON.stringify({
+        type: 'result',
+        subtype: 'success',
+        is_error: false,
+        result: 'Done.',
+        usage: {
+          input_tokens: 81,
+          cache_read_input_tokens: 20_000,
+          cache_creation_input_tokens: 90_000,
+          cache_creation: { ephemeral_1h_input_tokens: 60_000 },
+          output_tokens: 3_965,
+          output_tokens_details: { thinking_tokens: 2_000 },
+        },
+      }),
+    );
+    expect(events.at(-1)).toMatchObject({
+      type: 'turn-ended',
+      usageTotals: {
+        inputTokens: 110_081,
+        cachedInputTokens: 20_000,
+        cacheWriteInputTokens: 90_000,
+        cacheWrite1hInputTokens: 60_000,
+        outputTokens: 3_965,
+        reasoningTokens: 2_000,
       },
-      110_081,
-    ],
-    [
-      // Qwen Code's `input_tokens` is its whole prompt count already; its
-      // cache reads are a share of it and must not count twice.
-      'qwen-code',
-      {
-        input_tokens: 86_141,
-        cache_read_input_tokens: 40_000,
-        output_tokens: 866,
+    });
+  });
+
+  it('hands a qwen-code session’s running count on as the conversation’s, its cache reads a share of it', () => {
+    const events = collectEvents(
+      createParser('qwen-code'),
+      JSON.stringify({
+        type: 'result',
+        subtype: 'success',
+        is_error: false,
+        result: 'Done.',
+        usage: {
+          input_tokens: 86_141,
+          cache_read_input_tokens: 40_000,
+          output_tokens: 866,
+        },
+      }),
+    );
+    // A resumed session repeats what its earlier turns used, so the count
+    // must never pass for the turn's own.
+    expect(events.at(-1)).not.toHaveProperty('usageTotals');
+    expect(events.at(-1)).toMatchObject({
+      type: 'turn-ended',
+      conversationUsage: [
+        {
+          inputTokens: 86_141,
+          cachedInputTokens: 40_000,
+          outputTokens: 866,
+        },
+      ],
+    });
+  });
+
+  describe('a turn that ends in more than one result', () => {
+    // A background agent that finishes after the first result starts the main
+    // loop again: each result's `usage` counts its own calls alone.
+    const result = (input: number, output: number, modelUsage: object) =>
+      `${JSON.stringify({
+        type: 'result',
+        subtype: 'success',
+        is_error: false,
+        result: 'Done.',
+        usage: { input_tokens: input, output_tokens: output },
+        modelUsage,
+      })}\n`;
+    const first = result(1_000, 100, {
+      'claude-sonnet-5-5': { inputTokens: 1_000, outputTokens: 100 },
+    });
+    const second = result(1_500, 50, {
+      'claude-sonnet-5-5': {
+        inputTokens: 2_400,
+        cacheReadInputTokens: 100,
+        outputTokens: 150,
       },
-      86_141,
-    ],
-  ] as const)(
-    'books every input token of a %s turn once',
-    (slug, usage, inputTokens) => {
-      const events = collectEvents(
-        createParser(slug),
-        JSON.stringify({
-          type: 'result',
-          subtype: 'success',
-          is_error: false,
-          result: 'Done.',
-          usage,
-        }),
-      );
-      expect(events.at(-1)).toMatchObject({
-        type: 'turn-ended',
-        usageTotals: { inputTokens, outputTokens: usage.output_tokens },
+      // The same model at the 1M window stands under a second name.
+      'claude-sonnet-5-5[1m]': { inputTokens: 10, outputTokens: 1 },
+      'claude-haiku-5-5': { inputTokens: 700, outputTokens: 70 },
+      unused: { inputTokens: 0, outputTokens: 0 },
+    });
+
+    it('adds the results up, and reads the session’s models off the last', () => {
+      const ends = collectEvents(
+        createParser('claude-code'),
+        first + second,
+      ).filter((event) => event.type === 'turn-ended');
+      expect(ends).toHaveLength(2);
+      expect(ends[1]).toMatchObject({
+        usageTotals: { inputTokens: 2_500, outputTokens: 150 },
+        conversationUsage: [
+          {
+            model: 'claude-sonnet-5-5',
+            inputTokens: 2_510,
+            cachedInputTokens: 100,
+            outputTokens: 151,
+          },
+          { model: 'claude-haiku-5-5', inputTokens: 700, outputTokens: 70 },
+        ],
       });
-    },
-  );
+    });
+
+    it('keeps adding after a restore, and starts at nothing on a checkpoint that names no count', () => {
+      const parser = createParser('claude-code');
+      parser.feed(first);
+      const state = parser.snapshot();
+
+      const resumed = createParser('claude-code');
+      resumed.restore(JSON.parse(JSON.stringify(state)));
+      expect(resumed.feed(second).at(-1)).toMatchObject({
+        usageTotals: { inputTokens: 2_500, outputTokens: 150 },
+      });
+
+      // Written by the release before this one, mid-turn.
+      const { turn: _turn, ...older } = state;
+      const upgraded = createParser('claude-code');
+      upgraded.restore(older);
+      expect(upgraded.feed(second).at(-1)).toMatchObject({
+        usageTotals: { inputTokens: 1_500, outputTokens: 50 },
+      });
+    });
+  });
 
   it('refuses the Qwen CLI authentication error reported as a successful zero-token reply', () => {
     // Pinned Qwen 0.23.3, real HTTP 401 against an isolated gateway:

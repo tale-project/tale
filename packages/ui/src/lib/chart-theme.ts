@@ -1,5 +1,3 @@
-import type { CSSProperties } from 'react';
-
 /**
  * The single source of truth for chart styling across the platform.
  *
@@ -39,17 +37,13 @@ export function getChartSeriesColor(index: number): string {
 }
 
 /**
- * Shared recharts `<Tooltip contentStyle>` so every chart tooltip looks the
- * same. Uses the hsl-wrapped `--color-*` tokens (NOT the raw `--popover` HSL
- * triple, which is not a valid standalone color value).
+ * What marks the point a chart's tooltip speaks of: a quiet band behind bars,
+ * a hairline through lines and areas. Uses the hsl-wrapped `--color-*` tokens
+ * (NOT the raw `--muted` HSL triple, which is not a valid standalone color
+ * value).
  */
-export const CHART_TOOLTIP_CONTENT_STYLE: CSSProperties = {
-  fontSize: 12,
-  borderRadius: 6,
-  border: '1px solid var(--color-border)',
-  background: 'var(--color-popover)',
-  color: 'var(--color-popover-foreground)',
-};
+export const CHART_BAR_CURSOR = { fill: 'var(--color-muted)' } as const;
+export const CHART_LINE_CURSOR = { stroke: 'var(--color-border)' } as const;
 
 /** Shared `<CartesianGrid>` props — dashed horizontal lines only. */
 export const CHART_GRID_PROPS = {

@@ -1,489 +1,346 @@
 import {
+  daysOf,
+  previousRange,
+  type MetricsRange,
+} from '@tale/ui/metrics/metrics-range';
+
+import {
   bucketAgentSlug,
   classifyUsageRow,
   isAutomationSubject,
   usageLedgerSubject,
+  type UsageSource,
 } from '../../../lib/shared/constants/usage';
-import { buildPeriodKeyFromTimestamp } from './helpers';
+import type {
+  OrgUsageMetrics,
+  UsageApiKeyIdentity,
+  UsageAssistantRow,
+  UsageFigures,
+  UsageModelRow,
+  UsagePersonRow,
+  UsagePoint,
+  UsageProjectRow,
+  UsageProviderRow,
+  UsageSourceRow,
+  UsageTeamRow,
+  UsageVoiceModelRow,
+} from '../../../lib/shared/usage-metrics';
 
-export type PeriodDays = 7 | 30 | 90;
-export type Granularity = 'daily' | 'weekly' | 'monthly';
-
-const DAY_MS = 24 * 60 * 60 * 1000;
-const TOP_N = 10;
-
-export interface GetOrgUsageMetricsArgs {
-  organizationId: string;
-  periodDays: PeriodDays;
-  granularity: Granularity;
-  agentSlug?: string;
-  model?: string;
-  provider?: string;
-}
-
-export interface UsageSeriesPoint {
-  periodKey: string;
-  requests: number;
-  inputTokens: number;
-  outputTokens: number;
-  tokens: number;
-  costCents: number;
-}
-
-export interface UsageTopAgent {
-  // Real agent slug, or one of DIRECT_API_SLUG / CONNECTOR_SLUG /
-  // TRANSCRIPTION_SLUG when the row has no owning assistant (direct-model
-  // API call, agentless connector call, or file-pipeline transcription).
-  // Never null — every ledger row resolves to exactly one bucket via
-  // bucketAgentSlug() so the UI can render a precise label.
-  agentSlug: string;
-  /** The name behind a slug that is an id the read side resolved — a
-   * project agent books under its id (`governance/README.md`). Absent for a
-   * chat assistant's slug, an automation's name and the sentinels. */
-  displayName?: string;
-  requests: number;
-  tokens: number;
-  costCents: number;
-}
-
-export interface UsageTopModel {
-  provider: string;
-  model: string;
-  requests: number;
-  tokens: number;
-  costCents: number;
-}
-
-export interface UsageTopVoiceModel {
-  provider: string;
-  model: string;
-  requests: number;
+/** One aggregate of the ledger, as SQL answers it: a window's rows added up
+ * over the one dimension its section shows, and over what kind of row it is
+ * (`classifyUsageRow`), which no aggregate may mix. */
+export interface UsageAggregate extends UsageFigures {
+  section:
+    | 'series'
+    | 'user'
+    | 'agent'
+    | 'model'
+    | 'source'
+    | 'team'
+    | 'project';
+  /** The range asked for; `false` is the days before it. */
+  current: boolean;
+  /** The dimension's value: the day, the subject, the slug, the model, the
+   * source, the team, the project. */
+  key: string | null;
+  provider: string | null;
+  runtime: string | null;
+  connector: boolean;
+  audio: boolean;
+  speech: boolean;
   characters: number;
-  costCents: number;
+  subscriptionTokens: number;
+  subscriptionListCostCents: number;
+  unpricedTokens: number;
+  estimatedTokens: number;
+  /** Some of it was booked before the ledger had its newer measures. */
+  older: boolean;
 }
 
-/** An API key that is not a person, booking under its own identity
- * (`domains/api_keys/owners.ts`): the team, project or organization it
- * belongs to. */
-export interface UsageApiKeyIdentity {
-  kind: 'team' | 'project' | 'organization';
-  teamName: string | null;
-  projectName: string | null;
-}
-
-export interface UsageUserRow {
-  userId: string;
-  displayName: string;
-  teamId: string | null;
-  inputTokens: number;
-  outputTokens: number;
-  tokens: number;
-  costCents: number;
-  requests: number;
-  /** Set when the row is an API key's own identity, not a person. */
-  apiKey?: UsageApiKeyIdentity;
-}
-
-export interface UsageSummary {
-  totalRequests: number;
-  totalInputTokens: number;
-  totalOutputTokens: number;
-  totalTokens: number;
-  totalCostCents: number;
-  activeUsers: number;
-  capped: boolean;
-}
-
-/** Prior equal-length window totals — drives the summary-card deltas. */
-export interface UsagePrevSummary {
-  totalRequests: number;
-  totalTokens: number;
-  totalCostCents: number;
-  activeUsers: number;
-}
-
-export interface OrgUsageMetrics {
-  summary: UsageSummary;
-  previousSummary: UsagePrevSummary;
-  series: UsageSeriesPoint[];
-  topAgents: UsageTopAgent[];
-  topModels: UsageTopModel[];
-  topVoiceModels: UsageTopVoiceModel[];
-  users: UsageUserRow[];
-}
-
-function buildWindowKeys(
-  granularity: Granularity,
-  periodDays: PeriodDays,
-  now: number,
-): string[] {
-  const keys: string[] = [];
-  const seen = new Set<string>();
-  // Walk backward in 1-day steps and collect distinct period keys. This
-  // naturally dedupes weekly/monthly buckets and guarantees pre-seed keys
-  // match what buildPeriodKeyFromTimestamp produced on write.
-  for (let i = periodDays - 1; i >= 0; i--) {
-    const ts = now - i * DAY_MS;
-    const key = buildPeriodKeyFromTimestamp(granularity, ts);
-    if (!seen.has(key)) {
-      seen.add(key);
-      keys.push(key);
-    }
-  }
-  return keys;
-}
-
-/** A daily ledger row or SQL aggregate as the fold consumes it. Aggregates
- * must keep reporting windows and chart buckets separate; periodKey is a
- * representative daily key inside both. Fields stay host-neutral. */
-export interface UsageLedgerFoldRow {
-  userId: string;
-  teamId?: string;
-  periodKey: string;
-  requestCount: number;
-  inputTokens: number;
-  outputTokens: number;
-  totalTokens: number;
-  costEstimate: number;
-  agentSlug?: string;
-  model?: string;
-  provider?: string;
-  connectorName?: string;
-  audioDurationSec?: number;
-  characterCount?: number;
-}
-
-/** The first period key the scan must cover (prior window's start). */
-export function scanStartKeyFor(
-  args: Pick<GetOrgUsageMetricsArgs, 'granularity' | 'periodDays'>,
-  now: number,
-): string {
-  return buildPeriodKeyFromTimestamp(
-    'daily',
-    now - (args.periodDays * 2 - 1) * DAY_MS,
-  );
-}
-
-/** The fold itself — pure over the pre-fetched rows the pg reader feeds it. */
-export async function foldOrgUsageMetrics(
-  fetchedRows: readonly UsageLedgerFoldRow[],
-  capped: boolean,
-  args: GetOrgUsageMetricsArgs,
-  now: number,
-  resolveUserNames: (userIds: string[]) => Promise<Map<string, string>>,
-  resolveAgentNames?: (agentSlugs: string[]) => Promise<Map<string, string>>,
+export interface UsageNameResolvers {
+  users(ids: string[]): Promise<Map<string, string>>;
+  agents(slugs: string[]): Promise<Map<string, string>>;
+  teams(ids: string[]): Promise<Map<string, string>>;
+  projects(ids: string[]): Promise<Map<string, string>>;
   /** Which of the subjects are API keys rather than people: no active user,
    * and a row the table labels as a key. */
-  resolveApiKeyIdentities?: (
-    userIds: string[],
-  ) => Promise<Map<string, UsageApiKeyIdentity>>,
-): Promise<OrgUsageMetrics> {
-  const windowKeys = buildWindowKeys(args.granularity, args.periodDays, now);
+  apiKeys(userIds: string[]): Promise<Map<string, UsageApiKeyIdentity>>;
+}
 
-  // Reporting windows use daily keys. SQL aggregates carry a representative
-  // key after splitting windows and chart buckets; raw rows are grouped here.
-  const currentKeySet = new Set(buildWindowKeys('daily', args.periodDays, now));
-  const prevKeySet = new Set(
-    buildWindowKeys('daily', args.periodDays, now - args.periodDays * DAY_MS),
-  );
+const FIGURES = [
+  'requests',
+  'inputTokens',
+  'cachedInputTokens',
+  'cacheWriteTokens',
+  'outputTokens',
+  'reasoningTokens',
+  'tokens',
+  'costCents',
+  'listCostCents',
+] as const satisfies readonly (keyof UsageFigures)[];
 
-  let prevTotalRequests = 0;
-  let prevTotalTokens = 0;
-  let prevTotalCostCents = 0;
-  const prevActiveUserIds = new Set<string>();
+function noFigures(): UsageFigures {
+  return {
+    requests: 0,
+    inputTokens: 0,
+    cachedInputTokens: 0,
+    cacheWriteTokens: 0,
+    outputTokens: 0,
+    reasoningTokens: 0,
+    tokens: 0,
+    costCents: 0,
+    listCostCents: 0,
+  };
+}
 
-  const seriesMap = new Map<string, UsageSeriesPoint>();
-  for (const key of windowKeys) {
-    seriesMap.set(key, {
-      periodKey: key,
-      requests: 0,
-      inputTokens: 0,
-      outputTokens: 0,
-      tokens: 0,
-      costCents: 0,
-    });
-  }
+function add(to: UsageFigures, from: UsageFigures): void {
+  for (const figure of FIGURES) to[figure] += from[figure];
+}
 
-  const agentBuckets = new Map<string, UsageTopAgent>();
-  const modelBuckets = new Map<string, UsageTopModel>();
-  const voiceModelBuckets = new Map<string, UsageTopVoiceModel>();
-  const userBuckets = new Map<
-    string,
-    {
-      userId: string;
-      teamId: string | null;
-      inputTokens: number;
-      outputTokens: number;
-      tokens: number;
-      costCents: number;
-      requests: number;
+/** Cents to the millionth: what adding up floating point leaves behind that is
+ * noise. */
+const tidyCents = (cents: number): number => Math.round(cents * 1e6) / 1e6;
+
+export function sumFigures(rows: readonly UsageFigures[]): UsageFigures {
+  const total = noFigures();
+  for (const row of rows) add(total, row);
+  total.costCents = tidyCents(total.costCents);
+  total.listCostCents = tidyCents(total.listCostCents);
+  return total;
+}
+
+/** The rows of one table, one per value of its dimension. */
+class Buckets<Row extends UsageFigures> {
+  private readonly rows = new Map<string, Row>();
+
+  add(key: string, from: UsageFigures, create: () => Row): Row {
+    let row = this.rows.get(key);
+    if (row === undefined) {
+      row = create();
+      this.rows.set(key, row);
     }
-  >();
-
-  let totalRequests = 0;
-  let totalInputTokens = 0;
-  let totalOutputTokens = 0;
-  let totalTokens = 0;
-  let totalCostCents = 0;
-  const activeUserIds = new Set<string>();
-
-  for (const row of fetchedRows) {
-    // Post-scan filters (cheap — rows already narrowed by index).
-    if (args.agentSlug !== undefined && row.agentSlug !== args.agentSlug) {
-      continue;
-    }
-    if (args.model !== undefined && row.model !== args.model) {
-      continue;
-    }
-    if (args.provider !== undefined && row.provider !== args.provider) {
-      continue;
-    }
-
-    // The PERSON the row books under. Rows written before the workflow lane
-    // derived the subject from the run's starter carry a door form
-    // (`user:<id>`, `api-key:<id>`, `trigger:<id>`); they are the same
-    // member's spend (or the automation bucket's) and fold onto one row.
-    const subjectId = usageLedgerSubject(row.userId);
-    // Classify by schema discriminator (connectorName / audioDurationSec /
-    // model) so connector and transcription rows route to their own buckets
-    // instead of collapsing under the LLM "Direct API" sentinel.
-    const kind = classifyUsageRow(row);
-    // A connector call is counted as one, never as a model request: rows
-    // booked before that rule carry a request, and fold to none like the
-    // rest, as the request caps read them.
-    const requests = kind === 'connector' ? 0 : row.requestCount;
-
-    if (!currentKeySet.has(row.periodKey)) {
-      // Rows outside the current window but inside the prior one feed deltas.
-      if (prevKeySet.has(row.periodKey)) {
-        prevTotalRequests += requests;
-        prevTotalTokens += row.totalTokens;
-        prevTotalCostCents += row.costEstimate;
-        if (requests > 0 && !isAutomationSubject(subjectId)) {
-          prevActiveUserIds.add(subjectId);
-        }
-      }
-      continue;
-    }
-
-    const chartKey = buildPeriodKeyFromTimestamp(
-      args.granularity,
-      Date.parse(`${row.periodKey}T00:00:00Z`),
-    );
-    const seriesPoint = seriesMap.get(chartKey);
-    if (!seriesPoint) continue;
-
-    seriesPoint.requests += requests;
-    seriesPoint.inputTokens += row.inputTokens;
-    seriesPoint.outputTokens += row.outputTokens;
-    seriesPoint.tokens += row.totalTokens;
-    seriesPoint.costCents += row.costEstimate;
-
-    totalRequests += requests;
-    totalInputTokens += row.inputTokens;
-    totalOutputTokens += row.outputTokens;
-    totalTokens += row.totalTokens;
-    totalCostCents += row.costEstimate;
-    // The automation sentinel is a bucket, not a member — it holds the spend
-    // of trigger-started runs and never counts as an active user.
-    if (requests > 0 && !isAutomationSubject(subjectId)) {
-      activeUserIds.add(subjectId);
-    }
-
-    const agentSlugForBucket = bucketAgentSlug(row, kind);
-    let agentBucket = agentBuckets.get(agentSlugForBucket);
-    if (!agentBucket) {
-      agentBucket = {
-        agentSlug: agentSlugForBucket,
-        requests: 0,
-        tokens: 0,
-        costCents: 0,
-      };
-      agentBuckets.set(agentSlugForBucket, agentBucket);
-    }
-    agentBucket.requests += requests;
-    agentBucket.tokens += row.totalTokens;
-    agentBucket.costCents += row.costEstimate;
-
-    // Top Models is LLM-only — transcription rows remain excluded because
-    // their per-minute billing has no first-class section yet. TTS rows
-    // get their own `topVoiceModels` bucket below (character-billed), so
-    // voice activity is no longer silently dropped from the usage UI.
-    if (
-      kind === 'llm' &&
-      row.model !== undefined &&
-      row.provider !== undefined
-    ) {
-      const modelKey = `${row.provider}::${row.model}`;
-      let modelBucket = modelBuckets.get(modelKey);
-      if (!modelBucket) {
-        modelBucket = {
-          provider: row.provider,
-          model: row.model,
-          requests: 0,
-          tokens: 0,
-          costCents: 0,
-        };
-        modelBuckets.set(modelKey, modelBucket);
-      }
-      modelBucket.requests += requests;
-      modelBucket.tokens += row.totalTokens;
-      modelBucket.costCents += row.costEstimate;
-    }
-
-    // TTS rows: bucket separately by (provider, model) and aggregate the
-    // character count + cost. Parallel to the LLM Top Models block above
-    // but unit is characters, not tokens.
-    if (
-      kind === 'tts' &&
-      row.model !== undefined &&
-      row.provider !== undefined
-    ) {
-      const voiceKey = `${row.provider}::${row.model}`;
-      let voiceBucket = voiceModelBuckets.get(voiceKey);
-      if (!voiceBucket) {
-        voiceBucket = {
-          provider: row.provider,
-          model: row.model,
-          requests: 0,
-          characters: 0,
-          costCents: 0,
-        };
-        voiceModelBuckets.set(voiceKey, voiceBucket);
-      }
-      voiceBucket.requests += requests;
-      voiceBucket.characters += row.characterCount ?? 0;
-      voiceBucket.costCents += row.costEstimate;
-    }
-
-    // One row per PERSON: the ledger's `team_id` is a retired dimension (no
-    // lane books one), so folding by it split a member's spend into rows.
-    const userKey = subjectId;
-    let userBucket = userBuckets.get(userKey);
-    if (!userBucket) {
-      userBucket = {
-        userId: subjectId,
-        teamId: null,
-        inputTokens: 0,
-        outputTokens: 0,
-        tokens: 0,
-        costCents: 0,
-        requests: 0,
-      };
-      userBuckets.set(userKey, userBucket);
-    }
-    userBucket.inputTokens += row.inputTokens;
-    userBucket.outputTokens += row.outputTokens;
-    userBucket.tokens += row.totalTokens;
-    userBucket.costCents += row.costEstimate;
-    userBucket.requests += requests;
-  }
-
-  // Sort by cost descending — it's the only metric that compares fairly across
-  // mixed row kinds. Token-desc penalises non-LLM activity: transcription rows
-  // are billed per audio minute (tokens=0) and image-generation models use
-  // prompt-token counts that are tiny relative to per-image cost. Cost-desc
-  // matches what admins actually care about ($$ ranking). Tokens and slug
-  // serve as deterministic tiebreakers so Top-N stays stable across calls.
-  const rankedAgents = [...agentBuckets.values()]
-    .sort(
-      (a, b) =>
-        b.costCents - a.costCents ||
-        b.tokens - a.tokens ||
-        a.agentSlug.localeCompare(b.agentSlug),
-    )
-    .slice(0, TOP_N);
-  // A project agent books under its id; the table shows its name. The
-  // buckets are this fold's own objects, so the name lands on them in place.
-  const agentNameMap =
-    resolveAgentNames === undefined
-      ? new Map<string, string>()
-      : await resolveAgentNames(rankedAgents.map((a) => a.agentSlug));
-  for (const agent of rankedAgents) {
-    const displayName = agentNameMap.get(agent.agentSlug);
-    if (displayName !== undefined) agent.displayName = displayName;
-  }
-  const topAgents: UsageTopAgent[] = rankedAgents;
-
-  const topModels: UsageTopModel[] = [...modelBuckets.values()]
-    .sort(
-      (a, b) =>
-        b.costCents - a.costCents ||
-        b.tokens - a.tokens ||
-        `${a.provider}::${a.model}`.localeCompare(`${b.provider}::${b.model}`),
-    )
-    .slice(0, TOP_N);
-
-  const topVoiceModels: UsageTopVoiceModel[] = [...voiceModelBuckets.values()]
-    .sort(
-      (a, b) =>
-        b.costCents - a.costCents ||
-        b.characters - a.characters ||
-        `${a.provider}::${a.model}`.localeCompare(`${b.provider}::${b.model}`),
-    )
-    .slice(0, TOP_N);
-
-  // Full user list (no Top-N cap) — admins need to see every user's usage
-  // for team/budget drill-down, matching the pre-analytics UsageDashboard.
-  const sortedUsers = [...userBuckets.values()].sort(
-    (a, b) =>
-      b.costCents - a.costCents ||
-      b.tokens - a.tokens ||
-      a.userId.localeCompare(b.userId),
-  );
-  const userNameMap = await resolveUserNames(sortedUsers.map((u) => u.userId));
-  // A key that is not a person spends under an identity of its own: it is no
-  // active user, and its row says which team, project or organization it
-  // belongs to.
-  const apiKeyIdentities =
-    resolveApiKeyIdentities === undefined
-      ? new Map<string, UsageApiKeyIdentity>()
-      : await resolveApiKeyIdentities([
-          ...new Set([
-            ...sortedUsers.map((u) => u.userId),
-            ...prevActiveUserIds,
-          ]),
-        ]);
-  for (const identity of apiKeyIdentities.keys()) {
-    activeUserIds.delete(identity);
-    prevActiveUserIds.delete(identity);
-  }
-  const users: UsageUserRow[] = sortedUsers.map((u) => {
-    const row: UsageUserRow = {
-      userId: u.userId,
-      displayName: userNameMap.get(u.userId) ?? u.userId,
-      teamId: u.teamId,
-      inputTokens: u.inputTokens,
-      outputTokens: u.outputTokens,
-      tokens: u.tokens,
-      costCents: u.costCents,
-      requests: u.requests,
-    };
-    const apiKey = apiKeyIdentities.get(u.userId);
-    if (apiKey !== undefined) row.apiKey = apiKey;
+    add(row, from);
     return row;
-  });
+  }
+
+  /**
+   * The dearest first, by what they cost at OpenRouter's prices: the one
+   * figure that compares work on a subscription, which costs nothing per
+   * call, with metered work, and speech and images, which use few tokens or
+   * none, with text. A model OpenRouter has no price for counts at what it
+   * cost. Tokens and the key break ties, so the order never moves between
+   * two reads. A row nothing was used in is left out: connector calls alone
+   * are counted apart, never as a model request.
+   */
+  ranked(): Row[] {
+    const worth = (row: Row) => Math.max(row.listCostCents, row.costCents);
+    return [...this.rows]
+      .filter(([, row]) => row.requests > 0 || row.tokens > 0 || worth(row) > 0)
+      .toSorted(
+        ([aKey, a], [bKey, b]) =>
+          worth(b) - worth(a) ||
+          b.tokens - a.tokens ||
+          aKey.localeCompare(bKey),
+      )
+      .map(([, row]) => row);
+  }
+}
+
+/** The usage page's payload out of the ledger's aggregates — pure, but for
+ * the names it asks for. */
+export async function foldOrgUsageMetrics(
+  aggregates: readonly UsageAggregate[],
+  range: MetricsRange,
+  names: UsageNameResolvers,
+): Promise<OrgUsageMetrics> {
+  const total = noFigures();
+  const previous = noFigures();
+  const apart = {
+    subscriptionTokens: 0,
+    subscriptionListCostCents: 0,
+    unpricedTokens: 0,
+    estimatedTokens: 0,
+  };
+  const series = new Map<string, UsagePoint>(
+    daysOf(range).map((day) => [day, { day, ...noFigures() }]),
+  );
+  const assistants = new Buckets<UsageAssistantRow>();
+  const models = new Buckets<UsageModelRow>();
+  const providers = new Buckets<UsageProviderRow>();
+  const voices = new Buckets<UsageFigures & UsageVoiceModelRow>();
+  const sources = new Buckets<UsageSourceRow>();
+  const people = new Buckets<UsagePersonRow>();
+  const teams = new Buckets<UsageTeamRow>();
+  const projects = new Buckets<UsageProjectRow>();
+  const active = { current: new Set<string>(), previous: new Set<string>() };
+  let older = false;
+
+  for (const row of aggregates) {
+    const kind = classifyUsageRow({
+      ...(row.connector ? { connectorName: 'connector' } : {}),
+      ...(row.audio ? { audioDurationSec: 1 } : {}),
+      ...(row.speech ? { characterCount: 1 } : {}),
+    });
+    switch (row.section) {
+      case 'series': {
+        if (!row.current) {
+          add(previous, row);
+          break;
+        }
+        add(total, row);
+        apart.subscriptionTokens += row.subscriptionTokens;
+        apart.subscriptionListCostCents += row.subscriptionListCostCents;
+        apart.unpricedTokens += row.unpricedTokens;
+        apart.estimatedTokens += row.estimatedTokens;
+        older ||= row.older;
+        const point = series.get(row.key ?? '');
+        if (point !== undefined) add(point, row);
+        break;
+      }
+      case 'user': {
+        // The PERSON the row books under. Rows written before the workflow
+        // lane derived the subject from the run's starter carry a door form
+        // (`user:<id>`, `api-key:<id>`, `trigger:<id>`); they are the same
+        // member's spend (or the automation bucket's) and fold onto one row.
+        const userId = usageLedgerSubject(row.key ?? '');
+        // The automation sentinel is a bucket, not a member — it holds the
+        // spend of trigger-started runs and never counts as an active user.
+        if (row.requests > 0 && !isAutomationSubject(userId)) {
+          active[row.current ? 'current' : 'previous'].add(userId);
+        }
+        if (row.current) {
+          people.add(userId, row, () => ({
+            userId,
+            displayName: userId,
+            ...noFigures(),
+          }));
+        }
+        break;
+      }
+      case 'agent': {
+        if (!row.current) break;
+        const agentSlug = bucketAgentSlug(
+          row.key === null ? {} : { agentSlug: row.key },
+          kind,
+        );
+        assistants.add(agentSlug, row, () => ({ agentSlug, ...noFigures() }));
+        break;
+      }
+      case 'model': {
+        if (!row.current || row.key === null || row.provider === null) break;
+        const id = { provider: row.provider, model: row.key };
+        const key = `${id.provider}::${id.model}`;
+        // Whatever it served — text, speech, a transcription — is the
+        // provider's.
+        providers.add(id.provider, row, () => ({
+          provider: id.provider,
+          ...noFigures(),
+        }));
+        // Transcription rows stay out of the models: they are billed per
+        // minute and have no section of their own. Speech is counted in
+        // characters, apart.
+        if (kind === 'llm') {
+          models.add(key, row, () => ({ ...id, ...noFigures() }));
+        } else if (kind === 'tts') {
+          voices.add(key, row, () => ({
+            ...id,
+            characters: 0,
+            ...noFigures(),
+          })).characters += row.characters;
+        }
+        break;
+      }
+      case 'source': {
+        if (!row.current) break;
+        const { runtime } = row;
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the ledger's one writer takes a UsageSource
+        const source = row.key as UsageSource | null;
+        sources.add(`${source ?? ''}::${runtime ?? ''}`, row, () => ({
+          source,
+          runtime,
+          ...noFigures(),
+        }));
+        break;
+      }
+      case 'team': {
+        teams.add(row.key ?? '', row, () => ({
+          teamId: row.key,
+          name: null,
+          ...noFigures(),
+        }));
+        break;
+      }
+      case 'project': {
+        projects.add(row.key ?? '', row, () => ({
+          projectId: row.key,
+          name: null,
+          ...noFigures(),
+        }));
+        break;
+      }
+    }
+  }
+
+  const personRows = people.ranked();
+  const assistantRows = assistants.ranked();
+  const teamRows = teams.ranked();
+  const projectRows = projects.ranked();
+  const [userNames, agentNames, teamNames, projectNames, apiKeys] =
+    await Promise.all([
+      names.users(personRows.map((row) => row.userId)),
+      names.agents(assistantRows.map((row) => row.agentSlug)),
+      names.teams(teamRows.flatMap((row) => row.teamId ?? [])),
+      names.projects(projectRows.flatMap((row) => row.projectId ?? [])),
+      names.apiKeys([
+        ...new Set([
+          ...personRows.map((row) => row.userId),
+          ...active.previous,
+        ]),
+      ]),
+    ]);
+  for (const row of personRows) {
+    row.displayName = userNames.get(row.userId) ?? row.userId;
+    // A key that is not a person spends under an identity of its own: it is
+    // no active user, and its row says which team, project or organization it
+    // belongs to.
+    const apiKey = apiKeys.get(row.userId);
+    if (apiKey !== undefined) row.apiKey = apiKey;
+  }
+  for (const row of assistantRows) {
+    // A project agent books under its id; the table shows its name.
+    const displayName = agentNames.get(row.agentSlug);
+    if (displayName !== undefined) row.displayName = displayName;
+  }
+  for (const row of teamRows)
+    row.name = teamNames.get(row.teamId ?? '') ?? null;
+  for (const row of projectRows)
+    row.name = projectNames.get(row.projectId ?? '') ?? null;
+  const countPeople = (subjects: Set<string>): number =>
+    [...subjects].filter((subject) => !apiKeys.has(subject)).length;
 
   return {
-    summary: {
-      totalRequests,
-      totalInputTokens,
-      totalOutputTokens,
-      totalTokens,
-      totalCostCents,
-      activeUsers: activeUserIds.size,
-      capped,
-    },
-    previousSummary: {
-      totalRequests: prevTotalRequests,
-      totalTokens: prevTotalTokens,
-      totalCostCents: prevTotalCostCents,
-      activeUsers: prevActiveUserIds.size,
-    },
-    series: [...seriesMap.values()],
-    topAgents,
-    topModels,
-    topVoiceModels,
-    users,
+    range,
+    previousRange: previousRange(range),
+    summary: { ...total, activeUsers: countPeople(active.current), ...apart },
+    previous: { ...previous, activeUsers: countPeople(active.previous) },
+    series: [...series.values()],
+    teams: teamRows,
+    projects: projectRows,
+    // Everybody, not the first ten: an admin looks one person up here.
+    people: personRows,
+    sources: sources.ranked(),
+    providers: providers.ranked(),
+    models: models.ranked(),
+    voiceModels: voices
+      .ranked()
+      .map(({ provider, model, requests, characters, costCents }) => ({
+        provider,
+        model,
+        requests,
+        characters,
+        costCents,
+      })),
+    assistants: assistantRows,
+    ...(older ? { olderUsage: { detailedSince: null } } : {}),
   };
 }

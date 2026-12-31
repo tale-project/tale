@@ -150,6 +150,9 @@ common:
     selectRow: Select row
     showPassword: Show password
     showValue: Show value
+    sortAscending: sorted ascending
+    sortAvailable: sort available
+    sortDescending: sorted descending
     unsavedChanges: Unsaved changes
     valid: valid
     validationRequirements: Validation requirements
@@ -255,6 +258,8 @@ common:
     discardAndLeave: Discard & Leave
     stay: Keep editing
     title: Unsaved changes
+  trend:
+    points: '{change} pts'
   upload:
     dropFilesHere: Drop files here to upload
     pickADate: Pick a date
@@ -280,13 +285,22 @@ envEditor:
   valuePlaceholder: value
   valueType: Type
 metrics:
-  period:
+  chart:
+    total: Total
+  range:
     label: Period
-    last24Hours: Last 24 hours
-    last7Days: Last 7 days
-    last30Days: Last 30 days
-    last90Days: Last 90 days
-    allTime: All time
+    presetsLabel: Ready-made periods
+    custom: Other days
+    hint: Choose the first and the last day, a year at most. Days run from midnight to midnight UTC.
+    presets:
+      today: Today
+      last7Days: Last 7 days
+      last30Days: Last 30 days
+      last90Days: Last 90 days
+      thisMonth: This month
+      lastMonth: Last month
+      thisYear: This year
+      last12Months: Last 12 months
 pwa:
   offlineReady: Tale's offline screen is ready.
   updateAvailableDescription: A new version of Tale is ready.

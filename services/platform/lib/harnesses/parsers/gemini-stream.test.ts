@@ -47,9 +47,64 @@ describe('gemini-stream parser', () => {
         sessionId: SESSION,
         finalText: 'Mock turn complete: 2 + 2 = 4.',
         durationMs: 68,
-        usageTotals: { inputTokens: 22, outputTokens: 13 },
+        usageTotals: {
+          inputTokens: 22,
+          outputTokens: 13,
+          models: [
+            { model: 'gemini-2.5-pro', inputTokens: 22, outputTokens: 13 },
+          ],
+        },
       },
     ]);
+  });
+
+  it('counts what the models spent thinking, which only the totals hold', () => {
+    // 0.62.0: 21 tokens of answer, 9 more of thinking, over two models.
+    const events = collectEvents(
+      createParser('gemini'),
+      `${JSON.stringify({
+        type: 'result',
+        status: 'success',
+        stats: {
+          input_tokens: 3_000,
+          output_tokens: 21,
+          total_tokens: 3_030,
+          cached: 600,
+          models: {
+            'gemini-3-pro': {
+              input_tokens: 2_000,
+              output_tokens: 14,
+              total_tokens: 2_023,
+              cached: 600,
+            },
+            'gemini-3-flash': {
+              input_tokens: 1_000,
+              output_tokens: 7,
+              total_tokens: 1_007,
+            },
+          },
+        },
+      })}\n`,
+    );
+    expect(events.at(-1)).toMatchObject({
+      type: 'turn-ended',
+      usageTotals: {
+        inputTokens: 3_000,
+        cachedInputTokens: 600,
+        outputTokens: 30,
+        reasoningTokens: 9,
+        models: [
+          {
+            model: 'gemini-3-pro',
+            inputTokens: 2_000,
+            cachedInputTokens: 600,
+            outputTokens: 23,
+            reasoningTokens: 9,
+          },
+          { model: 'gemini-3-flash', inputTokens: 1_000, outputTokens: 7 },
+        ],
+      },
+    });
   });
 
   it('parses the shell-turn identically when fed in 7-byte chunks', () => {

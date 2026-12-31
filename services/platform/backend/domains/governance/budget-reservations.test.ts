@@ -86,7 +86,7 @@ describe('readInFlightReservations', () => {
     // keyed run's turn and a model-endpoint request alike — with the tokens
     // its hold sized and an image generation it has in flight.
     expect(read).toContain(
-      "SELECT user_id, api_key_id, coalesce(project_ids, '{}'::text[]), (coalesce(budget_cents, 0) + image_hold_cents)::float8, coalesce(reserved_tokens, 0)::float8,",
+      "SELECT user_id, api_key_id, coalesce(project_ids, '{}'::text[]), (coalesce(spent_cents, budget_cents, 0) + image_hold_cents)::float8, coalesce(reserved_tokens, 0)::float8,",
     );
     // A team's holds are its current members' and its own keys'.
     expect(read).toContain('FROM "teamMember" tm');
@@ -182,7 +182,7 @@ describe('readInFlightReservations', () => {
     // A turn holds its allowance plus its generation's estimate — and a
     // subscription turn, which has no allowance, holds while one runs.
     expect(read).toContain(
-      '(coalesce(budget_cents, 0) + image_hold_cents)::float8',
+      '(coalesce(spent_cents, budget_cents, 0) + image_hold_cents)::float8',
     );
     expect(read).toContain(
       '(budget_cents IS NOT NULL OR image_call_started_at_ms IS NOT NULL)',

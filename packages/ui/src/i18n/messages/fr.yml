@@ -150,6 +150,9 @@ common:
     selectRow: Sélectionner la ligne
     showPassword: Afficher le mot de passe
     showValue: Afficher la valeur
+    sortAscending: trié par ordre croissant
+    sortAvailable: tri disponible
+    sortDescending: trié par ordre décroissant
     unsavedChanges: Modifications non enregistrées
     valid: valide
     validationRequirements: Exigences de validation
@@ -255,6 +258,8 @@ common:
     discardAndLeave: Abandonner & Quitter
     stay: Continuer à modifier
     title: Modifications non enregistrées
+  trend:
+    points: '{change} pts'
   upload:
     dropFilesHere: Dépose les fichiers ici pour téléverser
     pickADate: Choisir une date
@@ -280,13 +285,22 @@ envEditor:
   valuePlaceholder: valeur
   valueType: Type
 metrics:
-  period:
+  chart:
+    total: Total
+  range:
     label: Période
-    last24Hours: Dernières 24 heures
-    last7Days: 7 derniers jours
-    last30Days: 30 derniers jours
-    last90Days: 90 derniers jours
-    allTime: Tout l'historique
+    presetsLabel: Périodes prédéfinies
+    custom: Autres jours
+    hint: Choisis le premier et le dernier jour, un an au plus. Un jour va de minuit à minuit UTC.
+    presets:
+      today: Aujourd'hui
+      last7Days: 7 derniers jours
+      last30Days: 30 derniers jours
+      last90Days: 90 derniers jours
+      thisMonth: Ce mois-ci
+      lastMonth: Mois dernier
+      thisYear: Cette année
+      last12Months: 12 derniers mois
 pwa:
   offlineReady: La page hors ligne de Tale est prête.
   updateAvailableDescription: Une nouvelle version de Tale est prête.

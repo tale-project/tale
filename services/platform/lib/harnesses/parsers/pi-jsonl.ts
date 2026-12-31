@@ -34,6 +34,11 @@
 import { z } from 'zod';
 
 import {
+  addTokenCounts,
+  type TokenCounts,
+} from '../../shared/pricing/token-cost';
+import { tokenCountsSchema } from '../../shared/pricing/usage-report';
+import {
   asNumber,
   asString,
   isRecord,
@@ -70,8 +75,11 @@ const checkpointSchema = z.object({
   lastText: z.string(),
   lastStopReason: z.string().optional(),
   lastError: z.string().optional(),
+  // The pair the previous image reads and writes mid-roll; `total` has every
+  // share of it.
   totalInput: z.number(),
   totalOutput: z.number(),
+  total: tokenCountsSchema.optional(),
 });
 
 class PiJsonlParser implements HarnessEventParser {
@@ -89,8 +97,7 @@ class PiJsonlParser implements HarnessEventParser {
    * pi-ai's `input` is only the uncached remainder (it subtracts cached
    * tokens from an OpenAI prompt count and keeps Anthropic's split), so
    * the input total adds each message's cache reads and writes back. */
-  private totalInput = 0;
-  private totalOutput = 0;
+  private total: TokenCounts = { inputTokens: 0, outputTokens: 0 };
 
   constructor(private readonly slug: HarnessSlug) {}
 
@@ -103,8 +110,9 @@ class PiJsonlParser implements HarnessEventParser {
       lastText: this.lastText,
       lastStopReason: this.lastStopReason,
       lastError: this.lastError,
-      totalInput: this.totalInput,
-      totalOutput: this.totalOutput,
+      totalInput: this.total.inputTokens,
+      totalOutput: this.total.outputTokens,
+      total: this.total,
     };
   }
 
@@ -117,8 +125,10 @@ class PiJsonlParser implements HarnessEventParser {
     this.lastText = state.lastText;
     this.lastStopReason = state.lastStopReason;
     this.lastError = state.lastError;
-    this.totalInput = state.totalInput;
-    this.totalOutput = state.totalOutput;
+    this.total = state.total ?? {
+      inputTokens: state.totalInput,
+      outputTokens: state.totalOutput,
+    };
   }
 
   feed(chunk: string): HarnessEvent[] {
@@ -164,11 +174,8 @@ class PiJsonlParser implements HarnessEventParser {
     const result: HarnessEvent = { type: 'turn-ended', status };
     if (this.sessionId) result.sessionId = this.sessionId;
     if (this.lastText) result.finalText = this.lastText;
-    if (this.totalInput + this.totalOutput > 0) {
-      result.usageTotals = {
-        inputTokens: this.totalInput,
-        outputTokens: this.totalOutput,
-      };
+    if (this.total.inputTokens + this.total.outputTokens > 0) {
+      result.usageTotals = this.total;
     }
     if (isError) {
       result.isError = true;
@@ -204,8 +211,14 @@ class PiJsonlParser implements HarnessEventParser {
       if (cacheWrite !== undefined && cacheWrite > 0) {
         out.cacheWriteTokens = cacheWrite;
       }
-      this.totalInput += inputTokens + (cacheRead ?? 0) + (cacheWrite ?? 0);
-      this.totalOutput += outputTokens;
+      const reasoning = asNumber(usage.reasoning);
+      this.total = addTokenCounts(this.total, {
+        inputTokens: inputTokens + (cacheRead ?? 0) + (cacheWrite ?? 0),
+        outputTokens,
+        ...(cacheRead ? { cachedInputTokens: cacheRead } : {}),
+        ...(cacheWrite ? { cacheWriteInputTokens: cacheWrite } : {}),
+        ...(reasoning ? { reasoningTokens: reasoning } : {}),
+      });
       const cost = isRecord(usage.cost)
         ? asNumber(usage.cost.total)
         : undefined;

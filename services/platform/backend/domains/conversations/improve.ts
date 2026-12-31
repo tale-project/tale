@@ -1,7 +1,11 @@
 import type { Sql } from 'postgres';
 
 import { estimateTokens } from '../../../lib/chat/types.ts';
-import { EmptyReplyError } from '../../core/automations_builder/chat_wire';
+import { IMPROVE_AGENT_SLUG } from '../../../lib/shared/constants/usage.ts';
+import {
+  EmptyReplyError,
+  type ReplyUsage,
+} from '../../core/automations_builder/chat_wire';
 import { createBuilderModel } from '../../core/automations_builder/model_call';
 import {
   resolveDirectModel,
@@ -28,8 +32,6 @@ import { ConversationError } from './service.ts';
  * original and the person accepts or rejects it.
  */
 
-/** The agent slug the rewrite books its tokens under. */
-const IMPROVE_AGENT_SLUG = 'inbox-improve';
 /** A rewrite outlives no one's patience past this. */
 const IMPROVE_TIMEOUT_MS = 20_000;
 /** A reply is a few paragraphs; a rewrite is never longer than that. */
@@ -144,19 +146,17 @@ export async function improveConversationMessage(
     throw new ConversationError('BUDGET_EXCEEDED', admission.reason, 429);
   }
   const { lease } = admission;
-  const book = async (usage: { prompt: number; completion: number }) => {
+  const book = async ({ reported: _reported, ...usage }: ReplyUsage) => {
     // The call happened whether or not the reply was usable — the org paid
     // for it. Best-effort: a ledger failure must not cost the rewrite.
-    await settleTokenCall(sql, lease, {
-      ...call,
-      inputTokens: usage.prompt,
-      outputTokens: usage.completion,
-    }).catch((error: unknown) => {
-      console.warn(
-        '[improveConversationMessage] usage write failed:',
-        logDetail(error),
-      );
-    });
+    await settleTokenCall(sql, lease, { ...call, ...usage }).catch(
+      (error: unknown) => {
+        console.warn(
+          '[improveConversationMessage] usage write failed:',
+          logDetail(error),
+        );
+      },
+    );
   };
   const release = async () => {
     await releaseDirectCall(sql, lease).catch((error: unknown) => {

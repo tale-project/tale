@@ -132,6 +132,9 @@ export default {
         'rehype-raw',
         'rehype-sanitize',
         'remark-math',
+        // The metrics report resolves its font files by path (`require.resolve` of a
+        // template in backend/domains/metrics/report/letters.ts), which knip cannot follow.
+        '@fontsource/inter',
         // Peer of @vitest/browser-playwright, required at runtime by vitest's browser test mode
         // but never imported directly.
         '@vitest/browser',

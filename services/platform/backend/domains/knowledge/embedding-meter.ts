@@ -85,6 +85,10 @@ export function embeddingMeter(
         model: usage.model,
         inputTokens: usage.tokens,
         outputTokens: 0,
+        ...(usage.chargedUsd !== undefined
+          ? { chargedUsd: usage.chargedUsd }
+          : {}),
+        ...(usage.estimated === true ? { estimated: true } : {}),
       });
     },
     async release(lease) {
