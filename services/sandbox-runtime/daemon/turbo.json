@@ -10,6 +10,7 @@
         "$TURBO_ROOT$/services/platform/lib/harnesses/**",
         "$TURBO_ROOT$/configs/platform/system/harnesses/gemini/harness.yml",
         "$TURBO_ROOT$/services/sandbox-runtime/Dockerfile",
+        "$TURBO_ROOT$/services/sandbox-runtime/Dockerfile.dockerignore",
         "$TURBO_ROOT$/services/sandbox-runtime/entrypoint.sh",
         "$TURBO_ROOT$/services/sandbox-runtime/install-playwright-browsers.sh",
         "$TURBO_ROOT$/services/sandbox-runtime/login-shell-path.sh",

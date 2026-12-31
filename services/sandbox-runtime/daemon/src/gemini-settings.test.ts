@@ -2,16 +2,18 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import {
   chmodSync,
+  cpSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
   realpathSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 
 import {
   geminiPayload,
@@ -52,7 +54,65 @@ function run(payload: string, exit = '0') {
   });
 }
 
+/** Whether the ignore file beside a Dockerfile leaves a path to the build: the last rule that names it, or a folder above it, decides. */
+function buildContext(ignoreFile: string): (path: string) => boolean {
+  const rules = readFileSync(ignoreFile, 'utf8')
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line !== '' && !line.startsWith('#'))
+    .map((rule) => ({
+      keeps: rule.startsWith('!'),
+      names: new Bun.Glob(rule.replace(/^!/, '').replace(/\/$/, '')),
+    }));
+  return (path) => {
+    const parts = path.split('/');
+    const named = parts.map((_, at) => parts.slice(0, at + 1).join('/'));
+    const last = rules.findLast(({ names }) =>
+      named.some((name) => names.match(name)),
+    );
+    return last?.keeps ?? true;
+  };
+}
+
 describe('Gemini immutable system settings', () => {
+  // No check of a pull request builds the image, so an import that left the
+  // files the stage gets was found only by the release build of v0.5.117.
+  test('the image stage builds them from the files it gets, and fetches no package', () => {
+    const repository = resolve(import.meta.dir, '../../../..');
+    const dockerfile = join(repository, 'services/sandbox-runtime/Dockerfile');
+    const reaches = buildContext(`${dockerfile}.dockerignore`);
+    const stage =
+      readFileSync(dockerfile, 'utf8')
+        .split(/^(?=FROM )/m)
+        .find((part) => /^FROM .* AS gemini-settings-build$/m.test(part)) ?? '';
+    const command = /^RUN bun (--no-install .+) \/gemini-settings$/m.exec(
+      stage,
+    );
+    const stageRoot = join(root, 'stage');
+    for (const [, from = '', to = ''] of stage.matchAll(
+      /^COPY (\S+) (\S+)$/gm,
+    )) {
+      cpSync(join(repository, from), join(stageRoot, to), {
+        recursive: true,
+        filter: (source) =>
+          statSync(source).isDirectory() ||
+          reaches(relative(repository, source)),
+      });
+    }
+
+    const built = spawnSync(
+      process.execPath,
+      [...(command?.[1] ?? '').split(' '), join(root, 'built')],
+      { cwd: stageRoot, encoding: 'utf8' },
+    );
+
+    expect(built.stderr).toBe('');
+    expect(built.status).toBe(0);
+    expect(readdirSync(join(root, 'built')).toSorted()).toEqual(
+      readdirSync(join(root, 'share/tale/gemini-settings')).toSorted(),
+    );
+  });
+
   test('derives six distinct policy shapes from the existing harness interpreter', () => {
     const dir = join(root, 'share/tale/gemini-settings');
     expect(readdirSync(dir).length).toBe(6);
