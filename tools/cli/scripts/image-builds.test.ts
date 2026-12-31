@@ -15,6 +15,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -61,6 +62,8 @@ interface Stage {
   uses: string[];
   /** It takes a file of this repository, and runs something after that. */
   runsOurs: boolean;
+  /** What it does, one instruction each, without the comments. */
+  instructions: string[];
 }
 
 /** The stages of a Dockerfile, in its order. */
@@ -77,19 +80,20 @@ function stagesOf(service: string): Stage[] {
     if (/^\s*(#|$)/.test(line)) continue;
     instruction += line.replace(/\\\s*$/, ' ');
     if (/\\\s*$/.test(line)) continue;
-    const [, keyword = '', rest = ''] =
-      /^\s*(\S+)\s+(.*)$/.exec(instruction) ?? [];
+    const whole = instruction.trim();
+    const [, keyword = '', rest = ''] = /^(\S+)\s+(.*)$/.exec(whole) ?? [];
     instruction = '';
     documentEnd = /<<-?(['"]?)(\w+)\1/.exec(rest)?.[2];
     if (/^FROM$/i.test(keyword)) {
       const [base = ''] = rest.replace(/^(--\S+\s+)+/, '').split(/\s+/);
       const name = /\sAS\s+(\S+)/i.exec(rest)?.[1] ?? '';
-      stages.push({ name, uses: [base], runsOurs: false });
+      stages.push({ name, uses: [base], runsOurs: false, instructions: [] });
       holdsOurs = false;
       continue;
     }
     const stage = stages.at(-1);
     if (!stage) continue;
+    stage.instructions.push(whole.replaceAll(/\s+/g, ' '));
     if (/^(COPY|ADD)$/i.test(keyword)) {
       const from = /(?:^|\s)--from=(\S+)/.exec(rest)?.[1];
       if (from !== undefined) stage.uses.push(from);
@@ -216,6 +220,39 @@ describe('what is built before a release', () => {
       );
     },
   );
+});
+
+describe('the packages of the workspace', () => {
+  /** They bundle what they install, or copy a part of it. The platform ships
+   * what its production install brings, so its list has no site in it. */
+  const sharing = ['docs', 'ui-docs', 'web'];
+
+  test('are installed once for the images that install the same', () => {
+    const [first, ...others] = sharing.map((service) =>
+      stagesOf(service).find(({ name }) => name === 'workspace-deps'),
+    );
+    expect(first?.instructions.at(-1)).toContain('bun install');
+    for (const [index, other] of others.entries())
+      expect(other, `${sharing[index + 1]} against ${sharing[0]}`).toEqual(
+        first,
+      );
+    // Each image has an ignore list of its own, so the same folder can be
+    // another one in the next image. A file is the same or missing.
+    expect(
+      first?.instructions
+        .filter((line) => /^COPY (?!--from=)/i.test(line))
+        .flatMap((line) => line.split(' ').slice(1, -1))
+        .filter(
+          (source) =>
+            !source.endsWith('*.patch') &&
+            !(
+              existsSync(join(root, source)) &&
+              statSync(join(root, source)).isFile()
+            ),
+        ),
+      'these are no single files',
+    ).toEqual([]);
+  });
 });
 
 describe('scripts/build-images.sh', () => {

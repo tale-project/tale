@@ -6,9 +6,10 @@ Bun applies each patch here at install time, through the root `package.json`'s
 (drop any `.bun-tag-*` file the command adds to the diff).
 
 `bun install` refuses to run when a listed patch file is missing, so every Dockerfile that installs
-from the root manifests copies this directory (`COPY patches/ ./patches/`): the platform (its
-`workspace-deps` stage and its pruner), web, docs, ui-docs and the service template in
-`tools/plop`.
+from the root manifests copies them first: the platform (its `workspace-deps` stage and its pruner),
+web, docs, ui-docs and the service template in `tools/plop`. The sites and the template copy the
+patch files alone (`COPY patches/*.patch ./patches/`), not the whole directory: whether this page
+comes along depends on an image's ignore list, and a changed page would install everything again.
 
 One directory holds a patch Bun does not apply: `dumb-init/` patches a C program that six images
 build from source (see its entry below).

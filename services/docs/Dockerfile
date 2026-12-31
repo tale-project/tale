@@ -14,7 +14,11 @@ WORKDIR /app
 COPY package.json bun.lock bunfig.toml ./
 # The root package.json's `patchedDependencies` (patches/README.md): `bun install`
 # refuses to run without the patch files, and they must reach the installed packages.
-COPY patches/ ./patches/
+COPY patches/*.patch ./patches/
+# `bun install` resolves the whole workspace, not this service alone, so every
+# workspace's manifest is here. web, docs and ui-docs have exactly the same lines
+# down to the install: Docker then installs once for all three
+# (tools/cli/scripts/image-builds.test.ts holds them equal).
 COPY packages/e2e/package.json ./packages/e2e/
 COPY packages/incus/package.json ./packages/incus/
 COPY packages/shared/package.json ./packages/shared/
@@ -27,6 +31,7 @@ COPY services/sandbox/package.json ./services/sandbox/
 COPY services/sandbox-runtime/daemon/package.json ./services/sandbox-runtime/daemon/
 COPY services/web/package.json ./services/web/
 COPY services/docs/package.json ./services/docs/
+COPY services/ui-docs/package.json ./services/ui-docs/
 COPY tools/cli/package.json ./tools/cli/
 COPY tools/plop/package.json ./tools/plop/
 COPY tools/opengrep/package.json ./tools/opengrep/
