@@ -111,7 +111,7 @@ secret come back to this table with it.
 | `publish-packages.yml` | later | pushes the package snapshots' branches and tags, a publication: the lane publishes nothing |
 | `sandbox-incus-e2e.yml` | later | builds an Incus node with a ZFS pool on the runner, which needs a virtual machine |
 | `cli-incus-e2e.yml` | later | builds the same Incus node as the sandbox's lab, which needs a virtual machine |
-| `cli.yml` | port | ported without its manual `release` job and without the macOS and Windows rows |
+| `cli.yml` | port | ported without its manual `release` job and without the macOS and Windows rows; since then its source suite leaves out the pull requests that have it in Checks, Unit (workspaces) |
 
 `github` prints the two edits GitHub's own copies need: `publish-packages.yml` publishes
 nothing and `release-tag.yml` tags nothing while the repository variable `TALE_SOURCE` is

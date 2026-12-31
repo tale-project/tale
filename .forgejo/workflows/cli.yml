@@ -319,8 +319,12 @@ jobs:
       # TALE_BINARY is only set after the binary is built.
       # Cross-compilation rows use the same Linux/macOS hosts as their native
       # counterparts. Run source tests once per host OS; all binaries still build.
+      # A pull request into main or release/** has this suite in Checks, Unit
+      # (workspaces), on the same kind of machine and several files at a time.
+      # Here it then only runs on main, in one process, as GitHub's release
+      # rows run it. The compiled program is tested below on every event.
       - name: Run unit tests
-        if: ${{ !matrix.cross }}
+        if: ${{ !matrix.cross && github.base_ref != 'main' && !startsWith(github.base_ref, 'release/') }}
         working-directory: tools/cli
         env:
           TALE_BINARY: ''

@@ -189,7 +189,11 @@ GitHub-hosted runners.
   remote. [`RELEASING.md`](RELEASING.md) step 4 says how to ask for a tag and how the key is set up.
 - **CLI** runs source tests on native Linux, macOS and Windows rows. Cross-compilation rows
   still generate and build their binaries; repeating the same source suite on the same
-  host OS adds no platform coverage. Cross legs use a proven CLI-only frozen install
+  host OS adds no platform coverage. On Forgejo that holds for a whole job: a pull request into
+  `main` or `release/**` has the suite in Checks, Unit (workspaces), so its CLI job leaves it out,
+  builds both programs and runs the command suites against the Linux one. A push to `main` runs
+  it in the CLI job too, in one process, as GitHub's rows do: a file that only passes in a
+  process of its own shows there. Cross legs use a proven CLI-only frozen install
   and keep its download cache in a separate namespace. Native source tests retain
   the full workspace install because they import platform auth modules. Windows
   keeps its normalized download store beside the checkout, outside the source tree,

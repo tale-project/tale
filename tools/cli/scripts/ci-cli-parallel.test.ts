@@ -16,7 +16,9 @@ import { testCommand } from './test';
 
 type Step = {
   name: string;
+  if?: string;
   run?: string;
+  env?: Record<string, string>;
   with?: Record<string, string>;
 };
 
@@ -76,6 +78,54 @@ test.each(['linux', 'macos', 'windows'])(
     expect(sourceCommand(platform)).toBe('bun run test');
   },
 );
+
+test('on Forgejo a pull request that has the suite in Unit (workspaces) does not run it again', async () => {
+  const [cli, checks] = await Promise.all(
+    ['cli', 'checks'].map(
+      async (name) =>
+        parse(
+          await readFile(
+            new URL(`../../../.forgejo/workflows/${name}.yml`, import.meta.url),
+            'utf8',
+          ),
+        ) as {
+          on: { pull_request: { branches?: string[]; paths?: string[] } };
+          jobs: Record<string, { if?: string; steps: Step[] }>;
+        },
+    ),
+  );
+  const build = (name: string) => {
+    const step = cli?.jobs.build?.steps.find((entry) => entry.name === name);
+    if (!step) throw new Error(`The CLI job has no step ${name}`);
+    return step;
+  };
+  expect(build('Run unit tests').if).toBe(
+    "${{ !matrix.cross && github.base_ref != 'main' && !startsWith(github.base_ref, 'release/') }}",
+  );
+  // Checks runs for exactly these pull requests, whatever they touch, and its
+  // job leaves no workspace but the platform out.
+  expect(checks?.on.pull_request.branches).toEqual(['main', 'release/**']);
+  expect(checks?.on.pull_request.paths).toBeUndefined();
+  const workspaces = checks?.jobs['test-workspaces'];
+  expect(workspaces?.if).toBe('!cancelled()');
+  const suites = workspaces?.steps.filter(({ run }) =>
+    run?.includes('turbo run test '),
+  );
+  expect(suites).toHaveLength(1);
+  expect(suites?.[0]?.if).toBeUndefined();
+  expect(suites?.[0]?.run?.match(/--filter=\S+/g)).toEqual([
+    "--filter='!@tale/platform'",
+  ]);
+  // The compiled program is tested nowhere else, so on every event.
+  expect(build('Build binary').if).toBeUndefined();
+  for (const name of ['Verify binary', 'Run smoke tests']) {
+    expect(build(name).if).toBe('${{ !matrix.cross }}');
+  }
+  expect(build('Run smoke tests').run).toBe('bun run test tests/');
+  expect(build('Run smoke tests').env?.TALE_BINARY).toBe(
+    'dist/${{ matrix.artifact }}',
+  );
+});
 
 test('the actual native serial source command discovers every file in sequence and completes subprocesses', async () => {
   const platforms: Record<string, string | undefined> = {
