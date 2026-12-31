@@ -146,7 +146,7 @@ jobs:
     # The platform checks its frontend, backend and tests as ONE program
     # (about 11,300 files, a million lines). The compiler is native and keeps
     # it outside Node's heap, so no NODE_OPTIONS bounds it: at its peak it
-    # holds about 8 GiB. The machine has to have that much, and the other
+    # holds about 4 GiB. The machine has to have that much, and the other
     # workspaces' compilers run two at a time beside it.
 
     steps:

@@ -750,7 +750,7 @@ required job changes, update `CANDIDATE_JOBS` in
 A release receipt must reject missing or skipped shards even if an aggregate is green.
 
 Type check logs the compiler's version, its diagnostics and its peak memory. The compiler is
-native, so no Node heap bounds it: the platform's program needs a machine with about 8 GiB for
+native, so no Node heap bounds it: the platform's program needs a machine with about 4 GiB for
 it. Other
 Turbo check commands print failing logs; the seven-day `turbo-*` artifacts preserve task
 hashes, timings and cache status, including failed jobs. Use `--output-logs=full` to inspect
