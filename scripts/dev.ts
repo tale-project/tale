@@ -192,8 +192,9 @@ function main(): void {
   // `<pkg>:<task>:` line prefixes, the per-boot @tale/cli embed regeneration
   // (2000+ files), and the redundant HOST @tale/sandbox spawner that
   // double-bound :8003. CI never calls `turbo run dev` (test:e2e is a separate
-  // task), and `turbo run dev` still works as an escape hatch via the platform
-  // script's own `import.meta.main` entry.
+  // task), and `turbo run dev --concurrency=20` still works as an escape hatch
+  // via the platform script's own `import.meta.main` entry (each server holds a
+  // slot for good, and turbo.json allows a fifth as many as there are processors).
   const platform: ChildProcess = spawn(
     'bun',
     ['services/platform/scripts/dev.ts', ...process.argv.slice(2)],
