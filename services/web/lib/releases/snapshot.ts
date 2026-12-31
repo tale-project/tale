@@ -1,12 +1,13 @@
 /**
- * Whether a build keeps the committed `app/generated/releases-manifest.ts`
- * instead of fetching GitHub's releases (`scripts/fetch-releases.ts`).
+ * Whether `scripts/fetch-releases.ts` keeps the committed
+ * `app/generated/releases-manifest.ts` instead of fetching GitHub's releases.
+ * The site's image runs that script before it builds; any other build takes
+ * the committed file as it is.
  *
- * `TALE_RELEASES_SNAPSHOT=committed` is for a runner that may not call
+ * `TALE_RELEASES_SNAPSHOT=committed` is for a machine that may not call
  * api.github.com: one that holds no GitHub token and shares its address with
- * other runners, where GitHub's limit for unsigned calls (60 an hour per
- * address) would fail builds at random. Forgejo's CI lane is one
- * (`tools/cli/scripts/forgejo-port`).
+ * others, where GitHub's limit for unsigned calls (60 an hour per address)
+ * would fail the fetch at random.
  */
 export function keepsCommittedReleases(
   env: Readonly<Record<string, string | undefined>>,

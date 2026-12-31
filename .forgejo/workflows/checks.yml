@@ -219,12 +219,6 @@ jobs:
 
       - name: Run build
         run: bunx turbo run build --output-logs=errors-only --summarize
-        env:
-          # Forgejo's runner puts the job token in every step's GITHUB_TOKEN, and GitHub
-          # refuses it: emptied here. With no GitHub token on this lane, the web build keeps
-          # the committed release snapshot and calls api.github.com not at all.
-          GITHUB_TOKEN: ''
-          TALE_RELEASES_SNAPSHOT: committed
 
       # The built docs sites, served by their own servers and crawled through
       # every address their pages, llms.txt, sitemap and Markdown exports
