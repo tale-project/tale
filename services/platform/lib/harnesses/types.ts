@@ -189,6 +189,21 @@ export interface HarnessRunSpec {
    */
   readonly resume?: string;
   /**
+   * The conversation family the turn works for: one name per task, or per
+   * agent step of an automation run, the same for each of its turns — a
+   * retry, a resume and a fresh start alike — and never another's in the same
+   * workspace. A harness that would keep every conversation of a workspace in
+   * one file (its YAML's `conversationStore`) gets a file per family from it;
+   * the rest ignore it. Letters, digits, `_` and `-` only: it names a file.
+   */
+  readonly conversation?: string;
+  /**
+   * `resume` names a conversation begun before its family had a file of its
+   * own: the harness opens the file all conversations of the workspace
+   * shared instead, the only one that holds it.
+   */
+  readonly inSharedStore?: boolean;
+  /**
    * Turn posture. `plan` = read-only exploration that ends with a proposed
    * plan; `act` (default / absent) = full access. Only Claude Code has the
    * concept (its YAML declares `capabilities.planMode`); the rest ignore it.

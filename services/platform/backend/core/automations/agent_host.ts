@@ -109,6 +109,7 @@ import {
   readReserveTurnBudgetResult,
   TurnBudgetExceededError,
 } from '../node_only/sandbox/turn_budget';
+import { locateTurnConversation } from '../node_only/sandbox/turn_conversation';
 import { resolveTurnEquipmentEnv } from '../node_only/sandbox/turn_equipment';
 import { settleTurnKey } from '../node_only/sandbox/turn_key_settlement';
 import { BROKER_RATE_LIMIT_COOLDOWN_MS } from '../provider_credentials/broker_pool';
@@ -1769,6 +1770,18 @@ export async function startWorkflowAgentTurnImpl(
         secrets: args.request.secrets ?? [],
       });
 
+      // The step is the conversation's family: the run's other steps work in
+      // the same workspace, each in conversations of its own.
+      const conversation = await locateTurnConversation({
+        sessionId: args.sessionId,
+        harness: args.harness,
+        family: args.nodeId,
+        ...(args.resume !== undefined
+          ? { resume: args.resume.agentSessionId }
+          : {}),
+      });
+      const resume =
+        conversation.resume !== undefined ? args.resume : undefined;
       // A kick without a resume is a FRESH conversation — on an auto-retry
       // whose dead turn left no handle it replaces a conversation that may
       // already have collected operator answers (the answered-ask resume
@@ -1777,7 +1790,7 @@ export async function startWorkflowAgentTurnImpl(
       // prompt stays as authored. A resuming retry needs neither: its
       // conversation already holds the assignment and every answer.
       const answeredAsks =
-        args.resume === undefined
+        resume === undefined
           ? await ctx.runQuery(
               internal.automations.human_asks.listAnsweredAsksForNode,
               {
@@ -1791,10 +1804,10 @@ export async function startWorkflowAgentTurnImpl(
       // refused for want of sandbox room before it launched — opens the
       // asking conversation with that answer, as the delivery would have.
       const undeliveredAnswer =
-        args.resume?.askId !== undefined
+        resume?.askId !== undefined
           ? await readUndeliveredAnswer(ctx, {
               organizationId: args.organizationId,
-              askId: args.resume.askId,
+              askId: resume.askId,
             })
           : undefined;
       // The serving model's window and output limit, so the harness
@@ -1816,7 +1829,7 @@ export async function startWorkflowAgentTurnImpl(
         serving: auth.serving,
         instructions,
         prompt:
-          args.resume === undefined
+          resume === undefined
             ? promptWithAnsweredAsks(args.request.prompt, answeredAsks)
             : undeliveredAnswer !== undefined
               ? answerResumePrompt({
@@ -1825,7 +1838,7 @@ export async function startWorkflowAgentTurnImpl(
                   hasConversation: true,
                   answeredAsks: [],
                 })
-              : retryResumePrompt(args.resume.reason),
+              : retryResumePrompt(resume.reason),
         execId: args.execId,
         // Always mounted: `ask_human` rides the bridge, so every automation
         // turn gets the shim even when the node declares no connectors.
@@ -1834,9 +1847,7 @@ export async function startWorkflowAgentTurnImpl(
         // The auto-retry continues the failed turn's conversation: the
         // transcript survives in the session workspace, so the agent picks
         // up where the cut landed instead of re-deriving its plan.
-        ...(args.resume !== undefined
-          ? { resume: args.resume.agentSessionId }
-          : {}),
+        ...conversation,
         ...turnVisionSpec(visionModelRef, args.visionPolyfillReads),
       });
 
@@ -2537,9 +2548,16 @@ export async function resumeWorkflowAgentTurnWithAnswerImpl(
       // already). With a handle, the answer alone is the next message. A
       // harness the platform never resumes (Gemini CLI) takes the fresh
       // path even when the asking turn announced one.
-      const resumeHandle = harnessResumesConversations(agent.harness)
-        ? ask.agentSessionId
-        : undefined;
+      const conversation = await locateTurnConversation({
+        sessionId,
+        harness: agent.harness,
+        family: ask.nodeId,
+        ...(harnessResumesConversations(agent.harness) &&
+        ask.agentSessionId !== undefined
+          ? { resume: ask.agentSessionId }
+          : {}),
+      });
+      const resumeHandle = conversation.resume;
       const answeredAsks =
         resumeHandle === undefined
           ? await ctx.runQuery(
@@ -2584,7 +2602,7 @@ export async function resumeWorkflowAgentTurnWithAnswerImpl(
         execId,
         bridgeUrl: connectorsBridgeUrlForSessions(),
         ...(Object.keys(extraEnv).length > 0 ? { extraEnv } : {}),
-        ...(resumeHandle !== undefined ? { resume: resumeHandle } : {}),
+        ...conversation,
         ...turnVisionSpec(visionModelRef, vision?.polyfillReads),
       });
       if (resumeHandle === undefined) {

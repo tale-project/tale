@@ -16,6 +16,10 @@
  * task is closed, gone or untouched for 7 days: a worker that works every
  * hour is never idle long enough for the workspace cleanup, and would keep
  * every checkout its runs ever made.
+ *
+ * And it removes the conversations runs had about a task, where a harness
+ * keeps them in a file per task (`turn_conversation.ts`), as soon as the copy
+ * of its inputs could go. A task taken up again after that starts afresh.
  */
 
 import { createHash } from 'node:crypto';
@@ -27,6 +31,10 @@ import {
   sessionListFiles,
   type SessionFsEntry,
 } from '../node_only/sandbox/helpers/session_client';
+import {
+  listKeptConversations,
+  type KeptConversation,
+} from '../node_only/sandbox/turn_conversation';
 
 /** Where a worker holds a read-only copy of each task's inputs. */
 export const TASK_INPUTS_ROOT = '/agent/inputs';
@@ -98,6 +106,30 @@ function oldestDirs(
     .map((entry) => entry.name);
 }
 
+/** The conversations a worker keeps of other tasks than `taskId`, the least
+ * recently written first, as many as a pass asks about. A listing that fails
+ * is logged and answers none: the pass still clears what else it found. */
+async function otherTasksConversations(
+  sessionId: string,
+  taskId: string,
+): Promise<KeptConversation[]> {
+  try {
+    return (await listKeptConversations(sessionId))
+      .filter(
+        ({ conversation }) =>
+          conversation !== taskId && TASK_ID_DIR_NAME_RE.test(conversation),
+      )
+      .sort((a, b) => a.mtimeMs - b.mtimeMs)
+      .slice(0, MAX_INPUT_MIRROR_CANDIDATES);
+  } catch (err) {
+    console.warn(
+      `[task-agent] the conversations in ${sessionId} could not be listed (continuing):`,
+      err,
+    );
+    return [];
+  }
+}
+
 /** The directory a run keeps its task's clones, checkouts and scratch in. */
 export function taskWorkDir(taskId: string): string {
   return `${TASK_DIRS_ROOT}/${taskId}`;
@@ -145,11 +177,12 @@ async function removeTaskDirs(
 
 /**
  * Drop the copies of task inputs the run's worker holds for tasks that no
- * longer need them, at the start of a run of the same agent, and the task
- * directories ({@link TASK_DIRS_ROOT}) no task needs any more. The run's own
- * task is never touched (its copy is staged afresh right after), nor is a
- * task with a live run anywhere. Bounded to
- * {@link MAX_INPUT_MIRRORS_PER_PASS} copies of each kind and
+ * longer need them, at the start of a run of the same agent, with the
+ * conversations kept of those tasks, and the task directories
+ * ({@link TASK_DIRS_ROOT}) no task needs any more. The run's own task is
+ * never touched (its copy is staged afresh right after), nor is a task with a
+ * live run anywhere. Bounded to {@link MAX_INPUT_MIRRORS_PER_PASS} copies of
+ * each kind, as many tasks' conversations and
  * {@link MAX_TASK_DIRS_PER_PASS} task directories, logged, and best-effort:
  * a failure is logged and never holds up the start. Task directories are
  * removed while the run goes on, since a checkout can take longer to delete
@@ -189,10 +222,15 @@ export async function pruneStaleTaskInputMirrors(
       (await sessionListFiles(args.sessionId, TASK_DIRS_ROOT)) ?? [],
       (name) => name !== args.taskId && TASK_ID_DIR_NAME_RE.test(name),
     );
+    const conversations = await otherTasksConversations(
+      args.sessionId,
+      args.taskId,
+    );
     if (
       taskIds.length === 0 &&
       reviewHashes.length === 0 &&
-      taskDirIds.length === 0
+      taskDirIds.length === 0 &&
+      conversations.length === 0
     ) {
       return;
     }
@@ -206,18 +244,30 @@ export async function pruneStaleTaskInputMirrors(
       {
         organizationId: args.organizationId,
         agentId: args.agentId,
-        taskIds,
+        // A task's conversations stay as long as the copy of its inputs.
+        taskIds: [
+          ...new Set([
+            ...taskIds,
+            ...conversations.map(({ conversation }) => conversation),
+          ]),
+        ],
         reviewHashes,
         taskDirIds,
       },
     );
+    const staleTasks = new Set(stale.taskIds);
     // The answer keeps the candidates' order, oldest first.
     const dirs = stale.taskDirIds
       .slice(0, MAX_TASK_DIRS_PER_PASS)
       .map(taskWorkDir);
     if (dirs.length > 0) void removeTaskDirs(args.sessionId, dirs);
+    const ended = conversations
+      .filter(({ conversation }) => staleTasks.has(conversation))
+      .slice(0, MAX_INPUT_MIRRORS_PER_PASS);
     const paths = [
-      ...stale.taskIds
+      ...ended.flatMap((kept) => kept.paths),
+      ...taskIds
+        .filter((id) => staleTasks.has(id))
         .slice(0, MAX_INPUT_MIRRORS_PER_PASS)
         .map((id) => `${TASK_INPUTS_ROOT}/${id}`),
       ...stale.reviewHashes
@@ -226,14 +276,22 @@ export async function pruneStaleTaskInputMirrors(
     ];
     if (paths.length === 0) return;
     const removed = await sessionDeleteFiles(args.sessionId, paths);
-    if (removed.deleted.length > 0) {
+    const copies = removed.deleted.filter((path) =>
+      path.startsWith(`${TASK_INPUTS_ROOT}/`),
+    );
+    if (copies.length > 0) {
       console.info(
-        `[task-agent] removed ${removed.deleted.length} stale task input cop${removed.deleted.length === 1 ? 'y' : 'ies'} from ${args.sessionId}: ${namesForLog(removed.deleted)}`,
+        `[task-agent] removed ${copies.length} stale task input cop${copies.length === 1 ? 'y' : 'ies'} from ${args.sessionId}: ${namesForLog(copies)}`,
+      );
+    }
+    if (ended.length > 0) {
+      console.info(
+        `[task-agent] removed the conversations of ${ended.length} task${ended.length === 1 ? '' : 's'} from ${args.sessionId}: ${namesForLog(ended.map(({ conversation }) => conversation))}`,
       );
     }
     for (const skipped of removed.skipped) {
       console.warn(
-        `[task-agent] the stale task inputs ${skipped.path} in ${args.sessionId} could not be removed: ${skipped.reason}`,
+        `[task-agent] ${skipped.path} in ${args.sessionId}, which no task needs any more, could not be removed: ${skipped.reason}`,
       );
     }
   } catch (err) {

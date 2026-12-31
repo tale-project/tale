@@ -94,6 +94,7 @@ const GOLDEN_RESUME = 'golden-resume-handle';
 const GOLDEN_DIRS = ['/agent/uploads', '/agent/shared-data'] as const;
 const GOLDEN_BRIDGE_URL = 'http://platform.internal/bridge';
 const GOLDEN_EXEC_ID = 'exec-golden-42';
+const GOLDEN_CONVERSATION = 'task-golden-7';
 const GOLDEN_VISION_MODEL = 'golden-vision-model';
 /** A model no CLI knows, with a context window below Claude Code's own 200K
  * assumption — and distinct from the CLI's 100K compaction floor and the
@@ -258,6 +259,7 @@ export function goldenBattery(): readonly GoldenCase[] {
       mode: 'managed',
       spec: managedSpec({
         model: 'claude-opus-4-6',
+        conversation: GOLDEN_CONVERSATION,
         resume: GOLDEN_RESUME,
         instructions: GOLDEN_INSTRUCTIONS,
         additionalDirs: [...GOLDEN_DIRS],

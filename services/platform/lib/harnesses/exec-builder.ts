@@ -15,6 +15,7 @@
 //  - stream parsing (`parsers/`, keyed by the YAML's `parser` field).
 
 import type {
+  ConversationStoreFacts,
   HarnessDefinition,
   HarnessExecFacts,
 } from '@tale/shared/schemas/providers';
@@ -252,7 +253,7 @@ interface Substitutions {
  * byte-identically (several CLIs resolve their own `${VAR}`/`{env:VAR}`/
  * `$VAR` templates from staged config). */
 const PLACEHOLDER_PATTERN =
-  /\$\{(gateway\.baseUrl|gateway\.token|gateway\.streamIdleTimeoutMs|gateway\.requestTimeoutMs|subscription\.baseUrlToml|model\.raw|model\.contextWindow|model\.maxOutputTokens|model\.readMaxTokens|model|workdir\.toml|workdir|execId|prompt|vision\.model|vision\.polyfill|bridgeUrl)\}/g;
+  /\$\{(gateway\.baseUrl|gateway\.token|gateway\.streamIdleTimeoutMs|gateway\.requestTimeoutMs|subscription\.baseUrlToml|model\.raw|model\.contextWindow|model\.maxOutputTokens|model\.readMaxTokens|model|workdir\.toml|workdir|execId|conversation|prompt|vision\.model|vision\.polyfill|bridgeUrl)\}/g;
 
 /** A token count of the spec as placeholder text: a whole, positive count —
  * below `below`, when given — else ''. `${model.contextWindow}` passes the
@@ -322,6 +323,40 @@ export function stagedInstructionsPathForExec(
   execId: string,
 ): string | undefined {
   return instructionsPathFor(fact.exec, { execId });
+}
+
+/** What names a conversation family: it becomes part of a file name. */
+const CONVERSATION_RE = /^[A-Za-z0-9_-]{1,128}$/;
+
+/** The name of the file a harness keeps one family's conversations in. */
+export function conversationStoreFile(
+  store: ConversationStoreFacts,
+  conversation: string,
+): string {
+  if (!CONVERSATION_RE.test(conversation)) {
+    throw new Error(
+      '[harness exec] a conversation is named by letters, digits, _ and - alone',
+    );
+  }
+  return substitute(store.file, { conversation });
+}
+
+/** Whose file `name` is, of the ones a harness keeps in its conversation
+ * folder: a family's own, or one its database keeps beside it
+ * (`conversation-<name>.db-wal`). Undefined for anything else there. */
+export function conversationOfStoreFile(
+  store: ConversationStoreFacts,
+  name: string,
+): string | undefined {
+  const [prefix = '', extension = ''] = store.file.split('${conversation}');
+  const end = name.indexOf('.', prefix.length);
+  if (!name.startsWith(prefix) || end < 0) return undefined;
+  const conversation = name.slice(prefix.length, end);
+  const rest = name.slice(end);
+  return CONVERSATION_RE.test(conversation) &&
+    (rest === extension || rest.startsWith(`${extension}-`))
+    ? conversation
+    : undefined;
 }
 
 function substituteMap(
@@ -591,6 +626,7 @@ export function buildHarnessExec(
     // basic-string encoding for a path), for a `-c` value that names it.
     'workdir.toml': JSON.stringify(spec.workdir),
     execId: spec.execId,
+    conversation: spec.conversation,
     prompt: spec.prompt,
     // Empty when the lane has no model (a text-only serving model whose
     // organization reaches none): the hook still polyfills its reads.
@@ -895,6 +931,16 @@ export function buildHarnessExec(
   }
   if (exec.steering && spec.execId) {
     Object.assign(env, substituteMap(exec.steering.env, subs));
+  }
+  if (
+    exec.conversationStore &&
+    spec.conversation !== undefined &&
+    spec.inSharedStore !== true
+  ) {
+    env[exec.conversationStore.fileVar] = conversationStoreFile(
+      exec.conversationStore,
+      spec.conversation,
+    );
   }
   for (const [varName, doc] of Object.entries(exec.envDocs ?? {})) {
     env[varName] = JSON.stringify(buildDoc(doc.fragments));

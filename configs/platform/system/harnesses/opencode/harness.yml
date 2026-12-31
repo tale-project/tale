@@ -75,6 +75,21 @@ exec:
       OPENCODE_DISABLE_MODELS_FETCH: '1'
     managed:
       TALE_GATEWAY_TOKEN: '${gateway.token}'
+  # One database per conversation family. By default OpenCode keeps every
+  # conversation of its home in one file, opencode.db. A project agent's
+  # workspace is kept and works task after task, so that file only grows, and
+  # once it reaches the largest file a sandbox may write (512 MiB unless
+  # configured), every start ends within seconds with "Failed query: PRAGMA
+  # wal_checkpoint(PASSIVE)", whatever the task. OPENCODE_DB names the file: a
+  # bare name lies in OpenCode's data folder, which it makes before it opens
+  # the file; the folder of an absolute path it does not make ("unable to
+  # open database file"). A handle is found only in the file its conversation
+  # was begun in: any other answers "Session not found". Observed on 1.18.34.
+  conversationStore:
+    fileVar: OPENCODE_DB
+    folder: .runtime/home/.local/share/opencode
+    file: 'conversation-${conversation}.db'
+    sharedFile: opencode.db
   # The instructions addendum: OpenCode has no --append-system-prompt flag;
   # its config `instructions` entries are FILE paths whose content is
   # appended to the system prompt (absolute paths supported). The addendum

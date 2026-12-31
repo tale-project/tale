@@ -525,6 +525,23 @@ running run, or anything in the workspace not named like a task.
   that worker deletes its directory; its branch and its deliverables stay where they were
   pushed and delivered.
 
+### TASK-R102 · A task's conversations are kept apart from every other task's
+
+A worker serves task after task, and a task's next run in it continues the conversation the
+last one had. An agent runtime that would keep all conversations of a workspace in one file
+(OpenCode) gets a file for each task instead, so however much one task's agent talks, the next
+task starts in an empty one. Each run's start deletes the conversation files its worker holds
+for tasks that are done, cancelled, archived or deleted, or that have not changed for 30 days:
+those of 50 tasks at most, the oldest first. It never deletes those of the run's own task or
+of a task with a queued or running run. A task taken up again after that starts a fresh
+conversation, from its description, discussion, attachments and deliverables.
+
+- **Example**: Ada starts Scribe on "Release notes" and, once that is done, on "Changelog" in
+  the same worker → "Changelog" begins in a file of its own, and the conversation about
+  "Release notes" is deleted.
+- **Example**: Ada sends "Changelog" back with a comment → Scribe's next run in that worker
+  continues the conversation it had.
+
 ## Dispatch
 
 A project's dispatch starts its ready work on its idle agents without anyone starting each run.

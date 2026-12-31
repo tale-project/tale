@@ -959,6 +959,9 @@ export type BrokerCredentialData = z.infer<typeof brokerCredentialDataSchema>;
 //   ${workdir}          the session working directory
 //   ${workdir.toml}     the session working directory as a TOML string
 //   ${execId}           the platform exec id of the turn
+//   ${conversation}     the conversation family the turn works for: one name
+//                       per task, or per agent step of an automation run,
+//                       the same for every turn of it
 //   ${prompt}           the turn prompt
 //   ${vision.model}     the vision lane's gateway model (the in-image
 //                       tale-vision tools call it)
@@ -1387,6 +1390,49 @@ const execStdinSchema = z.discriminatedUnion('mode', [
 ]);
 
 /**
+ * The file a CLI keeps its conversations in, for a CLI whose default is ONE
+ * file for every conversation of its home (OpenCode's `opencode.db`). A
+ * workspace that is kept works task after task, so that file only grows, and
+ * once it reaches the largest file a sandbox may write, no turn of the
+ * workspace starts any more. `fileVar` is the variable the CLI takes the
+ * file's name from; `file` names it per conversation family, inside
+ * `folder` (session-relative): the CLI's own data folder, which it makes
+ * itself. `sharedFile` is its default in the same folder, where
+ * conversations begun without the variable are still found.
+ */
+const conversationStoreSchema = z
+  .object({
+    fileVar: envKeyNameSchema,
+    folder: z
+      .string()
+      .max(300)
+      .regex(
+        /^[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*$/,
+        'must be a session-relative folder',
+      )
+      .refine(
+        (folder) => !folder.split('/').includes('..'),
+        'must not leave the session',
+      ),
+    /** What stands before the name keeps the file apart from `sharedFile`,
+     * and the dot after it ends the name: a database's side files
+     * (`….db-wal`) are its family's too. */
+    file: z
+      .string()
+      .max(100)
+      .regex(
+        /^[A-Za-z0-9_-]+\$\{conversation\}\.[A-Za-z0-9]+$/,
+        'must read <prefix>${conversation}.<extension>',
+      ),
+    sharedFile: z
+      .string()
+      .max(100)
+      .regex(/^[A-Za-z0-9_-]+\.[A-Za-z0-9]+$/, 'must be a bare file name'),
+  })
+  .strict();
+export type ConversationStoreFacts = z.infer<typeof conversationStoreSchema>;
+
+/**
  * The full exec construction facts. `bin` + the ordered `argv` slots build
  * the process argv; `stdin` the prompt channel; `env.base` is always set,
  * `env.managed` only on managed runs (the ONLY place `${gateway.token}` may
@@ -1397,6 +1443,8 @@ const execStdinSchema = z.discriminatedUnion('mode', [
  * (`${execId}` falls back to `default` in its path); `vision.env` applies
  * on managed runs that resolved a vision lane model; `steering.env` applies
  * when the turn has an exec id (the per-exec steer queue dir);
+ * `conversationStore` names the file a CLI keeps its conversations in, one
+ * per conversation family (see its schema);
  * `contextWindow.below` gates `${model.contextWindow}` to windows below the
  * one the CLI assumes on its own, so a larger known window leaves the CLI's
  * own sizing alone.
@@ -1425,6 +1473,7 @@ const harnessExecSchema = z
       .optional(),
     vision: z.object({ env: envTemplateMapSchema }).strict().optional(),
     steering: z.object({ env: envTemplateMapSchema }).strict().optional(),
+    conversationStore: conversationStoreSchema.optional(),
     contextWindow: z
       .object({ below: z.number().int().positive() })
       .strict()

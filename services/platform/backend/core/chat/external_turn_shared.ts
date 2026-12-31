@@ -444,7 +444,13 @@ export function buildExternalTurnExec(args: {
   serving: ExternalTurnServing;
   instructions: string;
   prompt: string;
+  /** The conversation family the turn works for, and where the one it
+   * resumes is kept (`locateTurnConversation`). Every lane names it: without
+   * it, a harness that keeps one file per family falls back to the file the
+   * whole workspace shares. */
+  conversation?: string;
   resume?: string;
+  inSharedStore?: boolean;
   execId: string;
   /** When set, mount the in-image connectors MCP bridge pointed here —
    * only for turns whose agent is equipped with at least one connector. */
@@ -518,7 +524,11 @@ export function buildExternalTurnExec(args: {
         }
       : {}),
     workdir: '/agent/workspace',
+    ...(args.conversation !== undefined
+      ? { conversation: args.conversation }
+      : {}),
     ...(args.resume !== undefined ? { resume: args.resume } : {}),
+    ...(args.inSharedStore === true ? { inSharedStore: true } : {}),
     posture: 'act',
     ...(args.instructions !== '' ? { instructions: args.instructions } : {}),
     ...(args.bridgeUrl !== undefined

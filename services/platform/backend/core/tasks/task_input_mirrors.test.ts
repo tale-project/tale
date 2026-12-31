@@ -190,7 +190,11 @@ describe('the start’s pass over the worker’s copies of task inputs', () => {
     );
     expect(io.deletes[0]).not.toContain('/agent/inputs/task-0');
     // No reviews directory, so none is listed.
-    expect(io.listings).toEqual(['/agent/inputs', '/agent/workspace/tasks']);
+    expect(io.listings).toEqual([
+      '/agent/inputs',
+      '/agent/workspace/tasks',
+      '/agent/.runtime/home/.local/share/opencode',
+    ]);
   });
 
   it('old copies that are still needed never hide the stale ones behind them', async () => {
@@ -264,6 +268,86 @@ describe('the start’s pass over the worker’s copies of task inputs', () => {
       pruneStaleTaskInputMirrors(failing as never, ARGS),
     ).resolves.toBe(undefined);
     expect(console.warn).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe('the start’s pass over the conversations the worker keeps', () => {
+  const STORE = '/agent/.runtime/home/.local/share/opencode';
+  const file = (name: string, mtimeMs = 1_000): Entry => ({
+    name,
+    type: 'file',
+    size: 4_096,
+    mtimeMs,
+  });
+  const files = (n: number) => [
+    `${STORE}/conversation-${uuid(n)}.db`,
+    `${STORE}/conversation-${uuid(n)}.db-shm`,
+    `${STORE}/conversation-${uuid(n)}.db-wal`,
+  ];
+  const kept = (n: number, mtimeMs?: number) =>
+    files(n).map((path) => file(path.slice(STORE.length + 1), mtimeMs));
+
+  it('removes those of tasks that need no copy any more, whole, and no other file [TASK-R102]', async () => {
+    io.dirs[STORE] = [
+      dir('log'),
+      file('opencode.db'),
+      ...kept(1),
+      ...kept(2),
+      ...kept(3),
+      // An automation's step is no task, whatever the pass is told.
+      file('conversation-book.db'),
+    ];
+    const { ctx, asked } = makeCtx(() => ({ taskIds: [uuid(1), uuid(2)] }));
+
+    await pruneStaleTaskInputMirrors(ctx, { ...ARGS, taskId: uuid(1) });
+
+    // The run's own task is never asked about, nor touched.
+    expect(asked).toEqual([
+      {
+        organizationId: 'org-1',
+        agentId: 'agent-scribe',
+        taskIds: [uuid(2), uuid(3)],
+        reviewHashes: [],
+        taskDirIds: [],
+      },
+    ]);
+    expect(io.deletes).toEqual([files(2)]);
+    expect(console.info).toHaveBeenCalledWith(
+      `[task-agent] removed the conversations of 1 task from pa-agent-scribe-w2: ${uuid(2)}`,
+    );
+  });
+
+  it('asks once about a task it holds a copy and conversations of, and removes both [TASK-R102]', async () => {
+    io.dirs['/agent/inputs'] = [dir(uuid(2)), dir(uuid(4))];
+    io.dirs[STORE] = [...kept(2), ...kept(3)];
+    const { ctx, asked } = makeCtx(({ taskIds }) => ({ taskIds }));
+
+    await pruneStaleTaskInputMirrors(ctx, ARGS);
+
+    expect(asked[0]?.taskIds).toEqual([uuid(2), uuid(4), uuid(3)]);
+    expect(io.deletes).toEqual([
+      [
+        ...files(2),
+        ...files(3),
+        `/agent/inputs/${uuid(2)}`,
+        `/agent/inputs/${uuid(4)}`,
+      ],
+    ]);
+  });
+
+  it('removes a bounded number, the least recently written first [TASK-R102]', async () => {
+    io.dirs[STORE] = Array.from(
+      { length: MAX_INPUT_MIRRORS_PER_PASS + 1 },
+      (_, n) => kept(n, 10_000 - n),
+    ).flat();
+    const { ctx } = makeCtx(({ taskIds }) => ({ taskIds }));
+
+    await pruneStaleTaskInputMirrors(ctx, ARGS);
+
+    const removed = io.deletes.flat();
+    expect(removed).toHaveLength(MAX_INPUT_MIRRORS_PER_PASS * 3);
+    expect(removed.slice(0, 3)).toEqual(files(MAX_INPUT_MIRRORS_PER_PASS));
+    expect(removed).not.toContain(files(0)[0]);
   });
 });
 

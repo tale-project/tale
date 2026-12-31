@@ -9,6 +9,7 @@ import type { Sql } from 'postgres';
  * every task it ever worked. A run's start asks which of the copies its
  * worker holds are no longer needed (`core/tasks/task_input_mirrors.ts`);
  * the next run of such a task stages its inputs again, as every run does.
+ * The conversations runs had about a task go with the copy of its inputs.
  *
  * The same pass drops a task's own directory in the worker's workspace
  * (`/agent/workspace/tasks/<taskId>`), where a run keeps the task's clones,

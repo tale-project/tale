@@ -490,6 +490,16 @@ conversations rather than a year. A task resumed after its transcript is gone
 restarts fresh on its preserved files. `daemon/src/managed-settings.test.ts`
 holds the period.
 
+OpenCode keeps every conversation of a home in one SQLite file,
+`~/.local/share/opencode/opencode.db`, and never shrinks it. A project agent's
+workspace is kept from task to task, so that file would grow until it met the
+largest file a session may write (`SANDBOX_AGENT_FSIZE_BYTES`), and from then
+on no turn of the workspace would start. The platform therefore names a file
+per task, and per agent step of an automation run, in `OPENCODE_DB`
+(`conversationStore` in the harness's `harness.yml`), and a task run's start
+deletes the files of closed tasks. A conversation begun in `opencode.db` goes
+on there.
+
 ### A workspace's own agent configuration
 
 The workspace holds content Tale does not control: a member's repository, one

@@ -196,6 +196,52 @@ describe('the per-exec instructions file', () => {
   });
 });
 
+describe('OpenCode keeps each conversation family in a file of its own', () => {
+  const databaseOf = (overrides: Partial<HarnessRunSpec>) =>
+    buildHarnessExec(fact('opencode'), managedSpec(overrides)).env.OPENCODE_DB;
+
+  it('never opens one file for two families, and one for every turn of a family', () => {
+    const first = databaseOf({ conversation: 'task-1', execId: 'exec-1' });
+    expect(first).toBe('conversation-task-1.db');
+    expect(
+      databaseOf({
+        conversation: 'task-1',
+        execId: 'exec-2',
+        resume: 'ses_golden',
+      }),
+    ).toBe(first);
+    expect(databaseOf({ conversation: 'task-2', execId: 'exec-3' })).toBe(
+      'conversation-task-2.db',
+    );
+    // Not even a family that is called like the shared file itself.
+    expect(databaseOf({ conversation: 'opencode' })).not.toBe(
+      fact('opencode').exec.conversationStore?.sharedFile,
+    );
+  });
+
+  it('leaves OpenCode its shared file for a handle that is in it', () => {
+    const exec = buildHarnessExec(
+      fact('opencode'),
+      managedSpec({
+        conversation: 'task-1',
+        resume: 'ses_golden',
+        inSharedStore: true,
+      }),
+    );
+    expect(exec.env).not.toHaveProperty('OPENCODE_DB');
+    expect(exec.argv).toContain('ses_golden');
+  });
+
+  it.each(['../task-1', 'a/b', '', 'task 1', 'x'.repeat(129)])(
+    'refuses a name that is no file name: %j',
+    (conversation) => {
+      expect(() => databaseOf({ conversation })).toThrow(
+        /named by letters, digits/,
+      );
+    },
+  );
+});
+
 describe('placeholder substitution safety', () => {
   it('never expands placeholder-looking text from the prompt (single pass)', () => {
     // A prompt that TRIES to name the fixed placeholders must stay literal

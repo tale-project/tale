@@ -121,6 +121,7 @@ import {
   readReserveTurnBudgetResult,
   TurnBudgetExceededError,
 } from '../node_only/sandbox/turn_budget';
+import { locateTurnConversation } from '../node_only/sandbox/turn_conversation';
 import {
   resolveConfinedTurnEnv,
   resolveTurnEquipmentEnv,
@@ -1489,6 +1490,15 @@ export async function startTaskAgentTurnImpl(
         // since runnerd's cancel is a SIGTERM with a kill grace.
         await reapPredecessorExec(args.sessionId, args.predecessorExecId);
       }
+      // The task is the conversation's family: a worker serves task after
+      // task, and each keeps its conversations to itself.
+      const conversation = await locateTurnConversation({
+        sessionId: args.sessionId,
+        harness: args.harness,
+        family: args.taskId,
+        ...(resume !== undefined ? { resume } : {}),
+      });
+      resume = conversation.resume;
 
       // A worker serves the agent's tasks one after another, so the
       // delivery box is PER TASK — /agent/output/<taskId>/ — and the harvest
@@ -1812,6 +1822,7 @@ export async function startTaskAgentTurnImpl(
         ...modelLimits,
         serving: prepared.serving,
         instructions,
+        conversation: conversation.conversation,
         execId: args.execId,
         // Always mounted: the knowledge pair rides the bridge, so every
         // task turn gets the shim even when the agent has no connectors.
@@ -1858,7 +1869,7 @@ export async function startTaskAgentTurnImpl(
             resume !== undefined
               ? resumedTurnPrompt(args, instructions, prompts.resume)
               : prompts.fresh,
-          ...(resume !== undefined ? { resume } : {}),
+          ...conversation,
         }),
         onText: progress.onText,
         onTimeline: progress.onTimeline,
@@ -2996,12 +3007,17 @@ export async function steerTaskAgentTurnImpl(
     // to the fresh-restart branch below. So does a harness the platform
     // never resumes (Gemini CLI): the comment reaches it on a fresh
     // conversation over the rebuilt brief.
-    const resume =
-      harnessResumesConversations(args.harness) &&
+    const conversation = await locateTurnConversation({
+      sessionId: args.sessionId,
+      harness: args.harness,
+      family: args.taskId,
+      ...(harnessResumesConversations(args.harness) &&
       op.agentSessionId !== undefined &&
       isValidResumeHandle(op.agentSessionId)
-        ? op.agentSessionId
-        : undefined;
+        ? { resume: op.agentSessionId }
+        : {}),
+    });
+    const { resume } = conversation;
     let prompt: string;
     if (resume !== undefined) {
       prompt = buildResumeSteerPrompt(
@@ -3148,7 +3164,7 @@ export async function steerTaskAgentTurnImpl(
           ? resumedTurnPrompt({ ...args, execId }, instructions, prompt)
           : prompt,
       execId,
-      ...(resume !== undefined ? { resume } : {}),
+      ...conversation,
       // Always mounted: the knowledge pair rides the bridge, so every
       // task turn gets the shim even when the agent has no connectors.
       bridgeUrl: connectorsBridgeUrlForSessions(),

@@ -281,6 +281,22 @@ describe('schema coherence (the retired behavior-probing validator)', () => {
     );
   });
 
+  it('rejects a conversation file that does not say whose it is', () => {
+    const facts = clonedFacts();
+    const opencode = factOf(facts, 'opencode');
+    const store = opencode.exec.conversationStore;
+    if (store === undefined) throw new Error('OpenCode declares no store');
+    for (const file of [
+      'conversations.db',
+      '../${conversation}.db',
+      // Without a prefix a family called "opencode" would get the shared one.
+      '${conversation}.db',
+    ]) {
+      opencode.exec.conversationStore = { ...store, file };
+      expect(schemaProblems(opencode)).toMatch(/must read <prefix>/);
+    }
+  });
+
   it('rejects staged instructions without their doc reference', () => {
     const facts = clonedFacts();
     const cursor = factOf(facts, 'cursor');
