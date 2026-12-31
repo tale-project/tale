@@ -44,6 +44,12 @@ jobs:
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
         with:
           persist-credentials: false
+          # The marketing site's tests measure its pictures and films.
+          sparse-checkout: |
+            /*
+            !/design/sources/**/*.png
+            !/services/docs/public/videos/**/*.mp4
+          sparse-checkout-cone-mode: false
 
       - name: Setup toolchain
         id: toolchain

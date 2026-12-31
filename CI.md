@@ -1021,6 +1021,29 @@ package stays in a shared worker with whatever one file did to it, so code that 
 in Checks. No pull request waits for this run: red here and green in Checks on the same commit is
 such a case, and the workflow's header says what to do.
 
+### What a checkout brings
+
+A pull request checks the tree out in nearly thirty jobs. A whole checkout moves 369 MB (December
+2026), and nine tenths of it are pictures and films, which few jobs open. So every checkout lists
+what it leaves out (`sparse-checkout`; the action then fetches with `filter: blob:none`):
+
+| The job…                                                             | Leaves out                                                                   | Moves  |
+| -------------------------------------------------------------------- | ---------------------------------------------------------------------------- | ------ |
+| opens no picture and no film: all but the five below                 | `*.avif`, `*.mp4`, `*.webm`, `*.webp` and the pictures in `design/sources/`  | 41 MB  |
+| opens the sites' pictures: static sites, isolated tests, screenshots | the pictures in `design/sources/` and the films of the docs                  | 102 MB |
+| opens the films of the docs too: Build and Unit (workspaces)         | the pictures in `design/sources/`                                            | 337 MB |
+
+- **Every text file comes**, captions, manifests and design files included, so the format, conflict,
+  link and secret checks read what a whole checkout has. `lint:links` asks Git for the names of the
+  files that were left out: the site serves them, and a page that shows one is no broken link.
+- **It takes two requests more than a whole checkout**, not one for each file, and a fifth of the
+  server's time.
+- **A new job copies the list of the first row.** `tools/cli/lists/checkouts.test.ts` fails for a
+  checkout without one, and for a job whose Turbo tasks have an input that its checkout leaves out. A
+  job that does open pictures is named there.
+- **A task's `inputs` say whether it reads pictures.** Turbo hashes what is on disk: a task that
+  counts pictures it never opens has another hash in a lean checkout, and runs again there.
+
 On Forgejo too a pull request runs its whole suite and lands on its own: which files it touches
 would take GitHub's API to list, so the port's scope answers that it owes everything, Security
 included. The

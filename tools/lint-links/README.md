@@ -33,6 +33,9 @@ answers (`services/<site>/scripts/link-site.ts`), with the documentation frame's
 | `link-locale-switch`        | leaves a German or French page for another language | Link the page in the same locale tree.                                 |
 | `link-empty`, `link-script` | is empty or a `javascript:` URL                     | Give it a real address.                                                |
 
+A file that the checkout left out (`git sparse-checkout`) counts as there: CI's Format job has no
+picture and no film, and the site serves them all the same.
+
 External addresses are not fetched. The lockfile and the release notes fetched from GitHub
 (`services/web/app/generated/`) are not scanned, since they quote history.
 

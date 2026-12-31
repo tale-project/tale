@@ -51,6 +51,16 @@ jobs:
           # 800 MiB and takes minutes on the runners, longer when jobs run side by
           # side. lint:links fetches the few old files it reads (below).
           filter: blob:none
+          # Nothing here opens a picture or a film, and they are nine tenths of a checkout
+          # (CI.md, "What a checkout brings").
+          sparse-checkout: |
+            /*
+            !*.avif
+            !*.mp4
+            !*.webm
+            !*.webp
+            !/design/sources/**/*.png
+          sparse-checkout-cone-mode: false
 
       - name: Setup toolchain
         uses: ./.forgejo/actions/setup-turbo
@@ -114,6 +124,16 @@ jobs:
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
         with:
           persist-credentials: false
+          # Nothing here opens a picture or a film, and they are nine tenths of a checkout
+          # (CI.md, "What a checkout brings").
+          sparse-checkout: |
+            /*
+            !*.avif
+            !*.mp4
+            !*.webm
+            !*.webp
+            !/design/sources/**/*.png
+          sparse-checkout-cone-mode: false
 
       - name: Setup toolchain
         uses: ./.forgejo/actions/setup-turbo
@@ -154,6 +174,16 @@ jobs:
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
         with:
           persist-credentials: false
+          # Nothing here opens a picture or a film, and they are nine tenths of a checkout
+          # (CI.md, "What a checkout brings").
+          sparse-checkout: |
+            /*
+            !*.avif
+            !*.mp4
+            !*.webm
+            !*.webp
+            !/design/sources/**/*.png
+          sparse-checkout-cone-mode: false
 
       - name: Setup toolchain
         uses: ./.forgejo/actions/setup-turbo
@@ -209,6 +239,11 @@ jobs:
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
         with:
           persist-credentials: false
+          # The sites ship their pictures and films, and the crawl asks for each.
+          sparse-checkout: |
+            /*
+            !/design/sources/**/*.png
+          sparse-checkout-cone-mode: false
 
       - name: Setup toolchain
         uses: ./.forgejo/actions/setup-turbo
@@ -286,6 +321,16 @@ jobs:
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
         with:
           persist-credentials: false
+          # Nothing here opens a picture or a film, and they are nine tenths of a checkout
+          # (CI.md, "What a checkout brings").
+          sparse-checkout: |
+            /*
+            !*.avif
+            !*.mp4
+            !*.webm
+            !*.webp
+            !/design/sources/**/*.png
+          sparse-checkout-cone-mode: false
 
       - name: Setup toolchain
         uses: ./.forgejo/actions/setup-turbo
@@ -345,6 +390,11 @@ jobs:
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
         with:
           persist-credentials: false
+          # The tests of the two sites measure their pictures and films.
+          sparse-checkout: |
+            /*
+            !/design/sources/**/*.png
+          sparse-checkout-cone-mode: false
 
       - name: Setup toolchain
         uses: ./.forgejo/actions/setup-turbo
@@ -423,6 +473,16 @@ jobs:
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
         with:
           persist-credentials: false
+          # Nothing here opens a picture or a film, and they are nine tenths of a checkout
+          # (CI.md, "What a checkout brings").
+          sparse-checkout: |
+            /*
+            !*.avif
+            !*.mp4
+            !*.webm
+            !*.webp
+            !/design/sources/**/*.png
+          sparse-checkout-cone-mode: false
 
       - name: Setup toolchain
         uses: ./.forgejo/actions/setup-turbo
@@ -477,6 +537,16 @@ jobs:
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
         with:
           persist-credentials: false
+          # Nothing here opens a picture or a film, and they are nine tenths of a checkout
+          # (CI.md, "What a checkout brings").
+          sparse-checkout: |
+            /*
+            !*.avif
+            !*.mp4
+            !*.webm
+            !*.webp
+            !/design/sources/**/*.png
+          sparse-checkout-cone-mode: false
 
       - name: Setup toolchain
         id: toolchain
@@ -534,6 +604,16 @@ jobs:
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
         with:
           persist-credentials: false
+          # Nothing here opens a picture or a film, and they are nine tenths of a checkout
+          # (CI.md, "What a checkout brings").
+          sparse-checkout: |
+            /*
+            !*.avif
+            !*.mp4
+            !*.webm
+            !*.webp
+            !/design/sources/**/*.png
+          sparse-checkout-cone-mode: false
 
       - name: Setup toolchain
         uses: ./.forgejo/actions/setup-turbo
@@ -563,6 +643,16 @@ jobs:
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
         with:
           persist-credentials: false
+          # Nothing here opens a picture or a film, and they are nine tenths of a checkout
+          # (CI.md, "What a checkout brings").
+          sparse-checkout: |
+            /*
+            !*.avif
+            !*.mp4
+            !*.webm
+            !*.webp
+            !/design/sources/**/*.png
+          sparse-checkout-cone-mode: false
 
       - name: Setup toolchain
         uses: ./.forgejo/actions/setup-turbo
@@ -715,6 +805,16 @@ jobs:
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
         with:
           persist-credentials: false
+          # Nothing here opens a picture or a film, and they are nine tenths of a checkout
+          # (CI.md, "What a checkout brings").
+          sparse-checkout: |
+            /*
+            !*.avif
+            !*.mp4
+            !*.webm
+            !*.webp
+            !/design/sources/**/*.png
+          sparse-checkout-cone-mode: false
 
       - name: Prepare integration evidence
         run: |

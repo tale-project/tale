@@ -109,6 +109,16 @@ jobs:
         with:
           # This job only reads/builds — don't leave the GITHUB_TOKEN in git config.
           persist-credentials: false
+          # Nothing here opens a picture or a film, and they are nine tenths of a checkout
+          # (CI.md, "What a checkout brings").
+          sparse-checkout: |
+            /*
+            !*.avif
+            !*.mp4
+            !*.webm
+            !*.webp
+            !/design/sources/**/*.png
+          sparse-checkout-cone-mode: false
 
       - name: Setup toolchain
         uses: ./.forgejo/actions/setup-turbo
@@ -198,6 +208,16 @@ jobs:
         with:
           # This job only reads/tests — don't leave the GITHUB_TOKEN in git config.
           persist-credentials: false
+          # Nothing here opens a picture or a film, and they are nine tenths of a checkout
+          # (CI.md, "What a checkout brings").
+          sparse-checkout: |
+            /*
+            !*.avif
+            !*.mp4
+            !*.webm
+            !*.webp
+            !/design/sources/**/*.png
+          sparse-checkout-cone-mode: false
 
       - name: Validate platform bundle artifact identity
         env:
@@ -340,6 +360,12 @@ jobs:
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
         with:
           persist-credentials: false
+          # The sites show their pictures, and tale.dev plays its films. No test plays one of the docs'.
+          sparse-checkout: |
+            /*
+            !/design/sources/**/*.png
+            !/services/docs/public/videos/**/*.mp4
+          sparse-checkout-cone-mode: false
 
       - name: Setup toolchain
         uses: ./.forgejo/actions/setup-turbo
