@@ -243,24 +243,31 @@ describe('the schedule picker from the keyboard', () => {
 });
 
 describe('the swap fade between views', () => {
+  /**
+   * The script animations started inside `element` from here on. They are
+   * noted as they start: the fade plays for a quarter of a second, and on a
+   * busy machine the click that begins it takes longer to come back.
+   */
+  function startedIn(element: Element) {
+    const animate = vi.spyOn(Element.prototype, 'animate');
+    return () =>
+      animate.mock.results
+        .map((result) => (result.value as Animation).effect as KeyframeEffect)
+        .filter((effect) => element.contains(effect.target));
+  }
+
   it('fades the new view in, opacity only', async () => {
     await page.viewport(1280, 900);
     render(<Picker />);
     const dialog = await openPopover();
     await settle(dialog);
+    const fades = startedIn(dialog);
     await userEvent.click(
       within(dialog).getByRole('button', { name: 'Custom times' }),
     );
-    // The swap fade is a script animation; the popover's own entrance and
-    // any transition still settling are CSS-driven ones, which a slower
-    // runner may still be playing, so pick the fade by its kind.
-    const fades = dialog
-      .getAnimations({ subtree: true })
-      .filter((animation) => animation.constructor === Animation);
-    expect(fades).toHaveLength(1);
-    const effect = fades[0]?.effect;
-    expect(effect).toBeInstanceOf(KeyframeEffect);
-    const frames = (effect as KeyframeEffect).getKeyframes();
+    await within(dialog).findByRole('list', { name: 'At' });
+    expect(fades()).toHaveLength(1);
+    const frames = fades()[0]?.getKeyframes() ?? [];
     expect(frames.every((frame) => frame.transform === undefined)).toBe(true);
     expect(frames.map((frame) => frame.opacity)).toEqual(['0.35', '1']);
   });
@@ -277,18 +284,12 @@ describe('the swap fade between views', () => {
     render(<Picker />);
     const dialog = await openPopover();
     await settle(dialog);
+    const fades = startedIn(dialog);
     await userEvent.click(
       within(dialog).getByRole('button', { name: 'Custom times' }),
     );
     await within(dialog).findByRole('list', { name: 'At' });
-    const opacityFades = dialog
-      .getAnimations({ subtree: true })
-      .filter((animation) =>
-        (animation.effect as KeyframeEffect | null)
-          ?.getKeyframes()
-          .some((frame) => frame.opacity === '0.35'),
-      );
-    expect(opacityFades).toEqual([]);
+    expect(fades()).toEqual([]);
   });
 });
 
