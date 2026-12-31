@@ -1152,6 +1152,14 @@ tier; headless Chromium remains available on demand in either profile.
 `HOME=/agent/.runtime/home` lives on the persistent workspace, so agent state
 (`~/.claude`, `~/.cursor`, `~/.gitconfig`) survives every exec and an
 in-place container restart — this _is_ the session-persistence mechanism.
+Caches that should outlive a checkout sit there too, each named to the execs by
+its environment variable: V8's compile cache (`NODE_COMPILE_CACHE`) and
+Turborepo's task results (`TURBO_CACHE_DIR`, 14 days and at most a tenth of the
+disk or 2 GB). Turborepo before 2.9.1 knows no limit, so a start that finds more
+than twice that empties the directory. It is one for each pair of Node and Bun,
+whose versions no result's hash holds, and a start removes those of other pairs.
+On the raw backend they are the same directories under the session's own, with
+the same rules.
 
 `TMPDIR=/agent/.runtime/tmp` also lives on the workspace (disk-backed), not the
 `/tmp` tmpfs: pip stages a whole target install set in `$TMPDIR`, and the tmpfs

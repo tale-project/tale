@@ -1,9 +1,10 @@
-import { afterEach, describe, expect, it } from 'bun:test';
+import { afterEach, describe, expect, it, spyOn } from 'bun:test';
 import { existsSync } from 'node:fs';
 import {
   lstat,
   mkdir,
   mkdtemp,
+  readdir,
   readFile,
   rm,
   stat,
@@ -21,9 +22,14 @@ import type {
   ProcessEntry,
   RawProcesses,
   RunnerdLaunch,
+  RunOptions,
 } from './raw-processes.ts';
 import { RawRelayDirectory } from './raw-relays.ts';
-import { RawSessionBackend, type RawHostActs } from './raw-session-backend.ts';
+import {
+  buildResultsLimitMb,
+  RawSessionBackend,
+  type RawHostActs,
+} from './raw-session-backend.ts';
 
 const dirs: string[] = [];
 afterEach(async () => {
@@ -103,8 +109,20 @@ class FakeHost implements RawProcesses {
     }
     return pid;
   }
-  async run(): Promise<{ code: number; stdout: string; stderr: string }> {
-    return { code: 0, stdout: '', stderr: '' };
+  /** What the device's programs print, by name: `du` a session's build
+   * results in KB, Node and Bun their version. */
+  prints: Record<string, string> = {
+    du: '1000\t/results\n',
+    node: 'v22.1.0\n',
+    bun: '1.4.2\n',
+  };
+  ran: Array<{ argv: string[]; options: RunOptions | undefined }> = [];
+  async run(
+    argv: string[],
+    options?: RunOptions,
+  ): Promise<{ code: number; stdout: string; stderr: string }> {
+    this.ran.push({ argv, options });
+    return { code: 0, stdout: this.prints[argv[0] ?? ''] ?? '', stderr: '' };
   }
   /** A process the session's exec left in a group of its own; it inherits
    * its parent's tags. */
@@ -186,6 +204,7 @@ async function setup(
       liveExecs: 0,
     }),
     envPatch: async () => [],
+    diskSize: async () => 4 * 1024 ** 3,
   });
   return { backend, host, acts, root, relays };
 }
@@ -235,6 +254,13 @@ describe('RawSessionBackend create', () => {
     expect(env.BUN_BE_BUN).toBe('1');
     expect(env.HOME).toBe(join(sessionRoot, '.runtime/home'));
     expect(env.TMPDIR).toBe(join(sessionRoot, '.runtime/tmp'));
+    // Build results outlive the checkout they were made in, as in the image.
+    expect(env.TURBO_CACHE_DIR).toBe(
+      join(env.HOME ?? '', '.cache/turbo/node-v22.1.0-bun-1.4.2'),
+    );
+    expect((await stat(env.TURBO_CACHE_DIR ?? '')).isDirectory()).toBe(true);
+    expect(env.TURBO_CACHE_MAX_SIZE).toBe('409MB');
+    expect(env.TURBO_CACHE_MAX_AGE).toBe('14d');
     expect(env.TALE_WORKSPACE_ROOT).toBe(sessionRoot);
     expect(env.TALE_RUNNERD_LISTEN).toBe('127.0.0.1:0');
     expect(env.TALE_RUNNERD_TOKEN_FD).toBe('3');
@@ -322,6 +348,78 @@ describe('RawSessionBackend create', () => {
     expect(again.resumed).toBe(true);
     expect(backend.runnerdToken('s1')).not.toBe(first);
     expect(host.launched).toHaveLength(2);
+  });
+
+  it('gives build results a tenth of the disk, between 64 MB and 2 GB', () => {
+    const gib = 1024 ** 3;
+    expect(buildResultsLimitMb(4 * gib)).toBe(409);
+    expect(buildResultsLimitMb(500 * gib)).toBe(2048);
+    expect(buildResultsLimitMb(gib / 4)).toBe(64);
+  });
+
+  it('empties build results far over their limit at a start, and keeps any others', async () => {
+    const { backend, host, acts, root } = await setup('isolated');
+    await backend.createSession(spec('s1'));
+    const cache = host.launched[0]?.env.TURBO_CACHE_DIR ?? '';
+    const result = join(cache, 'result.tar.zst');
+    await writeFile(result, 'a result');
+    const startAgain = async (kb: number) => {
+      await backend.stopSession('s1');
+      acts.calls = [];
+      host.prints.du = `${kb}\t/results\n`;
+      await backend.createSession(spec('s1'));
+    };
+    // The limit is 409 MB here, and a Turborepo that knows it may be over it
+    // for the length of a run.
+    await startAgain(2 * 409 * 1024);
+    expect(existsSync(result)).toBe(true);
+    await startAgain(2 * 409 * 1024 + 1);
+    expect(existsSync(result)).toBe(false);
+    expect((await stat(cache)).isDirectory()).toBe(true);
+    expect(acts.calls.at(-1)).toBe(`chown ${cache} 61001:61001`);
+    expect(existsSync(join(root, 'sessions/ses-s1/workspace'))).toBe(true);
+  });
+
+  it('keeps no build result of another Node or Bun', async () => {
+    const { backend, host, root } = await setup('isolated');
+    await backend.createSession(spec('s1'));
+    const results = join(root, 'sessions/ses-s1/.runtime/home/.cache/turbo');
+    const [before] = await readdir(results);
+    expect(before).toBe('node-v22.1.0-bun-1.4.2');
+    await writeFile(join(results, 'node-v22.1.0-bun-1.4.2/result'), 'a result');
+    await backend.stopSession('s1');
+    host.prints.node = 'v24.0.0\n';
+    await backend.createSession(spec('s1'));
+    // Turborepo gives a result the same hash under both.
+    expect(await readdir(results)).toEqual(['node-v24.0.0-bun-1.4.2']);
+    expect(await readdir(join(results, 'node-v24.0.0-bun-1.4.2'))).toEqual([]);
+    expect(host.launched[1]?.env.TURBO_CACHE_DIR).toBe(
+      join(results, 'node-v24.0.0-bun-1.4.2'),
+    );
+    // Never found through a directory the session writes, never run as root.
+    const asked = host.ran.filter(({ argv }) => argv[1] === '--version');
+    expect(asked).toHaveLength(4);
+    for (const { options } of asked) {
+      expect(options?.env?.PATH).toBe(
+        `${join(root, 'bin')}:/opt/tale-agents/bin:/usr/bin:/bin`,
+      );
+      expect(options?.uid).toBe(61001);
+    }
+  });
+
+  it('starts a session whose build results it cannot measure', async () => {
+    const { backend, host } = await setup('shared');
+    host.run = async () => {
+      throw new Error('spawn du ENOENT');
+    };
+    const warn = spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      await backend.createSession(spec('s1'));
+      expect(host.launched).toHaveLength(1);
+      expect(warn.mock.calls.flat().join(' ')).toContain('spawn du ENOENT');
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it('waits for the relays before it starts a session', async () => {
@@ -597,6 +695,31 @@ describe('RawSessionBackend laying out a session it resumes', () => {
     expect(existsSync(join(outside, '.claude'))).toBe(false);
     expect(await readFile(join(outside, 'keep.txt'), 'utf8')).toBe('mine');
   });
+
+  it.each([
+    ['within', 0],
+    ['far over', 100 * 1024 ** 2],
+  ])(
+    'never follows a link the session left for its build results, %s their limit',
+    async (_, kb) => {
+      const { backend, host, root } = await setup('isolated');
+      await backend.createSession(spec('s1'));
+      const cache = host.launched[0]?.env.TURBO_CACHE_DIR ?? '';
+      await backend.stopSession('s1');
+      const outside = join(root, 'someone-elses-home');
+      await mkdir(outside);
+      await writeFile(join(outside, 'keep.txt'), 'mine');
+      // In the place of the results, and of those another Node made.
+      await rm(cache, { recursive: true, force: true });
+      await symlink(outside, cache);
+      await symlink(outside, `${cache}-older`);
+      host.prints.du = `${kb}\t/results\n`;
+      await backend.createSession(spec('s1'));
+      expect((await lstat(cache)).isDirectory()).toBe(true);
+      expect(existsSync(`${cache}-older`)).toBe(false);
+      expect(await readFile(join(outside, 'keep.txt'), 'utf8')).toBe('mine');
+    },
+  );
 
   it('replaces a settings file the session turned into a link', async () => {
     const { backend, root } = await setup('shared');

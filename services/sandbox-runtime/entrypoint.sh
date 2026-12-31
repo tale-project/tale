@@ -1027,6 +1027,24 @@ purge_old_exec_temp() {
 }
 
 # ---------------------------------------------------------------------------
+# What must not stay of Turborepo's results ($1, one directory for each pair of
+# Node and Bun), in the background like the old exec temp: those an image with
+# another Node or Bun left beside it, and all of them when they are far over
+# their limit ($2, in MB). Turborepo keeps to TURBO_CACHE_MAX_SIZE and
+# TURBO_CACHE_MAX_AGE since 2.9.1; an older one, which the project an agent
+# works on may pin, writes without end, and more than twice the size is such a
+# one's doing.
+# ---------------------------------------------------------------------------
+tidy_turbo_cache() {
+  (
+    sleep "${3:-2}"
+    $DROP nice -n 19 find "${1%/*}" -mindepth 1 -maxdepth 1 ! -name "${1##*/}" -exec rm -rf {} +
+    _used="$($DROP du -sk "$1" | cut -f1)"
+    [ "${_used:-0}" -gt $(($2 * 2048)) ] && $DROP nice -n 19 find "$1" -mindepth 1 -delete
+  ) >/dev/null 2>&1 9<&- &
+}
+
+# ---------------------------------------------------------------------------
 # The node's package registry caches (the Incus backend). The spawner names a
 # cache by an IPv4 literal in TALE_REGISTRY_CACHE_NPM and
 # TALE_REGISTRY_CACHE_PYPI (both unset everywhere else, and then nothing here
@@ -1304,6 +1322,7 @@ if [ "$1" = "daemon" ]; then
     /agent/.runtime/home \
     /agent/.runtime/home/.codex \
     /agent/.runtime/home/.cache/node-compile-cache \
+    /agent/.runtime/home/.cache/turbo \
     /agent/.runtime/tmp \
     /agent/.runtime/deps/python \
     /agent/.runtime/deps/node
@@ -1342,6 +1361,29 @@ if [ "$1" = "daemon" ]; then
   export PYTHONPATH=/agent/.runtime/deps/python${PYTHONPATH:+:$PYTHONPATH}
   export PIP_DISABLE_PIP_VERSION_CHECK=1
   export NPM_CONFIG_PREFIX=/agent/.runtime/deps/node
+  # Turborepo's task results. Left to itself it keeps them inside the checkout,
+  # so an agent that clones again, or cleans up as its run ends, builds and
+  # tests everything from nothing the next time. Turbo finds a result by the
+  # content it was made from, never by its place or age, so every checkout of
+  # the session can share them. They stay in this session: a result another
+  # session wrote is a claim, not a check. Nothing else prunes the directory,
+  # hence the limits: what is over the size goes oldest first. The size is a
+  # tenth of the workspace's disk, at most 2 GB (Kubernetes gives a session 4Gi).
+  # Turbo puts neither Node's version nor Bun's into a result's hash, so each
+  # pair has a directory of its own: after an image update the old programs'
+  # results would answer for the new ones. Asked as the session's user, without
+  # the options a session may have set for Node, and never a reason to fail the
+  # boot.
+  _turbo_node="$($DROP env -u NODE_OPTIONS node --version 2>/dev/null || true)"
+  _turbo_bun="$($DROP env -u NODE_OPTIONS bun --version 2>/dev/null || true)"
+  export TURBO_CACHE_DIR="/agent/.runtime/home/.cache/turbo/node-$_turbo_node-bun-$_turbo_bun"
+  $DROP mkdir -p "$TURBO_CACHE_DIR" ||
+    echo "[entrypoint] WARN: could not make $TURBO_CACHE_DIR; Turborepo keeps no results" >&2
+  _turbo_mb="$(df -Pk "$TURBO_CACHE_DIR" 2>/dev/null |
+    awk 'NR == 2 { mb = int($2 / 10240); print (mb > 2048 ? 2048 : mb < 64 ? 64 : mb) }')"
+  export TURBO_CACHE_MAX_SIZE="${_turbo_mb:-512}MB"
+  export TURBO_CACHE_MAX_AGE=14d
+  tidy_turbo_cache "$TURBO_CACHE_DIR" "${_turbo_mb:-512}"
   # The session prefix comes first, so a package an exec installs wins over
   # the image's baked document-skill libraries, whose directory the
   # Dockerfile's NODE_PATH names.

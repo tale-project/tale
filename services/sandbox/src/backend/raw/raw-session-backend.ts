@@ -33,6 +33,7 @@ import {
   rename,
   rm,
   stat,
+  statfs,
   writeFile,
 } from 'node:fs/promises';
 import { userInfo } from 'node:os';
@@ -93,6 +94,15 @@ import { rawRelays, type RawRelayDirectory } from './raw-relays.ts';
 /** The contract's root, which runnerd maps onto the session's directory. */
 const CONTRACT_ROOT = '/agent';
 
+/** Turborepo's results, which outlive the checkout they were made in: in it, a
+ * directory for the Node and the Bun they were made with. */
+const BUILD_RESULTS_DIR = '.runtime/home/.cache/turbo';
+
+interface BuildResults {
+  dir: string;
+  limitMb: number;
+}
+
 /** What every session directory holds before runnerd starts — the image's
  * entrypoint makes the same (services/sandbox-runtime/entrypoint.sh). */
 const SESSION_DIRS = [
@@ -103,6 +113,7 @@ const SESSION_DIRS = [
   '.runtime/home/.codex',
   '.runtime/home/.claude',
   '.runtime/home/.cache/node-compile-cache',
+  BUILD_RESULTS_DIR,
   '.runtime/tmp',
   '.runtime/deps/python',
   '.runtime/deps/node',
@@ -159,6 +170,20 @@ interface SessionRecord {
   owner: { uid: number; gid: number } | null;
   runnerd: RunnerdRecord | null;
   touchedAtMs: number;
+}
+
+/** What Turborepo may keep of a session's results, in MB, as in the image
+ * (entrypoint.sh): a tenth of the disk, between 64 MB and 2 GB. */
+export function buildResultsLimitMb(diskBytes: number): number {
+  return Math.min(2048, Math.max(64, Math.floor(diskBytes / 10 / 1024 ** 2)));
+}
+
+/** The limit where the disk's size cannot be read. */
+const BUILD_RESULTS_FALLBACK_MB = 512;
+
+async function diskSize(path: string): Promise<number> {
+  const { blocks, bsize } = await statfs(path);
+  return blocks * bsize;
 }
 
 function isMissing(err: unknown): boolean {
@@ -275,6 +300,8 @@ export interface RawSessionBackendDeps {
   health?: typeof runnerdHealth;
   envPatch?: typeof runnerdEnvPatch;
   trash?: WorkspaceTrash;
+  /** The size in bytes of the disk that holds `path`. */
+  diskSize?: (path: string) => Promise<number>;
   /** Whether the spawner runs as root (an isolated device must). */
   isRoot?: () => boolean;
   now?: () => number;
@@ -288,6 +315,7 @@ export class RawSessionBackend implements SessionBackend {
   private readonly health: typeof runnerdHealth;
   private readonly envPatch: typeof runnerdEnvPatch;
   private readonly trashOverride: WorkspaceTrash | null;
+  private readonly diskSize: (path: string) => Promise<number>;
   private readonly now: () => number;
   /** Lifecycle changes of one session run one after another. */
   private readonly locks = new Map<string, Promise<unknown>>();
@@ -312,6 +340,7 @@ export class RawSessionBackend implements SessionBackend {
     this.health = deps.health ?? runnerdHealth;
     this.envPatch = deps.envPatch ?? runnerdEnvPatch;
     this.trashOverride = deps.trash ?? null;
+    this.diskSize = deps.diskSize ?? diskSize;
     this.now = deps.now ?? Date.now;
   }
 
@@ -503,6 +532,7 @@ export class RawSessionBackend implements SessionBackend {
     let launched: Pick<RunnerdRecord, 'pid' | 'start'> | null = null;
     try {
       await this.prepareDirectory(spec.sessionId, root, slot, existing);
+      const buildResults = await this.prepareBuildResults(root, slot);
       const record: SessionRecord = {
         v: 1,
         sessionId: spec.sessionId,
@@ -532,6 +562,7 @@ export class RawSessionBackend implements SessionBackend {
           origins,
           incarnation,
           helpers,
+          buildResults,
         ),
         cwd: join(root, 'workspace'),
         logPath: this.logPath(spec.sessionId),
@@ -647,6 +678,72 @@ export class RawSessionBackend implements SessionBackend {
     await chmod(root, 0o700);
   }
 
+  /** Lay out where Turborepo keeps the session's results, and clear what must
+   * not stay of them, as the image does (entrypoint.sh):
+   * - Turborepo puts neither Node's version nor Bun's into a result's hash. Each
+   *   pair has a directory of its own, and those of other pairs go.
+   * - Before 2.9.1 it knows no limit, and the project an agent works on may pin
+   *   such a one: more than twice the limit is its doing, and all of it goes.
+   * An earlier process of the session may have left a link here: none is
+   * followed (prepareDirectory). Never a reason to refuse the session. */
+  private async prepareBuildResults(
+    root: string,
+    slot: RawSlot | null,
+  ): Promise<BuildResults> {
+    const all = join(root, BUILD_RESULTS_DIR);
+    let dir = join(all, 'unknown');
+    let limitMb = BUILD_RESULTS_FALLBACK_MB;
+    try {
+      const [node, bun] = await Promise.all(
+        ['node', 'bun'].map((program) => this.versionOf(program, slot)),
+      );
+      const pair = `node-${node}-bun-${bun}`;
+      dir = join(all, pair);
+      for (const name of await readdir(all)) {
+        if (name === pair) continue;
+        await rm(join(all, name), { recursive: true, force: true });
+      }
+      limitMb = buildResultsLimitMb(await this.diskSize(root));
+      const used = await this.processes.run(['du', '-sk', all], {
+        timeoutMs: 30_000,
+      });
+      if (Number.parseInt(used.stdout, 10) > 2 * limitMb * 1024) {
+        await rm(dir, { recursive: true, force: true });
+      }
+      await realDirectory(all, pair);
+      if (slot !== null) await this.acts.chown(dir, slot.uid, slot.gid);
+    } catch (err) {
+      console.warn(
+        `[sandbox.raw] could not prepare the build results in ${dir}:`,
+        err,
+      );
+    }
+    return { dir, limitMb };
+  }
+
+  /** What a program of the device says its version is, '' where it is missing.
+   * Asked as the session's account and in the device's own directories alone:
+   * the first ones of a session's PATH are the session's to write. */
+  private async versionOf(
+    program: string,
+    slot: RawSlot | null,
+  ): Promise<string> {
+    try {
+      const { code, stdout } = await this.processes.run(
+        [program, '--version'],
+        {
+          timeoutMs: 10_000,
+          env: { PATH: [this.raw.bin, ...this.raw.path].join(':') },
+          ...(slot === null ? {} : { uid: slot.uid, gid: slot.gid }),
+        },
+      );
+      return code === 0 ? stdout.trim() : '';
+    } catch (err) {
+      if (isMissing(err)) return '';
+      throw err;
+    }
+  }
+
   private runnerdEnv(
     sessionId: string,
     root: string,
@@ -654,6 +751,7 @@ export class RawSessionBackend implements SessionBackend {
     origins: ReadonlyArray<readonly [string, string]>,
     incarnation: string,
     helpers: ReadonlyArray<readonly [string, string]>,
+    buildResults: BuildResults,
   ): Record<string, string> {
     const home = join(root, '.runtime/home');
     const path = [
@@ -684,6 +782,11 @@ export class RawSessionBackend implements SessionBackend {
       NPM_CONFIG_PREFIX: join(root, '.runtime/deps/node'),
       NODE_PATH: join(root, '.runtime/deps/node/lib/node_modules'),
       TALE_RUNNER_NODE_COMPILE_CACHE: join(home, '.cache/node-compile-cache'),
+      // Turborepo's results outlive the checkout they were made in, within
+      // the image's limits (entrypoint.sh says why they stay in the session).
+      TURBO_CACHE_DIR: buildResults.dir,
+      TURBO_CACHE_MAX_SIZE: `${buildResults.limitMb}MB`,
+      TURBO_CACHE_MAX_AGE: '14d',
       CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
       DISABLE_AUTOUPDATER: '1',
       [RAW_SESSION_TAG_ENV]: sessionId,
