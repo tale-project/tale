@@ -840,13 +840,15 @@ describe('automation editor workbench in Chromium', () => {
       document.documentElement.classList.toggle('dark', theme === 'dark');
       await page.viewport(1280, 800);
       renderEditorTab();
+      // The box first: the dock takes its room from the canvas, and may come
+      // to stand where the box is.
+      await selectNode('summary');
       await userEvent.click(
         await screen.findByRole('button', {
           name: 'Problems: 1 error and 1 warning',
         }),
       );
       const dock = await screen.findByRole('region', { name: 'Problems' });
-      await selectNode('summary');
       const input = screen.getByRole('textbox', { name: 'Input' });
       // A warning describes the field without marking it invalid.
       expect(input).not.toHaveAttribute('aria-invalid');
