@@ -1,3 +1,5 @@
+import { reloadedPackages } from '@tale/ui/testing/reloaded-packages';
+import { sharedWorkers, workerCount } from '@tale/ui/testing/shared-workers';
 import { yamlImports } from '@tale/ui/vite/yaml';
 import viteReact from '@vitejs/plugin-react';
 import { defineConfig } from 'vitest/config';
@@ -5,20 +7,25 @@ import { defineConfig } from 'vitest/config';
 // `bun run test:ui`: the React components, in jsdom. The backend and the
 // shared code are tested by `vitest.config.ts`, under Bun.
 export default defineConfig({
-  plugins: [viteReact(), yamlImports()],
+  plugins: [viteReact(), reloadedPackages(), yamlImports()],
   resolve: { tsconfigPaths: true },
   test: {
     name: 'ui',
     environment: 'jsdom',
     globals: true,
-    setupFiles: ['./tests/setup.ts'],
+    // A worker keeps jsdom and the packages it loaded and runs many files; the
+    // first setup file resets it before each.
+    isolate: false,
+    pool: sharedWorkers('forks'),
+    maxWorkers: workerCount(6),
+    setupFiles: ['@tale/ui/testing/fresh-file', './tests/setup.ts'],
     // The page's tests, and those of the helpers they share (`tests/utils`).
     include: ['app/**/*.test.{ts,tsx}', 'tests/utils/**/*.test.{ts,tsx}'],
     exclude: ['node_modules', 'dist'],
     // Many component tests end in an axe audit of a whole page; under a
     // parallel run that can outlast vitest's 5 s default without anything
     // being wrong.
-    testTimeout: 15_000,
+    testTimeout: 30_000,
     // jsdom logs "Not implemented: getComputedStyle … pseudo-elements" on every
     // axe pseudo-element probe: drop the known noise so the output stays small.
     onConsoleLog(log: string) {

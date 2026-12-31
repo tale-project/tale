@@ -289,7 +289,7 @@ command disable size and age eviction so planned verdict archives stay available
 malformed version fails
 before cache restoration or browser installation.
 
-Unit and UI jobs also share a job-local Node compile cache between isolated workers.
+Unit and UI jobs also share a job-local Node compile cache between their workers.
 It stores bytecode, not test verdicts, and its temporary location passes through Turbo
 without affecting task hashes. The formatter's uv cache hashes the manifest that
 pins Ruff instead of walking installed dependencies.

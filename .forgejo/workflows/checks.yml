@@ -305,8 +305,8 @@ jobs:
         env:
           YOUTUBE_LIVE_TEST: '1'
           VIDEO_INGEST_POT_PROVIDER_URL: http://127.0.0.1:4416
-          # Reuse Node's parsed dependency bytecode across isolated workers.
-          # This caches no test results and leaves every file's isolation intact.
+          # Reuse Node's parsed dependency bytecode across workers. This caches
+          # no test results.
           NODE_COMPILE_CACHE: ${{ runner.temp }}/node-compile-cache
         run: bunx turbo run test --filter=@tale/platform --output-logs=errors-only --summarize -- --shard=${{ matrix.shard }}/2
 

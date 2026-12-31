@@ -1,10 +1,23 @@
-import { cleanup } from '@testing-library/react';
+import { cleanup, configure } from '@testing-library/react';
+import i18next from 'i18next';
 import { afterEach, vi } from 'vitest';
 import '@testing-library/jest-dom/vitest';
+
+// A worker runs many files (`@tale/ui/testing/fresh-file`), and i18next keeps
+// its default instance for all of them. Our modules set it up anew for each
+// file; what the last file's modules listened to goes with them.
+for (const event of ['added', 'initialized', 'languageChanged', 'loaded']) {
+  i18next.off(event);
+}
 
 afterEach(() => {
   cleanup();
 });
+
+// How long `findBy…` and `waitFor` look before they give up. The default of one
+// second is over before a busy machine has rendered; what is there is found at
+// once either way.
+configure({ asyncUtilTimeout: 10_000 });
 
 // jsdom has no layout, so CodeMirror cannot be driven here: every jsdom
 // suite edits code fields through a text box with the editor's contract.

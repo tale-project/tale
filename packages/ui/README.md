@@ -152,6 +152,33 @@ stylesheet. Optional PWA and Storybook imports need the corresponding optional p
 A site that prerenders adds `serverBundleOnly()` from `@tale/ui/vite/server-bundle`: Vite copies
 `public/` into the server bundle too, where nothing reads it.
 
+## Run a large test suite in shared workers
+
+Vitest starts every test file in a worker of its own, which loads React, jsdom and every module
+again. A suite of more than a few dozen files spends most of its time on that. Turn it off with the
+pool and the reset this package tests itself with:
+
+```ts
+import { reloadedPackages } from '@tale/ui/testing/reloaded-packages';
+import { sharedWorkers, workerCount } from '@tale/ui/testing/shared-workers';
+
+plugins: [reloadedPackages()],
+test: {
+  isolate: false,
+  pool: sharedWorkers('forks'),
+  maxWorkers: workerCount(6),
+  setupFiles: ['@tale/ui/testing/fresh-file', './tests/setup.ts'],
+}
+```
+
+`fresh-file` comes first: it puts back what the last file left behind (its header lists what), and
+the pool replaces a worker that has grown too large. `reloadedPackages` loads dayjs anew for each
+file: otherwise a module that forgets a plugin passes after one that loaded it. The suite's own
+setup calls testing-library's `cleanup` after each test, since that package registers it for a
+worker's first file alone. Run the
+suite with `--sequence.shuffle.files` a few times when you switch: a file that only passes after
+another one shows then.
+
 ## Keep labels and documentation with their component
 
 Shared labels belong in `src/i18n/messages/{en,de,fr}.yml`, with sparse Swiss German overrides

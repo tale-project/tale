@@ -15,6 +15,9 @@ export default defineConfig({
     },
   },
   test: {
+    // A ceiling for each test, not added time: beside the other suites the 5 s
+    // default ends tests that only wait for the processor.
+    testTimeout: 30_000,
     projects: [
       {
         extends: true,
