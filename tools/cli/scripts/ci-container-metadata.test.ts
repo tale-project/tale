@@ -240,6 +240,8 @@ elif args[0] == 'run':
         print(os.environ['BUN_VERSION']); sys.exit(int(os.environ['BUN_EXIT']))
     if args[-2:] == ['-c', 'ls /app/system/providers | head -1; ls /app/builtin | head -1; stat -c %U /app/data']:
         print('provider\\nbuiltin\\napp')
+    if args[-1].endswith('setpriv --reuid=postgres --regid=postgres --init-groups id -un'):
+        print('postgres')
 else:
     sys.exit(92)
 `,
@@ -434,8 +436,8 @@ test.skipIf(process.platform === 'win32').each([351, 410])(
     expect(result.stdout).toContain(
       `sandbox-llm-gateway: ${size} MB ≤ 410 MB budget`,
     );
-    expect(result.stdout).toContain('Tests: 50');
-    expect(result.stdout).toContain('Passed: 50');
+    expect(result.stdout).toContain('Tests: 51');
+    expect(result.stdout).toContain('Passed: 51');
     for (const uid of [65534, 10001])
       expect(result.stdout).toContain(
         `sandbox-runtime: SSH agent and HTTP CONNECT work as uid ${uid}`,
@@ -467,8 +469,8 @@ test.skipIf(process.platform === 'win32').each([
     expect(result.stdout).toContain(
       `sandbox-llm-gateway: ${sizeMb} MB ≤ 410 MB budget`,
     );
-    expect(result.stdout).toContain('Tests: 50');
-    expect(result.stdout).toContain('Passed: 50');
+    expect(result.stdout).toContain('Tests: 51');
+    expect(result.stdout).toContain('Passed: 51');
     expect(result.stdout).toContain('Failed: 0');
     expect(result.stdout).toContain('ALL IMAGE VALIDATION TESTS PASSED');
   },
