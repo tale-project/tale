@@ -1175,7 +1175,15 @@ export function loadConfig(): SpawnerConfig {
         pidsLimit: numEnv('SANDBOX_AGENT_PIDS', 512, { min: 64 }),
         nofileSoft: numEnv('SANDBOX_AGENT_NOFILE_SOFT', 4096, { min: 256 }),
         nofileHard: numEnv('SANDBOX_AGENT_NOFILE_HARD', 8192, { min: 256 }),
-        fsizeBytes: numEnv('SANDBOX_AGENT_FSIZE_BYTES', 512 * 1024 * 1024, {
+        // The largest single file an agent may write. It is no bound on what a
+        // session writes in all (admission, the workspace size cap and the
+        // operator's volume quotas are), but it stops the one file that grows
+        // without end while nothing else watches a running exec. 2 GiB is the
+        // least free space a host keeps before it admits a session
+        // (`diskReserveBytes`), so no such file fills the disk on its own; it
+        // leaves room for what agents do write whole: a repository's git
+        // pack, a debug binary, a database dump, an archive.
+        fsizeBytes: numEnv('SANDBOX_AGENT_FSIZE_BYTES', 2 * 1024 ** 3, {
           min: 1024 * 1024,
         }),
         tmpfsSize: process.env.SANDBOX_AGENT_TMP_SIZE ?? '512m',

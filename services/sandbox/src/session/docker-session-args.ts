@@ -224,9 +224,9 @@ export function buildDockerSessionRunArgs(
   const readOnlyFlag = dind ? [] : ['--read-only'];
 
   // Ulimits. The inner dockerd inherits these from the session container, so the
-  // agent profile's per-file `fsize` cap (512 MiB) would make layer extraction
+  // agent profile's per-file `fsize` cap would make layer extraction
   // fail with EFBIG on any image shipping a single file larger than the cap —
-  // e.g. paradedb's >512 MiB `pg_search.so.dbg` debug symbols. Under DinD the
+  // e.g. a model baked into it. Under DinD the
   // per-file ceiling cannot bound total disk use. Admission monitors free
   // space; hard quotas require operator-provisioned storage. Drop fsize; dockerd
   // needs a daemon-class fd budget, so raise `nofile` to its customary range.

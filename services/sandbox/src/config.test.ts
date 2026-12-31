@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { loadConfig } from './config.ts';
+import { diskReserveBytes } from './host-disk.ts';
 import { RUNNERD_MAX_REQUEST_BODY_BYTES } from './session/runnerd-protocol.ts';
 
 // loadConfig reads these from process.env; snapshot + restore so tests don't
@@ -635,6 +636,16 @@ describe('loadConfig — docker-in-container gating', () => {
       process.env.SANDBOX_AGENT_MEMORY = '12g';
       expect(loadConfig().session.agentProfile.memory).toBe('12g');
       expect(loadConfig().session.agentProfile.memoryWithoutDocker).toBe('12g');
+    });
+  });
+
+  describe('agent file size', () => {
+    test('stays within the least free space a host keeps, unless the operator says otherwise', () => {
+      const least = diskReserveBytes(0);
+      expect(least).toBe(2 * 1024 ** 3);
+      expect(loadConfig().session.agentProfile.fsizeBytes).toBe(least);
+      process.env.SANDBOX_AGENT_FSIZE_BYTES = String(8 * 1024 ** 3);
+      expect(loadConfig().session.agentProfile.fsizeBytes).toBe(8 * 1024 ** 3);
     });
   });
 

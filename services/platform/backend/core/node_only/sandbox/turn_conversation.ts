@@ -44,13 +44,13 @@ export interface TurnConversation {
 }
 
 /**
- * The largest file a turn still goes on in: three quarters of the largest one
- * a sandbox may write (`SANDBOX_AGENT_FSIZE_BYTES`, 512 MiB unless
- * configured), which leaves the turn 128 MiB to write. A task that is worked
- * for weeks, a standing role's above all, resumes one conversation each time
- * and would fill a file of its own as surely as a shared one. Under a lower
- * limit the file fills first: the resumed start then fails at once, and the
- * run starts afresh the same way.
+ * The largest file a turn still goes on in. A task that is worked for weeks, a
+ * standing role's above all, resumes one conversation each time and would fill
+ * a file of its own as surely as a shared one. This leaves a turn 128 MiB to
+ * write even in a sandbox started when 512 MiB was the most one could write to
+ * a file, and more under today's limit (`SANDBOX_AGENT_FSIZE_BYTES`). Under a
+ * lower one the file fills first: the resumed start then fails at once, and
+ * the run starts afresh the same way.
  */
 const CONTINUED_FILE_MAX_BYTES = 384 * 1024 * 1024;
 

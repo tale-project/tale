@@ -535,8 +535,8 @@ for tasks that are done, cancelled, archived or deleted, or that have not change
 those of 50 tasks at most, the oldest first. It never deletes those of the run's own task or
 of a task with a queued or running run. A task taken up again after that starts a fresh
 conversation, from its description, discussion, attachments and deliverables. So does a run
-whose conversation has outgrown 384 MiB, three quarters of the largest file a sandbox may
-write by default: it is not continued, and the fresh one starts in an empty file.
+whose conversation has outgrown 384 MiB: long before that file could reach the largest one a
+sandbox may write, it is not continued, and the fresh one starts in an empty file.
 
 - **Example**: Ada starts Scribe on "Release notes" and, once that is done, on "Changelog" in
   the same worker → "Changelog" begins in a file of its own, and the conversation about

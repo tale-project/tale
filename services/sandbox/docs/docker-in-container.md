@@ -342,9 +342,10 @@ boundary and upgrade requirements.
   `dockerd` and every nested build/run **inherit the session's ulimits and
   cgroup caps**, and the per-coding-agent defaults are too tight to host a real
   `docker compose up --build`, so DinD adjusts them:
-  - **`fsize`** is lifted to unlimited (the 512 MiB per-file cap otherwise fails
-    layer extraction of any image shipping a larger file — e.g. paradedb's
-    ~885 MiB debug symbols — with `EFBIG`). Hard disk bounds require the
+  - **`fsize`** is lifted to unlimited (the per-file cap,
+    `SANDBOX_AGENT_FSIZE_BYTES`, 2 GiB unless configured, otherwise fails layer
+    extraction of any image shipping a larger file — a model baked into it, for
+    one — with `EFBIG`). Hard disk bounds require the
     operator-provisioned volume quotas described above; Tale itself checks
     admission headroom, which cannot stop a running build filling the disk. `nofile` is
     raised to a daemon-class range.
