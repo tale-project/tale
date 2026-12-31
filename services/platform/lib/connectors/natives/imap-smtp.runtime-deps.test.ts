@@ -20,7 +20,12 @@
  * breakage exists — a version pin, an override, or a hoist, never the source.
  */
 
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
+
 import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
 
 import {
   resolveImapFlowConstructor,
@@ -43,6 +48,39 @@ describe('the mail libraries load from the installed tree', () => {
       'From: sender@example.test\r\nSubject: runtime deps\r\n\r\nbody\r\n',
     );
     expect(parsed.subject).toBe('runtime deps');
+  });
+
+  it('mailparser turns an HTML message into text', async () => {
+    // Since 3.15.11 it carries the packages that do this in a file of its own,
+    // which no manifest names and only this path loads.
+    const parser = resolveSimpleParser(await import('mailparser'));
+    const parsed = await parser(
+      'From: sender@example.test\r\nContent-Type: text/html; charset=utf-8\r\n\r\n<p>One &amp; two</p><ul><li>three</li></ul>\r\n',
+    );
+    expect(parsed.text).toBe('One & two\n\n * three');
+  });
+
+  it('the domutils inside mailparser is past its high advisories', () => {
+    // An audit reads the lock file, and that no longer names what mailparser
+    // bundles. GHSA-42h4-gpjh-8xhf and GHSA-67qx-9g9r-35qr are fixed in 4.1.0.
+    const entry = createRequire(import.meta.url).resolve('mailparser');
+    const bundled = z
+      .array(z.object({ name: z.string(), version: z.string() }))
+      .parse(
+        JSON.parse(
+          readFileSync(
+            join(dirname(entry), '../vendor/html.packages.json'),
+            'utf8',
+          ),
+        ),
+      );
+    const versions = bundled
+      .filter(({ name }) => name === 'domutils')
+      .map(({ version }) => version.split('.').map(Number));
+    expect(versions).toHaveLength(1);
+    for (const [major = 0, minor = 0] of versions) {
+      expect(major * 1000 + minor).toBeGreaterThanOrEqual(4001);
+    }
   });
 
   it('imapflow resolves a constructable ImapFlow', async () => {

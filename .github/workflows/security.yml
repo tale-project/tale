@@ -138,7 +138,7 @@ jobs:
           set +e -o pipefail
           for attempt in 1 2 3; do
             attempt_log="bun-audit-gate-attempt-${attempt}.txt"
-            timeout 240 bun audit --prod --audit-level=high --json --ignore=GHSA-42h4-gpjh-8xhf --ignore=GHSA-67qx-9g9r-35qr 2>&1 | tee "$attempt_log"
+            timeout 240 bun audit --prod --audit-level=high --json 2>&1 | tee "$attempt_log"
             statuses=("${PIPESTATUS[@]}")
             status=${statuses[0]}
             if [ "${statuses[1]}" -ne 0 ]; then
