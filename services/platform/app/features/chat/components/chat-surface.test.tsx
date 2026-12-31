@@ -350,8 +350,10 @@ afterEach(() => {
   vi.mocked(useChatThreads).mockImplementation(() => ({
     status: 'unavailable' as const,
   }));
-  vi.mocked(useChatThread).mockImplementation(() => ({
-    status: 'unavailable' as const,
+  // No open chat is nothing to ask about: the hook then answers `loading` for
+  // as long as it takes.
+  vi.mocked(useChatThread).mockImplementation((_organizationId, threadId) => ({
+    status: threadId === undefined ? 'loading' : 'unavailable',
   }));
   vi.mocked(useThreadView).mockImplementation(() => ({
     status: 'unavailable' as const,
@@ -2920,6 +2922,17 @@ describe('ChatSurface moving between active and archived chats', () => {
     rerender(surface(ARCHIVED.id));
     expectArchivedWhole();
     expect(DeferredSendTray).not.toHaveBeenCalled();
+  });
+
+  it('offers the message box where no chat is open', () => {
+    const { rerender } = render(<ChatSurface organizationId="org-1" />);
+    expect(messageBox()).toBeInTheDocument();
+
+    rerender(surface(ARCHIVED.id));
+    expectArchivedWhole();
+    rerender(<ChatSurface organizationId="org-1" />);
+    expect(messageBox()).toBeInTheDocument();
+    expect(unarchive()).toBeNull();
   });
 
   it('opens a direct link with neither the message box nor the archived bar', () => {

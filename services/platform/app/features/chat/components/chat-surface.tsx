@@ -536,11 +536,14 @@ function ChatSurfaceInner({
   // Whether the open chat is archived, and whose it is, decides the footer
   // and every message's actions, so nothing of the chat is drawn before that
   // is known: a row of the caller's own list and a chat this surface created
-  // are active and theirs, any other chat's own summary has to say.
+  // are active and theirs, any other chat's own summary has to say. With no
+  // chat open there is nothing to wait for: the new chat's message box is there
+  // at once, while the summary read, never asked, stays `loading`.
   const threadStateKnown =
+    threadId === undefined ||
     activeThread !== undefined ||
     openThread.status !== 'loading' ||
-    (threadId !== undefined && createdThreadsRef.current.has(threadId));
+    createdThreadsRef.current.has(threadId);
   const opening =
     threadId !== undefined &&
     !arenaActive &&
