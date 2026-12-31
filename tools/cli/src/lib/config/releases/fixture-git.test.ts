@@ -5,6 +5,7 @@ import path from 'node:path';
 
 import { stringify } from 'yaml';
 
+import { testCommand } from '../../../../scripts/test';
 import { commandFixture, commandRelease } from './tests/command-fixture';
 import { fixture, temporary } from './tests/fixture';
 import {
@@ -180,16 +181,14 @@ test('a report names what ended a step, and only a plain runner image', () => {
   );
 });
 
-test('a stalled step is stopped and probed inside the per-test budget', () => {
-  const manifest = readFileSync(
-    new URL('../../../../package.json', import.meta.url),
-    'utf8',
-  );
-  const budget = Number(
-    /"test": "bun test --timeout (\d+)"/.exec(manifest)?.[1],
-  );
-  expect(FIXTURE_GIT_BOUND_MS + FIXTURE_GIT_PROBE_MS).toBeLessThan(budget);
-});
+test.each([false, true])(
+  'a stalled step is stopped and probed inside the per-test budget (under Turbo: %p)',
+  (underTurbo) => {
+    const command = testCommand(underTurbo, []);
+    const budget = Number(command[command.indexOf('--timeout') + 1]);
+    expect(FIXTURE_GIT_BOUND_MS + FIXTURE_GIT_PROBE_MS).toBeLessThan(budget);
+  },
+);
 
 test('the default fixture retains its committed minimal documents and executable source', () => {
   const f = fixture();

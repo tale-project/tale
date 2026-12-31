@@ -44,6 +44,8 @@ const CHECKED_CI_FILES = [
   '.github/actions/setup-turbo/action.yml',
   'services/platform/vitest.config.ts',
   'services/platform/postcss.config.mjs',
+  'packages/ui/src/testing/shared-workers.ts',
+  'packages/ui/src/testing/worker-heap.ts',
   'packages/ui/src/vite/yaml.ts',
   'packages/ui/vitest.config.ts',
   'services/platform/playwright.config.ts',
@@ -73,6 +75,12 @@ const CHECKED_CI_FILES = [
   'services/platform/tests/integration/container-ui-docs-test.ts',
   'services/platform/tests/integration/container-session-manager-test.ts',
   'services/platform/turbo.json',
+  // `deployment-ci.test.ts` runs the job that takes its checksum.
+  'services/platform/backend/integration-check.ts',
+  // `ci-ready-workflows.test.ts` follows the imports of the Incus client.
+  'packages/incus/src/client.ts',
+  // `cli-workflow.test.ts` reads the command suites as text.
+  'tools/cli/tests/deployment.test.ts',
 ];
 /**
  * The files `compose/services/compose-parity.test.ts` holds the CLI's
@@ -86,6 +94,7 @@ const PARITY_FILES = [
   'services/sandbox-runtime/document-python-requirements.txt',
   'services/sandbox-runtime/document-node/package.json',
   'services/sandbox-runtime/document-node/package-lock.json',
+  '.github/scripts/pull-ci-images.sh',
   '.github/workflows/build.yml',
   '.github/workflows/cli.yml',
   '.github/workflows/release.yml',
@@ -157,6 +166,7 @@ function cliDryRun(): DryRun {
       'lint',
       'typecheck',
       'test',
+      'test:ci',
       'build',
       'generate',
       '--filter=@tale/cli',
@@ -244,7 +254,8 @@ function cliModuleGraph(): { files: Set<string>; unresolved: string[] } {
   return { files, unresolved };
 }
 
-/** Source trees read as strings by generate-embedded.ts, rather than imports.
+/** Source trees read as strings by generate-embedded.ts, rather than imports,
+ * without what it skips: it embeds no test, so an edit to one changes nothing.
  * Read their actual string literals so a newly embedded tree joins this proof. */
 function generatedSourceFiles(): string[] {
   const generator = resolve(CLI_ROOT, 'scripts/generate-embedded.ts');
@@ -255,13 +266,23 @@ function generatedSourceFiles(): string[] {
     true,
   );
   const roots: string[] = [];
+  const skipped: string[] = [];
   function visit(node: ts.Node): void {
     if (ts.isStringLiteral(node) && /^(?:services|configs)\//.test(node.text))
       roots.push(node.text);
+    if (
+      ts.isVariableDeclaration(node) &&
+      node.name.getText(source) === 'SKIP_EXTENSIONS' &&
+      node.initializer &&
+      ts.isArrayLiteralExpression(node.initializer)
+    )
+      for (const element of node.initializer.elements)
+        if (ts.isStringLiteral(element)) skipped.push(element.text);
     ts.forEachChild(node, visit);
   }
   visit(source);
   expect(roots).toHaveLength(4);
+  expect(skipped).toContain('.test.ts');
   const result = Bun.spawnSync(['git', 'ls-files', '-z', '--', ...roots], {
     cwd: REPO_ROOT,
   });
@@ -271,6 +292,7 @@ function generatedSourceFiles(): string[] {
     .toString()
     .split('\0')
     .filter(Boolean)
+    .filter((file) => !skipped.some((extension) => file.endsWith(extension)))
     .map((file) => resolve(REPO_ROOT, file));
 }
 
@@ -482,43 +504,51 @@ describe('documented OpenID Connect sign-in', () => {
  * replays this suite's cached verdict instead of parsing the new examples.
  * The CI files `scripts/deployment-ci.test.ts` and the candidate graph suite
  * check sit outside it too: an edit to a workflow or the setup action alone
- * must re-run those suites as well.
+ * must re-run those suites, the lane `test:ci`.
  * So do the files the compose parity suite reads and the release's own runtime
  * source the runtime suites prepare: an edit to `compose.yml` alone must not
  * replay a verdict that says this CLI accepts it. The spawner modules the
  * sandbox cross-check suite runs are inputs for the same reason. */
 test('turbo re-runs the suites when an install page or another outside file they read changes', () => {
-  const { tasks } = cliDryRun();
-  const inputs = new Set(
-    Object.keys(
-      tasks.find((task) => task.taskId === '@tale/cli#test')?.inputs ?? {},
-    ),
-  );
+  const inputsOf = (task: string) =>
+    new Set(
+      Object.keys(
+        cliDryRun().tasks.find((entry) => entry.taskId === `@tale/cli#${task}`)
+          ?.inputs ?? {},
+      ),
+    );
   // Turbo keys inputs by `/`-separated paths relative to the workspace.
+  const toKey = (file: string) => relative(CLI_ROOT, file).split(sep).join('/');
   // `$TURBO_DEFAULT$` stays in the list, or the suite's own sources drop out.
   // Probe this file: turbo hashes `package.json` and `turbo.json` either way.
-  const self = relative(CLI_ROOT, fileURLToPath(import.meta.url))
-    .split(sep)
-    .join('/');
-  expect(inputs.has(self), `@tale/cli#test does not hash ${self}`).toBe(true);
-  const unhashed = [
-    ...LOCALES.map((locale) => installPage(locale)),
-    ...[
-      ...new Set([
-        ...CHECKED_CI_FILES,
-        'scripts/install-cli.sh',
-        'scripts/install-cli.ps1',
-        ...PARITY_FILES,
-        ...IMAGE_METADATA_FILES,
-        ...OPERATOR_BLOCK_FILES,
-        ...PACKAGE_PUBLICATION_FILES,
-        ...REPOSITORY_RUNTIME_SOURCE,
-        ...SPAWNER_CONFIG_SOURCE,
-      ]),
-    ].map((path) => resolve(REPO_ROOT, path)),
-  ]
-    .map((file) => relative(CLI_ROOT, file).split(sep).join('/'))
-    .filter((file) => !inputs.has(file));
+  const self = toKey(fileURLToPath(import.meta.url));
+  expect(
+    inputsOf('test').has(self),
+    `@tale/cli#test does not hash ${self}`,
+  ).toBe(true);
+  const read = {
+    test: [
+      ...LOCALES.map((locale) => installPage(locale)),
+      ...PARITY_FILES,
+      ...OPERATOR_BLOCK_FILES,
+      ...REPOSITORY_RUNTIME_SOURCE,
+      ...SPAWNER_CONFIG_SOURCE,
+    ],
+    'test:ci': [
+      ...CHECKED_CI_FILES,
+      'scripts/install-cli.sh',
+      'scripts/install-cli.ps1',
+      ...IMAGE_METADATA_FILES,
+      ...PACKAGE_PUBLICATION_FILES,
+    ],
+  };
+  const unhashed = Object.entries(read).flatMap(([task, files]) => {
+    const inputs = inputsOf(task);
+    return [...new Set(files)]
+      .map((path) => toKey(resolve(REPO_ROOT, path)))
+      .filter((file) => !inputs.has(file))
+      .map((file) => `${task}: ${file}`);
+  });
   expect(unhashed).toEqual([]);
 });
 
@@ -573,8 +603,10 @@ test('cached CLI checks hash every imported module and generated source tree', (
   expect(generated.length).toBeGreaterThan(200);
   for (const name of ['lint', 'typecheck', 'test']) {
     const inputs = effectiveInputs(`@tale/cli#${name}`);
+    // The suites run without the types: scripts/ci-cache-optimization.test.ts
+    // holds their inputs to the modules they load.
     expect(
-      [...graph.files, ...generated]
+      [...(name === 'test' ? [] : graph.files), ...generated]
         .filter((file) => !inputs.has(file))
         .map((file) => relative(REPO_ROOT, file).split(sep).join('/'))
         .sort(),

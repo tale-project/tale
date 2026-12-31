@@ -7,5 +7,8 @@
     "docker:build": "docker build -t tale-sandbox-runtime -f services/sandbox-runtime/Dockerfile ../../",
     "logs": "docker compose logs -f sandbox-runtime",
     "shell": "docker compose run --rm --entrypoint sh sandbox-runtime"
+  },
+  "devDependencies": {
+    "@tale/shared": "workspace:*"
   }
 }

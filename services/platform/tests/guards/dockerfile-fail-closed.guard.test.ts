@@ -40,6 +40,10 @@ const PLATFORM_ROOT = path.resolve(
 );
 const REPO_ROOT = path.resolve(PLATFORM_ROOT, '../..');
 const PLATFORM_DOCKERFILE = path.join(PLATFORM_ROOT, 'Dockerfile');
+
+/** Ends a script that hangs. Beside the other suites one that works has taken
+ * 25 s, most of it waiting for its turn on the processor. */
+const HANG_LIMIT_MS = 100_000;
 const SANDBOX_RUNTIME_DOCKERFILE = path.join(
   REPO_ROOT,
   'services/sandbox-runtime/Dockerfile',
@@ -249,7 +253,7 @@ function runWithDoubles(
     cwd: doubles.dir,
     env: { PATH: doubles.bin, CALL_LOG: doubles.log },
     encoding: 'utf8',
-    timeout: 10_000,
+    timeout: HANG_LIMIT_MS,
   });
   return {
     error: result.error,
@@ -330,7 +334,7 @@ function bunExecutable(): string {
   const result = spawnSync(
     'bun',
     ['-e', 'process.stdout.write(process.execPath)'],
-    { encoding: 'utf8', timeout: 10_000 },
+    { encoding: 'utf8', timeout: HANG_LIMIT_MS },
   );
   if (result.status !== 0 || !path.isAbsolute(result.stdout)) {
     throw new Error(
@@ -386,7 +390,7 @@ describe('platform pruner: the production install starts no hook tool', () => {
         ...env,
       },
       encoding: 'utf8',
-      timeout: 30_000,
+      timeout: HANG_LIMIT_MS,
     });
     return {
       error: result.error,

@@ -1,7 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import { beforeAll, describe, expect, it } from 'vitest';
 
@@ -215,11 +214,10 @@ describe('turbo inputs', () => {
     it(`@tale/docs#${task} hashes every file it reads outside the workspace`, () => {
       const inputs = hashed.get(`@tale/docs#${task}`) ?? new Set<string>();
       // `$TURBO_DEFAULT$` stays in the list, or the task's own sources drop out.
-      // Probe this file: turbo hashes `package.json` and `turbo.json` either way.
-      const self = toPosix(
-        path.relative(REPO_ROOT, fileURLToPath(import.meta.url)),
-      );
-      expect(inputs.has(self), `@tale/docs#${task} does not hash ${self}`).toBe(
+      // Probe a source every task reads: turbo hashes `package.json` and
+      // `turbo.json` either way, and a build hashes no test.
+      const own = 'services/docs/vite.config.ts';
+      expect(inputs.has(own), `@tale/docs#${task} does not hash ${own}`).toBe(
         true,
       );
       const files = reads();

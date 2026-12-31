@@ -6,14 +6,18 @@
       "inputs": [
         "$TURBO_EXTENDS$",
         "$TURBO_DEFAULT$",
-        "$TURBO_ROOT$/packages/shared/src/monitoring/privacy.ts"
+        "$TURBO_ROOT$/packages/shared/src/monitoring/privacy.ts",
+        "$TURBO_ROOT$/services/sandbox-runtime/daemon/src/activity-gate.ts",
+        "$TURBO_ROOT$/services/sandbox-runtime/daemon/src/protocol.ts"
       ]
     },
     "typecheck": {
       "inputs": [
         "$TURBO_EXTENDS$",
         "$TURBO_DEFAULT$",
-        "$TURBO_ROOT$/packages/shared/src/monitoring/privacy.ts"
+        "$TURBO_ROOT$/packages/shared/src/monitoring/privacy.ts",
+        "$TURBO_ROOT$/services/sandbox-runtime/daemon/src/activity-gate.ts",
+        "$TURBO_ROOT$/services/sandbox-runtime/daemon/src/protocol.ts"
       ]
     },
     "test": {
@@ -35,7 +39,9 @@
         "$TURBO_ROOT$/docs/de/self-hosted/configuration/environment-reference.md",
         "$TURBO_ROOT$/docs/fr/self-hosted/configuration/environment-reference.md",
         "$TURBO_ROOT$/services/sandbox-runtime/daemon/src/activity-gate.ts",
-        "$TURBO_ROOT$/services/sandbox-runtime/daemon/src/protocol.ts"
+        "$TURBO_ROOT$/services/sandbox-runtime/daemon/src/protocol.ts",
+        "$TURBO_ROOT$/scripts/bun-test-files.ts",
+        "$TURBO_ROOT$/.github/workflows/sandbox-incus-e2e.yml"
       ]
     }
   }

@@ -3,7 +3,35 @@
   "extends": ["//"],
   "tasks": {
     "transit": {
-      "inputs": ["$TURBO_EXTENDS$", "$TURBO_DEFAULT$", "!README.md"]
+      "description": "What a consumer can see of this package. Its own tests, stories, lint rules and README are nobody else's input: an edit to one re-runs this package's checks and leaves its consumers' results standing. `tests/utils` stays in: other workspaces' tests import a helper from it.",
+      "inputs": [
+        "$TURBO_EXTENDS$",
+        "$TURBO_DEFAULT$",
+        "!README.md",
+        "!.oxlintrc.json",
+        "!.gitignore",
+        "!**/*.test.{ts,tsx}",
+        "!**/*.stories.{ts,tsx}",
+        "!.storybook/**",
+        "!tests/*.ts",
+        "!tests/stubs/**",
+        "!vitest.config.ts"
+      ]
+    },
+    "build": {
+      "description": "The same surface, for the builds that bundle this package's source.",
+      "inputs": [
+        "$TURBO_EXTENDS$",
+        "$TURBO_DEFAULT$",
+        "!README.md",
+        "!.oxlintrc.json",
+        "!.gitignore",
+        "!**/*.test.{ts,tsx}",
+        "!**/*.stories.{ts,tsx}",
+        "!.storybook/**",
+        "!tests/**",
+        "!vitest.config.ts"
+      ]
     }
   }
 }

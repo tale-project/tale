@@ -50,6 +50,11 @@ const MOTION_STATIC_IMPORTS = [
   'services/platform/tests/docs-videos/lib/screencast.ts',
   'services/platform/tests/docs-videos/lib/frame-playlist.ts',
   'services/platform/tests/docs-videos/lib/ffmpeg.ts',
+  'packages/shared/src/schemas/governance.ts',
+  'packages/shared/src/schemas/pii.ts',
+  'packages/shared/src/utils/session-idle.ts',
+  'services/platform/tests/docs-screenshots/agent-demo.ts',
+  'services/platform/tests/e2e/helpers/automations.ts',
 ] as const;
 
 /** Encoder/CLI unit suites execute these outside helpers. */

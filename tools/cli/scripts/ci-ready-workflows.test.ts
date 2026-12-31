@@ -139,7 +139,7 @@ describe('nine complete native merge gates', () => {
     const turbo = JSON.parse(
       await readFile(`${root}/tools/cli/turbo.json`, 'utf8'),
     );
-    expect(turbo.tasks.test.inputs).toEqual(
+    expect(turbo.tasks['test:ci'].inputs).toEqual(
       expect.arrayContaining([
         '$TURBO_ROOT$/.github/workflows/*.yml',
         '$TURBO_ROOT$/.github/workflows/*.yaml',
@@ -351,9 +351,13 @@ describe('nine complete native merge gates', () => {
         (step) => step.id === 'decide',
       )?.uses,
     ).toBe('./.github/actions/ci-scope');
-    for (const unit of ['tools/cli', 'services/platform']) {
+    for (const [unit, task] of [
+      ['tools/cli', 'test'],
+      ['tools/cli', 'test:ci'],
+      ['services/platform', 'test:guards'],
+    ] as const) {
       const turbo = await yaml(`${unit}/turbo.json`);
-      expect(turbo.tasks.test.inputs).toContain(
+      expect(turbo.tasks[task].inputs, `${unit} ${task}`).toContain(
         '$TURBO_ROOT$/.github/ci-scope.yml',
       );
     }

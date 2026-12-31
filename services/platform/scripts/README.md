@@ -37,9 +37,10 @@ bun run --filter @tale/platform build
 `generate-openapi.ts` writes the public REST schema from `openapi/spec.ts`.
 Review the generated document and contract fingerprint with the source change;
 do not edit generated API output directly. `validate-builtin-configs.ts` checks
-the shipped configuration catalog against the shared schemas. The platform build
-also runs this validation, pins the service worker's precache manifest
-(`check-sw-manifest.ts`), refuses a cold load that preloads the editor stack,
+the shipped configuration catalog against the shared schemas: a Turbo task of its
+own, which `turbo run build` starts beside the platform's build, so that a catalog
+edit bundles nothing and an app edit checks no catalog. The build pins the service
+worker's precache manifest (`check-sw-manifest.ts`), refuses a cold load that preloads the editor stack,
 KaTeX, the flow canvas, a library only some pages use, a German, French or
 Swiss topic file or the automation editor's own screens, topics and engine, and
 prints the gzip weight of the preloaded JavaScript

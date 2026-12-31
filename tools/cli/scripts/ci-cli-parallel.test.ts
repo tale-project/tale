@@ -1,9 +1,18 @@
 import { expect, test } from 'bun:test';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import {
+  copyFile,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 
 import { parse } from 'yaml';
+
+import { testCommand } from './test';
 
 type Step = {
   name: string;
@@ -36,7 +45,16 @@ test('native source tests use the pinned Bun and retain fixture timeouts', () =>
   expect(
     steps.find((step) => step.name === 'Setup Bun')?.with?.['bun-version'],
   ).toBe('1.4.4');
-  expect(cliPackage.scripts.test).toBe('bun test --timeout 30000');
+  expect(cliPackage.scripts.test).toBe('bun scripts/test.ts');
+  // Called directly, as these jobs call it: one process, one file after
+  // another. Only under Turbo do files run side by side.
+  expect(testCommand(false, [])).toEqual(['test', '--timeout', '30000']);
+  expect(testCommand(false, ['tests/'])).toEqual([
+    'test',
+    '--timeout',
+    '30000',
+    'tests/',
+  ]);
   expect(workflow.jobs.build['timeout-minutes']).toBe(15);
 });
 
@@ -75,6 +93,12 @@ test('the actual native serial source command discovers every file in sequence a
         type: 'module',
         scripts: { test: cliPackage.scripts.test },
       }),
+    );
+    // The command under test is the package's own script, so it comes along.
+    await mkdir(join(directory, 'scripts'));
+    await copyFile(
+      new URL('./test.ts', import.meta.url),
+      join(directory, 'scripts/test.ts'),
     );
     await writeFile(
       join(directory, 'state.ts'),
@@ -146,6 +170,8 @@ test('the prior case completed before this case', () => {
         TALE_BINARY: '',
         TALE_SERIAL_PROOF_DIR: directory,
         BUN_TEST_WORKER_ID: undefined,
+        // This suite runs under Turbo itself; the native jobs do not.
+        TURBO_HASH: undefined,
       },
       stdout: 'pipe',
       stderr: 'pipe',

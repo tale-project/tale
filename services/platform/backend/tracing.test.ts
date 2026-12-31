@@ -10,6 +10,7 @@ import type { Job, JobResult, PgBoss, WorkOptions } from 'pg-boss';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { safeFetch } from '../lib/net/safe-fetch.ts';
+import { OPEN_TELEMETRY_API } from '../tests/utils/open-telemetry.ts';
 import { flushErrorReporting, initErrorReporting } from './error-reporting.ts';
 import { startWorker } from './jobs/runner.ts';
 import {
@@ -99,6 +100,9 @@ describe('manual backend spans', () => {
         tracesSampleRate: 1,
       }),
     ).toBe(true);
+    // `tests/setup-server.ts` takes this back, by this name, before the next
+    // file of the worker starts the SDK.
+    expect(Reflect.get(globalThis, OPEN_TELEMETRY_API)).toHaveProperty('trace');
     const app = new Hono();
     app.use(requestTelemetry());
     app.get('/api/app/tasks/:id', (c) => c.text('ok'));

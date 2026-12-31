@@ -2,6 +2,10 @@
   "$schema": "https://turbo.build/schema.v2.json",
   "extends": ["//"],
   "tasks": {
+    "build": {
+      "description": "Bundles runnerd. Its tests are no input.",
+      "inputs": ["$TURBO_EXTENDS$", "$TURBO_DEFAULT$", "!**/*.test.ts"]
+    },
     "test": {
       "inputs": [
         "$TURBO_EXTENDS$",
@@ -18,7 +22,8 @@
         "$TURBO_ROOT$/services/sandbox-runtime/tale-*",
         "$TURBO_ROOT$/services/sandbox/src/session/runnerd-client.ts",
         "$TURBO_ROOT$/services/sandbox/src/session/runnerd-protocol.ts",
-        "$TURBO_ROOT$/services/sandbox/src/operation-budget.ts"
+        "$TURBO_ROOT$/services/sandbox/src/operation-budget.ts",
+        "$TURBO_ROOT$/scripts/bun-test-files.ts"
       ]
     },
     "lint": {

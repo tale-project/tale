@@ -43,7 +43,7 @@ import {
 import { join } from 'node:path';
 import process from 'node:process';
 
-import { errorLine, infoLine } from '@tale/shared/tux';
+import { errorLine, infoLine } from '../packages/shared/src/tux';
 
 const repoRoot = join(import.meta.dir, '..');
 const platformRoot = join(repoRoot, 'services', 'platform');

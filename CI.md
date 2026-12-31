@@ -241,13 +241,15 @@ Turbo owns workspace task caching. Generic checks depend on `^transit`: scriptle
 nodes hash dependency workspaces recursively and propagate shared-package changes
 without forcing real tests or compilers to run sequentially. Each check's effective
 inputs still hash its own selected source; component tasks can omit unrelated trees.
-The UI, marketing-UI and E2E packages' transit omits only each package-root README:
-an edit to that prose keeps consumer check hashes stable, while the package's own checks,
-ordinary builds through `^build` and the CLI's publication tests retain their inputs.
-Runtime source, exports, catalogs and the Tailwind preset continue to invalidate consumers.
-The shared package's README still participates in Turbo's global internal-dependency hash
-because the root depends on `@tale/shared`; a transit exclusion alone would save no work.
-The isolated real-Turbo fixture includes that root dependency and guards both boundaries.
+The packages' transit and build omit what no consumer can load (tests, stories, lint rules and
+the README): an edit there keeps consumer hashes stable, while the package's own checks and the
+CLI's publication tests retain their inputs. Runtime source, exports, catalogs and the Tailwind
+preset continue to invalidate consumers. The root manifest depends on no workspace, since Turbo
+adds one it depends on to the hash of every task; the isolated real-Turbo fixture guards both.
+The platform's and the CLI's unit suites are split into lanes with inputs of their own, which
+Turbo starts together (`with`): `--filter=@tale/platform` runs all five. A shard reaches only the
+tasks the command names, whatever Turbo's dry run prints, so Forgejo's Unit jobs name every lane;
+GitHub's copy names `test` alone, and each of its two shards runs the other four lanes whole.
 Explicit `inputs` cover files read outside a workspace dependency. Catalog input lists
 omit nested task logs and TypeScript's incremental `*.tsbuildinfo` outputs, which
 CLI embedding already skips. Creating or rewriting these artifacts preserves
