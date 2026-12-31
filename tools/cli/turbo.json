@@ -317,7 +317,7 @@
         "$TURBO_ROOT$/{configs,packages,scripts,services,tools}/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
         "$TURBO_ROOT$/{configs,packages,services,tools}/**/{package,tsconfig,turbo}.json",
         "$TURBO_ROOT$/{packages,services,tools}/**/tests/manual/**",
-        "$TURBO_ROOT$/.forgejo/workflows/*.yml",
+        "$TURBO_ROOT$/.forgejo/{checkouts/*,workflows/*.yml}",
         "$TURBO_ROOT$/{configs,docs,packages,services,tools}/**/*.{avif,mp4,webm,webp}",
         "!$TURBO_ROOT$/**/node_modules/**",
         "!$TURBO_ROOT$/**/dist/**",

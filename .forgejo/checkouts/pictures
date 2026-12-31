@@ -1,0 +1,4 @@
+# The sites' pictures too, without the films of the docs (CI.md, "What a checkout brings").
+/*
+!/design/sources/**/*.png
+!/services/docs/public/videos/**/*.mp4

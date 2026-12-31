@@ -25,20 +25,29 @@ import {
 } from '../scripts/task-inputs';
 
 const WORKFLOWS = '.forgejo/workflows';
+/** The same lists as files, which the forge reads to know what to send. */
+const LISTS = '.forgejo/checkouts';
 const DESIGN_PICTURES = '!/design/sources/**/*.png';
 const DOCS_FILMS = '!/services/docs/public/videos/**/*.mp4';
 
 /** Every text file, no picture and no film: enough for all but a few jobs. */
 const TEXT = ['!*.avif', '!*.mp4', '!*.webm', '!*.webp', DESIGN_PICTURES];
 
-/** The jobs that open pictures or films, with what they still leave out. The
- * comment beside each list in the workflow says what the job opens. */
-const OPEN_PICTURES = new Map<string, readonly string[]>([
-  ['checks.yml#build', [DESIGN_PICTURES]],
-  ['checks.yml#test-workspaces', [DESIGN_PICTURES]],
-  ['docs-screenshots.yml#capture', [DESIGN_PICTURES, DOCS_FILMS]],
-  ['e2e.yml#static-sites', [DESIGN_PICTURES, DOCS_FILMS]],
-  ['isolated-tests.yml#isolated-tests', [DESIGN_PICTURES, DOCS_FILMS]],
+/** What each list leaves out. */
+const LEAVES_OUT = {
+  text: TEXT,
+  pictures: [DESIGN_PICTURES, DOCS_FILMS],
+  films: [DESIGN_PICTURES],
+} as const;
+
+/** The jobs that open pictures or films, with the list they take. The comment
+ * beside each list in the workflow says what the job opens. */
+const OPEN_PICTURES = new Map<string, keyof typeof LEAVES_OUT>([
+  ['checks.yml#build', 'films'],
+  ['checks.yml#test-workspaces', 'films'],
+  ['docs-screenshots.yml#capture', 'pictures'],
+  ['e2e.yml#static-sites', 'pictures'],
+  ['isolated-tests.yml#isolated-tests', 'pictures'],
 ]);
 
 /** Jobs whose Turbo command is put together at run time, so no case can read
@@ -245,20 +254,42 @@ describe("what a job's checkout brings", () => {
           checkout['sparse-checkout-cone-mode'],
           `${id}: a checkout lists what it leaves out, in patterns`,
         ).toBe(false);
-        // Without the filter everything comes, and only the files on disk are
-        // fewer. The action sets it for a list unless a step names another.
-        expect(checkout.filter ?? 'blob:none', id).toBe('blob:none');
-        if (namesFiles(patterns)) continue;
-        expect(patterns, id).toEqual([
-          '/*',
-          ...(OPEN_PICTURES.get(id) ?? TEXT),
-        ]);
+        // The action's own filter for a list: names first, and the few files
+        // with a second request.
+        if (namesFiles(patterns)) {
+          expect(checkout.filter, id).toBeUndefined();
+          continue;
+        }
+        const list = OPEN_PICTURES.get(id) ?? 'text';
+        expect(patterns, id).toEqual(['/*', ...LEAVES_OUT[list]]);
+        // The action repeats its fetch when the line breaks, and not the
+        // `git checkout` after it. So the files come with the fetch: the forge
+        // reads the list from this commit. Of a whole history it would send
+        // every version of every file, so that one stays without contents.
+        expect(checkout.filter, id).toBe(
+          checkout['fetch-depth'] === 0
+            ? 'blob:none'
+            : `sparse:oid=\${{ github.sha }}:${LISTS}/${list}`,
+        );
       }
     }
     const known = new Set(jobs.map(({ id }) => id));
     expect([...OPEN_PICTURES.keys()].filter((id) => !known.has(id))).toEqual(
       [],
     );
+  });
+
+  test('the forge reads the lists the jobs have', () => {
+    const files = [
+      ...new Bun.Glob('*').scanSync({ cwd: join(REPO_ROOT, LISTS) }),
+    ];
+    expect(files.sort()).toEqual(Object.keys(LEAVES_OUT).sort());
+    for (const [list, patterns] of Object.entries(LEAVES_OUT)) {
+      const lines = readFileSync(join(REPO_ROOT, LISTS, list), 'utf8')
+        .split('\n')
+        .filter((line) => line !== '' && !line.startsWith('#'));
+      expect(lines, list).toEqual(['/*', ...patterns]);
+    }
   });
 
   test('a job without pictures starts nothing outside Turbo that needs one', () => {

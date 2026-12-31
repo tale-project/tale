@@ -1034,7 +1034,8 @@ the setting, and for a job or a step whose own `NODE_OPTIONS` drop it.
 
 A pull request checks the tree out in nearly thirty jobs. A whole checkout moves 369 MB (December
 2026), and nine tenths of it are pictures and films, which few jobs open. So every checkout lists
-what it leaves out (`sparse-checkout`; the action then fetches with `filter: blob:none`):
+what it leaves out (`sparse-checkout`), and the forge sends the rest alone (`filter` names the same
+list, as a file under `.forgejo/checkouts/`):
 
 | The job…                                                             | Leaves out                                                                   | Moves  |
 | -------------------------------------------------------------------- | ---------------------------------------------------------------------------- | ------ |
@@ -1045,12 +1046,17 @@ what it leaves out (`sparse-checkout`; the action then fetches with `filter: blo
 - **Every text file comes**, captions, manifests and design files included, so the format, conflict,
   link and secret checks read what a whole checkout has. `lint:links` asks Git for the names of the
   files that were left out: the site serves them, and a page that shows one is no broken link.
-- **It takes two requests more than a whole checkout**, not one for each file, and a fifth of the
-  server's time.
-- **A new job copies the list of the first row.** `tools/cli/lists/checkouts.test.ts` fails for a
-  checkout without one, and for a job whose tasks have an input that its checkout leaves out, whether
-  Turbo starts them or `bun run`. A job that does open pictures is named there. So is every other
-  command of a job without them, with the reason why it needs none.
+- **The files come with the fetch.** The action repeats a fetch that breaks, up to three times, but
+  not the `git checkout` after it. With the action's own filter for a list, `blob:none`, the contents
+  came during that checkout, in a second request that nothing repeated: one broken stream was a failed
+  job. The forge now reads the list from the commit it sends (`sparse:oid`). The two jobs that need the
+  whole history (Format, Commitlint) keep `blob:none`: with a list they would get every version of
+  every file.
+- **A new job copies the list of the first row and the `filter` above it.**
+  `tools/cli/lists/checkouts.test.ts` fails for a checkout without them, for a list that differs from
+  the forge's, and for a job whose tasks have an input that its checkout leaves out, whether Turbo
+  starts them or `bun run`. A job that does open pictures is named there. So is every other command of
+  a job without them, with the reason why it needs none.
 - **What did not come cannot be fetched later.** The forge answers nobody without a login, and a job
   keeps none. A test that asks Git for the content of a left-out file, or of an older commit, fails
   there (`git archive`, `git show`), while a clone on your machine fetches it unnoticed. To try a

@@ -126,6 +126,7 @@ jobs:
           persist-credentials: false
           # Nothing here opens a picture or a film, and they are nine tenths of a checkout
           # (CI.md, "What a checkout brings").
+          filter: sparse:oid=${{ github.sha }}:.forgejo/checkouts/text
           sparse-checkout: |
             /*
             !*.avif
@@ -176,6 +177,7 @@ jobs:
           persist-credentials: false
           # Nothing here opens a picture or a film, and they are nine tenths of a checkout
           # (CI.md, "What a checkout brings").
+          filter: sparse:oid=${{ github.sha }}:.forgejo/checkouts/text
           sparse-checkout: |
             /*
             !*.avif
@@ -240,6 +242,7 @@ jobs:
         with:
           persist-credentials: false
           # The sites ship their pictures and films, and the crawl asks for each.
+          filter: sparse:oid=${{ github.sha }}:.forgejo/checkouts/films
           sparse-checkout: |
             /*
             !/design/sources/**/*.png
@@ -323,6 +326,7 @@ jobs:
           persist-credentials: false
           # Nothing here opens a picture or a film, and they are nine tenths of a checkout
           # (CI.md, "What a checkout brings").
+          filter: sparse:oid=${{ github.sha }}:.forgejo/checkouts/text
           sparse-checkout: |
             /*
             !*.avif
@@ -391,6 +395,7 @@ jobs:
         with:
           persist-credentials: false
           # The tests of the two sites measure their pictures and films.
+          filter: sparse:oid=${{ github.sha }}:.forgejo/checkouts/films
           sparse-checkout: |
             /*
             !/design/sources/**/*.png
@@ -475,6 +480,7 @@ jobs:
           persist-credentials: false
           # Nothing here opens a picture or a film, and they are nine tenths of a checkout
           # (CI.md, "What a checkout brings").
+          filter: sparse:oid=${{ github.sha }}:.forgejo/checkouts/text
           sparse-checkout: |
             /*
             !*.avif
@@ -539,6 +545,7 @@ jobs:
           persist-credentials: false
           # Nothing here opens a picture or a film, and they are nine tenths of a checkout
           # (CI.md, "What a checkout brings").
+          filter: sparse:oid=${{ github.sha }}:.forgejo/checkouts/text
           sparse-checkout: |
             /*
             !*.avif
@@ -606,6 +613,7 @@ jobs:
           persist-credentials: false
           # Nothing here opens a picture or a film, and they are nine tenths of a checkout
           # (CI.md, "What a checkout brings").
+          filter: sparse:oid=${{ github.sha }}:.forgejo/checkouts/text
           sparse-checkout: |
             /*
             !*.avif
@@ -645,6 +653,7 @@ jobs:
           persist-credentials: false
           # Nothing here opens a picture or a film, and they are nine tenths of a checkout
           # (CI.md, "What a checkout brings").
+          filter: sparse:oid=${{ github.sha }}:.forgejo/checkouts/text
           sparse-checkout: |
             /*
             !*.avif
@@ -807,6 +816,7 @@ jobs:
           persist-credentials: false
           # Nothing here opens a picture or a film, and they are nine tenths of a checkout
           # (CI.md, "What a checkout brings").
+          filter: sparse:oid=${{ github.sha }}:.forgejo/checkouts/text
           sparse-checkout: |
             /*
             !*.avif

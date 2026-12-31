@@ -45,6 +45,7 @@ jobs:
         with:
           persist-credentials: false
           # The marketing site's tests measure its pictures and films.
+          filter: sparse:oid=${{ github.sha }}:.forgejo/checkouts/pictures
           sparse-checkout: |
             /*
             !/design/sources/**/*.png

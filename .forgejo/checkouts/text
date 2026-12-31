@@ -1,0 +1,7 @@
+# Every text file, no picture and no film (CI.md, "What a checkout brings").
+/*
+!*.avif
+!*.mp4
+!*.webm
+!*.webp
+!/design/sources/**/*.png

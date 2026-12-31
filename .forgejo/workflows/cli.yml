@@ -172,6 +172,7 @@ jobs:
           persist-credentials: false
           # Nothing here opens a picture or a film, and they are nine tenths of a checkout
           # (CI.md, "What a checkout brings").
+          filter: sparse:oid=${{ github.sha }}:.forgejo/checkouts/text
           sparse-checkout: |
             /*
             !*.avif

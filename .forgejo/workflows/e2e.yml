@@ -107,6 +107,7 @@ jobs:
           persist-credentials: false
           # Nothing here opens a picture or a film, and they are nine tenths of a checkout
           # (CI.md, "What a checkout brings").
+          filter: sparse:oid=${{ github.sha }}:.forgejo/checkouts/text
           sparse-checkout: |
             /*
             !*.avif
@@ -206,6 +207,7 @@ jobs:
           persist-credentials: false
           # Nothing here opens a picture or a film, and they are nine tenths of a checkout
           # (CI.md, "What a checkout brings").
+          filter: sparse:oid=${{ github.sha }}:.forgejo/checkouts/text
           sparse-checkout: |
             /*
             !*.avif
@@ -352,6 +354,7 @@ jobs:
         with:
           persist-credentials: false
           # The sites show their pictures, and tale.dev plays its films. No test plays one of the docs'.
+          filter: sparse:oid=${{ github.sha }}:.forgejo/checkouts/pictures
           sparse-checkout: |
             /*
             !/design/sources/**/*.png

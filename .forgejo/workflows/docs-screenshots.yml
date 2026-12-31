@@ -67,6 +67,7 @@ jobs:
         with:
           persist-credentials: false
           # A capture drops the manifest entry of every picture it does not find.
+          filter: sparse:oid=${{ github.sha }}:.forgejo/checkouts/pictures
           sparse-checkout: |
             /*
             !/design/sources/**/*.png
