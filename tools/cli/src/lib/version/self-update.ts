@@ -1,4 +1,4 @@
-import { chmod, rename, unlink } from 'node:fs/promises';
+import { chmod, open, rename, unlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 
@@ -387,7 +387,9 @@ async function downloadBinary(
     await Bun.write(destPath, response);
   } else {
     const reader = response.body.getReader();
-    const writer = Bun.file(destPath).writer();
+    // A handle that is closed before this function returns. Bun's file writer answers `end()` while the file is still
+    // open, and Linux refuses to run a file that somebody may still write to (ETXTBSY).
+    const file = await open(destPath, 'w');
     let downloadedBytes = 0;
     let lastPrintTime = 0;
 
@@ -396,7 +398,10 @@ async function downloadBinary(
         const { done, value } = await reader.read();
         if (done) break;
 
-        writer.write(value);
+        for (let at = 0; at < value.byteLength;) {
+          const { bytesWritten } = await file.write(value, at);
+          at += bytesWritten;
+        }
         downloadedBytes += value.byteLength;
 
         if (isTTY) {
@@ -410,10 +415,8 @@ async function downloadBinary(
           }
         }
       }
-      await writer.end();
-    } catch (err) {
-      await writer.end();
-      throw err;
+    } finally {
+      await file.close();
     }
 
     if (isTTY) {

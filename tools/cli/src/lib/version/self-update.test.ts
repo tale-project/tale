@@ -1,6 +1,14 @@
 import { describe, expect, test } from 'bun:test';
+import { readdirSync, readlinkSync } from 'node:fs';
 
-import { listedChecksum, type ReleaseInfo, selectRelease } from './self-update';
+import { serveReleaseBinary } from './release-binary-fixture';
+import {
+  commitInstall,
+  installBinary,
+  listedChecksum,
+  type ReleaseInfo,
+  selectRelease,
+} from './self-update';
 
 const ASSET = 'tale_linux';
 
@@ -105,5 +113,45 @@ describe('listedChecksum', () => {
     expect(listedChecksum(sums, 'tale_linux')).toBe('a'.repeat(64));
     expect(listedChecksum(sums, 'tale_macos')).toBe('b'.repeat(64));
     expect(listedChecksum(sums, 'tale_windows.exe')).toBeNull();
+  });
+});
+
+/** How many downloads of `installBinary` this process holds open. */
+function openDownloads(): number {
+  return readdirSync('/proc/self/fd').filter((fd) => {
+    try {
+      return readlinkSync(`/proc/self/fd/${fd}`).includes('/tale-update-');
+    } catch (error) {
+      // The descriptor `readdirSync` itself used is gone by now.
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
+      throw error;
+    }
+  }).length;
+}
+
+describe.skipIf(process.platform !== 'linux')('installBinary', () => {
+  test('closes the download before it is checked and run', async () => {
+    // Linux refuses to run a file that is still open for writing (ETXTBSY).
+    // Once in seven is how often a writer that is not waited for was caught.
+    let stillOpen = 0;
+    for (let round = 0; round < 60; round++) {
+      const served = await serveReleaseBinary('matching');
+      const serve = globalThis.fetch;
+      const watched = (...asked: Parameters<typeof fetch>) => {
+        if (String(asked[0]).endsWith('/tale_checksums.txt')) {
+          stillOpen += openDownloads();
+        }
+        return serve(...asked);
+      };
+      globalThis.fetch = Object.assign(watched, {
+        preconnect: serve.preconnect,
+      });
+      try {
+        await commitInstall(await installBinary(served.release));
+      } finally {
+        await served.restore();
+      }
+    }
+    expect(stillOpen).toBe(0);
   });
 });
