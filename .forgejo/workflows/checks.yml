@@ -63,6 +63,9 @@ jobs:
       - name: Setup uv
         uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
         with:
+          # Pinned: without a version the action asks GitHub's API for the newest one, without a token,
+          # and fails once the runners' shared address has used up its anonymous requests for the hour.
+          version: '0.13.12'
           # The only Python formatter is uvx ruff, pinned in this manifest.
           # Avoid recursively scanning node_modules for unrelated requirements.
           cache-dependency-glob: package.json
