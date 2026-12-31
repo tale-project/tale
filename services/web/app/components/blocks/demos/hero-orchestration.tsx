@@ -84,7 +84,11 @@ export function HeroOrchestration({
       label={scene.label}
       activeNav="chat"
       elevation={elevation}
-      className="mx-auto aspect-[3/4] min-h-176 max-w-4xl @sm/demo:min-h-156 @lg/demo:aspect-[16/10] @lg/demo:min-h-140 @3xl/demo:min-h-128"
+      // Reserved before playback, so it must hold the finished reply in every
+      // language, and a narrower frame breaks the same words into more lines.
+      // The tallest is German in a 320px window that keeps 15px of it for a
+      // classic scroll bar.
+      className="mx-auto aspect-[3/4] min-h-216 max-w-4xl @2xs/demo:min-h-184 @xs/demo:min-h-176 @sm/demo:min-h-156 @lg/demo:aspect-[16/10] @lg/demo:min-h-140 @3xl/demo:min-h-128"
     >
       <div className="flex h-full flex-col">
         {/* Thread grows downward (`justify-start`) so new beats never push

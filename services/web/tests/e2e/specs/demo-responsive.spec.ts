@@ -276,6 +276,21 @@ for (const locale of ['en', 'de', 'fr'] as const) {
               }
             }
           }
+          if (name === 'hero') {
+            // The input box is drawn over the thread, so a reply too tall for
+            // its frame runs under it before any ancestor clips it.
+            const replyEnd = await demo
+              .locator('.lucide-git-fork')
+              .evaluate((action) => action.getBoundingClientRect().bottom);
+            const inputTop = await demo
+              .getByText(t('home.demos.hero.inputPlaceholder'), { exact: true })
+              .locator('..')
+              .evaluate((box) => box.getBoundingClientRect().top);
+            expect(
+              replyEnd,
+              'The reply must end above the input box',
+            ).toBeLessThanOrEqual(inputTop);
+          }
         }
         expect(
           await page.evaluate(() => document.documentElement.scrollWidth),
