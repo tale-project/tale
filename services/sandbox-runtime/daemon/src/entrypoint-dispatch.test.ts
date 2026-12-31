@@ -99,6 +99,113 @@ describe('session environment', () => {
     }
   });
 
+  test.each([
+    ['a tenth of a small disk', '4194304', '1000', '409MB', 'KEPT'],
+    ['at most 2 GB of a large one', '236000000', '1000', '2048MB', 'KEPT'],
+    // What a Turborepo that knows no limit left behind.
+    ['emptied when far over it', '4194304', '900000', '409MB', 'EMPTIED'],
+  ])(
+    "a build tool's results are kept outside the checkout: persistent, writable, %s",
+    (_, diskKb, usedKb, size, left) => {
+      const root = mkdtempSync(join(tmpdir(), 'tale-entrypoint-turbo-'));
+      try {
+        const bin = join(root, 'bin');
+        const results = join(root, 'agent/.runtime/home/.cache/turbo');
+        const cache = join(results, 'node-v22.1.0-bun-1.4.2');
+        // What an image with another Node left: its results say nothing here.
+        const older = join(results, 'node-v20.9.0-bun-1.4.2');
+        mkdirSync(bin);
+        for (const directory of [cache, older]) {
+          mkdirSync(directory, { recursive: true });
+          writeFileSync(join(directory, 'result.tar.zst'), 'a result');
+        }
+        const program = (name: string, script: string) =>
+          writeFileSync(join(bin, name), `#!/bin/sh\n${script}\n`, {
+            mode: 0o755,
+          });
+        program('node', 'echo v22.1.0');
+        program('bun', 'echo 1.4.2');
+        program('df', `printf 'head\\ndisk ${diskKb} 0 0 0%% /agent\\n'`);
+        // The look at the directory runs beside runnerd, after a head start.
+        const looked = join(root, 'looked');
+        program('sleep', 'exec /bin/sleep 0.05');
+        program('du', `printf '${usedKb}\\t%s\\n' "$2"\n: > '${looked}'`);
+        program(
+          'tini',
+          [
+            'printf "%s\\n" "$TURBO_CACHE_DIR" "$TURBO_CACHE_MAX_SIZE" "$TURBO_CACHE_MAX_AGE"',
+            '[ -w "$TURBO_CACHE_DIR" ] && echo WRITABLE',
+            `until [ -e '${looked}' ]; do sleep 1; done`,
+            `[ -e '${older}' ] && echo 'OLDER RESULTS LEFT'`,
+            `turns=${left === 'EMPTIED' ? 1200 : 10}`,
+            'while [ -e "$TURBO_CACHE_DIR/result.tar.zst" ] && [ $turns -gt 0 ]; do',
+            '  sleep 1; turns=$((turns - 1))',
+            'done',
+            '[ -e "$TURBO_CACHE_DIR/result.tar.zst" ] && echo KEPT || echo EMPTIED',
+          ].join('\n'),
+        );
+        const script = join(root, 'entrypoint.sh');
+        writeFileSync(
+          script,
+          readFileSync(ENTRYPOINT, 'utf8').replaceAll(
+            '/agent/',
+            `${root}/agent/`,
+          ),
+        );
+        const r = spawnSync('sh', [script, 'daemon'], {
+          encoding: 'utf8',
+          env: { PATH: `${bin}:${process.env.PATH ?? '/usr/bin:/bin'}` },
+          timeout: 90_000,
+        });
+        expect(r.stderr).toBe('');
+        // Under HOME, which outlives a checkout and a container; under neither
+        // TMPDIR, which every start wipes, nor the workspace, which an agent
+        // cleans. A directory for this Node and this Bun: Turborepo itself does
+        // not tell results of others apart.
+        expect(r.stdout).toBe(`${cache}\n${size}\n14d\nWRITABLE\n${left}\n`);
+        expect(r.status).toBe(0);
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    },
+  );
+
+  test('a session starts where Node or Bun does not say its version', () => {
+    const root = mkdtempSync(join(tmpdir(), 'tale-entrypoint-tools-'));
+    try {
+      const bin = join(root, 'bin');
+      mkdirSync(bin);
+      for (const [name, script] of [
+        ['node', 'exit 1'],
+        ['bun', 'exit 1'],
+        ['tini', 'echo "$TURBO_CACHE_DIR"'],
+      ] as const) {
+        writeFileSync(join(bin, name), `#!/bin/sh\n${script}\n`, {
+          mode: 0o755,
+        });
+      }
+      const script = join(root, 'entrypoint.sh');
+      writeFileSync(
+        script,
+        readFileSync(ENTRYPOINT, 'utf8').replaceAll(
+          '/agent/',
+          `${root}/agent/`,
+        ),
+      );
+      const r = spawnSync('sh', [script, 'daemon'], {
+        encoding: 'utf8',
+        env: { PATH: `${bin}:${process.env.PATH ?? '/usr/bin:/bin'}` },
+      });
+      expect(r.stderr).toBe('');
+      expect(r.stdout).toBe(
+        `${root}/agent/.runtime/home/.cache/turbo/node--bun-\n`,
+      );
+      expect(r.status).toBe(0);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   test('neither runnerd nor the root Docker supervisor loads the agent-writable compile cache', () => {
     const source = readFileSync(ENTRYPOINT, 'utf8');
     const exec = source.slice(

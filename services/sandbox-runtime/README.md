@@ -24,6 +24,20 @@ compiled code planted there would run as runnerd, which holds the session's
 token: the entrypoint names it `TALE_RUNNER_NODE_COMPILE_CACHE`, and runnerd
 hands it to each exec as `NODE_COMPILE_CACHE`.
 
+Turborepo keeps its task results beside them, in `.cache/turbo`
+(`TURBO_CACHE_DIR`). Left to itself it writes them into the checkout, so an agent
+that clones again, or cleans up as its run ends, would build and test everything
+from nothing the next time. A result is found by the content it was made from, so
+every checkout in the session can share them, and it stays in the session: what
+another session wrote is a claim, not a check. `TURBO_CACHE_MAX_SIZE` (a tenth of
+the workspace's disk, at most 2 GB, the oldest go first) and `TURBO_CACHE_MAX_AGE`
+(14 days) bound the directory. Turborepo before 2.9.1 knows neither, so a start
+that finds more than twice the size empties it. Turborepo puts neither Node's
+version nor Bun's into a result's hash, so each pair has a directory of its own
+(`turbo/node-<version>-bun-<version>`), and a start removes those of other pairs: after
+an image update nothing the old programs made answers for the new ones. A command
+that sets the variables itself overrides them.
+
 The image sets `PATH` with `ENV`, and `entrypoint.sh` puts the session's pip and
 npm prefixes (`/agent/.runtime/deps/python/bin`, `/agent/.runtime/deps/node/bin`)
 in front of it. A login shell (`bash -lc`: runnerd's `shell` exec form, and the
