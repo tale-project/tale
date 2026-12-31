@@ -1,5 +1,5 @@
 import type { ColumnDef } from '@tanstack/react-table';
-import { createRef } from 'react';
+import { createRef, useState } from 'react';
 import { describe, it, expect, vi } from 'vitest';
 
 import { render, screen, within } from '@/tests/utils/render';
@@ -77,6 +77,58 @@ function getSkeletonRows() {
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
+
+describe('DataTable columns that are built anew', () => {
+  /** Something with a state of its own in a cell, as a row's menu has. */
+  function Details({ name }: { name: string }) {
+    const [open, setOpen] = useState(false);
+    return (
+      <>
+        <button type="button" onClick={() => setOpen(true)}>
+          {`More about ${name}`}
+        </button>
+        {open && <p>{`${name} is open`}</p>}
+      </>
+    );
+  }
+
+  /** A list's columns, as it builds them again when the team name arrives. */
+  const columnsWith = (team: string): ColumnDef<TestRow>[] => [
+    {
+      accessorKey: 'name',
+      header: () => <button type="button">Sort by name</button>,
+      cell: ({ row }) => <Details name={row.original.name} />,
+    },
+    { id: 'team', header: 'Team', cell: () => team },
+  ];
+
+  it('leave open what is open in a row, and the focus where it is', async () => {
+    const { user, rerender } = render(
+      <DataTable columns={columnsWith('')} data={sampleRows} />,
+    );
+    const details = screen.getByRole('button', { name: 'More about Bob' });
+    await user.click(details);
+    expect(screen.getByText('Bob is open')).toBeInTheDocument();
+
+    rerender(<DataTable columns={columnsWith('Red team')} data={sampleRows} />);
+
+    expect(screen.getAllByText('Red team')).toHaveLength(sampleRows.length);
+    expect(screen.getByText('Bob is open')).toBeInTheDocument();
+    expect(details).toHaveFocus();
+  });
+
+  it('leave the focus in a header', () => {
+    const { rerender } = render(
+      <DataTable columns={columnsWith('')} data={sampleRows} />,
+    );
+    const sort = screen.getByRole('button', { name: 'Sort by name' });
+    sort.focus();
+
+    rerender(<DataTable columns={columnsWith('Red team')} data={sampleRows} />);
+
+    expect(sort).toHaveFocus();
+  });
+});
 
 describe('DataTable loading states', () => {
   describe('count-loading state (approxRowCount=undefined + loading)', () => {

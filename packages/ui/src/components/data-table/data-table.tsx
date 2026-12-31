@@ -36,6 +36,7 @@ import {
   getSortedRowModel,
   useReactTable,
   type ColumnDef,
+  type ColumnDefTemplate,
   type Row,
   type ExpandedState,
   type RowSelectionState,
@@ -939,7 +940,7 @@ export function DataTable<TData, TValue = unknown>({
                   const utility = isUtilityCol(id, meta?.isAction);
                   const content = headerCell.isPlaceholder
                     ? null
-                    : flexRender(
+                    : columnContent(
                         headerCell.column.columnDef.header,
                         headerCell.getContext(),
                       );
@@ -1200,7 +1201,7 @@ export function DataTable<TData, TValue = unknown>({
                         const id = cell.column.id;
                         const size = cell.column.getSize();
                         const utility = isUtilityCol(id, meta?.isAction);
-                        const content = flexRender(
+                        const content = columnContent(
                           cell.column.columnDef.cell,
                           cell.getContext(),
                         );
@@ -1482,6 +1483,39 @@ export function DataTable<TData, TValue = unknown>({
         {footer && <div className="shrink-0 pt-4 empty:hidden">{footer}</div>}
       </div>
     </ErrorBoundaryBase>
+  );
+}
+
+/**
+ * What a column draws in one header or cell.
+ *
+ * `flexRender` makes a component of the column's own function. A list builds
+ * its columns anew when something they show arrives (the names of projects,
+ * another language), which hands over new functions, and React took every
+ * cell away and drew it again: an open row menu closed by itself, and the
+ * keyboard focus fell back to the page. This component stays the same one, so
+ * whatever is open or focused in it stays, too.
+ */
+function ColumnContent<TContext extends object>({
+  draw,
+  context,
+}: {
+  draw: (context: TContext) => ReactNode;
+  context: TContext;
+}) {
+  return draw(context);
+}
+
+/** `flexRender` through {@link ColumnContent}. A plain text stays a text, so
+ * an empty header is still told apart from one that says something. */
+function columnContent<TContext extends object>(
+  template: ColumnDefTemplate<TContext> | undefined,
+  context: TContext,
+): ReactNode {
+  return typeof template === 'function' ? (
+    <ColumnContent draw={template} context={context} />
+  ) : (
+    flexRender(template, context)
   );
 }
 
