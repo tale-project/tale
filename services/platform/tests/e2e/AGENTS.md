@@ -33,6 +33,8 @@ When a manual case earns automation, bring it here under these rules.
   [`helpers/forms.ts`](helpers/forms.ts)): its Save button is disabled while the
   request is still on its way, and a reload then cuts it off. The value is
   confirmed by reload-then-read (`reloadAndSettle`), never the transient toast.
+  A row is deleted when the dialog that asked has closed (`confirmInDialog`):
+  behind an open dialog `getByRole` finds nothing, so the row looks gone at once.
 - **Deterministic cleanup.** Delete created threads by id (`deleteThreadById`),
   never `.first()`. Restore any toggled setting/governance flag unconditionally.
 - **LLM assertions are mode-gated.** Assert canned content only under
@@ -47,7 +49,7 @@ When a manual case earns automation, bring it here under these rules.
 | [`helpers/chat.ts`](helpers/chat.ts)         | `sendNewThreadMessage`, `sendInOpenThread`, `waitForReplyComplete`, `expectCannedReply`, `deleteThreadById`, `fillComposer` |
 | [`helpers/providers.ts`](helpers/providers.ts) | `connectMockProvider` — the mock LLM as the org's AI provider, before a spec chats |
 | [`helpers/automations.ts`](helpers/automations.ts) | `uploadAutomationDraft`, `deleteAutomationRow`                                                         |
-| [`helpers/forms.ts`](helpers/forms.ts)       | `saveChanges`, `visibleSaveButton`, `reloadAndSettle`, `labelStart`                                     |
+| [`helpers/forms.ts`](helpers/forms.ts)       | `saveChanges`, `confirmInDialog`, `visibleSaveButton`, `reloadAndSettle`, `labelStart`                  |
 | [`helpers/totp.ts`](helpers/totp.ts)         | RFC-6238 codes for the 2FA flow                                                                         |
 | [`helpers/seed.ts`](helpers/seed.ts)         | backend-seeded starter-content names (the "Getting started" project)                                    |
 | [`helpers/env.ts`](helpers/env.ts)           | `BASE_URL`, `isMockLlmMode()`, `TIMEOUT`                                                                |

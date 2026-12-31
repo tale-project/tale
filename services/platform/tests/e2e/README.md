@@ -90,7 +90,7 @@ mock README for the boundary between fixture responses and real integration cove
 | [`helpers/automations.ts`](helpers/automations.ts) | Upload a workflow document as a draft, and delete an automation from its list row |
 | [`helpers/env.ts`](helpers/env.ts) | Base URL, mock-mode detection, and named timeout budgets |
 | [`helpers/chat.ts`](helpers/chat.ts) | Fill the composer, create a thread, wait for reply completion, and clean up by ID |
-| [`helpers/forms.ts`](helpers/forms.ts) | Save a form and wait for the server's answer; reload and wait for a stable form before checking persisted values |
+| [`helpers/forms.ts`](helpers/forms.ts) | Save a form, or confirm in a dialog, and wait for the server's answer; reload and wait for a stable form before checking persisted values |
 | [`helpers/i18n.ts`](helpers/i18n.ts) | Resolve visible labels from the English message catalog |
 | [`helpers/totp.ts`](helpers/totp.ts) | Generate test codes for two-factor authentication |
 

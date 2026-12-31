@@ -2,7 +2,11 @@ import { type Locator, type Page } from '@playwright/test';
 
 import { TIMEOUT } from '../helpers/env';
 import { test, expect } from '../helpers/fixtures';
-import { reloadAndSettle, saveChanges } from '../helpers/forms';
+import {
+  confirmInDialog,
+  reloadAndSettle,
+  saveChanges,
+} from '../helpers/forms';
 import { t } from '../helpers/i18n';
 
 /**
@@ -137,14 +141,7 @@ test.describe('settings depth — API keys', () => {
       name: t('settings.apiKeys.revokeKeyTitle'),
     });
     await expect(revokeDialog).toBeVisible({ timeout: TIMEOUT.VISIBLE });
-    // The confirm button shares the "Revoke key" label with the menu item, so
-    // scope it to the dialog to keep the locator unambiguous.
-    await revokeDialog
-      .getByRole('button', {
-        name: t('settings.apiKeys.revokeKey'),
-        exact: true,
-      })
-      .click();
+    await confirmInDialog(revokeDialog, t('settings.apiKeys.revokeKey'));
 
     // Gone from the list — restores the org to its key-less state.
     await expect(keyRow).toHaveCount(0, { timeout: TIMEOUT.VISIBLE });
@@ -311,11 +308,7 @@ test.describe('settings depth — teams', () => {
       name: t('settings.teams.deleteTeam'),
     });
     await expect(deleteDialog).toBeVisible({ timeout: TIMEOUT.VISIBLE });
-    // The confirm button defaults to common.actions.delete (same label as the
-    // menu item), so scope it to the dialog to keep the locator unambiguous.
-    await deleteDialog
-      .getByRole('button', { name: t('common.actions.delete'), exact: true })
-      .click();
+    await confirmInDialog(deleteDialog, t('common.actions.delete'));
 
     // Gone from the list — restores the org to its team-less state.
     await expect(teamRow).toHaveCount(0, { timeout: TIMEOUT.VISIBLE });

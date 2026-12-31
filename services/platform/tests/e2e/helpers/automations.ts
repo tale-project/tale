@@ -1,6 +1,7 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 
 import { TIMEOUT } from './env';
+import { confirmInDialog } from './forms';
 import { t } from './i18n';
 
 /**
@@ -70,8 +71,6 @@ export async function deleteAutomationRow(
     name: t('automations.detail.delete.title'),
   });
   await expect(deleteDialog).toBeVisible({ timeout: TIMEOUT.VISIBLE });
-  await deleteDialog
-    .getByRole('button', { name: t('common.actions.delete'), exact: true })
-    .click();
+  await confirmInDialog(deleteDialog, t('common.actions.delete'));
   await expect(row).not.toBeVisible({ timeout: TIMEOUT.VISIBLE });
 }

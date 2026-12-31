@@ -2,6 +2,7 @@ import { type Locator, type Page } from '@playwright/test';
 
 import { ENTITY_ID, TIMEOUT } from '../helpers/env';
 import { test, expect } from '../helpers/fixtures';
+import { confirmInDialog } from '../helpers/forms';
 import { t } from '../helpers/i18n';
 
 /**
@@ -126,10 +127,7 @@ test.describe('validation — project delete confirmation gating', () => {
       name: t('projects.settings.deleteDialogTitle'),
     });
     await expect(cleanupDialog).toBeVisible({ timeout: TIMEOUT.NAV });
-    await dialogButton(
-      cleanupDialog,
-      t('projects.settings.deleteSubmit'),
-    ).click();
+    await confirmInDialog(cleanupDialog, t('projects.settings.deleteSubmit'));
 
     await expect(
       page.getByRole('row').filter({ hasText: projectName }),

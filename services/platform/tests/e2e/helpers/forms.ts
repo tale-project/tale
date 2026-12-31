@@ -35,6 +35,23 @@ export async function saveChanges(page: Page, pathname: string): Promise<void> {
 }
 
 /**
+ * Confirm in `dialog` with its `button` and wait until the dialog has closed,
+ * which it does when the server has answered.
+ *
+ * While a dialog is open, the page behind it is hidden from `getByRole`. A row
+ * looks gone there the moment the button is clicked, before anything has been
+ * deleted, and a test that ends on that closes the page over its own request.
+ * What it meant to delete is still there for the next test.
+ */
+export async function confirmInDialog(
+  dialog: Locator,
+  button: string,
+): Promise<void> {
+  await dialog.getByRole('button', { name: button, exact: true }).click();
+  await expect(dialog).toBeHidden({ timeout: TIMEOUT.PERSIST });
+}
+
+/**
  * Save→reload→assert helper. The old depth specs reloaded and immediately
  * asserted a field, which raced the post-reload skeleton (false pass) or the
  * backend commit (false fail), and they keyed success off the transient success

@@ -2,7 +2,11 @@ import { type Locator, type Page } from '@playwright/test';
 
 import { ENTITY_ID, TIMEOUT } from '../helpers/env';
 import { test, expect } from '../helpers/fixtures';
-import { reloadAndSettle, saveChanges } from '../helpers/forms';
+import {
+  confirmInDialog,
+  reloadAndSettle,
+  saveChanges,
+} from '../helpers/forms';
 import { t } from '../helpers/i18n';
 
 /**
@@ -54,14 +58,7 @@ async function deleteProject(
   organizationId: string,
   name: string,
 ): Promise<void> {
-  // The rows are drawn once more when the team names have arrived, which closes
-  // a menu or a dialog that opened from one of them before.
-  const teamNames = page.waitForResponse(
-    (response) =>
-      new URL(response.url()).pathname === '/api/app/teams/directory',
-  );
   await page.goto(`/dashboard/${organizationId}/projects`);
-  await (await teamNames).finished();
   const row = page.getByRole('row').filter({ hasText: name });
   await expect(row).toBeVisible({ timeout: TIMEOUT.VISIBLE });
   await row.getByRole('button', { name: t('common.actions.openMenu') }).click();
@@ -73,9 +70,7 @@ async function deleteProject(
     name: t('projects.settings.deleteDialogTitle'),
   });
   await expect(deleteDialog).toBeVisible({ timeout: TIMEOUT.VISIBLE });
-  await deleteDialog
-    .getByRole('button', { name: t('projects.settings.deleteSubmit') })
-    .click();
+  await confirmInDialog(deleteDialog, t('projects.settings.deleteSubmit'));
   await expect(page.getByRole('row').filter({ hasText: name })).toHaveCount(0, {
     timeout: TIMEOUT.PERSIST,
   });

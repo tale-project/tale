@@ -1,6 +1,7 @@
 import { E2E_PASSWORD, newPersonContext, signInViaApi } from '../helpers/auth';
 import { ENTITY_ID, TIMEOUT } from '../helpers/env';
 import { test, expect } from '../helpers/fixtures';
+import { confirmInDialog } from '../helpers/forms';
 import { t } from '../helpers/i18n';
 
 /**
@@ -259,9 +260,7 @@ test('return loop: assigning a task notifies and calls back the assignee', async
     name: t('projects.settings.deleteDialogTitle'),
   });
   await expect(deleteDialog).toBeVisible({ timeout: TIMEOUT.VISIBLE });
-  await deleteDialog
-    .getByRole('button', { name: t('projects.settings.deleteSubmit') })
-    .click();
+  await confirmInDialog(deleteDialog, t('projects.settings.deleteSubmit'));
   await expect(
     page.getByRole('row').filter({ hasText: projectName }),
   ).toHaveCount(0, { timeout: TIMEOUT.PERSIST });
