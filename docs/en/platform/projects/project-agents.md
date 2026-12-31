@@ -126,7 +126,7 @@ A task’s next run goes back to the worker it last worked in when that worker i
 
 Each task keeps its clones, checkouts and scratch files in a directory of its own in the worker’s workspace, which the agent’s instructions name. When a run starts, its worker deletes the directories of tasks that are done, cancelled, archived or deleted, or that have not changed for 7 days: at most five at a time, while the run goes on. It never deletes the directory of the run’s own task or of a task with a queued or running run. A worker that is busy every hour therefore does not fill the server’s disk with the checkouts of finished tasks; what must outlive a task belongs on its branch or among its deliverables.
 
-On OpenCode, the worker also keeps the conversations of each task in a file of their own, so a long task never takes the room the next one needs. It deletes that file once the task is done, cancelled, archived or deleted, or has not changed for 30 days. If you take the task up again after that, the agent starts a fresh conversation from its description, discussion, attachments and deliverables.
+On OpenCode, the worker also keeps the conversations of each task in a file of their own, so a long task never takes the room the next one needs. It deletes that file once the task is done, cancelled, archived or deleted, or has not changed for 30 days. If you take the task up again after that, the agent starts a fresh conversation from its description, discussion, attachments and deliverables. It also does so once a conversation has grown too large to continue, for example on a task it has worked every day for months.
 
 ## Share the sandbox host during heavy work {#heavy-phases}
 

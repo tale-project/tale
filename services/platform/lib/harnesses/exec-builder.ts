@@ -329,7 +329,7 @@ export function stagedInstructionsPathForExec(
 const CONVERSATION_RE = /^[A-Za-z0-9_-]{1,128}$/;
 
 /** The name of the file a harness keeps one family's conversations in. */
-export function conversationStoreFile(
+function conversationStoreFile(
   store: ConversationStoreFacts,
   conversation: string,
 ): string {

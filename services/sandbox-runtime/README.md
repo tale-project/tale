@@ -498,7 +498,8 @@ on no turn of the workspace would start. The platform therefore names a file
 per task, and per agent step of an automation run, in `OPENCODE_DB`
 (`conversationStore` in the harness's `harness.yml`), and a task run's start
 deletes the files of closed tasks. A conversation begun in `opencode.db` goes
-on there.
+on there. One whose file has outgrown 384 MiB is not continued: the turn starts
+a fresh one in an empty file.
 
 ### A workspace's own agent configuration
 

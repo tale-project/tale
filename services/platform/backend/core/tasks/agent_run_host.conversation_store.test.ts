@@ -106,10 +106,14 @@ vi.mock(
     sessionPutExecCheckpoint: async () => undefined,
     sessionCancelExec: async () => true,
     sessionExecStatus: async () => ({ state: 'exited', exitCode: 0 }),
-    sessionDeleteFiles: async (_: string, paths: string[]) => ({
-      deleted: paths,
-      skipped: [],
-    }),
+    sessionDeleteFiles: async (_: string, paths: string[]) => {
+      for (const path of paths) {
+        const name = path.slice(path.lastIndexOf('/') + 1);
+        io.files.delete(name);
+        io.full.delete(name);
+      }
+      return { deleted: paths, skipped: [] };
+    },
     sessionStageFiles: async () => ({ staged: [], skipped: [] }),
     sessionListFiles: async (_: string, dir: string) =>
       dir === '/agent/.runtime/home/.local/share/opencode'
@@ -320,6 +324,20 @@ describe('the conversations of an agent that works task after task', () => {
       });
     },
   );
+
+  it('start afresh in an empty file once one task alone has filled its own [TASK-R102]', async () => {
+    await turn('task-1');
+    const full = io.turns[0]?.conversation ?? '';
+    // A limit lower than the size a turn still goes on in: only the failed
+    // start tells.
+    io.full.add('conversation-task-1.db');
+    await turn('task-1', { resume: full });
+    expect(io.turns[1]).toMatchObject({
+      file: 'conversation-task-1.db',
+      resumed: false,
+    });
+    expect(io.files.get('conversation-task-1.db')).toHaveLength(1);
+  });
 
   it('survive a comment that restarts the turn [TASK-R102]', async () => {
     await turn('task-1');

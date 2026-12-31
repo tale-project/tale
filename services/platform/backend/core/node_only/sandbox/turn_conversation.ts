@@ -14,12 +14,13 @@ import { createHash } from 'node:crypto';
 
 import type { ConversationStoreFacts } from '@tale/shared/schemas/providers';
 
-import {
-  conversationOfStoreFile,
-  conversationStoreFile,
-} from '../../../../lib/harnesses/exec-builder';
+import { conversationOfStoreFile } from '../../../../lib/harnesses/exec-builder';
 import { loadHarnesses } from '../../lib/providers/load_system_config';
-import { sessionListFiles } from './helpers/session_client';
+import {
+  sessionDeleteFiles,
+  sessionListFiles,
+  type SessionFsEntry,
+} from './helpers/session_client';
 
 /** The name of a conversation family, made of what its lane calls it: a
  * task's id, or an agent step's path in its run (`review[0:1]/book`). A name
@@ -43,20 +44,36 @@ export interface TurnConversation {
 }
 
 /**
- * Where a turn finds the conversation it is to continue. A handle is found
- * only in the file its conversation was begun in, and one begun before its
- * family had a file is in the file the workspace shared. The family's own
- * file tells the two apart: every conversation begun since is in it, so while
- * it does not exist, the handle is from before, and the turn goes on in the
- * shared file. With neither file there is nothing to continue, and the turn
- * starts afresh, as for any lost handle.
- *
- * Asked at each start that resumes and never remembered: only the files
- * themselves stay true across a clean-up, a rollback and a server of the
- * release before. Best-effort: a listing that fails is logged and leaves the
- * handle in the family's own file, where all but the oldest are.
+ * The largest file a turn still goes on in: three quarters of the largest one
+ * a sandbox may write (`SANDBOX_AGENT_FSIZE_BYTES`, 512 MiB unless
+ * configured), which leaves the turn 128 MiB to write. A task that is worked
+ * for weeks, a standing role's above all, resumes one conversation each time
+ * and would fill a file of its own as surely as a shared one. Under a lower
+ * limit the file fills first: the resumed start then fails at once, and the
+ * run starts afresh the same way.
  */
-export async function locateTurnConversation(args: {
+const CONTINUED_FILE_MAX_BYTES = 384 * 1024 * 1024;
+
+/**
+ * Where a turn finds the conversation it is to continue, or an empty file to
+ * begin one in.
+ *
+ * A handle is found only in the file its conversation was begun in, and one
+ * begun before its family had a file is in the file the workspace shared. The
+ * family's own file tells the two apart: every conversation begun since is in
+ * it, so while it does not exist, the handle is from before, and the turn goes
+ * on in the shared file. With neither file, or one too large to go on in
+ * ({@link CONTINUED_FILE_MAX_BYTES}), the turn starts afresh, as for any lost
+ * handle. A turn that starts afresh finds nothing left of its family: only
+ * the latest conversation is ever continued, so what an earlier one wrote
+ * would take room for nobody.
+ *
+ * Asked at each start and never remembered: only the files themselves stay
+ * true across a clean-up, a rollback and a server of the release before.
+ * Best-effort: a listing that fails is logged and leaves the handle in the
+ * family's own file, where all but the oldest are.
+ */
+export async function prepareTurnConversation(args: {
   sessionId: string;
   harness: string;
   /** What the lane calls the family; see {@link conversationName}. */
@@ -64,28 +81,71 @@ export async function locateTurnConversation(args: {
   resume?: string;
 }): Promise<TurnConversation> {
   const conversation = conversationName(args.family);
-  if (args.resume === undefined) return { conversation };
-  const own = { conversation, resume: args.resume };
+  const continued = {
+    conversation,
+    ...(args.resume !== undefined ? { resume: args.resume } : {}),
+  };
   const store = loadHarnesses().find((h) => h.slug === args.harness)?.exec
     .conversationStore;
-  if (store === undefined) return own;
-  let names: Set<string>;
+  if (store === undefined) return continued;
+  let entries: SessionFsEntry[];
   try {
-    const entries = await sessionListFiles(args.sessionId, folderOf(store));
-    names = new Set((entries ?? []).map((entry) => entry.name));
+    entries = (await sessionListFiles(args.sessionId, folderOf(store))) ?? [];
   } catch (err) {
     console.warn(
       `[harness-turn] ${args.sessionId}: the conversations of ${args.harness} could not be listed; continuing in the turn's own:`,
       err,
     );
-    return own;
+    return continued;
   }
-  if (names.has(conversationStoreFile(store, conversation))) return own;
-  if (names.has(store.sharedFile)) return { ...own, inSharedStore: true };
-  console.warn(
-    `[harness-turn] ${args.sessionId}: the conversation this turn was to continue is no longer in the workspace — starting afresh`,
+  const own = entries.filter(
+    ({ name }) => conversationOfStoreFile(store, name) === conversation,
   );
+  if (args.resume !== undefined) {
+    const files =
+      own.length > 0
+        ? own
+        : entries.filter(
+            ({ name }) =>
+              name === store.sharedFile ||
+              name.startsWith(`${store.sharedFile}-`),
+          );
+    const bytes = Math.max(...files.map(({ size }) => size));
+    if (files.length > 0 && bytes <= CONTINUED_FILE_MAX_BYTES) {
+      return own.length > 0 ? continued : { ...continued, inSharedStore: true };
+    }
+    console.warn(
+      `[harness-turn] ${args.sessionId}: the conversation this turn was to continue ${files.length === 0 ? 'is no longer in the workspace' : `has filled its file (${bytes} bytes)`} — starting afresh`,
+    );
+  }
+  if (own.length > 0) {
+    await removeConversationFiles(
+      args.sessionId,
+      own.map(({ name }) => `${folderOf(store)}/${name}`),
+    );
+  }
   return { conversation };
+}
+
+/** Best-effort: what cannot be removed is logged, and the turn starts beside
+ * it. */
+async function removeConversationFiles(
+  sessionId: string,
+  paths: string[],
+): Promise<void> {
+  try {
+    const { skipped } = await sessionDeleteFiles(sessionId, paths);
+    for (const { path, reason } of skipped) {
+      console.warn(
+        `[harness-turn] ${sessionId}: the earlier conversation's file ${path} could not be removed: ${reason}`,
+      );
+    }
+  } catch (err) {
+    console.warn(
+      `[harness-turn] ${sessionId}: removing the earlier conversation's files failed (continuing):`,
+      err,
+    );
+  }
 }
 
 function folderOf(store: ConversationStoreFacts): string {

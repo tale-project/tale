@@ -121,7 +121,7 @@ import {
   readReserveTurnBudgetResult,
   TurnBudgetExceededError,
 } from '../node_only/sandbox/turn_budget';
-import { locateTurnConversation } from '../node_only/sandbox/turn_conversation';
+import { prepareTurnConversation } from '../node_only/sandbox/turn_conversation';
 import {
   resolveConfinedTurnEnv,
   resolveTurnEquipmentEnv,
@@ -1492,7 +1492,7 @@ export async function startTaskAgentTurnImpl(
       }
       // The task is the conversation's family: a worker serves task after
       // task, and each keeps its conversations to itself.
-      const conversation = await locateTurnConversation({
+      const conversation = await prepareTurnConversation({
         sessionId: args.sessionId,
         harness: args.harness,
         family: args.taskId,
@@ -1813,7 +1813,7 @@ export async function startTaskAgentTurnImpl(
               : {}),
           });
 
-      // Everything of the exec except the prompt/resume pair, shared by the
+      // Everything of the exec except the prompt and its conversation, shared by the
       // resume attempt and its same-execId fresh fallback so the two can
       // never drift.
       const execBase = {
@@ -1822,7 +1822,6 @@ export async function startTaskAgentTurnImpl(
         ...modelLimits,
         serving: prepared.serving,
         instructions,
-        conversation: conversation.conversation,
         execId: args.execId,
         // Always mounted: the knowledge pair rides the bridge, so every
         // task turn gets the shim even when the agent has no connectors.
@@ -1906,6 +1905,12 @@ export async function startTaskAgentTurnImpl(
             harness: args.harness,
             start: buildExternalTurnExec({
               ...execBase,
+              // In an empty file: a full one is among what fails a launch.
+              ...(await prepareTurnConversation({
+                sessionId: args.sessionId,
+                harness: args.harness,
+                family: args.taskId,
+              })),
               prompt: prompts.fresh,
             }),
             onText: progress.onText,
@@ -3007,7 +3012,7 @@ export async function steerTaskAgentTurnImpl(
     // to the fresh-restart branch below. So does a harness the platform
     // never resumes (Gemini CLI): the comment reaches it on a fresh
     // conversation over the rebuilt brief.
-    const conversation = await locateTurnConversation({
+    const conversation = await prepareTurnConversation({
       sessionId: args.sessionId,
       harness: args.harness,
       family: args.taskId,

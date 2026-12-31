@@ -7,63 +7,83 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+const MIB = 1024 * 1024;
+
 const io = vi.hoisted(() => ({
-  /** The names OpenCode's data folder lists; null when there is none. */
-  names: null as string[] | null,
+  /** The sizes OpenCode's data folder lists, by name; null when there is
+   * none. */
+  files: null as Record<string, number> | null,
   listed: [] as Array<{ sessionId: string; dir: string }>,
+  deleted: [] as string[][],
   failure: undefined as Error | undefined,
+  removalFailure: undefined as Error | undefined,
 }));
 
 vi.mock('./helpers/session_client', () => ({
   sessionListFiles: async (sessionId: string, dir: string) => {
     io.listed.push({ sessionId, dir });
     if (io.failure !== undefined) throw io.failure;
-    return (
-      io.names?.map((name, index) => ({
-        name,
-        type: name === 'log' ? 'dir' : 'file',
-        size: 1,
-        mtimeMs: index,
-      })) ?? null
-    );
+    return io.files === null
+      ? null
+      : Object.entries(io.files).map(([name, size], index) => ({
+          name,
+          type: name === 'log' ? 'dir' : 'file',
+          size,
+          mtimeMs: index,
+        }));
+  },
+  sessionDeleteFiles: async (_sessionId: string, paths: string[]) => {
+    io.deleted.push(paths);
+    if (io.removalFailure !== undefined) throw io.removalFailure;
+    return { deleted: paths, skipped: [] };
   },
 }));
 
-const { conversationName, listKeptConversations, locateTurnConversation } =
+const { conversationName, listKeptConversations, prepareTurnConversation } =
   await import('./turn_conversation');
 
+const FOLDER = '/agent/.runtime/home/.local/share/opencode';
 const TURN = {
   sessionId: 'pa-scribe',
   harness: 'opencode',
   family: 'task-1',
 } as const;
+const RESUMED = { ...TURN, resume: 'ses_1' };
 
 beforeEach(() => {
-  io.names = null;
+  io.files = null;
   io.listed = [];
+  io.deleted = [];
   io.failure = undefined;
+  io.removalFailure = undefined;
   vi.spyOn(console, 'warn').mockImplementation(() => {});
 });
 
 describe('where a turn finds the conversation it continues', () => {
   it('is its family’s own file once that exists', async () => {
-    io.names = ['log', 'opencode.db', 'conversation-task-1.db'];
-    expect(await locateTurnConversation({ ...TURN, resume: 'ses_1' })).toEqual({
+    io.files = {
+      log: 0,
+      'opencode.db': 512 * MIB,
+      'conversation-task-1.db': 384 * MIB,
+      'conversation-task-1.db-wal': MIB,
+    };
+    expect(await prepareTurnConversation(RESUMED)).toEqual({
       conversation: 'task-1',
       resume: 'ses_1',
     });
-    expect(io.listed).toEqual([
-      {
-        sessionId: 'pa-scribe',
-        dir: '/agent/.runtime/home/.local/share/opencode',
-      },
-    ]);
+    expect(io.listed).toEqual([{ sessionId: 'pa-scribe', dir: FOLDER }]);
+    expect(io.deleted).toEqual([]);
   });
 
   it('is the shared file for a handle from before the family had one', async () => {
     // Another task has moved on already; this one has not.
-    io.names = ['log', 'opencode.db', 'conversation-task-2.db'];
-    expect(await locateTurnConversation({ ...TURN, resume: 'ses_1' })).toEqual({
+    io.files = {
+      log: 0,
+      'opencode.db': 300 * MIB,
+      'opencode.db-wal': 4 * MIB,
+      'conversation-task-2.db': 1,
+    };
+    expect(await prepareTurnConversation(RESUMED)).toEqual({
       conversation: 'task-1',
       resume: 'ses_1',
       inSharedStore: true,
@@ -71,21 +91,28 @@ describe('where a turn finds the conversation it continues', () => {
   });
 
   it.each([
-    ['neither file is there', ['log', 'conversation-task-2.db']],
+    ['neither file is there', { log: 0, 'conversation-task-2.db': 1 }],
     ['OpenCode never ran in the workspace', null],
-  ])('is nowhere, and the turn starts afresh, when %s', async (_, names) => {
-    io.names = names;
-    expect(await locateTurnConversation({ ...TURN, resume: 'ses_1' })).toEqual({
+    ['the shared file is too large to go on in', { 'opencode.db': 512 * MIB }],
+    [
+      'what the shared file has yet to take in is',
+      { 'opencode.db': 1, 'opencode.db-wal': 385 * MIB },
+    ],
+  ])('is nowhere, and the turn starts afresh, when %s', async (_, files) => {
+    io.files = files;
+    expect(await prepareTurnConversation(RESUMED)).toEqual({
       conversation: 'task-1',
     });
     expect(console.warn).toHaveBeenCalledWith(
       expect.stringContaining('starting afresh'),
     );
+    // The shared file holds other tasks' conversations: it is not touched.
+    expect(io.deleted).toEqual([]);
   });
 
   it('stays the family’s own when the workspace cannot be listed', async () => {
     io.failure = new Error('sandbox session files list failed (502)');
-    expect(await locateTurnConversation({ ...TURN, resume: 'ses_1' })).toEqual({
+    expect(await prepareTurnConversation(RESUMED)).toEqual({
       conversation: 'task-1',
       resume: 'ses_1',
     });
@@ -95,18 +122,58 @@ describe('where a turn finds the conversation it continues', () => {
     );
   });
 
-  it('costs a fresh turn, and a harness without such a file, no look', async () => {
-    expect(await locateTurnConversation(TURN)).toEqual({
-      conversation: 'task-1',
-    });
+  it('costs a harness without such a file no look', async () => {
     expect(
-      await locateTurnConversation({
+      await prepareTurnConversation({
         ...TURN,
         harness: 'claude-code',
         resume: 'b2e1',
       }),
     ).toEqual({ conversation: 'task-1', resume: 'b2e1' });
     expect(io.listed).toEqual([]);
+  });
+});
+
+describe('the file a turn starts afresh in', () => {
+  const own = {
+    'conversation-task-1.db': MIB,
+    'conversation-task-1.db-shm': 1,
+    'conversation-task-1.db-wal': MIB,
+  };
+  const ownPaths = Object.keys(own).map((name) => `${FOLDER}/${name}`);
+
+  it('is empty: what an earlier conversation of the family wrote is gone, and nobody else’s', async () => {
+    io.files = { 'opencode.db': 1, ...own, 'conversation-task-12.db': 1 };
+    expect(await prepareTurnConversation(TURN)).toEqual({
+      conversation: 'task-1',
+    });
+    expect(io.deleted).toEqual([ownPaths]);
+  });
+
+  it.each(['conversation-task-1.db', 'conversation-task-1.db-wal'])(
+    'replaces a conversation that has filled %s, before a turn can meet the limit [TASK-R102]',
+    async (name) => {
+      io.files = { ...own, [name]: 384 * MIB + 1 };
+      expect(await prepareTurnConversation(RESUMED)).toEqual({
+        conversation: 'task-1',
+      });
+      expect(io.deleted).toEqual([ownPaths]);
+      expect(console.warn).toHaveBeenCalledWith(
+        expect.stringContaining(`has filled its file (${384 * MIB + 1} bytes)`),
+      );
+    },
+  );
+
+  it('is started in even where the old one could not be removed', async () => {
+    io.files = { ...own };
+    io.removalFailure = new Error('sandbox session files delete failed (502)');
+    expect(await prepareTurnConversation(TURN)).toEqual({
+      conversation: 'task-1',
+    });
+    expect(console.warn).toHaveBeenCalledWith(
+      expect.stringContaining('continuing'),
+      io.removalFailure,
+    );
   });
 });
 
@@ -131,32 +198,31 @@ describe('the name of a conversation family', () => {
 
 describe('whose conversations a workspace keeps', () => {
   it('names each family once, with the files its database keeps beside it', async () => {
-    io.names = [
-      'log',
-      'opencode.db',
-      'opencode.db-wal',
-      'conversation-task-1.db',
-      'conversation-task-2.db',
-      'conversation-task-1.db-shm',
-      'conversation-task-1.db-wal',
-      'conversation-task-1.dbx',
-      'conversation-.db',
-      'notes.txt',
-    ];
-    const folder = '/agent/.runtime/home/.local/share/opencode';
+    io.files = {
+      log: 0,
+      'opencode.db': 1,
+      'opencode.db-wal': 1,
+      'conversation-task-1.db': 1,
+      'conversation-task-2.db': 1,
+      'conversation-task-1.db-shm': 1,
+      'conversation-task-1.db-wal': 1,
+      'conversation-task-1.dbx': 1,
+      'conversation-.db': 1,
+      'notes.txt': 1,
+    };
     expect(await listKeptConversations('pa-scribe')).toEqual([
       {
         conversation: 'task-1',
         paths: [
-          `${folder}/conversation-task-1.db`,
-          `${folder}/conversation-task-1.db-shm`,
-          `${folder}/conversation-task-1.db-wal`,
+          `${FOLDER}/conversation-task-1.db`,
+          `${FOLDER}/conversation-task-1.db-shm`,
+          `${FOLDER}/conversation-task-1.db-wal`,
         ],
         mtimeMs: 6,
       },
       {
         conversation: 'task-2',
-        paths: [`${folder}/conversation-task-2.db`],
+        paths: [`${FOLDER}/conversation-task-2.db`],
         mtimeMs: 4,
       },
     ]);

@@ -445,7 +445,7 @@ export function buildExternalTurnExec(args: {
   instructions: string;
   prompt: string;
   /** The conversation family the turn works for, and where the one it
-   * resumes is kept (`locateTurnConversation`). Every lane names it: without
+   * resumes is kept (`prepareTurnConversation`). Every lane names it: without
    * it, a harness that keeps one file per family falls back to the file the
    * whole workspace shares. */
   conversation?: string;

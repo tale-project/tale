@@ -109,7 +109,7 @@ import {
   readReserveTurnBudgetResult,
   TurnBudgetExceededError,
 } from '../node_only/sandbox/turn_budget';
-import { locateTurnConversation } from '../node_only/sandbox/turn_conversation';
+import { prepareTurnConversation } from '../node_only/sandbox/turn_conversation';
 import { resolveTurnEquipmentEnv } from '../node_only/sandbox/turn_equipment';
 import { settleTurnKey } from '../node_only/sandbox/turn_key_settlement';
 import { BROKER_RATE_LIMIT_COOLDOWN_MS } from '../provider_credentials/broker_pool';
@@ -1772,7 +1772,7 @@ export async function startWorkflowAgentTurnImpl(
 
       // The step is the conversation's family: the run's other steps work in
       // the same workspace, each in conversations of its own.
-      const conversation = await locateTurnConversation({
+      const conversation = await prepareTurnConversation({
         sessionId: args.sessionId,
         harness: args.harness,
         family: args.nodeId,
@@ -2548,7 +2548,7 @@ export async function resumeWorkflowAgentTurnWithAnswerImpl(
       // already). With a handle, the answer alone is the next message. A
       // harness the platform never resumes (Gemini CLI) takes the fresh
       // path even when the asking turn announced one.
-      const conversation = await locateTurnConversation({
+      const conversation = await prepareTurnConversation({
         sessionId,
         harness: agent.harness,
         family: ask.nodeId,

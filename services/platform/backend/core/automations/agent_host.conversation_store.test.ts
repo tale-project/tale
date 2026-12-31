@@ -36,6 +36,10 @@ vi.mock(
     >()),
     sessionListFiles: async () =>
       io.names.map((name) => ({ name, type: 'file', size: 1, mtimeMs: 1 })),
+    sessionDeleteFiles: async (_: string, paths: string[]) => ({
+      deleted: paths,
+      skipped: [],
+    }),
   }),
 );
 vi.mock('../lib/providers/agent_serving', () => ({
