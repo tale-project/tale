@@ -3,8 +3,8 @@ import {
   AdaptiveHeaderTitle,
 } from '@tale/ui/adaptive-header';
 import { PageLayout } from '@tale/ui/page-layout';
-import { useIsMobile } from '@tale/ui/use-is-mobile';
-import { Navigate, createFileRoute } from '@tanstack/react-router';
+import { isMobileViewport, useIsMobile } from '@tale/ui/use-is-mobile';
+import { Navigate, createFileRoute, redirect } from '@tanstack/react-router';
 
 import { SidebarSearchTrigger } from '@/app/components/layout/app-sidebar/sidebar-search-trigger';
 import { HomeNavigator } from '@/app/features/home/components/home-panel';
@@ -22,6 +22,18 @@ export const Route = createFileRoute('/dashboard/$id/home')({
   head: () => ({
     meta: seo('home'),
   }),
+  // Before the screen is drawn, in the same navigation: drawn first, it stayed
+  // up until the chat had loaded and could send on once more, over the head of
+  // whoever had clicked elsewhere meanwhile.
+  beforeLoad: ({ params }) => {
+    if (isMobileViewport()) return;
+    throw redirect({
+      to: '/dashboard/$id/chat',
+      params: { id: params.id },
+      search: { new: true },
+      replace: true,
+    });
+  },
   component: HomeScreen,
 });
 
@@ -30,6 +42,7 @@ function HomeScreen() {
   const { t } = useT('home');
   const isMobile = useIsMobile();
 
+  // For a window that grows while the list is open.
   if (!isMobile) {
     return (
       <Navigate

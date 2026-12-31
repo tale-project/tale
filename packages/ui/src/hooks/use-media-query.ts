@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 
-function readInitial(query: string): boolean {
+/** What the query answers now; `false` where `matchMedia` cannot say. */
+export function matchesMediaQuery(query: string): boolean {
   if (typeof window === 'undefined' || !window.matchMedia) return false;
   return window.matchMedia(query).matches;
 }
@@ -15,7 +16,9 @@ function readInitial(query: string): boolean {
  * Re-renders when the query's match state changes.
  */
 export function useMediaQuery(query: string): boolean {
-  const [matches, setMatches] = useState<boolean>(() => readInitial(query));
+  const [matches, setMatches] = useState<boolean>(() =>
+    matchesMediaQuery(query),
+  );
 
   useEffect(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return undefined;

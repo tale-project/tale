@@ -1,5 +1,5 @@
-import { useIsMobile } from '@tale/ui/use-is-mobile';
-import { createFileRoute, useNavigate } from '@tanstack/react-router';
+import { isMobileViewport, useIsMobile } from '@tale/ui/use-is-mobile';
+import { createFileRoute, redirect, useNavigate } from '@tanstack/react-router';
 import { useEffect } from 'react';
 
 import { SettingsSectionList } from '@/app/features/settings/components/settings-section-list';
@@ -7,6 +7,15 @@ import { useSettingsMenuGroups } from '@/app/features/settings/components/use-se
 import { useT } from '@/lib/i18n/client';
 
 export const Route = createFileRoute('/dashboard/$id/settings/personal')({
+  // Before the page is drawn, as the Settings index does and for its reason.
+  beforeLoad: ({ params }) => {
+    if (isMobileViewport()) return;
+    throw redirect({
+      to: '/dashboard/$id/settings/account',
+      params: { id: params.id },
+      replace: true,
+    });
+  },
   component: PersonalSettingsIndex,
 });
 
@@ -22,6 +31,7 @@ function PersonalSettingsIndex() {
   const navigate = useNavigate();
   const { t: tNav } = useT('navigation');
 
+  // For a window that grows while the list is open.
   useEffect(() => {
     if (!isMobile) {
       void navigate({

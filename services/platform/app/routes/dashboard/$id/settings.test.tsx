@@ -7,12 +7,15 @@ import {
   createRoute,
   createRouter,
 } from '@tanstack/react-router';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { enMessages } from '@/tests/utils/messages';
 import { act, render, screen, waitFor, within } from '@/tests/utils/render';
 
+import { Route as HomeRoute } from './home';
 import { Route } from './settings';
+import { Route as IndexRoute } from './settings/index';
+import { Route as PersonalRoute } from './settings/personal';
 
 vi.mock('@/app/hooks/use-ability', () => ({
   useAbility: () => ({ can: () => true, cannot: () => false }),
@@ -211,4 +214,97 @@ describe('Settings page switch', () => {
     expect(frame.scrollTop).toBe(240);
     expect(pageHeading()).toHaveTextContent(requestsTitle);
   });
+});
+
+/**
+ * The lists a phone opens. A computer has them beside the page already, so it
+ * goes on to the first page before they are drawn: drawn first, they stayed up
+ * while that page loaded, and sent on whoever had clicked elsewhere by then.
+ */
+describe('A list that only a phone opens', () => {
+  /** What the real route does before it loads, for a tree of this test. */
+  const stepOf = (route: { options: { beforeLoad?: unknown } }) =>
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the three take the params alone, which this tree has as well
+    route.options.beforeLoad as (step: { params: { id: string } }) => void;
+
+  function open(initialPath: string, phone: boolean) {
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn((query: string) => ({
+        matches: phone && query === '(max-width: 767px)',
+        media: query,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      })),
+    );
+    const drawn = vi.fn();
+    function List() {
+      drawn();
+      return <p>The list</p>;
+    }
+    const Page = () => <p>The page</p>;
+    const root = createRootRoute({ component: Outlet });
+    const dashboard = createRoute({
+      getParentRoute: () => root,
+      path: '/dashboard/$id',
+      component: Outlet,
+    });
+    const settings = createRoute({
+      getParentRoute: () => dashboard,
+      path: 'settings',
+      beforeLoad: stepOf(IndexRoute),
+      component: List,
+    });
+    const personal = createRoute({
+      getParentRoute: () => dashboard,
+      path: 'settings/personal',
+      beforeLoad: stepOf(PersonalRoute),
+      component: List,
+    });
+    const home = createRoute({
+      getParentRoute: () => dashboard,
+      path: 'home',
+      beforeLoad: stepOf(HomeRoute),
+      component: List,
+    });
+    const account = createRoute({
+      getParentRoute: () => dashboard,
+      path: 'settings/account',
+      component: Page,
+    });
+    const chat = createRoute({
+      getParentRoute: () => dashboard,
+      path: 'chat',
+      component: Page,
+    });
+    const router = createRouter({
+      routeTree: root.addChildren([
+        dashboard.addChildren([settings, personal, home, account, chat]),
+      ]),
+      history: createMemoryHistory({ initialEntries: [initialPath] }),
+    });
+    render(<RouterProvider router={router} />);
+    return { drawn, router };
+  }
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each([
+    ['settings', '/dashboard/org-1/settings/account'],
+    ['settings/personal', '/dashboard/org-1/settings/account'],
+    ['home', '/dashboard/org-1/chat?new=true'],
+  ])('takes a computer from %s to %s, undrawn', async (path, target) => {
+    const { drawn, router } = open(`/dashboard/org-1/${path}`, false);
+    expect(await screen.findByText('The page')).toBeInTheDocument();
+    expect(router.state.location.href).toBe(target);
+    expect(drawn).not.toHaveBeenCalled();
+  });
+
+  it.each(['settings', 'settings/personal', 'home'])(
+    'stays on %s on a phone',
+    async (path) => {
+      const { router } = open(`/dashboard/org-1/${path}`, true);
+      expect(await screen.findByText('The list')).toBeInTheDocument();
+      expect(router.state.location.pathname).toBe(`/dashboard/org-1/${path}`);
+    },
+  );
 });

@@ -1,4 +1,4 @@
-import { useMediaQuery } from './use-media-query';
+import { matchesMediaQuery, useMediaQuery } from './use-media-query';
 
 /** Tailwind `md` breakpoint lower bound — below this is the mobile layout. */
 const MOBILE_QUERY = '(max-width: 767px)';
@@ -15,4 +15,12 @@ const MOBILE_QUERY = '(max-width: 767px)';
  */
 export function useIsMobile(): boolean {
   return useMediaQuery(MOBILE_QUERY);
+}
+
+/**
+ * The answer of `useIsMobile` at this moment, outside a component: for a route
+ * that only a phone draws, which sends a computer on before it loads.
+ */
+export function isMobileViewport(): boolean {
+  return matchesMediaQuery(MOBILE_QUERY);
 }
