@@ -287,9 +287,10 @@ verified local hits can skip provisioning while still running its normal Turbo c
 The probe and verdict disable archive eviction to keep those hits available. See [the CI scheduling guide](../CI.md).
 
 Web E2E's SEO step runs the workspace script directly against its browser-tested build:
-release fetching rewrites a tracked snapshot, so another Turbo prerequisite invocation
-would rebuild different bytes. Historical candidates keep forced, uncached static builds
-because their browser configs can predate preview reuse and overwrite prerendered HTML.
+the build of an older candidate fetches the releases into a tracked snapshot, so another
+Turbo prerequisite invocation would rebuild different bytes. Historical candidates keep
+forced, uncached static builds because their browser configs can predate preview reuse and
+overwrite prerendered HTML.
 
 E2E pull requests first compute a fail-closed platform, web, docs and session-manager service scope;
 candidates, nightly and manual runs select every service. Candidate receipts require

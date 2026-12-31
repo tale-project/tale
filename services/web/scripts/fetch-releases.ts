@@ -10,7 +10,7 @@
  * is not part of the contract and only the generated content matters.
  * `TALE_RELEASES_SNAPSHOT=committed` keeps the committed snapshot and calls
  * nothing (`lib/releases/snapshot.ts`).
- * Wired into `build` before prerender.
+ * The site's image runs it before it builds; `build` takes the snapshot as it is.
  */
 
 import { dirname, resolve } from 'node:path';

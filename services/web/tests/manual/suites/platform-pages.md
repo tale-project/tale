@@ -24,9 +24,9 @@ capabilities → FAQ → related → docs → CTA, composed by
 
 Bring the site up per [SETUP.md](../setup.md) — any mode; no sign-in. All
 pages render without a backend; `/changelog` renders a **build-time snapshot**
-of GitHub Releases (`app/generated/releases-manifest.ts`, fetched by
-`scripts/fetch-releases.ts` during `build` — see the SETUP mode-B note), so
-its content is only as fresh as the last build.
+of GitHub Releases (`app/generated/releases-manifest.ts`, brought up to date by
+`fetch-releases` — see the SETUP mode-B note), so its content is only as fresh as
+the last fetch.
 
 > **Agent note**: hero images use native `img` alternative text from `demo.pages.*.label`. Each full-screen link opens the complete capture in the page language; Swiss German uses German. Every supporting demo scene is a single illustration for AT —
 > `role="img"` with an aria-label from `<namespace>.demos.*.label` — locate

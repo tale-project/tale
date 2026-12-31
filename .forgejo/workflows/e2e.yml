@@ -390,12 +390,7 @@ jobs:
           if [[ "$CANDIDATE_RUN" == 'true' ]]; then args+=(--force); fi
           bunx turbo run "${args[@]}"
         env:
-          # Forgejo's runner puts the job token in every step's GITHUB_TOKEN, and GitHub
-          # refuses it: emptied here. With no GitHub token on this lane, the web build keeps
-          # the committed release snapshot and calls api.github.com not at all.
-          GITHUB_TOKEN: ''
           CANDIDATE_RUN: false
-          TALE_RELEASES_SNAPSHOT: committed
 
       - name: Run E2E suite
         # Static sites share no mutable backend: each page/context is isolated.
@@ -418,17 +413,12 @@ jobs:
             # overwrite prerendered HTML. Restore their complete build first.
             bunx turbo run test:prerender --filter=@tale/web --force
           else
-            # fetch-releases rewrites a tracked build input. Calling Turbo
-            # again would rebuild; inspect the exact browser-tested bytes.
+            # The exact bytes the browser suite tested: without Turbo, which
+            # may build again.
             bun run --filter @tale/web test:prerender
           fi
         env:
-          # Forgejo's runner puts the job token in every step's GITHUB_TOKEN, and GitHub
-          # refuses it: emptied here. With no GitHub token on this lane, the web build keeps
-          # the committed release snapshot and calls api.github.com not at all.
-          GITHUB_TOKEN: ''
           CANDIDATE_RUN: false
-          TALE_RELEASES_SNAPSHOT: committed
 
       # Same diagnostics pair as the platform shards above.
       - name: Find Playwright diagnostics
