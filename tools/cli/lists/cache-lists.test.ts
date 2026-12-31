@@ -166,6 +166,11 @@ describe('the inputs Turbo hashes', () => {
         for (const selector of selectors) {
           expect(task.command, id).toContain(selector.slice(0, -1));
         }
+        // One listed without a path runs every file: its command names none.
+        if (selectors.length === 0)
+          expect(task.command, id).toMatch(
+            /^bun (test|\S+\/bun-test-files\.ts)( --timeout \d+)?$/,
+          );
       }
       const files = findTestFiles(
         join(REPO_ROOT, posixPath(task.directory)),

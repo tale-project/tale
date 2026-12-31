@@ -48,6 +48,24 @@ describe('one pinned Bun toolchain for CI, builds and runtimes', () => {
     );
   });
 
+  test("Forgejo's checks, which a merge waits for, install the workspace version", () => {
+    expect(read('.forgejo/actions/setup-turbo/action.yml')).toContain(
+      `default: '${version}'`,
+    );
+    const pins = Array.from(
+      new Bun.Glob('.forgejo/{actions,workflows}/**/*.yml').scanSync({
+        cwd: root,
+        dot: true,
+      }),
+    ).flatMap((file) =>
+      [...read(file).matchAll(/\bbun-version: '([^']*)'/g)].map(
+        (match) => `${file}: ${match[1]}`,
+      ),
+    );
+    expect(pins.length).toBeGreaterThan(5);
+    expect(pins.filter((pin) => !pin.endsWith(`: ${version}`))).toEqual([]);
+  });
+
   test.each(clients)(
     '%s production clients use the awaited helper before downstream commands',
     (service) => {
