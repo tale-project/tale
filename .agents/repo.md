@@ -323,6 +323,55 @@ before you call a run clean; the platform shards and the static sites share the 
 `test-results/`, it fails the job with a **Playwright diagnostics** error instead of reading
 clean, and the upload runs as for any failure.
 
+What one edit re-runs is decided by these rules:
+
+- **A suite is split into lanes by what can turn it.** `@tale/platform#test` starts `test:app`,
+  `test:guards`, `test:image` and `test:pii` beside it, `@tale/cli#test` starts `test:ci` (`with`
+  in their `turbo.json`), and each lane hashes inputs of its own: a component leaves the backend's
+  suites alone, a manual page the PII corpus. Under Turbo a `test` script runs its own lane;
+  called directly (`bun run --filter @tale/platform test <path>`) it runs all of them. Every test
+  file belongs to exactly one lane, which `services/platform/vitest.config.ts` and
+  `tools/cli/scripts/test.ts` name.
+- **A suite hashes what it can load.** The component suites leave `backend/` out, except for the
+  files that `backend-surface` names: a task that runs nothing, whose hash joins theirs. The CLI's
+  suites take of the platform what the generator embeds and what their modules load, and no task
+  hashes another workspace's tests. A test that reads sources or documentation as text runs with
+  the guards (`REPOSITORY_READERS`), wherever it sits.
+- **A package's consumers see its surface.** `transit` and `build` of the packages leave out what
+  no consumer can load (tests, stories, lint rules, READMEs), and a site's `build` leaves out its
+  own. The root depends on no workspace: one it depended on joined the hash of every task there is.
+- **Turbo runs a fifth as many tasks as there are processors** (`concurrency` in the root
+  `turbo.json`), one at a time on a machine of up to nine: a compiler or a test runner uses up to
+  eight itself. With four suites at once on twelve processors the tests took 15 % less time, and in
+  every run some timed out; ten compilers at once ended for want of memory in a sandbox of 12 GB.
+  `bun run build` takes a third. A command that starts servers or watchers, which hold their slot
+  for good, passes `--concurrency=20`.
+- **`bun run check:affected`** lints, type-checks and tests only the tasks whose inputs differ from
+  the base branch (`TURBO_SCM_BASE`, `main` unless you set it), without needing a cache. A full
+  `bun run check` with a warm cache does the same work and replays the rest.
+- **In an agent's sandbox Turbo's results outlive the checkout** (`TURBO_CACHE_DIR` under the
+  session's home, `services/sandbox-runtime/README.md`): a run that clones again replays what did
+  not change. Deleting a checkout's `.turbo` is fine; deleting that directory starts from nothing.
+
+**Test workers run many files.** The platform's node and component suites, `@tale/ui`, the session
+manager's pages and the marketing site turn Vitest's `isolate` off and use the pool of
+`@tale/ui/testing/shared-workers`; `@tale/ui/testing/fresh-file` puts back what a file leaves behind
+before the next one is imported, and its header says what. It cannot put back what a *package* keeps
+for the whole process: empty that in the suite's setup file. A test that fails only in a full run,
+or only in some, usually has such a predecessor or holds an element the page has since replaced.
+`--sequence.shuffle.files --sequence.seed=<n>` gives you an order you can repeat, and with
+`--maxWorkers=1` one worker runs every file, so a single run tries half of all pairs; its heap
+grows to some 4 GB, and what a test times there means nothing. Fix the leak or the test, and do not
+isolate the one file.
+
+**A budget on a calculation counts its processor time**, with `processorTime` of
+`@tale/ui/testing/processor-time`. Suites run side by side, and the clock on the wall also counts
+the time the calculation waited for a processor.
+
+**Two compilers, one job each.** `tsc` is TypeScript 7, the native compiler (`@typescript/native`
+in the root manifest). `import ts from 'typescript'` is 6.0, for the scripts and guards that need the
+compiler's API, which 7 does not have yet. Raise the two together.
+
 Turbo's default source inputs cover a task's own workspace. A task that reads a file outside
 it lists the file in its workspace's `turbo.json` `inputs`; otherwise an edit to that file
 alone replays the cached verdict. Open the list with `$TURBO_EXTENDS$` (keeps the root task's
@@ -393,7 +442,17 @@ own files), then list the outside files as `$TURBO_ROOT$/<path>`:
 These guards ask `turbo --dry=json` whether the files are hashed. Each also reads its
 `turbo.json` to hold the two-entry prefix, since the dry run hashes the same files with or
 without `$TURBO_EXTENDS$` while no root task declares inputs. A suite that starts reading
-another outside file adds it to both the task's inputs and its guard.
+another outside file adds it to both the task's inputs and its guard. A few platform tasks
+(`build`, `configs:validate`, `test:image`, `test:pii`) name every source instead of opening with the
+prefix, so that nothing else can turn them; the platform's guard holds those lists to the modules
+they load and, for the build, to what Tailwind scans.
+
+Three guards in `tools/cli/scripts/ci-cache-optimization.test.ts` hold every workspace at once: the
+compiler lists the files of each program, and `typecheck` and `lint` must hash them all; Bun's
+bundler lists the modules of each suite Bun runs, and the suite must hash them; and the manual
+gate's test must hash every page of every manual tree. What a test reads as text, or what a program
+it starts loads, no tool can list. To prove such a list, run the task in a copy of the repository that holds only the files
+`--dry=json` names for it: what it misses fails there.
 
 Generic workspace checks depend on `^transit`: scriptless nodes recursively hash
 dependency workspaces. A shared package change therefore invalidates its consumers

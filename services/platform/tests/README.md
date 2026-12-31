@@ -25,6 +25,10 @@ inputs of its own, so an edit re-runs the lanes it can turn. A new test file joi
 lies; `guards/turbo-inputs.guard.test.ts` fails when none runs it, or when a lane imports what its task
 does not hash. A file a test reads as text it cannot see: list it in `turbo.json` and in that guard.
 
+The document skills' suites start the machine's own `python3`, 3.10 or later, and need its XML parser.
+On a Mac, Homebrew's current builds (3.14.6, 3.15.2) cannot load theirs: `python3 -c 'import pyexpat'`
+says so. One from `uv python install 3.12`, first in the path, can.
+
 A worker runs many files, one after another, and is reset between them
 ([`fresh-file`](../../../packages/ui/src/testing/fresh-file.ts)). When a test passes alone and fails in
 a full run, repeat the order that failed:
