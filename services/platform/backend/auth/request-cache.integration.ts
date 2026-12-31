@@ -3,8 +3,9 @@
  * the triggers boot installs write the invalidation log for exactly the
  * changes a cached copy must not outlive; a repeat request is answered from
  * memory; a role change, a disabled seat and a deleted session reach the
- * next request within a second; and a session whose sliding refresh falls
- * due still goes to Better Auth, which writes it.
+ * next request within a second; a new membership admits its person before
+ * the process has read of it; and a session whose sliding refresh falls due
+ * still goes to Better Auth, which writes it.
  *
  * The cache is started here, against the harness's own server, and stopped
  * before the lane returns: every other lane runs without it, so none that
@@ -210,6 +211,42 @@ export async function checkAuthRequestCache(
         disabled !== null &&
         restored !== null,
       `admin-only read before=${refusedBefore} (want 403); promoted→200 in ${promoted} ms, demoted→403 in ${demoted} ms, disabled→403 in ${disabled} ms, restored→200 in ${restored} ms (want each ≤ ${INVALIDATION_TOLERANCE_MS})`,
+    );
+
+    // A membership written a moment ago. Only the rounds count in which the
+    // process had not read the log since: it remembered the person's
+    // memberships without the new one while it answered.
+    const newOrgId = `itest-auth-cache-${member.userId}`;
+    await sql`
+      INSERT INTO "organization" ("id", "name", "slug", "createdAt")
+      VALUES (${newOrgId}, 'Auth cache', ${newOrgId.toLowerCase()}, now())
+    `;
+    const behind: number[] = [];
+    for (let round = 0; round < 40 && behind.length < 3; round += 1) {
+      await projects();
+      const applied = cache.stats().applied;
+      await sql`
+        INSERT INTO "member" ("id", "organizationId", "userId", "role",
+                              "createdAt")
+        VALUES (${`${newOrgId}-${round}`}, ${newOrgId}, ${member.userId},
+                'member', now())
+      `;
+      const { status } = await fetch(
+        `${base}/api/app/members/me?orgId=${encodeURIComponent(newOrgId)}`,
+        { headers: { cookie: member.cookie } },
+      );
+      if (cache.stats().applied === applied) behind.push(status);
+      await sql`DELETE FROM "member" WHERE "organizationId" = ${newOrgId}`;
+      // Both writes read, so the next round starts from a memory without it.
+      await heldWithin(INVALIDATION_TOLERANCE_MS, async () =>
+        Promise.resolve(cache.stats().applied >= applied + 2),
+      );
+    }
+    await sql`DELETE FROM "organization" WHERE "id" = ${newOrgId}`;
+    record(
+      'auth cache: a new membership admits its person before the process has read of it',
+      behind.length === 3 && behind.every((status) => status === 200),
+      `statuses while the process was behind=${behind.join(',') || 'none'} (want 200,200,200)`,
     );
 
     // The refresh: once due, the request goes to Better Auth, which slides

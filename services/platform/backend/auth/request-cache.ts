@@ -39,6 +39,10 @@ import type { SessionBundle } from './session.ts';
  * - A read that raced a change is not kept: a fill notes how far the log
  *   was applied when it started, and drops what it read when a row for the
  *   same session or user was applied meanwhile.
+ * - The org gate and the password gate turn nobody away from memory alone:
+ *   they ask the table once more first, so a membership or a new password
+ *   counts from the moment it is written. What a changed role allows may lag
+ *   by the second above.
  *
  * Off with `AUTH_REQUEST_CACHE=off`. The session half is off as well while
  * the signed-cookie cache is on (`SESSION_COOKIE_CACHE_SECONDS`), which

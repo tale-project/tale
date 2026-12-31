@@ -81,6 +81,92 @@ describe('requireOrganizationMembership', () => {
     ).rejects.toMatchObject({ code: 'ORG_NOT_FOUND' });
   });
 
+  describe('when the process answers from memory', () => {
+    /** What the process still remembers of the caller's memberships. */
+    const remembered =
+      (rows: { organizationId: string; role: string }[]) => async () =>
+        rows.map((row, i) => ({ id: `m${i}`, userId: 'u1', ...row }));
+
+    it('admits a membership that is newer than what it remembers', async () => {
+      const { sql, reads } = memberDb(
+        [
+          { organizationId: 'o1', userId: 'u1', role: 'member' },
+          { organizationId: 'new', userId: 'u1', role: 'Owner' },
+        ],
+        ['o1', 'new'],
+      );
+      const result = await requireOrganizationMembership(
+        sql,
+        'new',
+        'u1',
+        remembered([{ organizationId: 'o1', role: 'member' }]),
+      );
+      expect(result.member).toMatchObject({
+        organizationId: 'new',
+        role: 'owner',
+      });
+      // The two-factor policy of the new organization counts at once, too.
+      expect(result.organizationIds.sort()).toEqual(['new', 'o1']);
+      expect(reads).toHaveLength(1);
+    });
+
+    it('admits a seat it still remembers as disabled', async () => {
+      const { sql } = memberDb(
+        [{ organizationId: 'o1', userId: 'u1', role: 'member' }],
+        ['o1'],
+      );
+      const result = await requireOrganizationMembership(
+        sql,
+        'o1',
+        'u1',
+        remembered([{ organizationId: 'o1', role: 'disabled' }]),
+      );
+      expect(result.member.role).toBe('member');
+    });
+
+    it('still refuses whom the table refuses, for one read each time', async () => {
+      const { sql, reads } = memberDb(
+        [{ organizationId: 'o2', userId: 'u1', role: 'disabled' }],
+        ['o1', 'o2'],
+      );
+      for (const organizationId of ['o1', 'o2']) {
+        reads.length = 0;
+        await expect(
+          requireOrganizationMembership(
+            sql,
+            organizationId,
+            'u1',
+            remembered([]),
+          ),
+        ).rejects.toMatchObject({ code: 'ORG_FORBIDDEN' });
+        expect(
+          reads.filter((text) => text.includes('FROM "member"')),
+        ).toHaveLength(1);
+      }
+    });
+
+    it('reads nothing for a member it knows, and nothing twice', async () => {
+      const known = memberDb([], []);
+      await requireOrganizationMembership(
+        known.sql,
+        'o1',
+        'u1',
+        remembered([{ organizationId: 'o1', role: 'member' }]),
+      );
+      expect(known.reads).toHaveLength(0);
+
+      const unknown = memberDb([], ['o1']);
+      await expect(
+        requireOrganizationMembership(unknown.sql, 'o1', 'u1', async (read) =>
+          read(),
+        ),
+      ).rejects.toMatchObject({ code: 'ORG_FORBIDDEN' });
+      expect(
+        unknown.reads.filter((text) => text.includes('FROM "member"')),
+      ).toHaveLength(1);
+    });
+  });
+
   it('requires an organization id', async () => {
     const { sql, reads } = memberDb([], []);
     const refusal = requireOrganizationMembership(sql, '', 'u1');

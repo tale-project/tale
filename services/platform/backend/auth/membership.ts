@@ -189,6 +189,11 @@ export async function requireOrganizationMember(
  * the call, and the full list to merge the strictest two-factor policy — and
  * used to read them separately. Same error contract as
  * {@link requireOrganizationMember}.
+ *
+ * A refusal is given only on what the table says now. A membership may be a
+ * moment old and the process may not have read of it yet; the app keeps a
+ * "not a member" answer, so whoever had just created a workspace was shown
+ * "Access denied" there until they loaded the page again.
  */
 export async function requireOrganizationMembership(
   sql: Sql | TransactionSql,
@@ -206,20 +211,27 @@ export async function requireOrganizationMembership(
       'ORG_ID_REQUIRED',
     );
   }
-  const rows = await through(
-    async () => sql<OrganizationMember[]>`
+  let readNow = false;
+  const read = async (): Promise<OrganizationMember[]> => {
+    readNow = true;
+    return sql<OrganizationMember[]>`
       SELECT "id", "organizationId", "userId", "role" FROM "member"
       WHERE "userId" = ${userId}
-    `,
-  );
-  const row = rows.find(
-    (candidate) => candidate.organizationId === organizationId,
-  );
-  const member = await activeMemberOrThrow(
-    sql,
-    organizationId,
-    row ? { ...row, role: row.role.toLowerCase() } : null,
-  );
+    `;
+  };
+  const seatIn = (seats: OrganizationMember[]): OrganizationMember | null => {
+    const seat = seats.find(
+      (candidate) => candidate.organizationId === organizationId,
+    );
+    return seat ? { ...seat, role: seat.role.toLowerCase() } : null;
+  };
+  let rows = await through(read);
+  let seat = seatIn(rows);
+  if (!readNow && (seat === null || seat.role === 'disabled')) {
+    rows = await read();
+    seat = seatIn(rows);
+  }
+  const member = await activeMemberOrThrow(sql, organizationId, seat);
   return { member, organizationIds: rows.map((r) => r.organizationId) };
 }
 
