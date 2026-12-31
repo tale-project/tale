@@ -35,7 +35,7 @@ const steps = workflow.jobs.build.steps;
 test('native source tests use the pinned Bun and retain fixture timeouts', () => {
   expect(
     steps.find((step) => step.name === 'Setup Bun')?.with?.['bun-version'],
-  ).toBe('1.4.2');
+  ).toBe('1.4.4');
   expect(cliPackage.scripts.test).toBe('bun test --timeout 30000');
   expect(workflow.jobs.build['timeout-minutes']).toBe(15);
 });

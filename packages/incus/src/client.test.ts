@@ -807,14 +807,22 @@ describe('the pinned mutual-TLS connection', () => {
     }
   });
 
-  test('Incus’s default certificate shape cannot be pinned, and is refused rather than waved through', async () => {
+  test('Incus’s default certificate shape is trusted as the pinned certificate itself, and as no other', async () => {
+    // Bun refused a CA:FALSE certificate as its own anchor until 1.4.4.
+    // readIncusTlsMaterial still refuses the shape before any connection.
     const port = serve('incusDefault', 'client');
+    const info = await clientFor(port, 'incusDefault', 'client').getServer();
+    expect(info.auth).toBe('trusted');
+
+    const stranger = serve('otherServer', 'client');
     const warn = spyOn(console, 'warn').mockImplementation(() => undefined);
     try {
       const error = await rejection(
-        clientFor(port, 'incusDefault', 'client').getServer(),
+        clientFor(stranger, 'incusDefault', 'client').getServer(),
       );
-      expect(error.message).toMatch(/unable to verify the first certificate/i);
+      expect(error.message).toMatch(
+        /self signed|unable to verify|certificate/i,
+      );
     } finally {
       warn.mockRestore();
     }

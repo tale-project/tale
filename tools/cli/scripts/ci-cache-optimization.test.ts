@@ -374,7 +374,7 @@ test('component hashes reuse unrelated backend edits and invalidate imported pol
       JSON.stringify({
         name: 'component-input-fixture',
         private: true,
-        packageManager: 'bun@1.4.2',
+        packageManager: 'bun@1.4.4',
         workspaces: ['services/*'],
       }),
     );
@@ -472,7 +472,7 @@ test('transitive source edits invalidate only consumers, for builds and checks',
     write('package.json', {
       name: 'cache-proof',
       private: true,
-      packageManager: 'bun@1.4.2',
+      packageManager: 'bun@1.4.4',
       workspaces: ['packages/*'],
     });
     const scripts = Object.fromEntries(
@@ -907,10 +907,10 @@ test('actual Bun, Node and runner identity reach Turbo hashes while telemetry re
     expect(config.globalEnv).toContain('TALE_CI_RUNTIME');
     const hashes: string[][] = [];
     for (const identity of [
-      'Linux-X64-ubuntu-24.04-v22.21.1-1.4.2',
-      'Linux-X64-ubuntu-24.04-v22.21.2-1.4.2',
+      'Linux-X64-ubuntu-24.04-v22.21.1-1.4.4',
+      'Linux-X64-ubuntu-24.04-v22.21.2-1.4.4',
       'Linux-X64-ubuntu-24.04-v22.21.1-1.4.3',
-      'Linux-X64-ubuntu-26.04-v22.21.1-1.4.2',
+      'Linux-X64-ubuntu-26.04-v22.21.1-1.4.4',
     ]) {
       const dry = spawnSync(
         process.execPath,
@@ -963,7 +963,7 @@ test('build archive writers share restore prefixes without sharing immutable key
     const expressions: Record<string, string> = {
       'runner.os': 'Linux',
       'runner.arch': 'X64',
-      'inputs.bun-version': '1.4.2',
+      'inputs.bun-version': '1.4.4',
       'inputs.cache-scope || github.job': scope || job,
       "hashFiles('bun.lock')": 'lockfile-hash',
       'steps.cache-source.outputs.revision': source,

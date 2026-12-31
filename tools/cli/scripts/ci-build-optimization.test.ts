@@ -732,10 +732,10 @@ test('cross CLI builds isolate filtered dependencies and Windows keeps its store
   );
   expect(save.with?.path).toBe(cache.with?.path);
   expect(cache.with?.key).toBe(
-    "${{ matrix.cross && 'bun-cli-install' || 'bun-install' }}-${{ runner.os }}-${{ runner.arch }}-1.4.2-${{ hashFiles('bun.lock', 'package.json', 'packages/*/package.json', 'services/*/package.json', 'services/sandbox-runtime/daemon/package.json', 'configs/platform/custom/skills/*/package.json', 'tools/*/package.json', 'patches/**', 'bunfig.toml') }}",
+    "${{ matrix.cross && 'bun-cli-install' || 'bun-install' }}-${{ runner.os }}-${{ runner.arch }}-1.4.4-${{ hashFiles('bun.lock', 'package.json', 'packages/*/package.json', 'services/*/package.json', 'services/sandbox-runtime/daemon/package.json', 'configs/platform/custom/skills/*/package.json', 'tools/*/package.json', 'patches/**', 'bunfig.toml') }}",
   );
   expect(String(cache.with?.['restore-keys']).trim()).toBe(
-    "${{ matrix.cross && 'bun-cli-install' || 'bun-install' }}-${{ runner.os }}-${{ runner.arch }}-1.4.2-",
+    "${{ matrix.cross && 'bun-cli-install' || 'bun-install' }}-${{ runner.os }}-${{ runner.arch }}-1.4.4-",
   );
   expect(install.env?.CROSS).toBe('${{ matrix.cross }}');
   const names = file.jobs.build!.steps.map((entry) => entry.name);
@@ -1862,7 +1862,7 @@ test('SARIF preserves all findings while direct SBOM analysis retains package ha
   expect(bun.uses).toBe(
     'oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6',
   );
-  expect(bun.with).toEqual({ 'bun-version': '1.4.2' });
+  expect(bun.with).toEqual({ 'bun-version': '1.4.4' });
   expect(findStep(scan, 'Verify SBOM package hashes').run).toBe(
     'bun .ci-workflow/tools/cli/scripts/check-sbom-hashes.ts',
   );

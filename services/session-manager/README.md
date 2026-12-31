@@ -16,7 +16,7 @@ of the computer it runs on (macOS is what it is made and tested on). Read the
 
 ## Quick start
 
-Install the repository's dependencies once, at the repository root (Bun 1.4.2, the version the root
+Install the repository's dependencies once, at the repository root (Bun 1.4.4, the version the root
 `package.json` pins):
 
 ```bash

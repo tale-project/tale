@@ -2840,7 +2840,7 @@
           "path": ["jobs", "sast", "steps", 2, "with"],
           "kind": "value",
           "expected": {
-            "bun-version": "1.4.2"
+            "bun-version": "1.4.4"
           }
         },
         {
@@ -4699,7 +4699,7 @@
           "path": ["jobs", "build", "steps", 1, "with"],
           "kind": "value",
           "expected": {
-            "bun-version": "1.4.2"
+            "bun-version": "1.4.4"
           }
         },
         {
@@ -4744,8 +4744,8 @@
           "kind": "value",
           "expected": {
             "path": "${{ (matrix.cross || runner.os == 'Windows') && env.BUN_INSTALL_CACHE_DIR || '~/.bun/install/cache' }}",
-            "key": "${{ matrix.cross && 'bun-cli-install' || 'bun-install' }}-${{ runner.os }}-${{ runner.arch }}-1.4.2-${{ hashFiles('bun.lock', 'package.json', 'packages/*/package.json', 'services/*/package.json', 'services/sandbox-runtime/daemon/package.json', 'configs/platform/custom/skills/*/package.json', 'tools/*/package.json', 'patches/**', 'bunfig.toml') }}",
-            "restore-keys": "${{ matrix.cross && 'bun-cli-install' || 'bun-install' }}-${{ runner.os }}-${{ runner.arch }}-1.4.2-\n"
+            "key": "${{ matrix.cross && 'bun-cli-install' || 'bun-install' }}-${{ runner.os }}-${{ runner.arch }}-1.4.4-${{ hashFiles('bun.lock', 'package.json', 'packages/*/package.json', 'services/*/package.json', 'services/sandbox-runtime/daemon/package.json', 'configs/platform/custom/skills/*/package.json', 'tools/*/package.json', 'patches/**', 'bunfig.toml') }}",
+            "restore-keys": "${{ matrix.cross && 'bun-cli-install' || 'bun-install' }}-${{ runner.os }}-${{ runner.arch }}-1.4.4-\n"
           }
         },
         {
@@ -5612,7 +5612,7 @@
           "path": ["jobs", "bun-audit", "steps", 1, "with"],
           "kind": "value",
           "expected": {
-            "bun-version": "1.4.2"
+            "bun-version": "1.4.4"
           }
         },
         {
