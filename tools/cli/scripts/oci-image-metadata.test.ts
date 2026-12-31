@@ -1241,7 +1241,7 @@ describe('every image the Dockerfiles pull is pinned by digest', () => {
     const sample = [
       '# syntax=docker/dockerfile:1.7',
       '',
-      `FROM oven/bun:1.4.2${digest} AS bun-bin`,
+      `FROM oven/bun:1.4.4${digest} AS bun-bin`,
       'FROM debian:bookworm-slim AS base',
       'FROM --platform=$BUILDPLATFORM base AS deps',
       'FROM scratch',
@@ -1256,7 +1256,7 @@ describe('every image the Dockerfiles pull is pinned by digest', () => {
     test('finds every pull, and none of a stage, a stage number or scratch', () => {
       expect(pulledImages(sample)).toEqual([
         'docker/dockerfile:1.7',
-        `oven/bun:1.4.2${digest}`,
+        `oven/bun:1.4.4${digest}`,
         'debian:bookworm-slim',
         'ghcr.io/amacneil/dbmate:2',
         'alpine:3.20',
@@ -1269,7 +1269,7 @@ describe('every image the Dockerfiles pull is pinned by digest', () => {
         'debian:bookworm-slim',
         'docker:${DOCKER_CLI_VERSION}-cli',
         `docker:${'${V}'}-cli${digest}`,
-        'oven/bun:1.4.2@sha256:abc',
+        'oven/bun:1.4.4@sha256:abc',
       ];
       for (const image of refused)
         expect(PINNED.test(image), image).toBe(false);

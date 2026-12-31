@@ -209,7 +209,7 @@ stream. Keep it out so a stray exec call fails closed.
 | `SANDBOX_K8S_PRIORITY_CLASS`                                      | optional   | `priorityClassName` of every session Pod. Unset ⇒ omitted (the namespace default priority). An invalid name fails the spawner at boot. |
 | `SANDBOX_K8S_CACHE_STORAGECLASS`                                  | optional   | StorageClass for the workspace PVCs (`ReadWriteOnce`). Unset ⇒ the cluster default. On a multi-node cluster use a class whose volumes can re-bind where a resume Pod schedules.               |
 | `SANDBOX_EGRESS_PROXY`                                            | optional   | The runner's `HTTPS_PROXY`/`HTTP_PROXY` (default `http://sandbox-egress:3128`); also what the transparent-egress sidecar tunnels to.                                                         |
-| `SANDBOX_K8S_SERVER` / `SANDBOX_K8S_TOKEN` / `SANDBOX_K8S_CAFILE` | dev only   | Explicit bearer-token kubeconfig for local Bun dev (kind's client-cert kubeconfig auths as `system:anonymous` under Bun). In-cluster uses the projected SA token automatically.             |
+| `SANDBOX_K8S_SERVER` / `SANDBOX_K8S_TOKEN` / `SANDBOX_K8S_CAFILE` | dev only   | Explicit bearer-token kubeconfig for local Bun dev. In-cluster uses the projected SA token automatically.             |
 
 The Pod sets `automountServiceAccountToken: false` — the runtime never gets an
 SA token.
@@ -242,24 +242,23 @@ See the [operator environment reference](../../../docs/en/self-hosted/configurat
 
 `@kubernetes/client-node@1.4.0` sends requests via `node-fetch@2`, which calls
 `node:https.request` with an `https.Agent` carrying the kubeconfig TLS options.
-Empirical testing under **Bun 1.3.x** shows that Bun's `node:https` shim stores
-the options on the Agent object but **silently ignores them** at the TLS layer:
+Bun's `node-fetch` shim **silently ignored them** until **Bun 1.4.4**, and hands
+them to the TLS layer since (`k8s-client.test.ts` holds it to that):
 
-| Kubeconfig knob        | `https.Agent` option        | Bun 1.3.x behavior                  |
-| ---------------------- | --------------------------- | ----------------------------------- |
-| `caFile` / `caData`    | `ca: <cert bytes>`          | **INERT** — CA is not loaded        |
-| `skipTLSVerify`        | `rejectUnauthorized: false` | **INERT** — TLS is still verified   |
-| `certFile` / `keyFile` | `cert` / `key`              | **INERT** — client cert is not sent |
+| Kubeconfig knob        | `https.Agent` option        | Bun 1.4.4 behavior                           |
+| ---------------------- | --------------------------- | -------------------------------------------- |
+| `caFile` / `caData`    | `ca: <cert bytes>`          | The apiserver is verified against this CA    |
+| `skipTLSVerify`        | `rejectUnauthorized: false` | **TLS is not verified**                      |
+| `certFile` / `keyFile` | `cert` / `key`              | The client certificate is sent               |
 
-**`NODE_EXTRA_CA_CERTS` is the only working CA-trust mechanism under Bun.** Set
-it to the cluster CA file (in-cluster: the projected SA `ca.crt`; dev: the file
-referenced by `SANDBOX_K8S_CAFILE`). Without it, apiserver TLS verification
-fails with an opaque `self signed certificate` error even when `caFile` or
-`skipTLSVerify` are set in the kubeconfig.
+`NODE_EXTRA_CA_CERTS` counts only where the kubeconfig names no CA: with a wrong
+`caFile` verification fails even if `NODE_EXTRA_CA_CERTS` holds the right one.
+In-cluster both are the projected SA `ca.crt`; in dev `SANDBOX_K8S_CAFILE`
+becomes the `caFile`. Without either, apiserver TLS verification fails with an
+opaque `self signed certificate` error.
 
-`skipTLSVerify` is therefore intentionally absent from the kubeconfig built by
-`makeK8sClient`: it provides no security bypass under Bun and would only
-mislead operators into thinking TLS verification is disabled.
+`skipTLSVerify` is intentionally absent from the kubeconfig built by
+`makeK8sClient`: it would turn TLS verification off.
 
 ## NetworkPolicy (spawner-applied)
 

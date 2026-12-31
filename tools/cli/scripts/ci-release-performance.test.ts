@@ -88,7 +88,7 @@ test('Build and Release use the repository Bun version for container harnesses a
       .filter((entry) => entry.uses?.startsWith('oven-sh/setup-bun@'));
     expect(setup.length).toBeGreaterThan(0);
     for (const entry of setup)
-      expect(entry.with?.['bun-version']).toBe('1.4.2');
+      expect(entry.with?.['bun-version']).toBe('1.4.4');
   }
 });
 

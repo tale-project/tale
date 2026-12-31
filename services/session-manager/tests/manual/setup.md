@@ -10,7 +10,7 @@ states, and the things that silently invalidate a whole pass. The suites themsel
 
 | Need | Get it |
 |---|---|
-| **Toolchain** | Bun 1.4.2, the version the root `package.json` pins. `bun install --frozen-lockfile` at the repo root once. |
+| **Toolchain** | Bun 1.4.4, the version the root `package.json` pins. `bun install --frozen-lockfile` at the repo root once. |
 | **The built page** | `bun run --filter @tale/session-manager build` once, and again after a change under `app/`, `lib/` or `messages/`: `dist/` is what both stacks serve, and a stale one is the usual reason a round judges old code. |
 | **Chromium for scripts** | `bunx playwright install chromium` once. The e2e lane and every chauffeur script need it; a person uses the browser they like (Chrome, Firefox and Safari all matter, see the round record). |
 | **A viewport** | 1440×900 is the default; responsive boxes name their own (390 px is the phone, 768 px the tablet). |

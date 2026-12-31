@@ -147,7 +147,7 @@ describe('makeK8sClient kubeconfig shape', () => {
     }
   });
 
-  test('skipTLSVerify is never set — it is inert under Bun (node-fetch transport drops the Agent TLS options)', () => {
+  test('skipTLSVerify is never set — it would turn TLS verification off', () => {
     process.env.SANDBOX_K8S_SERVER = 'https://k8s.example.com';
     process.env.SANDBOX_K8S_TOKEN = 'test-token';
     delete process.env.SANDBOX_K8S_CAFILE;
@@ -156,7 +156,7 @@ describe('makeK8sClient kubeconfig shape', () => {
     expect(cluster?.skipTLSVerify).toBeUndefined();
   });
 
-  test('caFile is set from SANDBOX_K8S_CAFILE when provided (non-Bun compat; inert under Bun)', () => {
+  test('caFile is set from SANDBOX_K8S_CAFILE when provided', () => {
     process.env.SANDBOX_K8S_SERVER = 'https://k8s.example.com';
     process.env.SANDBOX_K8S_TOKEN = 'test-token';
     process.env.SANDBOX_K8S_CAFILE = '/etc/ssl/k8s-ca.crt';
@@ -187,22 +187,22 @@ describe('makeK8sClient kubeconfig shape', () => {
 });
 
 // End-to-end proof of the TLS NOTE in k8s-client.ts: the kubeconfig knobs
-// skipTLSVerify/caFile are INERT under Bun because @kubernetes/client-node@1.4.0
+// skipTLSVerify/caFile reach the handshake. @kubernetes/client-node@1.4.0
 // routes requests through node-fetch, whose Agent TLS options Bun's fetch shim
-// drops. We stand up a self-signed HTTPS server and drive a REAL CoreV1Api
-// client at it: if Bun honored the knobs the TLS handshake would succeed (we'd
-// see an HTTP/parse outcome); instead it still fails with a self-signed-cert
-// error, proving the knobs do nothing.
+// dropped until 1.4.4. We stand up a self-signed HTTPS server and drive a REAL
+// CoreV1Api client at it: a call the server sees got through the handshake, and
+// one it never sees was refused.
 //
 // The cert is generated at runtime via openssl into a temp dir (never committed
 // — keeps private keys out of the repo and away from secret scanners). If
 // openssl is unavailable the block skips rather than failing.
-describe('kubeconfig TLS knobs are inert under Bun (end-to-end)', () => {
+describe('kubeconfig TLS knobs reach the handshake under Bun (end-to-end)', () => {
   let tmp: string | undefined;
   let certPath = '';
   let server: Server | undefined;
   let port = 0;
   let ready = false;
+  let served = 0;
 
   /** True when any error in the cause chain is a TLS server-cert rejection. */
   function isTlsCertError(err: unknown): boolean {
@@ -251,6 +251,7 @@ describe('kubeconfig TLS knobs are inert under Bun (end-to-end)', () => {
     const srv = createHttpsServer(
       { cert: readFileSync(certPath), key: readFileSync(keyPath) },
       (_req, res) => {
+        served += 1;
         res.writeHead(200, { 'content-type': 'text/plain' });
         res.end('ok');
       },
@@ -286,10 +287,22 @@ describe('kubeconfig TLS knobs are inert under Bun (end-to-end)', () => {
     return kc.makeApiClient(CoreV1Api);
   }
 
+  /** One API call: whether the server saw it, and what it threw. The server
+   * answers no Kubernetes JSON, so a call it saw may still throw. */
+  async function call(clusterExtra: Record<string, unknown>) {
+    const before = served;
+    let caught: unknown;
+    try {
+      await clientFor(clusterExtra).listNamespace();
+    } catch (err) {
+      caught = err;
+    }
+    return { reached: served > before, caught };
+  }
+
   // Sanity: the server is reachable when its generated certificate is trusted
-  // at the transport level (top-level ca on node:https, which Bun DOES honor).
-  // Proves the rejections below are about the TLS knobs being
-  // dropped on the library's node-fetch path, not an unreachable server.
+  // at the transport level (top-level ca on node:https). Proves the rejection
+  // below is about trust, not an unreachable server.
   test('the self-signed server is reachable when its certificate is explicitly trusted', async () => {
     if (!ready) return;
     const ok = await new Promise<boolean>((resolve) => {
@@ -306,32 +319,25 @@ describe('kubeconfig TLS knobs are inert under Bun (end-to-end)', () => {
     expect(ok).toBe(true);
   });
 
-  test('skipTLSVerify: true is INERT — the apiserver call still fails TLS verification', async () => {
+  test('with neither knob the apiserver call fails TLS verification', async () => {
     if (!ready) return;
-    const api = clientFor({ skipTLSVerify: true });
-    let caught: unknown;
-    try {
-      await api.listNamespace();
-    } catch (err) {
-      caught = err;
-    }
-    expect(caught).toBeDefined();
+    const { reached, caught } = await call({});
+    expect(reached).toBe(false);
     expect(isTlsCertError(caught)).toBe(true);
   });
 
-  test('caFile (the cluster CA itself) is INERT — the apiserver call still fails TLS verification', async () => {
+  test('caFile is the trust anchor: the server it vouches for is reached', async () => {
     if (!ready) return;
-    // caFile points at the server's OWN cert: under Node this would establish
-    // trust; under Bun's node-fetch path it is dropped, so verification fails.
-    const api = clientFor({ caFile: certPath });
-    let caught: unknown;
-    try {
-      await api.listNamespace();
-    } catch (err) {
-      caught = err;
-    }
-    expect(caught).toBeDefined();
-    expect(isTlsCertError(caught)).toBe(true);
+    const { reached, caught } = await call({ caFile: certPath });
+    expect(reached).toBe(true);
+    expect(isTlsCertError(caught)).toBe(false);
+  });
+
+  test('skipTLSVerify: true turns verification off — nothing here may set it', async () => {
+    if (!ready) return;
+    const { reached, caught } = await call({ skipTLSVerify: true });
+    expect(reached).toBe(true);
+    expect(isTlsCertError(caught)).toBe(false);
   });
 });
 

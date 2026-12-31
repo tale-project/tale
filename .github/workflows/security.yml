@@ -118,7 +118,7 @@ jobs:
           # @stoplight/prism-http mock server (postman-collection pins it and
           # no upstream release lifts the pin). 1.4.0 keeps reporting real
           # production findings (verified against the fast-uri/mysql2 lock).
-          bun-version: '1.4.2'
+          bun-version: '1.4.4'
 
       - name: Gate on high/critical advisories
         # JSON retains every advisory severity; Bun's native threshold judges

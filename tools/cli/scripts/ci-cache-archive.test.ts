@@ -48,7 +48,7 @@ function withFixture(proof: (fixture: string) => void) {
       join(fixture, 'package.json'),
       JSON.stringify({
         name: 'ci-cache-bound-proof',
-        packageManager: 'bun@1.4.2',
+        packageManager: 'bun@1.4.4',
         scripts: {
           build: 'bun run build.mjs',
           eviction: 'bun run await-eviction.mjs',

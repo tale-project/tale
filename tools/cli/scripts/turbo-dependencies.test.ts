@@ -104,7 +104,7 @@ async function fixture(includeDaemon = false): Promise<string> {
     JSON.stringify({
       name: 'cache-regression-fixture',
       private: true,
-      packageManager: 'bun@1.4.2',
+      packageManager: 'bun@1.4.4',
       // Root workspace dependencies participate in Turbo's global hash.
       devDependencies: { '@tale/shared': 'workspace:*' },
       workspaces: [

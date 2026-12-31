@@ -18,7 +18,7 @@ import {
  *  Individual tests override one field to exercise a failure. */
 function passingDeps(overrides: Partial<SetupCheckDeps> = {}): SetupCheckDeps {
   return {
-    bunVersion: '1.4.2',
+    bunVersion: '1.4.4',
     portInUse: async () => false,
     ...overrides,
   };

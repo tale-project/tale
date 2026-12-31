@@ -102,7 +102,7 @@ jobs:
         if: steps.version.outputs.sites_only != 'true'
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: '1.4.2'
+          bun-version: '1.4.4'
 
       # A published release's tag never moves (v0.5.82, #4741): refuse a run
       # whose tag names another commit, or whose version was published from
@@ -407,7 +407,7 @@ jobs:
         if: matrix.service.name == 'sandbox-runtime'
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: '1.4.2'
+          bun-version: '1.4.4'
 
       - name: Verify native document tools
         if: matrix.service.name == 'sandbox-runtime'
@@ -496,7 +496,7 @@ jobs:
       - name: Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: '1.4.2'
+          bun-version: '1.4.4'
 
       - name: Preload external smoke-test image from mirror
         env:
@@ -627,7 +627,7 @@ jobs:
       - name: Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: '1.4.2'
+          bun-version: '1.4.4'
 
       # A failed-jobs re-run keeps Prepare's outputs from an earlier attempt,
       # which a newer release may have overtaken since: decide when writing.
@@ -806,7 +806,7 @@ jobs:
       - name: Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: '1.4.2'
+          bun-version: '1.4.4'
 
       - name: Verify manifests are pullable
         env:
@@ -967,7 +967,7 @@ jobs:
       - name: Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: '1.4.2'
+          bun-version: '1.4.4'
 
       # The CLI workflow builds what the tag names when it runs: dispatch it
       # only while the tag still names the commit this run published.

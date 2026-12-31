@@ -59,7 +59,7 @@
 # Version argument - injected by CI from git tag, defaults to 'dev' for local builds
 ARG VERSION=dev
 
-FROM oven/bun:1.4.2@sha256:9114c058aeae42162ee16dd5084b95fe9473970bb6bcb5b232ab1630f0546895 AS bun-bin
+FROM oven/bun:1.4.4@sha256:1d22548f177f4ff38e0c15baa3c2c46c6c2060ba2d1bc573bb4720b407548f1d AS bun-bin
 
 # ============================================================================
 # Stage 1: workspace deps
@@ -235,7 +235,7 @@ RUN bun /tmp/copy-closure.mjs /app/node_modules /runtime/node_modules \
 # Stage 4: runtime
 # ============================================================================
 # Bun's slim image is Debian 13 (trixie), so the libraries below carry its names.
-FROM oven/bun:1.4.2-slim@sha256:cb3bbbb08e13a4a2ff400f24c7a2a1d5efa83f6ef8544d52d95a519631e2fc61 AS runner
+FROM oven/bun:1.4.4-slim@sha256:1846adf22496bd711036aae8be147e57bdebbaea2e5264e3e0b5af1db187d9a4 AS runner
 
 ENV NODE_ENV=production \
     PORT=3004 \
