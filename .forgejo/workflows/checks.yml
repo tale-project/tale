@@ -217,8 +217,10 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           cache-scope: build
 
+      # Two at a time: most of a site's build is one process, and this machine
+      # holds two of them.
       - name: Run build
-        run: bunx turbo run build --output-logs=errors-only --summarize
+        run: bunx turbo run build --concurrency=2 --output-logs=errors-only --summarize
 
       # The built docs sites, served by their own servers and crawled through
       # every address their pages, llms.txt, sitemap and Markdown exports
