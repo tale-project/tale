@@ -12,7 +12,7 @@
     "format": "bunx oxfmt",
     "format:check": "bunx oxfmt --check",
     "typecheck": "tsc --noEmit",
-    "test": "bun test"
+    "test": "bun ../../scripts/bun-test-files.ts --timeout 120000"
   },
   "dependencies": {
     "@kubernetes/client-node": "^1.4.0",
