@@ -1,7 +1,7 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdir, realpath, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { dirname, isAbsolute, join } from 'node:path';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
 import { z } from 'zod';
@@ -55,9 +55,12 @@ function readTraffic(endpoint: TrafficEndpoint): unknown {
 }
 
 /** Keep owner-only traffic outside a checkout, including a symlink into one. */
-async function privateDirectory(directory: string): Promise<string> {
-  if (!isAbsolute(directory))
+async function privateDirectory(destination: string): Promise<string> {
+  if (!isAbsolute(destination))
     throw new Error('Use an absolute output directory outside a Git checkout.');
+  // Collapse the dot segments, so that the path checked is the path created:
+  // "missing/../checkout" has no real path until mkdir has made "missing".
+  const directory = resolve(destination);
   // A refused destination leaves nothing behind: check the deepest existing
   // directory before creating anything, then the result again in case a
   // symlink planted meanwhile moved it into a checkout.
