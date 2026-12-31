@@ -107,6 +107,22 @@ export async function uploadAutomationPg(
       `
     ).map((row) => row.teamId);
 
+  /** A save under the name of an automation hidden from the uploader is
+   * refused. What they can read is read through the pool, so ahead of the
+   * transaction that asks. */
+  const refuseHidden = async (name: string) => {
+    const viewer = await getProjectAuthContext(sql, {
+      organizationId: auth.organizationId,
+      userId: auth.userId,
+      role: auth.role,
+    });
+    return refuseHiddenSave({
+      organizationId: auth.organizationId,
+      name,
+      readable: new Set(await readableProjectIds(sql, viewer)),
+    });
+  };
+
   return uploadAutomationImpl(
     {
       orgSlug: auth.orgSlug,
@@ -116,29 +132,23 @@ export async function uploadAutomationPg(
       // engine, so an upload learns about an unserved model (and an
       // unknown subautomation) the way a save does.
       validationStore: uploadValidationStore(sql, auth),
-      assertAgentModels: (document) =>
-        assertAgentModelsTakeTools(sql, {
+      assertAgentModels: async (document) => {
+        const name = nameOfDocument(document);
+        await assertAgentModelsTakeTools(sql, {
           organizationId: auth.organizationId,
-          name: nameOfDocument(document),
+          name,
           document,
-        }),
+          authorize: await refuseHidden(name),
+        });
+      },
       storeSave: async (saveArgs) => {
         const name = nameOfDocument(saveArgs.automation);
-        const viewer = await getProjectAuthContext(sql, {
-          organizationId: auth.organizationId,
-          userId: auth.userId,
-          role: auth.role,
-        });
         return saveVersion(sql, {
           organizationId: auth.organizationId,
           name,
           document: saveArgs.automation,
           origin,
-          authorize: refuseHiddenSave({
-            organizationId: auth.organizationId,
-            name,
-            readable: new Set(await readableProjectIds(sql, viewer)),
-          }),
+          authorize: await refuseHidden(name),
           message: saveArgs.message,
           ...(saveArgs.projectId !== undefined
             ? { projectId: saveArgs.projectId }

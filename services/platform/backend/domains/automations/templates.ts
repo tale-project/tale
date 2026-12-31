@@ -676,6 +676,7 @@ export async function commitTemplateInstance(
     organizationId,
     name,
     document: prepared.document,
+    create: true,
   });
   const written = await sql.begin(async (tx) => {
     const saved = await saveVersionInTx(tx, {

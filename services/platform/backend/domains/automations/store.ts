@@ -343,7 +343,10 @@ export interface SaveVersionArgs {
    * before anything is written — so what it decides cannot change before
    * the insert: a coding agent's save refuses an automation the person
    * cannot see, and checks the project it installs a NEW one in only when
-   * the save creates it. A refusal it throws leaves nothing written. */
+   * the save creates it. A refusal it throws leaves nothing written. Asked
+   * once more ahead of the lock where a refusal would otherwise tell what
+   * the latest version holds ({@link assertAgentModelsTakeTools}), so it
+   * only reads. */
   authorize?: (tx: TransactionSql, latest: number | null) => Promise<void>;
 }
 
@@ -456,6 +459,58 @@ async function assertManagedProject(
   }
 }
 
+/** What of a save says whether it may go on from what its name holds. */
+type SaveTarget = Pick<
+  SaveVersionArgs,
+  'organizationId' | 'name' | 'create' | 'managed' | 'authorize'
+>;
+
+/**
+ * Refuse a save that may not go on from what is stored under its name: by the
+ * door's own check, by the project managed configuration declares, or because
+ * a create needs a name nobody took. Whoever answers a save from the latest
+ * version asks this first: what an automation hidden from the saver holds
+ * must not show in the answer (AUTO-R27).
+ */
+async function assertSaveTarget(
+  tx: TransactionSql,
+  args: SaveTarget,
+  /** The name as the store writes it. */
+  name: string,
+  latest: number | null,
+): Promise<void> {
+  await args.authorize?.(tx, latest);
+  if (args.managed) {
+    await assertManagedProject(
+      tx,
+      args.organizationId,
+      name,
+      args.managed.projectId,
+      latest !== null,
+    );
+  }
+  if (args.create === true && latest !== null) {
+    throw new AutomationError(
+      'AUTOMATION_NAME_TAKEN',
+      `An automation named "${name}" already exists — pick a different name.`,
+      409,
+    );
+  }
+}
+
+/** The number of the latest version saved under a name; null for none. */
+async function latestVersionNumber(
+  tx: TransactionSql,
+  organizationId: string,
+  name: string,
+): Promise<number | null> {
+  const heads = await tx<{ latest: number | null }[]>`
+    SELECT max(version)::int AS latest FROM app.automations
+    WHERE org_id = ${organizationId} AND name = ${name}
+  `;
+  return heads[0]?.latest ?? null;
+}
+
 export async function saveVersion(
   sql: Sql,
   args: SaveVersionArgs,
@@ -470,21 +525,28 @@ export async function saveVersion(
  * Refuse a document whose `agent` step names a model that takes no tools: the
  * step always offers some, so every run of it would fail. A model the latest
  * version already names on an agent step stays saveable, so an older pin
- * never blocks another edit. Asked before the transaction opens, because the
- * answer reads provider catalogs; a door that writes something ahead of the
- * version asks first itself.
+ * never blocks another edit; that version is read only for a save that may go
+ * on from it. Asked before the transaction opens, because the answer reads
+ * provider catalogs; a door that writes something ahead of the version asks
+ * first itself, with the same `authorize` and `create` as its save.
  */
 export async function assertAgentModelsTakeTools(
   sql: Sql,
-  args: { organizationId: string; name: string; document: unknown },
+  args: SaveTarget & Pick<SaveVersionArgs, 'document'>,
 ): Promise<void> {
   const refused = await refusedAgentModel(
     sql,
     args.organizationId,
     args.document,
-    async () =>
-      (await versionRow(sql, args.organizationId, args.name, undefined))
-        ?.document,
+    () =>
+      sql.begin(async (tx) => {
+        const name = assertAutomationName(args.name);
+        const latest = await latestVersionNumber(tx, args.organizationId, name);
+        await assertSaveTarget(tx, args, name, latest);
+        if (latest === null) return undefined;
+        return (await versionRow(tx, args.organizationId, name, latest))
+          ?.document;
+      }),
   );
   if (refused === null) return;
   throw new AutomationError(
@@ -508,21 +570,10 @@ export async function saveVersionInTx(
   // The latest version, read under the lock: null is the create (a name
   // the router keeps for itself is refused here, once, before anything is
   // written); otherwise it is what a base version is checked against.
-  const heads = await tx<{ latest: number | null }[]>`
-    SELECT max(version)::int AS latest FROM app.automations
-    WHERE org_id = ${args.organizationId} AND name = ${name}
-  `;
-  const latest = heads[0]?.latest ?? null;
+  const latest = await latestVersionNumber(tx, args.organizationId, name);
   if (latest === null) assertAutomationNameCreatable(name);
-  await args.authorize?.(tx, latest);
+  await assertSaveTarget(tx, args, name, latest);
   if (args.managed) {
-    await assertManagedProject(
-      tx,
-      args.organizationId,
-      name,
-      args.managed.projectId,
-      latest !== null,
-    );
     const current =
       latest === null
         ? null
@@ -548,13 +599,6 @@ export async function saveVersionInTx(
         'Managed automation definitions require passing native tests.',
         409,
       );
-  }
-  if (args.create === true && latest !== null) {
-    throw new AutomationError(
-      'AUTOMATION_NAME_TAKEN',
-      `An automation named "${name}" already exists — pick a different name.`,
-      409,
-    );
   }
   // The latest version, read once under the lock: what a stale save is
   // told about, what a carry-mode save keeps, and what the new version's

@@ -64,9 +64,10 @@ installed in projects is seen by whoever can read one of them. For anyone else i
 of the automation list and of the list over the API and MCP, and reading or changing it by name
 in the app or over the API or MCP answers as for one that does not exist: its versions, its
 deployments and its trigger too. Only saving under its name is refused, because the name is
-taken. Its runs by name answer "not found" over the API and MCP too, unless runs of it are in a
-scope the person can read; the page of a run they can read still opens in the app. Listed with
-no installations, it would read as an organization automation, where it cannot run.
+taken, and that refusal says nothing of what the automation holds. Its runs by name answer "not
+found" over the API and MCP too, unless runs of it are in a scope the person can read; the page
+of a run they can read still opens in the app. Listed with no installations, it would read as
+an organization automation, where it cannot run.
 
 - **Example**: `hr/onboarding` is installed only in a project shared with the HR team. Mia, an
   ordinary member outside that team, lists the automations with her API key → it is not there;
