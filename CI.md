@@ -1025,6 +1025,11 @@ not green, or never started, opens an issue. While that issue is open, every fur
 a comment to it. A workflow that gets a schedule needs a line in its table:
 `tools/cli/scripts/scheduled-runs.test.ts` fails until it has one.
 
+**Every workflow gives Node five seconds for an address** (`NODE_OPTIONS` above its jobs). The runner
+VMs have no IPv6 route, and with Node's own 250 ms a job on a busy link can fail with `ETIMEDOUT`
+although its work is done. `tools/cli/scripts/workflow-network.test.ts` fails for a workflow without
+the setting, and for a job or a step whose own `NODE_OPTIONS` drop it.
+
 ### What a checkout brings
 
 A pull request checks the tree out in nearly thirty jobs. A whole checkout moves 369 MB (December
