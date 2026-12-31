@@ -7,7 +7,11 @@ import { playwright } from '@vitest/browser-playwright';
 import { defineConfig } from 'vitest/config';
 
 import { reloadedPackages } from './src/testing/reloaded-packages';
-import { sharedWorkers, workerCount } from './src/testing/shared-workers';
+import {
+  isolatesFiles,
+  sharedWorkers,
+  workerCount,
+} from './src/testing/shared-workers';
 import { yamlImports } from './src/vite/yaml';
 
 const dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -46,7 +50,7 @@ export default defineConfig({
           environment: 'jsdom',
           // A worker keeps jsdom and the packages it loaded and runs many
           // files; the first setup file resets it before each.
-          isolate: false,
+          isolate: isolatesFiles(),
           pool: sharedWorkers('forks'),
           maxWorkers: workerCount(6),
           setupFiles: ['./src/testing/fresh-file.ts', './tests/setup.ts'],

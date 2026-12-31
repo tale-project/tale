@@ -47,7 +47,12 @@ const CHECKED_CI_FILES = [
   'packages/ui/src/testing/shared-workers.ts',
   'packages/ui/src/testing/worker-heap.ts',
   'packages/ui/src/vite/yaml.ts',
+  'packages/ui/src/testing/reloaded-packages.ts',
   'packages/ui/vitest.config.ts',
+  // `isolated-tests.test.ts` holds the nightly run to every configuration.
+  'services/web/vitest.config.ts',
+  'services/session-manager/vitest.ui.config.ts',
+  '.forgejo/workflows/isolated-tests.yml',
   'services/platform/playwright.config.ts',
   'packages/e2e/src/config.ts',
   ...readdirSync(resolve(REPO_ROOT, 'services'), { withFileTypes: true })

@@ -160,11 +160,15 @@ pool and the reset this package tests itself with:
 
 ```ts
 import { reloadedPackages } from '@tale/ui/testing/reloaded-packages';
-import { sharedWorkers, workerCount } from '@tale/ui/testing/shared-workers';
+import {
+  isolatesFiles,
+  sharedWorkers,
+  workerCount,
+} from '@tale/ui/testing/shared-workers';
 
 plugins: [reloadedPackages()],
 test: {
-  isolate: false,
+  isolate: isolatesFiles(),
   pool: sharedWorkers('forks'),
   maxWorkers: workerCount(6),
   setupFiles: ['@tale/ui/testing/fresh-file', './tests/setup.ts'],
@@ -172,12 +176,15 @@ test: {
 ```
 
 `fresh-file` comes first: it puts back what the last file left behind (its header lists what), and
-the pool replaces a worker that has grown too large. `reloadedPackages` loads dayjs anew for each
-file: otherwise a module that forgets a plugin passes after one that loaded it. The suite's own
-setup calls testing-library's `cleanup` after each test, since that package registers it for a
-worker's first file alone. Run the
+the pool replaces a worker that has grown too large. The suite's own setup calls testing-library's
+`cleanup` after each test, since that package registers it for a worker's first file alone. Run the
 suite with `--sequence.shuffle.files` a few times when you switch: a file that only passes after
 another one shows then.
+
+A worker keeps the packages it loaded, with whatever a file did to them. `reloadedPackages` loads
+dayjs anew for each file: otherwise a module that forgets a plugin passes after one that loaded it.
+For any other package, run the suite with `TALE_TEST_ISOLATE=true` now and then, in a nightly job for
+example. Every file gets a worker of its own then, and what leaned on an earlier file fails.
 
 ## Keep labels and documentation with their component
 

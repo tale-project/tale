@@ -4,7 +4,7 @@
   "futureFlags": {
     "affectedUsingTaskInputs": true
   },
-  "globalEnv": ["TALE_CI_RUNTIME"],
+  "globalEnv": ["TALE_CI_RUNTIME", "TALE_TEST_ISOLATE"],
   "globalPassThroughEnv": [
     "DO_NOT_TRACK",
     "TURBO_TELEMETRY_DISABLED",

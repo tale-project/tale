@@ -1,5 +1,9 @@
 import { reloadedPackages } from '@tale/ui/testing/reloaded-packages';
-import { sharedWorkers, workerCount } from '@tale/ui/testing/shared-workers';
+import {
+  isolatesFiles,
+  sharedWorkers,
+  workerCount,
+} from '@tale/ui/testing/shared-workers';
 import { yamlImports } from '@tale/ui/vite/yaml';
 import viteReact from '@vitejs/plugin-react';
 import { defineConfig } from 'vitest/config';
@@ -15,7 +19,7 @@ export default defineConfig({
     globals: true,
     // A worker keeps jsdom and the packages it loaded and runs many files; the
     // first setup file resets it before each.
-    isolate: false,
+    isolate: isolatesFiles(),
     pool: sharedWorkers('forks'),
     maxWorkers: workerCount(6),
     setupFiles: ['@tale/ui/testing/fresh-file', './tests/setup.ts'],

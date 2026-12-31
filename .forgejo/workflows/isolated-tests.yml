@@ -1,0 +1,60 @@
+name: Isolated tests
+
+# The suites whose test workers run many files (`@tale/ui/testing/shared-workers`), once a night with a worker
+# for every file again. A package stays in a shared worker with whatever one file did to it, so code that leans
+# on that passes in Checks and fails in production. Here it fails within a day.
+#
+# Red here and green in Checks, on the same commit, is such a case: run the file it names alone, give the code
+# the set-up it forgot, and name the package in `packages/ui/src/testing/reloaded-packages.ts`, so that Checks
+# finds the next one itself.
+#
+# `tools/cli/scripts/isolated-tests.test.ts` holds this file to every suite that shares its workers.
+
+on:
+  schedule:
+    # Nightly at 03:30 UTC, an hour after the end-to-end suites (e2e.yml), which take every machine of the pool.
+    - cron: '30 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# The runner VMs have no IPv6 route, and Node gives each address 250 ms to connect before it tries the next: on a busy
+# link every attempt can run out, and a download fails with ETIMEDOUT.
+env:
+  NODE_OPTIONS: --network-family-autoselection-attempt-timeout=5000
+
+jobs:
+  isolated-tests:
+    name: Isolated tests
+    runs-on: tale-ci
+    # One machine runs what Checks spreads over six, and loads every package again for each file.
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    env:
+      TALE_TEST_ISOLATE: 'true'
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          persist-credentials: false
+
+      - name: Setup toolchain
+        id: toolchain
+        uses: ./.forgejo/actions/setup-turbo
+        with:
+          turbo-cache: 'false'
+
+      # Each step runs everything it names: one red suite does not hide the next.
+      - name: Run the unit suites
+        run: bunx turbo run test --filter=@tale/platform --filter=@tale/ui --filter=@tale/web --continue --output-logs=errors-only
+
+      - name: Run the component suites
+        if: "!cancelled() && steps.toolchain.outcome == 'success'"
+        run: bunx turbo run test:ui --filter=@tale/platform --filter=@tale/session-manager --continue --output-logs=errors-only

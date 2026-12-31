@@ -60,7 +60,7 @@ export function runNestedVitest(
       `import { defineConfig } from 'vitest/config';
 import { BaseSequencer } from 'vitest/node';
 import { reloadedPackages } from ${JSON.stringify(path.join(PACKAGE_ROOT, 'src/testing/reloaded-packages.ts'))};
-import { sharedWorkers, workerCount } from ${JSON.stringify(path.join(PACKAGE_ROOT, 'src/testing/shared-workers.ts'))};
+import { isolatesFiles, sharedWorkers, workerCount } from ${JSON.stringify(path.join(PACKAGE_ROOT, 'src/testing/shared-workers.ts'))};
 
 class ByName extends BaseSequencer {
   async sort(files) {

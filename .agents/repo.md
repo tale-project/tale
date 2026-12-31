@@ -364,6 +364,13 @@ or only in some, usually has such a predecessor or holds an element the page has
 grows to some 4 GB, and what a test times there means nothing. Fix the leak or the test, and do not
 isolate the one file.
 
+The opposite case hides: code that forgot a package's set-up passes after a file that did it, and
+fails in production. `reloadedPackages` (`@tale/ui/testing/reloaded-packages`) therefore loads dayjs
+anew for each file; a package our modules change as they load belongs there. For one nobody thought
+of, `TALE_TEST_ISOLATE=true` gives every file a worker of its own again, and a run each night does
+(`.forgejo/workflows/isolated-tests.yml`). A new suite that shares its workers sets `isolate` to
+`isolatesFiles()` and joins that run; `tools/cli/scripts/isolated-tests.test.ts` asks for both.
+
 **A test server says where it listens**, `hostname: '127.0.0.1'`. On every address macOS may hand it
 a port another program holds there, and that one then answers the test. `scripts/bun-test-files.ts`
 refuses a file that leaves the address out.

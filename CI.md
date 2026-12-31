@@ -1015,6 +1015,12 @@ those workflows. They fail a change when the generator crashes on a workflow, wh
 that adds, renames or removes one runs `bun tools/cli/scripts/forgejo-port.ts checks --write`),
 or when a composite action or a script the port names is renamed or removed.
 
+**Isolated tests** (`isolated-tests.yml`) runs every night, an hour after E2E, and by hand. It gives the
+suites whose workers run many files a worker for every file again (`TALE_TEST_ISOLATE=true`). A
+package stays in a shared worker with whatever one file did to it, so code that leans on that passes
+in Checks. No pull request waits for this run: red here and green in Checks on the same commit is
+such a case, and the workflow's header says what to do.
+
 On Forgejo too a pull request runs its whole suite and lands on its own: which files it touches
 would take GitHub's API to list, so the port's scope answers that it owes everything, Security
 included. The

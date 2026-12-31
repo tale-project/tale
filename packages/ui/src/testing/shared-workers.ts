@@ -15,7 +15,7 @@ import { HEAP_LIMIT_ENV } from './worker-heap.ts';
  * Vitest pools whose workers run many files and are replaced before they grow
  * large, for a project that turns `isolate` off:
  *
- *     isolate: false,
+ *     isolate: isolatesFiles(),
  *     pool: sharedWorkers('forks'),
  *     maxWorkers: workerCount(6),
  *     setupFiles: ['@tale/ui/testing/fresh-file', './tests/setup.ts'],
@@ -160,6 +160,26 @@ export function workerCount(
     requestedWorkers(argv, processors) ??
     Math.max(2, Math.min(processors - 1, atMost))
   );
+}
+
+/**
+ * `isolate` for a project whose workers run many files: false, unless
+ * `TALE_TEST_ISOLATE=true` gives every file a worker of its own again.
+ *
+ * A package stays in a shared worker with whatever a file did to it. Code that
+ * leans on that passes after such a file and fails in production, and no reset
+ * can promise to know every such package. Isolated it fails here too, so run
+ * the suites that way now and then; this repository does every night
+ * (`.forgejo/workflows/isolated-tests.yml`).
+ */
+export function isolatesFiles({
+  env = process.env,
+}: { env?: Readonly<Record<string, string | undefined>> } = {}): boolean {
+  const value = env.TALE_TEST_ISOLATE ?? '';
+  if (!['', 'true', 'false'].includes(value)) {
+    throw new Error(`TALE_TEST_ISOLATE is "${value}", not "true" or "false"`);
+  }
+  return value === 'true';
 }
 
 export function sharedWorkers(

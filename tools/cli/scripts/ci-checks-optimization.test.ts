@@ -432,7 +432,7 @@ describe('Checks execution optimizations', () => {
         cwd: join(repository, 'services/platform'),
         // Keep this server/PII policy probe independent of a caller running
         // inside Vitest; the Storybook addon uses this flag to load stories.
-        env: { ...process.env, VITEST: 'false' },
+        env: { ...process.env, VITEST: 'false', TALE_TEST_ISOLATE: '' },
       },
     );
     expect(child.exitCode, child.stderr.toString()).toBe(0);
