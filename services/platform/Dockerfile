@@ -250,6 +250,7 @@ RUN HUSKY=0 bun install --production \
               /app/node_modules/lightningcss* \
               /app/node_modules/@parcel/watcher* \
               /app/node_modules/typescript \
+              /app/node_modules/@typescript \
               /app/node_modules/@types \
               /app/node_modules/@storybook \
               /app/node_modules/storybook \

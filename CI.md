@@ -747,7 +747,9 @@ required job changes, update `CANDIDATE_JOBS` in
 `tools/cli/scripts/release-candidate-gate.ts` and its workflow graph tests together.
 A release receipt must reject missing or skipped shards even if an aggregate is green.
 
-Type check retains its 8 GiB heap, compiler diagnostics and peak memory evidence. Other
+Type check logs the compiler's version, its diagnostics and its peak memory. The compiler is
+native, so no Node heap bounds it: the platform's program needs a machine with about 8 GiB for
+it. Other
 Turbo check commands print failing logs; the seven-day `turbo-*` artifacts preserve task
 hashes, timings and cache status, including failed jobs. Use `--output-logs=full` to inspect
 replayed logs locally and `--force` for fresh execution. Candidate SAST and dependency scans

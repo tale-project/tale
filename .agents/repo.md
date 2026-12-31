@@ -295,14 +295,13 @@ E2E pull requests first compute a fail-closed platform, web, docs and session-ma
 candidates, nightly and manual runs select every service. Candidate receipts require
 the scope, the stable UI aggregate and every individual UI and E2E shard.
 
-The **Type check** job gives every `tsc` an 8 GiB Node heap (`NODE_OPTIONS`, #4005, #5197). The
-platform checks its frontend, backend and tests as one program, which outgrew V8's default of
-about 4 GiB on the hosted runner. The job logs the Node it resolves, the heap limit, each
-program's `--extendedDiagnostics` and the largest process's peak RSS. `NODE_OPTIONS` is not
-part of a task's hash, so a budget change alone replays cached verdicts; the pass-through
-`--extendedDiagnostics` is. A job that dies with `Ineffective mark-compacts near heap limit`
-(exit 137) and no TypeScript diagnostic has run out of budget. Measure before you read it as a
-type error or raise the budget.
+The **Type check** job needs a machine that has about 8 GiB for one compiler. The platform
+checks its frontend, backend and tests as one program, and the native compiler keeps it outside
+Node's heap, where no `NODE_OPTIONS` bounds it. The job logs the compiler's version, the
+machine's memory, each program's `--extendedDiagnostics` and the largest process's peak RSS. A
+job that ends with exit 137 and no TypeScript diagnostic ran out of memory: measure before you
+read it as a type error. GitHub's copy of the job still sets the Node heap of the former compiler:
+the candidate contract Ops pins holds that job's text, and the setting bounds nothing now.
 
 The **Backend integration** check is always a run: it calls `backend:integration` directly,
 never through turbo, with `ITEST_REQUIRE_ALL_LANES=1`, so a lane that cannot run fails instead of
