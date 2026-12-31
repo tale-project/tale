@@ -1013,8 +1013,13 @@ or when a composite action or a script the port names is renamed or removed.
 suites whose workers run many files a worker for every file again (`TALE_TEST_ISOLATE=true`). A
 package stays in a shared worker with whatever one file did to it, so code that leans on that passes
 in Checks. No pull request waits for this run: red here and green in Checks on the same commit is
-such a case, and the workflow's header says what to do. A red night opens an issue, and every further
-one adds a comment to it while it is open.
+such a case, and the workflow's header says what to do.
+
+**Scheduled runs** (`scheduled-runs.yml`) looks every morning at 06:30 UTC at the runs that were due
+since midnight: E2E and Isolated tests every night, Security on Monday, SAST on Tuesday. One that is
+not green, or never started, opens an issue. While that issue is open, every further such morning adds
+a comment to it. A workflow that gets a schedule needs a line in its table:
+`tools/cli/scripts/scheduled-runs.test.ts` fails until it has one.
 
 ### What a checkout brings
 

@@ -24,9 +24,9 @@ and the generator is not run again. Until then it stays current with `.github/` 
 re-run, which is why it names no job or step that Tale edits daily: a workflow is ported by
 rules that find what to change from what it says.
 
-The cut-over is made (#5591). `.forgejo/workflows/docs-screenshots.yml`, `issue-labeler.yml`
-and `isolated-tests.yml` have no source under `.github/`, so `generate --write --force` would
-delete them.
+The cut-over is made (#5591). `.forgejo/workflows/docs-screenshots.yml`, `issue-labeler.yml`,
+`isolated-tests.yml` and `scheduled-runs.yml` have no source under `.github/`, so
+`generate --write --force` would delete them.
 
 ## Commands
 

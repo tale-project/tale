@@ -1,0 +1,88 @@
+name: Scheduled runs
+
+# Nobody waits for a scheduled run. A red one tells nobody, and neither does one that never started. So every morning
+# this looks at what was due since midnight, and opens an issue for each workflow without a green run: one issue for a
+# workflow, and a comment on it for every further such morning until somebody closes it.
+#
+# `tools/cli/scripts/scheduled-runs.test.ts` holds the table below to the workflows' schedules, and runs the script
+# against a stand-in for the forge.
+
+on:
+  schedule:
+    # 06:30 UTC, when the last of them has ended (isolated-tests.yml: 03:30, 90 minutes at most).
+    - cron: '30 6 * * *'
+  # By hand it does the same for the day so far.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  report:
+    name: Report what is not green
+    runs-on: tale-ci
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      issues: write
+
+    steps:
+      - name: Look at the runs that were due since midnight
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # The workflow, its weekday (1 is Monday, * every day), and what to do about a run that is not green.
+          DUE: |
+            e2e.yml * The policy in the workflow's header applies: a red run counts as a regression until somebody has shown that it is none.
+            isolated-tests.yml * The workflow's header says what a red run means and what to do.
+            sast.yml 2 `bun run lint:sast` runs the same scan on your machine.
+            security.yml 1 An advisory that came out since the last merge turns this red without a change of ours. Take the version that fixes it. If there is none yet, the comments on the workflow's two jobs say how to accept the risk with a date.
+        run: |
+          set -euo pipefail
+          # printf is the shell's own, so the token stands in no process's arguments.
+          forge() {
+            curl -fsS -H @<(printf 'Authorization: token %s' "$TOKEN") -H 'Content-Type: application/json' "$@"
+          }
+          api="$GITHUB_API_URL/repos/$GITHUB_REPOSITORY"
+          today=${TODAY:-$(date -u +%F)}
+          weekday=$(jq -nr --arg day "$today" '"\($day)T00:00:00Z" | fromdateiso8601 | gmtime | strftime("%u")')
+
+          report() { # <workflow> <what happened> <what to do>
+            local title="ci: the scheduled run of $1 is not green" open
+            # In quotes, so that the forge looks for the phrase. Without them it returns every issue that shares a
+            # word, and an older one is not among the first fifty.
+            open=$(forge --get "$api/issues" -d state=open -d type=issues -d limit=50 --data-urlencode "q=\"$title\"" |
+              jq -r --arg title "$title" 'map(select(.title == $title)) | first | .number // empty')
+            if [ -n "$open" ]; then
+              jq -nc --arg body "$2" '{body: $body}' | forge --data-binary @- "$api/issues/$open/comments" > /dev/null
+              echo "  added to issue #$open"
+            else
+              jq -nc --arg title "$title" --arg what "$2" --arg advice "$3" '{
+                title: $title,
+                body: "\($what)\n\n\($advice)\n\nClose this issue once that is done. The next morning without a green run opens a new one."
+              }' | forge --data-binary @- "$api/issues" | jq -r '"  opened issue #\(.number)"'
+            fi
+          }
+
+          while read -r workflow day advice <&3; do
+            if [ "$day" != '*' ] && [ "$day" != "$weekday" ]; then continue; fi
+            # The forge lists the newest first, and calls a scheduled run a push: only `trigger_event` tells.
+            run=$(forge --get "$api/actions/runs" -d "workflow_id=$workflow" -d ref=main -d limit=50 |
+              jq -r --arg today "$today" '.workflow_runs
+                | map(select(.trigger_event == "schedule" and (.created | startswith($today)))) | first // empty
+                | "\(.status) \(.html_url) on \(.commit_sha)"')
+            case "$run" in
+              'success '*) echo "$workflow: $run" ;;
+              '')
+                echo "$workflow: no scheduled run on $today"
+                report "$workflow" "The run of $today never started." "$advice"
+                ;;
+              *)
+                echo "$workflow: $run"
+                report "$workflow" "The run of $today is not green. Its state is ${run%% *}: ${run#* }" "$advice"
+                ;;
+            esac
+          done 3<<< "${DUE%$'\n'}"
