@@ -26,7 +26,7 @@ import { SiteUrlProvider } from '@/lib/site-url-context';
 
 import { queryClient, router } from './router';
 
-import './globals.css';
+import './shipped.css';
 import './locals.css';
 
 // Before anything can lazy-load: the initial route load below runs loaders

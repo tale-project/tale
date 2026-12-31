@@ -1,6 +1,20 @@
 @import '@tale/ui/globals.css';
 
 /*
+ * Where class names come from, beside this directory (the base that
+ * `postcss.config.mjs` sets) and the design system's own sources. The app loads
+ * `shipped.css`, which leaves out what only tests and stories render.
+ * `turbo.json` hashes the files the browser's stylesheet is made of for
+ * `build`, so a source added here is added there
+ * (`tests/guards/turbo-inputs.guard.test.ts`).
+ */
+@source '../index.html';
+@source '../lib/**/*.{ts,tsx}';
+@source '../vite-plugins/**/*.ts';
+@source '../tests/utils/**/*.tsx';
+@source '../.storybook/**/*.tsx';
+
+/*
  * The app rail's width, shared by the AppSidebar AND its skeleton placeholder
  * so both hold one geometry (8px inset + 36px tile + 8px inset = 3.25rem/52px
  * rail) from first paint — otherwise the column reflows as content hydrates,

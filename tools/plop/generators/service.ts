@@ -47,6 +47,7 @@ const FILES_BY_KIND: Record<ServiceKind, string[]> = {
     'app/main.tsx.hbs',
     'app/router.tsx.hbs',
     'app/globals.css',
+    'app/shipped.css',
     'app/locals.css',
     'app/routes/__root.tsx.hbs',
     'app/routes/index.tsx.hbs',

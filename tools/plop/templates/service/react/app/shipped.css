@@ -1,0 +1,10 @@
+@import './globals.css';
+
+/* The stylesheet the browser gets: `globals.css` without the class names that
+   only tests and stories render. Those load `globals.css` themselves and find
+   every class there; an edit to one is no reason to build this again. Tailwind
+   heeds an exclusion only in the stylesheet that is loaded, and only for the
+   directory it is written for, so the shared packages' stand here too. */
+@source not './**/*.{test,stories}.{ts,tsx}';
+@source not '../lib/**/*.{test,stories}.{ts,tsx}';
+@source not '../../../packages/ui/src/**/*.{test,stories}.{ts,tsx}';
