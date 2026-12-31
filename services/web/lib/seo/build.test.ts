@@ -9,6 +9,7 @@ import {
   buildWebSections,
   webOptionalPages,
   makeWebLoadBody,
+  marketingUrls,
 } from './build';
 
 afterEach(() => vi.restoreAllMocks());
@@ -63,6 +64,30 @@ describe('localized marketing content discovery', () => {
       .flatMap((section) => section.routes.map((route) => route.url));
     expect(llmsUrls).toContain('/compare/tale-vs-multica');
     expect(llmsUrls).not.toContain('/de/compare/tale-vs-multica');
+  });
+
+  it('reads the content once for a whole build, and anew for each dev request', async () => {
+    const read = vi.spyOn(contentRegistry, 'publishedMarketingContent');
+    const render = vi.fn(async (url: string) => ({
+      html: `<main><p>${url}</p></main>`,
+    }));
+    const urls = marketingUrls();
+    const readings = read.mock.calls.length;
+    const build = makeWebLoadBody({ render }, (url) => urls.has(url));
+    for (const url of ['/', '/de/platform', '/fr']) {
+      expect((await build(url))?.trim()).toBe(url);
+    }
+    expect(await build('/no-such-page')).toBeNull();
+    expect(read).toHaveBeenCalledTimes(readings);
+
+    const dev = makeWebLoadBody({ render });
+    expect(await dev('/compare/not-published-yet')).toBeNull();
+    const [page] = contentRegistry.readMarketingContent();
+    if (!page) throw new Error('no marketing content');
+    read.mockReturnValue([{ ...page, url: '/compare/not-published-yet' }]);
+    expect((await dev('/compare/not-published-yet'))?.trim()).toBe(
+      '/compare/not-published-yet',
+    );
   });
 
   it('never serves a draft body through SEO artifact discovery', async () => {
