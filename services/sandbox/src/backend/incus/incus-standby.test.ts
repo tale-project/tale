@@ -174,7 +174,7 @@ describe('the standby script', () => {
       // The variables that steered the drop do not reach the session.
       expect(readFileSync(f.report, 'utf8')).toContain('uid-var=unset');
     },
-    15_000,
+    60_000,
   );
 
   test.skipIf(!modernBash)(

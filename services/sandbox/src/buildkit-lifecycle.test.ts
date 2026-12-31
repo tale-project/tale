@@ -276,6 +276,23 @@ interface FakeState {
   imageIds?: Record<string, string>;
 }
 
+/**
+ * Waits for the stand-in docker to get somewhere. Every call of it starts a
+ * process, which takes seconds on a machine that runs other suites.
+ */
+async function until(
+  check: () => boolean | Promise<boolean>,
+  what: string,
+): Promise<void> {
+  const deadline = Date.now() + 60_000;
+  while (!(await check())) {
+    if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`);
+    await Bun.sleep(5);
+  }
+}
+
+const reached = (gate: string) => () => Bun.file(join(root, gate)).exists();
+
 const cfg: SpawnerConfig = {
   instance: '',
   hub: null,
@@ -299,6 +316,9 @@ const cfg: SpawnerConfig = {
   hostSessionRoot: '/unused',
   cacheVolumePrefix: { pip: 'pip', npm: 'npm', bun: 'bun' },
   egressNetwork: 'tale-sandbox-net',
+  // The default of five seconds has a test of its own; the others are not
+  // about how fast the stand-in docker starts.
+  buildkitdProvisionTimeoutMs: 60_000,
   egressProxy: 'http://sandbox-egress:3128',
   stdoutMaxBytes: 1000,
   stderrMaxBytes: 1000,
@@ -1676,14 +1696,12 @@ describe('organization build-cache lifecycle', () => {
       // The builder comes up before the gated background pull can finish.
       // All three mirrors report the missing image while that pull is under way.
       expect(await ensureBuildkitd(cfg, org)).toBe(buildkitdEndpoint(org));
-      for (let i = 0; i < 400; i += 1) {
-        if (
+      await until(
+        async () =>
           (await readFile(join(root, 'pulling'), 'utf8').catch(() => '')) ===
-          cfg.buildkitdMirrorImage
-        )
-          break;
-        await Bun.sleep(5);
-      }
+          cfg.buildkitdMirrorImage,
+        'the pull',
+      );
       const commands = await calls();
       expect(commands.filter((args) => args[0] === 'pull')).toEqual([
         ['pull', cfg.buildkitdMirrorImage],
@@ -1708,24 +1726,20 @@ describe('organization build-cache lifecycle', () => {
       // Release even after an assertion fails so no background command leaks
       // into the next test's fake daemon state.
       await writeFile(join(root, 'release-pull'), '');
-      for (let i = 0; i < 400; i += 1) {
-        if (
-          log.mock.calls.some(
-            ([message]) =>
-              message ===
-              `[sandbox.buildkitd] pulled ${cfg.buildkitdMirrorImage}`,
-          )
-        )
-          break;
-        await Bun.sleep(5);
+      try {
+        await until(
+          () =>
+            log.mock.calls.some(
+              ([message]) =>
+                message ===
+                `[sandbox.buildkitd] pulled ${cfg.buildkitdMirrorImage}`,
+            ),
+          'the end of the pull',
+        );
+      } finally {
+        warn.mockRestore();
+        log.mockRestore();
       }
-      const completed = log.mock.calls.some(
-        ([message]) =>
-          message === `[sandbox.buildkitd] pulled ${cfg.buildkitdMirrorImage}`,
-      );
-      warn.mockRestore();
-      log.mockRestore();
-      expect(completed).toBe(true);
     }
     expect((await state()).pulled).toEqual([cfg.buildkitdMirrorImage]);
   });
@@ -1744,10 +1758,7 @@ describe('organization build-cache lifecycle', () => {
     let release: (() => void) | undefined;
     try {
       const sweep = sweepIdleBuildkitd(cfg, now + 1000);
-      for (let i = 0; i < 400; i += 1) {
-        if (await Bun.file(join(root, 'removing')).exists()) break;
-        await Bun.sleep(5);
-      }
+      await until(reached('removing'), 'the first removal');
       // A session create of the organization takes its lease while the
       // first mirror goes; it waits behind the organization's lock with
       // only its provisioning budget, so the rest must not hold it longer.
@@ -1838,10 +1849,7 @@ describe('organization build-cache lifecycle', () => {
 
     await sweepIdleBuildkitd(cfg, now);
     const sweep = sweepIdleBuildkitd(cfg, now + 1000);
-    for (let i = 0; i < 400; i += 1) {
-      if (await Bun.file(join(root, 'pruning')).exists()) break;
-      await Bun.sleep(5);
-    }
+    await until(reached('pruning'), 'the prune');
     // A session create of the organization takes its lease meanwhile.
     const release = retainBuildkitd(org);
     try {
@@ -2085,12 +2093,7 @@ describe('organization build-cache lifecycle', () => {
     const now = Date.now();
     await sweepIdleBuildkitd(cfg, now);
     const sweep = sweepIdleBuildkitd(cfg, now + 1000);
-    const deadline = Date.now() + 2000;
-    while (!(await Bun.file(join(root, 'stopping')).exists())) {
-      if (Date.now() > deadline)
-        throw new Error('fake stop did not reach its gate');
-      await Bun.sleep(5);
-    }
+    await until(reached('stopping'), 'the stop');
     // A cancelled queued ensure must not free the queue behind an older stop.
     expect(
       await rejection(withOperationBudget(20, () => ensureBuildkitd(cfg, org))),
@@ -2118,11 +2121,7 @@ describe('organization build-cache lifecycle', () => {
     const now = Date.now();
     await sweepIdleBuildkitd(cfg, now);
     const sweep = sweepIdleBuildkitd(cfg, now + 1000);
-    const deadline = Date.now() + 2000;
-    while (!(await Bun.file(join(root, 'stopping')).exists())) {
-      if (Date.now() > deadline) throw new Error('stop gate timed out');
-      await Bun.sleep(5);
-    }
+    await until(reached('stopping'), 'the stop');
     const error = await rejection(
       withOperationBudget(100, () =>
         ensureBuildkitd({ ...cfg, buildkitdProvisionTimeoutMs: 30 }, org),
@@ -2146,13 +2145,10 @@ describe('organization build-cache lifecycle', () => {
     const now = Date.now();
     await sweepIdleBuildkitd(cfg, now);
     const sweep = sweepIdleBuildkitd(cfg, now + 1000);
-    const deadline = Date.now() + 2000;
-    while (!(await Bun.file(join(root, 'stopping')).exists())) {
-      if (Date.now() > deadline) throw new Error('stop gate timed out');
-      await Bun.sleep(5);
-    }
-    expect(cfg.buildkitdProvisionTimeoutMs).toBeUndefined();
-    const pending = rejection(ensureBuildkitd(cfg, org));
+    await until(reached('stopping'), 'the stop');
+    const pending = rejection(
+      ensureBuildkitd({ ...cfg, buildkitdProvisionTimeoutMs: undefined }, org),
+    );
     let error: string | null;
     try {
       error = await Promise.race([
@@ -2171,7 +2167,7 @@ describe('organization build-cache lifecycle', () => {
     expect(
       Object.values((await state()).containers).every((c) => !c.running),
     ).toBe(true);
-  }, 15_000);
+  }, 60_000);
 
   test('a cancelled joiner leaves a shared ensure available to its first caller', async () => {
     const org = nextOrg();
@@ -2181,11 +2177,7 @@ describe('organization build-cache lifecycle', () => {
     const now = Date.now();
     await sweepIdleBuildkitd(cfg, now);
     const sweep = sweepIdleBuildkitd(cfg, now + 1000);
-    const deadline = Date.now() + 2000;
-    while (!(await Bun.file(join(root, 'stopping')).exists())) {
-      if (Date.now() > deadline) throw new Error('stop gate timed out');
-      await Bun.sleep(5);
-    }
+    await until(reached('stopping'), 'the stop');
     const first = ensureBuildkitd(cfg, org);
     const joined = rejection(
       withOperationBudget(30, () => ensureBuildkitd(cfg, org)),

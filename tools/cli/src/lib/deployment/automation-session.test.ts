@@ -61,7 +61,7 @@ console.log(JSON.stringify({ elapsed: performance.now() - started, query: await 
       expect(observed.query).toBe('refused');
       expect(observed.healthy).toBe(false);
       expect(observed.elapsed).toBeLessThan(8_000);
-    }, 15_000);
+    }, 60_000);
 
     test('oversized output and private subprocess errors revoke the session without rendering payloads', async () => {
       for (const fake of [

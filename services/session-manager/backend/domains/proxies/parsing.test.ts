@@ -1,3 +1,4 @@
+import { processorTime } from '@tale/ui/testing/processor-time';
 import { describe, expect, it } from 'vitest';
 
 import { MAX_PROXY_IMPORT, MAX_PROXY_LINE } from '../../../lib/proxy-limits.ts';
@@ -585,11 +586,10 @@ describe('a list of lines made to keep the parser busy', () => {
   // Lines of nearly the longest length, from the shapes a parser can be slow
   // on: a long run of brackets, colons, "@" and half-finished IPv6 addresses.
   // An import of this size took the whole server for most of a second. The
-  // budget is several times what a linear parser needs, and the fastest of a
-  // few runs counts, so a loaded machine does not fail it (one slow turn of
-  // the machine is no run of the parser), and a quadratic parser does.
+  // budget is several times what a linear parser needs and counts only the
+  // parser's own processor time, so a loaded machine does not fail it, and a
+  // quadratic parser does.
   const BUDGET_MS = 300;
-  const RUNS = 3;
   const SHAPES: Array<[string, string]> = [
     ['colons and brackets', `a:${':['.repeat(1000)}`],
     ['colons, brackets and letters', ':[a'.repeat(660)],
@@ -605,17 +605,11 @@ describe('a list of lines made to keep the parser busy', () => {
       { length: Math.floor(MAX_PROXY_IMPORT / (line.length + 1)) },
       () => line,
     ).join('\n');
-    let fastest = Infinity;
-    let lines = 0;
-    for (let run = 0; run < RUNS; run += 1) {
-      const started = performance.now();
-      const result = parseProxyList(text);
-      fastest = Math.min(fastest, performance.now() - started);
-      lines =
-        result.proxies.length + result.duplicates.length + result.errors.length;
-    }
-    expect(fastest).toBeLessThan(BUDGET_MS);
-    expect(lines).toBeGreaterThan(400);
+    const { result, ms } = processorTime(() => parseProxyList(text));
+    expect(ms).toBeLessThan(BUDGET_MS);
+    expect(
+      result.proxies.length + result.duplicates.length + result.errors.length,
+    ).toBeGreaterThan(400);
   });
 });
 

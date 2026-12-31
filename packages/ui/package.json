@@ -412,6 +412,7 @@
     "./testing/filters": "./src/testing/filters.ts",
     "./testing/flow": "./src/testing/flow.ts",
     "./testing/fresh-file": "./src/testing/fresh-file.ts",
+    "./testing/processor-time": "./src/testing/processor-time.ts",
     "./testing/reloaded-packages": "./src/testing/reloaded-packages.ts",
     "./testing/shared-workers": "./src/testing/shared-workers.ts",
     "./text": "./src/components/typography/text.tsx",

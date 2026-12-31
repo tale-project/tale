@@ -1054,7 +1054,7 @@ describe('drainSessionExecResilient', () => {
     expect(n).toBe(6);
     // Longer timeout: the give-up path deliberately sleeps the full linear
     // backoff (0.5+1+1.5+2+2.5s ≈ 7.5s) across the 5 retries.
-  }, 15_000);
+  }, 60_000);
 });
 
 describe('drainSessionExecResilient — a lost first POST', () => {
@@ -1133,7 +1133,7 @@ describe('drainSessionExecResilient — a lost first POST', () => {
       ),
     ).rejects.toThrow(/not found/);
     expect(methods.filter((m) => m === 'POST')).toHaveLength(1);
-  }, 15_000);
+  }, 60_000);
 });
 
 /** What Node's fetch throws when the spawner refuses the connection. */
