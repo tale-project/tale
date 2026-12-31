@@ -18,6 +18,7 @@
 
 import { z } from 'zod';
 
+import type { TokenCounts } from '../../shared/pricing/token-cost';
 import {
   appendHarnessAnswer,
   asNumber,
@@ -245,21 +246,18 @@ class GeminiStreamParser implements HarnessEventParser {
     if (type === 'result') {
       const events = this.maybeStart(ev);
       const stats = isRecord(ev.stats) ? ev.stats : undefined;
-      const inputTokens = asNumber(stats?.input_tokens) ?? 0;
-      const outputTokens = asNumber(stats?.output_tokens) ?? 0;
+      const totals = statsCounts(stats);
       // Zero-token runs emit NO usage event — a zero row would only pollute
       // metering (the gateway meters authoritatively either way).
-      if (stats && inputTokens + outputTokens > 0) {
-        const usage: HarnessEvent = {
+      if (totals !== undefined) {
+        events.push({
           type: 'usage',
-          inputTokens,
-          outputTokens,
-        };
-        const cached = asNumber(stats.cached);
-        if (cached !== undefined && cached > 0) {
-          usage.cacheReadTokens = cached;
-        }
-        events.push(usage);
+          inputTokens: totals.inputTokens,
+          outputTokens: totals.outputTokens,
+          ...(totals.cachedInputTokens !== undefined
+            ? { cacheReadTokens: totals.cachedInputTokens }
+            : {}),
+        });
       }
       const err = isRecord(ev.error) ? asString(ev.error.message) : undefined;
       const status = mapRunStatus(asString(ev.status), err);
@@ -268,8 +266,17 @@ class GeminiStreamParser implements HarnessEventParser {
       if (this.assistantText) result.finalText = this.assistantText;
       const durationMs = asNumber(stats?.duration_ms);
       if (durationMs !== undefined) result.durationMs = durationMs;
-      if (stats && inputTokens + outputTokens > 0) {
-        result.usageTotals = { inputTokens, outputTokens };
+      if (totals !== undefined) {
+        const models = Object.entries(
+          isRecord(stats?.models) ? stats.models : {},
+        ).flatMap(([model, entry]) => {
+          const counts = statsCounts(isRecord(entry) ? entry : undefined);
+          return counts === undefined ? [] : [{ model, ...counts }];
+        });
+        result.usageTotals = {
+          ...totals,
+          ...(models.length > 0 ? { models } : {}),
+        };
       }
       if (err) {
         result.isError = true;
@@ -285,6 +292,33 @@ class GeminiStreamParser implements HarnessEventParser {
 
     return [{ type: 'raw', harness: this.slug, payload: ev }];
   }
+}
+
+/**
+ * The counts of one `stats` object, the run's or one model's; `undefined`
+ * when nothing was used. The CLI's `output_tokens` is the visible answer
+ * alone: what the model spent thinking is only in `total_tokens`, so the
+ * output is the total less the input (0.62.0 reported 21 output tokens of a
+ * 30-token answer, 9 of them thinking). What a search of Google's own read
+ * for the model is in that total too, and nothing here tells it apart.
+ */
+function statsCounts(
+  stats: Record<string, unknown> | undefined,
+): TokenCounts | undefined {
+  const inputTokens = asNumber(stats?.input_tokens) ?? 0;
+  const answer = asNumber(stats?.output_tokens) ?? 0;
+  const total = asNumber(stats?.total_tokens) ?? 0;
+  const outputTokens = Math.max(answer, total - inputTokens);
+  if (inputTokens + outputTokens === 0) return undefined;
+  const cached = asNumber(stats?.cached) ?? 0;
+  return {
+    inputTokens,
+    outputTokens,
+    ...(cached > 0 ? { cachedInputTokens: cached } : {}),
+    ...(outputTokens > answer
+      ? { reasoningTokens: outputTokens - answer }
+      : {}),
+  };
 }
 
 export function createParser(slug: HarnessSlug): HarnessEventParser {

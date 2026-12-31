@@ -169,37 +169,6 @@ export interface ChatContract {
       }>;
     };
   };
-  'chat/messages:getOrgChatHealth': {
-    kind: 'query';
-    args: { organizationId: string; periodDays: 1 | 7 | 30 };
-    returns: {
-      summary: {
-        totalTurns: number;
-        errorCount: number;
-        errorRate: number;
-        blockedCount: number;
-        blockedRate: number;
-        tokens: { input: number; output: number; total: number };
-        capped: boolean;
-        hasAnyData: boolean;
-      };
-      series: Array<{
-        dateKey: string;
-        turns: number;
-        errors: number;
-        blocked: number;
-      }>;
-      byModel: Array<{ provider: string; model: string; count: number }>;
-      byAgent: Array<{ agentSlug: string; count: number }>;
-      errorsByType: Array<{ key: string; count: number }>;
-      recentErrors: Array<{
-        at: number;
-        type: string;
-        model?: string;
-        agentSlug?: string;
-      }>;
-    };
-  };
   'chat/messages:listMessages': {
     kind: 'query';
     args: { organizationId: string; threadId: string };

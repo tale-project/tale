@@ -67,6 +67,7 @@ import {
   MOCK_PROVIDER_SLUG,
 } from './demo-content';
 import { t } from './i18n';
+import { removeMetricsHistory, writeMetricsHistory } from './metrics-history';
 import { fillHttpCredentialForm } from './seed-demo-org';
 
 const composer = (page: Page): Locator => chatComposer(page, t);
@@ -135,6 +136,50 @@ const chatThreadRoute = (ctx: ShotContext, prompt: string): string => {
   // never on URLs a `prepare` callback navigates to itself.
   return `/dashboard/${ctx.orgId}/chat/${threadId}`;
 };
+
+/**
+ * A metrics page over two months of past work. The past is written for the
+ * shot and taken out again after it, so no other shot shows it. The page masks
+ * its figures until its reads answer (`aria-busy`).
+ */
+function metricsShot({
+  name,
+  page: metricsPage,
+  viewport,
+  open,
+}: Pick<Shot, 'name' | 'viewport'> & {
+  page: 'overview' | 'usage' | 'chats' | 'runs' | 'projects';
+  /** Opens what the shot is about, once the figures are there. */
+  open?: (page: Page) => Promise<void>;
+}): Shot {
+  const figures = (page: Page) =>
+    page.getByRole('region', {
+      name: t(`metrics.groups.${metricsPage}`),
+      exact: true,
+    });
+  const settled = (page: Page) =>
+    expect(page.locator('[aria-busy="true"]')).toHaveCount(0, {
+      timeout: TIMEOUT.FIRST_PAINT,
+    });
+  return {
+    name,
+    section: 'platform',
+    route: `/dashboard/:orgId/settings/metrics/${metricsPage}`,
+    viewport,
+    prepare: async (page, { orgId }) => {
+      await writeMetricsHistory(orgId);
+      await page.reload();
+      await expect(figures(page)).toBeVisible({ timeout: TIMEOUT.FIRST_PAINT });
+      await settled(page);
+      await open?.(page);
+      await settled(page);
+      // Off the figures: a pointer left where a row was opens a tooltip.
+      await page.mouse.move(0, 0);
+    },
+    readyWhen: figures,
+    restore: async (_page, { orgId }) => removeMetricsHistory(orgId),
+  };
+}
 
 /** A label as a literal inside a RegExp. */
 function escapeRegExp(text: string): string {
@@ -3192,54 +3237,64 @@ export const SHOTS: readonly Shot[] = [
         name: new RegExp(`^${t('settings.usage.storage.label')}: `),
       }),
   },
-  {
-    // Settings > Metrics > Usage — totals, the token chart and the top
-    // assistants the seeded chats produced. The page renders its own
-    // skeleton (aria-busy, masked headings) until its one query answers.
+  // Settings > Metrics — each page over two months of past work, which only
+  // these shots see (`metrics-history.ts`). Tall enough for the first table.
+  metricsShot({
+    name: 'metrics-overview',
+    page: 'overview',
+    viewport: { width: 1440, height: 1240 },
+  }),
+  metricsShot({
     name: 'metrics-usage',
-    section: 'platform',
-    route: '/dashboard/:orgId/settings/metrics/usage',
-    prepare: async (page) => {
+    page: 'usage',
+    viewport: { width: 1440, height: 1140 },
+  }),
+  metricsShot({
+    name: 'metrics-chats',
+    page: 'chats',
+    viewport: { width: 1440, height: 1100 },
+  }),
+  metricsShot({
+    name: 'metrics-runs',
+    page: 'runs',
+    viewport: { width: 1440, height: 1240 },
+  }),
+  metricsShot({
+    // One project, opened the way a reader opens it: from its row.
+    name: 'metrics-project',
+    page: 'projects',
+    viewport: { width: 1440, height: 1000 },
+    open: async (page) => {
+      await page
+        .getByRole('button', {
+          name: t('metrics.table.open').replace(
+            '{name}',
+            DEMO_PROJECTS[0].name,
+          ),
+        })
+        .click();
       await expect(
-        page.getByRole('heading', {
-          name: t('analytics.usage.title'),
-          exact: true,
-        }),
-      ).toBeVisible({ timeout: TIMEOUT.FIRST_PAINT });
-      await expect(page.locator('[aria-busy="true"]')).toHaveCount(0, {
-        timeout: TIMEOUT.FIRST_PAINT,
-      });
+        page.getByRole('heading', { name: DEMO_PROJECTS[0].name }),
+      ).toBeVisible({ timeout: TIMEOUT.VISIBLE });
     },
-    readyWhen: (page) =>
-      page.getByRole('heading', {
-        name: t('analytics.usage.title'),
-        exact: true,
-      }),
-  },
-  {
-    // Settings > Metrics > Chat health — turns, error and blocked rates, and
-    // the per-model breakdown of the seeded chats. Its sections load
-    // separately; wait until none is still busy.
-    name: 'metrics-chat-health',
-    section: 'platform',
-    route: '/dashboard/:orgId/settings/metrics/chat-health',
-    prepare: async (page) => {
+  }),
+  metricsShot({
+    // The period menu over the page it belongs to.
+    name: 'metrics-period',
+    page: 'usage',
+    viewport: { width: 1440, height: 900 },
+    open: async (page) => {
+      await page
+        .getByRole('button', { name: labelStart(t('metrics.range.label')) })
+        .click();
+      // The calendar arrives after the panel.
       await expect(
-        page.getByRole('heading', {
-          name: t('analytics.chatHealth.title'),
-          exact: true,
-        }),
-      ).toBeVisible({ timeout: TIMEOUT.FIRST_PAINT });
-      await expect(page.locator('[aria-busy="true"]')).toHaveCount(0, {
-        timeout: TIMEOUT.FIRST_PAINT,
-      });
+        page
+          .getByRole('dialog', { name: t('metrics.range.label') })
+          .getByRole('table'),
+      ).toBeVisible({ timeout: TIMEOUT.VISIBLE });
     },
-    readyWhen: (page) =>
-      page.getByRole('heading', {
-        name: t('analytics.chatHealth.title'),
-        exact: true,
-      }),
-  },
+  }),
   {
     // The independent server-audio selection on Models. Crop to this section
     // so its current pick remains readable at normal documentation width.

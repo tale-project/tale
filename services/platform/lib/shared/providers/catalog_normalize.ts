@@ -16,7 +16,9 @@
  *  - Both spell the prompt-cache prices `pricing.input_cache_read` /
  *    `pricing.input_cache_write` (dollars per token) — read into the entry's
  *    `cacheRead` / `cacheWrite` cents so the gateway bills a cache hit at
- *    the vendor's hit price instead of the plain input rate.
+ *    the vendor's hit price instead of the plain input rate. OpenRouter adds
+ *    `input_cache_write_1h` and `overrides`, the prices of a long prompt
+ *    ({@link readTokenPricing}).
  *
  * The capability facts come from the source — or, for an entry the source
  * names without describing (a gateway's row for a vendor model), from what
@@ -62,8 +64,10 @@ import {
   IMAGE_GENERATION_TAG,
   modelCatalogEntrySchema,
   modelCatalogImageGenerationSchema,
+  modelPricingSchema,
   type ModelCatalogEntry,
   type ModelCatalogImageGeneration,
+  type ModelPricing,
 } from '@tale/shared/schemas/providers';
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -92,6 +96,84 @@ function priceToCentsPerMillion(raw: unknown): number | undefined {
   if (!Number.isFinite(dollarsPerToken) || dollarsPerToken < 0)
     return undefined;
   return Math.round(dollarsPerToken * 1e8 * 1e6) / 1e6;
+}
+
+/** The prices one `pricing` record — or one of its `overrides` — names, each
+ * left out when it is missing or unreadable. */
+function readPrices(raw: Record<string, unknown>): Partial<ModelPricing> {
+  const prices: Partial<ModelPricing> = {};
+  const read = (
+    key: keyof Omit<ModelPricing, 'tiers' | 'imageInputCentsPerMillion'>,
+    value: unknown,
+  ) => {
+    const cents = priceToCentsPerMillion(value);
+    if (cents !== undefined) prices[key] = cents;
+  };
+  read('inputCentsPerMillion', raw.prompt ?? raw.input);
+  read('outputCentsPerMillion', raw.completion ?? raw.output);
+  read('cacheReadCentsPerMillion', raw.input_cache_read);
+  read('cacheWriteCentsPerMillion', raw.input_cache_write);
+  read('cacheWrite1hCentsPerMillion', raw.input_cache_write_1h);
+  return prices;
+}
+
+/** Without a hit price above the plain input price: a listing glitch, not a
+ * rate, so the hit bills at the input rate rather than above it. The write
+ * price is kept as published (Anthropic-style writes cost MORE than input by
+ * design). */
+function withoutDearerHits<T extends Partial<ModelPricing>>(
+  prices: T,
+  inputCentsPerMillion: number,
+): T {
+  const hit = prices.cacheReadCentsPerMillion;
+  if (hit === undefined || hit <= inputCentsPerMillion) return prices;
+  const { cacheReadCentsPerMillion: _dearer, ...rest } = prices;
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- T without one of its optional prices is still a T
+  return rest as T;
+}
+
+/**
+ * What a listing charges per token, from the `pricing` record both dialects
+ * publish (dollars per token). `undefined` unless it names an input and an
+ * output price. OpenRouter's `overrides` change the prices of a long prompt
+ * (`min_prompt_tokens`) and become the price's tiers; the few that change
+ * them by the hour of the day are not carried, so such a model is priced at
+ * its base rate.
+ */
+export function readTokenPricing(raw: unknown): ModelPricing | undefined {
+  const record = asRecord(raw);
+  if (record === null) return undefined;
+  const { inputCentsPerMillion, outputCentsPerMillion, ...cache } =
+    readPrices(record);
+  if (inputCentsPerMillion === undefined || outputCentsPerMillion === undefined)
+    return undefined;
+  const base = withoutDearerHits(
+    { inputCentsPerMillion, outputCentsPerMillion, ...cache },
+    inputCentsPerMillion,
+  );
+  const overrides = Array.isArray(record.overrides) ? record.overrides : [];
+  const tiers = overrides
+    .flatMap((entry) => {
+      const override = asRecord(entry);
+      const abovePromptTokens = positiveInt(override?.min_prompt_tokens);
+      if (override === null || abovePromptTokens === undefined) return [];
+      const prices = readPrices(override);
+      return [
+        {
+          abovePromptTokens,
+          ...withoutDearerHits(
+            prices,
+            prices.inputCentsPerMillion ?? inputCentsPerMillion,
+          ),
+        },
+      ];
+    })
+    .toSorted((a, b) => a.abovePromptTokens - b.abovePromptTokens);
+  const priced = { ...base, ...(tiers.length > 0 ? { tiers } : {}) };
+  // A listing that publishes more tiers than the schema knows keeps its
+  // base prices rather than losing the model its price altogether.
+  const parsed = modelPricingSchema.safeParse(priced);
+  return parsed.success ? parsed.data : base;
 }
 
 /** The most a duration-priced transcription can plausibly cost per second
@@ -399,31 +481,10 @@ export function normalizeCatalogModel(
       ? rawMaxOutput
       : undefined;
 
-  const pricing = isTranscription ? null : asRecord(m.pricing);
+  const pricing = isTranscription ? undefined : readTokenPricing(m.pricing);
   const centsPerAudioMinute = isTranscription
     ? transcriptionCentsPerAudioMinute(asRecord(m.pricing))
     : undefined;
-  const inputCentsPerMillion = priceToCentsPerMillion(
-    pricing?.prompt ?? pricing?.input,
-  );
-  const outputCentsPerMillion = priceToCentsPerMillion(
-    pricing?.completion ?? pricing?.output,
-  );
-  // Both dialects spell the prompt-cache prices the same way. A hit price
-  // above the plain input price is a listing glitch, not a rate — dropped so
-  // the gateway bills the hit at the input rate rather than above it; the
-  // write price is kept as published (Anthropic-style writes cost MORE than
-  // input by design).
-  const cacheRead = priceToCentsPerMillion(pricing?.input_cache_read);
-  const cacheReadCentsPerMillion =
-    cacheRead !== undefined &&
-    inputCentsPerMillion !== undefined &&
-    cacheRead <= inputCentsPerMillion
-      ? cacheRead
-      : undefined;
-  const cacheWriteCentsPerMillion = priceToCentsPerMillion(
-    pricing?.input_cache_write,
-  );
 
   const tags = imageGenerator
     ? [...(supportsVision ? ['vision'] : []), IMAGE_GENERATION_TAG]
@@ -462,19 +523,7 @@ export function normalizeCatalogModel(
     ...(embeddingWidth !== undefined && {
       embedding: { dimensions: embeddingWidth },
     }),
-    ...(inputCentsPerMillion !== undefined &&
-      outputCentsPerMillion !== undefined && {
-        pricing: {
-          inputCentsPerMillion,
-          outputCentsPerMillion,
-          ...(cacheReadCentsPerMillion !== undefined && {
-            cacheReadCentsPerMillion,
-          }),
-          ...(cacheWriteCentsPerMillion !== undefined && {
-            cacheWriteCentsPerMillion,
-          }),
-        },
-      }),
+    ...(pricing !== undefined && { pricing }),
   };
   const parsed = modelCatalogEntrySchema.safeParse(candidate);
   return parsed.success ? parsed.data : null;

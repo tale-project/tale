@@ -115,7 +115,7 @@ Auf einem Modell, das nicht Claude ist, lässt eine verwaltete Claude-Code-Sitzu
 
 ## Wo die Connectors liegen {#wo-die-connectoren-liegen}
 
-Mitgelieferte Definitionen liegen unter `configs/platform/system/providers/<slug>/provider.yml`, ihre statischen Kataloge unter `configs/platform/system/models/<slug>/models.yml`. Anthropic verwendet beispielsweise `providers/anthropic/provider.yml` und `models/anthropic/models.yml`. Die Dateien gehören zum Image und ändern sich mit dessen Version.
+Mitgelieferte Definitionen liegen unter `configs/platform/system/providers/<slug>/provider.yml`, ihre statischen Kataloge unter `configs/platform/system/models/<slug>/models.yml`. Anthropic verwendet beispielsweise `providers/anthropic/provider.yml` und `models/anthropic/models.yml`. Die Dateien gehören zum Image und ändern sich mit dessen Version. Nur die Preise darin bleiben auch dazwischen aktuell: Tale liest sie einmal täglich von OpenRouter, wie [Modellpreise](/de/self-hosted/configuration/environment-reference#model-prices) erklärt.
 
 <Warning>
 

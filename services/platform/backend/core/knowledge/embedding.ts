@@ -45,6 +45,7 @@ import PQueue from 'p-queue';
 import { logger } from '../../../lib/knowledge/logger';
 import type { QueryEmbedder } from '../../../lib/knowledge/retrieve';
 import type { EmbeddingModel } from '../../../lib/knowledge/types';
+import { reportedChargeUsd } from '../../../lib/shared/pricing/reported-charge';
 import type { ActionCtx } from '../lib/ctx';
 import { internal } from '../lib/handler_names';
 import { openRouterEndpointsRefusingWidth } from '../lib/providers/catalog_fetch';
@@ -554,6 +555,15 @@ export interface EmbedderOptions {
   readonly meter?: EmbeddingMeter;
 }
 
+/** What one embedding request used. */
+export interface EmbeddingUsage {
+  tokens: number;
+  /** The charge in US dollars the provider reported, when it did. */
+  chargedUsd?: number;
+  /** The provider sent no count: `tokens` is the platform's own. */
+  estimated?: boolean;
+}
+
 /**
  * Where an embedder's provider requests are held and booked — supplied by
  * the work's owner, who knows whose spend it is: the uploader of a file,
@@ -575,7 +585,7 @@ export interface EmbeddingMeter {
   >;
   settle(
     lease: unknown,
-    usage: { provider: string; model: string; tokens: number },
+    usage: { provider: string; model: string } & EmbeddingUsage,
   ): Promise<void>;
   release(lease: unknown): Promise<void>;
 }
@@ -859,7 +869,7 @@ export class Embedder implements QueryEmbedder {
           return this.meter === undefined
             ? Promise.resolve()
             : this.meter
-                .settle(lease, { ...metered, tokens: used })
+                .settle(lease, { ...metered, ...used })
                 .catch((error: unknown) => {
                   logger.warn(
                     `booking an embedding request failed: ${error instanceof Error ? error.message : String(error)}`,
@@ -886,7 +896,7 @@ export class Embedder implements QueryEmbedder {
     tokens: number,
     signal: AbortSignal,
     kind: EmbedKind,
-    book: (tokens: number) => Promise<void>,
+    book: (used: EmbeddingUsage) => Promise<void>,
   ): Promise<number[][]> {
     const timeout = embeddingRequestTimeoutMs(tokens, this.model, kind);
     for (let attempt = 0; ; attempt++) {
@@ -921,11 +931,13 @@ export class Embedder implements QueryEmbedder {
         // Some OpenAI-compatible providers send no usage; the estimate
         // stands in, as it did for the hold.
         const reported: unknown = response.usage?.prompt_tokens;
-        await book(
-          typeof reported === 'number' && Number.isFinite(reported)
-            ? reported
-            : tokens,
-        );
+        const chargedUsd = reportedChargeUsd(response.usage);
+        await book({
+          ...(typeof reported === 'number' && Number.isFinite(reported)
+            ? { tokens: reported }
+            : { tokens, estimated: true }),
+          ...(chargedUsd !== undefined ? { chargedUsd } : {}),
+        });
         return vectors;
       } catch (err) {
         if (signal.aborted || !isRetryable(err)) throw err;

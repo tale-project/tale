@@ -2,11 +2,17 @@ import { createHash } from 'node:crypto';
 
 import type { Sql } from 'postgres';
 
+import type { TokenCounts } from '../../../lib/shared/pricing/token-cost.ts';
+import {
+  countsOf,
+  storedUsageReport,
+} from '../../../lib/shared/pricing/usage-report.ts';
 import {
   AUTOMATION_LLM_LIFETIME_MS,
   AUTOMATION_LLM_OP_KIND,
   type LlmAttemptAddress,
 } from '../../core/automations/llm_budget.ts';
+import { jsonParam } from '../../db/sql.ts';
 import { resolveAutomationRunAttribution } from '../sandbox/op-attribution.ts';
 import { reconcileSessionOpKey } from '../sandbox/spend-settlement.ts';
 import { reserveTurnBudget } from '../sandbox/turn-budget.ts';
@@ -105,7 +111,7 @@ export interface LlmStepUsage {
   sessionId: string;
   execId: string;
   /** Null means the provider outcome is unknown, never a reported zero. */
-  usage: { inputTokens: number; outputTokens: number; cents: number } | null;
+  usage: (TokenCounts & { cents: number }) | null;
 }
 
 /** Persist terminal facts before attempting the idempotent shared settlement.
@@ -134,6 +140,7 @@ export async function recordLlmStepUsage(
       expected_cents = ${usage?.cents ?? null},
       input_tokens = ${usage?.inputTokens ?? null},
       output_tokens = ${usage?.outputTokens ?? null},
+      usage_report = ${jsonParam(sql, usage === null ? null : storedUsageReport({ models: [countsOf(usage)] }))},
       settle_after_ms = CASE WHEN ${usage === null}
         THEN started_at_ms + ${AUTOMATION_LLM_LIFETIME_MS} ELSE ${now} END
     WHERE org_id = ${args.organizationId} AND session_id = ${args.sessionId}

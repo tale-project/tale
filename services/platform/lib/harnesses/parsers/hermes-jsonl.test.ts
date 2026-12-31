@@ -61,6 +61,85 @@ describe('hermes-jsonl parser', () => {
     );
   });
 
+  it('reads the run’s tokens off run_end, the cached and written ones added to the input', () => {
+    const events = collectEvents(
+      createParser('hermes'),
+      `${JSON.stringify({
+        type: 'run_end',
+        status: 'completed',
+        session_id: 'h-1',
+        final_text: 'Done.',
+        usage: {
+          input: 300,
+          cache_read: 3_000,
+          cache_write: 30,
+          output: 30,
+          reasoning: 9,
+        },
+      })}\n`,
+    );
+    expect(events.at(-1)).toMatchObject({
+      type: 'turn-ended',
+      usageTotals: {
+        inputTokens: 3_330,
+        cachedInputTokens: 3_000,
+        cacheWriteInputTokens: 30,
+        outputTokens: 30,
+        reasoningTokens: 9,
+      },
+    });
+  });
+
+  it('takes the models apart, and names where the calls are booked before the run ends', () => {
+    const model = {
+      input: 100,
+      cache_read: 1_000,
+      cache_write: 0,
+      output: 10,
+      reasoning: 0,
+    };
+    const events = collectEvents(
+      createParser('hermes'),
+      `${[
+        { type: 'run_start', session_id: null },
+        { type: 'usage_session', session_id: 'h-1' },
+        {
+          type: 'run_end',
+          status: 'ok',
+          session_id: 'h-1',
+          usage: {
+            ...model,
+            input: 200,
+            models: [
+              { model: 'hermes-4', ...model },
+              { model: 'hermes-4-mini', ...model, cache_read: 0, output: 0 },
+            ],
+          },
+        },
+      ]
+        .map((line) => JSON.stringify(line))
+        .join('\n')}\n`,
+    );
+    // Not a conversation to resume: a run stopped now left none behind.
+    expect(events[0]).not.toHaveProperty('sessionId');
+    expect(events[1]).toEqual({ type: 'usage-conversation', sessionId: 'h-1' });
+    expect(events.at(-1)).toMatchObject({
+      usageTotals: {
+        inputTokens: 1_200,
+        outputTokens: 10,
+        models: [
+          {
+            model: 'hermes-4',
+            inputTokens: 1_100,
+            cachedInputTokens: 1_000,
+            outputTokens: 10,
+          },
+          { model: 'hermes-4-mini', inputTokens: 100, outputTokens: 0 },
+        ],
+      },
+    });
+  });
+
   it('maps an errored run_end to error + errored turn-ended', () => {
     const text = `${[
       { type: 'run_start', session_id: 'h-1' },

@@ -77,7 +77,7 @@ describe('reserved automation name segments', () => {
     // A guard against the scan itself going blind: the router has had at
     // least these fixed doors since 0.5 shipped.
     expect(segments).toEqual(
-      expect.arrayContaining(['runs', 'metrics', 'listing', 'upload']),
+      expect.arrayContaining(['runs', 'listing', 'upload']),
     );
     for (const segment of new Set(segments)) {
       expect(RESERVED_AUTOMATION_SEGMENTS).toContain(segment);

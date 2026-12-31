@@ -58,7 +58,7 @@ export async function reserveTurnBudget(
     defaultBudgetCents: number;
     modelRef?: string;
     /** The harness this turn runs on — the op row's own record, which the
-     * harness-turn metrics read ahead of the session's create-time stamp. */
+     * run metrics read ahead of the session's create-time stamp. */
     harness?: string;
     /** The billing subject, when the caller authenticated it and there is
      * no run to derive it from — the model endpoints' key holder, under

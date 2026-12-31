@@ -108,6 +108,27 @@ export const RATE_LIMITS = {
     capacity: 20,
   },
 
+  // A person asking for the model prices to be read now: one public price
+  // list for the whole deployment, whoever asks.
+  'provider:price-refresh': { kind: 'fixed window', rate: 6, period: HOUR },
+
+  // One project's metrics fold up to two years of its tasks and changes, for
+  // anyone who can read the project.
+  'metrics:project': {
+    kind: 'token bucket',
+    rate: 60,
+    period: MINUTE,
+    capacity: 60,
+  },
+  // A PDF report of the metrics reads up to two years of usage, chats, runs
+  // and tasks at once.
+  'metrics:report': {
+    kind: 'token bucket',
+    rate: 10,
+    period: MINUTE,
+    capacity: 10,
+  },
+
   // TIER 3: file & folder operations
   'folder:mutate': { kind: 'fixed window', rate: 60, period: MINUTE },
   'file:upload': { kind: 'fixed window', rate: 50, period: MINUTE },

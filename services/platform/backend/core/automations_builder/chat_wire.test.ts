@@ -54,7 +54,7 @@ describe('the OpenAI-compatible shape', () => {
       }),
     ).toEqual({
       content: 'yaml action',
-      usage: { prompt: 120, completion: 30, reported: true },
+      usage: { inputTokens: 120, outputTokens: 30, reported: true },
     });
   });
 });
@@ -92,7 +92,71 @@ describe('the Anthropic shape', () => {
     ).toEqual({
       content:
         'CAUSE: the node had no code.\n```yaml\nmethod: run_automation\n```',
-      usage: { prompt: 900, completion: 210, reported: true },
+      usage: { inputTokens: 900, outputTokens: 210, reported: true },
+    });
+  });
+});
+
+describe('what a reply used', () => {
+  it('counts every share of an Anthropic prompt, the cached one included', () => {
+    expect(
+      parseChatReply('anthropic', {
+        content: [{ type: 'text', text: 'yes' }],
+        usage: {
+          input_tokens: 100,
+          cache_read_input_tokens: 800,
+          cache_creation_input_tokens: 60,
+          cache_creation: { ephemeral_1h_input_tokens: 20 },
+          output_tokens: 5,
+        },
+      }).usage,
+    ).toEqual({
+      inputTokens: 960,
+      cachedInputTokens: 800,
+      cacheWriteInputTokens: 60,
+      cacheWrite1hInputTokens: 20,
+      outputTokens: 5,
+      reported: true,
+    });
+  });
+
+  it('reads the shares, and the charge, of an OpenAI-compatible reply', () => {
+    expect(
+      parseChatReply('openai', {
+        choices: [{ message: { content: 'yes' } }],
+        usage: {
+          prompt_tokens: 960,
+          prompt_tokens_details: { cached_tokens: 800 },
+          completion_tokens: 25,
+          completion_tokens_details: { reasoning_tokens: 20 },
+          cost: 0.0042,
+        },
+      }).usage,
+    ).toEqual({
+      inputTokens: 960,
+      cachedInputTokens: 800,
+      outputTokens: 25,
+      reasoningTokens: 20,
+      chargedUsd: 0.0042,
+      reported: true,
+    });
+  });
+
+  it('tells a count the provider left out from a zero it reported', () => {
+    const usage = (reported: unknown) =>
+      parseChatReply('openai', {
+        choices: [{ message: { content: 'yes' } }],
+        usage: reported,
+      }).usage;
+    expect(usage(undefined)).toEqual({
+      inputTokens: 0,
+      outputTokens: 0,
+      reported: false,
+    });
+    expect(usage({ prompt_tokens: 0, completion_tokens: 0 })).toMatchObject({
+      inputTokens: 0,
+      outputTokens: 0,
+      reported: true,
     });
   });
 });
@@ -423,7 +487,7 @@ describe('unusable payloads', () => {
     expect(openAi).toBeInstanceOf(EmptyReplyError);
     expect(openAi).toMatchObject({
       message: 'the model returned no text content',
-      usage: { prompt: 40, completion: 48 },
+      usage: { inputTokens: 40, outputTokens: 48 },
     });
     const anthropic = (() => {
       try {
@@ -437,7 +501,9 @@ describe('unusable payloads', () => {
       return undefined;
     })();
     expect(anthropic).toBeInstanceOf(EmptyReplyError);
-    expect(anthropic).toMatchObject({ usage: { prompt: 30, completion: 48 } });
+    expect(anthropic).toMatchObject({
+      usage: { inputTokens: 30, outputTokens: 48 },
+    });
     for (const [apiFormat, payload] of [
       ['openai', { choices: [] }],
       ['anthropic', {}],

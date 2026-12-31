@@ -3,6 +3,7 @@ import { Skeletonize } from '@tale/ui/skeleton-context';
 import {
   createFileRoute,
   Outlet,
+  retainSearchParams,
   useRouterState,
 } from '@tanstack/react-router';
 import { useEffect, useMemo, useRef } from 'react';
@@ -12,6 +13,10 @@ import {
   TabNavigation,
   type TabNavigationItem,
 } from '@/app/components/navigation/tab-navigation';
+import {
+  metricsSearchSchema,
+  SHARED_SEARCH,
+} from '@/app/features/metrics/metrics-search';
 import { useAbility, useAbilityLoading } from '@/app/hooks/use-ability';
 import { useT } from '@/lib/i18n/client';
 import { seo } from '@/lib/utils/seo';
@@ -19,13 +24,20 @@ import { seo } from '@/lib/utils/seo';
 import { METRICS_NAV_ITEMS } from './-nav-items';
 
 /**
- * "Metrics" settings section — the one org-level home for usage, feedback,
- * automation, and project KPIs (#2382). The unified settings rail owns
- * desktop sub-navigation; this layout renders a bounded content pane with a
- * horizontal tab strip on mobile (same shell as the Governance section).
+ * "Metrics" settings section — the one org-level home for usage, chats, runs
+ * and projects. The unified settings rail owns desktop sub-navigation; this
+ * layout renders a bounded content pane with a horizontal tab strip on mobile
+ * (same shell as the Governance section).
+ *
+ * The section owns the address its pages share. The days and the filter go
+ * along to whichever page is opened next — from the rail, the tabs or a link
+ * inside a page — so a reader who picked last month and one provider keeps
+ * both; what a page shows of its own (`show`, `by`, `bars`) stays behind.
  */
 export const Route = createFileRoute('/dashboard/$id/settings/metrics')({
   head: () => ({ meta: seo('metrics') }),
+  validateSearch: metricsSearchSchema,
+  search: { middlewares: [retainSearchParams([...SHARED_SEARCH])] },
   component: MetricsSettingsLayout,
 });
 
@@ -78,7 +90,7 @@ function MetricsSettingsLayout() {
         items={tabItems}
         matchMode="startsWith"
         ariaLabel={t('title')}
-        className="mb-4 grid grid-flow-col items-stretch px-0 md:hidden"
+        className="mb-4 px-0 md:hidden"
       />
       <Outlet />
     </div>

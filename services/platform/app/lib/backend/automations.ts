@@ -1,6 +1,6 @@
 /**
  * Automations vertical over the 0.5 backend — the editor, the run log, the
- * triggers/projects bindings, the metrics page, the node-type catalog, and
+ * triggers/projects bindings, the node-type catalog, and
  * the package-upload lane. The store server landed in the automations
  * module increments; this file is the adapter rows (plus the two already
  * living in `tasks.ts`/`projects.ts`: `getLiveRunForTask`,
@@ -48,8 +48,6 @@ type CompareRunsResult = ReturnsOf<'automations/queries:compareRuns'>;
 type ReplayPlanResult = ReturnsOf<'automations/queries:getReplayPlan'>;
 type ReplayRunResult = ReturnsOf<'automations/mutations:replayRun'>;
 type RunInDoubtResult = ReturnsOf<'automations/queries:getRunInDoubt'>;
-type OrgAutomationMetricsResult =
-  ReturnsOf<'automations/queries:getOrgAutomationMetrics'>;
 type ApprovalResult = ReturnsOf<'approvals/queries:getApproval'>;
 type AutomationCapabilitiesResult =
   ReturnsOf<'chat/composer:listAutomationCapabilities'>;
@@ -523,27 +521,6 @@ export const automationReadAdapters: Record<string, ReadAdapter> = {
           `/automations/runs/${encodeURIComponent(runId)}/in-doubt`,
           { orgId },
         ).then((body) => body.inDoubt),
-    };
-  },
-  'automations/queries:getOrgAutomationMetrics': (args, ctx) => {
-    const orgId = orgOf(args, ctx);
-    if (orgId === undefined) return null;
-    const periodDays =
-      typeof args.periodDays === 'number' ? args.periodDays : 7;
-    const mode = typeof args.mode === 'string' ? args.mode : '';
-    return {
-      queryKey: backendKey(
-        orgId,
-        'automation_run',
-        'metrics',
-        String(periodDays),
-        mode,
-      ),
-      queryFn: () =>
-        backendFetch<OrgAutomationMetricsResult>(
-          `/automations/metrics?periodDays=${periodDays}${mode !== '' ? `&mode=${mode}` : ''}`,
-          { orgId },
-        ),
     };
   },
   'sandbox/session_queries_public:getAgentNodeSandboxOp': (args, ctx) => {

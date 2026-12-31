@@ -9,6 +9,8 @@
 
 import type { ProviderDefinition } from '@tale/shared/schemas/providers';
 
+import type { UsagePrices } from '@/lib/shared/usage-metrics';
+
 /** Why a provider's model listing failed, when the server knows: a server
  * that answered without a model list (a body that is not JSON, or HTTP
  * 404), wanted a key the listing did not send or refused the one it sent
@@ -157,6 +159,11 @@ export interface LibContract {
           errorCode?: ProviderCatalogFailureCode;
         }
     >;
+  };
+  'lib/providers/price_actions:refreshModelPrices': {
+    kind: 'mutation';
+    args: { organizationId: string };
+    returns: UsagePrices;
   };
   'lib/providers/harness_status:listHarnessStatus': {
     kind: 'action';

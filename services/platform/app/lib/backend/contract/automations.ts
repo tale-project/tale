@@ -472,51 +472,6 @@ export interface AutomationsContract {
     args: { organizationId: string; projectId: string; taskId: string };
     returns: null | AutomationRunForTask;
   };
-  'automations/queries:getOrgAutomationMetrics': {
-    kind: 'query';
-    args: {
-      mode?: 'mock' | 'live';
-      organizationId: string;
-      periodDays: 7 | 30 | 90;
-    };
-    returns: {
-      summary: {
-        total: number;
-        success: number;
-        failed: number;
-        running: number;
-        waiting: number;
-        queued: number;
-        cancelled: number;
-        successRate: number;
-        avgDurationSeconds: number;
-        lastRun: null | number;
-        capped: boolean;
-      };
-      previousSummary: {
-        total: number;
-        success: number;
-        failed: number;
-        successRate: number;
-        avgDurationSeconds: number;
-      };
-      series: Array<{
-        dateKey: string;
-        success: number;
-        failed: number;
-        running: number;
-      }>;
-      topAutomations: Array<{
-        name: string;
-        total: number;
-        success: number;
-        failed: number;
-        successRate: number;
-        avgDurationSeconds: number;
-        lastRun: null | number;
-      }>;
-    };
-  };
   'automations/queries:getRun': {
     kind: 'query';
     args: { organizationId: string; runId: string };

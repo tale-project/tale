@@ -115,7 +115,7 @@ A managed Claude Code session on a model other than Claude also leaves out the a
 
 ## Where the connectors live
 
-Shipped definitions live at `configs/platform/system/providers/<slug>/provider.yml`. Their static catalogs live at `configs/platform/system/models/<slug>/models.yml`; for example, Anthropic uses `providers/anthropic/provider.yml` and `models/anthropic/models.yml`. These files belong to the image and change with its release.
+Shipped definitions live at `configs/platform/system/providers/<slug>/provider.yml`. Their static catalogs live at `configs/platform/system/models/<slug>/models.yml`; for example, Anthropic uses `providers/anthropic/provider.yml` and `models/anthropic/models.yml`. These files belong to the image and change with its release. Only the prices in them stay current in between: Tale reads them from OpenRouter once a day, as [Model prices](/self-hosted/configuration/environment-reference#model-prices) explains.
 
 <Warning>
 

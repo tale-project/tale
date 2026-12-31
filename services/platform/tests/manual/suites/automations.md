@@ -40,7 +40,7 @@ the two runs as `?a={runId}&b={runId}`.
 | Project-scoped detail     | `/dashboard/{org}/projects/{projectId}/automations/{slug}` → forwards to `…/{slug}/editor`; carries the same four tabs            |
 | Project-scoped run        | `/dashboard/{org}/projects/{projectId}/automations/{slug}/runs/{runId}`                                                                      |
 | Project-scoped compare    | `/dashboard/{org}/projects/{projectId}/automations/{slug}/runs/compare?a={runId}&b={runId}`                                                  |
-| Metrics (redirect)        | `/dashboard/{org}/automations/metrics` → `/dashboard/{org}/settings/metrics/automations` (keeps query)                                       |
+| Metrics (redirect)        | `/dashboard/{org}/automations/metrics` → `/dashboard/{org}/settings/metrics/runs` (keeps the period)                                          |
 
 > **Route note**: project navigation shows an Automations tab only once
 > something is bound to that project (tasks stay the project-side interface)
@@ -437,11 +437,11 @@ output:
   still waits. A two-line description shows no button; at 390 px wide a
   description that fit before clamps and gains the button.
 - [ ] `AUTO-F33` · **Metrics redirect + page** — Navigate to
-      `/dashboard/{org}/automations/metrics?period=7d` → URL is rewritten to
-      `/dashboard/{org}/settings/metrics/automations` keeping the query; the page
-      renders **Automation metrics** (`analytics.automations.title`) with KPI
-      cards (`analytics.automations.cards.totalRuns` …) and charts; with no runs
-      in the window: `analytics.automations.empty.title`
+      `/dashboard/{org}/automations/metrics?period=7` → URL is rewritten to
+      `/dashboard/{org}/settings/metrics/runs` keeping the period; the page
+      renders the **Automations** cards (`metrics.runs.automations.title`), with
+      the chart and the table on the automations; with no runs in the period the
+      table reads `metrics.runs.empty.title`
 - [ ] `AUTO-F34` · **Run retention** — (env-gated, scripted) Settings →
       governance retention: set **Automation run logs**
       (`governance.retentionPolicy.workflowLogs.title`) low, age a TERMINAL run

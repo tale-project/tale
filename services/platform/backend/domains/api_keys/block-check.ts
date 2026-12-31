@@ -3,7 +3,7 @@ import type { Sql, TransactionSql } from 'postgres';
 /**
  * What the REST door and key creation read of an organization's blocks on
  * its members' own API keys (APIKEY-R11). A block names the person, not a
- * key: `app.api_key_holder_org_blocks` (migration 0245). Kept apart from
+ * key: `app.api_key_holder_org_blocks` (migration 0250). Kept apart from
  * `blocks.ts`, which places and lifts blocks for the app's settings, so that
  * the door reaches only these reads.
  *

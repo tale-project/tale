@@ -3,8 +3,9 @@
  * the integration harness that proves it against a real Postgres. What these
  * cover is the glue around it, where the consequences are just as sharp:
  *
- *  - a key that minted for a turn has that turn's spend READ AND BOOKED
- *    before the delete — a deleted key answers 404 and its figure is gone;
+ *  - a key that minted for a turn has that turn's spend READ AND KEPT, or
+ *    booked, before the delete — a deleted key answers 404 and its figure is
+ *    gone;
  *  - a gateway failure must NOT throw. An unreachable gateway wedging a
  *    teardown is worse than a leaked key, so the failure is counted, logged
  *    loudly, and the claim handed back so the next pass retries it;
@@ -18,12 +19,17 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const gateway = vi.hoisted(() => ({
+  readGatewayCalls: vi.fn(),
   readVirtualKeySpend: vi.fn(),
   revokeVirtualKey: vi.fn(),
 }));
 const ledger = vi.hoisted(() => ({ incrementUsageLedger: vi.fn() }));
 
 vi.mock('../../core/node_only/sandbox/llm_gateway_admin.ts', () => gateway);
+vi.mock('../../core/node_only/sandbox/harness_records.ts', () => ({
+  readHarnessRecords: vi.fn(),
+}));
+vi.mock('../chat/store.ts', () => ({ catalogPricingOf: vi.fn() }));
 vi.mock('../governance/service.ts', () => ledger);
 vi.mock('../../jobs/enqueue.ts', () => ({ addJobInTx: vi.fn() }));
 
@@ -56,6 +62,7 @@ function fakeSql(
   };
   const sql = Object.assign(run, {
     begin: async (fn: (tx: unknown) => Promise<unknown>) => fn(sql),
+    json: (value: unknown) => value,
   });
   return { sql: sql as never, statements };
 }
@@ -64,6 +71,7 @@ const ARGS = { organizationId: 'org-1', sessionId: 'sess-1' };
 const CLAIM = 'UPDATE app.sandbox_session_tokens SET revoked_at_ms = ?';
 const PARKED = 'UPDATE app.sandbox_sessions SET llm_gateway_key_id = NULL';
 const OP_FOR_KEY = 'WHERE session_id = ? AND minted_key_id = ?';
+const OPEN_TURN = 'minted_key_id AS "mintedKeyId", budget_cents::float8';
 const SPEND_STAMP = 'UPDATE app.sandbox_session_ops SET spent_cents';
 
 /** The op behind a key, with its settlement facts. */
@@ -75,6 +83,7 @@ const turn = (execId: string, spendSettled = false) => ({
 
 beforeEach(() => {
   vi.clearAllMocks();
+  gateway.readGatewayCalls.mockResolvedValue({ status: 'unsupported' });
   gateway.readVirtualKeySpend.mockResolvedValue({ status: 'ok', cents: 40 });
   gateway.revokeVirtualKey.mockResolvedValue(undefined);
   vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -85,6 +94,12 @@ describe('revokeSessionGatewayKeys', () => {
     const { sql, statements } = fakeSql([
       { match: CLAIM, rows: [{ keyId: 'k1' }] },
       { match: OP_FOR_KEY, rows: [turn('exec-1')] },
+      {
+        match: OPEN_TURN,
+        rows: [
+          { organizationId: 'org-1', kind: 'task-agent', mintedKeyId: 'k1' },
+        ],
+      },
       {
         match: SPEND_STAMP,
         rows: [{ organizationId: 'org-1', kind: 'task-agent', modelRef: null }],
@@ -112,6 +127,37 @@ describe('revokeSessionGatewayKeys', () => {
       costEstimateCents: 40,
       userId: 'user-1',
     });
+  });
+
+  it('deletes a key whose turn waits for the gateway’s log, its figure kept [SBX-R15]', async () => {
+    gateway.readGatewayCalls.mockResolvedValue({ status: 'ok', calls: [] });
+    const { sql, statements } = fakeSql([
+      { match: CLAIM, rows: [{ keyId: 'k1' }] },
+      { match: OP_FOR_KEY, rows: [turn('exec-1')] },
+      {
+        match: OPEN_TURN,
+        rows: [
+          {
+            organizationId: 'org-1',
+            kind: 'task-agent',
+            mintedKeyId: 'k1',
+            spentCents: null,
+            // Still being driven when its session is torn down.
+            endedAtMs: null,
+          },
+        ],
+      },
+    ]);
+
+    const out = await revokeSessionGatewayKeys(sql, ARGS);
+
+    expect(out).toEqual({ revoked: 1, failed: 0 });
+    const kept = statements.findIndex((s) => s.text.includes(SPEND_STAMP));
+    expect(statements[kept]?.values).toContain(40);
+    expect(kept).toBeLessThan(
+      statements.findIndex((s) => s.text.includes('SET key_revoked_at_ms')),
+    );
+    expect(ledger.incrementUsageLedger).not.toHaveBeenCalled();
   });
 
   it('deletes a parked session key with no op behind it without a spend read', async () => {

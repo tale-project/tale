@@ -5,7 +5,7 @@ import type { TeamAuditActor } from './audit.ts';
 
 /**
  * What the doors outside the SSO settings owe the group links
- * (`app.sso_group_team_links` and its grants, migration 0246): a team that
+ * (`app.sso_group_team_links` and its grants, migration 0251): a team that
  * goes takes its links along, and a membership that goes takes its grants.
  * Apart from `group-links.ts`, so the teams and SCIM services can call it
  * without importing the SSO settings, which import them.

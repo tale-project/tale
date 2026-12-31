@@ -802,7 +802,7 @@ export const providerCredentialAdapter: CredentialAdapter<
   // Otherwise a subscription row says where it runs: chat never offers its
   // models, and the row is where an admin looks for why. A list that stands
   // in for the live one serves, but reads like a healthy short catalog, so
-  // the row says what it is beside that (PROV-R7).
+  // the row says what it is beside that (PROV-R9).
   detailLine: (t, credential, vendor) => {
     if (vendor?.catalog.catalogError !== undefined) {
       return t('providers.card.catalogUnavailable', {

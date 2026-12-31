@@ -1,58 +1,15 @@
 'use client';
 
 import { ArrowDown, ArrowUp, Minus } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 
 import { cn } from '../../lib/cn';
+import {
+  computePointChange,
+  computeTrend,
+  formatChange,
+} from '../../lib/trend';
 import { SkeletonBox } from '../feedback/skeleton';
-
-export type TrendDirection = 'up' | 'down' | 'flat';
-
-export interface TrendResult {
-  /** Signed percentage change, or `null` when it can't be computed. */
-  deltaPct: number | null;
-  /** Direction of the change relative to the previous value. */
-  direction: TrendDirection;
-  /**
-   * Whether a meaningful percentage is available. False when there is no prior
-   * period to compare against (new org / first period) — the indicator renders
-   * a neutral dash rather than a misleading "+100%" / "−100%".
-   */
-  isComputable: boolean;
-}
-
-/**
- * Pure period-over-period delta. The single place this math lives, so the
- * "no prior data → neutral, not ±100%" rule is enforced once and unit-tested.
- *
- * - `previous` undefined/null → not computable (no comparison exists yet).
- * - `previous === 0`: a 0→0 move is flat; a 0→n move is real growth but has no
- *   finite percentage, so it's reported as `up` + not computable.
- */
-export function computeTrend(
-  value: number,
-  previous: number | null | undefined,
-): TrendResult {
-  if (previous === null || previous === undefined) {
-    return { deltaPct: null, direction: 'flat', isComputable: false };
-  }
-  if (previous === 0) {
-    if (value === 0)
-      return { deltaPct: 0, direction: 'flat', isComputable: true };
-    return { deltaPct: null, direction: 'up', isComputable: false };
-  }
-  const deltaPct = ((value - previous) / previous) * 100;
-  const direction: TrendDirection =
-    deltaPct > 0 ? 'up' : deltaPct < 0 ? 'down' : 'flat';
-  return { deltaPct, direction, isComputable: true };
-}
-
-/** Format a signed percentage: whole numbers ≥10, one decimal below. */
-function formatDeltaPct(pct: number): string {
-  const sign = pct > 0 ? '+' : pct < 0 ? '−' : '';
-  const abs = Math.abs(pct);
-  const rounded = abs >= 10 ? Math.round(abs) : Math.round(abs * 10) / 10;
-  return `${sign}${rounded}%`;
-}
 
 interface TrendIndicatorProps {
   /** Current-period value. */
@@ -65,6 +22,17 @@ interface TrendIndicatorProps {
    * raw direction; only the sentiment color flips.
    */
   inverted?: boolean;
+  /**
+   * The change is neither good nor bad by itself — more requests, fewer runs —
+   * so it is a fact without a color.
+   */
+  neutral?: boolean;
+  /**
+   * The two values are shares (0 to 1), so the change is a difference in
+   * percentage points: a success rate that went from 80% to 90% is 10 points
+   * up, not 12.5%.
+   */
+  points?: boolean;
   /** Trailing context, e.g. "vs last period". Rendered muted. */
   comparisonLabel?: string;
   className?: string;
@@ -79,21 +47,28 @@ const DIRECTION_ICON = {
 /**
  * A compact period-over-period delta badge: a direction arrow + signed
  * percentage, sentiment-colored (green = good, red = bad) with `inverted` for
- * metrics where down is good. Skeleton-aware — masks itself inside a
+ * metrics where down is good and `neutral` for the ones where neither way is.
+ * Skeleton-aware — masks itself inside a
  * `<Skeletonize loading>`.
  */
 export function TrendIndicator({
   value,
   previous,
   inverted = false,
+  neutral = false,
+  points = false,
   comparisonLabel,
   className,
 }: TrendIndicatorProps) {
-  const { deltaPct, direction, isComputable } = computeTrend(value, previous);
+  const { t, i18n } = useTranslation('common');
+  const locale = i18n?.resolvedLanguage ?? i18n?.language ?? 'en';
+  const { deltaPct, direction, isComputable } = points
+    ? computePointChange(value, previous)
+    : computeTrend(value, previous);
 
   // Sentiment: up is good unless inverted; flat/indeterminate is neutral.
   const sentiment: 'good' | 'bad' | 'neutral' =
-    direction === 'flat' || !isComputable
+    neutral || direction === 'flat' || !isComputable
       ? 'neutral'
       : (direction === 'up') !== inverted
         ? 'good'
@@ -118,7 +93,13 @@ export function TrendIndicator({
       >
         <span className={cn('inline-flex items-center gap-0.5', colorClass)}>
           <Icon className="size-3" aria-hidden />
-          {isComputable && deltaPct !== null ? formatDeltaPct(deltaPct) : '—'}
+          {isComputable && deltaPct !== null
+            ? points
+              ? t('trend.points', {
+                  change: formatChange(deltaPct, locale, true),
+                })
+              : formatChange(deltaPct, locale, false)
+            : '—'}
         </span>
         {comparisonLabel ? (
           <span className="text-muted-foreground font-normal">

@@ -5,7 +5,8 @@
  * holding that entry's canonical file (the same layout the providers
  * catalog uses, so an entry can carry siblings like `icon.svg`):
  * `providers/<name>/provider.yml`, `models/<provider>/models.yml`,
- * `harnesses/<slug>/harness.yml`.
+ * `harnesses/<slug>/harness.yml`. The price snapshot stands beside them as one
+ * file, `pricing/openrouter.yml`.
  *
  * The directory listing IS the registry: every entry directory must hold its
  * canonical file, the file must parse through the safe YAML loader and
@@ -50,6 +51,10 @@ import {
   SYSTEM_CONFIG_ROOT_REMEDY,
 } from '../../../../lib/shared/config/system-root';
 import { parseYaml } from '../../../../lib/shared/config/yaml';
+import {
+  priceSnapshotSchema,
+  type PriceSnapshot,
+} from '../../../../lib/shared/pricing/price-book';
 import { formatZodError } from '../../../../lib/shared/schemas/format-error';
 
 function isDirectory(candidate: string): boolean {
@@ -295,6 +300,57 @@ export function loadStaticCatalogs(
   // within a directory, so the first entry's provider can key the map.
   return new Map(
     catalogs.map((entries) => [entries[0].provider, entries] as const),
+  );
+}
+
+/** The price snapshot, relative to the system config tree. */
+export const PRICE_SNAPSHOT_FILE = 'pricing/openrouter.yml';
+
+const priceParseCache = new Map<string, CachedParse<PriceSnapshot>>();
+
+/**
+ * The model prices that ship (`pricing/openrouter.yml`, written by
+ * `bun run prices:update`), or `undefined` for a tree that ships none: a
+ * test's own, or one a deployment mounts from before there was a snapshot.
+ */
+export function loadPriceSnapshot(
+  options: LoadSystemConfigOptions = {},
+): PriceSnapshot | undefined {
+  const filePath = path.join(resolveRoot(options), PRICE_SNAPSHOT_FILE);
+  if (!existsSync(filePath)) return undefined;
+  const { mtimeMs, size } = statSync(filePath);
+  return parseFile(
+    { filePath, stem: 'openrouter', stamp: { mtimeMs, size } },
+    priceParseCache,
+    false,
+    (data) => priceSnapshotSchema.parse(data),
+  );
+}
+
+const priceAliasCache = new WeakMap<
+  readonly ModelCatalogEntry[],
+  readonly (readonly [string, string])[]
+>();
+
+/** OpenRouter's id of every shipped model that names it itself
+ * (`openRouterId`), by `<provider>/<modelId>` — the aliases a price book
+ * takes. */
+export function loadModelPriceAliases(
+  options: LoadSystemConfigOptions = {},
+): ReadonlyMap<string, string> {
+  return new Map(
+    [...loadStaticCatalogs(options).values()].flatMap((entries) => {
+      let aliases = priceAliasCache.get(entries);
+      if (aliases === undefined) {
+        aliases = entries.flatMap((entry) =>
+          entry.openRouterId !== undefined
+            ? [[`${entry.provider}/${entry.id}`, entry.openRouterId] as const]
+            : [],
+        );
+        priceAliasCache.set(entries, aliases);
+      }
+      return aliases;
+    }),
   );
 }
 

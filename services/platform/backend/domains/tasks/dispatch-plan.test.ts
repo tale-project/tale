@@ -72,7 +72,7 @@ describe('ready work is ranked by column, priority, board order and age [TASK-R4
   });
 });
 
-describe('a dispatch takes ready work from every board it serves in one order [TASK-R71]', () => {
+describe('a dispatch takes ready work from every board it serves and shares its workers [TASK-R71]', () => {
   it('ranks the work of every board together, each column by its own board’s order', () => {
     // Development takes To do; Billing is served for its Backlog first,
     // then To do; Tale for To do.
@@ -100,11 +100,13 @@ describe('a dispatch takes ready work from every board it serves in one order [T
       ],
       ['todo'],
     );
+    // Both p0 go first. Billing, which holds no run yet, then goes ahead of
+    // Development's second task, though that one has the higher priority.
     expect(ranked.map((candidate) => candidate.taskId)).toEqual([
       'dev-todo-p0',
       'tale-todo-p0',
-      'dev-todo-p1',
       'vat-backlog-p2',
+      'dev-todo-p1',
       'vat-todo-p0',
     ]);
   });
@@ -133,6 +135,115 @@ describe('a dispatch takes ready work from every board it serves in one order [T
     ]);
     // The pool is then full: the rest waits for the next pass.
     expect(plan.holds).toEqual([]);
+  });
+
+  const pooled: ProjectDispatch = {
+    ...base,
+    agents: ['coder'],
+    assignment: 'pool',
+    maxConcurrentRuns: 12,
+    perAgentConcurrency: 12,
+  };
+  const ops = (taskId: string, fields: Partial<DispatchCandidate> = {}) =>
+    task(taskId, { projectId: 'p-ops', column: 0, ...fields });
+  const dev = (taskId: string, fields: Partial<DispatchCandidate> = {}) =>
+    task(taskId, { column: 0, ...fields });
+  const picked = (input: {
+    candidates: DispatchCandidate[];
+    boardRuns?: Map<string, number>;
+    live?: number;
+  }) =>
+    planDispatch({
+      config: pooled,
+      agents: [agent('coder', { live: input.live ?? 0 })],
+      candidates: input.candidates,
+      boardRuns: input.boardRuns,
+      workerRoom: null,
+    }).picks.map((pick) => pick.taskId);
+
+  it('gives a freed worker to the board holding the fewest runs, whatever the priorities below p0', () => {
+    expect(
+      picked({
+        live: 11,
+        boardRuns: new Map([['p-ops', 11]]),
+        candidates: [
+          ops('ops-p1', { priority: 'p1' }),
+          dev('dev-p3', { priority: 'p3' }),
+        ],
+      }),
+    ).toEqual(['dev-p3']);
+  });
+
+  it('takes turns between boards from an even start, and fills the rest from the board that has work', () => {
+    expect(
+      picked({
+        live: 6,
+        candidates: [
+          ...[1, 2, 3, 4, 5].map((n) =>
+            ops(`ops-${n}`, { priority: 'p1', createdAt: n }),
+          ),
+          dev('dev-1', { priority: 'p2', createdAt: 10 }),
+          dev('dev-2', { priority: 'p2', createdAt: 11 }),
+        ],
+      }),
+    ).toEqual(['ops-1', 'dev-1', 'ops-2', 'dev-2', 'ops-3', 'ops-4']);
+  });
+
+  it('starts a p0 before any share, on the board that holds the most runs too', () => {
+    expect(
+      picked({
+        live: 11,
+        boardRuns: new Map([['p-ops', 11]]),
+        candidates: [
+          dev('dev-p1', { priority: 'p1' }),
+          ops('ops-p0', { priority: 'p0' }),
+        ],
+      }),
+    ).toEqual(['ops-p0']);
+  });
+
+  it('keeps no worker back for a board with nothing ready', () => {
+    expect(
+      picked({
+        live: 11,
+        boardRuns: new Map([
+          ['p-ops', 11],
+          ['p-own', 0],
+        ]),
+        candidates: [ops('ops-p3', { priority: 'p3' })],
+      }),
+    ).toEqual(['ops-p3']);
+  });
+
+  it('never compares places on two boards: between equals the older task goes first', () => {
+    const ranked = rankCandidates(
+      [
+        dev('dev-newer', { rank: 'a', createdAt: 2 }),
+        ops('ops-older', { rank: 'z', createdAt: 1 }),
+      ],
+      ['todo'],
+    );
+    expect(ranked.map((candidate) => candidate.taskId)).toEqual([
+      'ops-older',
+      'dev-newer',
+    ]);
+  });
+
+  it('counts no run against a board for a task that stays waiting', () => {
+    const plan = planDispatch({
+      config: { ...base, agents: ['scribe', 'lector'], maxConcurrentRuns: 2 },
+      agents: [agent('scribe', { live: 1 }), agent('lector')],
+      candidates: [
+        ops('ops-busy', { assigneeAgentId: 'scribe', createdAt: 1 }),
+        ops('ops-free', { assigneeAgentId: 'lector', createdAt: 2 }),
+        dev('dev-free', { assigneeAgentId: 'lector', createdAt: 3 }),
+      ],
+      workerRoom: null,
+    });
+    expect(plan.picks.map((pick) => pick.taskId)).toEqual(['ops-free']);
+    expect(plan.holds).toEqual([
+      { taskId: 'ops-busy', agentId: 'scribe', reason: 'agent_busy' },
+    ]);
   });
 });
 
@@ -641,5 +752,41 @@ describe('a pass starts work for two minutes at most, and the next goes on at on
     }
     expect(starts.at(-1)).toBe(255 * 30_000);
     expect(starts.at(-1)).toBe(((2 * 60 + 7) * 60 + 30) * 1000);
+  });
+});
+
+describe('a task whose start was refused goes after all other work [TASK-R71]', () => {
+  const pooled: ProjectDispatch = {
+    ...base,
+    agents: ['coder'],
+    assignment: 'pool',
+    maxConcurrentRuns: 2,
+    perAgentConcurrency: 2,
+  };
+
+  it('keeps neither the free slot nor its board’s turn', () => {
+    const plan = planDispatch({
+      config: pooled,
+      agents: [agent('coder', { live: 1 })],
+      candidates: [
+        task('ops-stuck', { projectId: 'p-ops', priority: 'p0' }),
+        task('dev-p3', { priority: 'p3' }),
+      ],
+      boardRuns: new Map([['p-own', 1]]),
+      refusedLast: new Set(['ops-stuck']),
+      workerRoom: null,
+    });
+    expect(plan.picks.map((pick) => pick.taskId)).toEqual(['dev-p3']);
+  });
+
+  it('is still taken when nothing else waits', () => {
+    const plan = planDispatch({
+      config: pooled,
+      agents: [agent('coder')],
+      candidates: [task('ops-stuck', { projectId: 'p-ops' })],
+      refusedLast: new Set(['ops-stuck']),
+      workerRoom: null,
+    });
+    expect(plan.picks.map((pick) => pick.taskId)).toEqual(['ops-stuck']);
   });
 });

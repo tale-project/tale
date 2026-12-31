@@ -1,54 +1,64 @@
 'use client';
 
-import { Badge } from '@tale/ui/badge';
+import { badgeVariants } from '@tale/ui/badge';
 import { Button } from '@tale/ui/button';
-import { HStack } from '@tale/ui/layout';
+import { cn } from '@tale/ui/cn';
 import { X } from 'lucide-react';
 
 export interface MetricsFilterChip {
   /** Stable key for React. */
   key: string;
-  /** Already-translated chip label, e.g. "Agent: support-bot". */
+  /** Already-translated chip label, e.g. "Team: Growth". */
   label: string;
   /** Clears just this filter. */
   onClear: () => void;
 }
 
 interface MetricsFilterChipsProps {
-  chips: MetricsFilterChip[];
+  chips: readonly MetricsFilterChip[];
   onClearAll: () => void;
   /** Already-translated "Clear all" label. */
   clearAllLabel: string;
+  /** What a chip's button does, for assistive technology: "Remove Team: Growth". */
+  removeLabel: (label: string) => string;
 }
 
 /**
- * The shared active-filter row used across metrics surfaces (usage, feedback).
- * Renders nothing when there are no active filters. Caller supplies already-
- * translated labels so this stays i18n-agnostic and reusable anywhere.
+ * The filters in use, each a button that takes it out again. Renders nothing
+ * without one. The caller supplies translated labels, so the row stays free of
+ * any one page's words.
  */
 export function MetricsFilterChips({
   chips,
   onClearAll,
   clearAllLabel,
+  removeLabel,
 }: MetricsFilterChipsProps) {
   if (chips.length === 0) return null;
-
   return (
-    <HStack gap={2} className="flex-wrap items-center">
+    <ul className="flex flex-wrap items-center gap-2">
       {chips.map((chip) => (
-        <Badge
-          key={chip.key}
-          variant="outline"
-          className="cursor-pointer"
-          onClick={chip.onClear}
-        >
-          {chip.label}
-          <X className="ml-1 size-3" />
-        </Badge>
+        <li key={chip.key} className="max-w-full min-w-0">
+          <button
+            type="button"
+            aria-label={removeLabel(chip.label)}
+            title={chip.label}
+            onClick={chip.onClear}
+            className={cn(
+              badgeVariants({ variant: 'outline' }),
+              'hover:bg-muted focus-visible:ring-ring max-w-full gap-1 focus-visible:ring-2 focus-visible:outline-none',
+            )}
+          >
+            <span className="min-w-0 truncate leading-4">{chip.label}</span>
+            <X className="size-3 shrink-0" aria-hidden="true" />
+          </button>
+        </li>
       ))}
-      <Button variant="ghost" size="sm" onClick={onClearAll}>
-        {clearAllLabel}
-      </Button>
-    </HStack>
+      <li>
+        <Button variant="ghost" size="sm" onClick={onClearAll}>
+          {clearAllLabel}
+        </Button>
+      </li>
+    </ul>
   );
 }

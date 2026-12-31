@@ -103,9 +103,9 @@ alone, so connector calls never use it up.
 ### GOV-R16 · A turn on a subscription is a request at no cost
 
 An agent turn served by a provider subscription the organization pays its vendor for apart from
-Tale costs nothing per call. It is counted as one request, with the tokens its agent reports, and
-holds that request while it runs. Request and token limits bind it; a cost limit cannot, since it
-adds no cost.
+Tale costs nothing per call. It is counted as one request, with the tokens of its model calls
+(`GOV-R27`), and holds that request while it runs. Request and token limits bind it; a cost limit
+cannot, since it adds no cost.
 
 - **Example**: The organization's monthly cost limit is used up. Mia starts an agent that runs on
   the team's Claude subscription → it runs, and counts as one request.
@@ -126,6 +126,42 @@ shown to everyone chatting in the project, and names the project.
 
 - **Example**: Mia opens her budget → she sees her limits, including her team's, and how much
   of each is used.
+
+## What the usage page counts
+
+### GOV-R27 · An agent's turn counts every model call it made
+
+The tokens are the provider's own count of each call, whichever agent ran and however its turn
+ended: finished, failed, cancelled, replaced by a newer turn, or stopped to ask a question. The
+calls of the agents it launched count too, and so do the ones that summarized a long
+conversation. A turn the gateway served is counted from the gateway's log. A turn on a
+subscription or a device's own sign-in is counted from the records the agent runtime keeps of its
+calls. Cursor keeps none, and is counted as it reports itself when its turn ends. No call counts
+twice: a turn the provider refused has none, even when the agent closes it with the total of the
+whole conversation.
+
+- **Example**: Mia's agent runs on the team's Claude subscription and starts two agents of its
+  own. She cancels it halfway → the calls all three had made are counted.
+
+### GOV-R25 · Every call also has its price at OpenRouter, whoever served it
+
+Beside what a call cost the organization stands what the same tokens cost through OpenRouter at
+that time: for a provider's own API, a gateway, a subscription and an agent signed in on a device
+alike. Input, input read from the provider's cache, input written to it and output each have a
+price of their own, and a long prompt may have a higher one. The tokens of a model OpenRouter has
+no price for are named apart, never priced by a guess.
+
+- **Example**: Mia's agent works on the team's Claude subscription → the turn costs nothing, and
+  the usage page shows what it would have cost at OpenRouter's prices.
+
+### GOV-R26 · Usage stays with the teams and projects it happened in
+
+A call counts for each team its person was in when it was made, and for each project it was made
+in. Someone who changes teams takes no usage along. The organization's totals count every call
+once, so the rows of several teams can add up to more. Calls recorded before Tale kept the teams
+beside them count for the teams their person is in today.
+
+- **Example**: Mia moves from Finance to Sales in June → what she used in May stays with Finance.
 
 ## Which models a person can use
 
@@ -208,7 +244,9 @@ It counts only in the organization it was granted in.
 - **Content moderation**, guardrails and the handling of personal data in prompts
   (`moderation.ts`).
 - **API keys**: creating, listing and revoking one (`api-keys.ts`).
-- **The usage pages** and their figures (`usage-metrics.ts`).
+- **How usage adds up** on the pages, in the report and over the API (`usage-rows.ts`,
+  `usage-metrics.ts`). The days, the filter and who can read them are the
+  [metrics spec](../metrics/spec.md).
 - **Legacy voice reservations**: previous writers left no saved price or project stamp. `NULL`
   projects retain the current-thread fallback, unlike an explicitly empty project list; an
   unknown legacy price is not invented. Every new admission receives the reservation guarantee

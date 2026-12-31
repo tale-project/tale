@@ -39,6 +39,8 @@ Zugangsdaten vom Typ **Abo-Schlüssel** oder **Abo-Broker** funktionieren nur in
 
 Tale führt ein Abo deshalb in Aufgaben und Automatisierungen aus, wo seine Laufzeit in einer Sandbox arbeitet. Der Chat bietet nur Modelle an, die Zugangsdaten vom Typ **API-Schlüssel** oder **Umgebungsvariable** bereitstellen. Die App weist an drei Stellen darauf hin: Das Formular zum Hinzufügen zeigt **Nur für Aufgaben und Automatisierungen**, sobald du eine Abo-Methode wählst, jede Abo-Zeile in der Tabelle der Zugangsdaten trägt denselben Hinweis, und die Modellliste im Chat nennt die Abos, die sie auslässt.
 
+Diese Läufe kosten pro Aufruf nichts. Tale zählt ihre Tokens trotzdem, und die [Nutzungsmetriken](/de/platform/admin/governance/usage-analytics#kosten-zusammen-mit-tokens-lesen) zeigen, was sie zu OpenRouter-Preisen gekostet hätten.
+
 Um mit einem Modell zu chatten, das du über ein Abo erreichst, füge für denselben Anbieter Zugangsdaten per API-Schlüssel oder Umgebungsvariable hinzu oder verbinde einen Anbieter wie OpenRouter, der das Modell bereitstellt.
 
 ## Anmeldung auf einem Sandbox-Gerät
@@ -137,7 +139,7 @@ Die Liste **Erlaubte Modelle** eines Eintrags begrenzt nur diese Zugangsdaten. U
 ## Fehlende oder nicht funktionierende Modelle prüfen
 
 - Fehlt ein Anbieterstandard, wähle die vorgesehenen aktiven Zugangsdaten und setze sie als Standard.
-- Konnte der Katalog nicht geladen werden, nutze **Kataloge aktualisieren** und prüfe das Ergebnis für den Anbieter. Live-Kataloge werden zwischengespeichert; mitgelieferte Kataloge ändern sich mit der Plattform.
+- Konnte der Katalog nicht geladen werden, nutze **Kataloge aktualisieren** und prüfe das Ergebnis für den Anbieter. Live-Kataloge werden zwischengespeichert; mitgelieferte Kataloge ändern sich mit der Plattform, außer ihren Preisen, die Tale [einmal täglich von OpenRouter liest](/de/platform/admin/governance/usage-analytics#openrouter-prices).
 - Steht auf der Seite **Die Anbieter konnten nicht geladen werden.** oder zeigt die Zugangsdaten-Tabelle statt ihrer Zeilen einen Fehler, konnte Tale sie nicht lesen; gelöscht wurde nichts. Wähle **Erneut versuchen**. Solange die Anbieter nicht lesbar sind, zeigt **Zugangsdaten hinzufügen** denselben Hinweis statt des Katalogs.
 - Zeigt die Zeile eines eigenen Anbieters **Modellkatalog nicht verfügbar**, weil die Basis-URL mit einer Webseite geantwortet hat oder keine Modell-Liste bietet, ist die Basis-URL nicht die API-Wurzel. Korrigiere sie mit **Zugangsdaten bearbeiten**; bei den meisten Gateways endet sie auf `/v1`.
 - Meldet die Zeile oder das Ergebnis von **Kataloge aktualisieren**, dass der Endpunkt nicht erreichbar war, einen API-Schlüssel braucht, den API-Schlüssel abgelehnt oder mit einem Serverfehler geantwortet hat, folgen in Klammern die Angaben des Servers, etwa der HTTP-Status, ob die Abfrage einen Schlüssel gesendet hat, oder der Verbindungsfehler. Prüfe, ob der Endpunkt läuft und ob diese Bereitstellung ihn erreicht; braucht der Endpunkt einen Schlüssel und wurde keiner gesendet, hinterlege für den Anbieter Standard-Zugangsdaten mit seinem Schlüssel; hat er den Schlüssel abgelehnt, ersetze den Schlüssel der Standard-Zugangsdaten des Anbieters; oder aktualisiere nach einem Serverfehler später erneut. Jeder andere Fehler meldet nur, dass die Modell-Liste des Endpunkts nicht verfügbar ist; das Backend-Protokoll nennt die Ursache in einer Zeile, die mit `[catalog]` beginnt.

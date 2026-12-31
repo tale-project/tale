@@ -113,6 +113,14 @@
       "description": "Lass einen Coding-Agenten die Einstellungen von Tale über den MCP-Endpunkt lesen und ändern — im Rahmen der Rolle der Person, deren API-Schlüssel er nutzt oder die ihn angemeldet hat."
     }
   },
+  "de:develop/metrics-api": {
+    "slug": "develop/metrics-api",
+    "locale": "de",
+    "frontmatter": {
+      "title": "Metriken über die API lesen",
+      "description": "Hol dir Nutzung, Kosten, Chats, Läufe und Projektzahlen als reine Daten für beliebige Tage, eingegrenzt nach Team, Projekt, Quelle oder KI-Anbieter, und lade den PDF-Bericht herunter."
+    }
+  },
   "de:develop/overview": {
     "slug": "develop/overview",
     "locale": "de",
@@ -284,6 +292,14 @@
       "description": "Finde protokollierte Änderungen, prüfe Ereignisdetails, exportiere Ergebnisse und kontrolliere die Audit-Kette."
     }
   },
+  "de:platform/admin/governance/chat-metrics": {
+    "slug": "platform/admin/governance/chat-metrics",
+    "locale": "de",
+    "frontmatter": {
+      "title": "Chat-Metriken",
+      "description": "Finde fehlgeschlagene und zurückgehaltene Antworten, sieh, wie sie bewertet wurden, und lies, was deine Guardrails erkannt haben."
+    }
+  },
   "de:platform/admin/governance/competences": {
     "slug": "platform/admin/governance/competences",
     "locale": "de",
@@ -308,14 +324,6 @@
       "description": "Reiche Löschanfragen ein, verwalte Freigaben und Fristen und prüfe den daraus entstehenden Beleg."
     }
   },
-  "de:platform/admin/governance/feedback-analytics": {
-    "slug": "platform/admin/governance/feedback-analytics",
-    "locale": "de",
-    "frontmatter": {
-      "title": "Feedback-Analyse",
-      "description": "Vergleiche Chatbewertungen und Arena-Urteile, lies Kommentare und untersuche Veränderungen der Antwortqualität."
-    }
-  },
   "de:platform/admin/governance/guardrails": {
     "slug": "platform/admin/governance/guardrails",
     "locale": "de",
@@ -332,12 +340,20 @@
       "description": "Bewahre Daten einer Person oder Organisation, ordne Sperren einem Fall zu und prüfe Freigabeanträge."
     }
   },
+  "de:platform/admin/governance/metrics": {
+    "slug": "platform/admin/governance/metrics",
+    "locale": "de",
+    "frontmatter": {
+      "title": "Metriken",
+      "description": "Wähle die Tage, grenze jede Zahl nach Team, Projekt, Quelle oder KI-Anbieter ein und speichere das Ergebnis als PDF-Bericht."
+    }
+  },
   "de:platform/admin/governance/operations-metrics": {
     "slug": "platform/admin/governance/operations-metrics",
     "locale": "de",
     "frontmatter": {
-      "title": "Betriebsmetriken",
-      "description": "Prüfe fehlgeschlagene und blockierte Chat-Antworten, Agentenarbeit in der Sandbox, die Ergebnisse von Automatisierungsläufen und den Fortschritt eines Projekts unter Einstellungen > Metriken."
+      "title": "Läufe und Projekte",
+      "description": "Sieh, ob Agenten und Automatisierungen ihre Läufe abschließen und was jedes Projekt erledigt hat, wie lange es gedauert hat und wie viel KI es genutzt hat."
     }
   },
   "de:platform/admin/governance/policies-and-limits": {
@@ -360,8 +376,8 @@
     "slug": "platform/admin/governance/usage-analytics",
     "locale": "de",
     "frontmatter": {
-      "title": "Nutzungsanalyse",
-      "description": "Untersuche Tokenverbrauch, Anfragevolumen und erfasste Kosten nach Modell, Assistent und Person."
+      "title": "Nutzung und Kosten",
+      "description": "Sieh, wie viele Tokens deine Teams, Projekte, Personen und KI-Anbieter verbraucht haben und was das gekostet hat, und finde heraus, was die Kosten erhöht hat."
     }
   },
   "de:platform/admin/governance/usage-attribution": {
@@ -369,7 +385,7 @@
     "locale": "de",
     "frontmatter": {
       "title": "So wird die Nutzung gezählt",
-      "description": "Wem ein Chat, ein Agentenlauf oder eine Sprachanfrage angerechnet wird, welche Limits gelten und wo sie in der Nutzungsanalyse erscheinen."
+      "description": "Wem ein Chat, ein Agentenlauf oder eine Sprachanfrage angerechnet wird, welche Limits gelten und wo sie in den Nutzungsmetriken erscheinen."
     }
   },
   "de:platform/admin/members-and-roles": {
@@ -1388,6 +1404,14 @@
       "description": "Let a coding agent read and change Tale settings through the MCP endpoint, within the role of the person whose API key it uses or who signed it in."
     }
   },
+  "en:develop/metrics-api": {
+    "slug": "develop/metrics-api",
+    "locale": "en",
+    "frontmatter": {
+      "title": "Read metrics through the API",
+      "description": "Get usage, cost, chats, runs, and project figures as plain data for any days, narrowed by team, project, source, or AI provider, and download the PDF report."
+    }
+  },
   "en:develop/overview": {
     "slug": "develop/overview",
     "locale": "en",
@@ -1559,6 +1583,14 @@
       "description": "Find recorded organization changes, inspect event details, export results, and check the audit chain."
     }
   },
+  "en:platform/admin/governance/chat-metrics": {
+    "slug": "platform/admin/governance/chat-metrics",
+    "locale": "en",
+    "frontmatter": {
+      "title": "Chat metrics",
+      "description": "Find failed and withheld replies, see how people rated them, and read what your guardrails caught."
+    }
+  },
   "en:platform/admin/governance/competences": {
     "slug": "platform/admin/governance/competences",
     "locale": "en",
@@ -1583,14 +1615,6 @@
       "description": "File and review a person's erasure request, manage approvals and deadlines, and inspect the resulting receipt."
     }
   },
-  "en:platform/admin/governance/feedback-analytics": {
-    "slug": "platform/admin/governance/feedback-analytics",
-    "locale": "en",
-    "frontmatter": {
-      "title": "Feedback analytics",
-      "description": "Compare chat ratings and arena verdicts, read comments, and investigate changes in answer quality."
-    }
-  },
   "en:platform/admin/governance/guardrails": {
     "slug": "platform/admin/governance/guardrails",
     "locale": "en",
@@ -1607,12 +1631,20 @@
       "description": "Preserve a person's or organization's data, organize holds by matter, and review release requests."
     }
   },
+  "en:platform/admin/governance/metrics": {
+    "slug": "platform/admin/governance/metrics",
+    "locale": "en",
+    "frontmatter": {
+      "title": "Metrics",
+      "description": "Choose the days, narrow every figure by team, project, source, or AI provider, and save the result as a PDF report."
+    }
+  },
   "en:platform/admin/governance/operations-metrics": {
     "slug": "platform/admin/governance/operations-metrics",
     "locale": "en",
     "frontmatter": {
-      "title": "Operations metrics",
-      "description": "Check failed and blocked chat replies, agent turns in the sandbox, automation run outcomes, and project delivery under Settings > Metrics."
+      "title": "Runs and projects",
+      "description": "See whether agents and automations finish their runs, and what each project completed, how long it took, and how much AI it used."
     }
   },
   "en:platform/admin/governance/policies-and-limits": {
@@ -1635,8 +1667,8 @@
     "slug": "platform/admin/governance/usage-analytics",
     "locale": "en",
     "frontmatter": {
-      "title": "Usage analytics",
-      "description": "Investigate token consumption, request volume, and recorded cost by model, assistant, and user."
+      "title": "Usage and cost",
+      "description": "See how many tokens your teams, projects, people, and AI providers used and what it cost, and find out what raised the cost."
     }
   },
   "en:platform/admin/governance/usage-attribution": {
@@ -1644,7 +1676,7 @@
     "locale": "en",
     "frontmatter": {
       "title": "How usage is counted",
-      "description": "Who each chat reply, agent run, or voice request counts against, which limits apply, and where it appears in Usage analytics."
+      "description": "Who each chat reply, agent run, or voice request counts against, which limits apply, and where it appears in the usage metrics."
     }
   },
   "en:platform/admin/members-and-roles": {
@@ -2660,6 +2692,14 @@
       "description": "Laisse un agent de code lire et modifier les paramètres de Tale par le point d’accès MCP, dans les limites du rôle de la personne dont il utilise la clé API ou qui l’a connecté."
     }
   },
+  "fr:develop/metrics-api": {
+    "slug": "develop/metrics-api",
+    "locale": "fr",
+    "frontmatter": {
+      "title": "Lire les métriques par l’API",
+      "description": "Obtiens l’utilisation, le coût, les chats, les exécutions et les chiffres des projets en données brutes, pour les jours de ton choix, limités à une équipe, un projet, une source ou un fournisseur d’IA, et télécharge le rapport PDF."
+    }
+  },
   "fr:develop/overview": {
     "slug": "develop/overview",
     "locale": "fr",
@@ -2831,6 +2871,14 @@
       "description": "Retrouve les changements enregistrés, examine les événements, exporte les résultats et vérifie la chaîne d’audit."
     }
   },
+  "fr:platform/admin/governance/chat-metrics": {
+    "slug": "platform/admin/governance/chat-metrics",
+    "locale": "fr",
+    "frontmatter": {
+      "title": "Métriques des chats",
+      "description": "Trouve les réponses échouées ou retenues, vois comment elles ont été évaluées et lis ce que tes garde-fous ont détecté."
+    }
+  },
   "fr:platform/admin/governance/competences": {
     "slug": "platform/admin/governance/competences",
     "locale": "fr",
@@ -2855,14 +2903,6 @@
       "description": "Dépose et examine une demande d’effacement, gère les approbations et délais, puis vérifie le reçu obtenu."
     }
   },
-  "fr:platform/admin/governance/feedback-analytics": {
-    "slug": "platform/admin/governance/feedback-analytics",
-    "locale": "fr",
-    "frontmatter": {
-      "title": "Analyse des retours",
-      "description": "Compare les évaluations de chat et les verdicts d’arène, lis les commentaires et examine la qualité des réponses."
-    }
-  },
   "fr:platform/admin/governance/guardrails": {
     "slug": "platform/admin/governance/guardrails",
     "locale": "fr",
@@ -2879,12 +2919,20 @@
       "description": "Préserve les données d’une personne ou de l’organisation, regroupe les conservations par dossier et examine les demandes de libération."
     }
   },
+  "fr:platform/admin/governance/metrics": {
+    "slug": "platform/admin/governance/metrics",
+    "locale": "fr",
+    "frontmatter": {
+      "title": "Métriques",
+      "description": "Choisis les jours, limite chaque chiffre à une équipe, un projet, une source ou un fournisseur d’IA, et enregistre le résultat en rapport PDF."
+    }
+  },
   "fr:platform/admin/governance/operations-metrics": {
     "slug": "platform/admin/governance/operations-metrics",
     "locale": "fr",
     "frontmatter": {
-      "title": "Métriques d’exploitation",
-      "description": "Surveille les réponses de chat en échec ou bloquées, le travail des agents dans la sandbox, l’issue des exécutions d’automatisation et l’avancement d’un projet sous Paramètres > Métriques."
+      "title": "Exécutions et projets",
+      "description": "Vois si les agents et les automatisations mènent leurs exécutions à terme, et ce que chaque projet a terminé, en combien de temps et avec combien d’IA."
     }
   },
   "fr:platform/admin/governance/policies-and-limits": {
@@ -2907,8 +2955,8 @@
     "slug": "platform/admin/governance/usage-analytics",
     "locale": "fr",
     "frontmatter": {
-      "title": "Analyse de l’usage",
-      "description": "Examine la consommation de tokens, les requêtes et les coûts enregistrés par modèle, assistant et personne."
+      "title": "Utilisation et coût",
+      "description": "Vois combien de tokens tes équipes, projets, personnes et fournisseurs d’IA ont utilisés et ce que cela a coûté, et trouve ce qui a fait monter le coût."
     }
   },
   "fr:platform/admin/governance/usage-attribution": {
@@ -2916,7 +2964,7 @@
     "locale": "fr",
     "frontmatter": {
       "title": "Comment l’usage est compté",
-      "description": "À qui chaque réponse de chat, exécution d’agent ou requête vocale est imputée, quelles limites s’appliquent et où elle apparaît dans l’analyse de l’usage."
+      "description": "À qui chaque réponse de chat, exécution d’agent ou requête vocale est imputée, quelles limites s’appliquent et où elle apparaît dans les métriques d’utilisation."
     }
   },
   "fr:platform/admin/members-and-roles": {

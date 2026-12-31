@@ -26,7 +26,7 @@ errors, no error boundary) against a seeded org on 2026-06-23.
 | Dispatch        | `/dashboard/{org}/projects/{projectId}/dispatch` (every reader; administrators change it)                                 |
 | Instructions    | `/dashboard/{org}/projects/{projectId}/instructions` → redirects to General                                              |
 | Secrets         | `/dashboard/{org}/projects/{projectId}/secrets`                                                                           |
-| Metrics         | `/dashboard/{org}/settings/metrics/projects?project={projectId}` (the one metrics home; linked from the tasks toolbar)    |
+| Metrics         | `/dashboard/{org}/settings/metrics/projects?project={projectId}` (the project's own metrics; linked from the tasks toolbar) |
 | Automations     | `/dashboard/{org}/projects/{projectId}/automations/{automationSlug}` (and `…/automations/{automationSlug}/runs/{execId}`) |
 | Tasks (board)   | `/dashboard/{org}/projects/{projectId}/tasks` → redirects to `…/tasks/board`                                              |
 | Tasks (list)    | `/dashboard/{org}/projects/{projectId}/tasks/list`                                                                        |
@@ -121,9 +121,9 @@ projects-list row ⋯ menu.
   `projectSecrets.description`). The **Available to agents** explainer
   (`projectSecrets.agentAccessTitle`) renders. Non-admin members get the
   access-denied state instead (`projectSecrets.errors.accessDeniedTitle`)
-- [ ] `PROJ-F8` · **Metrics** — Metrics tab → The metrics page renders (HTTP
-  200, no error boundary); at least one usage stat card is visible (zeros are
-  acceptable)
+- [ ] `PROJ-F8` · **Metrics** — Metrics tab → The project's metrics render (HTTP
+  200, no error boundary) under its name, with **Tasks completed**
+  (`metrics.projects.cards.completed`) and its AI use (zeros are acceptable)
 - [ ] `PROJ-F9` · **Create task** — `…/tasks/board` → **Create task**
   (`tasks.actions.create`) → **Title** (`tasks.fields.title`) → **Create
   task** (`tasks.actions.create`, dialog submit) → After reload the task card

@@ -184,7 +184,7 @@ Vérifie l’espace libre avant le déploiement. Le seuil par défaut est un vin
 
 ## Bifrost 2.2 → 2.8 : une passerelle de modèles neuve exige son jeton de configuration
 
-Une version postérieure à 0.5.115 fait passer la passerelle de modèles (`sandbox-llm-gateway`) de Bifrost 2.2 à Bifrost 2.8 ; ses notes de version signalent ce changement. À son premier démarrage, la nouvelle passerelle migre son stockage sur place et conserve ses fournisseurs, clés, budgets et compte d’administration ; rien n’est à faire à la main. `tale deploy` prend d’abord un snapshot du stockage. La section suivante le décrit et explique aussi comment copier le stockage toi-même.
+Une version postérieure à 0.5.117 fait passer la passerelle de modèles (`sandbox-llm-gateway`) de Bifrost 2.2 à Bifrost 2.8 ; ses notes de version signalent ce changement. À son premier démarrage, la nouvelle passerelle migre son stockage sur place et conserve ses fournisseurs, clés, budgets et compte d’administration ; rien n’est à faire à la main. `tale deploy` prend d’abord un snapshot du stockage. La section suivante le décrit et explique aussi comment copier le stockage toi-même.
 
 Une passerelle sans compte d’administration refuse désormais tout appel de gestion dépourvu de son jeton de configuration, même en lecture. Le backend de la même version l’envoie ; un backend plus ancien ne le fait pas et ne peut pas configurer une passerelle neuve et vide de cette version. Utilise le backend et la passerelle de la même version.
 

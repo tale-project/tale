@@ -217,12 +217,7 @@ describe('shipped static model catalogs', () => {
       contextWindow: 1_050_000,
       maxOutputTokens: 128_000,
       reasoning: { knob: 'effort' },
-      pricing: {
-        inputCentsPerMillion: 200,
-        outputCentsPerMillion: 1000,
-        cacheReadCentsPerMillion: 10,
-        cacheWriteCentsPerMillion: 250,
-      },
+      pricing: expect.any(Object),
     });
     expect(model?.reasoning?.off).toBeUndefined();
     expect(model?.reasoning?.toolsRequireOff).toBeUndefined();
@@ -248,36 +243,21 @@ describe('shipped static model catalogs', () => {
       ...family,
       toolCallingApi: 'responses',
       reasoning: { knob: 'effort' },
-      pricing: {
-        inputCentsPerMillion: 1000,
-        outputCentsPerMillion: 5000,
-        cacheReadCentsPerMillion: 100,
-        cacheWriteCentsPerMillion: 1250,
-      },
+      pricing: expect.any(Object),
     });
     expect(byId.get('gpt-6-sol')).toEqual({
       id: 'gpt-6-sol',
       provider: 'openai',
       ...family,
       reasoning: { knob: 'effort', off: 'none', toolsRequireOff: true },
-      pricing: {
-        inputCentsPerMillion: 200,
-        outputCentsPerMillion: 1000,
-        cacheReadCentsPerMillion: 20,
-        cacheWriteCentsPerMillion: 250,
-      },
+      pricing: expect.any(Object),
     });
     expect(byId.get('gpt-6-luna')).toEqual({
       id: 'gpt-6-luna',
       provider: 'openai',
       ...family,
       reasoning: { knob: 'effort', off: 'none', toolsRequireOff: true },
-      pricing: {
-        inputCentsPerMillion: 10,
-        outputCentsPerMillion: 50,
-        cacheReadCentsPerMillion: 1,
-        cacheWriteCentsPerMillion: 12.5,
-      },
+      pricing: expect.any(Object),
     });
   });
 
@@ -389,12 +369,11 @@ describe('shipped static model catalogs', () => {
   });
 
   // Opus 5.5, Fable 5.1 and Sonnet 5.5 serve 1M by default (no opt-in
-  // exists), bill cache hits below the usual 0.1x of input (0.05x, 0.025x
-  // and 0.05x), and cannot turn thinking off — so they must never declare an
+  // exists) and cannot turn thinking off — so they must never declare an
   // off literal: the Default step then leaves the parameter off the wire
-  // instead of sending a value the endpoint refuses. Prices read from the
-  // vendor's pricing page on 2026-09-27 (Sonnet 5.5 on 2026-10-28).
-  it('ships Opus 5.5, Fable 5.1 and Sonnet 5.5 with their 1M window, prices and no off switch', () => {
+  // instead of sending a value the endpoint refuses. What they cost is the
+  // price snapshot's to say (`price_overlay.test.ts`).
+  it('ships Opus 5.5, Fable 5.1 and Sonnet 5.5 with their 1M window and no off switch', () => {
     const anthropic = loadStaticCatalogs().get('anthropic') ?? [];
     const facts = [
       'claude-opus-5-5',
@@ -407,7 +386,6 @@ describe('shipped static model catalogs', () => {
         contextWindow: entry?.contextWindow,
         maxOutputTokens: entry?.maxOutputTokens,
         reasoning: entry?.reasoning,
-        pricing: entry?.pricing,
       };
     });
     expect(facts).toEqual([
@@ -416,36 +394,18 @@ describe('shipped static model catalogs', () => {
         contextWindow: 1_000_000,
         maxOutputTokens: 128_000,
         reasoning: { knob: 'effort' },
-        pricing: {
-          inputCentsPerMillion: 400,
-          outputCentsPerMillion: 2000,
-          cacheReadCentsPerMillion: 20,
-          cacheWriteCentsPerMillion: 500,
-        },
       },
       {
         id: 'claude-fable-5-1',
         contextWindow: 1_000_000,
         maxOutputTokens: 128_000,
         reasoning: { knob: 'effort' },
-        pricing: {
-          inputCentsPerMillion: 1000,
-          outputCentsPerMillion: 5000,
-          cacheReadCentsPerMillion: 25,
-          cacheWriteCentsPerMillion: 1250,
-        },
       },
       {
         id: 'claude-sonnet-5-5',
         contextWindow: 1_000_000,
         maxOutputTokens: 128_000,
         reasoning: { knob: 'effort' },
-        pricing: {
-          inputCentsPerMillion: 200,
-          outputCentsPerMillion: 1000,
-          cacheReadCentsPerMillion: 10,
-          cacheWriteCentsPerMillion: 250,
-        },
       },
     ]);
   });

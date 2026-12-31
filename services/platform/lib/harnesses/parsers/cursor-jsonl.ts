@@ -256,12 +256,13 @@ class CursorJsonlParser implements HarnessEventParser {
         // `inputTokens` is only the uncached remainder: a captured turn
         // reads 20160 cached tokens beside 8107 input ones, more than any
         // share of them could be. The turn's input adds the cache back.
+        const read = asNumber(usage.cacheReadTokens) ?? 0;
+        const written = asNumber(usage.cacheWriteTokens) ?? 0;
         result.usageTotals = {
-          inputTokens:
-            inputTokens +
-            (asNumber(usage.cacheReadTokens) ?? 0) +
-            (asNumber(usage.cacheWriteTokens) ?? 0),
+          inputTokens: inputTokens + read + written,
           outputTokens,
+          ...(read > 0 ? { cachedInputTokens: read } : {}),
+          ...(written > 0 ? { cacheWriteInputTokens: written } : {}),
         };
       }
       events.push(result);

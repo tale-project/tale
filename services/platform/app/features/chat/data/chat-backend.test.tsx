@@ -35,9 +35,8 @@ function Probe() {
   // A ref the seam has NOT migrated: with the Convex runtime retired there is
   // nothing behind it, so the surface must degrade — steadily, not by
   // flickering between states on every render.
-  const read = useChatQuery('chat_filter_events/queries:getGuardrailStats', {
+  const read = useChatQuery('chat_filter_events/queries:listRecent', {
     organizationId: 'org-1',
-    periodDays: 7,
   });
   const [, force] = useState(0);
   return <button onClick={() => force((n) => n + 1)}>{read.status}</button>;

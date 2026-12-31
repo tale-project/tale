@@ -12,7 +12,7 @@ connector depth (per-type credentials, OAuth, imap-smtp) lives in
 [connectors.md](connectors.md); 2FA/passkeys/sessions live in
 [auth.md](auth.md). The token-sources page and the per-provider detail page
 were retired — both providers and connectors are now one credential table
-each, and metrics gets one smoke case (a dedicated metrics guide lands later).
+each, and metrics gets one smoke case (its depth is [metrics.md](metrics.md)'s).
 
 ## Scope & routes
 
@@ -39,7 +39,7 @@ disclosure rows whose children render indented.
 | Skills                     | `/dashboard/{org}/settings/skills`                                         |
 | Branding                   | `/dashboard/{org}/settings/branding`                                       |
 | Sandboxes                  | `/dashboard/{org}/settings/sandboxes`                                      |
-| Metrics (smoke only)       | `/dashboard/{org}/settings/metrics/usage` (index redirects here)           |
+| Metrics (smoke only)       | `/dashboard/{org}/settings/metrics/overview` (index redirects here)        |
 | API → REST (API keys)      | `/dashboard/{org}/settings/api/rest` (`…/settings/api` redirects here)     |
 | API → Models               | `/dashboard/{org}/settings/api/models`                                     |
 | API → MCP                  | `/dashboard/{org}/settings/api/mcp`                                        |
@@ -414,11 +414,11 @@ Restore any toggled setting after the run.
   scrollbar at the settings pane's width); the row-action column has no
   visible header. Quota editing is covered by GOV-F13.
 - [ ] `SET-F31` · **Metrics smoke** — Expand the rail's **Metrics** group;
-  open `/dashboard/{org}/settings/metrics` → The group lists six children from
-  `metrics.groups.*` (Usage / Feedback / Chat health / Harness turns /
-  Automations / Projects); the index redirects to `…/settings/metrics/usage`,
-  which renders the period picker (`metrics.period.label`) and content without
-  console errors — full coverage arrives with a dedicated metrics guide.
+  open `/dashboard/{org}/settings/metrics` → The group lists five children from
+  `metrics.groups.*` (Overview / Usage / Chats / Runs / Projects); the index
+  redirects to `…/settings/metrics/overview`, which renders the period button
+  (`metrics.range.label`) and content without console errors — the depth is
+  [metrics.md](metrics.md)'s.
 - [ ] `SET-F32` · **API keys lifecycle** —
   `/dashboard/{org}/settings/api/rest` → **Create API key**
   (`settings.apiKeys.createKey`) → **Key name** (`settings.apiKeys.form.name`)

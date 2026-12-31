@@ -1196,7 +1196,7 @@ describe('a failed reply books what it consumed — the wire under the turn', ()
     );
     expect(outcome.status).toBe('completed');
     expect(booked).toMatchObject([
-      { inputTokens: 100, outputTokens: 5, totalTokens: 105 },
+      { calls: [{ inputTokens: 100, outputTokens: 5 }] },
     ]);
   });
 
@@ -1209,7 +1209,7 @@ describe('a failed reply books what it consumed — the wire under the turn', ()
     );
     expect(outcome).toMatchObject({ status: 'refused', step: 'stream' });
     expect(booked).toMatchObject([
-      { inputTokens: 100, outputTokens: 5, totalTokens: 105 },
+      { calls: [{ inputTokens: 100, outputTokens: 5 }] },
     ]);
     expect(settled?.usage).toEqual({
       inputTokens: 100,
@@ -1241,7 +1241,7 @@ describe('a failed reply books what it consumed — the wire under the turn', ()
       ),
     );
     expect(booked).toMatchObject([
-      { inputTokens: 100, outputTokens: 0, totalTokens: 100 },
+      { calls: [{ inputTokens: 100, outputTokens: 0 }] },
     ]);
     // The output side was never reported: the figure says it is estimated.
     expect(settled?.usage).toMatchObject({ inputTokens: 100, estimated: true });
@@ -1257,8 +1257,8 @@ describe('a failed reply books what it consumed — the wire under the turn', ()
       ),
     );
     expect(booked).toHaveLength(1);
-    expect(booked[0]?.inputTokens).toBeGreaterThan(0);
-    expect(booked[0]?.outputTokens).toBe(0);
+    expect(booked[0]?.calls[0]?.inputTokens).toBeGreaterThan(0);
+    expect(booked[0]?.calls[0]?.outputTokens).toBe(0);
     expect(settled?.usage).toMatchObject({ estimated: true });
   });
 
@@ -1299,7 +1299,7 @@ describe('a failed reply books what it consumed — the wire under the turn', ()
       ),
     );
     expect(booked).toMatchObject([
-      { inputTokens: 100, outputTokens: 5, totalTokens: 105 },
+      { calls: [{ inputTokens: 100, outputTokens: 5 }] },
     ]);
     expect(settled?.usage).toEqual({
       inputTokens: 100,
@@ -1372,7 +1372,7 @@ describe('a failed reply books what it consumed — the wire under the turn', ()
       );
       expect(outcome.status).toBe('refused');
       expect(booked).toMatchObject([
-        { inputTokens: 100, outputTokens: 5, totalTokens: 105 },
+        { calls: [{ inputTokens: 100, outputTokens: 5 }] },
       ]);
     },
   );
@@ -1392,7 +1392,7 @@ describe('a failed reply books what it consumed — the wire under the turn', ()
     );
     expect(outcome.status).toBe('completed');
     expect(booked).toMatchObject([
-      { inputTokens: 0, outputTokens: 0, totalTokens: 0 },
+      { calls: [{ inputTokens: 0, outputTokens: 0 }] },
     ]);
     expect(settled?.usage).not.toHaveProperty('estimated');
   });
@@ -1406,7 +1406,7 @@ describe('a failed reply books what it consumed — the wire under the turn', ()
     );
     expect(outcome.status).toBe('refused');
     expect(booked).toMatchObject([
-      { inputTokens: 100, outputTokens: 5, totalTokens: 105 },
+      { calls: [{ inputTokens: 100, outputTokens: 5 }] },
     ]);
   });
 
@@ -1424,8 +1424,8 @@ describe('a failed reply books what it consumed — the wire under the turn', ()
       );
       expect(outcome.status).toBe('refused');
       expect(booked).toHaveLength(1);
-      expect(booked[0]?.inputTokens).toBeGreaterThan(0);
-      expect(booked[0]?.outputTokens).toBe(10);
+      expect(booked[0]?.calls[0]?.inputTokens).toBeGreaterThan(0);
+      expect(booked[0]?.calls[0]?.outputTokens).toBe(10);
       expect(settled?.usage).toMatchObject({ estimated: true });
     },
   );
@@ -1440,8 +1440,8 @@ describe('a failed reply books what it consumed — the wire under the turn', ()
     );
     expect(outcome).toMatchObject({ status: 'completed', cancelled: true });
     expect(booked).toHaveLength(1);
-    expect(booked[0]?.inputTokens).toBeGreaterThan(0);
-    expect(booked[0]?.outputTokens).toBeGreaterThan(0);
+    expect(booked[0]?.calls[0]?.inputTokens).toBeGreaterThan(0);
+    expect(booked[0]?.calls[0]?.outputTokens).toBeGreaterThan(0);
     expect(settled?.usage).toMatchObject({
       finishReason: 'cancelled',
       estimated: true,
@@ -1486,7 +1486,7 @@ describe('a failed reply books what it consumed — the wire under the turn', ()
         step: 'stream',
       });
       expect(refused.booked).toHaveLength(1);
-      const [booked] = refused.booked;
+      const [booked] = refused.booked[0]?.calls ?? [];
       expect(booked?.inputTokens).toBeGreaterThan(0);
       expect(booked?.outputTokens).toBe(0);
       expect(refused.settled?.usage).toEqual({
@@ -1611,10 +1611,10 @@ describe('a failed reply books what it consumed — the wire under the turn', ()
         );
         expect(outcome).toMatchObject({ status: 'refused', step: 'stream' });
         expect(booked).toHaveLength(1);
-        expect(booked[0]?.inputTokens).toBeGreaterThan(0);
-        expect(booked[0]?.outputTokens).toBe(0);
+        expect(booked[0]?.calls[0]?.inputTokens).toBeGreaterThan(0);
+        expect(booked[0]?.calls[0]?.outputTokens).toBe(0);
         expect(settled?.usage).toMatchObject({
-          inputTokens: booked[0]?.inputTokens,
+          inputTokens: booked[0]?.calls[0]?.inputTokens,
           estimated: true,
         });
         expect(executed).toEqual([]);
@@ -1680,7 +1680,7 @@ describe('a failed reply books what it consumed — the wire under the turn', ()
         { tools: true },
       );
       expect(booked).toMatchObject([
-        { inputTokens: 100, outputTokens: 5, totalTokens: 105 },
+        { calls: [{ inputTokens: 100, outputTokens: 5 }] },
       ]);
       expect(settled?.usage).toEqual({
         inputTokens: 100,
@@ -1718,7 +1718,7 @@ describe('a failed reply books what it consumed — the wire under the turn', ()
         { tools: true },
       );
       expect(booked).toMatchObject([
-        { inputTokens: 100, outputTokens: 0, totalTokens: 100 },
+        { calls: [{ inputTokens: 100, outputTokens: 0 }] },
       ]);
       expect(settled?.usage).toMatchObject({
         inputTokens: 100,
@@ -1743,7 +1743,7 @@ describe('a failed reply books what it consumed — the wire under the turn', ()
         { tools: true },
       );
       expect(withCall.booked).toHaveLength(1);
-      expect(withCall.booked[0]?.outputTokens).toBeGreaterThan(0);
+      expect(withCall.booked[0]?.calls[0]?.outputTokens).toBeGreaterThan(0);
       expect(withCall.booked).toEqual(textOnly.booked);
       expect(withCall.executed).toEqual([]);
     });
@@ -1778,8 +1778,8 @@ describe('a failed reply books what it consumed — the wire under the turn', ()
       );
       expect(outcome).toMatchObject({ status: 'completed', cancelled: true });
       expect(booked).toHaveLength(1);
-      expect(booked[0]?.inputTokens).toBeGreaterThan(0);
-      expect(booked[0]?.outputTokens).toBe(0);
+      expect(booked[0]?.calls[0]?.inputTokens).toBeGreaterThan(0);
+      expect(booked[0]?.calls[0]?.outputTokens).toBe(0);
       expect(settled?.usage).toMatchObject({
         finishReason: 'cancelled',
         estimated: true,
@@ -1831,7 +1831,7 @@ describe('a failed reply books what it consumed — the wire under the turn', ()
         );
         expect(executed).toMatchObject([{ id: 'call_1' }]);
         expect(booked).toMatchObject([
-          { inputTokens: 80, outputTokens: 20, totalTokens: 100 },
+          { calls: [{ inputTokens: 80, outputTokens: 20 }] },
         ]);
         expect(settled?.usage).toEqual({
           inputTokens: 80,
@@ -1856,8 +1856,14 @@ describe('a failed reply books what it consumed — the wire under the turn', ()
         // The finished round's call ran; the one the refusal cut never does.
         expect(refused.executed).toMatchObject([{ id: 'call_1' }]);
         expect(refused.booked).toHaveLength(1);
-        expect(refused.booked[0]?.inputTokens).toBeGreaterThan(80);
-        expect(refused.booked[0]?.outputTokens).toBe(20);
+        expect(refused.booked[0]).toMatchObject({
+          calls: [
+            { inputTokens: 80, outputTokens: 20 },
+            { inputTokens: expect.any(Number), outputTokens: 0 },
+          ],
+          estimated: true,
+        });
+        expect(refused.booked[0]?.calls[1]?.inputTokens).toBeGreaterThan(0);
         expect(refused.settled?.usage).toMatchObject({ estimated: true });
 
         // Both rounds in one row, as a provider fault there books them.

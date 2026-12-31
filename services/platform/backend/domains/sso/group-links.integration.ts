@@ -52,7 +52,7 @@ export async function plantLinkedTeam(
 }
 
 /**
- * Group links (SSO-R25 to SSO-R27, migration 0246) through the settings door
+ * Group links (SSO-R25 to SSO-R27, migration 0251) through the settings door
  * on real tables: the refusals, what deleting a link takes and leaves, two
  * links of one membership deleted at once, and each door that ends a team or
  * a membership. It plants the grants these need, then runs the sync every

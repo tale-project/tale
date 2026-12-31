@@ -1,16 +1,18 @@
 // @vitest-environment node
 
 /**
- * The usage metrics page's read folds ONE bounded page of the ledger. Above
- * the cap the page must be the same rows on every call — the newest window
- * — not whichever heap pages Postgres happened to hand back first.
+ * The usage page's read: the database adds the ledger up per section
+ * (`usage-metrics.integration.ts` proves that against a real one), and this
+ * is what becomes of its answers — which day a figure lands on, who counts as
+ * a person, what a row is called, and what comes first.
  */
 
 import type { Sql } from 'postgres';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { AUTOMATION_SUBJECT_ID } from '../../../lib/shared/constants/usage.ts';
-import { buildPeriodKeyFromTimestamp } from '../../core/governance/helpers.ts';
+import { METRICS_FACETS } from '../../../lib/shared/metrics-filter.ts';
+import type { UsageAggregate } from '../../core/governance/get_org_usage_metrics.ts';
 import { getOrgUsageMetricsPg } from './usage-metrics.ts';
 
 interface Statement {
@@ -18,305 +20,313 @@ interface Statement {
   values: unknown[];
 }
 
-function fakeSql(answer: (statement: Statement) => unknown[]): {
+const LEDGER = 'SELECT name AS "section"';
+const PROJECT_BUCKETS = 'FROM app.project_usage';
+
+/** Answers by a piece of the statement; everything else is empty. */
+function fakeSql(answers: Record<string, unknown[]>): {
   sql: Sql;
   statements: Statement[];
 } {
   const statements: Statement[] = [];
   const tag = (strings: TemplateStringsArray, ...values: unknown[]) => {
-    const statement = { text: strings.join('?'), values };
-    statements.push(statement);
-    return Promise.resolve(answer(statement));
+    const text = strings.join('?').replace(/\s+/g, ' ');
+    statements.push({ text, values });
+    const hit = Object.keys(answers).find((piece) => text.includes(piece));
+    return Promise.resolve(hit === undefined ? [] : answers[hit]);
   };
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the read exercises exactly the tag surface faked here
   return { sql: tag as unknown as Sql, statements };
 }
 
-function bucket(periodKey: string, index: number) {
+/** One aggregate as the database answers it: a request of 15 tokens. */
+function aggregate(
+  section: UsageAggregate['section'],
+  key: string | null,
+  overrides: Partial<UsageAggregate> = {},
+): UsageAggregate {
   return {
-    userId: `user_${index % 7}`,
-    teamId: null,
-    periodKey,
-    requestCount: 1,
+    section,
+    current: true,
+    key,
+    provider: null,
+    runtime: null,
+    connector: false,
+    audio: false,
+    speech: false,
+    older: false,
+    requests: 1,
     inputTokens: 10,
+    cachedInputTokens: 4,
+    cacheWriteTokens: 0,
     outputTokens: 5,
-    totalTokens: 15,
-    costEstimate: 1,
-    agentSlug: null,
-    model: 'm',
-    provider: 'p',
-    connectorName: null,
-    audioDurationSec: null,
-    characterCount: null,
+    reasoningTokens: 1,
+    tokens: 15,
+    costCents: 1,
+    listCostCents: 1,
+    characters: 0,
+    subscriptionTokens: 0,
+    subscriptionListCostCents: 0,
+    unpricedTokens: 0,
+    estimatedTokens: 0,
+    ...overrides,
   };
 }
 
+const WEEK = { range: { from: '2026-10-02', to: '2026-10-08' } };
+
+/** A connector call: counted apart, never as a model request. */
+const CONNECTOR_CALL: Partial<UsageAggregate> = {
+  connector: true,
+  requests: 0,
+  inputTokens: 0,
+  cachedInputTokens: 0,
+  outputTokens: 0,
+  tokens: 0,
+  costCents: 0,
+  listCostCents: 0,
+};
+
 describe('getOrgUsageMetricsPg', () => {
-  afterEach(() => vi.restoreAllMocks());
+  it('adds the range up once, from its series, with the days before it beside it', async () => {
+    const { sql, statements } = fakeSql({
+      [LEDGER]: [
+        aggregate('series', '2026-10-08', {
+          subscriptionTokens: 15,
+          subscriptionListCostCents: 9,
+          listCostCents: 9,
+          costCents: 0,
+        }),
+        aggregate('series', '2026-10-02', {
+          costCents: 4,
+          listCostCents: 4,
+          estimatedTokens: 15,
+          unpricedTokens: 2,
+        }),
+        aggregate('series', '2026-10-01', { current: false, costCents: 7 }),
+        // The same usage, seen by person and by source: never added again.
+        aggregate('user', 'user_1', { requests: 2, tokens: 30 }),
+        aggregate('source', 'chat', { requests: 2, tokens: 30 }),
+      ],
+    });
 
-  it('counts a connector call as no request, a row booked before that rule included [GOV-R15]', async () => {
-    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-10-08T12:00:00Z'));
-    const today = '2026-10-08';
-    const modelRow = Object.assign(bucket(today, 1), {
-      agentSlug: 'assistant',
+    const metrics = await getOrgUsageMetricsPg(sql, 'org_1', WEEK);
+
+    expect(metrics.range).toEqual(WEEK.range);
+    expect(metrics.previousRange).toEqual({
+      from: '2026-09-25',
+      to: '2026-10-01',
     });
-    // A search the assistant ran: booked with a request before connector
-    // calls stopped carrying one.
-    const toolRow = Object.assign(bucket(today, 2), {
-      agentSlug: 'assistant',
-      connectorName: 'chat-tools',
-      model: null,
-      provider: null,
-      inputTokens: 0,
-      outputTokens: 0,
-      totalTokens: 0,
-      costEstimate: 0,
+    expect(metrics.summary).toEqual({
+      requests: 2,
+      inputTokens: 20,
+      cachedInputTokens: 8,
+      cacheWriteTokens: 0,
+      outputTokens: 10,
+      reasoningTokens: 2,
+      tokens: 30,
+      costCents: 4,
+      listCostCents: 13,
+      activeUsers: 1,
+      subscriptionTokens: 15,
+      subscriptionListCostCents: 9,
+      unpricedTokens: 2,
+      estimatedTokens: 15,
     });
-    const { sql } = fakeSql((statement) =>
-      statement.text.includes('FROM app.usage_ledger')
-        ? [modelRow, toolRow]
-        : [],
+    expect(metrics.previous).toMatchObject({
+      requests: 1,
+      tokens: 15,
+      costCents: 7,
+      listCostCents: 1,
+      activeUsers: 0,
+    });
+    // Every day of the range has its point, used or not.
+    expect(metrics.series.map((point) => [point.day, point.requests])).toEqual([
+      ['2026-10-02', 1],
+      ['2026-10-03', 0],
+      ['2026-10-04', 0],
+      ['2026-10-05', 0],
+      ['2026-10-06', 0],
+      ['2026-10-07', 0],
+      ['2026-10-08', 1],
+    ]);
+    // One scan of this organization's rows reaches over both.
+    const scan = statements.find((s) =>
+      s.text.includes('FROM app.usage_ledger AS entry'),
     );
+    expect(scan?.values).toEqual(
+      expect.arrayContaining(['org_1', '2026-09-25', '2026-10-08']),
+    );
+    expect(metrics).not.toHaveProperty('olderUsage');
+  });
 
-    const metrics = await getOrgUsageMetricsPg(sql, 'org_1', {
-      granularity: 'daily',
-      periodDays: 7,
+  it('names each team and project, the ones that are gone and the usage outside them included [GOV-R26]', async () => {
+    const { sql } = fakeSql({
+      [LEDGER]: [
+        aggregate('team', 'team_a', { listCostCents: 5 }),
+        aggregate('team', 'team_gone', { listCostCents: 2 }),
+        aggregate('team', null, { listCostCents: 1 }),
+        aggregate('project', null, { listCostCents: 1 }),
+      ],
+      [PROJECT_BUCKETS]: [
+        aggregate('project', 'project_1', { listCostCents: 8 }),
+      ],
+      'FROM "team" WHERE': [{ id: 'team_a', name: 'Finance' }],
+      'FROM app.projects WHERE': [{ id: 'project_1', name: 'Year end' }],
     });
 
-    expect(metrics.summary.totalRequests).toBe(1);
-    // Calling a connector alone makes nobody an active user.
+    const metrics = await getOrgUsageMetricsPg(sql, 'org_1', WEEK);
+
+    expect(
+      metrics.teams.map(({ teamId, name, listCostCents }) => ({
+        teamId,
+        name,
+        listCostCents,
+      })),
+    ).toEqual([
+      { teamId: 'team_a', name: 'Finance', listCostCents: 5 },
+      { teamId: 'team_gone', name: null, listCostCents: 2 },
+      { teamId: null, name: null, listCostCents: 1 },
+    ]);
+    expect(
+      metrics.projects.map(({ projectId, name }) => [projectId, name]),
+    ).toEqual([
+      ['project_1', 'Year end'],
+      [null, null],
+    ]);
+  });
+
+  it('takes the projects’ own buckets, and the ledger’s rows only where something narrows the read', async () => {
+    const answers = {
+      [LEDGER]: [aggregate('project', 'project_1', { tokens: 100 })],
+      [PROJECT_BUCKETS]: [aggregate('project', 'project_1', { tokens: 900 })],
+    };
+    const whole = fakeSql(answers);
+    const all = await getOrgUsageMetricsPg(whole.sql, 'org_1', WEEK);
+    // Never both: the buckets hold the same usage.
+    expect(all.projects).toMatchObject([
+      { projectId: 'project_1', tokens: 900 },
+    ]);
+
+    for (const facet of METRICS_FACETS) {
+      const narrowed = fakeSql(answers);
+      const metrics = await getOrgUsageMetricsPg(narrowed.sql, 'org_1', {
+        ...WEEK,
+        filter: { [facet]: ['a', 'b'] },
+      });
+      expect(metrics.projects, facet).toMatchObject([{ tokens: 100 }]);
+      const asked = narrowed.statements.map((s) => s.text);
+      expect(asked.some((text) => text.includes(PROJECT_BUCKETS))).toBe(false);
+      // The scan itself is narrowed, to both values.
+      const scan = narrowed.statements.find((s) =>
+        s.text.includes('FROM app.usage_ledger AS entry'),
+      );
+      expect(scan?.values, facet).toContainEqual(['a', 'b']);
+    }
+  });
+
+  it('says since when teams, projects and prices are recorded, and hides what older usage cannot tell', async () => {
+    const { sql } = fakeSql({
+      [LEDGER]: [
+        aggregate('series', '2026-10-05', { older: true }),
+        aggregate('series', '2026-10-08'),
+        aggregate('project', null),
+      ],
+      'FROM app.usage_ledger_scoped': [{ day: '2026-10-07' }],
+    });
+    const metrics = await getOrgUsageMetricsPg(sql, 'org_1', WEEK);
+    expect(metrics.olderUsage).toEqual({ detailedSince: '2026-10-07' });
+    // "Not in a project" would be a guess while some rows do not say.
+    expect(metrics.projects).toEqual([]);
+  });
+
+  it('puts subscription work, which costs nothing per call, where its worth puts it', async () => {
+    const { sql } = fakeSql({
+      [LEDGER]: [
+        aggregate('user', 'metered', { costCents: 40, listCostCents: 40 }),
+        aggregate('user', 'subscribed', { costCents: 0, listCostCents: 90 }),
+        // No price at OpenRouter: it counts at what it cost.
+        aggregate('user', 'own-gateway', { costCents: 60, listCostCents: 0 }),
+      ],
+    });
+    const metrics = await getOrgUsageMetricsPg(sql, 'org_1', WEEK);
+    expect(metrics.people.map((row) => row.userId)).toEqual([
+      'subscribed',
+      'own-gateway',
+      'metered',
+    ]);
+  });
+
+  it('counts nobody as active for a connector call alone [GOV-R15]', async () => {
+    const { sql } = fakeSql({
+      [LEDGER]: [
+        aggregate('user', 'user_1'),
+        aggregate('user', 'user_2', CONNECTOR_CALL),
+        aggregate('agent', 'assistant'),
+        aggregate('agent', 'assistant', CONNECTOR_CALL),
+      ],
+    });
+    const metrics = await getOrgUsageMetricsPg(sql, 'org_1', WEEK);
     expect(metrics.summary.activeUsers).toBe(1);
-    expect(metrics.topAgents).toEqual([
+    expect(metrics.assistants).toEqual([
       expect.objectContaining({ agentSlug: 'assistant', requests: 1 }),
     ]);
-    expect(metrics.series.reduce((sum, point) => sum + point.requests, 0)).toBe(
-      1,
-    );
-  });
-
-  it('keeps seven-day totals and prior spend isolated across chart granularities', async () => {
-    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-09-28T12:00:00Z'));
-    // All three granularities exist on write. The September monthly bucket
-    // contains spend outside both seven-day reporting windows.
-    const bookings = [
-      ['2026-09-05', 300],
-      ['2026-09-16', 20],
-      ['2026-09-28', 10],
-      ['2026-09-29', 500],
-    ] as const;
-    const ledger = bookings.flatMap(([date, costEstimate]) =>
-      (['daily', 'weekly', 'monthly'] as const).map((granularity) =>
-        Object.assign(
-          bucket(buildPeriodKeyFromTimestamp(granularity, Date.parse(date)), 0),
-          { orgId: 'org_1', granularity, costEstimate },
-        ),
-      ),
-    );
-    const { sql, statements } = fakeSql((statement) => {
-      if (!statement.text.includes('FROM app.usage_ledger')) return [];
-      const [orgId, granularity, scanStart] = statement.values;
-      return ledger.filter(
-        (row) =>
-          row.orgId === orgId &&
-          row.granularity === granularity &&
-          typeof scanStart === 'string' &&
-          row.periodKey >= scanStart,
-      );
-    });
-    const results = [];
-    for (const granularity of ['daily', 'weekly', 'monthly'] as const) {
-      const metrics = await getOrgUsageMetricsPg(sql, 'org_1', {
-        granularity,
-        periodDays: 7,
-      });
-      expect(metrics.summary).toEqual({
-        totalRequests: 1,
-        totalInputTokens: 10,
-        totalOutputTokens: 5,
-        totalTokens: 15,
-        totalCostCents: 10,
-        activeUsers: 1,
-        capped: false,
-      });
-      expect(metrics.previousSummary).toEqual({
-        totalRequests: 1,
-        totalTokens: 15,
-        totalCostCents: 20,
-        activeUsers: 1,
-      });
-      expect(metrics.users).toHaveLength(1);
-      expect(metrics.users[0]).toMatchObject({ requests: 1, costCents: 10 });
-      expect(metrics.topAgents[0]).toMatchObject({
-        requests: 1,
-        costCents: 10,
-      });
-      expect(metrics.topModels[0]).toMatchObject({
-        requests: 1,
-        costCents: 10,
-      });
-      expect(
-        metrics.series.reduce((sum, point) => sum + point.costCents, 0),
-      ).toBe(10);
-      results.push(metrics);
-    }
-    expect(results[0]?.series).toHaveLength(7);
-    expect(results[2]?.series).toEqual([
-      {
-        periodKey: '2026-09',
-        requests: 1,
-        inputTokens: 10,
-        outputTokens: 5,
-        tokens: 15,
-        costCents: 10,
-      },
-    ]);
-    for (const statement of statements.filter((s) =>
-      s.text.includes('FROM app.usage_ledger'),
-    )) {
-      expect(statement.values.slice(0, 3)).toEqual([
-        'org_1',
-        'daily',
-        '2026-09-15',
-      ]);
-    }
-    const foreign = await getOrgUsageMetricsPg(sql, 'foreign_org', {
-      granularity: 'monthly',
-      periodDays: 7,
-    });
-    expect(foreign.summary.totalRequests).toBe(0);
-    expect(foreign.summary.totalCostCents).toBe(0);
-    expect(foreign.previousSummary.totalCostCents).toBe(0);
-    expect(foreign.users).toEqual([]);
-  });
-
-  it('assigns boundary days before grouping a partial month or ISO week', async () => {
-    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2027-01-04T12:00:00Z'));
-    const rows = [
-      { ...bucket('2026-12-21', 0), costEstimate: 1000 }, // outside
-      { ...bucket('2026-12-22', 0), costEstimate: 1 }, // prior start
-      { ...bucket('2026-12-28', 0), costEstimate: 2 }, // prior end
-      { ...bucket('2026-12-29', 0), costEstimate: 4 }, // current start
-      { ...bucket('2027-01-04', 0), costEstimate: 8 }, // current end
-      { ...bucket('2027-01-05', 0), costEstimate: 1000 }, // future
-    ];
-    const { sql } = fakeSql((s) =>
-      s.text.includes('FROM app.usage_ledger') ? rows : [],
-    );
-    for (const granularity of ['daily', 'weekly', 'monthly'] as const) {
-      const metrics = await getOrgUsageMetricsPg(sql, 'org_1', {
-        granularity,
-        periodDays: 7,
-      });
-      expect(metrics.summary.totalCostCents).toBe(12);
-      expect(metrics.previousSummary.totalCostCents).toBe(3);
-      expect(
-        metrics.series.filter((p) => p.requests > 0).map((p) => p.costCents),
-      ).toEqual([4, 8]);
-    }
-  });
-
-  it('walks the ledger newest-first under a deterministic order', async () => {
-    const { sql, statements } = fakeSql((statement) =>
-      statement.text.includes('FROM app.usage_ledger') ? [] : [],
-    );
-
-    await getOrgUsageMetricsPg(sql, 'org_1', {
-      granularity: 'daily',
-      periodDays: 7,
-    });
-
-    const scan = statements.find((s) =>
-      s.text.includes('FROM app.usage_ledger'),
-    );
-    expect(scan).toBeDefined();
-    const orderAt = scan?.text.indexOf('ORDER BY max(period_key) DESC') ?? -1;
-    const limitAt = scan?.text.indexOf('LIMIT') ?? -1;
-    expect(orderAt).toBeGreaterThan(-1);
-    expect(limitAt).toBeGreaterThan(orderAt);
-  });
-
-  it('reports the cap and folds only the capped page', async () => {
-    const today = buildPeriodKeyFromTimestamp('daily', Date.now());
-    const overflow = Array.from({ length: 20_001 }, (_, index) =>
-      bucket(today, index),
-    );
-    const { sql } = fakeSql((statement) =>
-      statement.text.includes('FROM app.usage_ledger') ? overflow : [],
-    );
-
-    const metrics = await getOrgUsageMetricsPg(sql, 'org_1', {
-      granularity: 'daily',
-      periodDays: 7,
-    });
-
-    expect(metrics.summary.capped).toBe(true);
-    expect(metrics.summary.totalRequests).toBe(20_000);
+    expect(metrics.people.map((row) => row.userId)).toEqual(['user_1']);
   });
 
   it('names a project agent booked under its id and keeps the automation bucket out of the active users', async () => {
-    const today = buildPeriodKeyFromTimestamp('daily', Date.now());
-    const rows = [
-      { ...bucket(today, 0), userId: 'user_1', agentSlug: 'agent-1' },
-      {
-        ...bucket(today, 1),
-        userId: AUTOMATION_SUBJECT_ID,
-        agentSlug: 'invoices/monthly',
-      },
-    ];
-    const { sql } = fakeSql((statement) => {
-      if (statement.text.includes('FROM app.usage_ledger')) return rows;
-      if (statement.text.includes('FROM app.project_agents')) {
-        return [{ id: 'agent-1', name: 'Alice' }];
-      }
-      return [];
+    const { sql } = fakeSql({
+      [LEDGER]: [
+        aggregate('user', 'user_1'),
+        aggregate('user', AUTOMATION_SUBJECT_ID),
+        aggregate('agent', 'agent-1'),
+        aggregate('agent', 'invoices/monthly'),
+        aggregate('agent', null),
+        aggregate('agent', null, CONNECTOR_CALL),
+      ],
+      'FROM app.project_agents': [{ id: 'agent-1', name: 'Alice' }],
     });
 
-    const metrics = await getOrgUsageMetricsPg(sql, 'org_1', {
-      granularity: 'daily',
-      periodDays: 7,
-    });
+    const metrics = await getOrgUsageMetricsPg(sql, 'org_1', WEEK);
 
-    // The sentinel's spend counts; the sentinel is not a person.
-    expect(metrics.summary.totalRequests).toBe(2);
+    // The sentinel is not a person.
     expect(metrics.summary.activeUsers).toBe(1);
-    expect(metrics.users.map((user) => user.userId).sort()).toEqual(
-      [AUTOMATION_SUBJECT_ID, 'user_1'].sort(),
+    expect(metrics.people.map((row) => row.userId).toSorted()).toEqual(
+      [AUTOMATION_SUBJECT_ID, 'user_1'].toSorted(),
     );
-    const byAgent = new Map(metrics.topAgents.map((a) => [a.agentSlug, a]));
+    const byAgent = new Map(metrics.assistants.map((a) => [a.agentSlug, a]));
     expect(byAgent.get('agent-1')).toMatchObject({ displayName: 'Alice' });
     expect(byAgent.get('invoices/monthly')).not.toHaveProperty('displayName');
+    // Work without an assistant keeps its kind, and connector calls, which
+    // are counted apart, are no assistant's row of zeros.
+    expect([...byAgent.keys()].toSorted()).toEqual(
+      ['__direct_api__', 'agent-1', 'invoices/monthly'].toSorted(),
+    );
   });
 
   it('books a key that is not a person as its own row, and never as an active user [APIKEY-R9]', async () => {
-    const today = buildPeriodKeyFromTimestamp('daily', Date.now());
-    const rows = [
-      { ...bucket(today, 0), userId: 'user_1' },
-      { ...bucket(today, 1), userId: 'key_identity' },
-    ];
-    const { sql, statements } = fakeSql((statement) => {
-      if (statement.text.includes('FROM app.usage_ledger')) return rows;
-      if (statement.text.includes('FROM app.api_key_owners o')) {
-        return [
-          {
-            userId: 'key_identity',
-            kind: 'team',
-            teamName: 'Finance',
-            projectName: null,
-          },
-        ];
-      }
-      return [];
+    const { sql, statements } = fakeSql({
+      [LEDGER]: [
+        aggregate('user', 'user_1'),
+        aggregate('user', 'key_identity'),
+        aggregate('user', 'key_identity', { current: false }),
+      ],
+      'o.principal_user_id AS "userId"': [
+        {
+          userId: 'key_identity',
+          kind: 'team',
+          teamName: 'Finance',
+          projectName: null,
+        },
+      ],
     });
 
-    const metrics = await getOrgUsageMetricsPg(sql, 'org_1', {
-      granularity: 'daily',
-      periodDays: 7,
-    });
+    const metrics = await getOrgUsageMetricsPg(sql, 'org_1', WEEK);
 
-    // Its spend counts; the key is no person.
-    expect(metrics.summary.totalRequests).toBe(2);
+    // Its spend counts; the key is no person, in either window.
     expect(metrics.summary.activeUsers).toBe(1);
-    const byUser = new Map(metrics.users.map((user) => [user.userId, user]));
+    expect(metrics.previous.activeUsers).toBe(0);
+    const byUser = new Map(metrics.people.map((row) => [row.userId, row]));
     expect(byUser.get('key_identity')?.apiKey).toEqual({
       kind: 'team',
       teamName: 'Finance',
@@ -325,49 +335,34 @@ describe('getOrgUsageMetricsPg', () => {
     expect(byUser.get('user_1')).not.toHaveProperty('apiKey');
     // Only this organization's keys answer for its subjects.
     const read = statements.find((statement) =>
-      statement.text.includes('FROM app.api_key_owners o'),
+      statement.text.includes('o.principal_user_id AS "userId"'),
     );
     expect(read?.values[0]).toBe('org_1');
   });
 
   it('folds the legacy door forms onto the person and a trigger form onto the automation bucket', async () => {
-    const today = buildPeriodKeyFromTimestamp('daily', Date.now());
     // Rows the workflow lane booked before it derived the subject from the
     // run's starter: the same member behind three `user_id` spellings, and
     // a trigger-started run under its trigger id.
-    const rows = [
-      { ...bucket(today, 0), userId: 'user_1', costEstimate: 100 },
-      { ...bucket(today, 1), userId: 'user:user_1', costEstimate: 10 },
-      { ...bucket(today, 2), userId: 'api-key:user_1', costEstimate: 1 },
-      { ...bucket(today, 3), userId: 'trigger:trig_1', costEstimate: 5 },
-    ];
-    const { sql, statements } = fakeSql((statement) => {
-      if (statement.text.includes('FROM app.usage_ledger')) return rows;
-      if (statement.text.includes('FROM "user"')) {
-        return [{ id: 'user_1', name: 'Larry' }];
-      }
-      return [];
+    const { sql, statements } = fakeSql({
+      [LEDGER]: [
+        aggregate('user', 'user_1', { costCents: 100, listCostCents: 100 }),
+        aggregate('user', 'user:user_1', { costCents: 10, listCostCents: 10 }),
+        aggregate('user', 'api-key:user_1'),
+        aggregate('user', 'trigger:trig_1', { costCents: 5, listCostCents: 5 }),
+      ],
+      'FROM "user"': [{ id: 'user_1', name: 'Larry' }],
     });
 
-    const metrics = await getOrgUsageMetricsPg(sql, 'org_1', {
-      granularity: 'daily',
-      periodDays: 7,
-    });
+    const metrics = await getOrgUsageMetricsPg(sql, 'org_1', WEEK);
 
     // One person, one row, the whole spend; the trigger's spend is the
     // automation bucket's; neither door form is an "active user".
     expect(metrics.summary.activeUsers).toBe(1);
-    expect(metrics.users).toHaveLength(2);
-    const byUser = new Map(metrics.users.map((u) => [u.userId, u]));
-    expect(byUser.get('user_1')).toMatchObject({
-      displayName: 'Larry',
-      requests: 3,
-      costCents: 111,
-    });
-    expect(byUser.get(AUTOMATION_SUBJECT_ID)).toMatchObject({
-      requests: 1,
-      costCents: 5,
-    });
+    expect(metrics.people).toMatchObject([
+      { userId: 'user_1', displayName: 'Larry', requests: 3, costCents: 111 },
+      { userId: AUTOMATION_SUBJECT_ID, requests: 1, costCents: 5 },
+    ]);
     // The name lookup asks for the bare id, never for a door form.
     const lookup = statements.find((s) => s.text.includes('FROM "user"'));
     const askedIds = lookup?.values[0];
@@ -376,60 +371,55 @@ describe('getOrgUsageMetricsPg', () => {
     expect(askedIds).not.toContain('api-key:user_1');
   });
 
-  it('keeps a multi-request LLM bucket stamped with zero seconds and characters in Top models', async () => {
-    const today = buildPeriodKeyFromTimestamp('daily', Date.now());
-    // The upsert used to turn NULL into 0 on a bucket's second request, so
-    // nearly every chat bucket carries `0` audio seconds and `0`
-    // characters. Zero audio is not a transcription; zero characters is not
-    // speech — the row is an LLM row and counts under its model.
-    const rows = [
-      {
-        ...bucket(today, 0),
-        requestCount: 2,
-        totalTokens: 30,
-        costEstimate: 20,
-        audioDurationSec: 0,
-        characterCount: 0,
-      },
-      {
-        ...bucket(today, 1),
-        userId: 'user_2',
-        agentSlug: '__tts__',
-        model: 'voice-1',
-        requestCount: 2,
-        costEstimate: 4,
-        audioDurationSec: 0,
-        characterCount: 500,
-      },
-      {
-        ...bucket(today, 2),
-        userId: 'user_3',
-        requestCount: 2,
-        costEstimate: 3,
-        audioDurationSec: 90,
-        characterCount: 0,
-      },
-    ];
-    const { sql } = fakeSql((statement) =>
-      statement.text.includes('FROM app.usage_ledger') ? rows : [],
-    );
-
-    const metrics = await getOrgUsageMetricsPg(sql, 'org_1', {
-      granularity: 'daily',
-      periodDays: 7,
+  it('keeps text, speech and transcription of one model apart', async () => {
+    const of = (overrides: Partial<UsageAggregate>) =>
+      aggregate('model', 'm', { provider: 'p', ...overrides });
+    const { sql } = fakeSql({
+      [LEDGER]: [
+        of({ requests: 2, costCents: 20 }),
+        of({ speech: true, characters: 500, costCents: 4 }),
+        of({ audio: true, costCents: 3 }),
+        // A search has no model to rank.
+        aggregate('model', null, { connector: true }),
+      ],
     });
 
-    expect(metrics.topModels).toEqual([
+    const metrics = await getOrgUsageMetricsPg(sql, 'org_1', WEEK);
+
+    expect(metrics.models).toEqual([
       expect.objectContaining({ model: 'm', requests: 2, costCents: 20 }),
     ]);
-    expect(metrics.topVoiceModels).toEqual([
-      expect.objectContaining({
-        model: 'voice-1',
-        requests: 2,
-        characters: 500,
-      }),
+    expect(metrics.voiceModels).toEqual([
+      { provider: 'p', model: 'm', requests: 1, characters: 500, costCents: 4 },
     ]);
-    // The transcription row (real seconds) stays out of both tables.
-    expect(metrics.summary.totalRequests).toBe(6);
+    // Whatever it served, it is the provider's.
+    expect(metrics.providers).toEqual([
+      expect.objectContaining({ provider: 'p', requests: 4, costCents: 27 }),
+    ]);
+  });
+
+  it('tells what asked for the calls, a runtime apart from the next, and what nobody recorded', async () => {
+    const { sql } = fakeSql({
+      [LEDGER]: [
+        aggregate('source', 'agent', { runtime: 'codex', listCostCents: 9 }),
+        aggregate('source', 'agent', { runtime: 'claude-code' }),
+        aggregate('source', 'chat', { listCostCents: 5 }),
+        aggregate('source', null),
+        aggregate('source', 'chat', { current: false }),
+      ],
+    });
+    const metrics = await getOrgUsageMetricsPg(sql, 'org_1', WEEK);
+    expect(
+      metrics.sources.map(({ source, runtime, requests }) => [
+        source,
+        runtime,
+        requests,
+      ]),
+    ).toEqual([
+      ['agent', 'codex', 1],
+      ['chat', null, 1],
+      [null, null, 1],
+      ['agent', 'claude-code', 1],
+    ]);
   });
 });

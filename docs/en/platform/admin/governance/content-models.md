@@ -54,7 +54,7 @@ To keep a model out of everyone's chat and still use it on agents, choose **Bloc
 - **Who may call.** Owners, Admins, and Developers through their role. Any other member only with the competence **Call models over the API**, granted under [Competences](/platform/admin/governance/competences).
 - **Which models.** The chat models your provider credentials serve with an API key or an environment variable, narrowed by each credential's model allowlist. The access rules above apply to every call, for the person whose key sent it. The switch works independently of **Enable model access policy**: with that policy off, only the credentials' allowlists narrow the list.
 - **What each call passes.** The budgets under [Policies and limits](/platform/admin/governance/policies-and-limits) and the input guardrails under [Guardrails](/platform/admin/governance/guardrails#model-endpoints). The models' answers are not filtered.
-- **Where it shows.** Each call is booked under the person and the key, as **Direct API** in [Usage analytics](/platform/admin/governance/usage-analytics).
+- **Where it shows.** Each call is booked under the person and the key, as **Direct API** in the [usage metrics](/platform/admin/governance/usage-analytics).
 
 <Frame caption="Governance > Models — Model endpoints for API keys, switched on.">
 

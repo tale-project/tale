@@ -44,7 +44,7 @@ const wireRefusalSchema = z.looseObject({
 
 /**
  * An organization's block on a member's own keys (APIKEY-R11, migration
- * 0245, `domains/api_keys/blocks.ts`): the suite's Owner blocks a member in
+ * 0250, `domains/api_keys/blocks.ts`): the suite's Owner blocks a member in
  * the suite's organization, and the REST door refuses every key they made
  * for themselves there with `API_KEY_BLOCKED`, one made after the block
  * included, while each still opens their second organization; the blocked
@@ -55,7 +55,7 @@ const wireRefusalSchema = z.looseObject({
  * routes do. A row a previous image writes to the per-key table (0231)
  * blocks its holder too, until a lift clears it. Nobody blocks themselves,
  * and a key made here for a member names no holder to block. Migration
- * 0245's fold of the per-key rows runs over a fixture that is rolled back.
+ * 0250's fold of the per-key rows runs over a fixture that is rolled back.
  *
  * `ctx` is the suite's owner. The lane makes its own holder and second
  * organization, and deletes the second organization's rows and the keys it
@@ -478,7 +478,7 @@ export async function checkApiKeyOrgBlocks(
 class RollbackFixture extends Error {}
 
 /**
- * Migration 0245's fold. At boot it finds no `"user"` table on a fresh
+ * Migration 0250's fold. At boot it finds no `"user"` table on a fresh
  * database, so this is where it runs: over planted per-key rows of an
  * organization of its own, twice, in one transaction that is rolled back.
  */
@@ -489,7 +489,7 @@ async function checkPerKeyBlockFold(
 ): Promise<void> {
   const migration = await readFile(
     new URL(
-      '../../db/migrations/0245_api_key_holder_org_blocks.sql',
+      '../../db/migrations/0250_api_key_holder_org_blocks.sql',
       import.meta.url,
     ),
     'utf8',

@@ -415,8 +415,8 @@ retentionPolicy:
     description:
       Telemetry for content-filter triggers (PII, profanity, custom
       rules). Each event holds the filter, categories, direction and
-      counts, never the matched text. The Guardrails page and Chat health
-      show only the events still kept.
+      counts, never the matched text. The Guardrails page and the chat
+      metrics show only the events still kept.
     placeholder: e.g. 90
     helper: Filter-event telemetry rows older than this will be deleted.
   notifications:

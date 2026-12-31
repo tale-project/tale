@@ -1,0 +1,309 @@
+# What the records reader (lib/harnesses/records.ts) printed for a real turn of
+# the pinned Claude Code (2.1.285) that compacted its conversation, against a
+# mock vendor whose n-th call counts 2^n. The compaction is call 11: no message
+# line has it, only the running total does. A compaction also writes the messages
+# it keeps once more, and every message stands there once per content block.
+events:
+  # 2026-12-29T18:11:16Z
+  - now: 1798567876000
+  - conversation: true
+  - at: '2026-12-29T17:53:55.979Z'
+    id: 'msg_cp1_0'
+    model: 'claude-sonnet-5-5'
+    usage:
+      input_tokens: 100
+      output_tokens: 10
+      cache_read_input_tokens: 1000
+      cache_creation_input_tokens: 10
+      hour: 5
+      thinking: 0
+  - at: '2026-12-29T17:53:55.981Z'
+    id: 'msg_cp1_0'
+    model: 'claude-sonnet-5-5'
+    usage:
+      input_tokens: 100
+      output_tokens: 10
+      cache_read_input_tokens: 1000
+      cache_creation_input_tokens: 10
+      hour: 5
+      thinking: 0
+  - at: '2026-12-29T17:53:56.035Z'
+    id: 'msg_cp1_1'
+    model: 'claude-sonnet-5-5'
+    usage:
+      input_tokens: 200
+      output_tokens: 20
+      cache_read_input_tokens: 2000
+      cache_creation_input_tokens: 20
+      hour: 10
+      thinking: 0
+  - at: '2026-12-29T17:53:56.035Z'
+    id: 'msg_cp1_1'
+    model: 'claude-sonnet-5-5'
+    usage:
+      input_tokens: 200
+      output_tokens: 20
+      cache_read_input_tokens: 2000
+      cache_creation_input_tokens: 20
+      hour: 10
+      thinking: 0
+  - at: '2026-12-29T17:53:56.056Z'
+    id: 'msg_cp1_2'
+    model: 'claude-sonnet-5-5'
+    usage:
+      input_tokens: 400
+      output_tokens: 40
+      cache_read_input_tokens: 4000
+      cache_creation_input_tokens: 40
+      hour: 20
+      thinking: 0
+  - at: '2026-12-29T17:53:56.057Z'
+    id: 'msg_cp1_2'
+    model: 'claude-sonnet-5-5'
+    usage:
+      input_tokens: 400
+      output_tokens: 40
+      cache_read_input_tokens: 4000
+      cache_creation_input_tokens: 40
+      hour: 20
+      thinking: 0
+  - at: '2026-12-29T17:53:56.075Z'
+    id: 'msg_cp1_3'
+    model: 'claude-sonnet-5-5'
+    usage:
+      input_tokens: 800
+      output_tokens: 80
+      cache_read_input_tokens: 8000
+      cache_creation_input_tokens: 80
+      hour: 40
+      thinking: 0
+  - at: '2026-12-29T17:53:56.075Z'
+    id: 'msg_cp1_3'
+    model: 'claude-sonnet-5-5'
+    usage:
+      input_tokens: 800
+      output_tokens: 80
+      cache_read_input_tokens: 8000
+      cache_creation_input_tokens: 80
+      hour: 40
+      thinking: 0
+  - at: '2026-12-29T17:53:56.093Z'
+    id: 'msg_cp1_4'
+    model: 'claude-sonnet-5-5'
+    usage:
+      input_tokens: 1600
+      output_tokens: 160
+      cache_read_input_tokens: 16000
+      cache_creation_input_tokens: 160
+      hour: 80
+      thinking: 0
+  - at: '2026-12-29T17:53:56.093Z'
+    id: 'msg_cp1_4'
+    model: 'claude-sonnet-5-5'
+    usage:
+      input_tokens: 1600
+      output_tokens: 160
+      cache_read_input_tokens: 16000
+      cache_creation_input_tokens: 160
+      hour: 80
+      thinking: 0
+  - at: '2026-12-29T17:53:56.110Z'
+    id: 'msg_cp1_5'
+    model: 'claude-sonnet-5-5'
+    usage:
+      input_tokens: 3200
+      output_tokens: 320
+      cache_read_input_tokens: 32000
+      cache_creation_input_tokens: 320
+      hour: 160
+      thinking: 0
+  - at: '2026-12-29T17:53:56.110Z'
+    id: 'msg_cp1_5'
+    model: 'claude-sonnet-5-5'
+    usage:
+      input_tokens: 3200
+      output_tokens: 320
+      cache_read_input_tokens: 32000
+      cache_creation_input_tokens: 320
+      hour: 160
+      thinking: 0
+  - at: '2026-12-29T17:53:56.127Z'
+    id: 'msg_cp1_6'
+    model: 'claude-sonnet-5-5'
+    usage:
+      input_tokens: 6400
+      output_tokens: 640
+      cache_read_input_tokens: 64000
+      cache_creation_input_tokens: 640
+      hour: 320
+      thinking: 0
+  - at: '2026-12-29T17:53:56.127Z'
+    id: 'msg_cp1_6'
+    model: 'claude-sonnet-5-5'
+    usage:
+      input_tokens: 6400
+      output_tokens: 640
+      cache_read_input_tokens: 64000
+      cache_creation_input_tokens: 640
+      hour: 320
+      thinking: 0
+  - at: '2026-12-29T17:53:56.144Z'
+    id: 'msg_cp1_7'
+    model: 'claude-sonnet-5-5'
+    usage:
+      input_tokens: 12800
+      output_tokens: 1280
+      cache_read_input_tokens: 128000
+      cache_creation_input_tokens: 1280
+      hour: 640
+      thinking: 0
+  - at: '2026-12-29T17:53:56.144Z'
+    id: 'msg_cp1_7'
+    model: 'claude-sonnet-5-5'
+    usage:
+      input_tokens: 12800
+      output_tokens: 1280
+      cache_read_input_tokens: 128000
+      cache_creation_input_tokens: 1280
+      hour: 640
+      thinking: 0
+  - at: '2026-12-29T17:53:56.163Z'
+    id: 'msg_cp1_8'
+    model: 'claude-sonnet-5-5'
+    usage:
+      input_tokens: 25600
+      output_tokens: 2560
+      cache_read_input_tokens: 256000
+      cache_creation_input_tokens: 2560
+      hour: 1280
+      thinking: 0
+  - at: '2026-12-29T17:53:56.164Z'
+    id: 'msg_cp1_8'
+    model: 'claude-sonnet-5-5'
+    usage:
+      input_tokens: 25600
+      output_tokens: 2560
+      cache_read_input_tokens: 256000
+      cache_creation_input_tokens: 2560
+      hour: 1280
+      thinking: 0
+  - at: '2026-12-29T17:53:56.182Z'
+    id: 'msg_cp1_9'
+    model: 'claude-sonnet-5-5'
+    usage:
+      input_tokens: 51200
+      output_tokens: 5120
+      cache_read_input_tokens: 512000
+      cache_creation_input_tokens: 5120
+      hour: 2560
+      thinking: 0
+  - at: '2026-12-29T17:53:56.183Z'
+    id: 'msg_cp1_9'
+    model: 'claude-sonnet-5-5'
+    usage:
+      input_tokens: 51200
+      output_tokens: 5120
+      cache_read_input_tokens: 512000
+      cache_creation_input_tokens: 5120
+      hour: 2560
+      thinking: 0
+  - at: '2026-12-29T17:53:56.201Z'
+    id: 'msg_cp1_10'
+    model: 'claude-sonnet-5-5'
+    usage:
+      input_tokens: 102400
+      output_tokens: 10240
+      cache_read_input_tokens: 1024000
+      cache_creation_input_tokens: 10240
+      hour: 5120
+      thinking: 0
+  - at: '2026-12-29T17:53:56.201Z'
+    id: 'msg_cp1_10'
+    model: 'claude-sonnet-5-5'
+    usage:
+      input_tokens: 102400
+      output_tokens: 10240
+      cache_read_input_tokens: 1024000
+      cache_creation_input_tokens: 10240
+      hour: 5120
+      thinking: 0
+  - at: '2026-12-29T17:53:56.163Z'
+    id: 'msg_cp1_8'
+    model: 'claude-sonnet-5-5'
+    usage:
+      input_tokens: 25600
+      output_tokens: 2560
+      cache_read_input_tokens: 256000
+      cache_creation_input_tokens: 2560
+      hour: 1280
+      thinking: 0
+  - at: '2026-12-29T17:53:56.164Z'
+    id: 'msg_cp1_8'
+    model: 'claude-sonnet-5-5'
+    usage:
+      input_tokens: 25600
+      output_tokens: 2560
+      cache_read_input_tokens: 256000
+      cache_creation_input_tokens: 2560
+      hour: 1280
+      thinking: 0
+  - at: '2026-12-29T17:53:56.182Z'
+    id: 'msg_cp1_9'
+    model: 'claude-sonnet-5-5'
+    usage:
+      input_tokens: 51200
+      output_tokens: 5120
+      cache_read_input_tokens: 512000
+      cache_creation_input_tokens: 5120
+      hour: 2560
+      thinking: 0
+  - at: '2026-12-29T17:53:56.183Z'
+    id: 'msg_cp1_9'
+    model: 'claude-sonnet-5-5'
+    usage:
+      input_tokens: 51200
+      output_tokens: 5120
+      cache_read_input_tokens: 512000
+      cache_creation_input_tokens: 5120
+      hour: 2560
+      thinking: 0
+  - at: '2026-12-29T17:53:56.201Z'
+    id: 'msg_cp1_10'
+    model: 'claude-sonnet-5-5'
+    usage:
+      input_tokens: 102400
+      output_tokens: 10240
+      cache_read_input_tokens: 1024000
+      cache_creation_input_tokens: 10240
+      hour: 5120
+      thinking: 0
+  - at: '2026-12-29T17:53:56.201Z'
+    id: 'msg_cp1_10'
+    model: 'claude-sonnet-5-5'
+    usage:
+      input_tokens: 102400
+      output_tokens: 10240
+      cache_read_input_tokens: 1024000
+      cache_creation_input_tokens: 10240
+      hour: 5120
+      thinking: 0
+  - at: '2026-12-29T17:53:56.256Z'
+    id: 'msg_cp1_12'
+    model: 'claude-sonnet-5-5'
+    usage:
+      input_tokens: 409600
+      output_tokens: 40960
+      cache_read_input_tokens: 4096000
+      cache_creation_input_tokens: 40960
+      hour: 20480
+      thinking: 0
+  - cost:
+      "claude-sonnet-5-5[1m]":
+        inputTokens: 819100
+        outputTokens: 81910
+        thinkingTokens: 0
+        cacheReadInputTokens: 8191000
+        cacheCreationInputTokens: 81910
+        webSearchRequests: 0
+        costUSD: 4.3617075
+    began: 1798566835770

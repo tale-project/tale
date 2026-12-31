@@ -5,9 +5,13 @@ import { modelAllowlistPermits } from '@tale/shared/utils/model-ref';
 
 import { deriveFallbackTitle } from '../../../lib/chat/derive-fallback-title';
 import { estimateTokens } from '../../../lib/chat/types';
+import type { CallUsage } from '../../../lib/shared/pricing/token-cost';
 import { answersChatTurns } from '../../../lib/shared/providers/chat_turn_models';
 import { logDetail } from '../../db/unavailable';
-import { EmptyReplyError } from '../automations_builder/chat_wire';
+import {
+  EmptyReplyError,
+  type ReplyUsage,
+} from '../automations_builder/chat_wire';
 import { createBuilderModel } from '../automations_builder/model_call';
 import type { ActionCtx } from '../lib/ctx';
 import { internal } from '../lib/handler_names';
@@ -271,11 +275,6 @@ export async function resolveDirectModel(
   };
 }
 
-/** The agent slug the title call books its tokens under. Distinct from the
- *  turn's, so analytics can tell "what the conversation cost" from "what
- *  naming it cost" instead of blending them. */
-export const TITLE_AGENT_SLUG = 'thread-title';
-
 /** Where a naming attempt's call is held and booked. Injected rather than
  *  reached for, the way the connector bridge takes its dispatch: this body
  *  runs on a ctx shim that has no ledger of its own. Naming a thread is a
@@ -293,12 +292,7 @@ export interface TitleMeter {
   /** Book what the call reported in its hold's place. */
   settle(
     lease: unknown,
-    usage: {
-      provider: string;
-      model: string;
-      inputTokens: number;
-      outputTokens: number;
-    },
+    usage: { provider: string; model: string } & CallUsage,
   ): Promise<void>;
   /** Release the hold of a call that reported nothing. */
   release(lease: unknown): Promise<void>;
@@ -328,14 +322,13 @@ async function generateWithModel(
 ): Promise<string | null> {
   let target: DirectModelTarget | null = null;
   let lease: unknown;
-  const book = async (usage: { prompt: number; completion: number }) => {
+  const book = async ({ reported: _reported, ...usage }: ReplyUsage) => {
     if (meter === undefined || target === null) return;
     await meter
       .settle(lease, {
         provider: target.providerSlug,
         model: target.modelId,
-        inputTokens: usage.prompt,
-        outputTokens: usage.completion,
+        ...usage,
       })
       .catch((error: unknown) => {
         // Best-effort: a ledger failure must not cost the title.
@@ -414,7 +407,7 @@ async function generateWithModel(
       } catch (error) {
         if (
           error instanceof EmptyReplyError &&
-          error.usage.completion >= budget &&
+          error.usage.outputTokens >= budget &&
           attempt < budgets.length - 1 &&
           !deadline.signal.aborted
         ) {
@@ -441,7 +434,7 @@ async function generateWithModel(
       // think or left its budget unspent. A miss, not a fault: one line, no
       // stack, and the tokens it cost are booked with the fallback.
       console.warn(
-        `[generateThreadTitle] ${target.providerSlug}/${target.modelId} returned no text (${error.usage.prompt} in, ${error.usage.completion} out); fallback title used`,
+        `[generateThreadTitle] ${target.providerSlug}/${target.modelId} returned no text (${error.usage.inputTokens} in, ${error.usage.outputTokens} out); fallback title used`,
       );
       await book(error.usage);
       return null;

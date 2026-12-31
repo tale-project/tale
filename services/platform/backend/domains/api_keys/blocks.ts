@@ -415,7 +415,7 @@ export async function setApiKeyHolderBlock(
 
   // The holder hears that their keys stopped, or work again, here. The
   // block holds either way: a notice that cannot be written is logged.
-  // Migration 0245 writes the same row for the blocks it folds.
+  // Migration 0250 writes the same row for the blocks it folds.
   try {
     await notifyUser(sql, {
       organizationId,

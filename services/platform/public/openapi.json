@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Tale Platform API",
-    "version": "3.60.0",
+    "version": "3.61.0",
     "contact": {
       "name": "Tale",
       "url": "https://tale.dev"
@@ -94,6 +94,10 @@
     {
       "name": "Conversations",
       "description": "Mirroring external conversations into Inbox — versioned snapshots, reply claims, delivery receipts and staged uploads."
+    },
+    {
+      "name": "Metrics",
+      "description": "What Settings → Metrics shows, as plain data and as a PDF report: usage and cost, chats, runs and projects for any range of days, narrowed by team, project, person, source, AI provider, model and more."
     },
     {
       "name": "Notifications",
@@ -582,6 +586,1850 @@
           },
           "404": {
             "description": "`X-Organization-Slug` names no organization (`ORG_SLUG_INVALID`, with the slugs the key holder may send under `data.organizations`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              },
+              "X-Tale-Api-Version": {
+                "$ref": "#/components/headers/XTaleApiVersion"
+              }
+            }
+          },
+          "405": {
+            "description": "The path exists, but not for this method (`METHOD_NOT_ALLOWED`); `Allow` names the methods it serves",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              },
+              "X-Tale-Api-Version": {
+                "$ref": "#/components/headers/XTaleApiVersion"
+              },
+              "Allow": {
+                "$ref": "#/components/headers/Allow"
+              }
+            }
+          },
+          "429": {
+            "description": "The key holder’s request budget is spent (`RATE_LIMITED`): `Retry-After` names the wait in whole seconds and `data.retryAfterMs` in milliseconds; the envelope carries a `requestId`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              },
+              "X-Tale-Api-Version": {
+                "$ref": "#/components/headers/XTaleApiVersion"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error (`INTERNAL_ERROR`); the envelope carries a `requestId` to quote when reporting it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              },
+              "X-Tale-Api-Version": {
+                "$ref": "#/components/headers/XTaleApiVersion"
+              }
+            }
+          },
+          "503": {
+            "description": "The platform’s database is restarting or cannot be reached (`DATABASE_UNAVAILABLE`): `Retry-After` names the wait in whole seconds — retry with backoff; the envelope carries a `requestId`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              },
+              "X-Tale-Api-Version": {
+                "$ref": "#/components/headers/XTaleApiVersion"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/metrics/usage": {
+      "get": {
+        "tags": ["Metrics"],
+        "summary": "Read AI usage as plain rows",
+        "description": "Tokens, requests and cost for a range of UTC days, one row per combination of the dimensions `groupBy` names, sorted by them: `groupBy=day` is a time series, `groupBy=month,team,model` a monthly bill per team and model. Every AI call counts, whichever provider, agent runtime or device served it. `costCents` is what it cost the organization, `listCostCents` what the same tokens cost at OpenRouter’s prices, so work on subscriptions can be compared with metered work. For owners and admins.",
+        "operationId": "listUsage",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-Organization-Slug",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The organization to operate on. STRICTLY REQUIRED on every call, reads included, when the key holder belongs to more than one organization — without it such requests are refused with 400 `ORG_SLUG_REQUIRED` (the dashboard’s last-active organization never steers a machine call). A slug that names no organization answers 404 `ORG_SLUG_INVALID`, one the key holder is no member of 403 `ORG_FORBIDDEN`. Single-organization keys may omit it; a blank or whitespace-only value reads as the header absent. Each of the three refusals lists the slugs the key holder may send under `data.organizations`; `GET /api/v1/me` answers them too."
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "description": "The first day. Give both ends or neither: without them the last 30 days, today included"
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "description": "The last day, at most 366 days in all; days that lie ahead are cut off"
+          },
+          {
+            "name": "groupBy",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "day"
+            },
+            "description": "Up to five of `day`, `week`, `month`, `team`, `project`, `person`, `source`, `runtime`, `provider`, `model`, `agent`, `billing`, separated by commas, with one of `day`, `week` and `month` at most"
+          },
+          {
+            "name": "team",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Team ids (`GET /api/v1/teams`). Usage counts for the teams the person was in at the time. Several separated by commas widen each other; different filters narrow each other"
+          },
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Project ids (`GET /api/v1/projects`). Several separated by commas widen each other; different filters narrow each other"
+          },
+          {
+            "name": "person",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "User ids. Several separated by commas widen each other; different filters narrow each other"
+          },
+          {
+            "name": "source",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "What asked for the AI call: `chat`, `agent`, `automation`, `api`, `knowledge`, `voice`, `inbox`. Several separated by commas widen each other; different filters narrow each other"
+          },
+          {
+            "name": "runtime",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Agent runtimes the work ran on, by slug (`harnesses` of `GET /api/v1/models`), e.g. `claude-code`. Several separated by commas widen each other; different filters narrow each other"
+          },
+          {
+            "name": "provider",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "AI providers by slug, e.g. `openai`. Several separated by commas widen each other; different filters narrow each other"
+          },
+          {
+            "name": "model",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Model ids, as the provider names them. Several separated by commas widen each other; different filters narrow each other"
+          },
+          {
+            "name": "agent",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Assistants and agents: `assistant` for the workspace’s own chat assistant, project agents by id, automations by name. Several separated by commas widen each other; different filters narrow each other"
+          },
+          {
+            "name": "billing",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "How the call was paid for: `metered` or `subscription` (a plan or a sign-in that costs nothing per call). Several separated by commas widen each other; different filters narrow each other"
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The previous page’s `continueCursor`, unchanged — opaque; omit for the first page. A value this list did not answer is refused with 400 `INVALID_CURSOR` rather than read as the first page"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000,
+              "default": 100
+            },
+            "description": "Page size, 1..1000 (default 100; out-of-range numbers are clamped, a value that is not a number answers 400 `INVALID_LIMIT`)"
+          },
+          {
+            "name": "X-Request-Id",
+            "in": "header",
+            "required": false,
+            "description": "Your own correlation id, echoed back on the response and written to the platform’s log: up to 255 characters of letters, digits, `_`, `-` and `=`. Any other value is replaced by a fresh UUID (the response carries the id that was used), and uniqueness of an id you choose is yours to keep.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_=-]{1,255}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of rows",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsageRowPage"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControl"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              },
+              "X-Tale-Api-Version": {
+                "$ref": "#/components/headers/XTaleApiVersion"
+              }
+            }
+          },
+          "304": {
+            "description": "Not Modified — `If-None-Match` named the current `ETag`, so the body is not sent",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControl"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              },
+              "X-Tale-Api-Version": {
+                "$ref": "#/components/headers/XTaleApiVersion"
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request: a body the schema refuses — a wrong type, an unknown key, a missing field, a NUL or an unpaired surrogate, a whole number beyond 2^53 − 1 (`INVALID_BODY`, every problem under `data.issues`); a query parameter the operation does not take, given twice or left blank (`INVALID_QUERY`); on a list, a `limit` that is not a whole number (`INVALID_LIMIT`) or a `cursor` this list did not answer (`INVALID_CURSOR`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              },
+              "X-Tale-Api-Version": {
+                "$ref": "#/components/headers/XTaleApiVersion"
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid API key (`UNAUTHORIZED`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              },
+              "X-Tale-Api-Version": {
+                "$ref": "#/components/headers/XTaleApiVersion"
+              },
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWWAuthenticate"
+              }
+            }
+          },
+          "403": {
+            "description": "The key holder is neither an organization owner nor an admin (`ROLE_FORBIDDEN`); or `X-Organization-Slug` names an organization the key holder is no member of (`ORG_FORBIDDEN`, with the slugs the key holder may send under `data.organizations`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              },
+              "X-Tale-Api-Version": {
+                "$ref": "#/components/headers/XTaleApiVersion"
+              }
+            }
+          },
+          "404": {
+            "description": "`X-Organization-Slug` names no organization (`ORG_SLUG_INVALID`, with the slugs the key holder may send under `data.organizations`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              },
+              "X-Tale-Api-Version": {
+                "$ref": "#/components/headers/XTaleApiVersion"
+              }
+            }
+          },
+          "405": {
+            "description": "The path exists, but not for this method (`METHOD_NOT_ALLOWED`); `Allow` names the methods it serves",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              },
+              "X-Tale-Api-Version": {
+                "$ref": "#/components/headers/XTaleApiVersion"
+              },
+              "Allow": {
+                "$ref": "#/components/headers/Allow"
+              }
+            }
+          },
+          "429": {
+            "description": "The key holder’s request budget is spent (`RATE_LIMITED`): `Retry-After` names the wait in whole seconds and `data.retryAfterMs` in milliseconds; the envelope carries a `requestId`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              },
+              "X-Tale-Api-Version": {
+                "$ref": "#/components/headers/XTaleApiVersion"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error (`INTERNAL_ERROR`); the envelope carries a `requestId` to quote when reporting it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              },
+              "X-Tale-Api-Version": {
+                "$ref": "#/components/headers/XTaleApiVersion"
+              }
+            }
+          },
+          "503": {
+            "description": "The platform’s database is restarting or cannot be reached (`DATABASE_UNAVAILABLE`): `Retry-After` names the wait in whole seconds — retry with backoff; the envelope carries a `requestId`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              },
+              "X-Tale-Api-Version": {
+                "$ref": "#/components/headers/XTaleApiVersion"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/metrics/chats": {
+      "get": {
+        "tags": ["Metrics"],
+        "summary": "Read chat metrics",
+        "description": "How the assistants’ replies went in a range of UTC days: how many there were, which failed and why, which a guardrail withheld, how people rated them and which model they preferred. For owners and admins.",
+        "operationId": "getChatMetrics",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-Organization-Slug",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The organization to operate on. STRICTLY REQUIRED on every call, reads included, when the key holder belongs to more than one organization — without it such requests are refused with 400 `ORG_SLUG_REQUIRED` (the dashboard’s last-active organization never steers a machine call). A slug that names no organization answers 404 `ORG_SLUG_INVALID`, one the key holder is no member of 403 `ORG_FORBIDDEN`. Single-organization keys may omit it; a blank or whitespace-only value reads as the header absent. Each of the three refusals lists the slugs the key holder may send under `data.organizations`; `GET /api/v1/me` answers them too."
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "description": "The first day. Give both ends or neither: without them the last 30 days, today included"
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "description": "The last day, at most 366 days in all; days that lie ahead are cut off"
+          },
+          {
+            "name": "team",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Team ids (`GET /api/v1/teams`). Usage counts for the teams the person was in at the time. Several separated by commas widen each other; different filters narrow each other"
+          },
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Project ids (`GET /api/v1/projects`). Several separated by commas widen each other; different filters narrow each other"
+          },
+          {
+            "name": "person",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "User ids. Several separated by commas widen each other; different filters narrow each other"
+          },
+          {
+            "name": "provider",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "AI providers by slug, e.g. `openai`. Several separated by commas widen each other; different filters narrow each other"
+          },
+          {
+            "name": "model",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Model ids, as the provider names them. Several separated by commas widen each other; different filters narrow each other"
+          },
+          {
+            "name": "agent",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Assistants and agents: `assistant` for the workspace’s own chat assistant, project agents by id, automations by name. Several separated by commas widen each other; different filters narrow each other"
+          },
+          {
+            "name": "X-Request-Id",
+            "in": "header",
+            "required": false,
+            "description": "Your own correlation id, echoed back on the response and written to the platform’s log: up to 255 characters of letters, digits, `_`, `-` and `=`. Any other value is replaced by a fresh UUID (the response carries the id that was used), and uniqueness of an id you choose is yours to keep.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_=-]{1,255}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The chat metrics",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatMetrics"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControl"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              },
+              "X-Tale-Api-Version": {
+                "$ref": "#/components/headers/XTaleApiVersion"
+              }
+            }
+          },
+          "304": {
+            "description": "Not Modified — `If-None-Match` named the current `ETag`, so the body is not sent",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControl"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              },
+              "X-Tale-Api-Version": {
+                "$ref": "#/components/headers/XTaleApiVersion"
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request: a body the schema refuses — a wrong type, an unknown key, a missing field, a NUL or an unpaired surrogate, a whole number beyond 2^53 − 1 (`INVALID_BODY`, every problem under `data.issues`); a query parameter the operation does not take, given twice or left blank (`INVALID_QUERY`); on a list, a `limit` that is not a whole number (`INVALID_LIMIT`) or a `cursor` this list did not answer (`INVALID_CURSOR`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              },
+              "X-Tale-Api-Version": {
+                "$ref": "#/components/headers/XTaleApiVersion"
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid API key (`UNAUTHORIZED`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              },
+              "X-Tale-Api-Version": {
+                "$ref": "#/components/headers/XTaleApiVersion"
+              },
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWWAuthenticate"
+              }
+            }
+          },
+          "403": {
+            "description": "The key holder is neither an organization owner nor an admin (`ROLE_FORBIDDEN`); or `X-Organization-Slug` names an organization the key holder is no member of (`ORG_FORBIDDEN`, with the slugs the key holder may send under `data.organizations`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              },
+              "X-Tale-Api-Version": {
+                "$ref": "#/components/headers/XTaleApiVersion"
+              }
+            }
+          },
+          "404": {
+            "description": "`X-Organization-Slug` names no organization (`ORG_SLUG_INVALID`, with the slugs the key holder may send under `data.organizations`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              },
+              "X-Tale-Api-Version": {
+                "$ref": "#/components/headers/XTaleApiVersion"
+              }
+            }
+          },
+          "405": {
+            "description": "The path exists, but not for this method (`METHOD_NOT_ALLOWED`); `Allow` names the methods it serves",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              },
+              "X-Tale-Api-Version": {
+                "$ref": "#/components/headers/XTaleApiVersion"
+              },
+              "Allow": {
+                "$ref": "#/components/headers/Allow"
+              }
+            }
+          },
+          "429": {
+            "description": "The key holder’s request budget is spent (`RATE_LIMITED`): `Retry-After` names the wait in whole seconds and `data.retryAfterMs` in milliseconds; the envelope carries a `requestId`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              },
+              "X-Tale-Api-Version": {
+                "$ref": "#/components/headers/XTaleApiVersion"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error (`INTERNAL_ERROR`); the envelope carries a `requestId` to quote when reporting it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              },
+              "X-Tale-Api-Version": {
+                "$ref": "#/components/headers/XTaleApiVersion"
+              }
+            }
+          },
+          "503": {
+            "description": "The platform’s database is restarting or cannot be reached (`DATABASE_UNAVAILABLE`): `Retry-After` names the wait in whole seconds — retry with backoff; the envelope carries a `requestId`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              },
+              "X-Tale-Api-Version": {
+                "$ref": "#/components/headers/XTaleApiVersion"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/metrics/runs": {
+      "get": {
+        "tags": ["Metrics"],
+        "summary": "Read run metrics",
+        "description": "How the runs of agents and automations that started in a range of UTC days ended, and how long they took. For owners and admins.",
+        "operationId": "getRunMetrics",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-Organization-Slug",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The organization to operate on. STRICTLY REQUIRED on every call, reads included, when the key holder belongs to more than one organization — without it such requests are refused with 400 `ORG_SLUG_REQUIRED` (the dashboard’s last-active organization never steers a machine call). A slug that names no organization answers 404 `ORG_SLUG_INVALID`, one the key holder is no member of 403 `ORG_FORBIDDEN`. Single-organization keys may omit it; a blank or whitespace-only value reads as the header absent. Each of the three refusals lists the slugs the key holder may send under `data.organizations`; `GET /api/v1/me` answers them too."
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "description": "The first day. Give both ends or neither: without them the last 30 days, today included"
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "description": "The last day, at most 366 days in all; days that lie ahead are cut off"
+          },
+          {
+            "name": "team",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Team ids (`GET /api/v1/teams`). Usage counts for the teams the person was in at the time. Several separated by commas widen each other; different filters narrow each other"
+          },
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Project ids (`GET /api/v1/projects`). Several separated by commas widen each other; different filters narrow each other"
+          },
+          {
+            "name": "person",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "User ids. Several separated by commas widen each other; different filters narrow each other"
+          },
+          {
+            "name": "runtime",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Agent runtimes the work ran on, by slug (`harnesses` of `GET /api/v1/models`), e.g. `claude-code`. Several separated by commas widen each other; different filters narrow each other"
+          },
+          {
+            "name": "provider",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "AI providers by slug, e.g. `openai`. Several separated by commas widen each other; different filters narrow each other"
+          },
+          {
+            "name": "model",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Model ids, as the provider names them. Several separated by commas widen each other; different filters narrow each other"
+          },
+          {
+            "name": "agent",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Assistants and agents: `assistant` for the workspace’s own chat assistant, project agents by id, automations by name. Several separated by commas widen each other; different filters narrow each other"
+          },
+          {
+            "name": "X-Request-Id",
+            "in": "header",
+            "required": false,
+            "description": "Your own correlation id, echoed back on the response and written to the platform’s log: up to 255 characters of letters, digits, `_`, `-` and `=`. Any other value is replaced by a fresh UUID (the response carries the id that was used), and uniqueness of an id you choose is yours to keep.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_=-]{1,255}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The run metrics",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunMetrics"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControl"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              },
+              "X-Tale-Api-Version": {
+                "$ref": "#/components/headers/XTaleApiVersion"
+              }
+            }
+          },
+          "304": {
+            "description": "Not Modified — `If-None-Match` named the current `ETag`, so the body is not sent",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControl"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              },
+              "X-Tale-Api-Version": {
+                "$ref": "#/components/headers/XTaleApiVersion"
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request: a body the schema refuses — a wrong type, an unknown key, a missing field, a NUL or an unpaired surrogate, a whole number beyond 2^53 − 1 (`INVALID_BODY`, every problem under `data.issues`); a query parameter the operation does not take, given twice or left blank (`INVALID_QUERY`); on a list, a `limit` that is not a whole number (`INVALID_LIMIT`) or a `cursor` this list did not answer (`INVALID_CURSOR`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              },
+              "X-Tale-Api-Version": {
+                "$ref": "#/components/headers/XTaleApiVersion"
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid API key (`UNAUTHORIZED`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              },
+              "X-Tale-Api-Version": {
+                "$ref": "#/components/headers/XTaleApiVersion"
+              },
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWWAuthenticate"
+              }
+            }
+          },
+          "403": {
+            "description": "The key holder is neither an organization owner nor an admin (`ROLE_FORBIDDEN`); or `X-Organization-Slug` names an organization the key holder is no member of (`ORG_FORBIDDEN`, with the slugs the key holder may send under `data.organizations`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              },
+              "X-Tale-Api-Version": {
+                "$ref": "#/components/headers/XTaleApiVersion"
+              }
+            }
+          },
+          "404": {
+            "description": "`X-Organization-Slug` names no organization (`ORG_SLUG_INVALID`, with the slugs the key holder may send under `data.organizations`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              },
+              "X-Tale-Api-Version": {
+                "$ref": "#/components/headers/XTaleApiVersion"
+              }
+            }
+          },
+          "405": {
+            "description": "The path exists, but not for this method (`METHOD_NOT_ALLOWED`); `Allow` names the methods it serves",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              },
+              "X-Tale-Api-Version": {
+                "$ref": "#/components/headers/XTaleApiVersion"
+              },
+              "Allow": {
+                "$ref": "#/components/headers/Allow"
+              }
+            }
+          },
+          "429": {
+            "description": "The key holder’s request budget is spent (`RATE_LIMITED`): `Retry-After` names the wait in whole seconds and `data.retryAfterMs` in milliseconds; the envelope carries a `requestId`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              },
+              "X-Tale-Api-Version": {
+                "$ref": "#/components/headers/XTaleApiVersion"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error (`INTERNAL_ERROR`); the envelope carries a `requestId` to quote when reporting it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              },
+              "X-Tale-Api-Version": {
+                "$ref": "#/components/headers/XTaleApiVersion"
+              }
+            }
+          },
+          "503": {
+            "description": "The platform’s database is restarting or cannot be reached (`DATABASE_UNAVAILABLE`): `Retry-After` names the wait in whole seconds — retry with backoff; the envelope carries a `requestId`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              },
+              "X-Tale-Api-Version": {
+                "$ref": "#/components/headers/XTaleApiVersion"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/metrics/projects": {
+      "get": {
+        "tags": ["Metrics"],
+        "summary": "Read the metrics of every project",
+        "description": "What the projects delivered in a range of UTC days, side by side: tasks created and completed, how long they took, agent runs, and what each project used of AI. For owners and admins; `GET /api/v1/projects/{id}/metrics` answers for one project, to whoever can read it.",
+        "operationId": "getProjectsMetrics",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-Organization-Slug",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The organization to operate on. STRICTLY REQUIRED on every call, reads included, when the key holder belongs to more than one organization — without it such requests are refused with 400 `ORG_SLUG_REQUIRED` (the dashboard’s last-active organization never steers a machine call). A slug that names no organization answers 404 `ORG_SLUG_INVALID`, one the key holder is no member of 403 `ORG_FORBIDDEN`. Single-organization keys may omit it; a blank or whitespace-only value reads as the header absent. Each of the three refusals lists the slugs the key holder may send under `data.organizations`; `GET /api/v1/me` answers them too."
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "description": "The first day. Give both ends or neither: without them the last 30 days, today included"
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "description": "The last day, at most 366 days in all; days that lie ahead are cut off"
+          },
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Project ids (`GET /api/v1/projects`). Several separated by commas widen each other; different filters narrow each other"
+          },
+          {
+            "name": "X-Request-Id",
+            "in": "header",
+            "required": false,
+            "description": "Your own correlation id, echoed back on the response and written to the platform’s log: up to 255 characters of letters, digits, `_`, `-` and `=`. Any other value is replaced by a fresh UUID (the response carries the id that was used), and uniqueness of an id you choose is yours to keep.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_=-]{1,255}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The projects",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectListMetrics"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControl"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              },
+              "X-Tale-Api-Version": {
+                "$ref": "#/components/headers/XTaleApiVersion"
+              }
+            }
+          },
+          "304": {
+            "description": "Not Modified — `If-None-Match` named the current `ETag`, so the body is not sent",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControl"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              },
+              "X-Tale-Api-Version": {
+                "$ref": "#/components/headers/XTaleApiVersion"
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request: a body the schema refuses — a wrong type, an unknown key, a missing field, a NUL or an unpaired surrogate, a whole number beyond 2^53 − 1 (`INVALID_BODY`, every problem under `data.issues`); a query parameter the operation does not take, given twice or left blank (`INVALID_QUERY`); on a list, a `limit` that is not a whole number (`INVALID_LIMIT`) or a `cursor` this list did not answer (`INVALID_CURSOR`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              },
+              "X-Tale-Api-Version": {
+                "$ref": "#/components/headers/XTaleApiVersion"
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid API key (`UNAUTHORIZED`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              },
+              "X-Tale-Api-Version": {
+                "$ref": "#/components/headers/XTaleApiVersion"
+              },
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWWAuthenticate"
+              }
+            }
+          },
+          "403": {
+            "description": "The key holder is neither an organization owner nor an admin (`ROLE_FORBIDDEN`); or `X-Organization-Slug` names an organization the key holder is no member of (`ORG_FORBIDDEN`, with the slugs the key holder may send under `data.organizations`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              },
+              "X-Tale-Api-Version": {
+                "$ref": "#/components/headers/XTaleApiVersion"
+              }
+            }
+          },
+          "404": {
+            "description": "`X-Organization-Slug` names no organization (`ORG_SLUG_INVALID`, with the slugs the key holder may send under `data.organizations`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              },
+              "X-Tale-Api-Version": {
+                "$ref": "#/components/headers/XTaleApiVersion"
+              }
+            }
+          },
+          "405": {
+            "description": "The path exists, but not for this method (`METHOD_NOT_ALLOWED`); `Allow` names the methods it serves",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              },
+              "X-Tale-Api-Version": {
+                "$ref": "#/components/headers/XTaleApiVersion"
+              },
+              "Allow": {
+                "$ref": "#/components/headers/Allow"
+              }
+            }
+          },
+          "429": {
+            "description": "The key holder’s request budget is spent (`RATE_LIMITED`): `Retry-After` names the wait in whole seconds and `data.retryAfterMs` in milliseconds; the envelope carries a `requestId`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              },
+              "X-Tale-Api-Version": {
+                "$ref": "#/components/headers/XTaleApiVersion"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error (`INTERNAL_ERROR`); the envelope carries a `requestId` to quote when reporting it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              },
+              "X-Tale-Api-Version": {
+                "$ref": "#/components/headers/XTaleApiVersion"
+              }
+            }
+          },
+          "503": {
+            "description": "The platform’s database is restarting or cannot be reached (`DATABASE_UNAVAILABLE`): `Retry-After` names the wait in whole seconds — retry with backoff; the envelope carries a `requestId`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              },
+              "X-Tale-Api-Version": {
+                "$ref": "#/components/headers/XTaleApiVersion"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{id}/metrics": {
+      "get": {
+        "tags": ["Metrics"],
+        "summary": "Read one project’s metrics",
+        "description": "What one project delivered in a range of UTC days, day by day: tasks, the open board, agent runs, how often people had to step in, and what the project used of AI. For everyone who can read the project, its own API key included.",
+        "operationId": "getProjectMetrics",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-Organization-Slug",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The organization to operate on. STRICTLY REQUIRED on every call, reads included, when the key holder belongs to more than one organization — without it such requests are refused with 400 `ORG_SLUG_REQUIRED` (the dashboard’s last-active organization never steers a machine call). A slug that names no organization answers 404 `ORG_SLUG_INVALID`, one the key holder is no member of 403 `ORG_FORBIDDEN`. Single-organization keys may omit it; a blank or whitespace-only value reads as the header absent. Each of the three refusals lists the slugs the key holder may send under `data.organizations`; `GET /api/v1/me` answers them too."
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Project id"
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "description": "The first day. Give both ends or neither: without them the last 30 days, today included"
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "description": "The last day, at most 366 days in all; days that lie ahead are cut off"
+          },
+          {
+            "name": "X-Request-Id",
+            "in": "header",
+            "required": false,
+            "description": "Your own correlation id, echoed back on the response and written to the platform’s log: up to 255 characters of letters, digits, `_`, `-` and `=`. Any other value is replaced by a fresh UUID (the response carries the id that was used), and uniqueness of an id you choose is yours to keep.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_=-]{1,255}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The project’s metrics",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectMetrics"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControl"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              },
+              "X-Tale-Api-Version": {
+                "$ref": "#/components/headers/XTaleApiVersion"
+              }
+            }
+          },
+          "304": {
+            "description": "Not Modified — `If-None-Match` named the current `ETag`, so the body is not sent",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControl"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              },
+              "X-Tale-Api-Version": {
+                "$ref": "#/components/headers/XTaleApiVersion"
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request: a body the schema refuses — a wrong type, an unknown key, a missing field, a NUL or an unpaired surrogate, a whole number beyond 2^53 − 1 (`INVALID_BODY`, every problem under `data.issues`); a query parameter the operation does not take, given twice or left blank (`INVALID_QUERY`); on a list, a `limit` that is not a whole number (`INVALID_LIMIT`) or a `cursor` this list did not answer (`INVALID_CURSOR`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              },
+              "X-Tale-Api-Version": {
+                "$ref": "#/components/headers/XTaleApiVersion"
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid API key (`UNAUTHORIZED`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              },
+              "X-Tale-Api-Version": {
+                "$ref": "#/components/headers/XTaleApiVersion"
+              },
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWWAuthenticate"
+              }
+            }
+          },
+          "403": {
+            "description": "`X-Organization-Slug` names an organization the key holder is no member of (`ORG_FORBIDDEN`, with the slugs the key holder may send under `data.organizations`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              },
+              "X-Tale-Api-Version": {
+                "$ref": "#/components/headers/XTaleApiVersion"
+              }
+            }
+          },
+          "404": {
+            "description": "No such project, or none the key holder can see (`PROJECT_NOT_FOUND`); or `X-Organization-Slug` names no organization (`ORG_SLUG_INVALID`, with the slugs the key holder may send under `data.organizations`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              },
+              "X-Tale-Api-Version": {
+                "$ref": "#/components/headers/XTaleApiVersion"
+              }
+            }
+          },
+          "405": {
+            "description": "The path exists, but not for this method (`METHOD_NOT_ALLOWED`); `Allow` names the methods it serves",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              },
+              "X-Tale-Api-Version": {
+                "$ref": "#/components/headers/XTaleApiVersion"
+              },
+              "Allow": {
+                "$ref": "#/components/headers/Allow"
+              }
+            }
+          },
+          "429": {
+            "description": "The key holder’s request budget is spent (`RATE_LIMITED`): `Retry-After` names the wait in whole seconds and `data.retryAfterMs` in milliseconds; the envelope carries a `requestId`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              },
+              "X-Tale-Api-Version": {
+                "$ref": "#/components/headers/XTaleApiVersion"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error (`INTERNAL_ERROR`); the envelope carries a `requestId` to quote when reporting it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              },
+              "X-Tale-Api-Version": {
+                "$ref": "#/components/headers/XTaleApiVersion"
+              }
+            }
+          },
+          "503": {
+            "description": "The platform’s database is restarting or cannot be reached (`DATABASE_UNAVAILABLE`): `Retry-After` names the wait in whole seconds — retry with backoff; the envelope carries a `requestId`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              },
+              "X-Tale-Api-Version": {
+                "$ref": "#/components/headers/XTaleApiVersion"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/metrics/report": {
+      "get": {
+        "tags": ["Metrics"],
+        "summary": "Download the metrics as a PDF report",
+        "description": "The PDF that Settings → Metrics downloads: the figures, charts and tables for a range of UTC days and a filter. Several `sections` start with an overview, and one of them that the filter cannot narrow is left out and named. For owners and admins, at most ten reports per user per minute.",
+        "operationId": "downloadMetricsReport",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-Organization-Slug",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The organization to operate on. STRICTLY REQUIRED on every call, reads included, when the key holder belongs to more than one organization — without it such requests are refused with 400 `ORG_SLUG_REQUIRED` (the dashboard’s last-active organization never steers a machine call). A slug that names no organization answers 404 `ORG_SLUG_INVALID`, one the key holder is no member of 403 `ORG_FORBIDDEN`. Single-organization keys may omit it; a blank or whitespace-only value reads as the header absent. Each of the three refusals lists the slugs the key holder may send under `data.organizations`; `GET /api/v1/me` answers them too."
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "description": "The first day. Give both ends or neither: without them the last 30 days, today included"
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "description": "The last day, at most 366 days in all; days that lie ahead are cut off"
+          },
+          {
+            "name": "team",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Team ids (`GET /api/v1/teams`). Usage counts for the teams the person was in at the time. Several separated by commas widen each other; different filters narrow each other"
+          },
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Project ids (`GET /api/v1/projects`). Several separated by commas widen each other; different filters narrow each other"
+          },
+          {
+            "name": "person",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "User ids. Several separated by commas widen each other; different filters narrow each other"
+          },
+          {
+            "name": "source",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "What asked for the AI call: `chat`, `agent`, `automation`, `api`, `knowledge`, `voice`, `inbox`. Several separated by commas widen each other; different filters narrow each other"
+          },
+          {
+            "name": "runtime",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Agent runtimes the work ran on, by slug (`harnesses` of `GET /api/v1/models`), e.g. `claude-code`. Several separated by commas widen each other; different filters narrow each other"
+          },
+          {
+            "name": "provider",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "AI providers by slug, e.g. `openai`. Several separated by commas widen each other; different filters narrow each other"
+          },
+          {
+            "name": "model",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Model ids, as the provider names them. Several separated by commas widen each other; different filters narrow each other"
+          },
+          {
+            "name": "agent",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Assistants and agents: `assistant` for the workspace’s own chat assistant, project agents by id, automations by name. Several separated by commas widen each other; different filters narrow each other"
+          },
+          {
+            "name": "billing",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "How the call was paid for: `metered` or `subscription` (a plan or a sign-in that costs nothing per call). Several separated by commas widen each other; different filters narrow each other"
+          },
+          {
+            "name": "sections",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "usage,chats,runs,projects"
+            },
+            "description": "Which parts, separated by commas: `usage`, `chats`, `runs`, `projects`. All of them by default"
+          },
+          {
+            "name": "locale",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "en"
+            },
+            "description": "The report’s language: `en`, `de`, `de-CH` or `fr`. A language Tale has no texts in reads as English"
+          },
+          {
+            "name": "X-Request-Id",
+            "in": "header",
+            "required": false,
+            "description": "Your own correlation id, echoed back on the response and written to the platform’s log: up to 255 characters of letters, digits, `_`, `-` and `=`. Any other value is replaced by a fresh UUID (the response carries the id that was used), and uniqueness of an id you choose is yours to keep.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_=-]{1,255}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The report",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              },
+              "X-Tale-Api-Version": {
+                "$ref": "#/components/headers/XTaleApiVersion"
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request: a body the schema refuses — a wrong type, an unknown key, a missing field, a NUL or an unpaired surrogate, a whole number beyond 2^53 − 1 (`INVALID_BODY`, every problem under `data.issues`); a query parameter the operation does not take, given twice or left blank (`INVALID_QUERY`); on a list, a `limit` that is not a whole number (`INVALID_LIMIT`) or a `cursor` this list did not answer (`INVALID_CURSOR`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              },
+              "X-Tale-Api-Version": {
+                "$ref": "#/components/headers/XTaleApiVersion"
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid API key (`UNAUTHORIZED`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              },
+              "X-Tale-Api-Version": {
+                "$ref": "#/components/headers/XTaleApiVersion"
+              },
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWWAuthenticate"
+              }
+            }
+          },
+          "403": {
+            "description": "The key holder is neither an organization owner nor an admin (`ROLE_FORBIDDEN`); or `X-Organization-Slug` names an organization the key holder is no member of (`ORG_FORBIDDEN`, with the slugs the key holder may send under `data.organizations`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              },
+              "X-Tale-Api-Version": {
+                "$ref": "#/components/headers/XTaleApiVersion"
+              }
+            }
+          },
+          "404": {
+            "description": "The filter names one project, and there is no such project (`PROJECT_NOT_FOUND`); or `X-Organization-Slug` names no organization (`ORG_SLUG_INVALID`, with the slugs the key holder may send under `data.organizations`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -45960,7 +47808,7 @@
         "description": "The version of this contract (`info.version`) the serving instance implements — semver for the wire",
         "schema": {
           "type": "string",
-          "example": "3.60.0"
+          "example": "3.61.0"
         }
       },
       "Location": {
@@ -46062,6 +47910,2145 @@
       }
     },
     "schemas": {
+      "MetricsRange": {
+        "type": "object",
+        "description": "Whole UTC days, both ends included",
+        "required": ["from", "to"],
+        "properties": {
+          "from": {
+            "type": "string",
+            "format": "date",
+            "description": "The first day",
+            "example": "2026-12-01"
+          },
+          "to": {
+            "type": "string",
+            "format": "date",
+            "description": "The last day",
+            "example": "2026-12-01"
+          }
+        }
+      },
+      "UsageFigures": {
+        "type": "object",
+        "description": "What AI calls add up to",
+        "required": [
+          "requests",
+          "inputTokens",
+          "cachedInputTokens",
+          "cacheWriteTokens",
+          "outputTokens",
+          "reasoningTokens",
+          "tokens",
+          "costCents",
+          "listCostCents"
+        ],
+        "properties": {
+          "requests": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Model requests"
+          },
+          "inputTokens": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "All input tokens, those from the cache included"
+          },
+          "cachedInputTokens": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The input tokens the provider read from its prompt cache"
+          },
+          "cacheWriteTokens": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The input tokens it wrote to its prompt cache"
+          },
+          "outputTokens": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "All output tokens, reasoning included"
+          },
+          "reasoningTokens": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The output tokens spent on reasoning"
+          },
+          "tokens": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Input and output tokens together"
+          },
+          "costCents": {
+            "type": "number",
+            "minimum": 0,
+            "description": "What the calls cost the organization, in US cents with fractions: 0 on a subscription"
+          },
+          "listCostCents": {
+            "type": "number",
+            "minimum": 0,
+            "description": "What the same tokens cost at OpenRouter’s prices, in US cents with fractions, whoever served them and however they were paid for"
+          }
+        }
+      },
+      "UsageRow": {
+        "type": "object",
+        "description": "One combination of the dimensions `groupBy` names, with what it used. Only the dimensions asked for are there, each id or slug with its name beside it.",
+        "required": [
+          "requests",
+          "inputTokens",
+          "cachedInputTokens",
+          "cacheWriteTokens",
+          "outputTokens",
+          "reasoningTokens",
+          "tokens",
+          "costCents",
+          "listCostCents",
+          "unpricedTokens",
+          "estimatedTokens"
+        ],
+        "properties": {
+          "day": {
+            "type": "string",
+            "format": "date",
+            "description": "The UTC day",
+            "example": "2026-12-01"
+          },
+          "week": {
+            "type": "string",
+            "format": "date",
+            "description": "The Monday the week starts on",
+            "example": "2026-12-01"
+          },
+          "month": {
+            "type": "string",
+            "description": "The month, `YYYY-MM`"
+          },
+          "team": {
+            "type": "string",
+            "description": "The team’s id; `null` for work outside every team",
+            "nullable": true
+          },
+          "teamName": {
+            "type": "string",
+            "description": "The team’s name; `null` when it is gone",
+            "nullable": true
+          },
+          "project": {
+            "type": "string",
+            "description": "The project’s id; `null` for work outside every project",
+            "nullable": true
+          },
+          "projectName": {
+            "type": "string",
+            "description": "The project’s name; `null` when it is gone",
+            "nullable": true
+          },
+          "person": {
+            "type": "string",
+            "description": "The user’s id, or `__automation__` for automations nobody started",
+            "nullable": true
+          },
+          "personName": {
+            "type": "string",
+            "description": "The person’s name; `null` for a former member, a key that is no person’s, or an automation",
+            "nullable": true
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "chat",
+              "agent",
+              "automation",
+              "api",
+              "knowledge",
+              "voice",
+              "inbox",
+              null
+            ],
+            "description": "What asked for the call; `null` for usage from before it was recorded",
+            "nullable": true
+          },
+          "runtime": {
+            "type": "string",
+            "description": "The agent runtime’s slug; `null` where none was involved",
+            "nullable": true
+          },
+          "runtimeName": {
+            "type": "string",
+            "description": "The agent runtime’s name",
+            "nullable": true
+          },
+          "provider": {
+            "type": "string",
+            "description": "The AI provider’s slug",
+            "nullable": true
+          },
+          "providerName": {
+            "type": "string",
+            "description": "The AI provider’s name",
+            "nullable": true
+          },
+          "model": {
+            "type": "string",
+            "description": "The model id",
+            "nullable": true
+          },
+          "agent": {
+            "type": "string",
+            "description": "A project agent’s id, an automation’s name, `assistant` for the workspace’s own chat assistant, or the name of work Tale does itself (`thread-title`, `inbox-improve`); a value between double underscores (`__direct_api__`) is a call without one",
+            "nullable": true
+          },
+          "agentName": {
+            "type": "string",
+            "description": "The project agent’s name",
+            "nullable": true
+          },
+          "billing": {
+            "type": "string",
+            "enum": ["metered", "subscription", null],
+            "description": "How the call was paid for",
+            "nullable": true
+          },
+          "requests": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Model requests"
+          },
+          "inputTokens": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "All input tokens, those from the cache included"
+          },
+          "cachedInputTokens": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The input tokens the provider read from its prompt cache"
+          },
+          "cacheWriteTokens": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The input tokens it wrote to its prompt cache"
+          },
+          "outputTokens": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "All output tokens, reasoning included"
+          },
+          "reasoningTokens": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The output tokens spent on reasoning"
+          },
+          "tokens": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Input and output tokens together"
+          },
+          "costCents": {
+            "type": "number",
+            "minimum": 0,
+            "description": "What the calls cost the organization, in US cents with fractions: 0 on a subscription"
+          },
+          "listCostCents": {
+            "type": "number",
+            "minimum": 0,
+            "description": "What the same tokens cost at OpenRouter’s prices, in US cents with fractions, whoever served them and however they were paid for"
+          },
+          "unpricedTokens": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The tokens OpenRouter has no price for, which `listCostCents` leaves out"
+          },
+          "estimatedTokens": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The tokens Tale counted itself, because the call ended before its provider reported any"
+          }
+        }
+      },
+      "UsageRowPage": {
+        "type": "object",
+        "description": "Usage as plain rows",
+        "required": [
+          "page",
+          "isDone",
+          "continueCursor",
+          "range",
+          "groupBy",
+          "total"
+        ],
+        "properties": {
+          "page": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UsageRow"
+            },
+            "description": "The rows of this page"
+          },
+          "isDone": {
+            "type": "boolean"
+          },
+          "continueCursor": {
+            "type": "string",
+            "description": "Pass back as `cursor` for the next page, with every other parameter unchanged; empty when `isDone`"
+          },
+          "range": {
+            "$ref": "#/components/schemas/MetricsRange"
+          },
+          "groupBy": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "day",
+                "week",
+                "month",
+                "team",
+                "project",
+                "person",
+                "source",
+                "runtime",
+                "provider",
+                "model",
+                "agent",
+                "billing"
+              ]
+            },
+            "description": "The dimensions of the rows, in the order they are sorted by"
+          },
+          "total": {
+            "type": "object",
+            "description": "What the whole range adds up to under the filter, whatever the page. Rows by team or project can add up to more: a call counts in every team its person was in and in every project it belonged to.",
+            "required": [
+              "requests",
+              "inputTokens",
+              "cachedInputTokens",
+              "cacheWriteTokens",
+              "outputTokens",
+              "reasoningTokens",
+              "tokens",
+              "costCents",
+              "listCostCents",
+              "unpricedTokens",
+              "estimatedTokens"
+            ],
+            "properties": {
+              "requests": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Model requests"
+              },
+              "inputTokens": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "All input tokens, those from the cache included"
+              },
+              "cachedInputTokens": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "The input tokens the provider read from its prompt cache"
+              },
+              "cacheWriteTokens": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "The input tokens it wrote to its prompt cache"
+              },
+              "outputTokens": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "All output tokens, reasoning included"
+              },
+              "reasoningTokens": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "The output tokens spent on reasoning"
+              },
+              "tokens": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Input and output tokens together"
+              },
+              "costCents": {
+                "type": "number",
+                "minimum": 0,
+                "description": "What the calls cost the organization, in US cents with fractions: 0 on a subscription"
+              },
+              "listCostCents": {
+                "type": "number",
+                "minimum": 0,
+                "description": "What the same tokens cost at OpenRouter’s prices, in US cents with fractions, whoever served them and however they were paid for"
+              },
+              "unpricedTokens": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "The tokens OpenRouter has no price for, which `listCostCents` leaves out"
+              },
+              "estimatedTokens": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "The tokens Tale counted itself, because the call ended before its provider reported any"
+              }
+            }
+          }
+        },
+        "x-tale-pagination": "keyset"
+      },
+      "ChatMetrics": {
+        "type": "object",
+        "description": "How the assistants’ replies went, and how people rated them",
+        "required": [
+          "range",
+          "previousRange",
+          "hasAnyReply",
+          "summary",
+          "previous",
+          "series",
+          "assistants",
+          "models",
+          "errors",
+          "recentErrors",
+          "comparisons",
+          "guardrails"
+        ],
+        "properties": {
+          "range": {
+            "$ref": "#/components/schemas/MetricsRange"
+          },
+          "previousRange": {
+            "$ref": "#/components/schemas/MetricsRange"
+          },
+          "hasAnyReply": {
+            "type": "boolean",
+            "description": "Whether the organization ever had a reply"
+          },
+          "summary": {
+            "type": "object",
+            "description": "The range added up",
+            "required": [
+              "replies",
+              "failed",
+              "blocked",
+              "helpful",
+              "notHelpful"
+            ],
+            "properties": {
+              "replies": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "The assistants’ replies, failed and withheld ones included"
+              },
+              "failed": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "The replies that ended in an error"
+              },
+              "blocked": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "The replies a guardrail withheld"
+              },
+              "helpful": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Ratings with a thumbs up"
+              },
+              "notHelpful": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Ratings with a thumbs down"
+              }
+            }
+          },
+          "previous": {
+            "type": "object",
+            "description": "`previousRange` added up",
+            "required": [
+              "replies",
+              "failed",
+              "blocked",
+              "helpful",
+              "notHelpful"
+            ],
+            "properties": {
+              "replies": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "The assistants’ replies, failed and withheld ones included"
+              },
+              "failed": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "The replies that ended in an error"
+              },
+              "blocked": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "The replies a guardrail withheld"
+              },
+              "helpful": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Ratings with a thumbs up"
+              },
+              "notHelpful": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Ratings with a thumbs down"
+              }
+            }
+          },
+          "series": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "One day",
+              "required": [
+                "day",
+                "replies",
+                "failed",
+                "blocked",
+                "helpful",
+                "notHelpful"
+              ],
+              "properties": {
+                "day": {
+                  "type": "string",
+                  "format": "date",
+                  "description": "The UTC day",
+                  "example": "2026-12-01"
+                },
+                "replies": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "The assistants’ replies, failed and withheld ones included"
+                },
+                "failed": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "The replies that ended in an error"
+                },
+                "blocked": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "The replies a guardrail withheld"
+                },
+                "helpful": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Ratings with a thumbs up"
+                },
+                "notHelpful": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Ratings with a thumbs down"
+                }
+              }
+            },
+            "description": "Every day of the range, oldest first"
+          },
+          "assistants": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "One assistant",
+              "required": [
+                "agent",
+                "replies",
+                "failed",
+                "blocked",
+                "helpful",
+                "notHelpful"
+              ],
+              "properties": {
+                "agent": {
+                  "type": "string",
+                  "description": "A project agent’s id, or `assistant` for the workspace’s own chat assistant; `null` for the ratings of a chat that is gone",
+                  "nullable": true
+                },
+                "displayName": {
+                  "type": "string",
+                  "description": "The project agent’s name"
+                },
+                "replies": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "The assistants’ replies, failed and withheld ones included"
+                },
+                "failed": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "The replies that ended in an error"
+                },
+                "blocked": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "The replies a guardrail withheld"
+                },
+                "helpful": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Ratings with a thumbs up"
+                },
+                "notHelpful": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Ratings with a thumbs down"
+                }
+              }
+            },
+            "description": "By assistant, the most replies first"
+          },
+          "models": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "One model",
+              "required": [
+                "provider",
+                "model",
+                "replies",
+                "failed",
+                "blocked",
+                "helpful",
+                "notHelpful"
+              ],
+              "properties": {
+                "provider": {
+                  "type": "string",
+                  "description": "The AI provider’s slug; empty when unknown"
+                },
+                "model": {
+                  "type": "string",
+                  "description": "The model id"
+                },
+                "replies": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "The assistants’ replies, failed and withheld ones included"
+                },
+                "failed": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "The replies that ended in an error"
+                },
+                "blocked": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "The replies a guardrail withheld"
+                },
+                "helpful": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Ratings with a thumbs up"
+                },
+                "notHelpful": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Ratings with a thumbs down"
+                }
+              }
+            },
+            "description": "By model, the most replies first"
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "One reason",
+              "required": ["code", "count"],
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "enum": [
+                    "missing_api_key",
+                    "credit_exhausted",
+                    "model_not_entitled",
+                    "auth_error",
+                    "model_not_found",
+                    "model_no_tools",
+                    "unsupported_parameter",
+                    "output_cap_too_high",
+                    "token_limit",
+                    "rate_limited",
+                    "content_filter",
+                    "context_length",
+                    "tool_failure",
+                    "provider_unreachable",
+                    "provider_error",
+                    "thread_busy",
+                    "budget_exceeded",
+                    "generic"
+                  ],
+                  "description": "Why the replies failed"
+                },
+                "count": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "How many did"
+                }
+              }
+            },
+            "description": "The failed replies by reason"
+          },
+          "recentErrors": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "One failed reply",
+              "required": ["at", "code", "provider", "model", "agent"],
+              "properties": {
+                "at": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Epoch milliseconds"
+                },
+                "code": {
+                  "type": "string",
+                  "enum": [
+                    "missing_api_key",
+                    "credit_exhausted",
+                    "model_not_entitled",
+                    "auth_error",
+                    "model_not_found",
+                    "model_no_tools",
+                    "unsupported_parameter",
+                    "output_cap_too_high",
+                    "token_limit",
+                    "rate_limited",
+                    "content_filter",
+                    "context_length",
+                    "tool_failure",
+                    "provider_unreachable",
+                    "provider_error",
+                    "thread_busy",
+                    "budget_exceeded",
+                    "generic"
+                  ],
+                  "description": "Why the reply failed"
+                },
+                "provider": {
+                  "type": "string",
+                  "description": "The AI provider’s slug",
+                  "nullable": true
+                },
+                "model": {
+                  "type": "string",
+                  "description": "The model id",
+                  "nullable": true
+                },
+                "agent": {
+                  "type": "string",
+                  "description": "The assistant’s slug or the agent’s id",
+                  "nullable": true
+                },
+                "displayName": {
+                  "type": "string",
+                  "description": "The project agent’s name"
+                }
+              }
+            },
+            "description": "The newest failed replies, at most twenty"
+          },
+          "comparisons": {
+            "type": "object",
+            "description": "What people said when they compared two models side by side",
+            "required": [
+              "total",
+              "decisive",
+              "ties",
+              "bothBad",
+              "sameModel",
+              "matchups"
+            ],
+            "properties": {
+              "total": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Verdicts on two different models"
+              },
+              "decisive": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Verdicts that preferred one of them"
+              },
+              "ties": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Verdicts that called it a tie"
+              },
+              "bothBad": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Verdicts that found neither good"
+              },
+              "sameModel": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Verdicts on two copies of one model, counted nowhere else"
+              },
+              "matchups": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "description": "Two models people compared",
+                  "required": [
+                    "modelLeft",
+                    "modelRight",
+                    "leftWins",
+                    "rightWins",
+                    "ties",
+                    "bothBad",
+                    "total"
+                  ],
+                  "properties": {
+                    "modelLeft": {
+                      "type": "string",
+                      "description": "One model id"
+                    },
+                    "modelRight": {
+                      "type": "string",
+                      "description": "The other model id"
+                    },
+                    "leftWins": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Verdicts for the left one"
+                    },
+                    "rightWins": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Verdicts for the right one"
+                    },
+                    "ties": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Ties"
+                    },
+                    "bothBad": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Neither was good"
+                    },
+                    "total": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "All verdicts on the two"
+                    }
+                  }
+                },
+                "description": "Every pair, the most compared first"
+              }
+            }
+          },
+          "guardrails": {
+            "type": "object",
+            "description": "What the guardrails did. `null` under a filter by provider or model: a guardrail’s event names neither",
+            "required": [
+              "total",
+              "previousTotal",
+              "blocked",
+              "events",
+              "series"
+            ],
+            "properties": {
+              "total": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Everything the guardrails did"
+              },
+              "previousTotal": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "The same in `previousRange`"
+              },
+              "blocked": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Messages they blocked"
+              },
+              "events": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "description": "What one guardrail did",
+                  "required": ["filter", "kind", "count"],
+                  "properties": {
+                    "filter": {
+                      "type": "string",
+                      "description": "The guardrail"
+                    },
+                    "kind": {
+                      "type": "string",
+                      "description": "`detected`, `blocked`, `step_error` or `circuit_open`"
+                    },
+                    "count": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "How often"
+                    }
+                  }
+                },
+                "description": "By guardrail and what it did"
+              },
+              "series": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "description": "One day",
+                  "required": ["day", "detected", "blocked", "errors"],
+                  "properties": {
+                    "day": {
+                      "type": "string",
+                      "format": "date",
+                      "description": "The UTC day",
+                      "example": "2026-12-01"
+                    },
+                    "detected": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Detections"
+                    },
+                    "blocked": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Blocked messages"
+                    },
+                    "errors": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Checks that failed"
+                    }
+                  }
+                },
+                "description": "Every day of the range, oldest first"
+              }
+            },
+            "nullable": true
+          }
+        }
+      },
+      "RunMetrics": {
+        "type": "object",
+        "description": "How the runs of agents and automations ended",
+        "required": ["range", "previousRange", "agents", "automations"],
+        "properties": {
+          "range": {
+            "$ref": "#/components/schemas/MetricsRange"
+          },
+          "previousRange": {
+            "$ref": "#/components/schemas/MetricsRange"
+          },
+          "agents": {
+            "type": "object",
+            "description": "The runs of agents, on tasks and in automations",
+            "required": ["summary", "previous", "series", "runtimes", "agents"],
+            "properties": {
+              "summary": {
+                "type": "object",
+                "description": "The range added up",
+                "required": [
+                  "runs",
+                  "succeeded",
+                  "failed",
+                  "timedOut",
+                  "cancelled",
+                  "medianMs",
+                  "p95Ms",
+                  "resumed"
+                ],
+                "properties": {
+                  "runs": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Every run that started, unfinished ones included"
+                  },
+                  "succeeded": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Runs that succeeded"
+                  },
+                  "failed": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Runs that failed"
+                  },
+                  "timedOut": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Runs that ended because they reached their time limit"
+                  },
+                  "cancelled": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Runs that somebody stopped"
+                  },
+                  "medianMs": {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "Half of the runs took less than this, in milliseconds",
+                    "nullable": true
+                  },
+                  "p95Ms": {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "Nineteen runs in twenty took less than this, in milliseconds",
+                    "nullable": true
+                  },
+                  "resumed": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Runs that went on after an interruption"
+                  }
+                }
+              },
+              "previous": {
+                "type": "object",
+                "description": "`previousRange` added up",
+                "required": [
+                  "runs",
+                  "succeeded",
+                  "failed",
+                  "timedOut",
+                  "cancelled",
+                  "medianMs",
+                  "p95Ms"
+                ],
+                "properties": {
+                  "runs": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Every run that started, unfinished ones included"
+                  },
+                  "succeeded": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Runs that succeeded"
+                  },
+                  "failed": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Runs that failed"
+                  },
+                  "timedOut": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Runs that ended because they reached their time limit"
+                  },
+                  "cancelled": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Runs that somebody stopped"
+                  },
+                  "medianMs": {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "Half of the runs took less than this, in milliseconds",
+                    "nullable": true
+                  },
+                  "p95Ms": {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "Nineteen runs in twenty took less than this, in milliseconds",
+                    "nullable": true
+                  }
+                }
+              },
+              "series": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "description": "One day",
+                  "required": [
+                    "day",
+                    "runs",
+                    "succeeded",
+                    "failed",
+                    "timedOut",
+                    "cancelled"
+                  ],
+                  "properties": {
+                    "day": {
+                      "type": "string",
+                      "format": "date",
+                      "description": "The UTC day",
+                      "example": "2026-12-01"
+                    },
+                    "runs": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Every run that started, unfinished ones included"
+                    },
+                    "succeeded": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Runs that succeeded"
+                    },
+                    "failed": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Runs that failed"
+                    },
+                    "timedOut": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Runs that ended because they reached their time limit"
+                    },
+                    "cancelled": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Runs that somebody stopped"
+                    }
+                  }
+                },
+                "description": "Every day of the range, oldest first"
+              },
+              "runtimes": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "description": "One agent runtime",
+                  "required": [
+                    "runtime",
+                    "runs",
+                    "succeeded",
+                    "failed",
+                    "timedOut",
+                    "cancelled",
+                    "medianMs",
+                    "p95Ms"
+                  ],
+                  "properties": {
+                    "runtime": {
+                      "type": "string",
+                      "description": "The agent runtime’s slug",
+                      "nullable": true
+                    },
+                    "runs": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Every run that started, unfinished ones included"
+                    },
+                    "succeeded": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Runs that succeeded"
+                    },
+                    "failed": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Runs that failed"
+                    },
+                    "timedOut": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Runs that ended because they reached their time limit"
+                    },
+                    "cancelled": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Runs that somebody stopped"
+                    },
+                    "medianMs": {
+                      "type": "number",
+                      "minimum": 0,
+                      "description": "Half of the runs took less than this, in milliseconds",
+                      "nullable": true
+                    },
+                    "p95Ms": {
+                      "type": "number",
+                      "minimum": 0,
+                      "description": "Nineteen runs in twenty took less than this, in milliseconds",
+                      "nullable": true
+                    }
+                  }
+                },
+                "description": "By agent runtime, the most runs first"
+              },
+              "agents": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "description": "One agent",
+                  "required": [
+                    "agent",
+                    "automation",
+                    "runs",
+                    "succeeded",
+                    "failed",
+                    "timedOut",
+                    "cancelled",
+                    "medianMs",
+                    "p95Ms",
+                    "lastRunAt"
+                  ],
+                  "properties": {
+                    "agent": {
+                      "type": "string",
+                      "description": "A project agent’s id, or the name of the automation it worked for",
+                      "nullable": true
+                    },
+                    "displayName": {
+                      "type": "string",
+                      "description": "The project agent’s name"
+                    },
+                    "automation": {
+                      "type": "boolean",
+                      "description": "It worked for an automation"
+                    },
+                    "runs": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Every run that started, unfinished ones included"
+                    },
+                    "succeeded": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Runs that succeeded"
+                    },
+                    "failed": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Runs that failed"
+                    },
+                    "timedOut": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Runs that ended because they reached their time limit"
+                    },
+                    "cancelled": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Runs that somebody stopped"
+                    },
+                    "medianMs": {
+                      "type": "number",
+                      "minimum": 0,
+                      "description": "Half of the runs took less than this, in milliseconds",
+                      "nullable": true
+                    },
+                    "p95Ms": {
+                      "type": "number",
+                      "minimum": 0,
+                      "description": "Nineteen runs in twenty took less than this, in milliseconds",
+                      "nullable": true
+                    },
+                    "lastRunAt": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Epoch milliseconds"
+                    }
+                  }
+                },
+                "description": "By agent, the most runs first"
+              }
+            }
+          },
+          "automations": {
+            "type": "object",
+            "description": "The runs of automations. `null` under a filter by runtime, provider or model: a run of an automation has none",
+            "required": ["summary", "previous", "series", "automations"],
+            "properties": {
+              "summary": {
+                "type": "object",
+                "description": "The range added up",
+                "required": [
+                  "runs",
+                  "succeeded",
+                  "failed",
+                  "timedOut",
+                  "cancelled",
+                  "running",
+                  "waiting",
+                  "queued",
+                  "averageMs"
+                ],
+                "properties": {
+                  "runs": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Every run that started, unfinished ones included"
+                  },
+                  "succeeded": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Runs that succeeded"
+                  },
+                  "failed": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Runs that failed"
+                  },
+                  "timedOut": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Runs that ended because they reached their time limit"
+                  },
+                  "cancelled": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Runs that somebody stopped"
+                  },
+                  "running": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Runs at work"
+                  },
+                  "waiting": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Runs that wait for something"
+                  },
+                  "queued": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Runs that wait for their turn"
+                  },
+                  "averageMs": {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "How long a finished run took on average, in milliseconds",
+                    "nullable": true
+                  }
+                }
+              },
+              "previous": {
+                "type": "object",
+                "description": "`previousRange` added up",
+                "required": [
+                  "runs",
+                  "succeeded",
+                  "failed",
+                  "timedOut",
+                  "cancelled",
+                  "running",
+                  "waiting",
+                  "queued",
+                  "averageMs"
+                ],
+                "properties": {
+                  "runs": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Every run that started, unfinished ones included"
+                  },
+                  "succeeded": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Runs that succeeded"
+                  },
+                  "failed": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Runs that failed"
+                  },
+                  "timedOut": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Runs that ended because they reached their time limit"
+                  },
+                  "cancelled": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Runs that somebody stopped"
+                  },
+                  "running": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Runs at work"
+                  },
+                  "waiting": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Runs that wait for something"
+                  },
+                  "queued": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Runs that wait for their turn"
+                  },
+                  "averageMs": {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "How long a finished run took on average, in milliseconds",
+                    "nullable": true
+                  }
+                }
+              },
+              "series": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "description": "One day",
+                  "required": [
+                    "day",
+                    "runs",
+                    "succeeded",
+                    "failed",
+                    "timedOut",
+                    "cancelled"
+                  ],
+                  "properties": {
+                    "day": {
+                      "type": "string",
+                      "format": "date",
+                      "description": "The UTC day",
+                      "example": "2026-12-01"
+                    },
+                    "runs": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Every run that started, unfinished ones included"
+                    },
+                    "succeeded": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Runs that succeeded"
+                    },
+                    "failed": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Runs that failed"
+                    },
+                    "timedOut": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Runs that ended because they reached their time limit"
+                    },
+                    "cancelled": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Runs that somebody stopped"
+                    }
+                  }
+                },
+                "description": "Every day of the range, oldest first"
+              },
+              "automations": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "description": "One automation",
+                  "required": [
+                    "name",
+                    "runs",
+                    "succeeded",
+                    "failed",
+                    "timedOut",
+                    "cancelled",
+                    "running",
+                    "waiting",
+                    "queued",
+                    "averageMs",
+                    "lastRunAt"
+                  ],
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "description": "The automation’s name"
+                    },
+                    "runs": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Every run that started, unfinished ones included"
+                    },
+                    "succeeded": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Runs that succeeded"
+                    },
+                    "failed": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Runs that failed"
+                    },
+                    "timedOut": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Runs that ended because they reached their time limit"
+                    },
+                    "cancelled": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Runs that somebody stopped"
+                    },
+                    "running": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Runs at work"
+                    },
+                    "waiting": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Runs that wait for something"
+                    },
+                    "queued": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Runs that wait for their turn"
+                    },
+                    "averageMs": {
+                      "type": "number",
+                      "minimum": 0,
+                      "description": "How long a finished run took on average, in milliseconds",
+                      "nullable": true
+                    },
+                    "lastRunAt": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Epoch milliseconds"
+                    }
+                  }
+                },
+                "description": "By automation, the most runs first"
+              }
+            },
+            "nullable": true
+          }
+        }
+      },
+      "ProjectListMetrics": {
+        "type": "object",
+        "description": "What the projects delivered, side by side",
+        "required": [
+          "range",
+          "previousRange",
+          "summary",
+          "previous",
+          "series",
+          "projects"
+        ],
+        "properties": {
+          "range": {
+            "$ref": "#/components/schemas/MetricsRange"
+          },
+          "previousRange": {
+            "$ref": "#/components/schemas/MetricsRange"
+          },
+          "summary": {
+            "type": "object",
+            "description": "The range added up",
+            "required": [
+              "created",
+              "completed",
+              "completedByAgents",
+              "cancelled",
+              "cycleMs",
+              "cycleCount",
+              "agentRuns",
+              "agentRunsFailed"
+            ],
+            "properties": {
+              "created": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Tasks created"
+              },
+              "completed": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Tasks completed"
+              },
+              "completedByAgents": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "The completed tasks an agent was assigned to"
+              },
+              "cancelled": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Tasks cancelled"
+              },
+              "cycleMs": {
+                "type": "number",
+                "minimum": 0,
+                "description": "The time from the start of work to completion, in milliseconds, added up over `cycleCount` tasks"
+              },
+              "cycleCount": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "The completed tasks that were timed"
+              },
+              "agentRuns": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Agent runs on the tasks"
+              },
+              "agentRunsFailed": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "The agent runs that failed"
+              }
+            }
+          },
+          "previous": {
+            "type": "object",
+            "description": "`previousRange` added up",
+            "required": [
+              "created",
+              "completed",
+              "completedByAgents",
+              "cancelled",
+              "cycleMs",
+              "cycleCount",
+              "agentRuns",
+              "agentRunsFailed"
+            ],
+            "properties": {
+              "created": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Tasks created"
+              },
+              "completed": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Tasks completed"
+              },
+              "completedByAgents": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "The completed tasks an agent was assigned to"
+              },
+              "cancelled": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Tasks cancelled"
+              },
+              "cycleMs": {
+                "type": "number",
+                "minimum": 0,
+                "description": "The time from the start of work to completion, in milliseconds, added up over `cycleCount` tasks"
+              },
+              "cycleCount": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "The completed tasks that were timed"
+              },
+              "agentRuns": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Agent runs on the tasks"
+              },
+              "agentRunsFailed": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "The agent runs that failed"
+              }
+            }
+          },
+          "series": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "One day",
+              "required": ["day", "created", "completed", "cancelled"],
+              "properties": {
+                "day": {
+                  "type": "string",
+                  "format": "date",
+                  "description": "The UTC day",
+                  "example": "2026-12-01"
+                },
+                "created": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Tasks created"
+                },
+                "completed": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Tasks completed"
+                },
+                "cancelled": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Tasks cancelled"
+                }
+              }
+            },
+            "description": "Every day of the range, oldest first"
+          },
+          "projects": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "One project",
+              "required": [
+                "projectId",
+                "name",
+                "archived",
+                "created",
+                "completed",
+                "completedByAgents",
+                "cancelled",
+                "cycleMs",
+                "cycleCount",
+                "agentRuns",
+                "agentRunsFailed",
+                "usage"
+              ],
+              "properties": {
+                "projectId": {
+                  "type": "string",
+                  "description": "Its id"
+                },
+                "name": {
+                  "type": "string",
+                  "description": "The project’s name"
+                },
+                "archived": {
+                  "type": "boolean"
+                },
+                "created": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Tasks created"
+                },
+                "completed": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Tasks completed"
+                },
+                "completedByAgents": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "The completed tasks an agent was assigned to"
+                },
+                "cancelled": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Tasks cancelled"
+                },
+                "cycleMs": {
+                  "type": "number",
+                  "minimum": 0,
+                  "description": "The time from the start of work to completion, in milliseconds, added up over `cycleCount` tasks"
+                },
+                "cycleCount": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "The completed tasks that were timed"
+                },
+                "agentRuns": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Agent runs on the tasks"
+                },
+                "agentRunsFailed": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "The agent runs that failed"
+                },
+                "usage": {
+                  "$ref": "#/components/schemas/UsageFigures"
+                }
+              }
+            },
+            "description": "Every project the key holder can see, an archived one only if it had work in the range"
+          }
+        }
+      },
+      "ProjectMetrics": {
+        "type": "object",
+        "description": "What one project delivered and used",
+        "required": [
+          "range",
+          "previousRange",
+          "project",
+          "summary",
+          "previous",
+          "series",
+          "usage",
+          "capped"
+        ],
+        "properties": {
+          "range": {
+            "$ref": "#/components/schemas/MetricsRange"
+          },
+          "previousRange": {
+            "$ref": "#/components/schemas/MetricsRange"
+          },
+          "project": {
+            "type": "object",
+            "description": "The project",
+            "required": ["id", "name"],
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "Its id"
+              },
+              "name": {
+                "type": "string",
+                "description": "The project’s name"
+              }
+            }
+          },
+          "summary": {
+            "type": "object",
+            "description": "The range added up",
+            "required": [
+              "created",
+              "completed",
+              "completedByAgents",
+              "cancelled",
+              "cycleMs",
+              "cycleCount",
+              "agentRuns",
+              "agentRunsFailed",
+              "reviewsPassed",
+              "changesRequested",
+              "questions"
+            ],
+            "properties": {
+              "created": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Tasks created"
+              },
+              "completed": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Tasks completed"
+              },
+              "completedByAgents": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "The completed tasks an agent was assigned to"
+              },
+              "cancelled": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Tasks cancelled"
+              },
+              "cycleMs": {
+                "type": "number",
+                "minimum": 0,
+                "description": "The time from the start of work to completion, in milliseconds, added up over `cycleCount` tasks"
+              },
+              "cycleCount": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "The completed tasks that were timed"
+              },
+              "agentRuns": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Agent runs on the tasks"
+              },
+              "agentRunsFailed": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "The agent runs that failed"
+              },
+              "reviewsPassed": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Reviews that approved a task"
+              },
+              "changesRequested": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Reviews that sent a task back"
+              },
+              "questions": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Questions agents asked people"
+              }
+            }
+          },
+          "previous": {
+            "type": "object",
+            "description": "`previousRange` added up",
+            "required": [
+              "created",
+              "completed",
+              "completedByAgents",
+              "cancelled",
+              "cycleMs",
+              "cycleCount",
+              "agentRuns",
+              "agentRunsFailed",
+              "reviewsPassed",
+              "changesRequested",
+              "questions"
+            ],
+            "properties": {
+              "created": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Tasks created"
+              },
+              "completed": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Tasks completed"
+              },
+              "completedByAgents": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "The completed tasks an agent was assigned to"
+              },
+              "cancelled": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Tasks cancelled"
+              },
+              "cycleMs": {
+                "type": "number",
+                "minimum": 0,
+                "description": "The time from the start of work to completion, in milliseconds, added up over `cycleCount` tasks"
+              },
+              "cycleCount": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "The completed tasks that were timed"
+              },
+              "agentRuns": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Agent runs on the tasks"
+              },
+              "agentRunsFailed": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "The agent runs that failed"
+              },
+              "reviewsPassed": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Reviews that approved a task"
+              },
+              "changesRequested": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Reviews that sent a task back"
+              },
+              "questions": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Questions agents asked people"
+              }
+            }
+          },
+          "series": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "One day",
+              "required": [
+                "day",
+                "created",
+                "completed",
+                "completedByAgents",
+                "cancelled",
+                "cycleMs",
+                "cycleCount",
+                "agentRuns",
+                "agentRunsFailed",
+                "reviewsPassed",
+                "changesRequested",
+                "questions",
+                "open",
+                "overdue",
+                "stale"
+              ],
+              "properties": {
+                "day": {
+                  "type": "string",
+                  "format": "date",
+                  "description": "The UTC day",
+                  "example": "2026-12-01"
+                },
+                "created": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Tasks created"
+                },
+                "completed": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Tasks completed"
+                },
+                "completedByAgents": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "The completed tasks an agent was assigned to"
+                },
+                "cancelled": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Tasks cancelled"
+                },
+                "cycleMs": {
+                  "type": "number",
+                  "minimum": 0,
+                  "description": "The time from the start of work to completion, in milliseconds, added up over `cycleCount` tasks"
+                },
+                "cycleCount": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "The completed tasks that were timed"
+                },
+                "agentRuns": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Agent runs on the tasks"
+                },
+                "agentRunsFailed": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "The agent runs that failed"
+                },
+                "reviewsPassed": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Reviews that approved a task"
+                },
+                "changesRequested": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Reviews that sent a task back"
+                },
+                "questions": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Questions agents asked people"
+                },
+                "open": {
+                  "type": "object",
+                  "description": "The open tasks as the day ended",
+                  "required": ["backlog", "todo", "in_progress", "in_review"],
+                  "properties": {
+                    "backlog": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "In the backlog"
+                    },
+                    "todo": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "To do"
+                    },
+                    "in_progress": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "In progress"
+                    },
+                    "in_review": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "In review"
+                    }
+                  }
+                },
+                "overdue": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Open tasks past their due date"
+                },
+                "stale": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Tasks in progress that did not move for a day"
+                }
+              }
+            },
+            "description": "Every day of the range, oldest first"
+          },
+          "usage": {
+            "type": "object",
+            "description": "What the project’s chats, agent runs and automations used of AI",
+            "required": ["current", "previous", "series"],
+            "properties": {
+              "current": {
+                "$ref": "#/components/schemas/UsageFigures"
+              },
+              "previous": {
+                "$ref": "#/components/schemas/UsageFigures"
+              },
+              "series": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "description": "One day",
+                  "required": [
+                    "day",
+                    "requests",
+                    "inputTokens",
+                    "cachedInputTokens",
+                    "cacheWriteTokens",
+                    "outputTokens",
+                    "reasoningTokens",
+                    "tokens",
+                    "costCents",
+                    "listCostCents"
+                  ],
+                  "properties": {
+                    "day": {
+                      "type": "string",
+                      "format": "date",
+                      "description": "The UTC day",
+                      "example": "2026-12-01"
+                    },
+                    "requests": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Model requests"
+                    },
+                    "inputTokens": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "All input tokens, those from the cache included"
+                    },
+                    "cachedInputTokens": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "The input tokens the provider read from its prompt cache"
+                    },
+                    "cacheWriteTokens": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "The input tokens it wrote to its prompt cache"
+                    },
+                    "outputTokens": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "All output tokens, reasoning included"
+                    },
+                    "reasoningTokens": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "The output tokens spent on reasoning"
+                    },
+                    "tokens": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Input and output tokens together"
+                    },
+                    "costCents": {
+                      "type": "number",
+                      "minimum": 0,
+                      "description": "What the calls cost the organization, in US cents with fractions: 0 on a subscription"
+                    },
+                    "listCostCents": {
+                      "type": "number",
+                      "minimum": 0,
+                      "description": "What the same tokens cost at OpenRouter’s prices, in US cents with fractions, whoever served them and however they were paid for"
+                    }
+                  }
+                },
+                "description": "Every day of the range, oldest first"
+              }
+            }
+          },
+          "capped": {
+            "type": "boolean",
+            "description": "The project’s history is longer than one read holds: the figures are at least these"
+          }
+        }
+      },
       "OpenAiError": {
         "type": "object",
         "description": "A refusal on the OpenAI-compatible model endpoints, in OpenAI’s own error shape — the REST door’s refusals (a missing key, the organization header, the request budget) included. `code` is this API’s stable refusal code.",

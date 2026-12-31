@@ -269,7 +269,7 @@ export async function checkImmutableBudgetProjects(
       sessionId,
       execId: 'step',
       spentCents: 3,
-      usage: { inputTokens: 1, outputTokens: 1 },
+      usage: { models: [{ inputTokens: 1, outputTokens: 1 }] },
     });
     const booked = await sql<
       { projectId: string; cost: number }[]

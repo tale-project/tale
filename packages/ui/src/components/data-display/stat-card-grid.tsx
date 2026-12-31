@@ -29,7 +29,12 @@ import { Text } from '../typography/text';
  * viewport — like `CardGrid`. A metrics page sits beside the rail and the
  * settings panel, so at a 768px window its strip is ~400px wide: four cards
  * there were 100px each, their labels wrapping a word per line. A card keeps
- * ~145px+: four across from 36rem, three from 28rem, two below.
+ * ~145px+: three or four across from 36rem, two below — so three across
+ * takes six cards, which fill the rows either way.
+ *
+ * The cards of a row share its lines (a subgrid): a label that wraps in one of
+ * them moves all their values down, so the figures of a row always stand on
+ * one line.
  */
 const statCardGridVariants = cva(
   'border-border-base bg-border-base grid gap-px overflow-hidden rounded-lg border',
@@ -37,7 +42,7 @@ const statCardGridVariants = cva(
     variants: {
       cols: {
         2: 'grid-cols-2',
-        3: 'grid-cols-1 @md:grid-cols-3',
+        3: 'grid-cols-2 @xl:grid-cols-3',
         4: 'grid-cols-2 @xl:grid-cols-4',
       },
     },
@@ -95,15 +100,16 @@ export function StatCard({
   return (
     <div
       className={cn(
-        'bg-bg-base flex flex-1 flex-col gap-1 p-5',
+        'bg-bg-base row-span-3 grid grid-rows-subgrid gap-y-1 p-5',
         colSpan === 2 && 'col-span-2',
         className,
       )}
     >
       {/* A flex row, so an info glyph beside the label centres on it instead
           of riding the text baseline and pushing this card's value lower than
-          its neighbours'. */}
-      <Text className="text-fg-muted flex min-h-5 items-center text-sm">
+          its neighbours'. Beside a label of two lines it stands at the foot,
+          next to its value. */}
+      <Text className="text-fg-muted flex min-h-5 items-center self-end text-sm">
         {label}
         {tooltip}
       </Text>
@@ -123,7 +129,9 @@ export function StatCard({
           </span>
         </SkeletonBox>
       </Text>
-      {children}
+      {children !== undefined && children !== null && (
+        <div className="flex min-w-0 flex-col gap-1">{children}</div>
+      )}
     </div>
   );
 }

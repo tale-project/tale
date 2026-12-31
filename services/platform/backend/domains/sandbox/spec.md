@@ -355,15 +355,17 @@ are checked for it. How the run was started is never booked in a person's place.
 - **Example**: A schedule starts an automation at night → its agent step is booked to
   automations, and nobody's personal limit is touched.
 
-### SBX-R15 · A turn's spend is booked once, before its gateway key is deleted
+### SBX-R15 · A turn's spend is read before its gateway key is deleted, and booked once
 
-When a turn ends or its sandbox is torn down, what its gateway key spent is read and booked
-first, and only then is the key deleted. If the spend cannot be read, the key is kept and
-both steps are tried again later. A later attempt books nothing a second time. A key that no
-longer exists when its spend is read is closed without an amount.
+When a turn ends or its sandbox is torn down, what its gateway key spent is read and kept
+first, and only then is the key deleted. The spend is booked once the gateway's log names the
+turn's calls, some seconds later; until then it counts against the spending limits like work in
+progress (`GOV-R5`). If the spend cannot be read, the key is kept and both steps are tried again
+later. A later attempt books nothing a second time. A key that no longer exists when its spend is
+read is booked from the log, or closed without an amount when the log has nothing.
 
 - **Example**: A sandbox is destroyed while the gateway cannot be reached → its key is kept.
-  Once the gateway answers, the spend is booked and the key is deleted.
+  Once the gateway answers, the spend is kept, the key is deleted and the turn is booked.
 
 ### SBX-R16 · A turn or image a spending limit refuses holds no budget
 
@@ -618,8 +620,8 @@ measured, and the disk's free space and floor, or the organization's cap.
   produced, connector calls made from a sandbox, administering the gateway, and the platform
   version an agent is told (`render_fetch.ts`, `session_exec.ts`, `connectors_bridge.ts` and
   `llm_gateway_admin.ts` under `core/node_only/sandbox/`, `serving-platform.ts`).
-- **Harness metrics**: the harness-turn metrics and the harness health hint, and who can read
-  them. No test holds who can (`routes.ts`, `external-turn-outcome.ts`).
+- **The harness health hint**, and who can read it. No test holds who can (`routes.ts`). How
+  runs are counted is the [metrics spec](../metrics/spec.md).
 - **A legal hold keeps every workspace it covers**, whatever `SBX-R12` and `SBX-R13` say. Only
   the integration lane proves it (`workspace-cleanup.integration.ts`), so no test title can
   name it.

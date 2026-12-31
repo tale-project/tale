@@ -24,7 +24,6 @@ import {
   CAP_CUT_CALL_OUTPUT,
   CAP_WITHHELD_CALL_OUTPUT,
   chosenSkillCallId,
-  estimateCostCents,
   fixedLocaleNotice,
   turnClockNotice,
   LAST_TOOL_ROUND_NOTICE,
@@ -363,9 +362,14 @@ describe('runTurn — the happy path', () => {
         agentSlug: 'assistant',
         model: 'claude-fable-5',
         provider: 'anthropic',
-        inputTokens: expect.any(Number),
-        outputTokens: expect.any(Number),
-        totalTokens: expect.any(Number),
+        // The provider counted nothing: the platform's own estimate, said so.
+        calls: [
+          {
+            inputTokens: expect.any(Number),
+            outputTokens: expect.any(Number),
+          },
+        ],
+        estimated: true,
       },
     ]);
   });
@@ -519,7 +523,8 @@ describe('runTurn — the happy path', () => {
       status: 'completed',
       usage: { inputTokens: 111, outputTokens: 22, totalTokens: 133 },
     });
-    expect(d.usage[0]).toMatchObject({ inputTokens: 111, totalTokens: 133 });
+    expect(d.usage[0]?.calls).toEqual([{ inputTokens: 111, outputTokens: 22 }]);
+    expect(d.usage[0]).not.toHaveProperty('estimated');
   });
 
   it('carries reported cache and reasoning counts, and never invents them', async () => {
@@ -594,6 +599,116 @@ describe('runTurn — the happy path', () => {
     const unpriced = await runTurn(request(), bare.deps);
     if (unpriced.status !== 'completed') throw new Error('expected completion');
     expect(unpriced.usage.costEstimateCents).toBeUndefined();
+  });
+
+  it('stamps what the provider said it charged where there is no price here', async () => {
+    const charging: ModelCall = async function* stream() {
+      yield {
+        text: 'answer',
+        usage: {
+          inputTokens: 1000,
+          outputTokens: 200,
+          totalTokens: 1200,
+          chargedUsd: 0.0123,
+        },
+      };
+    };
+    const d = deps({ model: charging });
+    const outcome = await runTurn(request(), d.deps);
+    if (outcome.status !== 'completed') throw new Error('expected completion');
+    expect(outcome.usage.costEstimateCents).toBe(1.23);
+    expect(d.usage[0]?.calls).toEqual([
+      { inputTokens: 1000, outputTokens: 200, chargedUsd: 0.0123 },
+    ]);
+  });
+
+  it.each([
+    ['openrouter', 1.23],
+    // 1,000 × 100 + 200 × 200 cents per million.
+    ['my-gateway', 0.14],
+  ])(
+    'stamps the cost of a priced model at %s as the ledger books it',
+    async (provider, cents) => {
+      const model: ModelCall = async function* stream() {
+        yield {
+          text: 'answer',
+          usage: {
+            inputTokens: 1000,
+            outputTokens: 200,
+            totalTokens: 1200,
+            chargedUsd: 0.0123,
+          },
+        };
+      };
+      const priced = modelCatalogEntrySchema.parse({
+        ...MODEL,
+        provider,
+        pricing: { inputCentsPerMillion: 100, outputCentsPerMillion: 200 },
+      });
+      const outcome = await runTurn(
+        request({ model: priced }),
+        deps({ model }).deps,
+      );
+      if (outcome.status !== 'completed')
+        throw new Error('expected completion');
+      expect(outcome.usage.costEstimateCents).toBe(cents);
+    },
+  );
+
+  it('prices each round at its own prompt’s length, never the sum of them', async () => {
+    const tiered = modelCatalogEntrySchema.parse({
+      ...MODEL,
+      pricing: {
+        inputCentsPerMillion: 100,
+        outputCentsPerMillion: 0,
+        tiers: [
+          {
+            abovePromptTokens: 200_000,
+            inputCentsPerMillion: 200,
+            outputCentsPerMillion: 0,
+          },
+        ],
+      },
+    });
+    const rounds = [150_000, 180_000, 250_000];
+    let round = 0;
+    const model: ModelCall = async function* stream() {
+      const inputTokens = rounds[round] ?? 0;
+      round += 1;
+      yield {
+        text: round === rounds.length ? 'Found it.' : '',
+        usage: { inputTokens, outputTokens: 0, totalTokens: inputTokens },
+        ...(round === rounds.length
+          ? {}
+          : {
+              toolCalls: [
+                { id: `call_${round}`, name: 'rag_search', input: {} },
+              ],
+            }),
+      };
+    };
+    const d = deps({
+      model,
+      tools: {
+        wireTools: [
+          {
+            name: 'rag_search',
+            description: 'Search the knowledge.',
+            parameters: { type: 'object' },
+          },
+        ],
+        execute: () => Promise.resolve({ status: 'ok', results: [] }),
+      },
+    });
+    const outcome = await runTurn(request({ model: tiered }), d.deps);
+    if (outcome.status !== 'completed') throw new Error('expected completion');
+    expect(d.usage[0]?.calls.map((call) => call.inputTokens)).toEqual(rounds);
+    // Two rounds at 100¢/M and the one above 200,000 tokens at 200¢/M. The
+    // sum, 580,000 tokens, never was a prompt.
+    expect(outcome.usage).toMatchObject({
+      inputTokens: 580_000,
+      costEstimateCents: 15 + 18 + 50,
+    });
   });
 
   it('closes the generation row even when the model call throws', async () => {
@@ -1935,8 +2050,13 @@ describe('runTurn — the tool loop', () => {
     );
     // The ledger books the same figures the message carries.
     expect(d.usage[0]).toMatchObject({
-      inputTokens: outcome.usage.inputTokens,
-      outputTokens: outcome.usage.outputTokens,
+      calls: [
+        {
+          inputTokens: outcome.usage.inputTokens,
+          outputTokens: outcome.usage.outputTokens,
+        },
+      ],
+      estimated: true,
     });
     expect(calls.finalized[0]).toMatchObject({
       cancelled: true,
@@ -2856,81 +2976,6 @@ describe('runTurn — the per-turn output cap', () => {
 });
 
 /**
- * `costEstimateCents` reached the wire as the raw double the rates produced
- * (`0.042601999999999994` in the evaluation), and the ledger booked the same
- * noise — both call this one formula. It rounds to a millionth of a cent,
- * so the message stamp and the ledger keep agreeing at a fixed scale.
- */
-describe('estimateCostCents — the one cost formula', () => {
-  const pricing = (
-    inputCentsPerMillion: number,
-    outputCentsPerMillion: number,
-  ) =>
-    modelCatalogEntrySchema.parse({
-      ...MODEL,
-      pricing: { inputCentsPerMillion, outputCentsPerMillion },
-    }).pricing;
-
-  it('rounds to a millionth of a cent', () => {
-    // Raw: (14200 / 1e6) * 3 + (10 / 1e6) * 15 = 0.042749999999999996.
-    expect(estimateCostCents(14200, 10, pricing(3, 15))).toBe(0.04275);
-    expect(estimateCostCents(1000, 200, pricing(300, 1500))).toBe(0.6);
-    // Rounded, not floored: a sub-micro-cent turn keeps its nearest step.
-    expect(estimateCostCents(26, 0, pricing(0.1, 0))).toBe(0.000003);
-    // No price: an honest zero, never a guessed rate.
-    expect(estimateCostCents(1000, 1000, undefined)).toBe(0);
-  });
-
-  it('bills the cached share of the input at the cache-hit price', () => {
-    const cached = modelCatalogEntrySchema.parse({
-      ...MODEL,
-      pricing: {
-        inputCentsPerMillion: 30,
-        outputCentsPerMillion: 120,
-        cacheReadCentsPerMillion: 0.6,
-      },
-    }).pricing;
-    // 1M input of which 900k hits: 100k × 30 + 900k × 0.6 + 10k × 120 =
-    // 3 + 0.54 + 1.2 cents — the hits are 2% of a miss, not 100%.
-    expect(estimateCostCents(1_000_000, 10_000, cached, 900_000)).toBe(4.74);
-    // Absent the cache price, a hit bills at the input rate (what the
-    // gateway does too) — the formula does not invent a discount.
-    expect(
-      estimateCostCents(1_000_000, 10_000, pricing(30, 120), 900_000),
-    ).toBe(31.2);
-    // More hits than input tokens (a malformed payload) never bills negative
-    // input; a negative count is ignored.
-    expect(estimateCostCents(1000, 0, cached, 5000)).toBe(0.0006);
-    expect(estimateCostCents(1000, 0, cached, -5)).toBe(0.03);
-  });
-
-  it('bills the share written to the cache at the cache-write price', () => {
-    const anthropic = modelCatalogEntrySchema.parse({
-      ...MODEL,
-      pricing: {
-        inputCentsPerMillion: 300,
-        outputCentsPerMillion: 1500,
-        cacheReadCentsPerMillion: 30,
-        cacheWriteCentsPerMillion: 375,
-      },
-    }).pricing;
-    // 1M input: 600k read, 300k written, 100k fresh; 10k output:
-    // 600k × 30 + 300k × 375 + 100k × 300 + 10k × 1500 = 18 + 112.5 + 30
-    // + 15 cents — the write is 1.25× the input rate, not the input rate.
-    expect(
-      estimateCostCents(1_000_000, 10_000, anthropic, 600_000, 300_000),
-    ).toBe(175.5);
-    // Absent the write price, a write bills at the input rate.
-    expect(
-      estimateCostCents(1_000_000, 0, pricing(300, 1500), 0, 300_000),
-    ).toBe(300);
-    // Writes never take more than the input the hits left: no negative
-    // fresh input from a malformed payload.
-    expect(estimateCostCents(1000, 0, anthropic, 600, 5000)).toBe(0.168);
-  });
-});
-
-/**
  * A reply that produced no text settles with NO text part — the contract
  * promises exactly that for a cap-emptied reply ("`finishReason: "length"`,
  * no text part"); an empty `{type: "text", text: ""}` used to be written, so
@@ -3009,7 +3054,7 @@ describe('runTurn — a failed turn books what it consumed', () => {
     });
     await runTurn(request(), healthy.deps);
     expect(healthy.usage).toMatchObject([
-      { inputTokens: 100, outputTokens: 5, totalTokens: 105 },
+      { calls: [{ inputTokens: 100, outputTokens: 5 }] },
     ]);
 
     // The same text and usage, then an error on the stream: still 105.
@@ -3028,9 +3073,7 @@ describe('runTurn — a failed turn books what it consumed', () => {
       expect.objectContaining({
         organizationId: ORG,
         userId: 'user_1',
-        inputTokens: 100,
-        outputTokens: 5,
-        totalTokens: 105,
+        calls: [{ inputTokens: 100, outputTokens: 5 }],
       }),
     ]);
     // The failed reply carries the same figures, reported, not estimated.
@@ -3059,7 +3102,10 @@ describe('runTurn — a failed turn books what it consumed', () => {
     const output = estimateTokens('x'.repeat(40));
     expect(output).toBeGreaterThan(0);
     expect(d.usage).toMatchObject([
-      { inputTokens: 100, outputTokens: output, totalTokens: 100 + output },
+      {
+        calls: [{ inputTokens: 100, outputTokens: output }],
+        estimated: true,
+      },
     ]);
     expect(d.store.finalized.at(-1)?.usage).toMatchObject({
       inputTokens: 100,
@@ -3072,7 +3118,7 @@ describe('runTurn — a failed turn books what it consumed', () => {
     const d = deps({ model: failingAfter([]) });
     await runTurn(request(), d.deps);
     expect(d.usage).toHaveLength(1);
-    const [booked] = d.usage;
+    const [booked] = d.usage[0]?.calls ?? [];
     expect(booked?.inputTokens).toBeGreaterThan(0);
     expect(booked?.outputTokens).toBe(0);
     expect(d.store.finalized.at(-1)?.usage).toMatchObject({
@@ -3115,7 +3161,7 @@ describe('runTurn — a failed turn books what it consumed', () => {
     });
     await runTurn(request(), broke.deps);
     expect(broke.usage).toHaveLength(1);
-    expect(broke.usage[0]?.inputTokens).toBeGreaterThan(0);
+    expect(broke.usage[0]?.calls[0]?.inputTokens).toBeGreaterThan(0);
     // A refusal status after the model had already written: consumed.
     const late = deps({
       model: async function* stream(call) {
@@ -3126,7 +3172,7 @@ describe('runTurn — a failed turn books what it consumed', () => {
     });
     await runTurn(request(), late.deps);
     expect(late.usage).toMatchObject([
-      { outputTokens: estimateTokens('x'.repeat(40)) },
+      { calls: [{ outputTokens: estimateTokens('x'.repeat(40)) }] },
     ]);
   });
 
@@ -3180,7 +3226,7 @@ describe('runTurn — a failed turn books what it consumed', () => {
     const outcome = await runTurn(request(), d.deps);
     expect(outcome).toMatchObject({ status: 'refused', step: 'stream' });
     expect(d.usage).toHaveLength(1);
-    const [booked] = d.usage;
+    const [booked] = d.usage[0]?.calls ?? [];
     expect(booked?.inputTokens).toBeGreaterThan(0);
     expect(booked?.outputTokens).toBe(0);
     expect(d.store.finalized.at(-1)?.usage).toMatchObject({
@@ -3209,7 +3255,7 @@ describe('runTurn — a failed turn books what it consumed', () => {
     expect(outcome.status).toBe('completed');
     expect(executed).toEqual([]);
     expect(d.usage).toMatchObject([
-      { inputTokens: 100, outputTokens: 5, totalTokens: 105 },
+      { calls: [{ inputTokens: 100, outputTokens: 5 }] },
     ]);
   });
 
@@ -3283,7 +3329,12 @@ describe('runTurn — a failed turn books what it consumed', () => {
       });
       await runTurn(request(), d.deps);
       expect(d.usage).toMatchObject([
-        { inputTokens: 250, outputTokens: 18, totalTokens: 268 },
+        {
+          calls: [
+            { inputTokens: 100, outputTokens: 10 },
+            { inputTokens: 150, outputTokens: 8 },
+          ],
+        },
       ]);
     });
 
@@ -3295,9 +3346,7 @@ describe('runTurn — a failed turn books what it consumed', () => {
       await runTurn(request(), d.deps);
       expect(d.usage).toEqual([
         expect.objectContaining({
-          inputTokens: 100,
-          outputTokens: 10,
-          totalTokens: 110,
+          calls: [{ inputTokens: 100, outputTokens: 10 }],
         }),
       ]);
       expect(d.store.finalized.at(-1)?.usage).toEqual(TOOL_ROUND_USAGE);
@@ -4130,7 +4179,7 @@ describe('runTurn — another provider’s model after a refusal [CHAT-R36]', ()
       expect.objectContaining({
         model: 'gpt-5.5',
         provider: 'openai',
-        totalTokens: 105,
+        calls: [{ inputTokens: 100, outputTokens: 5 }],
       }),
     ]);
     // The hold rose to the replacement's worst case before it ran, by what

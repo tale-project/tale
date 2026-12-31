@@ -68,7 +68,9 @@ describe('opencode-jsonl parser', () => {
         // 800) in, (40 + 10 reasoning) + 55 out, 0.0042 + 0.0061 USD.
         usageTotals: {
           inputTokens: 3300,
+          cachedInputTokens: 1300,
           outputTokens: 105,
+          reasoningTokens: 10,
           costEstimateUsd: expect.closeTo(0.0103, 10),
         },
       },

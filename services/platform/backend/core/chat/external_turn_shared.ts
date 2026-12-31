@@ -36,7 +36,12 @@ import {
   isHarnessSlug,
   type HarnessEvent,
   type HarnessExec,
+  type StreamedUsage,
 } from '../../../lib/harnesses/types';
+import {
+  modelUsageSchema,
+  tokenCountsSchema,
+} from '../../../lib/shared/pricing/usage-report';
 import { traceSandboxPhase } from '../../tracing';
 import type { ActionCtx } from '../lib/ctx';
 import { internal } from '../lib/handler_names';
@@ -535,18 +540,19 @@ const turnEndSchema = z.object({
   sessionId: z.string().optional(),
   finalText: z.string().optional(),
   durationMs: z.number().optional(),
-  usageTotals: z
-    .object({
-      inputTokens: z.number(),
-      outputTokens: z.number(),
+  usageTotals: tokenCountsSchema
+    .extend({
+      models: z.array(modelUsageSchema).optional(),
       costEstimateUsd: z.number().optional(),
     })
     .optional(),
+  conversationUsage: z.array(modelUsageSchema).optional(),
   isError: z.boolean().optional(),
   apiErrorStatus: z.number().optional(),
   providerErrorKind: z
-    .enum(['model_capacity', 'subscription_access_disabled'])
+    .enum(['model_capacity', 'subscription_access_disabled', 'usage_limit'])
     .optional(),
+  usageLimitResetsAtMs: z.number().optional(),
 });
 const turnCheckpointSchema = z.object({
   version: z.literal(1),
@@ -560,6 +566,28 @@ const turnCheckpointSchema = z.object({
   stderrRing: z.string(),
   harnessError: z.string().optional(),
 });
+
+/** What a turn's end says it used, as the turn's settlement takes it. */
+export function streamedUsageOf(
+  ended: Extract<HarnessEvent, { type: 'turn-ended' }> | undefined,
+): { streamed?: StreamedUsage } {
+  if (
+    ended?.usageTotals === undefined &&
+    ended?.conversationUsage === undefined
+  ) {
+    return {};
+  }
+  return {
+    streamed: {
+      ...(ended.usageTotals !== undefined
+        ? { usageTotals: ended.usageTotals }
+        : {}),
+      ...(ended.conversationUsage !== undefined
+        ? { conversationUsage: ended.conversationUsage }
+        : {}),
+    },
+  };
+}
 
 /** What one harness window observed — the lane-neutral core result. */
 export type HarnessWindowResult =
@@ -620,6 +648,12 @@ export async function drainHarnessWindow(args: {
    * the persisted message; a run has no message, so its lane persists this
    * onto the session op and the run views read it back. */
   onTimeline?: (parts: HarnessTimelinePart[]) => void;
+  /** Called once a window with the id the harness gave the conversation the
+   * turn runs in, as soon as it is announced (`turn-started`): a turn that
+   * is cut short is counted from that conversation's records. Not the handle
+   * to resume it with, which a window's result names once the conversation
+   * proved to be one. Must not throw. */
+  onConversation?: (conversationId: string) => void;
   /** Called for each call the provider refused because the model is at
    * capacity and the harness retries itself (`model-capacity-retry`), with
    * the wait before its next attempt — also while the window replays events
@@ -653,6 +687,7 @@ export async function drainHarnessWindow(args: {
   const cursor: ExecCursor = { lastSeq: 0 };
   let ended: Extract<HarnessEvent, { type: 'turn-ended' }> | undefined;
   let agentSessionId: string | undefined;
+  let announcedConversation: string | undefined;
   let outputTokens = 0;
 
   // A hold-stdin harness (claude-code) lingers after its reply waiting for
@@ -865,8 +900,14 @@ export async function drainHarnessWindow(args: {
   let outputFailure: { error: unknown } | undefined;
   const acceptEvent = (e: HarnessEvent) => {
     projection.accept(e);
-    if (e.type === 'turn-started' && e.sessionId !== undefined)
+    if (e.type === 'turn-started' && e.sessionId !== undefined) {
+      if (e.sessionId !== announcedConversation) {
+        announcedConversation = e.sessionId;
+        args.onConversation?.(e.sessionId);
+      }
       agentSessionId = e.sessionId;
+    }
+    if (e.type === 'usage-conversation') args.onConversation?.(e.sessionId);
     if (e.type === 'usage') outputTokens += e.outputTokens;
     if (e.type === 'error') {
       harnessError = e.message;
@@ -890,6 +931,14 @@ export async function drainHarnessWindow(args: {
     } else if (e.type === 'turn-ended') {
       ended = e;
       agentSessionId ??= e.sessionId;
+      // A harness that only counts the conversation as a whole has no other
+      // way to say that its model answered. On a resumed conversation the
+      // count holds the earlier turns too, and so says nothing: the turn
+      // passes for answered.
+      if (e.usageTotals === undefined) {
+        for (const usage of e.conversationUsage ?? [])
+          outputTokens += usage.outputTokens;
+      }
     }
     if (ended !== undefined && pendingTasks.size === 0) armTurnEndedCut();
   };

@@ -11,6 +11,7 @@ import {
   SANDBOX_IMAGE_CALL_STALE_MS,
   SANDBOX_IMAGE_HOLD_CENTS,
   SANDBOX_TURN_MAX_GENERATED_IMAGES,
+  TASK_AGENT_OP_KIND,
 } from '../../core/sandbox/session_constants.ts';
 import type { ShimHandlers } from '../../lib/ctx-shim.ts';
 import { loadAttributedBudgetSubject } from '../governance/attributed-subject.ts';
@@ -24,6 +25,7 @@ import { incrementUsageLedger } from '../governance/service.ts';
 import {
   resolveSessionOpAttribution,
   type SessionOpAttribution,
+  usageSourceOfOp,
   withSessionOpBillingProjects,
 } from './op-attribution.ts';
 
@@ -461,6 +463,15 @@ export async function settleImageGeneration(
       args.charges.length === 0
         ? args.subject
         : subjectOf(await withSessionOpBillingProjects(tx, args, args.subject));
+    // What asked for the images; with nothing billed there is nothing to say.
+    const [op] =
+      args.charges.length === 0
+        ? []
+        : await tx<{ kind: string; harness: string | null }[]>`
+            SELECT kind, harness FROM app.sandbox_session_ops
+            WHERE org_id = ${args.organizationId}
+              AND session_id = ${args.sessionId} AND exec_id = ${args.execId}
+          `;
     for (const costCents of args.charges) {
       await incrementUsageLedger(tx, {
         organizationId: args.organizationId,
@@ -476,6 +487,8 @@ export async function settleImageGeneration(
           : {}),
         provider: args.provider,
         model: args.model,
+        source: usageSourceOfOp(op?.kind ?? TASK_AGENT_OP_KIND),
+        ...(op?.harness != null ? { runtime: op.harness } : {}),
         inputTokens: 0,
         outputTokens: 0,
         costEstimateCents: costCents,

@@ -965,7 +965,19 @@
  * key itself, or saved such a trigger without being that member or an owner or
  * admin; no request shape changes.
  *
- * 3.56.0 — 2026-12-27: a person's own API key works in an organization only
+ * 3.56.0 — 2026-12-30: the metrics as plain data, for any range of whole UTC
+ * days of at most a year (`from`, `to`) and narrowed by team, project, person,
+ * source, agent runtime, AI provider, model, agent and billing.
+ * `GET /api/v1/metrics/usage` answers AI usage as rows, one per combination of
+ * the dimensions `groupBy` names, with the tokens, what they cost and what the
+ * same tokens cost at OpenRouter's prices; `GET /api/v1/metrics/chats`,
+ * `GET /api/v1/metrics/runs` and `GET /api/v1/metrics/projects` answer how
+ * replies, runs and tasks went; `GET /api/v1/metrics/report` is the PDF
+ * report of the same. All of them are an owner's or an admin's
+ * (`ROLE_FORBIDDEN`). `GET /api/v1/projects/{id}/metrics` answers for one
+ * project, to whoever can read it. Additive.
+ *
+ * 3.57.0 — 2026-12-31: a person's own API key works in an organization only
  * while its holder may hold one there: an Owner, Admin or Developer role in
  * that organization, or a live grant there of a competence used with a key
  * (`tale:models.api`, `tale:notifications.export`, `tale:rest.act-as`).
@@ -979,7 +991,7 @@
  * call. Keys an Owner or Admin made for a member, and a team's, a project's
  * and the organization's keys, are unaffected.
  *
- * 3.57.0 — 2026-12-27: an organization's block names the person, not one
+ * 3.58.0 — 2026-12-31: an organization's block names the person, not one
  * key. While an Owner or Admin blocks a member, every key the member made
  * for themselves answers 403 `API_KEY_BLOCKED` there, the keys they make
  * after the block included; so does the key they made there after a single
@@ -989,14 +1001,14 @@
  * member, and a team's, a project's and the organization's keys, are
  * unaffected.
  *
- * 3.58.0 — 2026-12-28: an API key made with a password an admin set answers
+ * 3.59.0 — 2026-12-31: an API key made with a password an admin set answers
  * 403 `PASSWORD_CHANGE_REQUIRED` (`data.reason` is `admin_set`) on the REST
  * routes, the MCP server and the model endpoints until its maker replaces
  * that password, which revokes the key. Keys made before the admin set the
  * password, and every key of a person whose password only reached its
  * rotation deadline, keep working.
  *
- * 3.59.0 — 2026-12-28: a model whose listing says it takes no tools is no
+ * 3.60.0 — 2026-12-31: a model whose listing says it takes no tools is no
  * chat model. `GET /api/v1/models` leaves it out, and naming one answers 400
  * `CHAT_MODEL_TOOLS_UNSUPPORTED` where a message is sent, a project agent is
  * created or changed, an automation's `agent` step is saved, or the default
@@ -1009,11 +1021,11 @@
  * for one whose listing says it takes none: a listing that does not say no
  * longer costs a model its tools there. No request shape changes.
  *
- * 3.60.0 — 2026-12-28: creating or changing a project agent with a model the
+ * 3.61.0 — 2026-12-31: creating or changing a project agent with a model the
  * caller's own model access hides answers 400
  * `PROJECT_AGENT_MODEL_ACCESS_DENIED`, with `data.model`, `data.policy` and,
  * when the request names one, `data.modelProvider`. It used to answer as for
  * a model the organization does not serve (`PROJECT_AGENT_MODEL_INVALID` or
  * `PROJECT_AGENT_PROVIDER_UNKNOWN`). Who may equip which model is unchanged.
  */
-export const API_CONTRACT_VERSION = '3.60.0';
+export const API_CONTRACT_VERSION = '3.61.0';

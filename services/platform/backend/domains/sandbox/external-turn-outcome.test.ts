@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { classifyOutcome } from './external-turn-outcome.ts';
 
-describe('classifyOutcome', () => {
+describe('how an agent run ended, or that it has not [MET-R3]', () => {
   it('reads the harness outcome, falling back to the op status', () => {
     expect(classifyOutcome('completed', 'failed')).toBe('completed');
     expect(classifyOutcome(null, 'cancelled')).toBe('cancelled');

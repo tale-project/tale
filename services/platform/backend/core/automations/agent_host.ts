@@ -30,6 +30,7 @@ import PQueue from 'p-queue';
 import { escapeForXmlTag } from '../../../lib/chat/untrusted-content';
 import { textTail } from '../../../lib/harnesses/projection';
 import { mergeTimelineParts } from '../../../lib/harnesses/timeline';
+import type { StreamedUsage } from '../../../lib/harnesses/types';
 import { agentLanguageGuidance } from '../../../lib/shared/agent-language';
 import { DEFAULT_HARNESS } from '../../../lib/shared/harness-offer';
 import { sanitizeUntrustedField } from '../../../lib/shared/sanitize-untrusted-field';
@@ -58,6 +59,7 @@ import {
   SPAWNER_OUTAGE_BUDGET_MS,
   spawnerOutageOutlasted,
   turnVisionSpec,
+  streamedUsageOf,
 } from '../chat/external_turn_shared';
 import { readMandatoryInstructions } from '../chat/guardrails';
 import type { ActionCtx } from '../lib/ctx';
@@ -80,10 +82,7 @@ import {
   isDestroyPendingRefusal,
   sandboxCapacityRefusal,
 } from '../node_only/sandbox/capacity_refusal';
-import {
-  settleGatewayKey,
-  settlementPending,
-} from '../node_only/sandbox/gateway_key_settlement';
+import { settlementPending } from '../node_only/sandbox/gateway_key_settlement';
 import { provisionSessionGatewayKey } from '../node_only/sandbox/gateway_provisioning';
 import { isProviderHostRefusal } from '../node_only/sandbox/gateway_provisioning_error';
 import {
@@ -111,6 +110,7 @@ import {
   TurnBudgetExceededError,
 } from '../node_only/sandbox/turn_budget';
 import { resolveTurnEquipmentEnv } from '../node_only/sandbox/turn_equipment';
+import { settleTurnKey } from '../node_only/sandbox/turn_key_settlement';
 import { BROKER_RATE_LIMIT_COOLDOWN_MS } from '../provider_credentials/broker_pool';
 import {
   credentialRetryAtMs,
@@ -664,10 +664,12 @@ const GATEWAY_KEY_RECONCILE_DELAY_MS = 30_000;
  * revoke it), and stamp the op row terminal. Safe to race —
  * `claimSessionOpFinalize` elects one winner and a loser does nothing.
  *
- * The settlement is the shared `settleGatewayKey` choreography over the ctx
+ * The settlement is the shared `settleTurnKey` choreography over the ctx
  * shim: each of its two facts (spend booked, key revoked) is stamped only
  * when it actually happened, and a fact this attempt could not close is
- * handed to the reconcile job — the claim never stands in for the work.
+ * handed to the reconcile job — the claim never stands in for the work. The
+ * booking is usually the job's: the gateway's log names a turn's calls some
+ * seconds after they were answered.
  */
 export async function releaseTurnKey(
   ctx: ActionCtx,
@@ -678,9 +680,12 @@ export async function releaseTurnKey(
     status: 'completed' | 'failed' | 'cancelled';
     exitCode?: number;
     agentResultStatus?: string;
-    /** The harness's own token totals for the turn, booked alongside the
-     * gateway's spend figure. */
-    usageTotals?: { inputTokens: number; outputTokens: number };
+    /** What the harness said the turn used: booked only where neither the
+     * gateway nor the harness's own records say it better. */
+    streamed?: StreamedUsage;
+    /** The harness conversation the turn ran in, where the caller knows it.
+     * The op row usually names it already ({@link liveProgressSink}). */
+    conversationId?: string;
   },
 ): Promise<{ won: boolean; spentCents?: number }> {
   const { sessionId, execId } = args;
@@ -696,27 +701,30 @@ export async function releaseTurnKey(
   let spentCents: number | undefined;
   let pending = false;
   const mintedKeyId = op?.mintedKeyId;
+  const recordSpend = async (cents: number | null) => {
+    const recorded: unknown = await ctx.runMutation(
+      internal.sandbox.session_mutations.recordSessionOpSpend,
+      {
+        sessionId,
+        execId,
+        spentCents: cents,
+        ...(args.streamed !== undefined ? { streamed: args.streamed } : {}),
+        ...(args.conversationId !== undefined
+          ? { conversationId: args.conversationId }
+          : {}),
+      },
+    );
+    return recorded === 'pending' ? ('pending' as const) : ('booked' as const);
+  };
   if (mintedKeyId !== undefined) {
-    const outcome = await settleGatewayKey(
+    const outcome = await settleTurnKey(
       {
         spendSettled: op?.spendSettled === true,
         keyRevoked: op?.keyRevoked === true,
       },
       {
         readSpend: () => readVirtualKeySpend(mintedKeyId),
-        recordSpend: async (cents) => {
-          await ctx.runMutation(
-            internal.sandbox.session_mutations.recordSessionOpSpend,
-            {
-              sessionId,
-              execId,
-              spentCents: cents,
-              ...(args.usageTotals !== undefined
-                ? { usage: args.usageTotals }
-                : {}),
-            },
-          );
-        },
+        recordSpend,
         revokeKey: () => revokeVirtualKey(mintedKeyId),
         markKeyRevoked: async () => {
           await ctx.runMutation(
@@ -736,17 +744,9 @@ export async function releaseTurnKey(
   } else if (op?.budgetCents === 0 && op.spendSettled !== true) {
     // A subscription turn: no key to read a spend from. It cost the
     // organization nothing per call, and is booked as the request it was,
-    // with the tokens its harness reported — before the terminal stamp
-    // below closes a keyless op without a booking.
-    await ctx.runMutation(
-      internal.sandbox.session_mutations.recordSessionOpSpend,
-      {
-        sessionId,
-        execId,
-        spentCents: 0,
-        ...(args.usageTotals !== undefined ? { usage: args.usageTotals } : {}),
-      },
-    );
+    // with the tokens its harness's own records show — before the terminal
+    // stamp below closes a keyless op without a booking.
+    await recordSpend(0);
     spentCents = 0;
   }
   await ctx.runMutation(internal.sandbox.session_mutations.upsertSessionOp, {
@@ -1865,6 +1865,7 @@ export async function startWorkflowAgentTurnImpl(
         start: exec,
         onText: progress.onText,
         onTimeline: progress.onTimeline,
+        onConversation: progress.onConversation,
       });
       await progress.flush();
       await continueOrSettle(ctx, args, window);
@@ -2230,6 +2231,7 @@ export async function driveWorkflowAgentTurnImpl(
       harness: args.harness,
       onText: progress.onText,
       onTimeline: progress.onTimeline,
+      onConversation: progress.onConversation,
       ...(options.signal !== undefined && { signal: options.signal }),
       ...(args.spawnerOutageSince !== undefined && {
         spawnerOutageSince: args.spawnerOutageSince,
@@ -2609,6 +2611,7 @@ export async function resumeWorkflowAgentTurnWithAnswerImpl(
         start: exec,
         onText: progress.onText,
         onTimeline: progress.onTimeline,
+        onConversation: progress.onConversation,
       });
       await progress.flush();
       await continueOrSettle(ctx, keys, window);
@@ -2771,6 +2774,9 @@ export function liveProgressSink(
 ): {
   onText: (text: string) => void;
   onTimeline: (parts: HarnessTimelinePart[]) => void;
+  /** The harness named the conversation the turn runs in: kept on the op row
+   * at once, so a turn that is cancelled or lost is still counted. */
+  onConversation: (conversationId: string) => void;
   /** Await the writes queued so far — the settle path calls this before its
    * own op writes, so a late live flush cannot land after (and shrink) the
    * final transcript snapshot. */
@@ -2783,6 +2789,7 @@ export function liveProgressSink(
   type Patch = {
     progressText?: string;
     liveTimeline?: HarnessTimelinePart[];
+    usageConversationId?: string;
     lastEventAt: number;
   };
   let pending: Patch | undefined;
@@ -2853,6 +2860,7 @@ export function liveProgressSink(
   return {
     onText: (text) => write({ progressText: textTail(text) }),
     onTimeline: (liveTimeline) => write({ liveTimeline }),
+    onConversation: (usageConversationId) => write({ usageConversationId }),
     flush: async () => {
       flushing = true;
       endWait?.();
@@ -3006,6 +3014,10 @@ async function continueOrSettle(
       execId: args.execId,
       status: 'completed',
       agentResultStatus: 'awaiting_human',
+      ...streamedUsageOf(ended),
+      ...(askAgentSessionId !== undefined
+        ? { conversationId: askAgentSessionId }
+        : {}),
       ...(window.execResult?.exitCode != null
         ? { exitCode: window.execResult.exitCode }
         : {}),
@@ -3080,7 +3092,14 @@ async function continueOrSettle(
       text,
       files: [],
       ...(ended?.status !== undefined ? { status: ended.status } : {}),
-      ...(ended?.usageTotals !== undefined ? { usage: ended.usageTotals } : {}),
+      ...(ended?.usageTotals !== undefined
+        ? {
+            usage: {
+              inputTokens: ended.usageTotals.inputTokens,
+              outputTokens: ended.usageTotals.outputTokens,
+            },
+          }
+        : {}),
     },
     {
       ...(window.execResult?.exitCode != null
@@ -3091,6 +3110,10 @@ async function continueOrSettle(
         : {}),
       harvest: true,
       execExited: window.exited,
+      ...streamedUsageOf(ended),
+      ...(agentSessionId !== undefined
+        ? { conversationId: agentSessionId }
+        : {}),
     },
   );
 }
@@ -3112,6 +3135,9 @@ async function settleWorkflowAgentTurn(
     /** The turn's exec exited on its own before the settle, so the harvest
      * reads a box nothing is still writing to. */
     execExited?: boolean;
+    /** What the harness said the turn used, and in which conversation. */
+    streamed?: StreamedUsage;
+    conversationId?: string;
   } = {},
 ): Promise<void> {
   const release = await releaseTurnKey(ctx, {
@@ -3119,7 +3145,10 @@ async function settleWorkflowAgentTurn(
     sessionId: args.sessionId,
     execId: args.execId,
     status: result.errored ? 'failed' : 'completed',
-    ...(result.usage !== undefined ? { usageTotals: result.usage } : {}),
+    ...(opts.streamed !== undefined ? { streamed: opts.streamed } : {}),
+    ...(opts.conversationId !== undefined
+      ? { conversationId: opts.conversationId }
+      : {}),
     ...(opts.exitCode !== undefined ? { exitCode: opts.exitCode } : {}),
     ...(opts.agentResultStatus !== undefined
       ? { agentResultStatus: opts.agentResultStatus }

@@ -93,9 +93,6 @@ aria:
   mainNavigation: Navigation principale
   projectsNavigation: Navigation des projets
   automationsNavigation: Navigation des automatisations
-  sortAscending: trié par ordre croissant
-  sortDescending: trié par ordre décroissant
-  sortAvailable: tri disponible
 mentions:
   unresolvedTitle: Mention non reconnue
   unresolvedDescription:

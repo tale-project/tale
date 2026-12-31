@@ -125,13 +125,20 @@ export interface TurnUsage {
    * apart (Anthropic, at its cache-write price) — a share of `inputTokens`,
    * never of `cachedInputTokens`. */
   readonly cacheWriteInputTokens?: number;
+  /** The share of `cacheWriteInputTokens` kept for an hour, which Anthropic
+   * bills above the five-minute default. */
+  readonly cacheWrite1hInputTokens?: number;
   /** Output tokens the model spent reasoning ("thinking"), when the provider
-   * reports them separately (Anthropic bills thinking inside
-   * `output_tokens` and has no such count). */
+   * reports them separately — a share of `outputTokens`. */
   readonly reasoningTokens?: number;
-  /** Estimated cost in (fractional) US cents from the model's catalog
-   * pricing — the same figure the org usage ledger records. Absent when the
-   * catalog publishes no price. The external lane stamps `costEstimateUsd`
+  /** What the provider said a model round cost, in US dollars, when its
+   * usage frame reports a charge (OpenRouter, a gateway that prices its
+   * calls). On a round alone: the settled reply carries
+   * `costEstimateCents`. */
+  readonly chargedUsd?: number;
+  /** Cost in (fractional) US cents: what the provider reported it charged,
+   * else the tokens at the model's catalog price — the same figure the org
+   * usage ledger records. Absent when neither is known. The external lane stamps `costEstimateUsd`
    * (USD) instead; the frontend projection normalizes the two. */
   readonly costEstimateCents?: number;
   /** Wall-clock from turn start to the assistant message settling. */

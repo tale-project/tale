@@ -184,7 +184,7 @@ Check free space before deploying. The default floor is a twentieth of that disk
 
 ## Bifrost 2.2 → 2.8: a new model gateway asks for its setup token
 
-A release after 0.5.115 moves the model gateway (`sandbox-llm-gateway`) from Bifrost 2.2 to Bifrost 2.8; its release notes list the move. The new gateway migrates its store in place on its first start and keeps its providers, keys, budgets and admin account; there is nothing to do by hand. `tale deploy` takes a snapshot of the store first, as the next section describes, along with how to copy it yourself.
+A release after 0.5.117 moves the model gateway (`sandbox-llm-gateway`) from Bifrost 2.2 to Bifrost 2.8; its release notes list the move. The new gateway migrates its store in place on its first start and keeps its providers, keys, budgets and admin account; there is nothing to do by hand. `tale deploy` takes a snapshot of the store first, as the next section describes, along with how to copy it yourself.
 
 A gateway without an admin account now refuses every management call that lacks its setup token, reads included. The backend of the same release sends it; an older backend does not, and cannot set up a new, empty gateway of this release. Run the backend and the gateway from the same release.
 

@@ -2,6 +2,7 @@ import type { Sql } from 'postgres';
 import { z } from 'zod';
 
 import type { Json } from '../../lib/engine/core/types.ts';
+import { TITLE_AGENT_SLUG } from '../../lib/shared/constants/usage.ts';
 import { parseRunStarter } from '../../lib/shared/run-starter.ts';
 import {
   driveWorkflowAgentTurnImpl,
@@ -10,10 +11,7 @@ import {
   startWorkflowAgentTurnImpl,
 } from '../core/automations/agent_host.ts';
 import { stepRunImpl } from '../core/automations/stepper.ts';
-import {
-  generateThreadTitleImpl,
-  TITLE_AGENT_SLUG,
-} from '../core/chat/generate_title.ts';
+import { generateThreadTitleImpl } from '../core/chat/generate_title.ts';
 import {
   driveTaskAgentTurnImpl,
   startTaskAgentTurnImpl,
@@ -822,6 +820,11 @@ export function createTaskList(deps: TaskDeps): BackendTaskList {
         );
       }
       await recoverStuckRagIndexing(deps.sql);
+    },
+    'providers.refresh_model_prices': async () => {
+      const { refreshModelPrices } =
+        await import('../domains/providers/model-prices.ts');
+      await refreshModelPrices(deps.sql);
     },
     'knowledge.resume_usage_limited': async () => {
       const { requeueUsageLimitedFiles } =

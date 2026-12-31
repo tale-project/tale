@@ -17,6 +17,7 @@ A token bucket refills continuously up to its burst capacity. A short batch can 
 | Run starts, model-message sends, task starts and MCP executions | 20/minute | 40 | Key holder |
 | Settings changes over MCP (`apply_settings`) | 30/minute | 60 | Key holder |
 | Project upload handoff and file binding | 240/minute | 300 | Key holder |
+| Metrics reports as PDF (`GET /api/v1/metrics/report`), those from the app included | 10/minute | 10 | Key holder |
 | Failed API-key authentication | 20/minute | 40 | Source IP |
 | Self-registration of a coding agent with the sign-in server | 10/hour per source, 500/day for the deployment | None | Source IP, deployment |
 | Token requests the sign-in server refused | 20/minute | 40 | Source IP |

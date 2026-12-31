@@ -188,7 +188,7 @@ Prüfe den freien Speicherplatz vor der Bereitstellung. Standardmäßig bleibt e
 
 ## Bifrost 2.2 → 2.8: Ein neues Modell-Gateway verlangt sein Setup-Token
 
-Ein Release nach 0.5.115 stellt das Modell-Gateway (`sandbox-llm-gateway`) von Bifrost 2.2 auf Bifrost 2.8 um; seine Release Notes nennen den Wechsel. Das neue Gateway migriert seinen Speicher beim ersten Start an Ort und Stelle und behält Anbieter, Schlüssel, Budgets und Admin-Konto; von Hand ist nichts zu tun. `tale deploy` erstellt vorher einen Snapshot des Speichers. Der nächste Abschnitt beschreibt ihn und auch, wie du den Speicher selbst kopierst.
+Ein Release nach 0.5.117 stellt das Modell-Gateway (`sandbox-llm-gateway`) von Bifrost 2.2 auf Bifrost 2.8 um; seine Release Notes nennen den Wechsel. Das neue Gateway migriert seinen Speicher beim ersten Start an Ort und Stelle und behält Anbieter, Schlüssel, Budgets und Admin-Konto; von Hand ist nichts zu tun. `tale deploy` erstellt vorher einen Snapshot des Speichers. Der nächste Abschnitt beschreibt ihn und auch, wie du den Speicher selbst kopierst.
 
 Ein Gateway ohne Admin-Konto lehnt jetzt jeden Verwaltungsaufruf ohne sein Setup-Token ab, auch lesende. Das Backend desselben Releases sendet es; ein älteres Backend tut das nicht und kann ein neues, leeres Gateway dieses Releases nicht einrichten. Betreibe Backend und Gateway mit demselben Release.
 

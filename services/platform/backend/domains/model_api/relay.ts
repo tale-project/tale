@@ -3,6 +3,7 @@ import { Agent } from 'undici';
 import { estimateTokens, type TurnUsage } from '../../../lib/chat/types.ts';
 import { isRecord } from '../../../lib/utils/type-utils.ts';
 import {
+  readAnswerUsage,
   readEvent,
   type StreamDecodeState,
 } from '../../core/chat/stream_decode.ts';
@@ -255,39 +256,9 @@ function sanitizer({
 }
 
 function usageOf(usage: TurnUsage | undefined): ModelApiUsage | undefined {
-  return usage === undefined
-    ? undefined
-    : {
-        inputTokens: usage.inputTokens,
-        outputTokens: usage.outputTokens,
-        ...(usage.cachedInputTokens !== undefined
-          ? { cachedInputTokens: usage.cachedInputTokens }
-          : {}),
-      };
-}
-
-/** The usage a whole (non-streamed) answer reports, through the same
- * decoder a stream's events go through. */
-function answerUsage(
-  wire: ModelApiWire,
-  answer: Record<string, unknown>,
-): ModelApiUsage | undefined {
-  const state: StreamDecodeState = {
-    running: { input: 0, output: 0 },
-    drafts: new Map(),
-  };
-  if (wire === 'openai') {
-    return usageOf(readEvent('openai', answer, state).usage);
-  }
-  if (!isRecord(answer.usage)) return undefined;
-  readEvent('anthropic', { type: 'message_start', message: answer }, state);
-  return usageOf(
-    readEvent(
-      'anthropic',
-      { type: 'message_delta', usage: answer.usage },
-      state,
-    ).usage,
-  );
+  if (usage === undefined) return undefined;
+  const { totalTokens: _total, ...counts } = usage;
+  return counts;
 }
 
 /** The error an upstream refusal is relayed as: the vendor's message (the
@@ -838,7 +809,7 @@ export async function relayToGateway(args: RelayArgs): Promise<Response> {
       'The model gateway answered something that is not a JSON object.',
     );
   }
-  const usage = answerUsage(wire, answer);
+  const usage = usageOf(readAnswerUsage(wire, answer));
   if (typeof answer.model === 'string') answer.model = publicModel;
   withoutGatewayFields(answer);
   done({ status: 'completed', ...(usage !== undefined ? { usage } : {}) });

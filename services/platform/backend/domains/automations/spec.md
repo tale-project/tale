@@ -1141,8 +1141,9 @@ requesting a stop leaves that hold intact (`AUTO-R26`).
 - **Runs started on a task**: who can start the automation a task is bound to from the task,
   and that a task has one unfinished automation run at a time
   (`backend/domains/tasks/external-ref.ts`).
-- **Deleting a run, run retention, run lists and metrics** (`store.ts`, `metrics.ts`,
-  `backend/rest/v1-automations.ts`).
+- **Deleting a run, run retention and run lists** (`store.ts`,
+  `backend/rest/v1-automations.ts`). How runs are counted is the
+  [metrics spec](../metrics/spec.md).
 - **Package upload with its carried skills, managed configuration, and the builder and MCP
   doors** (`upload.ts`, `backend/core/automations/upload_impl.ts`, `managed-configuration.ts`,
   `dispatch-store.ts`, `backend/core/automations_builder/`, `backend/domains/mcp/`); the MCP

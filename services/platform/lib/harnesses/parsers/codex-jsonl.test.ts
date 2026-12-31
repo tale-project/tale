@@ -33,21 +33,46 @@ describe('codex-jsonl parser', () => {
       },
       { type: 'text', text: 'Done: printed hello-from-codex.' },
       {
-        type: 'usage',
-        inputTokens: 320,
-        outputTokens: 37,
-        cacheReadTokens: 60,
-      },
-      {
         type: 'turn-ended',
         status: 'completed',
         sessionId: '019f3b0c-4531-7313-877c-fd1078c809a4',
         finalText: 'Done: printed hello-from-codex.',
-        // Settlement books the terminal totals on vendor-direct subscriptions.
-        // Codex input_tokens already includes its cached_input_tokens.
-        usageTotals: { inputTokens: 320, outputTokens: 37 },
+        // The thread's count so far, a resumed one's earlier turns included:
+        // never the turn's own. input_tokens already includes the cached ones.
+        conversationUsage: [
+          { inputTokens: 320, cachedInputTokens: 60, outputTokens: 37 },
+        ],
       },
     ]);
+  });
+
+  it('reads the written and reasoned shares of a thread’s count', () => {
+    const events = collectEvents(
+      createParser('codex'),
+      `${JSON.stringify({
+        type: 'turn.completed',
+        usage: {
+          input_tokens: 4_000,
+          cached_input_tokens: 300,
+          cache_write_input_tokens: 30,
+          output_tokens: 440,
+          reasoning_output_tokens: 90,
+        },
+      })}\n`,
+    );
+    expect(events.at(-1)).toEqual({
+      type: 'turn-ended',
+      status: 'completed',
+      conversationUsage: [
+        {
+          inputTokens: 4_000,
+          cachedInputTokens: 300,
+          cacheWriteInputTokens: 30,
+          outputTokens: 440,
+          reasoningTokens: 90,
+        },
+      ],
+    });
   });
 
   it('parses the shell-turn identically when fed in 7-byte chunks', () => {

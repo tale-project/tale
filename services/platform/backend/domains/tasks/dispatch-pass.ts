@@ -33,6 +33,7 @@ import {
   PASS_LEASE_MS,
   passOutOfTime,
   planDispatch,
+  boardOrder,
   rankCandidates,
   startPacedUntil,
   type DispatchAgent,
@@ -138,6 +139,8 @@ export interface DispatchHeld {
   agentId: string | null;
   reason: string;
   retryAfter?: number;
+  /** A start of the task was refused: passes take it last for a while. */
+  refused?: boolean;
   role?: string;
   /** A source the pass skipped (`reason` `source_<why>`), or the board a
    * held task is on when it is not the dispatch's own. */
@@ -225,11 +228,14 @@ async function readDispatchFacts(
     organizationId: string;
     config: ProjectDispatch;
     boards: readonly DispatchBoard[];
+    /** The tasks whose start the last pass was refused. */
+    refusedLast: ReadonlySet<string>;
     now: number;
   },
 ): Promise<{
   agents: DispatchAgent[];
   candidates: DispatchCandidate[];
+  boardRuns: Map<string, number>;
   workerRoom: number;
   modelRamps: Map<string, DispatchModelRamp>;
 }> {
@@ -318,20 +324,48 @@ async function readDispatchFacts(
       );
     }
   }
-  // One order across every board: the column a task waits in (by its own
-  // board's preference), its priority, its place on its board and its age.
-  // A pass reads no more than it could start.
-  const ranked = rankCandidates(candidates, config.statuses).slice(
-    0,
-    CANDIDATES_PER_PASS,
-  );
-  return { agents, candidates: ranked, workerRoom, modelRamps };
+  // The boards share the workers, so a pass counts the runs on each one that
+  // take a worker, whichever agent's they are: a review takes one as a Coder
+  // does. A run parked for capacity takes none, nor does the standard agent's;
+  // a standing role's run works on the role's own task, not on the board.
+  const holding =
+    args.boards.length < 2
+      ? []
+      : await sql<{ projectId: string; live: number }[]>`
+          SELECT r.project_id AS "projectId", count(*)::int AS live
+          FROM app.project_agent_runs r
+          WHERE r.org_id = ${organizationId}
+            AND r.project_id = ANY(${args.boards.map((b) => b.projectId)})
+            AND NOT (r.task_id = ANY(${roleTasks}))
+            AND r.engine = 'harness'
+            AND (r.status = 'running'
+              OR (r.status = 'queued' AND r.waiting_for_capacity_at_ms IS NULL)
+              -- An armed automatic retry takes a worker again.
+              OR (r.status = 'failed'
+                AND r.auto_retry_armed_at_ms IS NOT NULL
+                AND r.auto_retry_refused_at_ms IS NULL
+                AND NOT EXISTS (
+                  SELECT 1 FROM app.project_agent_runs later
+                  WHERE later.task_id = r.task_id AND later.seq > r.seq
+                )))
+          GROUP BY r.project_id
+        `;
+  const boardRuns = new Map(holding.map((row) => [row.projectId, row.live]));
+  // One order across every board (`rankCandidates`). A pass reads no more
+  // than it could start, cut in that order: what it would start first.
+  const ranked = rankCandidates(
+    candidates,
+    config.statuses,
+    boardRuns,
+    args.refusedLast,
+  ).slice(0, CANDIDATES_PER_PASS);
+  return { agents, candidates: ranked, boardRuns, workerRoom, modelRamps };
 }
 
 /** The ready work of one board, best-ranked first: tasks in its columns
  * that its labels select, assigned to an agent of the pool (or nobody's,
- * when the pool takes unassigned work), with no live run, no armed retry
- * and no open blocker. */
+ * when the pool takes unassigned work), with no live run, no armed retry,
+ * no automation holding it and no open blocker. */
 async function readBoardCandidates(
   sql: Sql,
   args: {
@@ -393,6 +427,14 @@ async function readBoardCandidates(
                   SELECT 1 FROM app.project_agent_runs later
                   WHERE later.task_id = r.task_id AND later.seq > r.seq
                 )
+            )
+            -- A task an automation holds refuses every agent start.
+            AND NOT EXISTS (
+              SELECT 1 FROM app.automation_runs a
+              WHERE a.org_id = t.org_id
+                AND (a.project_id = t.project_id OR a.project_id IS NULL)
+                AND a.status IN ('queued', 'running', 'waiting', 'quarantined')
+                AND a.input -> 'task' ->> 'id' = t.id
             )
             AND NOT EXISTS (
               SELECT 1 FROM app.task_dependencies d
@@ -720,7 +762,7 @@ async function finishPass(
         ${args.passId}, ${args.organizationId}, ${args.projectId},
         ${args.trigger}, ${args.startedAt}, ${now}, ${args.occupied},
         ${args.capacity}, ${tx.json(toJson(args.result.started))},
-        ${tx.json(toJson(args.result.held.slice(0, HOLDS_RECORDED)))},
+        ${tx.json(toJson(refusalsFirst(args.result.held).slice(0, HOLDS_RECORDED)))},
         ${args.result.stop},
         ${args.admission === null ? null : tx.json(toJson(args.admission))},
         ${args.result.nextPassAt}
@@ -865,6 +907,7 @@ export async function startPicks(
         ...(outcome.retryAfter !== undefined
           ? { retryAfter: outcome.retryAfter }
           : {}),
+        refused: true,
       });
       continue;
     }
@@ -898,6 +941,59 @@ export async function startPicks(
     recheckIndex,
     hostEvidence,
   };
+}
+
+/** The holds as a pass records them: refused starts first, so that the cut
+ * to {@link HOLDS_RECORDED} never drops what the next pass reads. */
+export function refusalsFirst(held: readonly DispatchHeld[]): DispatchHeld[] {
+  return [
+    ...held.filter((one) => one.refused === true),
+    ...held.filter((one) => one.refused !== true),
+  ];
+}
+
+/** How long a refused start keeps its task behind all other work when it
+ * names no time to try again. */
+const REFUSAL_MEMORY_MS = 10 * 60_000;
+/** The longest a refusal can name: the task's hourly limit. */
+const REFUSAL_LONGEST_MS = 60 * 60_000;
+
+/** The tasks a recent pass was refused: still within the time the refusal
+ * named, or, naming none, within {@link REFUSAL_MEMORY_MS}. One pass alone
+ * would forget a task as soon as it was passed over, so two refused tasks
+ * could take turns holding the only free worker. */
+export function refusedTasks(
+  passes: readonly { startedAt: number; held: readonly DispatchHeld[] }[],
+  now: number,
+): Set<string> {
+  const refused = new Set<string>();
+  for (const pass of passes) {
+    for (const hold of pass.held) {
+      if (
+        hold.refused === true &&
+        hold.taskId !== null &&
+        (pass.startedAt > now - REFUSAL_MEMORY_MS ||
+          (hold.retryAfter ?? 0) > now)
+      ) {
+        refused.add(hold.taskId);
+      }
+    }
+  }
+  return refused;
+}
+
+async function readRefusedTasks(
+  sql: Sql,
+  projectId: string,
+  now: number,
+): Promise<Set<string>> {
+  const passes = await sql<{ startedAt: number; held: DispatchHeld[] }[]>`
+    SELECT started_at_ms::float8 AS "startedAt", held
+    FROM app.project_dispatch_passes
+    WHERE project_id = ${projectId}
+      AND started_at_ms > ${now - REFUSAL_LONGEST_MS}
+  `;
+  return refusedTasks(passes, now);
 }
 
 /** Run one pass of the project's dispatch. Null when another pass held the
@@ -1008,10 +1104,16 @@ export async function runDispatchPass(
       sources.filter((source) => source.skipped === null),
     );
     const boardIds = boards.map((board) => board.projectId);
+    const refusedLast = await readRefusedTasks(
+      sql,
+      input.projectId,
+      Date.now(),
+    );
     const facts = await readDispatchFacts(sql, {
       organizationId: input.organizationId,
       config,
       boards,
+      refusedLast,
       now: Date.now(),
     });
     // The gates: ready work a held gate governs waits, the rest goes on. A
@@ -1038,29 +1140,32 @@ export async function runDispatchPass(
       gates.filter((gate) =>
         gateGoverns(gate, gateLabelIds.get(gate.key) ?? [], labelIds),
       );
-    const gated = gateCandidates({
-      gates,
-      states: gateStates,
-      gateLabelIds,
-      candidates: facts.candidates,
-      now: Date.now(),
-    });
-    const open = gated.open;
-    const gatedCount = gated.held.length;
-    held.push(...gated.held);
     const labelsOf = new Map(
       facts.candidates.map((candidate) => [
         candidate.taskId,
         candidate.labelIds,
       ]),
     );
+    // Gates choose in the order of the boards, as they did before the boards
+    // shared the workers: a spaced gate's start goes to the best of its work.
+    const gated = gateCandidates({
+      gates,
+      states: gateStates,
+      gateLabelIds,
+      candidates: boardOrder(facts.candidates, config.statuses, refusedLast),
+      now: Date.now(),
+    });
     const plan = planDispatch({
       config,
       agents: facts.agents,
-      candidates: open,
+      candidates: gated.open,
+      boardRuns: facts.boardRuns,
+      refusedLast,
       workerRoom: facts.workerRoom,
       modelRamps: facts.modelRamps,
     });
+    const gatedCount = gated.held.length;
+    held.push(...gated.held);
     const boardOf = new Map(
       facts.candidates.map((candidate) => [
         candidate.taskId,
@@ -1117,7 +1222,17 @@ export async function runDispatchPass(
       },
     );
     started.push(...run.started);
-    held.push(...run.held);
+    // A task held in the first round may have started once a refusal freed
+    // a slot: it is then started, not held.
+    const startedTasks = new Set(run.started.map((start) => start.taskId));
+    held.splice(
+      0,
+      held.length,
+      ...held.filter(
+        (one) => one.taskId === null || !startedTasks.has(one.taskId),
+      ),
+      ...run.held,
+    );
     lastStartAt = run.lastStartAt;
     recheckIndex = run.recheckIndex;
     const { stop, nextPassAt, hostEvidence } = run;

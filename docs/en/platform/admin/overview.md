@@ -26,7 +26,8 @@ Owners and Admins manage organization settings. Developers can reach the technic
 | Limit usage, uploads, or retention | [Policies and limits](/platform/admin/governance/policies-and-limits) |
 | Filter messages and set organization instructions | [Guardrails](/platform/admin/governance/guardrails) |
 | Investigate actions or spending | [Audit logs](/platform/admin/governance/audit-logs) or [usage metrics](/platform/admin/governance/usage-analytics) |
-| Find failing chat replies, agent turns, or automation runs | [Operations metrics](/platform/admin/governance/operations-metrics) |
+| Find failing chat replies, agent runs, or automation runs | [Chat metrics](/platform/admin/governance/chat-metrics) or [runs and projects](/platform/admin/governance/operations-metrics) |
+| Report usage, cost, and results for a month or any other period | [Metrics](/platform/admin/governance/metrics) |
 | Recover retained data or preserve it against deletion | [Trash](/platform/admin/governance/trash) or [legal hold](/platform/admin/governance/legal-hold) |
 | Review an erasure request | [Data subject requests](/platform/admin/governance/data-subject-requests) |
 | Rename the organization, set its agents' default language, or delete it | [Organization settings](/platform/admin/organization) |

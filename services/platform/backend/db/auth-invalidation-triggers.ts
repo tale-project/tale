@@ -3,7 +3,7 @@ import type postgres from 'postgres';
 /**
  * The triggers that feed `app_realtime.auth_invalidations` (migration 0195)
  * from Better Auth's `session`, `user` and `member` tables, and from
- * `app.user_password_metadata` (migration 0247) — what lets an API process
+ * `app.user_password_metadata` (migration 0252) — what lets an API process
  * answer sessions, memberships and the state of a password from memory
  * (`auth/request-cache.ts`), which stays off while any of them is missing.
  *

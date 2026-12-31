@@ -62,6 +62,7 @@ import {
   saveProviderDefinition,
 } from './config';
 import { mayManageProviders, refreshProviderCatalogs } from './management.ts';
+import { modelPriceStatus, refreshModelPrices } from './model-prices.ts';
 
 /**
  * The body of a listing with a key the caller names: the provider — one the
@@ -495,6 +496,34 @@ export function createProviderSettingRoutes(deps: {
         orgSlug,
       }),
     });
+  });
+
+  /**
+   * Read the model prices again now, instead of at the next daily reading.
+   * One price list for the whole deployment, from public data: any
+   * organization's provider managers may ask, a few times an hour. Answers
+   * the prices in use afterwards, whether or not newer ones came.
+   */
+  app.post('/model-prices/refresh', async (c) => {
+    const denied = requireDeveloper(c);
+    if (denied) return denied;
+    try {
+      await checkUserRateLimit(
+        deps.sql,
+        'provider:price-refresh',
+        c.get('sessionBundle').user.id,
+      );
+    } catch (error) {
+      if (error instanceof RateLimitExceededError)
+        return rateLimitedResponse(c, error);
+      throw error;
+    }
+    const outcome = await refreshModelPrices(deps.sql, { manual: true });
+    if (outcome === 'off')
+      return c.json({ error: 'MODEL_PRICE_REFRESH_OFF' }, 409);
+    if (outcome === 'failed')
+      return c.json({ error: 'MODEL_PRICES_UNAVAILABLE' }, 502);
+    return c.json({ prices: await modelPriceStatus(deps.sql) });
   });
 
   app.get('/harness-status', async (c) => {

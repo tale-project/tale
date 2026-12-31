@@ -1,10 +1,8 @@
 # Static model catalog for the qwen connector — captured from
 # the live OpenRouter listing on 2026-07-21 (vendor-native ids; the
 # vendor publishes no usable public listing endpoint). Pricing is
-# cents per million tokens where the source published it.
-# Prompt-cache HIT prices (`cacheReadCentsPerMillion`) are 20% of the input rate:
-# Model Studio's implicit cache bills a hit at 20% of the standard input price
-# (alibabacloud.com/help/en/model-studio/context-cache, read 2026-09-20).
+# cents per million tokens, written by `bun run prices:update` from the vendor's
+# own endpoint on OpenRouter; never edit a price here by hand.
 - id: qwen3.7-plus
   provider: qwen
   tags:
@@ -17,9 +15,16 @@
   contextWindow: 1000000
   maxOutputTokens: 65536
   pricing:
-    inputCentsPerMillion: 32
-    outputCentsPerMillion: 128
-    cacheReadCentsPerMillion: 6.4
+    inputCentsPerMillion: 40
+    outputCentsPerMillion: 160
+    cacheReadCentsPerMillion: 8
+    cacheWriteCentsPerMillion: 50
+    tiers:
+      - abovePromptTokens: 256000
+        inputCentsPerMillion: 120
+        outputCentsPerMillion: 480
+        cacheReadCentsPerMillion: 24
+        cacheWriteCentsPerMillion: 150
 - id: qwen3.7-max
   provider: qwen
   tags:
@@ -34,6 +39,7 @@
     inputCentsPerMillion: 147.5
     outputCentsPerMillion: 442.5
     cacheReadCentsPerMillion: 29.5
+    cacheWriteCentsPerMillion: 184.375
 - id: qwen3.5-plus-20260420
   provider: qwen
   tags:
@@ -48,7 +54,14 @@
   pricing:
     inputCentsPerMillion: 30
     outputCentsPerMillion: 180
-    cacheReadCentsPerMillion: 6
+    cacheReadCentsPerMillion: 3
+    cacheWriteCentsPerMillion: 37.5
+    tiers:
+      - abovePromptTokens: 256000
+        inputCentsPerMillion: 37.5
+        outputCentsPerMillion: 225
+        cacheReadCentsPerMillion: 3.75
+        cacheWriteCentsPerMillion: 46.875
 - id: qwen3.6-flash
   provider: qwen
   tags:
@@ -61,6 +74,13 @@
   contextWindow: 1000000
   maxOutputTokens: 65536
   pricing:
-    inputCentsPerMillion: 18.75
-    outputCentsPerMillion: 112.5
-    cacheReadCentsPerMillion: 3.75
+    inputCentsPerMillion: 25
+    outputCentsPerMillion: 150
+    cacheReadCentsPerMillion: 2.5
+    cacheWriteCentsPerMillion: 31.25
+    tiers:
+      - abovePromptTokens: 256000
+        inputCentsPerMillion: 100
+        outputCentsPerMillion: 400
+        cacheReadCentsPerMillion: 10
+        cacheWriteCentsPerMillion: 125

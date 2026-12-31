@@ -46,6 +46,9 @@ export interface TaskPayloads {
   'watchdog.rag_indexing': Record<string, never>;
   /** Resume the knowledge work a usage limit parked, once it may run. */
   'knowledge.resume_usage_limited': Record<string, never>;
+  /** Read OpenRouter's model prices again once the last reading is a day
+   * old (`domains/providers/model-prices.ts`). */
+  'providers.refresh_model_prices': Record<string, never>;
   /** Fail erasure runs whose processor never finished. */
   'watchdog.erasures': Record<string, never>;
   /** Revoke sessions idle past their org's policy window. */
@@ -568,6 +571,8 @@ export const TASK_QUEUE_OPTIONS: Record<TaskIdentifier, TaskQueueOptions> = {
   'watchdog.transcriptions': { retryLimit: 1, expireInSeconds: 300 },
   'watchdog.rag_indexing': { retryLimit: 1, expireInSeconds: 600 },
   'knowledge.resume_usage_limited': { retryLimit: 1, expireInSeconds: 600 },
+  // A reading that failed is kept as such and tried again an hour later.
+  'providers.refresh_model_prices': { retryLimit: 0, expireInSeconds: 900 },
   'watchdog.erasures': { retryLimit: 1, expireInSeconds: 300 },
   'governance.revoke_idle_sessions': { retryLimit: 1, expireInSeconds: 300 },
   'tts.gc_chunks': { retryLimit: 1, expireInSeconds: 600 },

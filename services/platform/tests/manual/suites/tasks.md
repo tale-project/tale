@@ -396,8 +396,8 @@ the task's description: `e2e:make-file`, `e2e:make-spreadsheet` and
   path; when the run settles, **Deliverables** (`tasks.outputs.label`) lists `cover.png` (or the same name
   ending in .jpg or .webp, whichever format the model returned) and it opens
   as the image; on `/dashboard/{org}/settings/metrics/usage` the image model appears
-  under **Top models** (`analytics.usage.tables.topModels.title`) with one
-  request per image, and **Per-user usage** books it to the member who started
+  under **Models** (`metrics.usage.tabs.model.label`) with one
+  request per image, and **People** books it to the member who started
   the run, not to the task's creator — env-gated: mark **ENVIRONMENT** without
   a runnable harness and an image-capable credential.
 

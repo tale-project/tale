@@ -15,9 +15,8 @@
 # included — takes `reasoning_effort`. A `budget-tokens` knob would name a
 # parameter an OpenAI-compatible body cannot spell, and the pick would reach
 # the endpoint as nothing at all.
-# Prompt-cache prices (`cacheRead` = `pricing.input_cache_read`, `cacheWrite` =
-# `pricing.input_cache_write`) captured from the live listing on 2026-09-20; the
-# live fetch refreshes them the same way it refreshes the input/output pair.
+# Prices are the ones OpenRouter lists, written by `bun run prices:update`; the
+# live fetch refreshes them at run time.
 # `anthropic/claude-opus-5.5` and `anthropic/claude-fable-5.1` were captured
 # from the live listing on 2026-09-27. Neither model can turn thinking off, so
 # neither declares `reasoning.off`.
@@ -37,6 +36,7 @@
     outputCentsPerMillion: 1000
     cacheReadCentsPerMillion: 20
     cacheWriteCentsPerMillion: 250
+    cacheWrite1hCentsPerMillion: 400
 - id: anthropic/claude-fable-5
   provider: openrouter
   tags:
@@ -53,6 +53,7 @@
     outputCentsPerMillion: 5000
     cacheReadCentsPerMillion: 100
     cacheWriteCentsPerMillion: 1250
+    cacheWrite1hCentsPerMillion: 2000
 - id: anthropic/claude-fable-5.1
   provider: openrouter
   tags:
@@ -69,6 +70,7 @@
     outputCentsPerMillion: 5000
     cacheReadCentsPerMillion: 25
     cacheWriteCentsPerMillion: 1250
+    cacheWrite1hCentsPerMillion: 2000
 - id: anthropic/claude-opus-5.5
   provider: openrouter
   tags:
@@ -85,6 +87,7 @@
     outputCentsPerMillion: 2000
     cacheReadCentsPerMillion: 20
     cacheWriteCentsPerMillion: 500
+    cacheWrite1hCentsPerMillion: 800
 - id: openai/gpt-5.6-luna-pro
   provider: openrouter
   tags:
@@ -98,10 +101,16 @@
   contextWindow: 1050000
   maxOutputTokens: 128000
   pricing:
-    inputCentsPerMillion: 100
-    outputCentsPerMillion: 600
+    inputCentsPerMillion: 20
+    outputCentsPerMillion: 120
     cacheReadCentsPerMillion: 2
     cacheWriteCentsPerMillion: 25
+    tiers:
+      - abovePromptTokens: 272000
+        inputCentsPerMillion: 40
+        outputCentsPerMillion: 180
+        cacheReadCentsPerMillion: 4
+        cacheWriteCentsPerMillion: 50
 - id: openai/gpt-5.6-luna
   provider: openrouter
   tags:
@@ -115,10 +124,16 @@
   contextWindow: 1050000
   maxOutputTokens: 128000
   pricing:
-    inputCentsPerMillion: 100
-    outputCentsPerMillion: 600
+    inputCentsPerMillion: 20
+    outputCentsPerMillion: 120
     cacheReadCentsPerMillion: 2
     cacheWriteCentsPerMillion: 25
+    tiers:
+      - abovePromptTokens: 272000
+        inputCentsPerMillion: 40
+        outputCentsPerMillion: 180
+        cacheReadCentsPerMillion: 4
+        cacheWriteCentsPerMillion: 50
 - id: google/gemini-3.6-flash
   provider: openrouter
   tags:
@@ -132,10 +147,10 @@
   contextWindow: 1048576
   maxOutputTokens: 65536
   pricing:
-    inputCentsPerMillion: 150
-    outputCentsPerMillion: 750
+    inputCentsPerMillion: 75
+    outputCentsPerMillion: 375
     cacheReadCentsPerMillion: 7.5
-    cacheWriteCentsPerMillion: 4.1667
+    cacheWriteCentsPerMillion: 4.166667
 - id: google/gemini-3.5-flash-lite
   provider: openrouter
   tags:
@@ -152,7 +167,7 @@
     inputCentsPerMillion: 30
     outputCentsPerMillion: 250
     cacheReadCentsPerMillion: 3
-    cacheWriteCentsPerMillion: 8.3333
+    cacheWriteCentsPerMillion: 8.333333
 - id: x-ai/grok-4.5
   provider: openrouter
   tags:
@@ -168,6 +183,11 @@
     inputCentsPerMillion: 200
     outputCentsPerMillion: 600
     cacheReadCentsPerMillion: 30
+    tiers:
+      - abovePromptTokens: 200000
+        inputCentsPerMillion: 400
+        outputCentsPerMillion: 1200
+        cacheReadCentsPerMillion: 60
 - id: x-ai/grok-build-0.1
   provider: openrouter
   tags:
@@ -195,9 +215,9 @@
   contextWindow: 1048576
   maxOutputTokens: 384000
   pricing:
-    inputCentsPerMillion: 43.5
-    outputCentsPerMillion: 87
-    cacheReadCentsPerMillion: 3.5192
+    inputCentsPerMillion: 87.894
+    outputCentsPerMillion: 150.69
+    cacheReadCentsPerMillion: 20
 # DeepSeek-V4.1-Flash (2026-09-10), the aggregator's spelling of the vendor's
 # `deepseek-flash`: native image input, 1M context, 384K output. `off` is
 # carried over from the `deepseek/deepseek-v4-flash` probe of 2026-08-13 —
@@ -215,9 +235,9 @@
   contextWindow: 1048576
   maxOutputTokens: 384000
   pricing:
-    inputCentsPerMillion: 15
-    outputCentsPerMillion: 60
-    cacheReadCentsPerMillion: 0.3
+    inputCentsPerMillion: 5
+    outputCentsPerMillion: 24
+    cacheReadCentsPerMillion: 1.8
 - id: deepseek/deepseek-v4-flash
   provider: openrouter
   tags:
@@ -229,9 +249,9 @@
     off: none
   contextWindow: 1048576
   pricing:
-    inputCentsPerMillion: 9.38
-    outputCentsPerMillion: 18.76
-    cacheReadCentsPerMillion: 0.728
+    inputCentsPerMillion: 9
+    outputCentsPerMillion: 18
+    cacheReadCentsPerMillion: 1.8
 - id: qwen/qwen3.7-plus
   provider: openrouter
   tags:
@@ -249,6 +269,12 @@
     outputCentsPerMillion: 128
     cacheReadCentsPerMillion: 6.4
     cacheWriteCentsPerMillion: 40
+    tiers:
+      - abovePromptTokens: 256000
+        inputCentsPerMillion: 96
+        outputCentsPerMillion: 384
+        cacheReadCentsPerMillion: 19.2
+        cacheWriteCentsPerMillion: 120
 - id: qwen/qwen3.7-max
   provider: openrouter
   tags:
@@ -277,9 +303,9 @@
     off: none
   contextWindow: 1048576
   pricing:
-    inputCentsPerMillion: 300
-    outputCentsPerMillion: 1500
-    cacheReadCentsPerMillion: 17
+    inputCentsPerMillion: 19.2
+    outputCentsPerMillion: 1590
+    cacheReadCentsPerMillion: 18.2
 - id: moonshotai/kimi-k2.7-code
   provider: openrouter
   tags:
@@ -292,9 +318,9 @@
     off: minimal
   contextWindow: 262144
   pricing:
-    inputCentsPerMillion: 82
-    outputCentsPerMillion: 375
-    cacheReadCentsPerMillion: 18
+    inputCentsPerMillion: 63
+    outputCentsPerMillion: 350
+    cacheReadCentsPerMillion: 15
 - id: z-ai/glm-5.2
   provider: openrouter
   tags:
@@ -307,9 +333,9 @@
   contextWindow: 1048576
   maxOutputTokens: 131072
   pricing:
-    inputCentsPerMillion: 77.7
-    outputCentsPerMillion: 244.2
-    cacheReadCentsPerMillion: 12.064
+    inputCentsPerMillion: 62
+    outputCentsPerMillion: 242
+    cacheReadCentsPerMillion: 14
 - id: z-ai/glm-5.1
   provider: openrouter
   tags:
@@ -322,9 +348,9 @@
   contextWindow: 204800
   maxOutputTokens: 128000
   pricing:
-    inputCentsPerMillion: 96.6
-    outputCentsPerMillion: 303.6
-    cacheReadCentsPerMillion: 17.94
+    inputCentsPerMillion: 195
+    outputCentsPerMillion: 620
+    cacheReadCentsPerMillion: 31.2
 - id: mistralai/mistral-medium-3-5
   provider: openrouter
   tags:
@@ -364,8 +390,9 @@
   contextWindow: 1048576
   maxOutputTokens: 16384
   pricing:
-    inputCentsPerMillion: 20
-    outputCentsPerMillion: 80
+    inputCentsPerMillion: 35
+    outputCentsPerMillion: 100
+    cacheReadCentsPerMillion: 17
 - id: meta-llama/llama-4-scout
   provider: openrouter
   tags:

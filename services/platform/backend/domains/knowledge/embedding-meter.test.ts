@@ -34,6 +34,7 @@ const SUBJECT = {
 };
 const LEASE = {
   organizationId: 'org-1',
+  lane: 'embedding',
   sessionId: 'direct-call:embedding',
   execId: 'e1',
   subject: SUBJECT,

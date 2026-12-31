@@ -233,7 +233,7 @@ describe('each provider lists its own models in the catalog listing [PROV-R6]', 
   });
 });
 
-describe('a provider that shows a fallback list says so on its own entry [PROV-R7]', () => {
+describe('a provider that shows a fallback list says so on its own entry [PROV-R9]', () => {
   const UNREACHABLE = {
     error: expect.stringContaining('ENOTFOUND openrouter.ai'),
     errorCode: 'PROVIDER_CATALOG_UNREACHABLE',

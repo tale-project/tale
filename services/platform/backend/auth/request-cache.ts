@@ -26,7 +26,7 @@ import type { SessionBundle } from './session.ts';
  * long as nothing changed them:
  *
  * - A change reaches every process through `app_realtime.auth_invalidations`
- *   (migrations 0195 and 0247): triggers on Better Auth's `session`, `user`
+ *   (migrations 0195 and 0252): triggers on Better Auth's `session`, `user`
  *   and `member` tables and on `app.user_password_metadata` write a row for
  *   every change a cached copy must not outlive, whoever makes it, and each
  *   process reads the new rows five times a second. A process whose last good read is more than a second

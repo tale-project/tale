@@ -35,6 +35,10 @@ export const SCHEDULES: CronSchedule[] = [
   // automation use, nights, weekends) inserts hints on every write and
   // deletes none. This sweep keeps the hour's retention honest without one.
   { name: 'realtime.reclaim_outbox', cron: '*/10 * * * *' },
+  // Model prices older than a day are read from OpenRouter again. Asked
+  // every hour, so the reading falls where a deployment's first one did
+  // rather than at one minute for everybody, and a failed one is retried.
+  { name: 'providers.refresh_model_prices', cron: '47 * * * *' },
   // Automation schedule triggers fire at minute resolution; the liveness
   // sweep is the only wake source for a run whose scheduled resume was lost.
   { name: 'automation.trigger_scan', cron: '* * * * *' },
