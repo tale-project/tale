@@ -1,7 +1,11 @@
 import path from 'node:path';
 
 import { reloadedPackages } from '@tale/ui/testing/reloaded-packages';
-import { sharedWorkers, workerCount } from '@tale/ui/testing/shared-workers';
+import {
+  isolatesFiles,
+  sharedWorkers,
+  workerCount,
+} from '@tale/ui/testing/shared-workers';
 import { messageTopics } from '@tale/ui/vite/message-topics';
 import { yamlImports } from '@tale/ui/vite/yaml';
 import react from '@vitejs/plugin-react';
@@ -26,7 +30,7 @@ export default defineConfig({
     // A worker keeps jsdom and the packages it loaded and runs many files; the
     // first setup file resets it before each. A worker per file loaded them
     // 861 times over, half of the run.
-    isolate: false,
+    isolate: isolatesFiles(),
     pool: sharedWorkers('forks'),
     // Each worker holds a jsdom + axe + React heap of up to a gigabyte, so the
     // count is what bounds the memory of a wide machine.

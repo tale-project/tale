@@ -6,7 +6,7 @@ import { settleHeap } from './worker-heap';
  * Gives a Vitest file a worker as good as new. Name it as a project's first
  * setup file and turn `isolate` off:
  *
- *     isolate: false,
+ *     isolate: isolatesFiles(),
  *     pool: sharedWorkers('forks'),
  *     maxWorkers: workerCount(6),
  *     setupFiles: ['@tale/ui/testing/fresh-file', './tests/setup.ts'],

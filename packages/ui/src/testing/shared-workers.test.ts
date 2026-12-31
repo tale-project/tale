@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { runNestedVitest } from '@/tests/utils/nested-vitest';
 
-import { WorkerReuse, workerCount } from './shared-workers';
+import { isolatesFiles, WorkerReuse, workerCount } from './shared-workers';
 
 describe('workerCount', () => {
   const count = (
@@ -68,7 +68,11 @@ describe('WorkerReuse', () => {
  * Vitest does not use looks the same from here: every test passes, and the
  * workers grow until the run ends.
  */
-function workersOf(kind: 'forks' | 'threads', heapLimitMb: number): string[] {
+function workersOf(
+  kind: 'forks' | 'threads',
+  heapLimitMb: number,
+  isolate = '',
+): string[] {
   const files = Object.fromEntries(
     ['a', 'b', 'c', 'd', 'e', 'f'].map((name) => [
       `${name}.test.ts`,
@@ -80,7 +84,7 @@ it('reports', () => writeFileSync('reports/${name}', process.pid + ':' + threadI
     ]),
   );
   const { status, output, reports } = runNestedVitest(
-    `isolate: false, maxWorkers: 2, pool: sharedWorkers('${kind}', ${heapLimitMb})`,
+    `isolate: isolatesFiles({ env: { TALE_TEST_ISOLATE: '${isolate}' } }), maxWorkers: 2, pool: sharedWorkers('${kind}', ${heapLimitMb})`,
     files,
   );
   expect(status, output).toBe(0);
@@ -95,6 +99,23 @@ describe('sharedWorkers', () => {
     (kind) => {
       expect(new Set(workersOf(kind, 4_096)).size).toBeLessThanOrEqual(2);
       expect(new Set(workersOf(kind, 1)).size).toBe(6);
+      expect(new Set(workersOf(kind, 4_096, 'true')).size).toBe(6);
     },
   );
+});
+
+describe('isolatesFiles', () => {
+  const isolates = (value?: string) =>
+    isolatesFiles({ env: { TALE_TEST_ISOLATE: value } });
+
+  it('is off until the variable turns it on', () => {
+    expect(isolates()).toBe(false);
+    expect(isolates('')).toBe(false);
+    expect(isolates('false')).toBe(false);
+    expect(isolates('true')).toBe(true);
+  });
+
+  it('refuses a value that would leave it off unnoticed', () => {
+    expect(() => isolates('1')).toThrow('TALE_TEST_ISOLATE is "1"');
+  });
 });

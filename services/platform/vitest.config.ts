@@ -2,7 +2,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { reloadedPackages } from '@tale/ui/testing/reloaded-packages';
-import { sharedWorkers, workerCount } from '@tale/ui/testing/shared-workers';
+import {
+  isolatesFiles,
+  sharedWorkers,
+  workerCount,
+} from '@tale/ui/testing/shared-workers';
 import { messageTopics } from '@tale/ui/vite/message-topics';
 import { yamlImports } from '@tale/ui/vite/yaml';
 import {
@@ -70,7 +74,7 @@ const LOADED_WORKER_TIMEOUT_MS = 120_000;
  */
 const sharedWorker = {
   environment: 'node',
-  isolate: false,
+  isolate: isolatesFiles(),
   pool: sharedWorkers('forks'),
   setupFiles: ['@tale/ui/testing/fresh-file', './tests/setup-server.ts'],
   testTimeout: LOADED_WORKER_TIMEOUT_MS,
@@ -278,7 +282,7 @@ export default defineConfig(async (): Promise<ViteUserConfig> => ({
           // them. They load no module of ours, so there is none to reset.
           name: 'image',
           environment: 'node',
-          isolate: false,
+          isolate: isolatesFiles(),
           // Above the suites' own limit for a script that hangs.
           testTimeout: LOADED_WORKER_TIMEOUT_MS,
           include: IMAGE_GUARDS,
@@ -295,7 +299,7 @@ export default defineConfig(async (): Promise<ViteUserConfig> => ({
           // isolation would rebuild the shared scrubbers constantly. The
           // engine is pure; tests share no mutable state, so not even the
           // reset between files runs here.
-          isolate: false,
+          isolate: isolatesFiles(),
         },
       },
       ...(await browserProjects()),
