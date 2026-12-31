@@ -19,7 +19,7 @@ import type {
   HarnessExecFacts,
 } from '@tale/shared/schemas/providers';
 
-import { buildStdinUserMessage } from './parsers/claude-stream-json';
+import { buildStdinUserMessage } from './stdin-user-message';
 import type { HarnessExec, HarnessRunSpec } from './types';
 import { DEFAULT_MAX_TURNS } from './types';
 

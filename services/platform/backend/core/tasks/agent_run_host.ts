@@ -29,7 +29,7 @@ import {
   type TaskHandoff,
   type TaskRequester,
 } from '../../../lib/agent/task-brief';
-import { buildStdinUserMessage } from '../../../lib/harnesses/parsers/claude-stream-json';
+import { buildStdinUserMessage } from '../../../lib/harnesses/stdin-user-message';
 import {
   isHarnessSlug,
   type StreamedUsage,
