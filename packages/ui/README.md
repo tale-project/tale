@@ -149,6 +149,9 @@ Run that build with `bun --bun vite build` and import `@tale/ui/globals.css` in 
 stylesheet. Optional PWA and Storybook imports need the corresponding optional peers listed in
 `package.json`; a component consumer does not need to install the entire Storybook stack.
 
+A site that prerenders adds `serverBundleOnly()` from `@tale/ui/vite/server-bundle`: Vite copies
+`public/` into the server bundle too, where nothing reads it.
+
 ## Keep labels and documentation with their component
 
 Shared labels belong in `src/i18n/messages/{en,de,fr}.yml`, with sparse Swiss German overrides
