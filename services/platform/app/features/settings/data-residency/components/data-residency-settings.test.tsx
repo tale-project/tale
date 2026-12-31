@@ -1025,7 +1025,7 @@ describe('DataResidencySettings', () => {
       ),
     ).toBeInTheDocument();
     expect(capture.current?.isDirty).toBe(true);
-    expect(capture.current?.isValid).toBe(false);
+    await waitFor(() => expect(capture.current?.isValid).toBe(false));
     expect(
       within(section).getByRole('combobox', { name: 'Provider' }),
     ).not.toHaveAttribute('aria-invalid', 'true');
@@ -1117,7 +1117,7 @@ describe('DataResidencySettings', () => {
       ),
     ).toBeInTheDocument();
     expect(capture.current?.isDirty).toBe(true);
-    expect(capture.current?.isValid).toBe(false);
+    await waitFor(() => expect(capture.current?.isValid).toBe(false));
     await act(async () => {
       await expect(capture.current?.save()).rejects.toThrow(
         'VALIDATION_FAILED',
@@ -1152,7 +1152,7 @@ describe('DataResidencySettings', () => {
     fixtures.recommendationsRead = 'retrying';
     rerenderPage();
     expect(capture.current?.isDirty).toBe(true);
-    expect(capture.current?.isValid).toBe(false);
+    await waitFor(() => expect(capture.current?.isValid).toBe(false));
     expect(
       within(section).getByRole('combobox', { name: 'Provider' }),
     ).toHaveTextContent('deepseek');
@@ -1265,7 +1265,7 @@ describe('DataResidencySettings', () => {
       within(section).getByRole('spinbutton', { name: 'Vector width' }),
       '1024',
     );
-    expect(capture.current?.isValid).toBe(true);
+    await waitFor(() => expect(capture.current?.isValid).toBe(true));
 
     await act(async () => {
       await capture.current?.save();
@@ -1319,7 +1319,7 @@ describe('DataResidencySettings', () => {
     });
     await user.type(width, '1000');
 
-    expect(capture.current?.isValid).toBe(false);
+    await waitFor(() => expect(capture.current?.isValid).toBe(false));
     // The row's hint names the widths before anything is typed wrong.
     expect(
       within(section).getByText(
@@ -1329,7 +1329,7 @@ describe('DataResidencySettings', () => {
 
     await user.clear(width);
     await user.type(width, '1024');
-    expect(capture.current?.isValid).toBe(true);
+    await waitFor(() => expect(capture.current?.isValid).toBe(true));
   });
 
   it('refuses a shipped provider whose catalog could not be loaded', async () => {
@@ -1368,7 +1368,7 @@ describe('DataResidencySettings', () => {
         'The vercel-ai-gateway catalog could not be loaded. Refresh the catalogs under Settings → AI providers and try again.',
       ),
     ).toBeInTheDocument();
-    expect(capture.current?.isValid).toBe(false);
+    await waitFor(() => expect(capture.current?.isValid).toBe(false));
   });
 
   it('keeps the free tag field for an org-defined provider whose listing carries no embedding model', async () => {
@@ -1610,7 +1610,7 @@ describe('DataResidencySettings', () => {
     expect(
       within(section).queryByText(/Enter a supported vector width/),
     ).not.toBeInTheDocument();
-    expect(capture.current?.isValid).toBe(true);
+    await waitFor(() => expect(capture.current?.isValid).toBe(true));
 
     await act(async () => {
       await capture.current?.save();
@@ -1906,7 +1906,7 @@ describe('DataResidencySettings', () => {
     await user.click(screen.getByRole('option', { name: 'emb-beta' }));
     expect(await within(section).findByText(widthError)).toBeInTheDocument();
     expect(widthField()).toHaveValue(null);
-    expect(capture.current?.isValid).toBe(false);
+    await waitFor(() => expect(capture.current?.isValid).toBe(false));
 
     // Another provider reopens the emptied fields unjudged.
     await user.click(
@@ -1916,7 +1916,7 @@ describe('DataResidencySettings', () => {
     await waitFor(() =>
       expect(within(section).queryByText(widthError)).not.toBeInTheDocument(),
     );
-    expect(capture.current?.isValid).toBe(false);
+    await waitFor(() => expect(capture.current?.isValid).toBe(false));
 
     // Stating the width clears its error as it is typed, and Save turns on.
     await user.click(within(section).getByRole('combobox', { name: 'Model' }));
@@ -1967,7 +1967,7 @@ describe('DataResidencySettings', () => {
     expect(
       await within(section).findByText(/Enter a supported vector width/),
     ).toBeInTheDocument();
-    expect(capture.current?.isValid).toBe(false);
+    await waitFor(() => expect(capture.current?.isValid).toBe(false));
     expect(width).not.toHaveAttribute('placeholder');
   });
 

@@ -4,7 +4,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppError } from '@/lib/shared/errors/app-error';
 import { checkAccessibility } from '@/tests/utils/a11y';
 import { i18n } from '@/tests/utils/i18n-all-languages';
-import { act, cleanup, fireEvent, render, screen } from '@/tests/utils/render';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@/tests/utils/render';
 
 import { ProjectCreateFolderDialog } from './project-create-folder-dialog';
 
@@ -119,6 +126,7 @@ describe('ProjectCreateFolderDialog', () => {
       renderDialog();
       await submit(name);
 
+      await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
       expect(mockCreateFolder).toHaveBeenCalledWith({
         organizationId: 'org-1',
         name: stored,
@@ -129,7 +137,6 @@ describe('ProjectCreateFolderDialog', () => {
         title: 'Folder created',
         variant: 'success',
       });
-      expect(onOpenChange).toHaveBeenCalledWith(false);
     },
   );
 
@@ -151,10 +158,10 @@ describe('ProjectCreateFolderDialog', () => {
     expect(onOpenChange).not.toHaveBeenCalled();
 
     await submit('Reports 2027');
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
     expect(mockCreateFolder).toHaveBeenLastCalledWith(
       expect.objectContaining({ name: 'Reports 2027' }),
     );
-    expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
   it('passes axe with a refused name at the field', async () => {

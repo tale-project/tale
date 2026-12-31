@@ -5,6 +5,7 @@ import {
 } from '@tale/ui/editor';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, waitFor } from '@testing-library/react';
+import { useCallback } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { backendFetch } from '@/app/lib/backend/api-client';
@@ -45,6 +46,27 @@ vi.mock(
     },
   }),
 );
+
+// The real write queue, which also tells when a write joins it: a Save does so
+// once the form's check has answered, and nothing on the page shows that.
+const joinedQueue = vi.hoisted(() => vi.fn());
+vi.mock('../hooks/use-branding-write-queue', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('../hooks/use-branding-write-queue')>();
+  return {
+    ...actual,
+    useBrandingWriteQueue: () => {
+      const run = actual.useBrandingWriteQueue();
+      return useCallback(
+        <Result,>(write: () => Promise<Result>) => {
+          joinedQueue();
+          return run(write);
+        },
+        [run],
+      );
+    },
+  };
+});
 
 const images = [
   {
@@ -1159,6 +1181,8 @@ describe('Logo-derived favicon and an explicit favicon choice', () => {
       expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled(),
     );
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    // Behind the logo, the Save takes its place in the queue.
+    await waitFor(() => expect(joinedQueue).toHaveBeenCalledTimes(2));
     // The logo lands and queues its derivation behind the pending Save.
     await act(async () => logo.resolve());
     await waitFor(() =>
