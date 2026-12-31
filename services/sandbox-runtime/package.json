@@ -4,7 +4,7 @@
   "private": true,
   "description": "Tale sandbox runtime image — the persistent-session container (runnerd) that @tale/sandbox launches, plus the egress sidecar",
   "scripts": {
-    "docker:build": "docker build -t tale-sandbox-runtime -f services/sandbox-runtime/Dockerfile ../../",
+    "docker:build": "docker build -t tale-sandbox-runtime -f Dockerfile ../../",
     "logs": "docker compose logs -f sandbox-runtime",
     "shell": "docker compose run --rm --entrypoint sh sandbox-runtime"
   },

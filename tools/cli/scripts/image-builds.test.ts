@@ -255,6 +255,35 @@ describe('the packages of the workspace', () => {
   });
 });
 
+describe("a service's own docker:build", () => {
+  const manifestSchema = z.object({
+    scripts: z.record(z.string(), z.string()).optional(),
+  });
+  /** The Dockerfile the command names: it runs in the service's folder. */
+  function dockerfileOf(manifest: string): string | undefined {
+    const { scripts } = manifestSchema.parse(JSON.parse(read(manifest)));
+    const command = scripts?.['docker:build'] ?? '';
+    return /^docker build .*(?:-f|--file)[ =](\S+)/.exec(command)?.[1];
+  }
+
+  test('finds the Dockerfile from the folder it runs in', () => {
+    const named = [...new Bun.Glob('services/*/package.json').scanSync(root)]
+      .map((manifest) => ({ manifest, dockerfile: dockerfileOf(manifest) }))
+      .filter(({ dockerfile }) => dockerfile !== undefined);
+    expect(named.length).toBeGreaterThan(0);
+    expect(
+      named.filter(
+        ({ manifest, dockerfile = '' }) =>
+          !existsSync(join(root, manifest, '..', dockerfile)),
+      ),
+    ).toEqual([]);
+    expect(
+      dockerfileOf('tools/plop/templates/service/docker/package.json.hbs'),
+      'what `bun run gen service` writes',
+    ).toBe('Dockerfile');
+  });
+});
+
 describe('scripts/build-images.sh', () => {
   let directory: string;
 

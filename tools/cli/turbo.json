@@ -288,6 +288,7 @@
         "$TURBO_ROOT$/.github/release-candidate-contract.json",
         "$TURBO_ROOT$/packages/ui/bin/build-client.ts",
         "$TURBO_ROOT$/tools/plop/templates/service/docker/Dockerfile.hbs",
+        "$TURBO_ROOT$/tools/plop/templates/service/docker/package.json.hbs",
         "$TURBO_ROOT$/tools/plop/templates/service/react/Dockerfile.hbs",
         "$TURBO_ROOT$/tools/plop/templates/service/react/package.json.hbs",
         "$TURBO_ROOT$/renovate.json",

@@ -5,7 +5,7 @@
   "description": "Tale sandbox egress proxy — tinyproxy + IP-layer SSRF firewall",
   "scripts": {
     "serve": "docker compose up sandbox-egress",
-    "docker:build": "docker build -t tale-sandbox-egress -f services/sandbox-egress/Dockerfile ../../",
+    "docker:build": "docker build -t tale-sandbox-egress -f Dockerfile ../../",
     "logs": "docker compose logs -f sandbox-egress",
     "shell": "docker compose exec sandbox-egress sh"
   }

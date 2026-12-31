@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "serve": "docker compose up {{kebabCase name}}",
-    "docker:build": "docker build -t tale-{{kebabCase name}} -f services/{{kebabCase name}}/Dockerfile ../../",
+    "docker:build": "docker build -t tale-{{kebabCase name}} -f Dockerfile ../../",
     "logs": "docker compose logs -f {{kebabCase name}}",
     "shell": "docker compose exec {{kebabCase name}} sh"
   }
