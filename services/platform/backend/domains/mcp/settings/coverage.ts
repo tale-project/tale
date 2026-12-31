@@ -44,12 +44,13 @@ export const SETTINGS_PLANNED: Readonly<Partial<Record<SettingsArea, string>>> =
     'governance/data-subject-requests':
       'No kind files erasure requests or changes the request policy yet.',
     'governance/trash': 'No kind restores deleted items yet.',
-    'metrics/usage': 'No kind reads the usage figures yet.',
-    'metrics/feedback': 'No kind reads the feedback figures yet.',
-    'metrics/chat-health': 'No kind reads the chat health figures yet.',
-    'metrics/external-turns': 'No kind reads the external turn figures yet.',
-    'metrics/automations': 'No kind reads the automation figures yet.',
-    'metrics/projects': 'No kind reads the project figures yet.',
+    'metrics/overview': 'No kind reads the metrics yet; the REST API does.',
+    'metrics/usage': 'No kind reads the usage figures yet; the REST API does.',
+    'metrics/chats': 'No kind reads the chat figures yet; the REST API does.',
+    'metrics/runs':
+      'No kind reads the run figures yet; the REST API does, and get_automation_metrics reads the automations.',
+    'metrics/projects':
+      'No kind reads the project figures yet; the REST API does.',
     'api/rest':
       'No kind revokes API keys yet; a key is created in Tale, where it is shown once.',
     'api/webdav':

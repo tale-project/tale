@@ -21,6 +21,12 @@ hermes-agent 0.19.0):
     SDK's own SessionDB (state.db under HERMES_HOME, which lives in the
     standing session's HOME) and, on --resume, restores the stored
     conversation exactly the way the vendor CLI's own resume does.
+
+`tale-hermes-run --usage SESSION_ID` runs nothing: it prints, as one JSON
+line, what the calls of that conversation's latest run used. The platform asks
+once a run is over, since a stopped one could not say so itself, and names its
+age (`--since-ms`): a run that died before it began must not answer with the
+one before it.
 """
 
 from __future__ import annotations
@@ -29,10 +35,11 @@ import argparse
 import json
 import os
 import re
+import sqlite3
 import sys
 import time
 import traceback
-from contextlib import redirect_stdout
+from contextlib import closing, redirect_stdout
 from datetime import datetime, timezone
 from typing import Any
 
@@ -118,6 +125,162 @@ def failure_message(result: dict[str, Any]) -> str | None:
     return None
 
 
+# The counts of the SDK's per-model accounting, by the name a run's usage gives
+# them. `input` is the uncached remainder, as the SDK keeps it.
+USAGE_COLUMNS = {
+    "input": "input_tokens",
+    "cache_read": "cache_read_tokens",
+    "cache_write": "cache_write_tokens",
+    "output": "output_tokens",
+    "reasoning": "reasoning_tokens",
+}
+
+# The sessions one conversation consists of: the given one, the ones it was
+# compressed out of, and every subagent's below any of them.
+CONVERSATION_SQL = """
+WITH RECURSIVE
+  upward(id) AS (
+    SELECT ?
+    UNION
+    SELECT sessions.parent_session_id FROM sessions
+    JOIN upward ON sessions.id = upward.id
+    WHERE sessions.parent_session_id IS NOT NULL
+  ),
+  conversation(id) AS (
+    SELECT id FROM upward
+    UNION
+    SELECT sessions.id FROM sessions
+    JOIN conversation ON sessions.parent_session_id = conversation.id
+  )
+"""
+
+ModelTokens = dict[str, dict[str, int]]
+
+
+def state_path() -> str | None:
+    """The SDK's state.db, or None where it keeps none."""
+    try:
+        from hermes_state import DEFAULT_DB_PATH
+    except ImportError:
+        return None
+    path = str(DEFAULT_DB_PATH)
+    return path if os.path.exists(path) else None
+
+
+def conversation_usage(session_id: str) -> tuple[ModelTokens, list[str]] | None:
+    """What every model call of a conversation has used so far, per model —
+    the SDK books each one as it completes, its subagents' and its side calls
+    (a title, a compression) included — and the sessions the given one came
+    out of. None when that accounting cannot be read."""
+    path = state_path()
+    if path is None:
+        return None
+    sums = ", ".join(f"sum({column})" for column in USAGE_COLUMNS.values())
+    try:
+        with closing(sqlite3.connect(path, timeout=5)) as db:
+            rows = db.execute(
+                f"{CONVERSATION_SQL} SELECT model, {sums} FROM session_model_usage"
+                " WHERE session_id IN (SELECT id FROM conversation) GROUP BY model",
+                (session_id,),
+            ).fetchall()
+            lineage = db.execute(
+                f"{CONVERSATION_SQL} SELECT id FROM upward", (session_id,)
+            ).fetchall()
+    except sqlite3.Error as exc:
+        warn(f"the SDK's token accounting cannot be read: {exc}")
+        return None
+    return (
+        {row[0]: dict(zip(USAGE_COLUMNS, map(int, row[1:]))) for row in rows},
+        [row[0] for row in lineage],
+    )
+
+
+def usage_mark(session_id: str) -> str | None:
+    """Where a run notes what its conversation had used before it."""
+    path = state_path()
+    if path is None or re.fullmatch(r"[\w.-]+", session_id) is None:
+        return None
+    return os.path.join(os.path.dirname(path), "tale-usage", f"{session_id}.json")
+
+
+def mark_usage(session_id: str) -> bool:
+    """Note what the conversation has used before this run, so that the run's
+    own calls can be told from it, now or once the run was stopped."""
+    mark = usage_mark(session_id)
+    known = conversation_usage(session_id)
+    if mark is None or known is None:
+        return False
+    try:
+        os.makedirs(os.path.dirname(mark), exist_ok=True)
+        with open(f"{mark}.new", "w", encoding="utf-8") as file:
+            json.dump({"started": time.time(), "models": known[0]}, file)
+        os.replace(f"{mark}.new", mark)
+    except OSError as exc:
+        warn(f"cannot note the conversation's usage before this run: {exc}")
+        return False
+    return True
+
+
+def usage_since_mark(
+    session_id: str, not_before: float = 0
+) -> list[dict[str, Any]] | None:
+    """What the latest run of a conversation used, per model. None when no run
+    noted where it began, or the latest one that did is older than asked."""
+    known = conversation_usage(session_id)
+    if known is None:
+        return None
+    totals, lineage = known
+    marks = []
+    for ancestor in lineage:
+        mark = usage_mark(ancestor)
+        if mark is None or not os.path.exists(mark):
+            continue
+        try:
+            with open(mark, encoding="utf-8") as file:
+                note = json.load(file)
+            marks.append((float(note["started"]), dict(note["models"])))
+        except (OSError, ValueError, TypeError, KeyError) as exc:
+            warn(f"cannot read {mark}: {exc}")
+    if not marks:
+        return None
+    # A run that compressed its conversation noted it under the name it had.
+    started, before = max(marks, key=lambda mark: mark[0])
+    if started < not_before:
+        return None
+    used = []
+    for model, counts in totals.items():
+        earlier = before.get(model, {})
+        rest = {name: max(0, n - earlier.get(name, 0)) for name, n in counts.items()}
+        if any(rest.values()):
+            used.append({"model": model, **rest})
+    return used
+
+
+def run_usage(agent: Any) -> dict[str, Any] | None:
+    """The tokens this run's model calls used: by the SDK's own accounting,
+    else by its agent's counters, which leave out subagents and side calls
+    (they are fresh for every AIAgent, so a resumed conversation counts this
+    turn alone). None when the SDK counted nothing."""
+    session_id = getattr(agent, "session_id", None)
+    models = usage_since_mark(session_id) if isinstance(session_id, str) else None
+    if models:
+        total = {name: sum(used[name] for used in models) for name in USAGE_COLUMNS}
+        return {**total, "models": models}
+
+    def count(name: str) -> int:
+        value = getattr(agent, name, 0)
+        return int(value) if isinstance(value, (int, float)) and value > 0 else 0
+
+    usage = {
+        "input": count("session_input_tokens"),
+        "cache_read": count("session_cache_read_tokens"),
+        "cache_write": count("session_cache_write_tokens"),
+        "output": count("session_output_tokens"),
+        "reasoning": count("session_reasoning_tokens"),
+    }
+    return usage if any(usage.values()) else None
+
+
 def open_session_store() -> Any | None:
     """The SDK's own session store. Best-effort: a turn without persistence
     still runs (and says so), it just cannot be resumed later."""
@@ -171,7 +334,18 @@ def main() -> int:
     parser.add_argument("--resume")
     parser.add_argument("--max-turns", type=int, default=90)
     parser.add_argument("--workdir", default="/user/workspace")
+    parser.add_argument("--usage", metavar="SESSION_ID")
+    parser.add_argument("--since-ms", type=int)
     args = parser.parse_args()
+
+    if args.usage is not None:
+        age = args.since_ms
+        not_before = time.time() - age / 1000 if age is not None else 0
+        used = usage_since_mark(args.usage, not_before)
+        if used is None:
+            return 3
+        EVENT_OUTPUT.write(json.dumps({"models": used}, ensure_ascii=False) + "\n")
+        return 0
 
     payload = read_stdin_payload()
     if payload is None:
@@ -287,13 +461,27 @@ def main() -> int:
         return 1
 
     ensure_run_start()
+    own_id = getattr(agent, "session_id", None)
+    if isinstance(own_id, str) and session_db is not None and mark_usage(own_id):
+        # Not (yet) a conversation to resume: only where its calls are booked,
+        # for whoever counts them if this run is stopped.
+        emit({"type": "usage_session", "session_id": own_id})
 
     try:
         result = agent.run_conversation(
             user_message=prompt, conversation_history=conversation_history
         )
     except Exception as exc:
-        emit({"type": "run_end", "status": "error", "error": str(exc)})
+        failed: dict[str, Any] = {
+            "type": "run_end",
+            "status": "error",
+            "error": str(exc),
+        }
+        # The calls before the failure were made, and billed.
+        usage = run_usage(agent)
+        if usage is not None:
+            failed["usage"] = usage
+        emit(failed)
         traceback.print_exc(file=sys.stderr)
         return 1
 
@@ -301,6 +489,7 @@ def main() -> int:
         result = {"final_response": str(result) if result is not None else ""}
     final_text = (result.get("final_response") or "").strip()
     sid = getattr(agent, "session_id", None) or session_id
+    usage = run_usage(agent)
 
     if sid:
         emit({"type": "session_id", "session_id": sid})
@@ -318,6 +507,8 @@ def main() -> int:
         }
         if final_text:
             event["final_text"] = final_text
+        if usage is not None:
+            event["usage"] = usage
         status = api_error_status(result, failure)
         if status is not None:
             event["api_error_status"] = status
@@ -327,14 +518,15 @@ def main() -> int:
     if final_text:
         emit({"type": "assistant_message", "text": final_text})
 
-    emit(
-        {
-            "type": "run_end",
-            "status": "ok",
-            "session_id": sid,
-            "final_text": final_text,
-        }
-    )
+    done: dict[str, Any] = {
+        "type": "run_end",
+        "status": "ok",
+        "session_id": sid,
+        "final_text": final_text,
+    }
+    if usage is not None:
+        done["usage"] = usage
+    emit(done)
     return 0
 
 

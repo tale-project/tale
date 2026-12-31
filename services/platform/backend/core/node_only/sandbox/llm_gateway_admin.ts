@@ -12,7 +12,7 @@
 //     per request through the model endpoints for API keys, which reuses
 //     what this process verified moments ago (GatewayReuseOptions),
 //   - revokes the key at session destroy,
-//   - reads per-key spend for the usage ledger.
+//   - reads per-key spend, and the calls behind it, for the usage ledger.
 //
 // Raw provider API keys + the admin password are Tier-0 secrets — they live
 // only in the platform and in the gateway, never in the sandbox.
@@ -40,6 +40,7 @@ import { createHash } from 'node:crypto';
 import { isIP } from 'node:net';
 
 import { isMetadataAddress, isPrivateIp } from '@tale/shared/net/private-ip';
+import type { ModelPricing } from '@tale/shared/schemas/providers';
 
 import {
   checkProviderHostPolicy,
@@ -47,6 +48,7 @@ import {
 } from '../../../../lib/net/host-policy';
 import { resolveHostAddresses } from '../../../../lib/net/safe-fetch';
 import { AppError } from '../../../../lib/shared/errors/app-error';
+import type { TokenCounts } from '../../../../lib/shared/pricing/token-cost';
 import { providerAttributionHeaders } from '../../../../lib/shared/providers/attribution';
 import { isStandardGatewayProvider } from '../../../../lib/shared/providers/gateway_standard_providers';
 import { getString, isRecord } from '../../../../lib/utils/type-utils';
@@ -242,12 +244,13 @@ function gatewayProviderPool(custom: boolean): GatewayProviderPool {
 
 /** How many days the gateway keeps its request log (`log_retention_days`):
  * one row per model call with its model, tokens, cost and timing, never a
- * prompt or an answer (`disable_content_logging`). Nothing in Tale reads that
- * log — spend, budgets and usage come from each virtual key's budget counters
- * (readVirtualKeySpend), which the gateway keeps in its config store — so it
- * only serves an operator debugging recent traffic, and every day kept is
- * disk on the gateway's volume. The gateway refuses a value below 1.
- * Operator-tunable (`SANDBOX_LLM_GATEWAY_LOG_RETENTION_DAYS`); the gateway
+ * prompt or an answer (`disable_content_logging`). A turn's settlement reads
+ * its calls there within minutes of its end (readGatewayCalls) — spend and
+ * budgets come from each virtual key's budget counters (readVirtualKeySpend),
+ * which the gateway keeps in its config store — so beyond that the log only
+ * serves a settlement held up by an outage and an operator debugging recent
+ * traffic, and every day kept is disk on the gateway's volume. The gateway
+ * refuses a value below 1. Operator-tunable (`SANDBOX_LLM_GATEWAY_LOG_RETENTION_DAYS`); the gateway
  * reads the stored value when it starts, so a change applies from its next
  * start. */
 const LOG_RETENTION_DAYS = 3;
@@ -414,6 +417,18 @@ function customGatewayProviderName(
     /\//g,
     '_',
   );
+}
+
+/** The provider a gateway record serves: a standard record carries the
+ * provider's own name, a custom one names the organization, the provider and
+ * the model ({@link customGatewayProviderName}). */
+export function gatewayRecordProvider(
+  organizationId: string,
+  record: string,
+): string {
+  const own = `${organizationId}__`;
+  if (!record.startsWith(own)) return record;
+  return record.slice(own.length).split('__')[0] ?? record;
 }
 
 export interface GatewayRouting {
@@ -867,6 +882,110 @@ export async function readVirtualKeySpend(
   return { status: 'ok', cents: Math.max(...usages) * 100 };
 }
 
+/** One model call as the gateway metered it. */
+export interface GatewayCall extends TokenCounts {
+  /** The gateway record that served it, and the model as the record names it
+   * ({@link gatewayRecordProvider} says whose record it is). */
+  record: string;
+  model: string;
+  /** What it cost: the provider's own charge where it reports one
+   * (OpenRouter), else the tokens at the price the platform pushed. */
+  costCents: number;
+}
+
+export type GatewayCallsReading =
+  | { status: 'ok'; calls: GatewayCall[] }
+  /** The gateway keeps no log a caller can read: switched off, or a gateway
+   * without one. Asking again gets the same answer. */
+  | { status: 'unsupported' }
+  /** The gateway could not answer: try again later. */
+  | { status: 'unavailable' };
+
+/** The most rows the gateway answers in one page. */
+const CALL_LOG_PAGE = 1000;
+/** Pages read before a turn's log is given up on: a hundred thousand calls. */
+const CALL_LOG_MAX_PAGES = 100;
+
+function gatewayCallOf(row: unknown): GatewayCall | undefined {
+  if (!isRecord(row) || !isRecord(row.token_usage)) return undefined;
+  const usage = row.token_usage;
+  const record = getString(row, 'provider');
+  const model = getString(row, 'model');
+  if (record === undefined || model === undefined) return undefined;
+  const count = (from: unknown, key: string): number => {
+    const value = isRecord(from) ? from[key] : undefined;
+    return typeof value === 'number' && value > 0 ? value : 0;
+  };
+  const input = usage.prompt_tokens_details;
+  const cached = count(input, 'cached_read_tokens');
+  const written = count(input, 'cached_write_tokens');
+  const hour = count(
+    isRecord(input) ? input.cached_write_token_details : undefined,
+    'cached_write_tokens_1h',
+  );
+  const reasoning = count(usage.completion_tokens_details, 'reasoning_tokens');
+  return {
+    record,
+    model,
+    costCents: count(row, 'cost') * 100,
+    inputTokens: count(usage, 'prompt_tokens'),
+    outputTokens: count(usage, 'completion_tokens'),
+    ...(cached > 0 ? { cachedInputTokens: cached } : {}),
+    ...(written > 0 ? { cacheWriteInputTokens: written } : {}),
+    ...(hour > 0 ? { cacheWrite1hInputTokens: hour } : {}),
+    ...(reasoning > 0 ? { reasoningTokens: reasoning } : {}),
+  };
+}
+
+/**
+ * Every model call made with a virtual key, from the gateway's request log
+ * (`GET /api/logs`): the exact tokens the vendor reported for each, whichever
+ * harness made it and however it accounts for its own calls — subagents,
+ * compactions and a vision model's reads included. What a turn's booking is
+ * made from; the key's budget counter stays the authority on its spend.
+ *
+ * Two facts of the pinned gateway shape the callers: a call's row is written
+ * some seconds after its answer (up to nine observed), and the rows stay when
+ * the key is deleted — so a turn's key is revoked at once and its calls are
+ * read a little later. A call its caller left mid-answer stands there with
+ * what the vendor had reported by then: an Anthropic stream opens with its
+ * input, an OpenAI-compatible one says nothing before its end, and such a
+ * row has no tokens to count.
+ */
+export async function readGatewayCalls(
+  keyId: string,
+): Promise<GatewayCallsReading> {
+  const calls: GatewayCall[] = [];
+  let offset = 0;
+  for (let page = 0; page < CALL_LOG_MAX_PAGES; page += 1) {
+    const res = await managementFetch(
+      `/api/logs?virtual_key_ids=${encodeURIComponent(keyId)}&limit=${CALL_LOG_PAGE}&offset=${offset}&sort_by=timestamp&order=asc`,
+    );
+    if (res.status >= 500 || res.status === 429) {
+      console.warn(
+        `[llm-gateway] call log read failed (${res.status}) for key ${keyId}`,
+      );
+      return { status: 'unavailable' };
+    }
+    if (!res.ok) return { status: 'unsupported' };
+    const body: unknown = await res.json().catch(() => undefined);
+    const rows = isRecord(body) ? body.logs : undefined;
+    if (!Array.isArray(rows)) return { status: 'unsupported' };
+    calls.push(
+      ...rows.flatMap((row) => {
+        const call = gatewayCallOf(row);
+        return call === undefined ? [] : [call];
+      }),
+    );
+    offset += rows.length;
+    if (rows.length < CALL_LOG_PAGE) return { status: 'ok', calls };
+  }
+  console.warn(
+    `[llm-gateway] key ${keyId} made more than ${offset} calls; its log is not read further`,
+  );
+  return { status: 'unsupported' };
+}
+
 /** The price the gateway should bill one model at, in the catalog's unit
  * (cents per million tokens). */
 export interface ModelPricingOverride {
@@ -884,6 +1003,10 @@ export interface ModelPricingOverride {
   /** The vendor's prompt-cache WRITE price (Anthropic-style cache creation).
    * Absent ⇒ the input rate, which is what most vendors charge a write. */
   cacheWriteCentsPerMillion?: number;
+  /** The price of a write kept for an hour, where the vendor prices it. */
+  cacheWrite1hCentsPerMillion?: number;
+  /** The dearer prices of a long prompt. */
+  tiers?: ModelPricing['tiers'];
 }
 
 /** Request kinds a sandbox harness turn bills under (stream variants ride
@@ -924,43 +1047,58 @@ interface GatewayPricingOverride {
   pricing_patch?: unknown;
 }
 
+/** The prompt lengths the gateway prices apart, and how it spells them. Any
+ * other threshold has no field there: its calls are metered at the base price,
+ * and corrected when they are booked (`domains/sandbox/turn-usage.ts`). */
+const GATEWAY_TIER_SUFFIX: Readonly<Record<number, string>> = {
+  200_000: '_above_200k_tokens',
+  272_000: '_above_272k_tokens',
+};
+
+const PRICE_FIELDS = [
+  ['inputCentsPerMillion', 'input_cost_per_token'],
+  ['outputCentsPerMillion', 'output_cost_per_token'],
+  ['cacheReadCentsPerMillion', 'cache_read_input_token_cost'],
+  ['cacheWriteCentsPerMillion', 'cache_creation_input_token_cost'],
+] as const;
+const HOUR_WRITE_FIELD = 'cache_creation_input_token_cost_above_1hr';
+
+/** Every field a patch of ours may carry. */
+const PRICING_PATCH_FIELDS: readonly string[] = [
+  ...PRICE_FIELDS.map(([, field]) => field),
+  HOUR_WRITE_FIELD,
+  ...Object.values(GATEWAY_TIER_SUFFIX).flatMap((suffix) =>
+    PRICE_FIELDS.map(([, field]) => `${field}${suffix}`),
+  ),
+];
+
 /** The gateway's pricing patch for one model: dollars per token, and only
  * the fields the catalog prices — the gateway applies a patch field by field
  * over its datasheet row, so an absent cache price leaves the row's own (or
  * its input-rate fallback), never a zero. */
-interface GatewayPricingPatch {
-  input_cost_per_token: number;
-  output_cost_per_token: number;
-  cache_read_input_token_cost?: number;
-  cache_creation_input_token_cost?: number;
-}
-
-const PRICING_PATCH_FIELDS = [
-  'input_cost_per_token',
-  'output_cost_per_token',
-  'cache_read_input_token_cost',
-  'cache_creation_input_token_cost',
-] as const satisfies readonly (keyof GatewayPricingPatch)[];
+type GatewayPricingPatch = Readonly<Record<string, number>>;
 
 function pricingPatchOf(override: ModelPricingOverride): GatewayPricingPatch {
-  return {
-    input_cost_per_token: dollarsPerToken(override.inputCentsPerMillion),
-    output_cost_per_token: dollarsPerToken(override.outputCentsPerMillion),
-    ...(override.cacheReadCentsPerMillion !== undefined
-      ? {
-          cache_read_input_token_cost: dollarsPerToken(
-            override.cacheReadCentsPerMillion,
-          ),
-        }
-      : {}),
-    ...(override.cacheWriteCentsPerMillion !== undefined
-      ? {
-          cache_creation_input_token_cost: dollarsPerToken(
-            override.cacheWriteCentsPerMillion,
-          ),
-        }
-      : {}),
-  };
+  const patch: Record<string, number> = {};
+  for (const [price, field] of PRICE_FIELDS) {
+    const cents = override[price];
+    if (cents !== undefined) patch[field] = dollarsPerToken(cents);
+  }
+  if (override.cacheWrite1hCentsPerMillion !== undefined) {
+    patch[HOUR_WRITE_FIELD] = dollarsPerToken(
+      override.cacheWrite1hCentsPerMillion,
+    );
+  }
+  for (const tier of override.tiers ?? []) {
+    const suffix = GATEWAY_TIER_SUFFIX[tier.abovePromptTokens];
+    if (suffix === undefined) continue;
+    for (const [price, field] of PRICE_FIELDS) {
+      const cents = tier[price];
+      if (cents !== undefined)
+        patch[`${field}${suffix}`] = dollarsPerToken(cents);
+    }
+  }
+  return patch;
 }
 
 /** Whether the gateway's stored patch already prices at `patch` — every
@@ -2256,8 +2394,8 @@ async function verifyGatewayConfig(): Promise<void> {
     // The gateway's request log would otherwise keep every prompt and
     // answer — agent turns and model-endpoint calls alike — for its
     // retention window, outside the organization's retention policy and
-    // erasure. Tale never reads that log: spend is read from each virtual
-    // key's usage, which the governance plugin keeps without content.
+    // erasure. A settlement reads the calls' token counts and costs there,
+    // which the gateway logs with or without the content.
     disable_content_logging: true,
     // With it on, the gateway answers a request that finds a provider
     // record's queue full with a 503 "request dropped: queue is full". Each

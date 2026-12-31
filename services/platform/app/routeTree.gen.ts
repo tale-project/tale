@@ -84,9 +84,12 @@ import { Route as DashboardIdProjectsProjectIdIndexRouteImport } from './routes/
 import { Route as DashboardIdAutomationsAutomationSlugIndexRouteImport } from './routes/dashboard/$id/automations/$automationSlug/index';
 import { Route as DashboardIdSettingsProvidersProviderNameRouteImport } from './routes/dashboard/$id/settings/providers/$providerName';
 import { Route as DashboardIdSettingsMetricsUsageRouteImport } from './routes/dashboard/$id/settings/metrics/usage';
+import { Route as DashboardIdSettingsMetricsRunsRouteImport } from './routes/dashboard/$id/settings/metrics/runs';
 import { Route as DashboardIdSettingsMetricsProjectsRouteImport } from './routes/dashboard/$id/settings/metrics/projects';
+import { Route as DashboardIdSettingsMetricsOverviewRouteImport } from './routes/dashboard/$id/settings/metrics/overview';
 import { Route as DashboardIdSettingsMetricsFeedbackRouteImport } from './routes/dashboard/$id/settings/metrics/feedback';
 import { Route as DashboardIdSettingsMetricsExternalTurnsRouteImport } from './routes/dashboard/$id/settings/metrics/external-turns';
+import { Route as DashboardIdSettingsMetricsChatsRouteImport } from './routes/dashboard/$id/settings/metrics/chats';
 import { Route as DashboardIdSettingsMetricsChatHealthRouteImport } from './routes/dashboard/$id/settings/metrics/chat-health';
 import { Route as DashboardIdSettingsMetricsAutomationsRouteImport } from './routes/dashboard/$id/settings/metrics/automations';
 import { Route as DashboardIdSettingsGovernanceUsageRouteImport } from './routes/dashboard/$id/settings/governance/usage';
@@ -561,10 +564,22 @@ const DashboardIdSettingsMetricsUsageRoute =
     path: '/usage',
     getParentRoute: () => DashboardIdSettingsMetricsRouteRoute,
   } as any);
+const DashboardIdSettingsMetricsRunsRoute =
+  DashboardIdSettingsMetricsRunsRouteImport.update({
+    id: '/runs',
+    path: '/runs',
+    getParentRoute: () => DashboardIdSettingsMetricsRouteRoute,
+  } as any);
 const DashboardIdSettingsMetricsProjectsRoute =
   DashboardIdSettingsMetricsProjectsRouteImport.update({
     id: '/projects',
     path: '/projects',
+    getParentRoute: () => DashboardIdSettingsMetricsRouteRoute,
+  } as any);
+const DashboardIdSettingsMetricsOverviewRoute =
+  DashboardIdSettingsMetricsOverviewRouteImport.update({
+    id: '/overview',
+    path: '/overview',
     getParentRoute: () => DashboardIdSettingsMetricsRouteRoute,
   } as any);
 const DashboardIdSettingsMetricsFeedbackRoute =
@@ -577,6 +592,12 @@ const DashboardIdSettingsMetricsExternalTurnsRoute =
   DashboardIdSettingsMetricsExternalTurnsRouteImport.update({
     id: '/external-turns',
     path: '/external-turns',
+    getParentRoute: () => DashboardIdSettingsMetricsRouteRoute,
+  } as any);
+const DashboardIdSettingsMetricsChatsRoute =
+  DashboardIdSettingsMetricsChatsRouteImport.update({
+    id: '/chats',
+    path: '/chats',
     getParentRoute: () => DashboardIdSettingsMetricsRouteRoute,
   } as any);
 const DashboardIdSettingsMetricsChatHealthRoute =
@@ -1013,9 +1034,12 @@ export interface FileRoutesByFullPath {
   '/dashboard/$id/settings/governance/usage': typeof DashboardIdSettingsGovernanceUsageRoute;
   '/dashboard/$id/settings/metrics/automations': typeof DashboardIdSettingsMetricsAutomationsRoute;
   '/dashboard/$id/settings/metrics/chat-health': typeof DashboardIdSettingsMetricsChatHealthRoute;
+  '/dashboard/$id/settings/metrics/chats': typeof DashboardIdSettingsMetricsChatsRoute;
   '/dashboard/$id/settings/metrics/external-turns': typeof DashboardIdSettingsMetricsExternalTurnsRoute;
   '/dashboard/$id/settings/metrics/feedback': typeof DashboardIdSettingsMetricsFeedbackRoute;
+  '/dashboard/$id/settings/metrics/overview': typeof DashboardIdSettingsMetricsOverviewRoute;
   '/dashboard/$id/settings/metrics/projects': typeof DashboardIdSettingsMetricsProjectsRoute;
+  '/dashboard/$id/settings/metrics/runs': typeof DashboardIdSettingsMetricsRunsRoute;
   '/dashboard/$id/settings/metrics/usage': typeof DashboardIdSettingsMetricsUsageRoute;
   '/dashboard/$id/settings/providers/$providerName': typeof DashboardIdSettingsProvidersProviderNameRoute;
   '/dashboard/$id/automations/$automationSlug/': typeof DashboardIdAutomationsAutomationSlugIndexRoute;
@@ -1131,9 +1155,12 @@ export interface FileRoutesByTo {
   '/dashboard/$id/settings/governance/usage': typeof DashboardIdSettingsGovernanceUsageRoute;
   '/dashboard/$id/settings/metrics/automations': typeof DashboardIdSettingsMetricsAutomationsRoute;
   '/dashboard/$id/settings/metrics/chat-health': typeof DashboardIdSettingsMetricsChatHealthRoute;
+  '/dashboard/$id/settings/metrics/chats': typeof DashboardIdSettingsMetricsChatsRoute;
   '/dashboard/$id/settings/metrics/external-turns': typeof DashboardIdSettingsMetricsExternalTurnsRoute;
   '/dashboard/$id/settings/metrics/feedback': typeof DashboardIdSettingsMetricsFeedbackRoute;
+  '/dashboard/$id/settings/metrics/overview': typeof DashboardIdSettingsMetricsOverviewRoute;
   '/dashboard/$id/settings/metrics/projects': typeof DashboardIdSettingsMetricsProjectsRoute;
+  '/dashboard/$id/settings/metrics/runs': typeof DashboardIdSettingsMetricsRunsRoute;
   '/dashboard/$id/settings/metrics/usage': typeof DashboardIdSettingsMetricsUsageRoute;
   '/dashboard/$id/settings/providers/$providerName': typeof DashboardIdSettingsProvidersProviderNameRoute;
   '/dashboard/$id/automations/$automationSlug': typeof DashboardIdAutomationsAutomationSlugIndexRoute;
@@ -1263,9 +1290,12 @@ export interface FileRoutesById {
   '/dashboard/$id/settings/governance/usage': typeof DashboardIdSettingsGovernanceUsageRoute;
   '/dashboard/$id/settings/metrics/automations': typeof DashboardIdSettingsMetricsAutomationsRoute;
   '/dashboard/$id/settings/metrics/chat-health': typeof DashboardIdSettingsMetricsChatHealthRoute;
+  '/dashboard/$id/settings/metrics/chats': typeof DashboardIdSettingsMetricsChatsRoute;
   '/dashboard/$id/settings/metrics/external-turns': typeof DashboardIdSettingsMetricsExternalTurnsRoute;
   '/dashboard/$id/settings/metrics/feedback': typeof DashboardIdSettingsMetricsFeedbackRoute;
+  '/dashboard/$id/settings/metrics/overview': typeof DashboardIdSettingsMetricsOverviewRoute;
   '/dashboard/$id/settings/metrics/projects': typeof DashboardIdSettingsMetricsProjectsRoute;
+  '/dashboard/$id/settings/metrics/runs': typeof DashboardIdSettingsMetricsRunsRoute;
   '/dashboard/$id/settings/metrics/usage': typeof DashboardIdSettingsMetricsUsageRoute;
   '/dashboard/$id/settings/providers/$providerName': typeof DashboardIdSettingsProvidersProviderNameRoute;
   '/dashboard/$id/automations/$automationSlug/': typeof DashboardIdAutomationsAutomationSlugIndexRoute;
@@ -1395,9 +1425,12 @@ export interface FileRouteTypes {
     | '/dashboard/$id/settings/governance/usage'
     | '/dashboard/$id/settings/metrics/automations'
     | '/dashboard/$id/settings/metrics/chat-health'
+    | '/dashboard/$id/settings/metrics/chats'
     | '/dashboard/$id/settings/metrics/external-turns'
     | '/dashboard/$id/settings/metrics/feedback'
+    | '/dashboard/$id/settings/metrics/overview'
     | '/dashboard/$id/settings/metrics/projects'
+    | '/dashboard/$id/settings/metrics/runs'
     | '/dashboard/$id/settings/metrics/usage'
     | '/dashboard/$id/settings/providers/$providerName'
     | '/dashboard/$id/automations/$automationSlug/'
@@ -1513,9 +1546,12 @@ export interface FileRouteTypes {
     | '/dashboard/$id/settings/governance/usage'
     | '/dashboard/$id/settings/metrics/automations'
     | '/dashboard/$id/settings/metrics/chat-health'
+    | '/dashboard/$id/settings/metrics/chats'
     | '/dashboard/$id/settings/metrics/external-turns'
     | '/dashboard/$id/settings/metrics/feedback'
+    | '/dashboard/$id/settings/metrics/overview'
     | '/dashboard/$id/settings/metrics/projects'
+    | '/dashboard/$id/settings/metrics/runs'
     | '/dashboard/$id/settings/metrics/usage'
     | '/dashboard/$id/settings/providers/$providerName'
     | '/dashboard/$id/automations/$automationSlug'
@@ -1644,9 +1680,12 @@ export interface FileRouteTypes {
     | '/dashboard/$id/settings/governance/usage'
     | '/dashboard/$id/settings/metrics/automations'
     | '/dashboard/$id/settings/metrics/chat-health'
+    | '/dashboard/$id/settings/metrics/chats'
     | '/dashboard/$id/settings/metrics/external-turns'
     | '/dashboard/$id/settings/metrics/feedback'
+    | '/dashboard/$id/settings/metrics/overview'
     | '/dashboard/$id/settings/metrics/projects'
+    | '/dashboard/$id/settings/metrics/runs'
     | '/dashboard/$id/settings/metrics/usage'
     | '/dashboard/$id/settings/providers/$providerName'
     | '/dashboard/$id/automations/$automationSlug/'
@@ -2216,11 +2255,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DashboardIdSettingsMetricsUsageRouteImport;
       parentRoute: typeof DashboardIdSettingsMetricsRouteRoute;
     };
+    '/dashboard/$id/settings/metrics/runs': {
+      id: '/dashboard/$id/settings/metrics/runs';
+      path: '/runs';
+      fullPath: '/dashboard/$id/settings/metrics/runs';
+      preLoaderRoute: typeof DashboardIdSettingsMetricsRunsRouteImport;
+      parentRoute: typeof DashboardIdSettingsMetricsRouteRoute;
+    };
     '/dashboard/$id/settings/metrics/projects': {
       id: '/dashboard/$id/settings/metrics/projects';
       path: '/projects';
       fullPath: '/dashboard/$id/settings/metrics/projects';
       preLoaderRoute: typeof DashboardIdSettingsMetricsProjectsRouteImport;
+      parentRoute: typeof DashboardIdSettingsMetricsRouteRoute;
+    };
+    '/dashboard/$id/settings/metrics/overview': {
+      id: '/dashboard/$id/settings/metrics/overview';
+      path: '/overview';
+      fullPath: '/dashboard/$id/settings/metrics/overview';
+      preLoaderRoute: typeof DashboardIdSettingsMetricsOverviewRouteImport;
       parentRoute: typeof DashboardIdSettingsMetricsRouteRoute;
     };
     '/dashboard/$id/settings/metrics/feedback': {
@@ -2235,6 +2288,13 @@ declare module '@tanstack/react-router' {
       path: '/external-turns';
       fullPath: '/dashboard/$id/settings/metrics/external-turns';
       preLoaderRoute: typeof DashboardIdSettingsMetricsExternalTurnsRouteImport;
+      parentRoute: typeof DashboardIdSettingsMetricsRouteRoute;
+    };
+    '/dashboard/$id/settings/metrics/chats': {
+      id: '/dashboard/$id/settings/metrics/chats';
+      path: '/chats';
+      fullPath: '/dashboard/$id/settings/metrics/chats';
+      preLoaderRoute: typeof DashboardIdSettingsMetricsChatsRouteImport;
       parentRoute: typeof DashboardIdSettingsMetricsRouteRoute;
     };
     '/dashboard/$id/settings/metrics/chat-health': {
@@ -2822,9 +2882,12 @@ const DashboardIdSettingsGovernanceRouteRouteWithChildren =
 interface DashboardIdSettingsMetricsRouteRouteChildren {
   DashboardIdSettingsMetricsAutomationsRoute: typeof DashboardIdSettingsMetricsAutomationsRoute;
   DashboardIdSettingsMetricsChatHealthRoute: typeof DashboardIdSettingsMetricsChatHealthRoute;
+  DashboardIdSettingsMetricsChatsRoute: typeof DashboardIdSettingsMetricsChatsRoute;
   DashboardIdSettingsMetricsExternalTurnsRoute: typeof DashboardIdSettingsMetricsExternalTurnsRoute;
   DashboardIdSettingsMetricsFeedbackRoute: typeof DashboardIdSettingsMetricsFeedbackRoute;
+  DashboardIdSettingsMetricsOverviewRoute: typeof DashboardIdSettingsMetricsOverviewRoute;
   DashboardIdSettingsMetricsProjectsRoute: typeof DashboardIdSettingsMetricsProjectsRoute;
+  DashboardIdSettingsMetricsRunsRoute: typeof DashboardIdSettingsMetricsRunsRoute;
   DashboardIdSettingsMetricsUsageRoute: typeof DashboardIdSettingsMetricsUsageRoute;
   DashboardIdSettingsMetricsIndexRoute: typeof DashboardIdSettingsMetricsIndexRoute;
 }
@@ -2835,12 +2898,16 @@ const DashboardIdSettingsMetricsRouteRouteChildren: DashboardIdSettingsMetricsRo
       DashboardIdSettingsMetricsAutomationsRoute,
     DashboardIdSettingsMetricsChatHealthRoute:
       DashboardIdSettingsMetricsChatHealthRoute,
+    DashboardIdSettingsMetricsChatsRoute: DashboardIdSettingsMetricsChatsRoute,
     DashboardIdSettingsMetricsExternalTurnsRoute:
       DashboardIdSettingsMetricsExternalTurnsRoute,
     DashboardIdSettingsMetricsFeedbackRoute:
       DashboardIdSettingsMetricsFeedbackRoute,
+    DashboardIdSettingsMetricsOverviewRoute:
+      DashboardIdSettingsMetricsOverviewRoute,
     DashboardIdSettingsMetricsProjectsRoute:
       DashboardIdSettingsMetricsProjectsRoute,
+    DashboardIdSettingsMetricsRunsRoute: DashboardIdSettingsMetricsRunsRoute,
     DashboardIdSettingsMetricsUsageRoute: DashboardIdSettingsMetricsUsageRoute,
     DashboardIdSettingsMetricsIndexRoute: DashboardIdSettingsMetricsIndexRoute,
   };

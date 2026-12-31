@@ -13,6 +13,8 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { UsageReport } from '../../../lib/shared/pricing/usage-report.ts';
+
 const reserve = vi.hoisted(() => ({ reserveTurnBudget: vi.fn() }));
 vi.mock('../sandbox/turn-budget.ts', () => reserve);
 
@@ -95,6 +97,7 @@ function fakeSql(answers: Answer[] = []) {
   };
   const sql = Object.assign(run, {
     begin: async (fn: (tx: unknown) => Promise<unknown>) => fn(sql),
+    json: (value: unknown) => value,
   });
   return { sql: sql as never, statements };
 }
@@ -454,8 +457,27 @@ describe('spendFactsOf', () => {
       floorCents: null,
       // 30c + 12c.
       expectedCents: 42,
-      inputTokens: 1_000_000,
-      outputTokens: 100_000,
+      usage: { models: [{ inputTokens: 1_000_000, outputTokens: 100_000 }] },
+    });
+  });
+
+  it('takes OpenRouter’s own charge over the catalog’s price', () => {
+    expect(
+      spendFactsOf({
+        ...ending,
+        model: { ...ending.model, providerSlug: 'openrouter' },
+        outcome: {
+          status: 'completed',
+          usage: {
+            inputTokens: 1_000_000,
+            outputTokens: 100_000,
+            chargedUsd: 0.5,
+          },
+        },
+      }),
+    ).toMatchObject({
+      expectedCents: 50,
+      usage: { models: [{ inputTokens: 1_000_000, outputTokens: 100_000 }] },
     });
   });
 
@@ -484,8 +506,7 @@ describe('spendFactsOf', () => {
     ).toEqual({
       floorCents: null,
       expectedCents: null,
-      inputTokens: null,
-      outputTokens: null,
+      usage: null,
     });
   });
 
@@ -501,8 +522,11 @@ describe('spendFactsOf', () => {
     ).toEqual({
       floorCents: 30,
       expectedCents: null,
-      inputTokens: 1_000_000,
-      outputTokens: 0,
+      // The relay's own count of a call no provider counted.
+      usage: {
+        models: [{ inputTokens: 1_000_000, outputTokens: 0 }],
+        estimated: true,
+      },
     });
   });
 
@@ -516,8 +540,10 @@ describe('spendFactsOf', () => {
       }),
     ).toMatchObject({
       floorCents: 36,
-      inputTokens: 1_000_000,
-      outputTokens: 50_000,
+      usage: {
+        models: [{ inputTokens: 1_000_000, outputTokens: 50_000 }],
+        estimated: true,
+      },
     });
     // The vendor's own prompt count wins over the estimate.
     expect(
@@ -573,8 +599,7 @@ describe('spendFactsOf', () => {
     ).toEqual({
       floorCents: null,
       expectedCents: null,
-      inputTokens: null,
-      outputTokens: null,
+      usage: null,
     });
   });
 });
@@ -585,10 +610,21 @@ function settlingSql(hints: {
   floorCents?: number | null;
   expectedCents?: number | null;
   finalizedAt?: number | null;
-  inputTokens?: number | null;
-  outputTokens?: number | null;
+  usage?: UsageReport;
 }) {
   return fakeSql([
+    {
+      match: 'minted_key_id AS "mintedKeyId", budget_cents::float8',
+      rows: [
+        {
+          organizationId: 'org-1',
+          kind: 'model-api',
+          mintedKeyId: 'vk-1',
+          budgetCents: 5,
+          spentCents: null,
+        },
+      ],
+    },
     {
       match: 'settle_after_ms::float8 AS "settleAfter"',
       rows: [
@@ -596,6 +632,7 @@ function settlingSql(hints: {
           organizationId: 'org-1',
           kind: 'model-api',
           mintedKeyId: 'vk-1',
+          spentCents: null,
           finalizedAt: hints.finalizedAt ?? Date.now(),
           spendSettledAt: null,
           keyRevokedAt: null,
@@ -606,15 +643,15 @@ function settlingSql(hints: {
       ],
     },
     {
-      match: 'RETURNING org_id AS "organizationId", kind, model_ref',
+      match: 'RETURNING org_id AS "organizationId", kind, harness, model_ref',
       rows: [
         {
           organizationId: 'org-1',
           kind: 'model-api',
+          harness: null,
           modelRef:
             'deepseek/org-1__deepseek__deepseek-v4-flash/deepseek-v4-flash',
-          inputTokens: hints.inputTokens ?? null,
-          outputTokens: hints.outputTokens ?? null,
+          usageReport: hints.usage ?? null,
         },
       ],
     },
@@ -642,8 +679,11 @@ describe('settleModelApiOp', () => {
     gatewayAdmin.revokeVirtualKey.mockResolvedValue(undefined);
     const { sql, statements } = settlingSql({
       expectedCents: 3,
-      inputTokens: 1_200,
-      outputTokens: 300,
+      usage: {
+        models: [
+          { inputTokens: 1_200, outputTokens: 300, cachedInputTokens: 800 },
+        ],
+      },
     });
 
     await settleModelApiOp(sql, LEASE);
@@ -657,12 +697,14 @@ describe('settleModelApiOp', () => {
         'org-1',
         'user-1',
         '__direct_api__',
+        'api',
         'deepseek-v4-flash',
         'deepseek',
         'key-1',
         1_200,
         300,
         1_500,
+        800,
         3.25,
       ]),
     );
@@ -678,8 +720,10 @@ describe('settleModelApiOp', () => {
     gatewayAdmin.revokeVirtualKey.mockResolvedValue(undefined);
     const { sql, statements } = settlingSql({
       floorCents: 7.5,
-      inputTokens: 20_000,
-      outputTokens: 500,
+      usage: {
+        models: [{ inputTokens: 20_000, outputTokens: 500 }],
+        estimated: true,
+      },
     });
 
     await settleModelApiOp(sql, LEASE);
@@ -697,8 +741,7 @@ describe('settleModelApiOp', () => {
     });
     const { sql, statements } = settlingSql({
       expectedCents: 2,
-      inputTokens: 100,
-      outputTokens: 10,
+      usage: { models: [{ inputTokens: 100, outputTokens: 10 }] },
     });
 
     await settleModelApiOp(sql, LEASE);
@@ -726,8 +769,7 @@ describe('settleModelApiOp', () => {
     const { sql, statements } = settlingSql({
       expectedCents: 2,
       finalizedAt: Date.now() - 11 * 60_000,
-      inputTokens: 100,
-      outputTokens: 10,
+      usage: { models: [{ inputTokens: 100, outputTokens: 10 }] },
     });
 
     await settleModelApiOp(sql, LEASE);
@@ -768,7 +810,9 @@ describe('closeModelApiLease', () => {
       cents: 1,
     });
     gatewayAdmin.revokeVirtualKey.mockResolvedValue(undefined);
-    const { sql, statements } = settlingSql({ inputTokens: 10 });
+    const { sql, statements } = settlingSql({
+      usage: { models: [{ inputTokens: 10, outputTokens: 5 }] },
+    });
 
     closeModelApiLease(sql, LEASE, {
       model: MODEL,

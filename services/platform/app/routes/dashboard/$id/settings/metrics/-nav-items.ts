@@ -1,20 +1,13 @@
 import {
-  Activity,
-  BarChart3,
+  FolderKanban,
+  LayoutDashboard,
   MessagesSquare,
-  TerminalSquare,
   TrendingUp,
   Workflow,
   type LucideIcon,
 } from 'lucide-react';
 
-type MetricsNavSlug =
-  | 'usage'
-  | 'feedback'
-  | 'chat-health'
-  | 'external-turns'
-  | 'automations'
-  | 'projects';
+type MetricsNavSlug = 'overview' | 'usage' | 'chats' | 'runs' | 'projects';
 
 interface MetricsNavItem {
   slug: MetricsNavSlug;
@@ -29,10 +22,9 @@ interface MetricsNavItem {
  * label resolves to `metrics.groups.<labelKey>`.
  */
 export const METRICS_NAV_ITEMS: MetricsNavItem[] = [
+  { slug: 'overview', labelKey: 'overview', icon: LayoutDashboard },
   { slug: 'usage', labelKey: 'usage', icon: TrendingUp },
-  { slug: 'feedback', labelKey: 'feedback', icon: MessagesSquare },
-  { slug: 'chat-health', labelKey: 'chat-health', icon: Activity },
-  { slug: 'external-turns', labelKey: 'external-turns', icon: TerminalSquare },
-  { slug: 'automations', labelKey: 'automations', icon: Workflow },
-  { slug: 'projects', labelKey: 'projects', icon: BarChart3 },
+  { slug: 'chats', labelKey: 'chats', icon: MessagesSquare },
+  { slug: 'runs', labelKey: 'runs', icon: Workflow },
+  { slug: 'projects', labelKey: 'projects', icon: FolderKanban },
 ];

@@ -40,6 +40,9 @@
 //    through the platform capability surface; byo keeps the native toolset.
 //  - `interactionMode` is dropped — no adapter ever consumed it.
 
+import type { TokenCounts } from '../shared/pricing/token-cost';
+import type { ModelUsage } from '../shared/pricing/usage-report';
+
 /**
  * The shipped harness choices. Base fact files under
  * `configs/platform/system/harnesses/` carry the complete declarative
@@ -286,6 +289,23 @@ export interface HarnessUsage {
   costEstimateUsd?: number;
 }
 
+/** A turn's tokens as its harness reports them, and per model where it says
+ * which model used them. */
+export interface HarnessUsageTotals extends TokenCounts {
+  models?: ModelUsage[];
+  /** Client-side estimate only; informational. */
+  costEstimateUsd?: number;
+}
+
+/** What a harness said on its stream about what it used, as a turn's host
+ * hands it to the turn's settlement. */
+export interface StreamedUsage {
+  /** The turn's own tokens. */
+  usageTotals?: HarnessUsageTotals;
+  /** The whole conversation's, earlier turns included. */
+  conversationUsage?: ModelUsage[];
+}
+
 /**
  * The normalized event union every harness's native stdout maps into, so
  * entry points render progress and meter usage identically regardless of
@@ -306,6 +326,9 @@ export type HarnessEvent =
       sessionId?: string;
       model?: string;
     }
+  /** The conversation the harness books its calls under, named before there
+   * is one to resume: where they are counted if the turn is stopped. */
+  | { type: 'usage-conversation'; sessionId: string }
   /** A streaming assistant text delta. */
   | { type: 'text-delta'; text: string; parentToolUseId?: string }
   /** A completed assistant text block (as opposed to streaming deltas). */
@@ -331,18 +354,22 @@ export type HarnessEvent =
       sessionId?: string;
       finalText?: string;
       durationMs?: number;
-      /** The turn's token totals as the harness reports them, where it does,
-       * with `inputTokens` counting all input — the uncached part, cache
-       * reads and cache writes alike, the way the chat lane books a turn. A
-       * CLI's own turn totals are taken as they are; a parser that sums the
-       * turn's model calls itself (OpenCode, Pi) checkpoints those counters
-       * alongside the acknowledged stream position across drain windows.
-       * The usage ledger books them, and
-       * `classifyHarnessEnd` reads their output tokens as model output. */
-      usageTotals?: Pick<
-        HarnessUsage,
-        'inputTokens' | 'outputTokens' | 'costEstimateUsd'
-      >;
+      /** What this turn used as the harness itself reports it, in the
+       * ledger's convention: `inputTokens` is all input — the uncached part,
+       * cache reads and cache writes alike — and `outputTokens` all output.
+       * A parser that sums the turn's model calls itself (OpenCode, Pi)
+       * checkpoints its counters alongside the acknowledged stream position
+       * across drain windows. `classifyHarnessEnd` reads its output tokens
+       * as model output. The settlement books it only where no better record
+       * of the turn exists (`domains/sandbox/turn-usage.ts`): a harness's
+       * own account often leaves its subagents out. */
+      usageTotals?: HarnessUsageTotals;
+      /** What the whole CONVERSATION has used, this turn and every turn it
+       * resumed from included: all that a harness with one running count
+       * across `--resume` says (Codex, Qwen Code), and what Claude Code says
+       * beside the turn's own figures — there with its subagents and
+       * compactions. Never booked as it is. */
+      conversationUsage?: ModelUsage[];
       /** The harness reported a turn-terminating API error. `status` may
        * still read `completed` (Claude Code leaves `subtype:'success'` on an
        * errored result) — classify on this, not `status`. */

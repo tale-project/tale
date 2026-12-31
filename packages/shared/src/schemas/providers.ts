@@ -563,6 +563,53 @@ export type ModelCatalogImageGeneration = z.infer<
   typeof modelCatalogImageGenerationSchema
 >;
 
+const centsPerMillionSchema = z.number().nonnegative().finite();
+
+/** The per-token prices a long prompt can change: a tier names every price
+ * it moves, and one it leaves out stays at the base price. */
+const modelPricingTierSchema = z
+  .object({
+    /** The tier prices a call whose whole prompt — cached tokens included —
+     * is longer than this many tokens. */
+    abovePromptTokens: z.number().int().positive(),
+    inputCentsPerMillion: centsPerMillionSchema.optional(),
+    outputCentsPerMillion: centsPerMillionSchema.optional(),
+    cacheReadCentsPerMillion: centsPerMillionSchema.optional(),
+    cacheWriteCentsPerMillion: centsPerMillionSchema.optional(),
+    cacheWrite1hCentsPerMillion: centsPerMillionSchema.optional(),
+  })
+  .strict();
+
+/**
+ * What a model's tokens cost, in cents per million. The cache prices are
+ * what the vendor charges a prompt-cache HIT (`cacheRead`) and a cache WRITE
+ * (`cacheWrite`, and `cacheWrite1h` for an entry kept an hour, which
+ * Anthropic prices apart) — absent, a cached token bills at the plain input
+ * rate, which overstates every vendor that discounts hits (DeepSeek 2%,
+ * Anthropic 10%, OpenAI 10%, Kimi 10%…). No cross-field refine: a live
+ * listing's odd cache figure must never drop the model from the catalog.
+ * `lib/shared/pricing/token-cost.ts` is the one formula that reads it.
+ */
+export const modelPricingSchema = z
+  .object({
+    inputCentsPerMillion: centsPerMillionSchema,
+    outputCentsPerMillion: centsPerMillionSchema,
+    cacheReadCentsPerMillion: centsPerMillionSchema.optional(),
+    cacheWriteCentsPerMillion: centsPerMillionSchema.optional(),
+    cacheWrite1hCentsPerMillion: centsPerMillionSchema.optional(),
+    /** What an image generator charges per million IMAGE input tokens
+     * (the reference images of an edit), where the vendor prices them
+     * apart from text input — OpenAI's GPT image models do. Absent, an
+     * image input token bills at the plain input rate. For such a model
+     * `input` is the text-input price and `output` the image-output
+     * price. Static-catalog sources only. */
+    imageInputCentsPerMillion: centsPerMillionSchema.optional(),
+    /** Dearer prices for long prompts, shortest prompt first. */
+    tiers: z.array(modelPricingTierSchema).min(1).max(8).optional(),
+  })
+  .strict();
+export type ModelPricing = z.infer<typeof modelPricingSchema>;
+
 export const modelCatalogEntrySchema = z
   .object({
     /** The id requested on the wire, in the CONNECTOR's own dialect (an
@@ -620,28 +667,16 @@ export const modelCatalogEntrySchema = z
      * (validated below). */
     contextWindow: z.number().int().nonnegative().default(0),
     maxOutputTokens: z.number().int().positive().optional(),
-    /** Omitted when the source publishes no reliable price. The cache pair
-     * is what the vendor charges a prompt-cache HIT (`cacheRead`) and a
-     * cache WRITE (`cacheWrite`) per million tokens — absent, a cached token
-     * bills at the plain input rate, which overstates every vendor that
-     * discounts hits (DeepSeek 2%, Anthropic 10%, OpenAI 10%, Kimi 10%…).
-     * No cross-field refine: a live listing's odd cache figure must never
-     * drop the model from the catalog. */
-    pricing: z
-      .object({
-        inputCentsPerMillion: z.number().nonnegative().finite(),
-        outputCentsPerMillion: z.number().nonnegative().finite(),
-        cacheReadCentsPerMillion: z.number().nonnegative().finite().optional(),
-        cacheWriteCentsPerMillion: z.number().nonnegative().finite().optional(),
-        /** What an image generator charges per million IMAGE input tokens
-         * (the reference images of an edit), where the vendor prices them
-         * apart from text input — OpenAI's GPT image models do. Absent, an
-         * image input token bills at the plain input rate. For such a model
-         * `input` is the text-input price and `output` the image-output
-         * price. Static-catalog sources only. */
-        imageInputCentsPerMillion: z.number().nonnegative().finite().optional(),
-      })
-      .strict()
+    /** Omitted when the source publishes no reliable price
+     * ({@link modelPricingSchema}). */
+    pricing: modelPricingSchema.optional(),
+    /** OpenRouter's id for this model, where the model's own id does not
+     * name it there (DeepSeek's `deepseek-flash` is OpenRouter's
+     * `deepseek/deepseek-v4.1-flash`): the price book asks by it. */
+    openRouterId: z
+      .string()
+      .regex(/^[a-z0-9][a-z0-9._-]*\/[a-z0-9][a-z0-9._-]*$/)
+      .max(200)
       .optional(),
     /** Text-to-speech facts; static-catalog sources only. */
     tts: modelCatalogTtsSchema.optional(),

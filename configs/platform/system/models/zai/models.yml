@@ -1,16 +1,13 @@
 # Static model catalog for the zai connector — captured from
 # the live OpenRouter listing on 2026-07-21 (vendor-native ids; the
 # vendor publishes no usable public listing endpoint). Pricing is
-# cents per million tokens where the source published it. Pricing
-# refreshed and glm-5.3 / glm-4.6v added from the 2026-08-26 listing.
-# glm-5.3-flash added from the vendor docs + listing on 2026-08-28;
-# prices are the vendor's list rates, not the launch promo running
-# until 2026-09-09. embedding-3 added from the vendor's API reference on
-# 2026-09-06 (see its entry for the facts that shaped it).
-# Refreshed 2026-09-20 from docs.z.ai/guides/overview/pricing: cached-input
-# prices (`cacheReadCentsPerMillion`) for every listed model, and glm-5.2 /
-# glm-5.1 at the list rate $1.4/$4.4. The turbo pair is not on the vendor page;
-# their hit price is the 2026-09-20 OpenRouter listing's.
+# cents per million tokens, written by `bun run prices:update` from the vendor's
+# own endpoint on OpenRouter; never edit a price here by hand.
+# The vendor does not serve glm-5.1 and glm-5-turbo there: glm-5.1 keeps the
+# list rate of docs.z.ai/guides/overview/pricing (2026-09-20), glm-5-turbo the
+# figures of that day's OpenRouter listing, both by hand. embedding-3 was added
+# from the vendor's API reference on 2026-09-06 (see its entry for the facts
+# that shaped it).
 - id: glm-5.3
   provider: zai
   tags:

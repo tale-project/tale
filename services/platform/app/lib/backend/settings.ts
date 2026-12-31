@@ -15,6 +15,7 @@ import {
   PROVIDER_CREDENTIAL_HINT_ENTITY,
   TEAM_HINT_ENTITY,
 } from '@/lib/shared/hint-entities';
+import type { UsagePrices } from '@/lib/shared/usage-metrics';
 import { backendErrorCode } from '@/lib/utils/backend-error';
 
 import { currentUserQuery, invalidateMyPasswordPolicy } from './account';
@@ -1699,6 +1700,22 @@ export const settingsWriteAdapters: Record<string, WriteAdapter> = {
         { orgId: requireOrg(args, ctx), body: {} },
       ).then((body) => body.results),
     invalidate: invalidateProviderReads,
+  },
+  // The deployment's model prices, read from OpenRouter now: every figure of
+  // the usage page that rests on them reads again.
+  'lib/providers/price_actions:refreshModelPrices': {
+    run: (args, ctx) =>
+      backendFetch<{ prices: UsagePrices }>('/providers/model-prices/refresh', {
+        orgId: requireOrg(args, ctx),
+        body: {},
+      }).then((body) => body.prices),
+    invalidate: (client, args, ctx) => {
+      const orgId = orgOf(args, ctx);
+      if (orgId === undefined) return;
+      void client.invalidateQueries({
+        queryKey: backendKey(orgId, 'metrics', 'usage'),
+      });
+    },
   },
   // The organization's custom provider definitions — native config files the
   // backend writes under its compare-and-set (`expectedHash`) and host policy.

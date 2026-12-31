@@ -150,6 +150,9 @@ common:
     selectRow: Zeile auswählen
     showPassword: Passwort anzeigen
     showValue: Wert anzeigen
+    sortAscending: aufsteigend sortiert
+    sortAvailable: sortierbar
+    sortDescending: absteigend sortiert
     unsavedChanges: Nicht gespeicherte Änderungen
     valid: gültig
     validationRequirements: Validierungsanforderungen
@@ -255,6 +258,8 @@ common:
     discardAndLeave: Verwerfen & Gehen
     stay: Weiter bearbeiten
     title: Ungespeicherte Änderungen
+  trend:
+    points: '{change} Pkt.'
   upload:
     dropFilesHere: Dateien hier ablegen zum Hochladen
     pickADate: Datum auswählen
@@ -280,13 +285,22 @@ envEditor:
   valuePlaceholder: Wert
   valueType: Typ
 metrics:
-  period:
+  chart:
+    total: Gesamt
+  range:
     label: Zeitraum
-    last24Hours: Letzte 24 Stunden
-    last7Days: Letzte 7 Tage
-    last30Days: Letzte 30 Tage
-    last90Days: Letzte 90 Tage
-    allTime: Gesamter Zeitraum
+    presetsLabel: Vorgegebene Zeiträume
+    custom: Andere Tage
+    hint: Wähle den ersten und den letzten Tag, höchstens ein Jahr. Ein Tag dauert von Mitternacht bis Mitternacht UTC.
+    presets:
+      today: Heute
+      last7Days: Letzte 7 Tage
+      last30Days: Letzte 30 Tage
+      last90Days: Letzte 90 Tage
+      thisMonth: Dieser Monat
+      lastMonth: Letzter Monat
+      thisYear: Dieses Jahr
+      last12Months: Letzte 12 Monate
 pwa:
   offlineReady: Die Offline-Seite von Tale ist bereit.
   updateAvailableDescription: Eine neue Version von Tale ist bereit.

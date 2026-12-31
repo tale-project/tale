@@ -69,6 +69,7 @@
     "gen:migration": "bun run gen migration",
     "gen:episode": "bun run gen video-episode",
     "generate:icons": "bun scripts/generate-connector-icons.ts",
+    "prices:update": "bun services/platform/scripts/update-model-prices.ts",
     "prepare": "bun -e \"process.exit(process.env.HUSKY === '0' ? 0 : 1)\" || bunx husky",
     "test:performance": "bun test scripts/performance/*.test.ts && bun scripts/performance/run.ts",
     "web:animations": "bun services/web/scripts/capture-product-motion.ts",

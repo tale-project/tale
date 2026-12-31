@@ -37,7 +37,7 @@ La réponse de l’autre colonne est écartée et rejoint la [corbeille](/fr/pla
 
 ## Retrouver le feedback enregistré
 
-Lorsque les deux modèles ont répondu, le verdict alimente l’[analyse des retours](/fr/platform/admin/governance/feedback-analytics) de l’organisation. Les administrateurs peuvent y examiner les verdicts de l’Arène et les comparaisons entre modèles. Un tour où une seule colonne a répondu n’est jamais enregistré : le verdict est refusé, si bien que l’analyse ne contient que des comparaisons de deux réponses terminées. Quitter sans verdict n’ajoute aucune note.
+Lorsque les deux modèles ont répondu, le verdict alimente les [métriques des chats](/fr/platform/admin/governance/chat-metrics#comparisons) de l’organisation. Les administrateurs y trouvent sous **Comparaisons** chaque paire de modèles avec son score. Un tour où une seule colonne a répondu n’est jamais enregistré : le verdict est refusé, si bien que les métriques ne contiennent que des comparaisons de deux réponses terminées. Quitter sans verdict n’ajoute aucune note.
 
 Essaie plusieurs questions représentatives avant de conclure sur un modèle. Un bon résumé court ne prédit pas forcément ses résultats sur du code ou de longs documents. Les préférences de l’organisation incluent aussi les tâches des autres personnes.
 

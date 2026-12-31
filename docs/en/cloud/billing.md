@@ -19,7 +19,7 @@ When querying a charge, include the billing period, organization, and invoice re
 
 ## Understand model usage
 
-Open [Usage analytics](/platform/admin/governance/usage-analytics) to see the usage recorded by the platform. Use the date range and model or user breakdowns to find what generated the activity.
+[Usage and cost](/platform/admin/governance/usage-analytics) shows the usage recorded by the platform. Choose the days, then compare the models, people, and AI providers to find what generated the activity.
 
 A displayed usage cost and a final invoice serve different purposes. Your commercial agreement and the provider’s billing rules determine the amount payable; do not treat a dashboard total as a final invoice or tax statement.
 

@@ -56,9 +56,7 @@ vi.mock('../automations/project-visibility.ts', async (original) => ({
 vi.mock('../automations/store.ts', () => ({
   listAutomations: mocks.listAutomations,
 }));
-vi.mock('../automations/metrics.ts', () => ({
-  getOrgAutomationMetrics: vi.fn(),
-}));
+vi.mock('../metrics/runs.ts', () => ({ readAutomationRuns: vi.fn() }));
 
 import { dispatchPlatformTool } from './platform-tools.ts';
 

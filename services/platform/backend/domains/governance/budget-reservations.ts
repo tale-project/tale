@@ -150,9 +150,10 @@ export async function readInFlightReservations(
       -- A managed turn or a model-endpoint request: its gateway allowance
       -- (a subscription turn has none) and the tokens its hold sized, plus
       -- the image generation it has in flight — in the projects its
-      -- reservation stamped.
+      -- reservation stamped. A turn that ended and waits for its booking
+      -- holds what it spent, no longer what it might have.
       SELECT user_id, api_key_id, coalesce(project_ids, '{}'::text[]),
-             (coalesce(budget_cents, 0) + image_hold_cents)::float8,
+             (coalesce(spent_cents, budget_cents, 0) + image_hold_cents)::float8,
              coalesce(reserved_tokens, 0)::float8,
              ((CASE WHEN budget_cents IS NULL THEN 0 ELSE 1 END)
                + image_hold_requests)::float8

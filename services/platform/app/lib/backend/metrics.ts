@@ -1,25 +1,17 @@
 /**
- * The analytics/metrics pages over the 0.5 backend — usage, feedback,
- * chat health (+ guardrails), and external turns. All are point-in-time
- * folds the server computes in one bounded page, so every read is a
- * plain READ row keyed by its filter args; the recent-feedback table is
- * the one PAGINATED lane (`ts|id` keyset, server envelope pass-through).
+ * The metrics pages over the 0.5 backend: one address per page, all of them
+ * for whole UTC days (`from`, `to`) and narrowed by the same facets. Every
+ * read is a point-in-time sum the server works out, keyed by the days and the
+ * filter; the list of recent ratings is the one paginated lane (`ts|id`
+ * keyset, server envelope pass-through).
  */
 
 import type { ReturnsOf } from '@/app/lib/backend/contract';
+import { METRICS_FACETS } from '@/lib/shared/metrics-filter';
 
 import type { AdapterContext, PaginatedAdapter, ReadAdapter } from './adapters';
 import { backendFetch } from './api-client';
 import { backendKey } from './query-keys';
-
-type UsageMetricsResult = ReturnsOf<'governance/queries:getOrgUsageMetrics'>;
-type FeedbackStatsResult = ReturnsOf<'feedback/queries:getFeedbackStats'>;
-type FeedbackCommentResult = ReturnsOf<'feedback/queries:getFeedbackComment'>;
-type ChatHealthResult = ReturnsOf<'chat/messages:getOrgChatHealth'>;
-type GuardrailStatsResult =
-  ReturnsOf<'chat_filter_events/queries:getGuardrailStats'>;
-type ExternalTurnMetricsResult =
-  ReturnsOf<'sandbox/session_queries_public:getExternalTurnMetrics'>;
 
 function orgOf(
   args: Record<string, unknown>,
@@ -30,30 +22,39 @@ function orgOf(
   return ctx.organizationId;
 }
 
-/** Build `&key=value` for every present string/number/boolean arg. */
-function filterQs(
-  args: Record<string, unknown>,
-  keys: readonly string[],
-): string {
-  let out = '';
-  for (const key of keys) {
+const QUERY_KEYS = ['from', 'to', ...METRICS_FACETS] as const;
+
+/** The days and the filter as a query string, in one steady order: the same
+ * question is one address and one cache entry. */
+export function metricsQueryString(args: Record<string, unknown>): string {
+  const query = new URLSearchParams();
+  for (const key of QUERY_KEYS) {
     const value = args[key];
-    if (typeof value === 'string' && value !== '') {
-      out += `&${key}=${encodeURIComponent(value)}`;
-    } else if (typeof value === 'number' && Number.isFinite(value)) {
-      out += `&${key}=${String(value)}`;
-    } else if (value === true) {
-      out += `&${key}=true`;
-    }
+    if (typeof value === 'string' && value !== '') query.set(key, value);
   }
-  return out;
+  return query.toString();
 }
 
-function keyPart(value: unknown): string {
-  if (typeof value === 'string') return value;
-  if (typeof value === 'number') return String(value);
-  if (value === true) return 'true';
-  return '';
+/**
+ * One page's read. `under` is the key it is filed under: the chats and the
+ * usage are read again when the page is opened, while what moves on the board
+ * or in an automation's run refreshes the figures the hint is about.
+ */
+function pageRead<Result>(
+  path: string,
+  under: readonly [string, ...string[]],
+): ReadAdapter {
+  return (args, ctx) => {
+    const orgId = orgOf(args, ctx);
+    if (orgId === undefined) return null;
+    const query = metricsQueryString(args);
+    const [family, ...rest] = under;
+    return {
+      queryKey: backendKey(orgId, family, ...rest, query),
+      queryFn: () =>
+        backendFetch<Result>(`/metrics/${path}?${query}`, { orgId }),
+    };
+  };
 }
 
 function splitCursor(cursor: string | null): { ts: string; id: string } | null {
@@ -63,29 +64,33 @@ function splitCursor(cursor: string | null): { ts: string; id: string } | null {
   return { ts: cursor.slice(0, at), id: cursor.slice(at + 1) };
 }
 
-const USAGE_KEYS = [
-  'periodDays',
-  'granularity',
-  'agentSlug',
-  'model',
-  'provider',
-] as const;
-const FEEDBACK_STATS_KEYS = [
-  'periodDays',
-  'agentSlug',
-  'model',
-  'provider',
-] as const;
-const FEEDBACK_RECENT_KEYS = [
-  'periodDays',
-  'kind',
-  'withCommentOnly',
-  'agentSlug',
-  'model',
-  'provider',
-] as const;
-
 export const metricsReadAdapters: Record<string, ReadAdapter> = {
+  'metrics/queries:getUsage': pageRead<ReturnsOf<'metrics/queries:getUsage'>>(
+    'usage',
+    ['metrics', 'usage'],
+  ),
+  'metrics/queries:getChats': pageRead<ReturnsOf<'metrics/queries:getChats'>>(
+    'chats',
+    ['metrics', 'chats'],
+  ),
+  'metrics/queries:getRuns': pageRead<ReturnsOf<'metrics/queries:getRuns'>>(
+    'runs',
+    ['automation_run', 'metrics'],
+  ),
+  'metrics/queries:getProjects': pageRead<
+    ReturnsOf<'metrics/queries:getProjects'>
+  >('projects', ['task', 'metrics', 'all']),
+  'metrics/queries:getOptions': pageRead<
+    ReturnsOf<'metrics/queries:getOptions'>
+  >('options', ['metrics', 'options']),
+  'metrics/queries:getProject': (args, ctx) => {
+    const { projectId } = args;
+    if (typeof projectId !== 'string' || projectId === '') return null;
+    return pageRead<ReturnsOf<'metrics/queries:getProject'>>(
+      `projects/${encodeURIComponent(projectId)}`,
+      ['task', 'metrics', projectId],
+    )(args, ctx);
+  },
   'feedback/queries:getFeedbackComment': (args, ctx) => {
     const orgId = orgOf(args, ctx);
     const feedbackId = args.feedbackId;
@@ -93,95 +98,8 @@ export const metricsReadAdapters: Record<string, ReadAdapter> = {
     return {
       queryKey: backendKey(orgId, 'metrics', 'feedback-comment', feedbackId),
       queryFn: () =>
-        backendFetch<FeedbackCommentResult>(
+        backendFetch<ReturnsOf<'feedback/queries:getFeedbackComment'>>(
           `/feedback/recent/${encodeURIComponent(feedbackId)}/comment`,
-          { orgId },
-        ),
-    };
-  },
-  'governance/queries:getOrgUsageMetrics': (args, ctx) => {
-    const orgId = orgOf(args, ctx);
-    if (orgId === undefined) return null;
-    const qs = filterQs(args, USAGE_KEYS);
-    return {
-      queryKey: backendKey(
-        orgId,
-        'metrics',
-        'usage',
-        ...USAGE_KEYS.map((key) => keyPart(args[key])),
-      ),
-      queryFn: () =>
-        backendFetch<UsageMetricsResult>(
-          `/governance/usage-metrics?${qs.slice(1)}`,
-          { orgId },
-        ),
-    };
-  },
-  'feedback/queries:getFeedbackStats': (args, ctx) => {
-    const orgId = orgOf(args, ctx);
-    if (orgId === undefined) return null;
-    const qs = filterQs(args, FEEDBACK_STATS_KEYS);
-    return {
-      queryKey: backendKey(
-        orgId,
-        'metrics',
-        'feedback-stats',
-        ...FEEDBACK_STATS_KEYS.map((key) => keyPart(args[key])),
-      ),
-      queryFn: () =>
-        backendFetch<FeedbackStatsResult>(
-          `/feedback/stats${qs === '' ? '' : `?${qs.slice(1)}`}`,
-          { orgId },
-        ),
-    };
-  },
-  'chat/messages:getOrgChatHealth': (args, ctx) => {
-    const orgId = orgOf(args, ctx);
-    if (orgId === undefined) return null;
-    return {
-      queryKey: backendKey(
-        orgId,
-        'metrics',
-        'chat-health',
-        keyPart(args.periodDays),
-      ),
-      queryFn: () =>
-        backendFetch<ChatHealthResult>(
-          `/chat/health?periodDays=${keyPart(args.periodDays) || '7'}`,
-          { orgId },
-        ),
-    };
-  },
-  'chat_filter_events/queries:getGuardrailStats': (args, ctx) => {
-    const orgId = orgOf(args, ctx);
-    if (orgId === undefined) return null;
-    return {
-      queryKey: backendKey(
-        orgId,
-        'metrics',
-        'guardrails',
-        keyPart(args.periodDays),
-      ),
-      queryFn: () =>
-        backendFetch<GuardrailStatsResult>(
-          `/governance/chat-filter-events/stats?periodDays=${keyPart(args.periodDays) || '7'}`,
-          { orgId },
-        ),
-    };
-  },
-  'sandbox/session_queries_public:getExternalTurnMetrics': (args, ctx) => {
-    const orgId = orgOf(args, ctx);
-    if (orgId === undefined) return null;
-    return {
-      queryKey: backendKey(
-        orgId,
-        'metrics',
-        'external-turns',
-        keyPart(args.periodDays),
-      ),
-      queryFn: () =>
-        backendFetch<ExternalTurnMetricsResult>(
-          `/sandbox/external-turn-metrics?periodDays=${keyPart(args.periodDays) || '7'}`,
           { orgId },
         ),
     };
@@ -198,18 +116,22 @@ export const metricsPaginatedAdapters: Record<string, PaginatedAdapter> = {
   'feedback/queries:listRecentFeedback': (args, ctx) => {
     const orgId = orgOf(args, ctx);
     if (orgId === undefined) return null;
-    const qs = filterQs(args, FEEDBACK_RECENT_KEYS);
+    const kind = typeof args.kind === 'string' ? args.kind : 'all';
+    const commented = args.withCommentOnly === true;
+    const query = metricsQueryString(args);
     return {
       queryKey: backendKey(
         orgId,
         'metrics',
         'feedback-recent',
-        ...FEEDBACK_RECENT_KEYS.map((key) => keyPart(args[key])),
+        query,
+        kind,
+        String(commented),
       ),
       fetchPage: (cursor, numItems) => {
         const split = splitCursor(cursor);
         return backendFetch<PageEnvelope>(
-          `/feedback/recent?limit=${numItems}${qs}${split !== null ? `&cursorTs=${encodeURIComponent(split.ts)}&cursorId=${encodeURIComponent(split.id)}` : ''}`,
+          `/feedback/recent?${query}&kind=${kind}&limit=${numItems}${commented ? '&withCommentOnly=true' : ''}${split !== null ? `&cursorTs=${encodeURIComponent(split.ts)}&cursorId=${encodeURIComponent(split.id)}` : ''}`,
           { orgId },
         );
       },

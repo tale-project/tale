@@ -69,7 +69,11 @@ interface Call {
   args: Record<string, unknown>;
 }
 
-function makeCtx(brokerTokenHash?: string, cursorExecId = KEYS.execId) {
+function makeCtx(
+  brokerTokenHash?: string,
+  cursorExecId = KEYS.execId,
+  op: Record<string, unknown> = {},
+) {
   const mutations: Call[] = [];
   const ctx = {
     runQuery: async (ref: unknown) => {
@@ -94,7 +98,7 @@ function makeCtx(brokerTokenHash?: string, cursorExecId = KEYS.execId) {
       }
       if (name === 'automations/human_asks:getPendingAskForExec') return null;
       if (name === 'sandbox/session_queries:getExternalTurnOpForFinalize') {
-        return { execId: KEYS.execId };
+        return { execId: KEYS.execId, ...op };
       }
       throw new Error(`unexpected query ${name}`);
     },
@@ -341,7 +345,7 @@ describe('a brokered automation agent turn the vendor answered 401', () => {
   });
 });
 
-it('persists a Codex subscription turn’s terminal usage with its result', async () => {
+it('hands the settlement a Codex subscription turn’s thread and that thread’s count, never as the turn’s own', async () => {
   io.stdout = ndjson([
     { type: 'thread.started', thread_id: 'codex-subscription' },
     {
@@ -357,21 +361,38 @@ it('persists a Codex subscription turn’s terminal usage with its result', asyn
       },
     },
   ]);
-  const { ctx, mutations } = makeCtx('stable-selected-account-hash');
+  const { ctx, mutations } = makeCtx(
+    'stable-selected-account-hash',
+    undefined,
+    // Its hold is one request at no cost, and it minted no key.
+    { budgetCents: 0 },
+  );
 
   await driveWorkflowAgentTurnImpl(ctx, { ...KEYS, harness: 'codex' });
 
-  expect(settledOf(mutations)).toEqual([
-    expect.objectContaining({
-      args: expect.objectContaining({
-        result: expect.objectContaining({
-          errored: false,
-          text: 'Done.',
-          usage: { inputTokens: 900, outputTokens: 12 },
-        }),
-      }),
-    }),
-  ]);
+  const spend = mutations.find((m) => m.name.endsWith(':recordSessionOpSpend'));
+  expect(spend?.args).toEqual({
+    sessionId: KEYS.sessionId,
+    execId: KEYS.execId,
+    spentCents: 0,
+    conversationId: 'codex-subscription',
+    streamed: {
+      conversationUsage: [
+        { inputTokens: 900, cachedInputTokens: 600, outputTokens: 12 },
+      ],
+    },
+  });
+  // Kept on the op row while the turn still ran, too: one that is cancelled
+  // is counted from the same thread.
+  expect(
+    mutations.find((m) => m.args.usageConversationId !== undefined)?.args,
+  ).toMatchObject({
+    execId: KEYS.execId,
+    usageConversationId: 'codex-subscription',
+  });
+  expect(settledOf(mutations)[0]?.args).toMatchObject({
+    result: { errored: false, text: 'Done.' },
+  });
 });
 
 describe('an errored automation agent turn', () => {

@@ -5,6 +5,7 @@ import { isDeepStrictEqual } from 'node:util';
 
 import { transactSerializable } from '@tale/shared/db/serializable';
 import type { TaskAgentReviewInput } from '@tale/shared/schemas/task-review';
+import { addDays, utcDay } from '@tale/ui/metrics/metrics-range';
 import type { Sql, TransactionSql } from 'postgres';
 
 import { memberSessionIdForProjectAgent } from '../../core/sandbox/session_naming.ts';
@@ -434,17 +435,13 @@ export async function checkAgentTaskReviews(
         status: 'todo',
       }),
     );
+    const today = utcDay(Date.now());
     const metrics = await getProjectTaskMetrics(sql, auth, project, {
-      periodDays: 7,
+      from: addDays(today, -6),
+      to: today,
     });
-    const requestedChanges = metrics.daily.reduce(
-      (total, day) => total + day.reviewsChangesRequested,
-      0,
-    );
-    const approved = metrics.daily.reduce(
-      (total, day) => total + day.reviewsPassed,
-      0,
-    );
+    const requestedChanges = metrics.summary.changesRequested;
+    const approved = metrics.summary.reviewsPassed;
     record(
       'agent review: metrics count the native requested-changes receipt once and exclude an ordinary agent withdrawal',
       changesReplay.status === 'ok' &&

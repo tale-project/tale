@@ -115,7 +115,7 @@ Sur un modèle autre que Claude, une session Claude Code gérée omet aussi la l
 
 ## Où vivent les connectors {#ou-vivent-les-connecteurs}
 
-Les définitions fournies se trouvent dans `configs/platform/system/providers/<slug>/provider.yml` et leurs catalogues statiques dans `configs/platform/system/models/<slug>/models.yml`. Anthropic utilise par exemple `providers/anthropic/provider.yml` et `models/anthropic/models.yml`. Ces fichiers appartiennent à l’image et évoluent avec sa version.
+Les définitions fournies se trouvent dans `configs/platform/system/providers/<slug>/provider.yml` et leurs catalogues statiques dans `configs/platform/system/models/<slug>/models.yml`. Anthropic utilise par exemple `providers/anthropic/provider.yml` et `models/anthropic/models.yml`. Ces fichiers appartiennent à l’image et évoluent avec sa version. Seuls les prix qu’ils contiennent restent à jour entre-temps : Tale les relève chez OpenRouter une fois par jour, comme l’explique [Prix des modèles](/fr/self-hosted/configuration/environment-reference#model-prices).
 
 <Warning>
 

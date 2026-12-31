@@ -17,6 +17,7 @@ Un seau de jetons se remplit en continu jusqu’à sa capacité de rafale. Une c
 | Démarrages d’exécution, messages au modèle, démarrages de tâche et exécutions MCP | 20/minute | 40 | Détenteur de la clé |
 | Modifications de paramètres par MCP (`apply_settings`) | 30/minute | 60 | Détenteur de la clé |
 | Autorisation de téléversement et rattachement de fichier au projet | 240/minute | 300 | Détenteur de la clé |
+| Rapports de métriques en PDF (`GET /api/v1/metrics/report`), ceux de l’application compris | 10/minute | 10 | Détenteur de la clé |
 | Authentification par clé API échouée | 20/minute | 40 | IP source |
 | Auto-enregistrement d’un agent de code auprès du serveur de connexion | 10/heure par source, 500/jour pour le déploiement | Aucune | IP source, déploiement |
 | Demandes de jeton refusées par le serveur de connexion | 20/minute | 40 | IP source |

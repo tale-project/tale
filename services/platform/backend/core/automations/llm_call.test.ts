@@ -426,7 +426,7 @@ describe('automationLlmCall and the run’s budgets', () => {
   it('books each call’s tokens to its run, priced under the serving connector [GOV-R14]', async () => {
     builderModel.mockResolvedValue({
       content: 'a fine sentence',
-      usage: { prompt: 120, completion: 30, reported: true },
+      usage: { inputTokens: 120, outputTokens: 30, reported: true },
     });
 
     await automationLlmCall(
@@ -500,7 +500,11 @@ describe('automationLlmCall and the run’s budgets', () => {
 
   it('books a reply with no text before the step fails on it', async () => {
     builderModel.mockRejectedValue(
-      new EmptyReplyError({ prompt: 40, completion: 8000, reported: true }),
+      new EmptyReplyError({
+        inputTokens: 40,
+        outputTokens: 8000,
+        reported: true,
+      }),
     );
 
     await expect(
@@ -520,7 +524,7 @@ describe('automationLlmCall and the run’s budgets', () => {
   it('books a reply that defies the node’s schema — the call was made', async () => {
     builderModel.mockResolvedValue({
       content: 'about a seven',
-      usage: { prompt: 10, completion: 4, reported: true },
+      usage: { inputTokens: 10, outputTokens: 4, reported: true },
     });
 
     await expect(
@@ -544,7 +548,7 @@ describe('automationLlmCall and the run’s budgets', () => {
   it('fails visibly when terminal facts cannot be persisted, preserving the server hold', async () => {
     builderModel.mockResolvedValue({
       content: 'answer',
-      usage: { prompt: 1, completion: 1, reported: true },
+      usage: { inputTokens: 1, outputTokens: 1, reported: true },
     });
     runMutation
       .mockResolvedValueOnce(admission)

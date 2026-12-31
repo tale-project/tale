@@ -1,15 +1,381 @@
 title: Metriken
 groups:
+  overview: Übersicht
   usage: Nutzung
-  feedback: Feedback
-  chat-health: Chat-Zustand
-  external-turns: Runden der Agent-Laufzeit
-  automations: Automatisierungen
+  chats: Chats
+  runs: Läufe
   projects: Projekte
+compared: '{range}, verglichen mit {previous}'
+errors:
+  load: Diese Metriken konnten nicht geladen werden.
+  refresh: Diese Metriken konnten nicht aktualisiert werden. Die angezeigten Zahlen sind möglicherweise veraltet.
+report:
+  download: PDF herunterladen
+  failed: Der PDF-Bericht konnte nicht erstellt werden
+  title: Metrik-Bericht
+  created: 'Erstellt am {date}'
+  page: 'Seite {page} von {pages}'
+  filter: Filter
+  noFilter: Keiner. Der Bericht umfasst die ganze Organisation.
+  leftOut: 'Nicht in diesem Bericht, weil der Filter nach {facets} dort nicht greift: {sections}'
+  previously: 'zuvor {value}'
+  perDay: pro Tag
+  perWeek: pro Woche
+  perMonth: pro Monat
+  chart: '{title}: {shown}, {per}'
+  more: '{count} weitere Zeilen findest du in Tale und über die API.'
+  missingLetters: Ein Name in diesem Bericht enthält Buchstaben, die seine Schrift nicht drucken kann. An ihrer Stelle steht ein Fragezeichen.
+  points: '{change} Pkt.'
+filter:
+  clear: Filter zurücksetzen
+  remove: 'Filter {filter} entfernen'
+  notApplied: 'Diese Seite lässt sich danach nicht filtern, ihre Zahlen umfassen deshalb alles: {facets}'
+  chip: '{facet}: {values}'
+  facets:
+    team: Team
+    project: Projekt
+    person: Person
+    source: Quelle
+    runtime: Agent-Laufzeit
+    provider: KI-Anbieter
+    model: Modell
+    agent: Assistent oder Agent
+    billing: Abrechnung
+  gone:
+    team: Gelöschtes Team
+    project: Gelöschtes Projekt
+    person: Ehemaliges Mitglied
+billing:
+  metered: Nach Verbrauch bezahlt
+  subscription: Abonnement oder Anmeldung eines Geräts
+sources:
+  chat: Chat
+  agent: Agenten an Aufgaben
+  automation: Automatisierungen
+  api: API
+  knowledge: Wissen
+  voice: Sprache
+  inbox: Posteingang
+  unknown: Nicht erfasst
+chart:
+  shows: Was das Diagramm zeigt
+  bars:
+    label: Ein Balken pro
+    day: Tag
+    week: Woche
+    month: Monat
+breakdown:
+  more: Mehr
+table:
+  open: '{name} öffnen'
+  filterBy: 'Nach {name} filtern'
+  share: Anteil
+  more: Mehr anzeigen
+usage:
+  chart:
+    title: Nutzung im Zeitverlauf
+    newInput: Neue Eingabe
+    cachedInput: Eingabe aus dem Cache
+    output: Ausgabe
+  show:
+    tokens: Tokens
+    cost: Kosten
+    requests: Anfragen
+  cards:
+    tokens: Tokens
+    tokensDetail: '{input} Eingabe, {output} Ausgabe'
+    cost: Kosten
+    costHint: Was deine Anbieter berechnet haben. Arbeit über ein Abonnement oder die eigene Anmeldung eines Geräts kostet pro Aufruf nichts.
+    listCost: Zu OpenRouter-Preisen
+    listCostHint: Was dieselben Tokens zu den Preisen von OpenRouter kosten, egal welcher Anbieter sie verarbeitet hat. Arbeit über Abonnements und Geräte zählt mit, du siehst also, was sie gekostet hätte.
+    subscriptionDetail: '{cost} über Abonnements'
+    requests: Anfragen
+    cached: Eingabe aus dem Cache
+    cachedHint: Der Anteil der Eingabe-Tokens, die der Anbieter zu einem niedrigeren Preis aus seinem Prompt-Cache gelesen hat.
+    people: Aktive Personen
+    peopleHint: Personen, die in diesen Tagen KI genutzt haben. Automatisierungen, die ein Zeitplan, ein Webhook oder ein Ereignis gestartet hat, zählen für niemanden.
+  columns:
+    tokens: Tokens
+    cost: Kosten
+    listCost: Bei OpenRouter
+    requests: Anfragen
+    input: Eingabe
+    cached: Aus dem Cache
+    output: Ausgabe
+    characters: Zeichen
+  tabs:
+    title: Wer und was sie verursacht hat
+    team:
+      label: Teams
+      name: Team
+      none: Kein Team
+      note: Die Zeile eines Teams zählt, was seine Mitglieder genutzt haben, während sie im Team waren. Wer in mehreren Teams ist, zählt in jedem, deshalb können die Zeilen zusammen mehr ergeben als die Gesamtzahl.
+    project:
+      label: Projekte
+      name: Projekt
+      none: Ohne Projekt
+      note: Die Zeile eines Projekts zählt seine Chats, Agentenläufe und Automatisierungen. Eine Automatisierung für mehrere Projekte zählt in jedem.
+    person:
+      label: Personen
+      name: Person
+      automations: Automatisierungen (Trigger)
+      note: Jede Zeile steht für die Person, die den Chat gesendet oder den Agentenlauf gestartet hat, oder für einen API-Schlüssel, der einem Team, einem Projekt oder der Organisation gehört. Läufe, die ein Zeitplan, ein Webhook oder ein Ereignis gestartet hat, teilen sich die Zeile „Automatisierungen (Trigger)“.
+    provider:
+      label: KI-Anbieter
+      name: KI-Anbieter
+    model:
+      label: Modelle
+      name: Modell
+    source:
+      label: Quellen
+      name: Quelle
+      note: Die Quelle ist der Teil von Tale, der den KI-Aufruf ausgelöst hat. Hat eine Agent-Laufzeit die Arbeit erledigt, steht sie unter der Quelle.
+    agent:
+      label: Assistenten
+      name: Assistent oder Agent
+    voice:
+      label: Sprache
+  empty:
+    title: Keine Nutzung
+    description: Für diese Tage und diesen Filter wurde keine KI-Nutzung erfasst.
+  assistants:
+    chat: Chat-Assistent
+    titles: Chattitel
+    inbox: Mit KI verbessern
+    api: Direkter API-Aufruf
+    transcription: Transkription
+    voice: Sprachausgabe
+    knowledge: Wissensindexierung und -suche
+  keys:
+    team: 'API-Schlüssel des Teams {name}'
+    project: 'API-Schlüssel des Projekts {name}'
+    organization: API-Schlüssel der Organisation
+  notes:
+    title: Zu diesen Zahlen
+    unpriced: 'Für {tokens} Tokens hat OpenRouter keinen Preis. In den Zahlen zu OpenRouter-Preisen fehlen sie.'
+    estimated: '{tokens} Tokens hat Tale selbst gezählt, weil der Aufruf endete, bevor der Anbieter sie gemeldet hat.'
+    older: 'Eingaben aus dem Cache, Teams, Projekte, Quellen und OpenRouter-Preise werden seit dem {date} erfasst. Ältere Nutzung zählt bei den Teams, in denen die Person heute ist, und zu OpenRouter-Preisen mit dem, was sie gekostet hat. Ein Filter nach Projekt, Quelle oder Agent-Laufzeit lässt sie weg.'
+    olderOnly: Eingaben aus dem Cache, Teams, Projekte, Quellen und OpenRouter-Preise werden ab dem nächsten KI-Aufruf erfasst. Die angezeigte Nutzung zählt bei den Teams, in denen die Person heute ist.
+    days: Ein Tag dauert von Mitternacht bis Mitternacht UTC.
+  prices:
+    asOf: 'Preise von OpenRouter, abgerufen am {date}.'
+    none: Es wurden noch keine Preise von OpenRouter abgerufen.
+    failed: Der letzte Abruf neuerer Preise ist fehlgeschlagen. Tale versucht es jede Stunde erneut.
+    'off': Die automatische Aktualisierung ist in diesem Deployment ausgeschaltet.
+    update: Preise aktualisieren
+    updated: Die Preise sind aktuell
+    updateFailed: Die Preise konnten nicht von OpenRouter abgerufen werden
+    updateFailedDescription: Die bisherigen Preise gelten weiter. Versuche es später erneut.
+chats:
+  unknownModel: Unbekanntes Modell
+  guardrailEvent: '{guardrail}: {event}'
+  chart:
+    title: Chats im Zeitverlauf
+    ok: Beantwortet
+    failed: Fehlgeschlagen
+    blocked: Von einem Guardrail zurückgehalten
+    helpful: Hilfreich
+    notHelpful: Nicht hilfreich
+    detected: Erkannt
+    withheld: Blockiert
+    filterErrors: Prüfung fehlgeschlagen
+  show:
+    replies: Antworten
+    ratings: Bewertungen
+    guardrails: Guardrails
+  cards:
+    replies: Antworten
+    failed: Fehlgeschlagene Antworten
+    ofReplies: '{count} von {total}'
+    helpful: Als hilfreich bewertet
+    helpfulHint: Der Anteil der Bewertungen mit Daumen hoch. Vergleiche von zwei Modellen gehören nicht dazu.
+    ofRatings: '{count} von {total}'
+    guardrails: Guardrail-Ereignisse
+    guardrailsHint: Was deine Guardrails erkannt, blockiert oder nicht prüfen konnten. Eine Nachricht kann mehrere Ereignisse auslösen.
+    guardrailsNotFiltered: Nicht nach Anbieter oder Modell erfasst
+    guardrailsDetail: '{blocked} blockiert'
+  columns:
+    replies: Antworten
+    failed: Fehlgeschlagen
+    helpful: Hilfreich
+    ratings: Bewertungen
+    blocked: Zurückgehalten
+    assistant: Assistent oder Agent
+    model: Modell
+    error: Fehler
+    guardrail: Guardrail und Ereignis
+    events: Ereignisse
+  tabs:
+    title: Hinter den Zahlen
+    assistants: Assistenten
+    models: Modelle
+    errors: Fehler
+    guardrails: Guardrails
+    comparisons: Vergleiche
+  comparisons:
+    pair: Modelle
+    score: Ergebnis
+    ties: Unentschieden
+    bothBad: Beide schlecht
+    total: Urteile
+    note: Im Arena-Modus vergleichst du zwei Modelle und sagst, welche Antwort besser ist.
+    sameModel: 'Nicht mitgezählte Urteile, weil beide Seiten dasselbe Modell waren: {count}.'
+    emptyTitle: Keine Vergleiche
+    emptyDescription: In diesen Tagen hat niemand im Arena-Modus zwei Modelle verglichen.
+  empty:
+    title: Keine Antworten
+    description: In diesen Tagen und mit diesem Filter hat kein Assistent geantwortet.
+  ratings:
+    emptyTitle: Keine Bewertungen
+    emptyDescription: In diesen Tagen hat niemand eine Antwort bewertet.
+  guardrails:
+    emptyTitle: Keine Guardrail-Ereignisse
+    emptyDescription: Deine Guardrails hatten in diesen Tagen nichts zu melden.
+  recentRatings:
+    title: Neueste Bewertungen
+    helpful: Hilfreich
+    notHelpful: Nicht hilfreich
+    kind: Art der Bewertung
+    kinds:
+      all: Alle
+      message: Antworten
+      arena: Vergleiche
+    commented: Mit Kommentar
+  recentErrors:
+    title: Neueste Fehler
+    emptyTitle: Keine Fehler
+    emptyDescription: In diesen Tagen kam jede Antwort an.
+  errors:
+    missing_api_key: API-Schlüssel fehlt
+    credit_exhausted: Guthaben aufgebraucht
+    model_not_entitled: Modell nicht im Tarif
+    auth_error: Authentifizierungsfehler
+    model_not_found: Modell nicht gefunden
+    unsupported_parameter: Parameter nicht unterstützt
+    output_cap_too_high: Ausgabelimit zu hoch
+    token_limit: Token-Limit
+    rate_limited: Ratenlimit
+    content_filter: Inhaltsfilter
+    context_length: Kontextlänge
+    tool_failure: Tool-Fehler
+    provider_unreachable: Anbieter nicht erreichbar
+    provider_error: Anbieterfehler
+    thread_busy: Chat belegt
+    budget_exceeded: Nutzungslimit erreicht
+    generic: Sonstige
+runs:
+  agents:
+    title: Agenten
+  automations:
+    title: Automatisierungen
+  chart:
+    title: Läufe im Zeitverlauf
+  show:
+    agents: Agenten
+    automations: Automatisierungen
+  outcomes:
+    succeeded: Erfolgreich
+    failed: Fehlgeschlagen
+    timedOut: Zeitlimit erreicht
+    cancelled: Gestoppt
+    cancelledOrOpen: Gestoppt oder nicht beendet
+  cards:
+    runs: Läufe
+    resumed: '{count} nach einer Unterbrechung fortgesetzt'
+    success: Erfolgsquote
+    successHint: Der Anteil der beendeten Läufe, die erfolgreich waren. Läufe, die jemand gestoppt hat, und noch nicht beendete Läufe zählen nicht mit.
+    failedDetail: '{failed} fehlgeschlagen'
+    timedOut: Zeitlimit erreicht
+    timedOutHint: Läufe, die endeten, weil ihr Zeitlimit erreicht war.
+    cancelledDetail: '{cancelled} von jemandem gestoppt'
+    median: Typische Dauer
+    medianHint: Die Hälfte der Läufe war schneller, die andere Hälfte dauerte länger.
+    p95Detail: '95 % fertig in {duration}'
+    open: '{count} nicht beendet'
+    failed: Fehlgeschlagen
+    average: Durchschnittliche Dauer
+  columns:
+    runs: Läufe
+    success: Erfolgreich
+    failed: Fehlgeschlagen
+    timedOut: Zeitlimit erreicht
+    last: Letzter Lauf
+    agent: Agent
+    runtime: Agent-Laufzeit
+    automation: Automatisierung
+    median: Typische Dauer
+    average: Ø Dauer
+    inAutomation: In einer Automatisierung
+    onTasks: An Aufgaben
+  tabs:
+    title: Hinter den Zahlen
+    agents: Agenten
+    runtimes: Agent-Laufzeiten
+    automations: Automatisierungen
+  empty:
+    title: Keine Läufe
+    description: In diesen Tagen und mit diesem Filter ist nichts gelaufen.
 projects:
-  selectLabel: Projekt
-  selectPlaceholder: Projekt auswählen
-  searchPlaceholder: Projekte durchsuchen
-  searchEmpty: Keine Projekte gefunden
-  emptyTitle: Projekt auswählen
-  emptyDescription: Wähle ein Projekt, um seine Metriken zu sehen.
+  archived: Archiviert
+  back: Alle Projekte
+  capped: Der Verlauf dieses Projekts ist länger, als Tale auf einmal zusammenzählen kann. Die Zahlen sind mindestens so hoch.
+  note: Eine Aufgabe zählt an dem Tag, an dem sie erstellt oder erledigt wurde. Die KI-Zahlen umfassen jeden Chat, jeden Agentenlauf und jede Automatisierung in diesem Projekt.
+  list:
+    title: Alle Projekte
+  chart:
+    title: Arbeit im Zeitverlauf
+    created: Erstellt
+    completed: Erledigt
+  show:
+    tasks: Aufgaben
+    board: Offene Aufgaben
+    cycle: Durchlaufzeit
+    usage: KI-Tokens
+  cards:
+    completed: Erledigte Aufgaben
+    completedDetail: '{count} durch Agenten'
+    created: Erstellte Aufgaben
+    cycle: Ø Durchlaufzeit
+    cycleHint: Wie lange eine erledigte Aufgabe gedauert hat, ab dem Moment, in dem die Arbeit daran begann.
+    agentRuns: Agentenläufe
+    intervention: Eingriffe von Menschen
+    interventionHint: Wie oft Menschen eingreifen mussten, pro Agentenlauf. Gezählt werden Prüfungen, die eine Aufgabe zurückgegeben haben, und Fragen, die ein Agent gestellt hat.
+    interventionDetail: 'Zurückgegeben: {changes}, Fragen: {questions}'
+  columns:
+    project: Projekt
+    completed: Erledigt
+    byAgents: Durch Agenten
+    cycle: Durchlaufzeit
+    created: Erstellt
+    agentRuns: Agentenläufe
+  none:
+    title: Keine Projekte
+    description: Es gibt noch kein Projekt.
+  empty:
+    title: Nichts zu zeigen
+    description: In diesen Tagen wurde keine Aufgabe erstellt oder erledigt.
+    board: In diesen Tagen war keine Aufgabe offen.
+    cycle: In diesen Tagen wurde keine Aufgabe erledigt, die zuvor in Bearbeitung war.
+overview:
+  cards:
+    listCost: '{cost} zu OpenRouter-Preisen'
+    replies: Chat-Antworten
+    repliesFailed: '{share} fehlgeschlagen'
+    agentRuns: Agentenläufe
+    automationRuns: Läufe von Automatisierungen
+    succeeded: '{share} erfolgreich'
+  top:
+    team: Top-Teams
+    project: Top-Projekte
+    provider: Top-KI-Anbieter
+    model: Top-Modelle
+    note: Die Ranglisten richten sich danach, was die Nutzung zu OpenRouter-Preisen wert ist. So zählt auch Arbeit über Abonnements.
+    all: Alle anzeigen
+    allOf: 'Alle anzeigen: {title}'
+  attention:
+    name: Automatisierung, Agent oder Fehler
+    failures: Was fehlschlug
+    title: Braucht Aufmerksamkeit
+    runs: '{failed, number} von {total, plural, one {# Lauf} other {# Läufen}} fehlgeschlagen'
+    replies: '{count, plural, one {# Antwort fehlgeschlagen} other {# Antworten fehlgeschlagen}}'
+    none: In diesen Tagen ist nichts fehlgeschlagen.

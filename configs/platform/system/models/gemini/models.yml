@@ -1,10 +1,10 @@
 # Static model catalog for the gemini connector — the Gemini flagship and its
 # fast workhorse, in the vendor's own model ids (the connector rides Google's
-# OpenAI-compatibility endpoint, which takes the same ids). Pricing is cents
-# per million tokens.
-# Prompt-cache HIT prices (`cacheReadCentsPerMillion`) are the "context caching"
-# rates (≤200k prompts) from ai.google.dev/gemini-api/docs/pricing on 2026-09-20;
-# the per-hour storage fee is not a token price and is not carried.
+# OpenAI-compatibility endpoint, which takes the same ids). Pricing is
+# cents per million tokens, written by `bun run prices:update` from the vendor's
+# own endpoint on OpenRouter; never edit a price here by hand.
+# `cacheRead` is Google's "context caching" rate; its per-hour storage fee is not
+# a token price and is not carried.
 - id: gemini-3.1-pro-preview
   provider: gemini
   tags:
@@ -19,6 +19,12 @@
     inputCentsPerMillion: 200
     outputCentsPerMillion: 1200
     cacheReadCentsPerMillion: 20
+    cacheWriteCentsPerMillion: 37.5
+    tiers:
+      - abovePromptTokens: 200000
+        inputCentsPerMillion: 400
+        outputCentsPerMillion: 1800
+        cacheReadCentsPerMillion: 40
 - id: gemini-3-flash-preview
   provider: gemini
   tags:
@@ -33,3 +39,4 @@
     inputCentsPerMillion: 50
     outputCentsPerMillion: 300
     cacheReadCentsPerMillion: 5
+    cacheWriteCentsPerMillion: 8.333333

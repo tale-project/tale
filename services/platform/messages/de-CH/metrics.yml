@@ -1,0 +1,4 @@
+usage:
+  tabs:
+    person:
+      note: Jede Zeile steht für die Person, die den Chat gesendet oder den Agentenlauf gestartet hat, oder für einen API-Schlüssel, der einem Team, einem Projekt oder der Organisation gehört. Läufe, die ein Zeitplan, ein Webhook oder ein Ereignis gestartet hat, teilen sich die Zeile «Automatisierungen (Trigger)».

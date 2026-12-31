@@ -69,7 +69,6 @@ import {
   readManagedAutomation,
   writeManagedAutomation,
 } from './managed-configuration';
-import { getOrgAutomationMetrics } from './metrics.ts';
 import {
   readOpenInDoubt,
   resolveInDoubtInTx,
@@ -690,24 +689,6 @@ export function createAutomationRoutes(deps: {
     connectors.sort((a, b) => a.name.localeCompare(b.name));
     const body: NodeTypeCatalog = { nodeTypes: nodeTypeRows, connectors };
     return c.json(body);
-  });
-
-  /** Run KPIs for the metrics page (member-readable, like the 0.4 query). */
-  app.get('/metrics', async (c) => {
-    const periodRaw = Number(c.req.query('periodDays') ?? '7');
-    const periodDays =
-      periodRaw === 30
-        ? (30 as const)
-        : periodRaw === 90
-          ? (90 as const)
-          : (7 as const);
-    const modeRaw = c.req.query('mode');
-    return c.json(
-      await getOrgAutomationMetrics(deps.sql, c.get('orgId'), {
-        periodDays,
-        ...(modeRaw === 'mock' || modeRaw === 'live' ? { mode: modeRaw } : {}),
-      }),
-    );
   });
 
   /** The manual package upload (text or staged-zip lane). */

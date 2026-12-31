@@ -26,7 +26,8 @@ Inhaber und Admins verwalten die Organisationseinstellungen. Entwickler erreiche
 | Nutzung, Uploads oder Aufbewahrung begrenzen | [Richtlinien und Limits](/de/platform/admin/governance/policies-and-limits) |
 | Nachrichten filtern und organisationsweite Anweisungen festlegen | [Schutzregeln](/de/platform/admin/governance/guardrails) |
 | Aktionen oder Ausgaben untersuchen | [Audit-Protokolle](/de/platform/admin/governance/audit-logs) oder [Nutzungsmetriken](/de/platform/admin/governance/usage-analytics) |
-| Fehlschlagende Chat-Antworten, Agenten-Runden oder Automatisierungsläufe finden | [Betriebsmetriken](/de/platform/admin/governance/operations-metrics) |
+| Fehlschlagende Chat-Antworten, Agentenläufe oder Automatisierungsläufe finden | [Chat-Metriken](/de/platform/admin/governance/chat-metrics) oder [Läufe und Projekte](/de/platform/admin/governance/operations-metrics) |
+| Nutzung, Kosten und Ergebnisse eines Monats oder eines anderen Zeitraums berichten | [Metriken](/de/platform/admin/governance/metrics) |
 | Aufbewahrte Daten wiederherstellen oder vor dem Löschen schützen | [Papierkorb](/de/platform/admin/governance/trash) oder [Aufbewahrungssperre](/de/platform/admin/governance/legal-hold) |
 | Eine Löschanfrage bearbeiten | [Betroffenenanfragen](/de/platform/admin/governance/data-subject-requests) |
 | Die Organisation umbenennen, die Standardsprache ihrer Agenten festlegen oder sie löschen | [Organisationseinstellungen](/de/platform/admin/organization) |

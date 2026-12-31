@@ -65,7 +65,6 @@ import {
   proposeDsarPolicy,
   saveGovernanceSecret,
   readGovernanceSecretMasked,
-  getGuardrailStats,
 } from './settings-tail.ts';
 import {
   listTrashedRows,
@@ -73,7 +72,6 @@ import {
   TrashError,
   type TrashCursor,
 } from './trash.ts';
-import { getOrgUsageMetricsPg } from './usage-metrics.ts';
 
 /**
  * /api/app/governance — the governance SETTINGS core: policy file
@@ -302,37 +300,6 @@ export function createGovernanceRoutes(deps: {
       keys,
       ruleKeys: await describeRuleApiKeys(deps.sql, organizationId, ruleKeyIds),
     });
-  });
-
-  /** Org usage metrics (the metrics page; admin) — the 0.4 fold reused. */
-  app.get('/usage-metrics', async (c) => {
-    const denied = requireAdmin(c);
-    if (denied) return denied;
-    const periodRaw = Number(c.req.query('periodDays') ?? '7');
-    const periodDays =
-      periodRaw === 30
-        ? (30 as const)
-        : periodRaw === 90
-          ? (90 as const)
-          : (7 as const);
-    const granRaw = c.req.query('granularity');
-    const granularity =
-      granRaw === 'weekly' || granRaw === 'monthly' ? granRaw : 'daily';
-    return c.json(
-      await getOrgUsageMetricsPg(deps.sql, c.get('orgId'), {
-        periodDays,
-        granularity,
-        ...(c.req.query('agentSlug') !== undefined
-          ? { agentSlug: c.req.query('agentSlug') ?? '' }
-          : {}),
-        ...(c.req.query('model') !== undefined
-          ? { model: c.req.query('model') ?? '' }
-          : {}),
-        ...(c.req.query('provider') !== undefined
-          ? { provider: c.req.query('provider') ?? '' }
-          : {}),
-      }),
-    );
   });
 
   /**
@@ -762,18 +729,6 @@ export function createGovernanceRoutes(deps: {
     if (!body.success) return invalidBodyResponse(c, body.error);
     return c.json(
       await testModerationProvider(deps.sql, c.get('orgId'), body.data),
-    );
-  });
-
-  /** Guardrail aggregates for the chat-health page (the 0.4
-   * `getGuardrailStats`: one bounded newest-first fold). */
-  app.get('/chat-filter-events/stats', async (c) => {
-    const denied = requireAdmin(c);
-    if (denied) return denied;
-    const periodRaw = Number(c.req.query('periodDays') ?? '7');
-    const periodDays = periodRaw === 1 ? 1 : periodRaw === 30 ? 30 : 7;
-    return c.json(
-      await getGuardrailStats(deps.sql, c.get('orgId'), { periodDays }),
     );
   });
 

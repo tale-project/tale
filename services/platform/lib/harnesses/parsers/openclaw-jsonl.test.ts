@@ -76,7 +76,12 @@ describe('openclaw-jsonl parser', () => {
       sessionId: 'oc-1',
       isError: true,
       // `input` is only the uncached part: 10 + 3 read + 2 written.
-      usageTotals: { inputTokens: 15, outputTokens: 5 },
+      usageTotals: {
+        inputTokens: 15,
+        cachedInputTokens: 3,
+        cacheWriteInputTokens: 2,
+        outputTokens: 5,
+      },
     });
   });
 

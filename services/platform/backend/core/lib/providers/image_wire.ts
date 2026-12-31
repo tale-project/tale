@@ -50,6 +50,8 @@
 import { IMAGE_ASPECT_RATIO_PATTERN } from '@tale/shared/schemas/providers';
 import { imageSize } from 'image-size';
 
+import { reportedChargeUsd } from '../../../../lib/shared/pricing/reported-charge';
+
 /** How a request reaches the provider's image API. */
 export type ImageGenerationWire =
   | 'openrouter-images'
@@ -524,16 +526,6 @@ function decodeBase64Image(raw: string): Uint8Array | null {
   return bytes.length > 0 ? new Uint8Array(bytes) : null;
 }
 
-/** The charge in US dollars a reply reports in `usage.cost`: a number, as
- * OpenRouter writes it, or an object whose `total_cost` is the charge, as
- * Bifrost relays it (`{"total_cost": 0.039}`, 2026-11-03). */
-function reportedCostUsd(
-  usage: Record<string, unknown> | undefined,
-): number | undefined {
-  const cost = usage?.cost;
-  return nonNegativeNumber(isRecord(cost) ? cost.total_cost : cost);
-}
-
 /** What a reply reports it cost, in its dialect: OpenRouter's charge in
  * US dollars, OpenAI's token counts, and on a chat reply the charge where
  * one is reported, else the chat token counts. */
@@ -544,7 +536,7 @@ function readCharge(
   const usage =
     isRecord(payload) && isRecord(payload.usage) ? payload.usage : undefined;
   if (wire === 'openrouter-images' || wire === 'chat-images') {
-    const costUsd = reportedCostUsd(usage);
+    const costUsd = reportedChargeUsd(usage);
     if (costUsd !== undefined) return { costUsd };
     if (wire === 'openrouter-images') return {};
     const tokens = readChatTokenUsage(usage);

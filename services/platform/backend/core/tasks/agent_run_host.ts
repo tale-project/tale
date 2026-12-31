@@ -30,7 +30,10 @@ import {
   type TaskRequester,
 } from '../../../lib/agent/task-brief';
 import { buildStdinUserMessage } from '../../../lib/harnesses/parsers/claude-stream-json';
-import { isHarnessSlug } from '../../../lib/harnesses/types';
+import {
+  isHarnessSlug,
+  type StreamedUsage,
+} from '../../../lib/harnesses/types';
 import {
   agentLanguageGuidance,
   type AgentLanguageContext,
@@ -62,6 +65,7 @@ import {
   turnVisionSpec,
   type ExternalTurnServing,
   type HarnessTurnModelLimits,
+  streamedUsageOf,
 } from '../chat/external_turn_shared';
 import { readMandatoryInstructions } from '../chat/guardrails';
 import { REFUSED_BY } from '../knowledge/document_text';
@@ -325,6 +329,7 @@ function taskProgressSink(
   return {
     onText: live.onText,
     onTimeline: live.onTimeline,
+    onConversation: live.onConversation,
     onModelCapacityRetry: (retryDelayMs) => {
       renewals = renewals.then(() =>
         ctx
@@ -1857,6 +1862,7 @@ export async function startTaskAgentTurnImpl(
         }),
         onText: progress.onText,
         onTimeline: progress.onTimeline,
+        onConversation: progress.onConversation,
         onModelCapacityRetry: progress.onModelCapacityRetry,
       });
       throwIfExecPlacesTaken(window, args);
@@ -1893,6 +1899,7 @@ export async function startTaskAgentTurnImpl(
             }),
             onText: progress.onText,
             onTimeline: progress.onTimeline,
+            onConversation: progress.onConversation,
             onModelCapacityRetry: progress.onModelCapacityRetry,
           });
           throwIfExecPlacesTaken(window, args);
@@ -1925,7 +1932,7 @@ export async function startTaskAgentTurnImpl(
         // exec, so its next start mints its own and the wait counts as no
         // executed time; the refused exec's key and op row then close as
         // cancelled (the key revoked, nothing spent), marked as a room wait:
-        // no harness turn ran, so the external-turn metrics must not count
+        // no harness turn ran, so the run metrics must not count
         // the refusal, or each re-wake into a still-full workspace, as a
         // cancelled turn — as the automation lane marks its room waits.
         const execRefused = noRoom?.scope === 'session';
@@ -2047,6 +2054,7 @@ export async function driveTaskAgentTurnImpl(
         harness: args.harness,
         onText: progress.onText,
         onTimeline: progress.onTimeline,
+        onConversation: progress.onConversation,
         onModelCapacityRetry: progress.onModelCapacityRetry,
         ...(options.signal !== undefined && { signal: options.signal }),
         ...(args.spawnerOutageSince !== undefined && {
@@ -2304,9 +2312,7 @@ async function continueOrSettle(
         ? { agentSessionId: window.agentSessionId }
         : {}),
       failureCode: 'empty_turn',
-      ...(ended?.usageTotals !== undefined
-        ? { usageTotals: ended.usageTotals }
-        : {}),
+      ...streamedUsageOf(ended),
     });
     return;
   }
@@ -2364,9 +2370,7 @@ async function continueOrSettle(
     ...(errored && ended?.providerErrorKind === 'subscription_access_disabled'
       ? { providerErrorKind: ended.providerErrorKind }
       : {}),
-    ...(ended?.usageTotals !== undefined
-      ? { usageTotals: ended.usageTotals }
-      : {}),
+    ...streamedUsageOf(ended),
     ...(window.exited ? { execExited: true } : {}),
   });
 }
@@ -2414,8 +2418,8 @@ async function settleTaskAgentTurn(
      * (`classifyStartFailure`), or a comment's restart found no room in the
      * run's sandbox (`sandbox_capacity`). */
     retryAtMs?: number;
-    /** The harness's own token totals, booked alongside the gateway spend. */
-    usageTotals?: { inputTokens: number; outputTokens: number };
+    /** What the harness said the turn used. */
+    streamed?: StreamedUsage;
     /** A `usage_limit` failure: when the limit resets, as the harness said. */
     usageLimitResetsAtMs?: number;
     /** The turn's exec exited on its own before the settle, so the harvest
@@ -2450,7 +2454,7 @@ async function settleTaskAgentTurn(
   }
   // A restart refused for room ran no harness turn: its key and op row close
   // as the kick's room waits do — cancelled, nothing spent, marked as a room
-  // wait — so the external-turn metrics count no outcome for it.
+  // wait — so the run metrics count no outcome for it.
   const roomWait = result.failureCode === 'sandbox_capacity';
   const release = await releaseTurnKey(ctx, {
     organizationId: args.organizationId,
@@ -2458,8 +2462,9 @@ async function settleTaskAgentTurn(
     execId: args.execId,
     status: roomWait ? 'cancelled' : result.errored ? 'failed' : 'completed',
     ...(roomWait ? { agentResultStatus: AWAITING_ROOM_RESULT_STATUS } : {}),
-    ...(result.usageTotals !== undefined
-      ? { usageTotals: result.usageTotals }
+    ...(result.streamed !== undefined ? { streamed: result.streamed } : {}),
+    ...(result.agentSessionId !== undefined
+      ? { conversationId: result.agentSessionId }
       : {}),
   });
   // The turn is over, whoever won the finalize claim: its staged
@@ -3163,6 +3168,7 @@ export async function steerTaskAgentTurnImpl(
       start: exec,
       onText: progress.onText,
       onTimeline: progress.onTimeline,
+      onConversation: progress.onConversation,
       onModelCapacityRetry: progress.onModelCapacityRetry,
     });
     throwIfExecPlacesTaken(window, keys);

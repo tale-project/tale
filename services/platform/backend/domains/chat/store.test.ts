@@ -73,12 +73,16 @@ const PRICED_CATALOG = [
   { id: 'free/model' },
 ];
 
-/** A tagged-template `sql` that records every statement's bound values; its
+/** The ledger's writer asks for the person's teams before it books. */
+const readsTeams = (strings: TemplateStringsArray) =>
+  strings.join('?').includes('FROM "teamMember"');
+
+/** A tagged-template `sql` that records every booking's bound values; its
  * `begin` runs the callback on the same tag. */
 function capturingSql(): { sql: Sql; calls: unknown[][] } {
   const calls: unknown[][] = [];
-  const tag = (_strings: TemplateStringsArray, ...values: unknown[]) => {
-    calls.push(values);
+  const tag = (strings: TemplateStringsArray, ...values: unknown[]) => {
+    if (!readsTeams(strings)) calls.push(values);
     return Promise.resolve([]);
   };
   const begin = (callback: (tx: typeof tag) => Promise<unknown>) =>
@@ -90,7 +94,7 @@ function capturingSql(): { sql: Sql; calls: unknown[][] } {
 /**
  * A `sql` whose transactions can be undone: statements outside `begin` count
  * as committed at once, those inside only when the callback returns. The
- * `failOn`th statement (1-based, across attempts) rejects once with `error`.
+ * `failOn`th booking (1-based, across attempts) rejects once with `error`.
  */
 function transactionalSql(
   failOn: number,
@@ -103,7 +107,8 @@ function transactionalSql(
   const state = { committed: [] as unknown[][], rolledBack: 0 };
   let statements = 0;
   let open: unknown[][] | null = null;
-  const tag = (_strings: TemplateStringsArray, ...values: unknown[]) => {
+  const tag = (strings: TemplateStringsArray, ...values: unknown[]) => {
+    if (readsTeams(strings)) return Promise.resolve([]);
     statements += 1;
     if (statements === failOn) return Promise.reject(error);
     (open ?? state.committed).push(values);
@@ -137,10 +142,9 @@ const ENTRY = {
   userId: 'user_1',
   model: 'z-ai/glm-5.1',
   provider: 'openrouter',
-  inputTokens: 1_000_000,
-  outputTokens: 500_000,
-  totalTokens: 1_500_000,
 };
+/** One call of the turn. */
+const CALL = { inputTokens: 1_000_000, outputTokens: 500_000 };
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -153,9 +157,23 @@ describe('estimateTurnCostCents', () => {
   it("prices the turn from the serving connector's catalog pricing", async () => {
     const { sql } = capturingSql();
     // 1M input at 100 c/M + 0.5M output at 200 c/M.
-    await expect(estimateTurnCostCents(sql, ENTRY)).resolves.toBe(200);
+    await expect(
+      estimateTurnCostCents(sql, { ...ENTRY, ...CALL }),
+    ).resolves.toBe(200);
     expect(resolveProvidersForOrg).toHaveBeenCalledWith('acme');
     expect(getProviderCatalog).toHaveBeenCalledWith(OPENROUTER);
+  });
+
+  it('takes what OpenRouter charged over the catalog, and the catalog over what any other provider reports', async () => {
+    const { sql } = capturingSql();
+    const charged = { ...ENTRY, ...CALL, chargedUsd: 1.5 };
+    await expect(estimateTurnCostCents(sql, charged)).resolves.toBe(150);
+    resolveProvidersForOrg.mockReturnValue([
+      { ...OPENROUTER, name: 'my-gateway' },
+    ]);
+    await expect(
+      estimateTurnCostCents(sql, { ...charged, provider: 'my-gateway' }),
+    ).resolves.toBe(200);
   });
 
   it('prices the reported cache hits at the catalog cache-hit rate', async () => {
@@ -177,10 +195,10 @@ describe('estimateTurnCostCents', () => {
   it('books 0 for a model the catalog does not price, and for an unknown one', async () => {
     const { sql } = capturingSql();
     await expect(
-      estimateTurnCostCents(sql, { ...ENTRY, model: 'free/model' }),
+      estimateTurnCostCents(sql, { ...ENTRY, ...CALL, model: 'free/model' }),
     ).resolves.toBe(0);
     await expect(
-      estimateTurnCostCents(sql, { ...ENTRY, model: 'nobody/knows' }),
+      estimateTurnCostCents(sql, { ...ENTRY, ...CALL, model: 'nobody/knows' }),
     ).resolves.toBe(0);
   });
 
@@ -188,7 +206,9 @@ describe('estimateTurnCostCents', () => {
     const { sql } = capturingSql();
     getProviderCatalog.mockRejectedValue(new Error('listing offline'));
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    await expect(estimateTurnCostCents(sql, ENTRY)).resolves.toBe(0);
+    await expect(
+      estimateTurnCostCents(sql, { ...ENTRY, ...CALL }),
+    ).resolves.toBe(0);
     expect(warn).toHaveBeenCalled();
     warn.mockRestore();
   });
@@ -199,7 +219,9 @@ describe('estimateTurnCostCents', () => {
     resolveOrgSlug.mockRejectedValue(away);
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
-    await expect(estimateTurnCostCents(sql, ENTRY)).rejects.toBe(away);
+    await expect(
+      estimateTurnCostCents(sql, { ...ENTRY, ...CALL }),
+    ).rejects.toBe(away);
     expect(warn).not.toHaveBeenCalled();
     warn.mockRestore();
   });
@@ -208,7 +230,7 @@ describe('estimateTurnCostCents', () => {
 describe('createPgUsageLedger', () => {
   it('writes the priced cost into the period buckets, not 0', async () => {
     const { sql, calls } = capturingSql();
-    await createPgUsageLedger(sql).record(ENTRY);
+    await createPgUsageLedger(sql).record({ ...ENTRY, calls: [CALL] });
     // Three period-bucket upserts and nothing else (the per-turn event row
     // is retired), every bucket carrying the priced cost among its values.
     expect(calls.length).toBe(3);
@@ -221,6 +243,7 @@ describe('createPgUsageLedger', () => {
     const { sql, calls } = capturingSql();
     await createPgUsageLedger(sql).record({
       ...ENTRY,
+      calls: [CALL],
       projectIds: ['project_1'],
     });
     // The three ledger buckets and the project's three.
@@ -232,7 +255,11 @@ describe('createPgUsageLedger', () => {
 
   it('books a REST turn against the API key that authenticated it', async () => {
     const { sql, calls } = capturingSql();
-    await createPgUsageLedger(sql).record({ ...ENTRY, apiKeyId: 'key_1' });
+    await createPgUsageLedger(sql).record({
+      ...ENTRY,
+      calls: [CALL],
+      apiKeyId: 'key_1',
+    });
     // Every period bucket carries the key, so the key's own caps see the
     // spend.
     expect(calls.length).toBe(3);
@@ -1000,7 +1027,7 @@ describe('createPgTurnStore — a database restart while a reply settles', () =>
     const { sql, calls } = capturingSql();
     resolveOrgSlug.mockRejectedValueOnce(restarting());
 
-    const booked = createPgUsageLedger(sql).record(ENTRY);
+    const booked = createPgUsageLedger(sql).record({ ...ENTRY, calls: [CALL] });
     await vi.advanceTimersByTimeAsync(10_000);
     await booked;
 
@@ -1017,7 +1044,10 @@ describe('createPgTurnStore — a database restart while a reply settles', () =>
     // written — in the transaction the rerun starts over from.
     const f = transactionalSql(2, restarting());
 
-    const booked = createPgUsageLedger(f.sql).record(ENTRY);
+    const booked = createPgUsageLedger(f.sql).record({
+      ...ENTRY,
+      calls: [CALL],
+    });
     await vi.advanceTimersByTimeAsync(10_000);
     await booked;
 

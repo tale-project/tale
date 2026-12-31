@@ -154,8 +154,8 @@ describe('settings list conventions', () => {
         'features/settings/organization/components/member-table.tsx',
         // Settings pages that live with their feature, through the routes.
         'features/skills/components/skills-settings.tsx',
-        'features/analytics/feedback/feedback-metrics-page.tsx',
-        'features/analytics/feedback/recent-feedback-table.tsx',
+        'features/metrics/chats/chats-page.tsx',
+        'features/metrics/chats/recent-ratings.tsx',
       ]),
     );
     // Shared building blocks a settings page merely uses are not settings lists.

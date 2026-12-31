@@ -27,7 +27,9 @@ import type {
 import type { TurnSampling } from '../../../lib/chat/effort';
 import type { WireTool } from '../../../lib/chat/tools';
 import type { ChatWireMessage } from '../../../lib/chat/wire-parts';
+import type { CallUsage } from '../../../lib/shared/pricing/token-cost';
 import { isRecord } from '../../../lib/utils/type-utils';
+import { readAnswerUsage } from '../chat/stream_decode';
 
 export interface ChatWireRequest {
   url: string;
@@ -35,9 +37,16 @@ export interface ChatWireRequest {
   body: string;
 }
 
+/** What a reply used and, where it says so, what it cost. */
+export interface ReplyUsage extends CallUsage {
+  /** Both counts came from the provider: a zero is then a zero, never a
+   * count it left out. */
+  reported?: boolean;
+}
+
 export interface ChatWireReply {
   content: string;
-  usage: { prompt: number; completion: number; reported?: boolean };
+  usage: ReplyUsage;
 }
 
 /**
@@ -762,12 +771,6 @@ export function buildChatRequest(args: ChatWireArgs): ChatWireRequest {
   };
 }
 
-/** Read a token count that a provider may or may not have sent. */
-function tokenCount(usage: unknown, key: string): number {
-  const value = isRecord(usage) ? usage[key] : undefined;
-  return typeof value === 'number' ? value : 0;
-}
-
 /** Missing/invalid counts must remain distinguishable from reported zero. */
 function usageReported(usage: unknown, input: string, output: string): boolean {
   return (
@@ -777,6 +780,17 @@ function usageReported(usage: unknown, input: string, output: string): boolean {
         typeof value === 'number' && Number.isSafeInteger(value) && value >= 0,
     )
   );
+}
+
+/** What the answer used, every share included, zero where it says nothing. */
+function countsOf(
+  apiFormat: ApiFormat,
+  answer: Record<string, unknown>,
+): CallUsage {
+  const usage = readAnswerUsage(apiFormat, answer);
+  if (usage === undefined) return { inputTokens: 0, outputTokens: 0 };
+  const { totalTokens: _total, ...counts } = usage;
+  return counts;
 }
 
 /** Join the text parts of a content value that may be a string or blocks. */
@@ -806,8 +820,7 @@ export function parseChatReply(
 
   if (apiFormat === 'anthropic') {
     const usage = {
-      prompt: tokenCount(root.usage, 'input_tokens'),
-      completion: tokenCount(root.usage, 'output_tokens'),
+      ...countsOf('anthropic', root),
       reported: usageReported(root.usage, 'input_tokens', 'output_tokens'),
     };
     const content = textOf(root.content);
@@ -823,8 +836,7 @@ export function parseChatReply(
   const message =
     isRecord(first) && isRecord(first.message) ? first.message : null;
   const usage = {
-    prompt: tokenCount(root.usage, 'prompt_tokens'),
-    completion: tokenCount(root.usage, 'completion_tokens'),
+    ...countsOf('openai', root),
     reported: usageReported(root.usage, 'prompt_tokens', 'completion_tokens'),
   };
   const content = textOf(message?.content);

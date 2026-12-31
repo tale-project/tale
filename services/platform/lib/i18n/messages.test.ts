@@ -73,15 +73,14 @@ describe('agent runtime terminology', () => {
     ['de', deMessages, 'Agent-Laufzeit', 'Agent-Laufzeiten'],
     ['fr', frMessages, "Environnement d'agent", "Environnements d'agent"],
   ] as const) {
-    it(`${locale}: uses one name across selectors, providers and analytics`, () => {
+    it(`${locale}: uses one name across selectors, providers and metrics`, () => {
       expect(messages.projects.agents.harnessLabel).toBe(label);
       expect(messages.governance.standardAgent.harnessLabel).toBe(label);
       expect(messages.automations.editor.fields.harness).toBe(label);
-      expect(messages.analytics.externalTurns.byHarness.harness).toBe(label);
+      expect(messages.metrics.runs.columns.runtime).toBe(label);
+      expect(messages.metrics.filter.facets.runtime).toBe(label);
       expect(messages.settings.providers.harnesses.title).toBe(plural);
-      expect(messages.metrics.groups['external-turns']).toBe(
-        messages.analytics.externalTurns.title,
-      );
+      expect(messages.metrics.runs.tabs.runtimes).toBe(plural);
     });
 
     it(`${locale}: does not expose the old runtime synonyms in messages`, () => {

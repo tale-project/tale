@@ -3,11 +3,10 @@ import { ChartCard } from '@tale/ui/chart-card';
 import { ChartLegend } from '@tale/ui/chart-legend';
 import { CHART_COLORS } from '@tale/ui/chart-theme';
 
-import { DonutChart } from './donut-chart';
 import { TrendAreaChart } from './trend-area-chart';
 import { TrendBarChart } from './trend-bar-chart';
 import { TrendLineChart } from './trend-line-chart';
-import { seriesToLegend, segmentsToLegend, type ChartSeries } from './types';
+import { seriesToLegend, type ChartSeries } from './types';
 
 /**
  * The generic chart family — thin recharts wrappers on shared chart-theme
@@ -108,47 +107,6 @@ export const StackedArea: Story = {
             series={flow}
             xKey="day"
             xTickFormatter={shortDay}
-          />
-        </ChartCard>
-      </div>
-    );
-  },
-};
-
-export const Donut: Story = {
-  render: () => {
-    const segments = [
-      {
-        key: 'completed',
-        label: 'Completed',
-        value: 149,
-        color: CHART_COLORS.success,
-      },
-      {
-        key: 'failed',
-        label: 'Failed',
-        value: 10,
-        color: CHART_COLORS.failure,
-      },
-      {
-        key: 'running',
-        label: 'Running',
-        value: 6,
-        color: CHART_COLORS.neutral,
-      },
-    ];
-    const total = segments.reduce((sum, s) => sum + s.value, 0);
-    return (
-      <div className="max-w-md">
-        <ChartCard
-          title="Status breakdown"
-          bodyClassName="h-52"
-          legend={<ChartLegend items={segmentsToLegend(segments)} />}
-        >
-          <DonutChart
-            segments={segments}
-            centerValue={total}
-            centerLabel="Total"
           />
         </ChartCard>
       </div>

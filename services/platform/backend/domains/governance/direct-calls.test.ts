@@ -85,7 +85,7 @@ const OPEN = {
   worstCase: { cents: 2.2, tokens: 3_000 },
   modelRef: 'openai/gpt-5-mini',
   maxDurationMs: 60_000,
-};
+} as const;
 const SPEND = {
   provider: 'openai',
   model: 'gpt-5-mini',
@@ -109,6 +109,7 @@ describe('openDirectCall [GOV-R5]', () => {
       allowed: true,
       lease: {
         organizationId: 'org-1',
+        lane: 'improve',
         sessionId: 'direct-call:improve',
         execId: expect.any(String),
         subject: SUBJECT,
@@ -201,6 +202,7 @@ describe('settleDirectCall', () => {
     );
     const lease = {
       organizationId: 'org-1',
+      lane: 'improve' as const,
       sessionId: 'direct-call:improve',
       execId: 'exec-1',
       subject: SUBJECT,
@@ -216,11 +218,14 @@ describe('settleDirectCall', () => {
       userId: 'user-1',
       apiKeyId: 'key-1',
       agentSlug: 'inbox-improve',
+      source: 'inbox',
       projectIds: ['project-1'],
       model: 'gpt-5-mini',
       provider: 'openai',
       inputTokens: 900,
       outputTokens: 150,
+      // One call: its own prompt decides what it costs through OpenRouter.
+      calls: [{ inputTokens: 900, outputTokens: 150 }],
       costEstimateCents: 0.4,
       timestamp: expect.any(Number),
     });
@@ -248,6 +253,7 @@ describe('settleDirectCall', () => {
     );
     const lease = {
       organizationId: 'org-1',
+      lane: 'title' as const,
       sessionId: 'direct-call:title',
       execId: 'exec-1',
       subject: { userId: 'user-1', agentSlug: 'thread-title' },
@@ -258,6 +264,7 @@ describe('settleDirectCall', () => {
       expect.objectContaining({
         userId: 'erased-user',
         agentSlug: 'thread-title',
+        source: 'chat',
         costEstimateCents: 0.4,
       }),
     );
@@ -285,6 +292,7 @@ describe('settleDirectCall', () => {
       sql,
       {
         organizationId: 'org-1',
+        lane: 'title' as const,
         sessionId: 'direct-call:title',
         execId: 'exec-1',
         subject: { userId: AUTOMATION_SUBJECT_ID, agentSlug: 'thread-title' },
@@ -303,6 +311,7 @@ describe('releasing holds', () => {
     const held = fakeSql();
     await releaseDirectCall(held.sql, {
       organizationId: 'org-1',
+      lane: 'improve' as const,
       sessionId: 'direct-call:improve',
       execId: 'exec-1',
       subject: SUBJECT,
@@ -399,11 +408,22 @@ describe('a text model’s call', () => {
     expect(
       isDirectCallLease({
         organizationId: 'o',
+        lane: 'embedding',
         sessionId: 's',
         execId: 'e',
         subject: { userId: 'u', agentSlug: 'a' },
       }),
     ).toBe(true);
+    // What it is booked as follows from its lane, so an unknown one is no lease.
+    expect(
+      isDirectCallLease({
+        organizationId: 'o',
+        lane: 'constructor',
+        sessionId: 's',
+        execId: 'e',
+        subject: { userId: 'u', agentSlug: 'a' },
+      }),
+    ).toBe(false);
     expect(isDirectCallLease({ organizationId: 'o' })).toBe(false);
     expect(isDirectCallLease('lease-1')).toBe(false);
   });

@@ -18,6 +18,11 @@
 
 import { z } from 'zod';
 
+import {
+  addTokenCounts,
+  type TokenCounts,
+} from '../../shared/pricing/token-cost';
+import { tokenCountsSchema } from '../../shared/pricing/usage-report';
 import { asNumber, asString, LineReassembler, parseJsonLine } from '../jsonl';
 import type {
   HarnessEvent,
@@ -38,8 +43,11 @@ const checkpointSchema = z.object({
   lines: z.string(),
   started: z.boolean(),
   sessionId: z.string().optional(),
+  // The pair the previous image reads and writes mid-roll; `run` has every
+  // share of it.
   runInput: z.number(),
   runOutput: z.number(),
+  run: tokenCountsSchema.optional(),
 });
 
 class OpenClawJsonlParser implements HarnessEventParser {
@@ -51,8 +59,7 @@ class OpenClawJsonlParser implements HarnessEventParser {
    * uncached remainder (OpenClaw subtracts cached tokens from an OpenAI
    * prompt count and keeps Anthropic's split), so cache reads and writes
    * are added back. */
-  private runInput = 0;
-  private runOutput = 0;
+  private run: TokenCounts = { inputTokens: 0, outputTokens: 0 };
 
   constructor(private readonly slug: HarnessSlug) {}
 
@@ -61,8 +68,9 @@ class OpenClawJsonlParser implements HarnessEventParser {
       lines: this.lines.snapshot(),
       started: this.started,
       sessionId: this.sessionId,
-      runInput: this.runInput,
-      runOutput: this.runOutput,
+      runInput: this.run.inputTokens,
+      runOutput: this.run.outputTokens,
+      run: this.run,
     };
   }
 
@@ -71,8 +79,10 @@ class OpenClawJsonlParser implements HarnessEventParser {
     this.lines.restore(state.lines);
     this.started = state.started;
     this.sessionId = state.sessionId;
-    this.runInput = state.runInput;
-    this.runOutput = state.runOutput;
+    this.run = state.run ?? {
+      inputTokens: state.runInput,
+      outputTokens: state.runOutput,
+    };
   }
 
   feed(chunk: string): HarnessEvent[] {
@@ -141,8 +151,12 @@ class OpenClawJsonlParser implements HarnessEventParser {
           usage.cacheWriteTokens = cacheWrite;
         }
         events.push(usage);
-        this.runInput += inputTokens + (cacheRead ?? 0) + (cacheWrite ?? 0);
-        this.runOutput += outputTokens;
+        this.run = addTokenCounts(this.run, {
+          inputTokens: inputTokens + (cacheRead ?? 0) + (cacheWrite ?? 0),
+          outputTokens,
+          ...(cacheRead ? { cachedInputTokens: cacheRead } : {}),
+          ...(cacheWrite ? { cacheWriteInputTokens: cacheWrite } : {}),
+        });
       }
       return events;
     }
@@ -161,11 +175,8 @@ class OpenClawJsonlParser implements HarnessEventParser {
       if (finalText) result.finalText = finalText;
       const durationMs = asNumber(ev.duration_ms);
       if (durationMs !== undefined) result.durationMs = durationMs;
-      if (this.runInput + this.runOutput > 0) {
-        result.usageTotals = {
-          inputTokens: this.runInput,
-          outputTokens: this.runOutput,
-        };
+      if (this.run.inputTokens + this.run.outputTokens > 0) {
+        result.usageTotals = this.run;
       }
       if (err) {
         result.isError = true;

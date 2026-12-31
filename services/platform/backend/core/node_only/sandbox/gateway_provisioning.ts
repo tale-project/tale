@@ -214,18 +214,11 @@ async function pushModelPricing(
           { anthropicHarnessLane: ref.anthropicHarnessLane },
         ).gatewayProvider,
         modelId: ref.modelId,
-        inputCentsPerMillion: pricing.inputCentsPerMillion,
-        outputCentsPerMillion: pricing.outputCentsPerMillion,
-        // The cache pair rides along where the catalog prices it: without
-        // it the gateway bills every cache HIT at the input rate — a
-        // Claude Code turn is mostly cache hits, so that overstated a
-        // DeepSeek turn ~7× against the vendor's own invoice.
-        ...(pricing.cacheReadCentsPerMillion !== undefined
-          ? { cacheReadCentsPerMillion: pricing.cacheReadCentsPerMillion }
-          : {}),
-        ...(pricing.cacheWriteCentsPerMillion !== undefined
-          ? { cacheWriteCentsPerMillion: pricing.cacheWriteCentsPerMillion }
-          : {}),
+        // Every price the catalog has. The cache pair matters most: without
+        // it the gateway bills every cache HIT at the input rate — a Claude
+        // Code turn is mostly cache hits, so that overstated a DeepSeek turn
+        // ~7× against the vendor's own invoice.
+        ...pricing,
       });
     } catch (err) {
       if (customRecord) {

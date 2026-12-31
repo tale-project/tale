@@ -1,0 +1,55 @@
+# What the records reader (lib/harnesses/records.ts) printed for a real turn of
+# the pinned Codex (0.160.0) that spawned an agent, against a mock vendor whose
+# n-th call counts 2^n: the spawned thread's file first, then the turn's own.
+events:
+  # 2026-12-29T18:11:16Z
+  - now: 1798567876000
+  - thread: true
+  - model: 'probe/probe-model'
+  - at: '2026-12-29T17:29:13.329Z'
+    total:
+      input_tokens: 4440
+      cached_input_tokens: 4000
+      cache_write_input_tokens: 40
+      output_tokens: 40
+      reasoning_output_tokens: 12
+      total_tokens: 4480
+    last:
+      input_tokens: 4440
+      cached_input_tokens: 4000
+      cache_write_input_tokens: 40
+      output_tokens: 40
+      reasoning_output_tokens: 12
+      total_tokens: 4480
+  - thread: true
+  - model: 'probe/probe-model'
+  - at: '2026-12-29T17:29:13.289Z'
+    total:
+      input_tokens: 1110
+      cached_input_tokens: 1000
+      cache_write_input_tokens: 10
+      output_tokens: 10
+      reasoning_output_tokens: 3
+      total_tokens: 1120
+    last:
+      input_tokens: 1110
+      cached_input_tokens: 1000
+      cache_write_input_tokens: 10
+      output_tokens: 10
+      reasoning_output_tokens: 3
+      total_tokens: 1120
+  - at: '2026-12-29T17:29:13.313Z'
+    total:
+      input_tokens: 3330
+      cached_input_tokens: 3000
+      cache_write_input_tokens: 30
+      output_tokens: 30
+      reasoning_output_tokens: 9
+      total_tokens: 3360
+    last:
+      input_tokens: 2220
+      cached_input_tokens: 2000
+      cache_write_input_tokens: 20
+      output_tokens: 20
+      reasoning_output_tokens: 6
+      total_tokens: 2240

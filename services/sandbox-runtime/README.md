@@ -472,7 +472,12 @@ its config enables them, which Tale's does not.
 
 Hermes keeps SDK diagnostics on stderr so stdout remains NDJSON and disables
 the SDK's artificial delay between tool calls. Provider retry and backoff stay
-enabled. OpenClaw's wrapper treats a structured error as a failed execution
+enabled. Its wrapper reports a run's tokens from the SDK's own accounting in
+`state.db`, subagents and side calls included: it notes at the start what the
+conversation had used, and `tale-hermes-run --usage <session id>` answers for the
+latest run of a conversation afterwards, one that was stopped too
+(`daemon/src/tale-hermes-run.test.ts`; observed against the pinned SDK 0.19.0).
+OpenClaw's wrapper treats a structured error as a failed execution
 even when the CLI itself exits successfully.
 
 Gemini requires its system settings and every ancestor directory to be owned

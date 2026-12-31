@@ -22,9 +22,13 @@
 
 import type { ModelCatalogEntry } from '@tale/shared/schemas/providers';
 
-import { estimateCostCents } from '../../../lib/chat/turn';
 import { estimateTokens } from '../../../lib/chat/types';
 import { compileSchema } from '../../../lib/engine/core/validate/schema';
+import {
+  callCostCents,
+  tokenCostCents,
+} from '../../../lib/shared/pricing/token-cost';
+import { countsOf } from '../../../lib/shared/pricing/usage-report';
 import type { HarnessModelFit } from '../../../lib/shared/providers/resolve_execution';
 import { EmptyReplyError } from '../automations_builder/chat_wire';
 import {
@@ -339,9 +343,8 @@ export function automationLlmCall(
           attempt: request.attempt,
           provider: model.target.providerSlug,
           model: model.target.modelId,
-          reserveCents: estimateCostCents(
-            inputReserve,
-            LLM_NODE_MAX_TOKENS,
+          reserveCents: tokenCostCents(
+            { inputTokens: inputReserve, outputTokens: LLM_NODE_MAX_TOKENS },
             model.pricing,
           ),
           reserveTokens: inputReserve + LLM_NODE_MAX_TOKENS,
@@ -360,22 +363,21 @@ export function automationLlmCall(
     ): Promise<void> => {
       const reported =
         usage?.reported === true &&
-        Number.isSafeInteger(usage.prompt) &&
-        usage.prompt >= 0 &&
-        Number.isSafeInteger(usage.completion) &&
-        usage.completion >= 0;
+        Number.isSafeInteger(usage.inputTokens) &&
+        usage.inputTokens >= 0 &&
+        Number.isSafeInteger(usage.outputTokens) &&
+        usage.outputTokens >= 0;
       await ctx.runMutation(internal.automations.mutations.recordLlmStepUsage, {
         organizationId,
         sessionId: admission.sessionId,
         execId: admission.execId,
         usage: reported
           ? {
-              inputTokens: usage.prompt,
-              outputTokens: usage.completion,
-              cents: estimateCostCents(
-                usage.prompt,
-                usage.completion,
+              ...countsOf(usage),
+              cents: callCostCents(
+                usage,
                 model.pricing,
+                model.target.providerSlug,
               ),
             }
           : null,
@@ -384,7 +386,7 @@ export function automationLlmCall(
     if (options.signal?.aborted || deadline.aborted) {
       // Local proof of no dispatch: close this hold at known zero rather
       // than treating a cancellation before the call as unknown spend.
-      await book({ prompt: 0, completion: 0, reported: true });
+      await book({ inputTokens: 0, outputTokens: 0, reported: true });
       options.signal?.throwIfAborted();
       deadline.throwIfAborted();
     }

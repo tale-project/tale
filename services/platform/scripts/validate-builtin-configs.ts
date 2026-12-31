@@ -1,9 +1,9 @@
 /**
  * Build-time CI guard for the shipped SYSTEM config catalog
- * (`configs/platform/system/{providers,models,harnesses,connectors}`). Fails
- * the build when any shipped connector, model catalog, or harness file doesn't
- * parse or validate against its Zod schema — the loaders throw with the
- * offending file path in the message.
+ * (`configs/platform/system/{providers,models,harnesses,connectors,pricing}`).
+ * Fails the build when any shipped connector, model catalog, harness file or
+ * the price list doesn't parse or validate against its Zod schema — the loaders
+ * throw with the offending file path in the message.
  *
  * This closes the gap where `build.yml` and `test.yml` run independently: a
  * broken system catalog would otherwise only fail the (separate) test job, not
@@ -26,6 +26,7 @@ import process from 'node:process';
 
 import {
   loadHarnesses,
+  loadPriceSnapshot,
   loadProviderDefinitions,
   loadStaticCatalogs,
 } from '../backend/core/lib/providers/load_system_config';
@@ -49,10 +50,17 @@ function main(): void {
     const modelCatalogs = loadStaticCatalogs(options);
     const harnesses = loadHarnesses(options);
     const connectors = loadConnectorDefinitions(options);
+    const prices = loadPriceSnapshot(options);
+    if (prices === undefined) {
+      throw new Error(
+        `${SYSTEM_ROOT} has no price list — run \`bun run prices:update\``,
+      );
+    }
     console.log(
       `[configs:validate] OK — ${providers.length} provider connectors, ` +
         `${modelCatalogs.size} model catalogs, ${harnesses.length} harnesses, ` +
-        `${connectors.length} connectors validated in ${SYSTEM_ROOT}`,
+        `${connectors.length} connectors, ${Object.keys(prices.models).length} ` +
+        `model prices validated in ${SYSTEM_ROOT}`,
     );
   } catch (err) {
     console.error(

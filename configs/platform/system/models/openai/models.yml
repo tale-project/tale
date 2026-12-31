@@ -1,11 +1,10 @@
 # Static model catalog for the openai connector — flagship reasoning models
 # plus the everyday chat workhorse, in the vendor's own model ids. Pricing is
-# cents per million tokens.
-# Prompt-cache prices (`cacheRead` = cached input, `cacheWrite` = cache writes)
-# and the gpt-5.6-sol pair ($4/$20) read from developers.openai.com/api/docs/pricing
-# on 2026-09-20 (Standard, short context). gpt-5.5's cached-input figure is the
-# OpenRouter listing's (the vendor page no longer lists the model);
-# gpt-5.5-pro and gpt-5.3-chat-latest publish no cache price.
+# cents per million tokens, written by `bun run prices:update` from the vendor's
+# own endpoint on OpenRouter; never edit a price here by hand (it matched
+# developers.openai.com/api/docs/pricing on 2026-12-29; `tiers` is the vendor's
+# long-context price). gpt-5.3-chat-latest, the image and the speech models are
+# not priced there: their figures are the vendor page's, kept by hand.
 # Sol 6.1: https://developers.openai.com/api/docs/models/gpt-6.1-sol
 # (2026-10-03). Tools require Responses; Chat Completions accepts no tools.
 # Reasoning cannot be disabled: neither none nor minimal is supported.
@@ -16,10 +15,7 @@
 # Sol and GPT-6 Luna support function calling in Chat Completions only with
 # reasoning_effort: none". So Astra declares the Responses tool API (direct
 # chat calls it there), while Sol and Luna declare off + toolsRequireOff like
-# the 5.6 trio. Astra and Sol bill prompts over 272K input tokens at 2x input
-# and cache rates and 1.5x output, which this per-token schema cannot express;
-# the short-context prices are listed. Luna's cache writes are 1.25x its input
-# rate, as the vendor states it.
+# the 5.6 trio.
 - id: gpt-6.1-sol
   provider: openai
   tags:
@@ -36,6 +32,12 @@
     outputCentsPerMillion: 1000
     cacheReadCentsPerMillion: 10
     cacheWriteCentsPerMillion: 250
+    tiers:
+      - abovePromptTokens: 272000
+        inputCentsPerMillion: 400
+        outputCentsPerMillion: 1500
+        cacheReadCentsPerMillion: 20
+        cacheWriteCentsPerMillion: 500
 - id: gpt-6-astra
   provider: openai
   tags:
@@ -52,6 +54,12 @@
     outputCentsPerMillion: 5000
     cacheReadCentsPerMillion: 100
     cacheWriteCentsPerMillion: 1250
+    tiers:
+      - abovePromptTokens: 272000
+        inputCentsPerMillion: 2000
+        outputCentsPerMillion: 7500
+        cacheReadCentsPerMillion: 200
+        cacheWriteCentsPerMillion: 2500
 - id: gpt-6-sol
   provider: openai
   tags:
@@ -69,6 +77,12 @@
     outputCentsPerMillion: 1000
     cacheReadCentsPerMillion: 20
     cacheWriteCentsPerMillion: 250
+    tiers:
+      - abovePromptTokens: 272000
+        inputCentsPerMillion: 400
+        outputCentsPerMillion: 1500
+        cacheReadCentsPerMillion: 40
+        cacheWriteCentsPerMillion: 500
 - id: gpt-6-luna
   provider: openai
   tags:
@@ -86,6 +100,12 @@
     outputCentsPerMillion: 50
     cacheReadCentsPerMillion: 1
     cacheWriteCentsPerMillion: 12.5
+    tiers:
+      - abovePromptTokens: 272000
+        inputCentsPerMillion: 20
+        outputCentsPerMillion: 75
+        cacheReadCentsPerMillion: 2
+        cacheWriteCentsPerMillion: 25
 - id: gpt-5.5
   provider: openai
   tags:
@@ -108,6 +128,11 @@
     inputCentsPerMillion: 500
     outputCentsPerMillion: 3000
     cacheReadCentsPerMillion: 50
+    tiers:
+      - abovePromptTokens: 272000
+        inputCentsPerMillion: 1000
+        outputCentsPerMillion: 4500
+        cacheReadCentsPerMillion: 100
 - id: gpt-5.5-pro
   provider: openai
   tags:
@@ -125,6 +150,10 @@
   pricing:
     inputCentsPerMillion: 3000
     outputCentsPerMillion: 18000
+    tiers:
+      - abovePromptTokens: 272000
+        inputCentsPerMillion: 6000
+        outputCentsPerMillion: 27000
 # The chat-tuned variant ships under the vendor's rolling "-latest" alias —
 # the bare id 404s ("The model `gpt-5.3-chat` does not exist…", probed
 # 2026-08-14). Non-reasoning: takes max_completion_tokens AND a custom
@@ -161,10 +190,16 @@
   contextWindow: 1050000
   maxOutputTokens: 128000
   pricing:
-    inputCentsPerMillion: 400
-    outputCentsPerMillion: 2000
-    cacheReadCentsPerMillion: 40
-    cacheWriteCentsPerMillion: 500
+    inputCentsPerMillion: 500
+    outputCentsPerMillion: 3000
+    cacheReadCentsPerMillion: 50
+    cacheWriteCentsPerMillion: 625
+    tiers:
+      - abovePromptTokens: 272000
+        inputCentsPerMillion: 1000
+        outputCentsPerMillion: 4500
+        cacheReadCentsPerMillion: 100
+        cacheWriteCentsPerMillion: 1250
 - id: gpt-5.6-terra
   provider: openai
   tags:
@@ -182,6 +217,12 @@
     outputCentsPerMillion: 1200
     cacheReadCentsPerMillion: 20
     cacheWriteCentsPerMillion: 250
+    tiers:
+      - abovePromptTokens: 272000
+        inputCentsPerMillion: 400
+        outputCentsPerMillion: 1800
+        cacheReadCentsPerMillion: 40
+        cacheWriteCentsPerMillion: 500
 - id: gpt-5.6-luna
   provider: openai
   tags:
@@ -199,6 +240,12 @@
     outputCentsPerMillion: 120
     cacheReadCentsPerMillion: 2
     cacheWriteCentsPerMillion: 25
+    tiers:
+      - abovePromptTokens: 272000
+        inputCentsPerMillion: 40
+        outputCentsPerMillion: 180
+        cacheReadCentsPerMillion: 4
+        cacheWriteCentsPerMillion: 50
 # Text-to-speech: powers "Read replies aloud" / "Speak out loud". The context
 # window is nominal — synthesis takes character-capped requests, not context.
 - id: gpt-4o-mini-tts

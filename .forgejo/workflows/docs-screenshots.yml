@@ -210,6 +210,10 @@ jobs:
       - name: Capture
         id: capture
         timeout-minutes: 40
+        env:
+          # The metrics shots write two months of past work into the stack's
+          # database, and take it out again.
+          TALE_SCREENSHOT_DATABASE_URL: postgresql://tale:${{ env.DOCS_DB_PASSWORD }}@127.0.0.1:5432/tale_app
         run: |
           set -euo pipefail
           touch "$RUNNER_TEMP/docs-screenshots-started"

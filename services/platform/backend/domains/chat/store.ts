@@ -1,14 +1,20 @@
 import { transactSerializable } from '@tale/shared/db/serializable';
+import type { ModelPricing } from '@tale/shared/schemas/providers';
 import type { Sql, TransactionSql } from 'postgres';
 
 import {
-  estimateCostCents,
   ThreadBusyError,
   type TurnStore,
   type UsageLedger,
-  type UsageLedgerEntry,
 } from '../../../lib/chat/turn.ts';
 import { encodeChatError } from '../../../lib/shared/chat-errors.ts';
+import {
+  addTokenCounts,
+  callCostCents,
+  sumCallCostCents,
+  type CallUsage,
+  type TokenCounts,
+} from '../../../lib/shared/pricing/token-cost.ts';
 import { getProviderCatalog } from '../../core/lib/providers/catalog_fetch.ts';
 import { resolveProvidersForOrg } from '../../core/lib/providers/org_providers.ts';
 import { waitOutDatabaseOutage } from '../../db/boot-wait.ts';
@@ -758,43 +764,34 @@ const UNSETTLED_TURN_ERROR = encodeChatError({
   raw: 'the turn ended before its reply settled',
 });
 
+/** The serving pair a call is priced by. */
+export interface PricedModel {
+  organizationId: string;
+  /** The connector's slug and the catalog id the call was made with. */
+  provider: string;
+  model: string;
+}
+
 /**
- * The turn's cost in cents, from the serving connector's catalog `pricing`
- * through the ONE cost formula the pipeline also stamps on the message
- * (`estimateCostCents`). A model the catalog does not price books 0 — an
- * honest under-count, never a fabricated rate — and a failed lookup logs
- * and books 0 rather than losing the token row.
+ * What the serving connector's catalog says a model costs. A model it does
+ * not price answers nothing — an honest under-count, never a fabricated rate
+ * — and so does a failed lookup, which is logged rather than losing the
+ * booking.
  */
-export async function estimateTurnCostCents(
+export async function catalogPricingOf(
   sql: Sql,
-  entry: Pick<
-    UsageLedgerEntry,
-    | 'organizationId'
-    | 'provider'
-    | 'model'
-    | 'inputTokens'
-    | 'outputTokens'
-    | 'cachedInputTokens'
-    | 'cacheWriteInputTokens'
-  >,
-): Promise<number> {
+  served: PricedModel,
+): Promise<ModelPricing | undefined> {
   try {
-    const orgSlug = await resolveOrgSlug(sql, entry.organizationId);
-    if (orgSlug === null) return 0;
+    const orgSlug = await resolveOrgSlug(sql, served.organizationId);
+    if (orgSlug === null) return undefined;
     const connector = resolveProvidersForOrg(orgSlug).find(
-      (candidate) => candidate.name === entry.provider,
+      (candidate) => candidate.name === served.provider,
     );
-    if (connector === undefined) return 0;
-    const pricing = (await getProviderCatalog(connector)).find(
-      (candidate) => candidate.id === entry.model,
+    if (connector === undefined) return undefined;
+    return (await getProviderCatalog(connector)).find(
+      (candidate) => candidate.id === served.model,
     )?.pricing;
-    return estimateCostCents(
-      entry.inputTokens,
-      entry.outputTokens,
-      pricing,
-      entry.cachedInputTokens,
-      entry.cacheWriteInputTokens,
-    );
   } catch (error) {
     // A database that is away is not a price that is unknown. The organization
     // read above can meet a restart; booking the turn at 0 cents then would
@@ -803,11 +800,23 @@ export async function estimateTurnCostCents(
     // once it answers.
     if (isDatabaseUnavailable(error)) throw error;
     console.warn(
-      `[usage-ledger] could not price ${entry.provider}/${entry.model} (booking 0):`,
+      `[usage-ledger] could not price ${served.provider}/${served.model} (booking 0):`,
       error instanceof Error ? error.message : error,
     );
-    return 0;
+    return undefined;
   }
+}
+
+/**
+ * What one call cost in cents: OpenRouter's own charge, else its tokens at the
+ * serving connector's catalog price — through the ONE cost formula the
+ * pipeline also stamps on the message (`lib/shared/pricing/token-cost.ts`).
+ */
+export async function estimateTurnCostCents(
+  sql: Sql,
+  call: PricedModel & CallUsage,
+): Promise<number> {
+  return callCostCents(call, await catalogPricingOf(sql, call), call.provider);
 }
 
 /** The usage ledger: the governance period-bucket aggregates
@@ -827,7 +836,15 @@ export function createPgUsageLedger(sql: Sql): UsageLedger {
         // Priced at booking: the read side (the usage dashboard, the cost
         // budgets, the budget-status gate) sums THIS column — nothing joins a
         // price in later, so a 0 here is model spend that never existed.
-        const costEstimateCents = await estimateTurnCostCents(sql, entry);
+        const costEstimateCents = sumCallCostCents(
+          entry.calls,
+          await catalogPricingOf(sql, entry),
+          entry.provider,
+        );
+        const tokens = entry.calls.reduce<TokenCounts>(addTokenCounts, {
+          inputTokens: 0,
+          outputTokens: 0,
+        });
         // One transaction: each bucket is an upsert that adds to a running
         // sum, so a database that failed after the first would have the turn
         // counted twice there by the rerun.
@@ -838,8 +855,9 @@ export function createPgUsageLedger(sql: Sql): UsageLedger {
             ...(entry.apiKeyId !== undefined
               ? { apiKeyId: entry.apiKeyId }
               : {}),
-            inputTokens: entry.inputTokens,
-            outputTokens: entry.outputTokens,
+            ...tokens,
+            calls: entry.calls,
+            ...(entry.estimated === true ? { estimated: true } : {}),
             costEstimateCents,
             timestamp,
             ...(entry.agentSlug !== undefined
@@ -847,6 +865,7 @@ export function createPgUsageLedger(sql: Sql): UsageLedger {
               : {}),
             model: entry.model,
             provider: entry.provider,
+            source: 'chat',
             ...(entry.projectIds !== undefined
               ? { projectIds: entry.projectIds }
               : {}),
