@@ -574,6 +574,7 @@ describe('runnerd response reader ownership', () => {
 test('file reads expose the first bytes before the upstream file finishes', async () => {
   const finish = Promise.withResolvers<void>();
   const server = Bun.serve({
+    hostname: '127.0.0.1',
     port: 0,
     fetch() {
       return new Response(
@@ -608,6 +609,7 @@ test('file reads expose the first bytes before the upstream file finishes', asyn
 test('cancelling a file consumer detaches the upstream body', async () => {
   const cancelled = Promise.withResolvers<void>();
   const server = Bun.serve({
+    hostname: '127.0.0.1',
     port: 0,
     fetch() {
       return new Response(
@@ -644,6 +646,7 @@ test('cancelling a file consumer detaches the upstream body', async () => {
 test('staging preserves reconciliation and reports admission refusals distinctly', async () => {
   const bodies: unknown[] = [];
   const server = Bun.serve({
+    hostname: '127.0.0.1',
     port: 0,
     async fetch(request) {
       bodies.push(await request.json());
@@ -672,6 +675,7 @@ test('staging preserves reconciliation and reports admission refusals distinctly
 test('a cancelled staging caller detaches the daemon request promptly', async () => {
   const arrived = Promise.withResolvers<void>();
   const server = Bun.serve({
+    hostname: '127.0.0.1',
     port: 0,
     fetch() {
       arrived.resolve();
@@ -699,6 +703,7 @@ test('a cancelled staging caller detaches the daemon request promptly', async ()
 
 test('staging timeout bounds an unresponsive daemon without a caller signal', async () => {
   const server = Bun.serve({
+    hostname: '127.0.0.1',
     port: 0,
     fetch: () => new Promise<Response>(() => {}),
   });
@@ -719,6 +724,7 @@ test('staging timeout bounds an unresponsive daemon without a caller signal', as
 test('session creation cancellation reaches the environment patch request', async () => {
   const arrived = Promise.withResolvers<void>();
   const server = Bun.serve({
+    hostname: '127.0.0.1',
     port: 0,
     fetch() {
       arrived.resolve();
@@ -745,6 +751,7 @@ test('session creation cancellation reaches the environment patch request', asyn
 
 const bodies = new Map<string, string>();
 const server = Bun.serve({
+  hostname: '127.0.0.1',
   port: 0,
   fetch(req) {
     return new Response(bodies.get(new URL(req.url).pathname) ?? '', {
@@ -905,6 +912,7 @@ describe('session incarnation', () => {
   test('an activity request names the incarnation it is meant for', async () => {
     const named: Array<string | null> = [];
     const daemon = Bun.serve({
+      hostname: '127.0.0.1',
       port: 0,
       fetch(request) {
         named.push(request.headers.get('x-tale-runnerd-incarnation'));
@@ -934,6 +942,7 @@ describe('session incarnation', () => {
       Response.json({ error: 'reclaiming' }, { status: 503 }),
     ];
     const daemon = Bun.serve({
+      hostname: '127.0.0.1',
       port: 0,
       fetch: () => answers.shift() ?? new Response(null, { status: 500 }),
     });

@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 import {
   findTestFiles,
+  openServers,
   parseArguments,
   planRuns,
   readTally,
@@ -107,6 +108,40 @@ describe('findTestFiles', () => {
   });
 });
 
+describe('openServers', () => {
+  // Written apart, or the runner would find these in this very file.
+  const serve = ['Bun', 'serve'].join('.');
+
+  test('finds a server on any free port that names no address', () => {
+    expect(openServers(`${serve}({ port: 0, fetch: () => ok });`)).toEqual([1]);
+    expect(
+      openServers(
+        [
+          "const url = 'http://127.0.0.1';",
+          `  server = ${serve}<Data>({`,
+          '    port: 0,',
+          '    fetch: () => forward({',
+          "      hostname: 'elsewhere',",
+          '    }),',
+          '  });',
+          "  const other = { hostname: 'later' };",
+        ].join('\n'),
+      ),
+    ).toEqual([2]);
+  });
+
+  test('leaves one that names its address, or its port, alone', () => {
+    const named = "hostname: '127.0.0.1'";
+    expect(
+      openServers(`${serve}({ ${named}, port: 0, fetch: () => ok });`),
+    ).toEqual([]);
+    expect(
+      openServers(`${serve}({\n  port: 0,\n  fetch,\n  ${named},\n});`),
+    ).toEqual([]);
+    expect(openServers(`${serve}({\n  port: 8080,\n  fetch,\n});`)).toEqual([]);
+  });
+});
+
 describe('planRuns', () => {
   test('starts the largest file first and runs small ones together', () => {
     const small = Array.from({ length: 7 }, (_, index) => ({
@@ -171,6 +206,18 @@ describe('a run', () => {
     const { code, output } = run(root);
     expect(output).toContain('quits.test.ts');
     expect(output).toContain('Ran 1 of 2 files');
+    expect(code).toBe(1);
+  });
+
+  test('fails before it starts when a test server names no address', () => {
+    const serve = ['Bun', 'serve'].join('.');
+    const root = workspace({
+      'src/a.test.ts': PASSES,
+      'src/b.test.ts': `${PASSES}${serve}({ port: 0, fetch });\n`,
+    });
+    const { code, output } = run(root);
+    expect(output).toContain('Missing at src/b.test.ts:3');
+    expect(output).not.toContain('pass');
     expect(code).toBe(1);
   });
 

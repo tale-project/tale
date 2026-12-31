@@ -364,6 +364,10 @@ or only in some, usually has such a predecessor or holds an element the page has
 grows to some 4 GB, and what a test times there means nothing. Fix the leak or the test, and do not
 isolate the one file.
 
+**A test server says where it listens**, `hostname: '127.0.0.1'`. On every address macOS may hand it
+a port another program holds there, and that one then answers the test. `scripts/bun-test-files.ts`
+refuses a file that leaves the address out.
+
 **A budget on a calculation counts its processor time**, with `processorTime` of
 `@tale/ui/testing/processor-time`. Suites run side by side, and the clock on the wall also counts
 the time the calculation waited for a processor.

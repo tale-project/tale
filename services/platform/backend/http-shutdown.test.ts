@@ -57,14 +57,17 @@ function startServer(): Promise<Harness> {
   app.get('/hang', () => new Response(new ReadableStream<Uint8Array>()));
 
   return new Promise((resolve) => {
-    const server = serve({ fetch: app.fetch, port: 0 }, (info) => {
-      const harness: Harness = {
-        server,
-        origin: `http://127.0.0.1:${info.port}`,
-      };
-      harnesses.push(harness);
-      resolve(harness);
-    });
+    const server = serve(
+      { fetch: app.fetch, hostname: '127.0.0.1', port: 0 },
+      (info) => {
+        const harness: Harness = {
+          server,
+          origin: `http://127.0.0.1:${info.port}`,
+        };
+        harnesses.push(harness);
+        resolve(harness);
+      },
+    );
   });
 }
 

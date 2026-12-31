@@ -21,7 +21,7 @@
  */
 
 import { spawn, type ChildProcess } from 'node:child_process';
-import { statSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { join } from 'node:path';
 
@@ -96,6 +96,33 @@ export function findTestFiles(
         selectors.some((selector) => file.includes(selector)),
     )
     .sort();
+}
+
+/**
+ * The lines on which a test file starts a server on any free port and names no
+ * address for it. Such a server listens on every address, and macOS may hand it
+ * a port that the server of a file beside it, or any other program, holds on
+ * 127.0.0.1: the test asks there, and that one answers. Read by the layout the
+ * formatter gives an object: on one line, or a line for each key.
+ */
+export function openServers(source: string): number[] {
+  const lines = source.split('\n');
+  return lines.flatMap((line, index) => {
+    const call = /^(\s*).*\bBun\.serve(?:<[^(]*>)?\(\{(.*)$/.exec(line);
+    if (!call) return [];
+    const [, indent = '', sameLine = ''] = call;
+    const after = lines.slice(index + 1);
+    const keys = after
+      .slice(
+        0,
+        after.findIndex((next) => next.startsWith(`${indent}}`)),
+      )
+      .filter((next) => /^ {2}\S/.test(next.slice(indent.length)));
+    const own = sameLine === '' ? keys.join('\n') : sameLine;
+    return /\bport: 0\b/.test(own) && !/\bhostname\b/.test(own)
+      ? [index + 1]
+      : [];
+  });
 }
 
 /**
@@ -205,6 +232,17 @@ async function main(): Promise<number> {
       selectors.length > 0
         ? `No test file matches ${selectors.join(', ')}`
         : `No test files under ${root}`,
+    );
+    return 1;
+  }
+  const open = files.flatMap((file) =>
+    openServers(readFileSync(join(root, file), 'utf8')).map(
+      (line) => `${file}:${line}`,
+    ),
+  );
+  if (open.length > 0) {
+    console.error(
+      `A test server says where it listens, \`hostname: '127.0.0.1'\`: on every address it may share its port with another program, which then answers the test. Missing at ${open.join(', ')}`,
     );
     return 1;
   }
