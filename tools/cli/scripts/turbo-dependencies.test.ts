@@ -143,8 +143,8 @@ async function fixture(includeDaemon = false): Promise<string> {
             ...ALL_TASKS,
             'setup',
             'generate',
-            // The lane Turbo starts beside the CLI's `test`.
-            ...(name === 'cli' ? ['test:ci'] : []),
+            // The lanes Turbo starts beside the CLI's `test`.
+            ...(name === 'cli' ? ['test:ci', 'test:lists'] : []),
           ]
             .filter(
               (task) =>
