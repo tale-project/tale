@@ -436,9 +436,17 @@ export async function verifyResource(
       );
     const sorted = (models: z.infer<typeof modelCatalogFileSchema>) =>
       [...models].sort((a, b) => a.id.localeCompare(b.id));
-    if (
-      !sameConfiguration(sorted(view.models), sorted(resource.expectedModels))
-    )
+    // Where the platform knows `supportsTools` from is its catalog loaders' to
+    // say and no capability, so it counts only where a declaration names it.
+    const declared = new Map(
+      resource.expectedModels.map((model) => [model.id, model]),
+    );
+    const served = view.models.map((model) => {
+      if (declared.get(model.id)?.toolSupportStated !== undefined) return model;
+      const { toolSupportStated: _source, ...capabilities } = model;
+      return capabilities;
+    });
+    if (!sameConfiguration(sorted(served), sorted(resource.expectedModels)))
       throw preconditionError(
         'The native provider catalog differs from its declared model capabilities.',
       );

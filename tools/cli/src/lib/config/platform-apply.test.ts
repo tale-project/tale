@@ -74,6 +74,7 @@ async function fixture(
     hiddenDocuments: false,
     websites: false,
     wrongCatalog: false,
+    statesToolSupport: false,
     forbidden: false,
     afterWrite: (_id: string) => {},
   };
@@ -107,9 +108,15 @@ async function fixture(
           models:
             resource?.kind === 'provider'
               ? resource.expectedModels?.map((model) =>
-                  Object.assign({}, model, {
-                    id: controls.wrongCatalog ? 'Unexpected-model' : model.id,
-                  }),
+                  Object.assign(
+                    {},
+                    model,
+                    {
+                      id: controls.wrongCatalog ? 'Unexpected-model' : model.id,
+                    },
+                    // A listing that publishes its models' parameters.
+                    controls.statesToolSupport && { toolSupportStated: true },
+                  ),
                 )
               : [],
         };
@@ -1020,6 +1027,34 @@ describe('one general native configuration lifecycle', () => {
     ).rejects.toThrow('catalog differs');
     expect(JSON.parse(await readFile(f.receipt, 'utf8')).phase).toBe('pending');
     expect(f.writes).toEqual(['provider/private-reasoning']);
+  });
+
+  test('a declaration need not say how the platform knows a model takes tools', async () => {
+    const f = await fixture();
+    const plan = await planPlatformConfiguration(f.configuration, f.client);
+    f.controls.statesToolSupport = true;
+    await applyPlatformConfiguration(
+      f.configuration,
+      plan,
+      f.client,
+      f.receipt,
+    );
+    expect(JSON.parse(await readFile(f.receipt, 'utf8')).phase).toBe('ready');
+  });
+
+  test('a declaration that says so is held to it', async () => {
+    const configuration = platformConfigurationFixture();
+    for (const resource of configuration.resources)
+      if (resource.kind === 'provider')
+        for (const model of resource.expectedModels ?? [])
+          model.toolSupportStated = false;
+    const f = await fixture(configuration);
+    const plan = await planPlatformConfiguration(f.configuration, f.client);
+    f.controls.statesToolSupport = true;
+    await expect(
+      applyPlatformConfiguration(f.configuration, plan, f.client, f.receipt),
+    ).rejects.toThrow('catalog differs');
+    expect(JSON.parse(await readFile(f.receipt, 'utf8')).phase).toBe('pending');
   });
 
   test('native permissions remain authoritative', async () => {
