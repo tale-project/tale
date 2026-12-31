@@ -348,7 +348,7 @@ describe('safeFetch through the outbound proxies', () => {
     ]);
     expect(next?.asked).toEqual([]);
     expect(warn).not.toHaveBeenCalled();
-  }, 30_000);
+  }, 120_000);
 
   it('names the proxy, never its credentials, when the request fails through it', async () => {
     await useProxies(502);

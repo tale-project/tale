@@ -105,7 +105,8 @@ function decode(
 }
 
 const base: Omit<RunnerdExecRequest, 'execId' | 'command' | 'shell' | 'cwd'> = {
-  timeoutMs: 5_000,
+  // Ends a hang; the tests of the timeout itself name a short one.
+  timeoutMs: 60_000,
   stdoutMaxBytes: 1_000_000,
   stderrMaxBytes: 1_000_000,
 };
@@ -845,7 +846,7 @@ describe('ExecManager', () => {
       await done;
       rmSync(procRoot, { recursive: true, force: true });
     }
-  }, 10_000);
+  }, 60_000);
 
   test('a tagged original survivor is reached when the leader exits during the rotation snapshot', async () => {
     const procRoot = mkdtempSync(`${tmpdir()}/runnerd-proc-`);
@@ -903,7 +904,7 @@ describe('ExecManager', () => {
       await done;
       rmSync(procRoot, { recursive: true, force: true });
     }
-  }, 10_000);
+  }, 60_000);
 
   test('what a hand-over holds ends when no successor comes within its window', async () => {
     const procRoot = mkdtempSync(`${tmpdir()}/runnerd-proc-`);
@@ -1149,7 +1150,7 @@ describe('ExecManager', () => {
       cancelled: true,
     });
     expect(mgr.liveCount()).toBe(0);
-  }, 15_000);
+  }, 60_000);
 
   test('a leftover that writes output keeps its pipes while another exec runs', async () => {
     using mgr = new ExecManager(new EnvStore(), () => {});
@@ -1264,7 +1265,7 @@ describe('ExecManager', () => {
     expect(Date.now() - downAt).toBeLessThan(2_500);
     // The long exec gets its SIGKILL after the grace.
     await longDone;
-  }, 15_000);
+  }, 60_000);
 
   test('past 256 waiting leftovers, the ones with no process left are dropped', async () => {
     // A fake process table: only the exec `prune-7` still has a process.

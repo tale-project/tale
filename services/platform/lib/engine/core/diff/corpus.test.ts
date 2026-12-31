@@ -23,6 +23,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
+import { processorTime } from '@tale/ui/testing/processor-time';
 import { describe, expect, it } from 'vitest';
 import { parse, stringify } from 'yaml';
 
@@ -48,7 +49,7 @@ const HEADER = `# The change summary of every shipped automation document agains
 
 /** The budget per pair of documents. */
 const BUDGET_MS = 5;
-/** Calls per timing sample; averaging keeps wall-clock scheduling noise out. */
+/** Calls per timing sample, so that a sample is long enough to measure. */
 const CALLS_PER_SAMPLE = 8;
 
 function nodesOf(doc: Doc): Node[] {
@@ -275,9 +276,10 @@ function summaries(): Record<string, Record<string, string>> {
 function medianMs(run: () => void, samples: number): number {
   const times: number[] = [];
   for (let at = 0; at < samples; at += 1) {
-    const started = performance.now();
-    for (let call = 0; call < CALLS_PER_SAMPLE; call += 1) run();
-    times.push((performance.now() - started) / CALLS_PER_SAMPLE);
+    const { ms } = processorTime(() => {
+      for (let call = 0; call < CALLS_PER_SAMPLE; call += 1) run();
+    });
+    times.push(ms / CALLS_PER_SAMPLE);
   }
   times.sort((a, b) => a - b);
   return times[Math.floor(times.length / 2)] ?? 0;

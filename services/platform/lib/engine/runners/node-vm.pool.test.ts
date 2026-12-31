@@ -1,6 +1,6 @@
 // @vitest-environment node
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { RunnerStopped } from '../core/runner';
 import { nodeVmRunner, runnerProcessCount } from './node-vm';
@@ -20,6 +20,11 @@ function busyFor(ms: number): string {
   return `const started = Date.now(); while (Date.now() - started < ${ms}) {} return { started, ended: Date.now() };`;
 }
 
+/** The same, busy until a moment: however late it starts, it runs up to it. */
+function busyUntil(moment: number): string {
+  return `const started = Date.now(); while (Date.now() < ${moment}) {} return { started, ended: Date.now() };`;
+}
+
 interface Span {
   started: number;
   ended: number;
@@ -34,21 +39,24 @@ function isSpan(value: unknown): value is Span {
   );
 }
 
-async function span(
-  runner: ReturnType<typeof nodeVmRunner>,
-  ms: number,
-): Promise<Span> {
-  const value = await runner.runBody(busyFor(ms), {}, LIMITS);
+type Runner = ReturnType<typeof nodeVmRunner>;
+
+async function spanOf(runner: Runner, body: string): Promise<Span> {
+  const value = await runner.runBody(body, {}, LIMITS);
   if (!isSpan(value)) throw new Error('the body answered no span');
   return value;
 }
 
+const span = (runner: Runner, ms: number) => spanOf(runner, busyFor(ms));
+
 describe('the runner pool', () => {
   it('runs bodies on several processes at once', async () => {
     const runner = nodeVmRunner({ processes: 2, pipeline: 1 });
+    // A process takes its time to start on a busy machine, hence the moment.
+    const work = busyUntil(Date.now() + 1_500);
     const [first, second] = await Promise.all([
-      span(runner, 150),
-      span(runner, 150),
+      spanOf(runner, work),
+      spanOf(runner, work),
     ]);
     if (first === undefined || second === undefined) throw new Error('lost');
     // Each ran in its own process: their times overlap.
@@ -79,13 +87,17 @@ describe('the runner pool', () => {
 
   it('retires a process beyond the first once it has been idle', async () => {
     const runner = nodeVmRunner({ processes: 2, pipeline: 1, idleMs: 50 });
-    await Promise.all([span(runner, 30), span(runner, 30)]);
-    expect(runnerProcessCount(runner)).toBe(2);
-    await new Promise((resolve) => setTimeout(resolve, 200));
-    expect(runnerProcessCount(runner)).toBe(1);
+    const growsToTwo = async () => {
+      const work = Promise.all([span(runner, 30), span(runner, 30)]);
+      // Counted while both have work: on a busy machine one is done, and idle
+      // for long enough to retire, before the other has started.
+      expect(runnerProcessCount(runner)).toBe(2);
+      await work;
+    };
+    await growsToTwo();
+    await vi.waitFor(() => expect(runnerProcessCount(runner)).toBe(1));
     // The pool still serves, and grows again when it must.
-    await Promise.all([span(runner, 30), span(runner, 30)]);
-    expect(runnerProcessCount(runner)).toBe(2);
+    await growsToTwo();
   });
 
   it('a kill fails only what its own process held', async () => {

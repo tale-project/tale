@@ -2,6 +2,7 @@
 
 import { randomJson, seeded } from '@tale/ui/data/random-json';
 import { summaryOf } from '@tale/ui/data/value-summary';
+import { processorTime } from '@tale/ui/testing/processor-time';
 import { describe, expect, it } from 'vitest';
 
 import type { Automation, NodeDef } from '../types';
@@ -618,9 +619,10 @@ describe('deriveTravels', () => {
     it('answers ten thousand items of five reads each at once', () => {
       const { automation, records } = perItem(4, 10_000);
       deriveTravels(automation, records);
-      const started = performance.now();
-      const { travels, total } = deriveTravels(automation, records);
-      const ms = performance.now() - started;
+      const {
+        result: { travels, total },
+        ms,
+      } = processorTime(() => deriveTravels(automation, records));
       expect(total).toBe(1 + 10_000 * 5);
       expect(travels).toHaveLength(MAX_TRAVELS);
       expect(travels.at(-1)).toMatchObject({ item: 199, at: 10 + 199 });
@@ -630,9 +632,10 @@ describe('deriveTravels', () => {
     it('counts two million reads without building them', () => {
       const { automation, records } = perItem(1999, 1000);
       deriveTravels(automation, records);
-      const started = performance.now();
-      const { travels, total } = deriveTravels(automation, records);
-      const ms = performance.now() - started;
+      const {
+        result: { travels, total },
+        ms,
+      } = processorTime(() => deriveTravels(automation, records));
       expect(total).toBe(1 + 1000 * 2000);
       expect(travels).toHaveLength(MAX_TRAVELS);
       // The list, then the first item's two thousand reads, cut.

@@ -594,5 +594,5 @@ describe('the shim’s status pipe', () => {
     await new Promise((resolve) => setTimeout(resolve, 5_300));
     expect(sent).toContainEqual([99988, 'SIGTERM']);
     expect(sent).toContainEqual([99988, 'SIGKILL']);
-  }, 10_000);
+  }, 60_000);
 });

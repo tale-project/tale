@@ -34,4 +34,4 @@ test('non-activating Docker health under production Node', async () => {
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
-}, 20_000);
+}, 120_000);

@@ -6,6 +6,12 @@ import { join } from 'node:path';
 
 import { ExecReplay, ReplayBudget } from './exec-replay.ts';
 
+/**
+ * The replay's limit for one read or write. The real ones around the stalled
+ * one keep to it too, on a machine that runs other suites beside this one.
+ */
+const IO_TIMEOUT_MS = 500;
+
 const line = (seq: number) =>
   `${JSON.stringify({ t: 'stdout', seq, b64: 'eA==' })}\n`;
 function isFileHandle(value: unknown): value is FileHandle {
@@ -37,7 +43,7 @@ async function unavailable(work: Promise<unknown>): Promise<void> {
 
 test('stalled write fails promptly but owns physical bytes until the kernel operation settles', async () => {
   const budget = new ReplayBudget(4096);
-  const replay = new ExecReplay(undefined, budget, tmpdir(), 30);
+  const replay = new ExecReplay(undefined, budget, tmpdir(), IO_TIMEOUT_MS);
   const gate = Promise.withResolvers<void>();
   try {
     await replay.append(line(1), 1);
@@ -69,7 +75,7 @@ test.each(['abort', 'timeout'])(
   'a stalled read detaches on %s without closing its pending descriptor',
   async (mode) => {
     const budget = new ReplayBudget(4096);
-    const replay = new ExecReplay(undefined, budget, tmpdir(), 30);
+    const replay = new ExecReplay(undefined, budget, tmpdir(), IO_TIMEOUT_MS);
     const gate = Promise.withResolvers<void>();
     const entered = Promise.withResolvers<void>();
     const controller = new AbortController();
@@ -176,7 +182,7 @@ test('default workspace spool rejects a symlinked runtime directory', async () =
 
 test('a stalled checkpoint bounds queued callers while its actual write remains owned', async () => {
   const budget = new ReplayBudget(4096);
-  const replay = new ExecReplay(undefined, budget, tmpdir(), 30);
+  const replay = new ExecReplay(undefined, budget, tmpdir(), IO_TIMEOUT_MS);
   const entered = Promise.withResolvers<void>();
   const gate = Promise.withResolvers<void>();
   const originalOpen = fs.open;

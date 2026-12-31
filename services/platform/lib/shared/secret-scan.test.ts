@@ -1,3 +1,4 @@
+import { processorTime } from '@tale/ui/testing/processor-time';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -152,9 +153,8 @@ describe('the recorder reads any text in linear time', () => {
     ['a dotted token-like run', 'eyJabc.'],
   ])('reads 256 KB with %s quickly', (_shape, unit) => {
     const text = unit.repeat(Math.ceil(quarterMegabyte / unit.length));
-    const started = performance.now();
-    looksLikeCredential(text);
-    expect(performance.now() - started).toBeLessThan(250);
+    const { ms } = processorTime(() => looksLikeCredential(text));
+    expect(ms).toBeLessThan(250);
   });
 
   it('still finds a web token and a password in a URL, after a long run', () => {

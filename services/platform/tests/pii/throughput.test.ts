@@ -10,6 +10,7 @@
  * flake, tight enough to catch catastrophic regressions.
  */
 
+import { processorTime } from '@tale/ui/testing/processor-time';
 import { describe, expect, it } from 'vitest';
 
 import { createScrubber } from '../../lib/pii';
@@ -93,11 +94,12 @@ describe('throughput', () => {
     // Composition caches are warm here (the module-level scrubber built
     // them); a warm rebuild must stay cheap so even a misused
     // build-per-request caller cannot blow up p99.
-    const start = performance.now();
-    createScrubber({
-      mode: 'mask',
-      patterns: { email: true, phone: true, address: { locales: '*' } },
-    });
-    expect(performance.now() - start).toBeLessThan(50);
+    const { ms } = processorTime(() =>
+      createScrubber({
+        mode: 'mask',
+        patterns: { email: true, phone: true, address: { locales: '*' } },
+      }),
+    );
+    expect(ms).toBeLessThan(50);
   });
 });

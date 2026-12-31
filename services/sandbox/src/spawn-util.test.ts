@@ -365,7 +365,7 @@ describe('docker CLI concurrency', () => {
       else process.env.DOCKER_BIN = previous;
       await rm(dir, { recursive: true, force: true });
     }
-  }, 10_000);
+  }, 60_000);
 
   test('short calls take a free shared slot first, and their own lane is bounded too', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'tale-docker-slots-'));

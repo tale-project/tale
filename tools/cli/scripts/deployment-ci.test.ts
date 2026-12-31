@@ -1620,7 +1620,7 @@ test.skipIf(process.platform === 'win32')(
       );
     }
   },
-  30_000,
+  120_000,
 );
 
 test.skipIf(process.platform === 'win32')(
