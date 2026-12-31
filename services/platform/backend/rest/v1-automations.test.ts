@@ -162,14 +162,15 @@ describe('POST /projects/{id}/automations/{name}', () => {
         q.text.startsWith('DELETE FROM app.automation_project_bindings'),
       ),
     ).toBe(false);
-    // No set-derivation read either: the add does not depend on a snapshot.
+    // The one read of the set is the visibility check: the add writes its own
+    // project alone, and does not depend on that snapshot.
     expect(
-      queries.some((q) =>
+      queries.filter((q) =>
         q.text.includes(
           'SELECT project_id AS "projectId" FROM app.automation_project_bindings',
         ),
       ),
-    ).toBe(false);
+    ).toHaveLength(1);
   });
 
   it('answers 200 added:false for a project already bound', async () => {

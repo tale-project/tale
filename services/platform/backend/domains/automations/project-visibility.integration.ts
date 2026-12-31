@@ -68,6 +68,7 @@ export async function checkAutomationProjectVisibility(
     mixed: `${prefix}/mixed`,
     archived: `${prefix}/archived`,
     lateBound: `${prefix}/late-bound`,
+    lateAdmitted: `${prefix}/late-admitted`,
   };
   const request = async (
     route: string,
@@ -282,7 +283,9 @@ export async function checkAutomationProjectVisibility(
     [names.hidden, hidden, 'PROJECT_NOT_FOUND'],
     [names.unbound, foreign, 'PROJECT_NOT_FOUND'],
     [names.unbound, archived, 'PROJECT_ARCHIVED'],
-    [names.hidden, undefined, 'PROJECT_NOT_FOUND'],
+    // Hidden from the member: answered as a name nobody saved (AUTO-R27).
+    [names.hidden, undefined, 'AUTOMATION_NOT_DEPLOYED'],
+    [`${prefix}/unknown`, undefined, 'AUTOMATION_NOT_DEPLOYED'],
     [names.mixed, undefined, 'PROJECT_NOT_FOUND'],
     [names.archived, undefined, 'PROJECT_ARCHIVED'],
   ] as const) {
@@ -292,8 +295,12 @@ export async function checkAutomationProjectVisibility(
     });
     record(
       'automation start refuses hidden explicit or inferred scope and archived writes',
-      response.status === (code === 'PROJECT_ARCHIVED' ? 403 : 404) &&
-        response.data.error === code,
+      response.status ===
+        {
+          PROJECT_ARCHIVED: 403,
+          PROJECT_NOT_FOUND: 404,
+          AUTOMATION_NOT_DEPLOYED: 409,
+        }[code] && response.data.error === code,
       `name=${name}, scope=${projectId ?? 'inferred'}, status=${response.status}, code=${response.data.error}`,
     );
   }
@@ -305,36 +312,111 @@ export async function checkAutomationProjectVisibility(
     beforeStarts[0]?.count === afterStarts[0]?.count,
     `before=${beforeStarts[0]?.count}, after=${afterStarts[0]?.count}`,
   );
-  // Hold the admission's binding read after its route-level visibility
-  // lookup, then bind the previously unbound automation to a hidden project.
-  // The store must validate what it resolves, not only the request body.
-  let bindingWaited = false;
-  let lateStart: Promise<Awaited<ReturnType<typeof request>>> | undefined;
-  await sql.begin(async (tx) => {
-    const [writer] = await tx<
-      { pid: number }[]
-    >`SELECT pg_backend_pid() AS pid`;
-    await tx`LOCK TABLE app.automation_project_bindings IN ACCESS EXCLUSIVE MODE`;
-    lateStart = request(`/${names.lateBound}/start`, { mode: 'mock' });
-    bindingWaited = await waitsForWriter(sql, writer?.pid ?? 0);
-    await tx`
-      INSERT INTO app.automation_project_bindings (
-        org_id, automation_name, project_id, bound_by, bound_at_ms
-      ) VALUES (${orgId}, ${names.lateBound}, ${hidden}, ${userId}, ${now})
-    `;
-  });
-  const late = await lateStart;
-  const [lateRuns] = await sql<{ count: number }[]>`
-    SELECT count(*)::int AS count FROM app.automation_runs
-    WHERE org_id = ${orgId} AND name = ${names.lateBound}
+  // A developer outside the team saves under the hidden automation's name, as
+  // it is and with the white space the store drops from a name.
+  const setRole = (role: string) => sql`
+    UPDATE "member" SET role = ${role}
+    WHERE "userId" = ${member.userId} AND "organizationId" = ${orgId}
+  `;
+  await setRole('developer');
+  const saves: string[] = [];
+  for (const address of [
+    names.hidden,
+    `%20${names.hidden}`,
+    `${names.hidden}%20`,
+    `%09${names.hidden}`,
+  ]) {
+    const answer = await request(`/${address}/save`, {
+      document: {
+        version: 1,
+        name: names.hidden,
+        nodes: [
+          {
+            id: 'double',
+            type: 'transform',
+            input: { n: '{{ input.n }}' },
+            code: 'return input.n * 2;',
+          },
+        ],
+        output: '{{ nodes.double.output }}',
+      },
+    });
+    saves.push(`${answer.status} ${answer.data.error}`);
+  }
+  await setRole('member');
+  const [versions] = await sql<{ count: number }[]>`
+    SELECT count(*)::int AS count FROM app.automations
+    WHERE org_id = ${orgId} AND name = ${names.hidden}
   `;
   record(
+    'a save under a hidden automation is refused, with white space around its name too',
+    saves.every((answer) => answer === '409 AUTOMATION_NAME_TAKEN') &&
+      versions?.count === 1,
+    `answers=${saves.join()}, versions=${versions?.count} (want 1)`,
+  );
+  // Bind an unbound automation to a hidden project while its start waits: the
+  // start reads the bindings only after the commit, and must not run.
+  const bindWhileStarting = async <T>(
+    name: string,
+    start: () => Promise<T>,
+  ) => {
+    let waited = false;
+    const starts: Promise<T>[] = [];
+    await sql.begin(async (tx) => {
+      const [writer] = await tx<
+        { pid: number }[]
+      >`SELECT pg_backend_pid() AS pid`;
+      await tx`LOCK TABLE app.automation_project_bindings IN ACCESS EXCLUSIVE MODE`;
+      starts.push(start());
+      waited = await waitsForWriter(sql, writer?.pid ?? 0);
+      await tx`
+        INSERT INTO app.automation_project_bindings (
+          org_id, automation_name, project_id, bound_by, bound_at_ms
+        ) VALUES (${orgId}, ${name}, ${hidden}, ${userId}, ${now})
+      `;
+    });
+    const [answer] = await Promise.all(starts);
+    const [runs] = await sql<{ count: number }[]>`
+      SELECT count(*)::int AS count FROM app.automation_runs
+      WHERE org_id = ${orgId} AND name = ${name}
+    `;
+    return { waited, answer, runs: runs?.count };
+  };
+  // The app's door meets the binding in its own lookup and answers as for a
+  // name nobody saved (AUTO-R27).
+  const late = await bindWhileStarting(names.lateBound, () =>
+    request(`/${names.lateBound}/start`, { mode: 'mock' }),
+  );
+  record(
+    'a hidden binding committed while a start waits cannot start a run',
+    late.waited &&
+      late.answer?.status === 409 &&
+      late.answer.data.error === 'AUTOMATION_NOT_DEPLOYED' &&
+      late.runs === 0,
+    `observed lock=${late.waited}, status=${late.answer?.status} (want 409), code=${late.answer?.data.error}, runs=${late.runs}`,
+  );
+  // One that lands between that lookup and the admission is the store's to
+  // refuse: it validates what it resolves, not only what the door has seen.
+  const admitted = await bindWhileStarting(names.lateAdmitted, () =>
+    beginRun(sql, {
+      organizationId: orgId,
+      name: names.lateAdmitted,
+      input: {},
+      mode: 'mock',
+      startedBy: `user:${member.userId}`,
+      visibleProjectIds: [shared],
+    }).then(
+      () => 'started',
+      (error: unknown) =>
+        error instanceof AutomationError ? error.code : String(error),
+    ),
+  );
+  record(
     'a hidden binding committed while admission waits cannot start a run',
-    bindingWaited &&
-      late?.status === 404 &&
-      late.data.error === 'PROJECT_NOT_FOUND' &&
-      lateRuns?.count === 0,
-    `observed lock=${bindingWaited}, status=${late?.status}, runs=${lateRuns?.count}`,
+    admitted.waited &&
+      admitted.answer === 'PROJECT_NOT_FOUND' &&
+      admitted.runs === 0,
+    `observed lock=${admitted.waited}, admission=${admitted.answer} (want PROJECT_NOT_FOUND), runs=${admitted.runs}`,
   );
   for (const [name, projectId, expected] of [
     [names.unbound, undefined, null],

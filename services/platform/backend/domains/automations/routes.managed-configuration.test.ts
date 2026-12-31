@@ -10,6 +10,9 @@ const io = vi.hoisted(() => ({
   write: vi.fn(),
   project: vi.fn(),
   writable: vi.fn(),
+  readable: vi.fn(),
+  bindings: vi.fn(),
+  tombstone: vi.fn(),
 }));
 vi.mock('../../auth/session.ts', () => ({
   requireSession:
@@ -40,6 +43,12 @@ vi.mock('../projects/service.ts', async (original) => ({
 vi.mock('./project-visibility.ts', async (original) => ({
   ...(await original<typeof import('./project-visibility.ts')>()),
   readableProject: io.project,
+  readableProjectIds: io.readable,
+}));
+vi.mock('./store.ts', async (original) => ({
+  ...(await original<typeof import('./store.ts')>()),
+  automationTombstone: io.tombstone,
+  bindingProjectIds: io.bindings,
 }));
 vi.mock('./managed-configuration.ts', async (original) => ({
   ...(await original<typeof import('./managed-configuration.ts')>()),
@@ -48,6 +57,7 @@ vi.mock('./managed-configuration.ts', async (original) => ({
 }));
 
 import { ProjectError } from '../projects/service.ts';
+import { managedConfigurationHash } from './managed-configuration-value.ts';
 import { createAutomationRoutes } from './routes.ts';
 import { AutomationError } from './store.ts';
 
@@ -89,6 +99,9 @@ beforeEach(() => {
   vi.resetAllMocks();
   io.role = 'admin';
   io.project.mockResolvedValue({ id: 'p1', archivedAt: null });
+  io.readable.mockResolvedValue(['p1']);
+  io.bindings.mockResolvedValue([]);
+  io.tombstone.mockResolvedValue(null);
   io.read.mockResolvedValue({ config: null, hash: null });
   io.write.mockResolvedValue({ name: 'example/review', version: 1 });
 });
@@ -184,5 +197,21 @@ describe('managed automation configuration door', () => {
       error: 'AUTOMATION_VERSION_STALE',
       message: 'Changed.',
     });
+  });
+  it('answers a hidden automation like an unknown name, and leaves its write to the writer [AUTO-R27]', async () => {
+    io.role = 'developer';
+    const nothing = { config: null, hash: managedConfigurationHash(null) };
+    io.bindings.mockResolvedValue(['p-hidden']);
+    expect(await (await request('GET')).json()).toEqual(nothing);
+    expect(io.read).not.toHaveBeenCalled();
+    io.write.mockRejectedValueOnce(
+      new AutomationError('AUTOMATION_PROJECT_UNKNOWN', 'Outside.', 409),
+    );
+    expect((await request('POST')).status).toBe(409);
+    expect(io.read).not.toHaveBeenCalled();
+    // Installed in a project the author reads, it is read as before.
+    io.bindings.mockResolvedValue(['p1']);
+    expect((await request('GET')).status).toBe(200);
+    expect(io.read).toHaveBeenCalledOnce();
   });
 });

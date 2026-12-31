@@ -18,11 +18,13 @@ import {
 import { resolveObjectStore } from '../../lib/object-store.ts';
 import { appOrigin } from '../../lib/write-origin.ts';
 import { consumeUploadIntent } from '../files/upload-intents.ts';
+import { getProjectAuthContext } from '../projects/service.ts';
 import { auditSkillWrite } from '../skills/audit.ts';
 import { assertSkillTeamsAssignable } from '../skills/errors.ts';
 import { maySkillPublishOrgWide } from '../skills/publish.ts';
 import { withSkillWriterLocks } from '../skills/writer-lock.ts';
 import { pgAutomationStore } from './dispatch-store.ts';
+import { readableProjectIds, refuseHiddenSave } from './project-visibility.ts';
 import {
   assertAgentModelsTakeTools,
   bindProject,
@@ -57,6 +59,7 @@ function uploadValidationStore(
     ...pgAutomationStore(sql, {
       organizationId: auth.organizationId,
       origin: appOrigin(auth.userId, 'upload'),
+      visibleOnly: true,
     }),
   };
   delete store.orgFacts;
@@ -119,12 +122,23 @@ export async function uploadAutomationPg(
           name: nameOfDocument(document),
           document,
         }),
-      storeSave: async (saveArgs) =>
-        await saveVersion(sql, {
+      storeSave: async (saveArgs) => {
+        const name = nameOfDocument(saveArgs.automation);
+        const viewer = await getProjectAuthContext(sql, {
           organizationId: auth.organizationId,
-          name: nameOfDocument(saveArgs.automation),
+          userId: auth.userId,
+          role: auth.role,
+        });
+        return saveVersion(sql, {
+          organizationId: auth.organizationId,
+          name,
           document: saveArgs.automation,
           origin,
+          authorize: refuseHiddenSave({
+            organizationId: auth.organizationId,
+            name,
+            readable: new Set(await readableProjectIds(sql, viewer)),
+          }),
           message: saveArgs.message,
           ...(saveArgs.projectId !== undefined
             ? { projectId: saveArgs.projectId }
@@ -138,7 +152,8 @@ export async function uploadAutomationPg(
           ...(saveArgs.presentation !== undefined
             ? { presentation: saveArgs.presentation }
             : {}),
-        }),
+        });
+      },
       bindProject: async (automationName, projectId) => {
         await bindProject(sql, {
           organizationId: auth.organizationId,

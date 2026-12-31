@@ -19,7 +19,8 @@ const SHARED = 'p-shared';
 
 const store = vi.hoisted(() => ({
   answerAsk: vi.fn(),
-  bindingProjectIds: vi.fn(),
+  automationExists: vi.fn(async () => true),
+  bindingProjectIds: vi.fn(async (): Promise<string[]> => []),
   setAutomationProjects: vi.fn(),
   beginRun: vi.fn(),
   cancelRun: vi.fn(),

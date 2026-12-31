@@ -50,7 +50,13 @@ export function createGitReader(cwd: string): GitReader {
   return {
     show(ref, file) {
       const run = git(cwd, ['show', `${ref}:${file}`]);
-      return run.ok ? run.stdout : null;
+      if (run.ok) return run.stdout;
+      // CI's clone holds no old contents and fetches them here: a ledger that
+      // did not come is not a ledger that was not there.
+      const listed = git(cwd, ['ls-tree', '--name-only', ref, '--', file]);
+      if (!listed.ok || listed.stdout !== '')
+        throw new Error(`git show ${ref}:${file} failed: ${run.stderr.trim()}`);
+      return null;
     },
     changes(base, path) {
       const run = git(cwd, [

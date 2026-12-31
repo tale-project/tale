@@ -47,8 +47,8 @@ import { bindingProjectIds, listTriggers } from './store.ts';
  * app would show them — the projects they can read. */
 export interface OrgFactsViewer {
   role: string;
-  /** Null when every installation counts (the app's own editor, whose
-   * author gate already passed). */
+  /** Null when every installation counts (a store that is not limited to
+   * what its actor may see). */
   readable: ReadonlySet<string> | null;
 }
 

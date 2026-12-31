@@ -40,6 +40,9 @@ vi.mock('./store.ts', async (importOriginal) => {
     ...actual,
     answerAsk,
     automationTombstone,
+    bindingProjectIds: async () => [],
+    // A run the deleted automation left, which the member can read.
+    listRuns: async () => [{ id: 'run_1' }],
     deployedVersion,
     getAskRunId,
     getRun,
@@ -57,6 +60,11 @@ vi.mock('./versions.ts', async (importOriginal) => ({
     latestVersion: null,
     deployedVersion: null,
   })),
+}));
+
+vi.mock('./project-visibility.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./project-visibility.ts')>()),
+  readableProjectIds: async () => [],
 }));
 
 vi.mock('../projects/service.ts', async (importOriginal) => ({

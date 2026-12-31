@@ -46,6 +46,7 @@
       "inputs": [
         "$TURBO_EXTENDS$",
         "$TURBO_DEFAULT$",
+        "!public/**/*.{avif,mp4,webm,webp}",
         "$TURBO_ROOT$/docs/*.json",
         "$TURBO_ROOT$/services/web/app/content/product-screenshots.ts"
       ]
@@ -54,6 +55,7 @@
       "inputs": [
         "$TURBO_EXTENDS$",
         "$TURBO_DEFAULT$",
+        "!public/**/*.{avif,mp4,webm,webp}",
         "$TURBO_ROOT$/docs/*.json",
         "$TURBO_ROOT$/services/web/app/content/product-screenshots.ts"
       ]

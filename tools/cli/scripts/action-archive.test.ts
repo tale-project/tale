@@ -36,6 +36,7 @@ async function temporaryDirectory(): Promise<string> {
 function git(
   args: string[],
   environment?: Record<string, string>,
+  stdin = '',
 ): Buffer<ArrayBuffer> {
   // Model GitHub's source bytes, independently of a Windows checkout's CRLF
   // preference. Command-local overrides leave the developer's Git config intact.
@@ -44,6 +45,7 @@ function git(
     {
       cwd: repository,
       env: { ...process.env, ...environment },
+      stdin: Buffer.from(stdin),
       timeout: 30_000,
       killSignal: 'SIGKILL',
     },
@@ -65,6 +67,27 @@ function trackedFiles() {
       const [mode, , blob] = metadata!.split(' ');
       return { path: path!, mode: mode!, blob: blob! };
     });
+}
+
+// HEAD, with an empty file for each one this checkout left out. CI fetches no
+// picture it does not open (CI.md, "What a checkout brings"), and `git archive`
+// reads every file it packs. The names stay, so an attribute that drops one of
+// them still shows.
+function archivable(root: string): string {
+  const leftOut = git(['ls-files', '-t', '-z'])
+    .toString()
+    .split('\0')
+    .filter((entry) => entry.startsWith('S '));
+  if (leftOut.length === 0) return 'HEAD';
+  const index = { GIT_INDEX_FILE: join(root, 'archivable-index') };
+  const empty = git(['hash-object', '-w', '--stdin']).toString().trim();
+  git(['read-tree', 'HEAD'], index);
+  git(
+    ['update-index', '-z', '--index-info'],
+    index,
+    leftOut.map((entry) => `100644 ${empty}\t${entry.slice(2)}\0`).join(''),
+  );
+  return git(['write-tree'], index).toString().trim();
 }
 
 // Inventory extraction without following symlinks: their entries belong to
@@ -116,7 +139,7 @@ test('the real source ZIP carries every tracked file and retains the setup actio
     '--format=zip',
     '-0',
     `--output=${archivePath}`,
-    'HEAD',
+    archivable(root),
   ]);
   const archive = await JSZip.loadAsync(await readFile(archivePath), {
     checkCRC32: true,
@@ -166,7 +189,7 @@ test.skipIf(process.platform === 'win32')(
       '--worktree-attributes',
       '--format=tar',
       `--output=${archivePath}`,
-      'HEAD',
+      archivable(root),
     ]);
     const unpack = Bun.spawnSync(['tar', '-xf', archivePath, '-C', extracted], {
       timeout: 30_000,

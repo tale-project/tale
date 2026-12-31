@@ -203,7 +203,7 @@ export async function writeManagedAutomation(
     return { ok: true };
   }
   assembleAutomationAuthoringHost();
-  const store = pgAutomationStore(sql, scope);
+  const store = pgAutomationStore(sql, { ...scope, visibleOnly: true });
   let storeError: unknown;
   if (resource.kind === 'automation-definition') {
     if (resource.config.document.name !== name)
@@ -245,7 +245,11 @@ export async function writeManagedAutomation(
       'AUTOMATION_TRIGGER_INVALID',
       'Invalid managed automation resource.',
     );
-  const latest = await versionRow(sql, organizationId, name, undefined);
+  // Read as the actor may: one hidden from them has no definition to deploy.
+  const latest =
+    (await store.get(name)) === null
+      ? null
+      : await versionRow(sql, organizationId, name, undefined);
   if (
     latest === null ||
     managedConfigurationHash(

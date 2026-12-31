@@ -40,6 +40,15 @@ vi.mock('./store.ts', async (original) => ({
   saveVersion: io.save,
   versionRow: io.versionRow,
   deployedVersion: io.deployedVersion,
+  bindingProjectIds: async () => [],
+}));
+vi.mock('./project-visibility.ts', async (original) => ({
+  ...(await original<typeof import('./project-visibility.ts')>()),
+  readableProjectIds: async () => [],
+}));
+vi.mock('../projects/service.ts', async (original) => ({
+  ...(await original<typeof import('../projects/service.ts')>()),
+  getProjectAuthContext: async () => ({}),
 }));
 vi.mock('./versions.ts', async (original) => ({
   ...(await original<typeof import('./versions.ts')>()),

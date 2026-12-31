@@ -47,6 +47,7 @@ vi.mock('../../lib/rate-limit.ts', async (original) => ({
 vi.mock('./store.ts', async (original) => ({
   ...(await original<typeof import('./store.ts')>()),
   recordTestVerdict: io.record,
+  bindingProjectIds: async () => [],
 }));
 vi.mock('./versions.ts', async (original) => ({
   ...(await original<typeof import('./versions.ts')>()),

@@ -16,6 +16,7 @@
       "inputs": [
         "$TURBO_EXTENDS$",
         "$TURBO_DEFAULT$",
+        "!public/**/*.{avif,mp4,webm,webp}",
         "$TURBO_ROOT$/services/platform/tests/e2e/helpers/env.ts",
         "$TURBO_ROOT$/services/platform/tests/docs-screenshots/capture-options.ts",
         "$TURBO_ROOT$/services/platform/tests/e2e/helpers/i18n.ts",
@@ -56,6 +57,7 @@
       "inputs": [
         "$TURBO_EXTENDS$",
         "$TURBO_DEFAULT$",
+        "!public/**/*.{avif,mp4,webm,webp}",
         "$TURBO_ROOT$/services/platform/tests/e2e/helpers/env.ts",
         "$TURBO_ROOT$/services/platform/tests/docs-screenshots/capture-options.ts",
         "$TURBO_ROOT$/services/platform/tests/e2e/helpers/i18n.ts",

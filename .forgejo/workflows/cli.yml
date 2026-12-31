@@ -170,6 +170,16 @@ jobs:
           # Prepare resolves that tag once; every binary builds its exact commit.
           ref: ${{ needs.prepare.outputs.source_sha || github.sha }}
           persist-credentials: false
+          # Nothing here opens a picture or a film, and they are nine tenths of a checkout
+          # (CI.md, "What a checkout brings").
+          sparse-checkout: |
+            /*
+            !*.avif
+            !*.mp4
+            !*.webm
+            !*.webp
+            !/design/sources/**/*.png
+          sparse-checkout-cone-mode: false
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2

@@ -10,6 +10,7 @@
  * ignore case.
  */
 
+import { spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -61,7 +62,35 @@ function listFiles(dir: string, root = dir): string[] {
   });
 }
 
-const PUBLIC_FILES: ReadonlySet<string> = new Set(listFiles(PUBLIC_ROOT));
+/**
+ * The tracked files under `dir` that this checkout left out on purpose
+ * (`git sparse-checkout`), as site paths. CI's link check has every text file
+ * but no picture and no film; the site serves them all the same.
+ */
+export function leftOutFiles(dir: string): string[] {
+  const listed = spawnSync('git', ['ls-files', '-t', '-z'], {
+    cwd: dir,
+    encoding: 'utf8',
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  if (listed.status !== 0) {
+    console.warn(
+      `[docs link-site] git cannot list ${dir}:`,
+      listed.error ?? listed.stderr,
+    );
+    return [];
+  }
+  // `S` marks a file Git keeps out of the working tree.
+  return listed.stdout
+    .split('\0')
+    .filter((entry) => entry.startsWith('S '))
+    .map((entry) => `/${entry.slice(2)}`);
+}
+
+const PUBLIC_FILES: ReadonlySet<string> = new Set([
+  ...listFiles(PUBLIC_ROOT),
+  ...leftOutFiles(PUBLIC_ROOT),
+]);
 const CONTENT_FILES: ReadonlySet<string> = new Set(
   listFiles(DOCS_CONTENT_ROOT),
 );

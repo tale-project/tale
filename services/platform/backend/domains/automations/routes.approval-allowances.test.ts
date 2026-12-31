@@ -23,6 +23,11 @@ vi.mock('./approval-allowances.ts', async (importOriginal) => ({
   ...allowances,
 }));
 
+vi.mock('./store.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./store.ts')>()),
+  bindingProjectIds: async () => [],
+}));
+
 vi.mock('../../auth/session.ts', () => ({
   requireSession:
     () => async (c: Context<OrgEnv>, next: () => Promise<void>) => {

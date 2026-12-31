@@ -277,7 +277,7 @@
         "$TURBO_ROOT$/packages/*/vitest*.config.ts",
         "$TURBO_ROOT$/services/*/vitest*.config.ts",
         "$TURBO_ROOT$/tools/*/vitest*.config.ts",
-        "$TURBO_ROOT$/.forgejo/workflows/isolated-tests.yml",
+        "$TURBO_ROOT$/.forgejo/{actions,workflows}/**",
         "$TURBO_ROOT$/.github/scripts/pull-ci-images.sh",
         "$TURBO_ROOT$/.github/workflows/*.yml",
         "$TURBO_ROOT$/.github/workflows/*.yaml",
@@ -313,9 +313,12 @@
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/turbo.json",
+        "$TURBO_ROOT$/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
         "$TURBO_ROOT$/{configs,packages,scripts,services,tools}/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
         "$TURBO_ROOT$/{configs,packages,services,tools}/**/{package,tsconfig,turbo}.json",
         "$TURBO_ROOT$/{packages,services,tools}/**/tests/manual/**",
+        "$TURBO_ROOT$/.forgejo/workflows/*.yml",
+        "$TURBO_ROOT$/{configs,docs,packages,services,tools}/**/*.{avif,mp4,webm,webp}",
         "!$TURBO_ROOT$/**/node_modules/**",
         "!$TURBO_ROOT$/**/dist/**",
         "!$TURBO_ROOT$/**/generated/**"
