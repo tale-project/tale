@@ -171,7 +171,10 @@ for (const locale of ['en', 'de', 'fr'] as const) {
   );
   const prefix = locale === 'en' ? '' : `/${locale}`;
 
-  for (const width of [320, 390, 768, 1024, 1440]) {
+  // A demo is 90px narrower than its page and changes shape at 672 and 896px of
+  // its own: 800 and 880 stand in the ranges right after the first and right
+  // before the second, where a frame is at its lowest for what it holds.
+  for (const width of [320, 390, 768, 800, 880, 1024, 1440]) {
     test(`${locale} demo text remains readable at ${width}px`, async ({
       page,
     }) => {
