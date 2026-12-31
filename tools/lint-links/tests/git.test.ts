@@ -70,6 +70,12 @@ describe('createGitReader', () => {
     expect(reader.show(base, 'docs/published.json')).toContain('"gone"');
     expect(reader.show(base, 'docs/en/renamed.md')).toBeNull();
   });
+
+  test('fails when the content of a file did not come with the clone', () => {
+    const blob = git('rev-parse', `${base}:docs/en/gone.md`);
+    rmSync(join(repo, '.git', 'objects', blob.slice(0, 2), blob.slice(2)));
+    expect(() => reader.show(base, 'docs/en/gone.md')).toThrow('failed');
+  });
 });
 
 describe('parseNameStatus', () => {
