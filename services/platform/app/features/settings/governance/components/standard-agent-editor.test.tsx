@@ -148,6 +148,15 @@ async function renderEditor() {
   return result;
 }
 
+/** The form checks its values asynchronously: Save is enabled a moment after the last change, not in the same step. */
+async function clickSave(
+  user: Awaited<ReturnType<typeof renderEditor>>['user'],
+) {
+  const button = screen.getByRole('button', { name: 'Save' });
+  await waitFor(() => expect(button).toBeEnabled());
+  await user.click(button);
+}
+
 beforeEach(() => {
   saved.mockReset().mockResolvedValue(null);
   refetch.mockReset();
@@ -231,7 +240,7 @@ describe('standard agent settings', () => {
     ).toBeInTheDocument();
     expect(saved).not.toHaveBeenCalled();
 
-    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await clickSave(user);
 
     await waitFor(() =>
       expect(saved).toHaveBeenCalledWith({
@@ -352,8 +361,7 @@ describe('standard agent settings', () => {
     );
     await user.click(await screen.findByRole('option', { name: /^Automatic/ }));
 
-    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
-    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await clickSave(user);
 
     await waitFor(() =>
       expect(saved).toHaveBeenCalledWith({
@@ -383,7 +391,7 @@ describe('standard agent settings', () => {
       screen.getByRole('option', { name: /^Invalid saved configuration/ }),
     ).toHaveAttribute('aria-disabled', 'true');
     await user.click(screen.getByRole('option', { name: 'OpenAI · GPT-5.5' }));
-    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await clickSave(user);
 
     await waitFor(() =>
       expect(saved).toHaveBeenCalledWith({
