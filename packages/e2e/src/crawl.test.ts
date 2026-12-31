@@ -26,6 +26,7 @@ const PAGES: Record<string, string> = {
   '/guide': '<h2 id="setup">Setup</h2>',
 };
 const server = Bun.serve({
+  hostname: '127.0.0.1',
   port: 0,
   fetch(request) {
     const { pathname } = new URL(request.url);
@@ -81,6 +82,7 @@ describe('crawlSite', () => {
     let active = 0;
     let peak = 0;
     const fixture = Bun.serve({
+      hostname: '127.0.0.1',
       port: 0,
       async fetch(request) {
         const { pathname } = new URL(request.url);
@@ -116,6 +118,7 @@ describe('crawlSite', () => {
     async (maxUrls) => {
       const requests: string[] = [];
       const fixture = Bun.serve({
+        hostname: '127.0.0.1',
         port: 0,
         async fetch(request) {
           const { pathname } = new URL(request.url);
@@ -153,6 +156,7 @@ describe('crawlSite', () => {
     let slowFinished = false;
     let childStartedBeforeSlow = false;
     const fixture = Bun.serve({
+      hostname: '127.0.0.1',
       port: 0,
       async fetch(request) {
         const path = new URL(request.url).pathname;
@@ -185,6 +189,7 @@ describe('crawlSite', () => {
 
   test('literal percent fragments do not abort a built-site crawl', async () => {
     const fixture = Bun.serve({
+      hostname: '127.0.0.1',
       port: 0,
       fetch: () =>
         new Response(
@@ -208,6 +213,7 @@ describe('crawlSite', () => {
 
   test('a response body failure becomes a broken-link finding', async () => {
     const fixture = Bun.serve({
+      hostname: '127.0.0.1',
       port: 0,
       fetch: () =>
         new Response(

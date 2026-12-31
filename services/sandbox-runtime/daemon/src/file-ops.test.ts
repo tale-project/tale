@@ -133,11 +133,13 @@ describe('file-ops', () => {
   test('stageFiles shares one deadline across the batch and never starts later downloads after it expires', async () => {
     const release = Promise.withResolvers<Response>();
     const stalled = Bun.serve({
+      hostname: '127.0.0.1',
       port: 0,
       fetch: () => release.promise, // stalls until teardown, without a leaked handler
     });
     let laterRequests = 0;
     const live = Bun.serve({
+      hostname: '127.0.0.1',
       port: 0,
       fetch: () => {
         laterRequests += 1;
@@ -219,6 +221,7 @@ describe('file-ops', () => {
   test('one batch deadline stops later files and leaves the staging slot reusable', async () => {
     let requests = 0;
     const stalled = Bun.serve({
+      hostname: '127.0.0.1',
       port: 0,
       fetch: () => {
         requests += 1;
@@ -297,6 +300,7 @@ describe('file-ops', () => {
   test('stageFiles fetches a URL and writes under the workspace', async () => {
     // Stand up a tiny server serving the file bytes.
     const server = Bun.serve({
+      hostname: '127.0.0.1',
       port: 0,
       fetch: () => new Response('staged-content'),
     });
@@ -326,6 +330,7 @@ describe('atomic bounded staging', () => {
     const release = Promise.withResolvers<void>();
     const entered = Promise.withResolvers<void>();
     const source = Bun.serve({
+      hostname: '127.0.0.1',
       port: 0,
       fetch: () =>
         new Response(
@@ -369,6 +374,7 @@ describe('atomic bounded staging', () => {
     const release = Promise.withResolvers<Response>();
     let calls = 0;
     const source = Bun.serve({
+      hostname: '127.0.0.1',
       port: 0,
       fetch: () => {
         calls++;
@@ -404,6 +410,7 @@ describe('atomic bounded staging', () => {
   test('verified immutable sources skip downloads and restore locally modified files', async () => {
     let downloads = 0;
     const source = Bun.serve({
+      hostname: '127.0.0.1',
       port: 0,
       fetch: () => {
         downloads++;
@@ -433,6 +440,7 @@ describe('atomic bounded staging', () => {
     let peak = 0;
     let calls = 0;
     const source = Bun.serve({
+      hostname: '127.0.0.1',
       port: 0,
       async fetch() {
         calls++;
@@ -569,6 +577,7 @@ describe('bounded atomic staging', () => {
     const release = Promise.withResolvers<void>();
     const seen = Promise.withResolvers<void>();
     const server = Bun.serve({
+      hostname: '127.0.0.1',
       port: 0,
       fetch() {
         return new Response(
@@ -709,6 +718,7 @@ describe('bounded atomic staging', () => {
   test('concurrent staging has an aggregate ceiling and a cancelled slot is reusable', async () => {
     let requested = 0;
     const server = Bun.serve({
+      hostname: '127.0.0.1',
       port: 0,
       fetch() {
         requested++;
@@ -778,6 +788,7 @@ describe('bounded atomic staging', () => {
   test('immutable source reuse rehashes the actual file and repairs tampering', async () => {
     let fetched = 0;
     const server = Bun.serve({
+      hostname: '127.0.0.1',
       port: 0,
       fetch() {
         fetched++;

@@ -380,9 +380,12 @@ function serveEvents(): Promise<{
     }),
   );
   return new Promise((resolve) => {
-    const server = serve({ fetch: app.fetch, port: 0 }, (info) => {
-      resolve({ server, origin: `http://127.0.0.1:${info.port}` });
-    });
+    const server = serve(
+      { fetch: app.fetch, hostname: '127.0.0.1', port: 0 },
+      (info) => {
+        resolve({ server, origin: `http://127.0.0.1:${info.port}` });
+      },
+    );
   });
 }
 
@@ -748,9 +751,12 @@ function serveStub(
   app: Hono,
 ): Promise<{ server: ReturnType<typeof serve>; origin: string }> {
   return new Promise((resolve) => {
-    const server = serve({ fetch: app.fetch, port: 0 }, (info) => {
-      resolve({ server, origin: `http://127.0.0.1:${info.port}` });
-    });
+    const server = serve(
+      { fetch: app.fetch, hostname: '127.0.0.1', port: 0 },
+      (info) => {
+        resolve({ server, origin: `http://127.0.0.1:${info.port}` });
+      },
+    );
   });
 }
 
