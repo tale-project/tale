@@ -11,7 +11,7 @@ import { readsSettled } from './lib/route-read';
 import { installStaleBundleReload } from './lib/stale-bundle-reload';
 import { router } from './router';
 
-import './globals.css';
+import './shipped.css';
 import './locals.css';
 
 const rootElement = document.getElementById('root');

@@ -1,1 +1,7 @@
 @import '@tale/ui/globals.css';
+
+/* Where class names come from, beside this directory (the base that
+   `postcss.config.mjs` sets) and the shared packages' own sources. The app
+   loads `shipped.css`, which leaves out what only tests and stories render. */
+@source '../index.html';
+@source '../lib/**/*.{ts,tsx}';
