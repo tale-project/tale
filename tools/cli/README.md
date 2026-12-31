@@ -954,8 +954,9 @@ not establish native Windows performance or compiled-binary acceptance.
 `bun run --filter @tale/cli test` is the whole suite in one process, one file after
 another, as the native release jobs run it. `bunx turbo run test --filter=@tale/cli` runs it
 several files at a time, each in a process of its own (`scripts/bun-test-files.ts` at the
-repository root), as two tasks: the CLI's suites (`test`) and those beside the workflow and
-release scripts (`test:ci`). Pass a path to run what it names.
+repository root), as three tasks: the CLI's suites (`test`), those beside the workflow and
+release scripts (`test:ci`), and the guards over every workspace's cache lists (`test:lists`).
+Pass a path to run what it names.
 
 Generated embedded files are build inputs, not hand-authored configuration. Change
 the source catalog or template and regenerate them. Run the repository gate before

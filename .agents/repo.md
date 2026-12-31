@@ -326,9 +326,10 @@ clean, and the upload runs as for any failure.
 What one edit re-runs is decided by these rules:
 
 - **A suite is split into lanes by what can turn it.** `@tale/platform#test` starts `test:app`,
-  `test:guards`, `test:image` and `test:pii` beside it, `@tale/cli#test` starts `test:ci` (`with`
-  in their `turbo.json`), and each lane hashes inputs of its own: a component leaves the backend's
-  suites alone, a manual page the PII corpus. Under Turbo a `test` script runs its own lane;
+  `test:guards`, `test:image` and `test:pii` beside it, `@tale/cli#test` starts `test:ci` and
+  `test:lists` (`with` in their `turbo.json`), and each lane hashes inputs of its own: a component
+  leaves the backend's suites alone, a manual page the PII corpus. Under Turbo a `test` script runs
+  its own lane;
   called directly (`bun run --filter @tale/platform test <path>`) it runs all of them. Every test
   file belongs to exactly one lane, which `services/platform/vitest.config.ts` and
   `tools/cli/scripts/test.ts` name.
@@ -460,12 +461,14 @@ another outside file adds it to both the task's inputs and its guard. A few plat
 prefix, so that nothing else can turn them; the platform's guard holds those lists to the modules
 they load and, for the build, to what Tailwind scans.
 
-Three guards in `tools/cli/scripts/ci-cache-optimization.test.ts` hold every workspace at once: the
-compiler lists the files of each program, and `typecheck` and `lint` must hash them all; Bun's
-bundler lists the modules of each suite Bun runs, and the suite must hash them; and the manual
-gate's test must hash every page of every manual tree. What a test reads as text, or what a program
-it starts loads, no tool can list. To prove such a list, run the task in a copy of the repository that holds only the files
-`--dry=json` names for it: what it misses fails there.
+Three guards in `tools/cli/lists/cache-lists.test.ts` hold every workspace at once: the compiler
+lists the files of each program, and `typecheck` and `lint` must hash them all; Bun's bundler lists
+the modules of each suite Bun runs, and the suite must hash them; and the manual gate's test must
+hash every page of every manual tree. An import written anywhere can turn them, so their lane,
+`@tale/cli#test:lists`, hashes every source: in a narrower one the cache would answer with the
+verdict from before that import. What a test reads as text, or what a program it starts loads, no
+tool can list. To prove such a list, run the task in a copy of the repository that holds only the
+files `--dry=json` names for it: what it misses fails there.
 
 Generic workspace checks depend on `^transit`: scriptless nodes recursively hash
 dependency workspaces. A shared package change therefore invalidates its consumers

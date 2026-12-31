@@ -7,9 +7,10 @@
  *
  * Under Turbo it is this task's lane, each file in a process of its own and
  * several at a time (`scripts/bun-test-files.ts`): the CLI itself. The suites
- * beside the workflow and release scripts are the lane `test:ci`, which Turbo
- * starts beside it (`with` in `turbo.json`), because what turns one lane
- * leaves the other alone.
+ * beside the workflow and release scripts are the lane `test:ci`, and the
+ * guards over every workspace's cache lists the lane `test:lists`. Turbo starts
+ * both beside it (`with` in `turbo.json`), because what turns one lane leaves
+ * the others alone.
  */
 
 import { spawnSync } from 'node:child_process';

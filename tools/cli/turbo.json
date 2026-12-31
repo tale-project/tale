@@ -117,7 +117,7 @@
     "test": {
       "description": "The CLI's own suites: src, tests and the end-to-end harness (scripts/test.ts). It embeds the platform's core and lib, so a change there re-runs it, and of the rest of the backend it hashes what its modules load: `transit` lists what they are typed with, which is far more.",
       "dependsOn": ["$TURBO_EXTENDS$", "generate"],
-      "with": ["test:ci"],
+      "with": ["test:ci", "test:lists"],
       "inputs": [
         "$TURBO_EXTENDS$",
         "$TURBO_DEFAULT$",
@@ -305,6 +305,21 @@
         "$TURBO_ROOT$/packages/ui/src/vite/**",
         "$TURBO_ROOT$/packages/ui/src/testing/**",
         "$TURBO_ROOT$/services/platform/backend/integration-check.ts"
+      ]
+    },
+    "test:lists": {
+      "description": "Holds every task's inputs to what its compiler or its runner reads. An import written anywhere can turn it, so it hashes every source.",
+      "dependsOn": ["generate"],
+      "outputs": [],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/turbo.json",
+        "$TURBO_ROOT$/{configs,packages,scripts,services,tools}/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
+        "$TURBO_ROOT$/{configs,packages,services,tools}/**/{package,tsconfig,turbo}.json",
+        "$TURBO_ROOT$/{packages,services,tools}/**/tests/manual/**",
+        "!$TURBO_ROOT$/**/node_modules/**",
+        "!$TURBO_ROOT$/**/dist/**",
+        "!$TURBO_ROOT$/**/generated/**"
       ]
     }
   }

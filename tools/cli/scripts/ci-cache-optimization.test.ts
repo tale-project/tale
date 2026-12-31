@@ -11,119 +11,29 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, relative, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { dirname, join, resolve } from 'node:path';
 
 import { parse } from 'yaml';
 import { z } from 'zod';
 
-import { findTestFiles } from '../../../scripts/bun-test-files';
-import { CLI_LANE } from './test';
-
-const REPO_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
-const CHECK_TASKS = [
-  'lint',
-  'typecheck',
-  'test',
-  'test:ui',
-  'test:browser',
-  'test:coverage',
-  'storybook:build',
-];
-const summarySchema = z.object({
-  globalCacheInputs: z.object({ files: z.record(z.string(), z.string()) }),
-  tasks: z.array(
-    z.object({
-      taskId: z.string(),
-      task: z.string(),
-      hash: z.string(),
-      directory: z.string(),
-      command: z.string(),
-      inputs: z.record(z.string(), z.string()),
-      dependencies: z.array(z.string()),
-      resolvedTaskDefinition: z.object({
-        cache: z.boolean(),
-        outputs: z.array(z.string()),
-      }),
-    }),
-  ),
-});
-type Task = z.infer<typeof summarySchema>['tasks'][number];
-
-/** The suites Bun runs, each with the paths its command limits it to. */
-const BUN_SUITES = new Map<string, readonly string[]>([
-  ['@tale/cli#test', CLI_LANE],
-  ['@tale/cli#test:ci', ['scripts/']],
-  ['@tale/db#test', []],
-  ['@tale/e2e#test', []],
-  ['@tale/incus#test', []],
-  ['@tale/lint-links#test', ['tests/']],
-  ['@tale/lint-manual#test', ['tests/']],
-  ['@tale/load#test', []],
-  ['@tale/plop#test', ['tests/']],
-  ['@tale/sandbox#test', []],
-  ['@tale/sandbox-runtime-daemon#test', []],
-  ['@tale/visual-aspect-analyzer#test', []],
-]);
-
-const posixPath = (file: string) => file.replaceAll('\\', '/');
-
-function repoInputs(task: Task): Set<string> {
-  return new Set(
-    Object.keys(task.inputs).map((file) =>
-      posixPath(
-        relative(
-          REPO_ROOT,
-          resolve(REPO_ROOT, posixPath(task.directory), posixPath(file)),
-        ),
-      ),
-    ),
-  );
-}
-
-/** Checks may reach package sources through their own transit task, which
- * also hashes outside-workspace CLI sources. Follow the actual dependency
- * graph instead of requiring only direct `^transit` edges. */
-function dependencyClosure(task: Task, tasks: Map<string, Task>): Set<string> {
-  const dependencies = new Set<string>();
-  const queue = [...task.dependencies];
-  while (queue.length > 0) {
-    const id = queue.pop();
-    if (id === undefined || dependencies.has(id)) continue;
-    dependencies.add(id);
-    const dependency = tasks.get(id);
-    if (!dependency) throw new Error(`Turbo did not describe ${id}`);
-    queue.push(...dependency.dependencies);
-  }
-  return dependencies;
-}
+import {
+  CHECK_TASKS,
+  dependencyClosure,
+  describeTasks,
+  posixPath,
+  REPO_ROOT,
+  repoInputs,
+  summarySchema,
+  type Summary,
+  type Task,
+} from './task-inputs';
 
 describe('CI cache boundaries', () => {
-  let summary: z.infer<typeof summarySchema>;
+  let summary: Summary;
   let tasks: Map<string, Task>;
 
   beforeAll(() => {
-    const run = spawnSync(
-      process.execPath,
-      [
-        'x',
-        'turbo',
-        'run',
-        ...CHECK_TASKS,
-        'build',
-        'setup',
-        '--dry=json',
-        '--cache=local:,remote:',
-      ],
-      { cwd: REPO_ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
-    );
-    if (run.status !== 0) {
-      throw new Error(`turbo dry run failed: ${run.error ?? run.stderr}`);
-    }
-    summary = summarySchema.parse(
-      JSON.parse(run.stdout.slice(run.stdout.indexOf('{'))),
-    );
-    tasks = new Map(summary.tasks.map((task) => [task.taskId, task]));
+    ({ summary, tasks } = describeTasks([...CHECK_TASKS, 'build', 'setup']));
   }, 60_000);
 
   test('transit remains a no-command node across every declared workspace', () => {
@@ -212,118 +122,6 @@ describe('CI cache boundaries', () => {
         }
       }
     }
-  });
-
-  test('type check and lint hash every file the compiler reads for them', () => {
-    // The compiler names its program itself, whatever way a file came in: an
-    // import past another package's exports, a helper of a helper, a type.
-    // Type-aware lint rules read the same program.
-    const compiler = join(REPO_ROOT, 'node_modules/.bin/tsc');
-    const missing: string[] = [];
-    let programs = 0;
-    for (const typecheck of summary.tasks) {
-      if (
-        typecheck.task !== 'typecheck' ||
-        typecheck.command === '<NONEXISTENT>'
-      ) {
-        continue;
-      }
-      const listing = spawnSync(compiler, ['--noEmit', '--listFilesOnly'], {
-        cwd: join(REPO_ROOT, posixPath(typecheck.directory)),
-        encoding: 'utf8',
-        maxBuffer: 64 * 1024 * 1024,
-      });
-      expect(listing.status, `${typecheck.taskId}: ${listing.stderr}`).toBe(0);
-      const program = listing.stdout
-        .split('\n')
-        .filter(Boolean)
-        .map((file) => posixPath(relative(REPO_ROOT, file)))
-        .filter((file) => !file.startsWith('../'))
-        // Installed packages are in the lockfile, generated modules in the
-        // inputs of the task that writes them.
-        .filter((file) => !/(^|\/)(?:node_modules|generated)\//.test(file));
-      expect(program.length, typecheck.taskId).toBeGreaterThan(0);
-      programs += 1;
-      for (const name of ['typecheck', 'lint']) {
-        const task = tasks.get(typecheck.taskId.replace(/#.*/, `#${name}`));
-        if (!task || task.command === '<NONEXISTENT>') continue;
-        const hashed = new Set(
-          Object.keys(summary.globalCacheInputs.files).map(posixPath),
-        );
-        for (const id of [task.taskId, ...dependencyClosure(task, tasks)]) {
-          for (const file of repoInputs(tasks.get(id)!)) hashed.add(file);
-        }
-        missing.push(
-          ...program
-            .filter((file) => !hashed.has(file))
-            .map((file) => `${task.taskId}: ${file}`),
-        );
-      }
-    }
-    expect(programs).toBeGreaterThan(15);
-    expect(missing).toEqual([]);
-  }, 120_000);
-
-  test('a suite Bun runs hashes every module its tests load', async () => {
-    expect(
-      summary.tasks
-        .filter(({ command }) =>
-          /\bbun test\b|bun-test-files\.ts/.test(command),
-        )
-        .map(({ taskId }) => taskId)
-        .filter((id) => !BUN_SUITES.has(id)),
-      'suites this case does not know',
-    ).toEqual([]);
-    const missing: string[] = [];
-    for (const [id, selectors] of BUN_SUITES) {
-      const task = tasks.get(id);
-      if (!task) throw new Error(`Turbo did not describe ${id}`);
-      const directory = join(REPO_ROOT, posixPath(task.directory));
-      // The bundler names the modules itself, dynamic imports included, once
-      // the types are gone.
-      const { success, logs, metafile } = await Bun.build({
-        entrypoints: findTestFiles(directory, selectors).map((file) =>
-          join(directory, file),
-        ),
-        target: 'bun',
-        packages: 'external',
-        metafile: true,
-        throw: false,
-      });
-      expect(success, `${id}: ${logs.join('\n')}`).toBe(true);
-      const loaded = Object.keys(metafile?.inputs ?? {})
-        .map((file) => posixPath(relative(REPO_ROOT, resolve(file))))
-        .filter((file) => !/(^|\/)(?:node_modules|generated)\//.test(file));
-      expect(loaded.length, id).toBeGreaterThan(0);
-      const hashed = new Set(
-        Object.keys(summary.globalCacheInputs.files).map(posixPath),
-      );
-      for (const known of [id, ...dependencyClosure(task, tasks)]) {
-        for (const file of repoInputs(tasks.get(known)!)) hashed.add(file);
-      }
-      missing.push(
-        ...loaded
-          .filter((file) => !hashed.has(file))
-          .map((file) => `${id}: ${file}`),
-      );
-    }
-    expect(missing).toEqual([]);
-  }, 60_000);
-
-  test('the gate over the manual test trees runs again for every page of them', () => {
-    const listing = spawnSync('git', ['ls-files', '-z'], {
-      cwd: REPO_ROOT,
-      encoding: 'utf8',
-      maxBuffer: 64 * 1024 * 1024,
-    });
-    expect(listing.status, listing.stderr).toBe(0);
-    const pages = listing.stdout
-      .split('\0')
-      .filter((file) => file.includes('/tests/manual/'))
-      .filter((file) => existsSync(join(REPO_ROOT, file)));
-    expect(pages.length).toBeGreaterThan(100);
-    const hashed = repoInputs(tasks.get('@tale/lint-manual#test')!);
-    expect(pages.filter((file) => !hashed.has(file))).toEqual([]);
   });
 
   test('dependency sources invalidate checks without scheduling dependency checks', () => {
