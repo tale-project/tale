@@ -1490,15 +1490,6 @@ export async function startTaskAgentTurnImpl(
         // since runnerd's cancel is a SIGTERM with a kill grace.
         await reapPredecessorExec(args.sessionId, args.predecessorExecId);
       }
-      // The task is the conversation's family: a worker serves task after
-      // task, and each keeps its conversations to itself.
-      const conversation = await prepareTurnConversation({
-        sessionId: args.sessionId,
-        harness: args.harness,
-        family: args.taskId,
-        ...(resume !== undefined ? { resume } : {}),
-      });
-      resume = conversation.resume;
 
       // A worker serves the agent's tasks one after another, so the
       // delivery box is PER TASK — /agent/output/<taskId>/ — and the harvest
@@ -1813,9 +1804,21 @@ export async function startTaskAgentTurnImpl(
               : {}),
           });
 
-      // Everything of the exec except the prompt and its conversation, shared by the
-      // resume attempt and its same-execId fresh fallback so the two can
-      // never drift.
+      // The task is the conversation's family: a worker serves task after
+      // task, and each keeps its conversations to itself. Asked only now that
+      // this start holds the run: one that lost it must not clear the file a
+      // successor's turn already works in.
+      const conversation = await prepareTurnConversation({
+        sessionId: args.sessionId,
+        harness: args.harness,
+        family: args.taskId,
+        ...(resume !== undefined ? { resume } : {}),
+      });
+      resume = conversation.resume;
+
+      // Everything of the exec except the prompt and its conversation, shared
+      // by the resume attempt and its same-execId fresh fallback so the two
+      // can never drift.
       const execBase = {
         harness: args.harness,
         gatewayModel: prepared.execModel,

@@ -175,7 +175,7 @@ const ANSWERS: Record<string, unknown> = {
 /** One turn of the agent on `taskId`, in the one worker it has. */
 async function turn(
   taskId: string,
-  how: { resume?: string; steer?: true } = {},
+  how: { resume?: string; steer?: true; lost?: true } = {},
 ): Promise<void> {
   const run = {
     status: how.steer === true ? 'running' : 'queued',
@@ -199,7 +199,11 @@ async function turn(
     },
     runMutation: async (ref: unknown) => {
       const name = functionRefName(ref);
-      if (name === 'tasks/agent_runs:setTaskAgentRunRunning') return true;
+      if (name === 'tasks/agent_runs:setTaskAgentRunRunning') {
+        if (how.lost !== true) return true;
+        run.execId = 'exec-successor';
+        return null;
+      }
       if (name === 'tasks/agent_runs:rotateTaskAgentRunExec') {
         run.execId = 'exec-rotated';
         return { execId: 'exec-rotated' };
@@ -337,6 +341,15 @@ describe('the conversations of an agent that works task after task', () => {
       resumed: false,
     });
     expect(io.files.get('conversation-task-1.db')).toHaveLength(1);
+  });
+
+  it('are not cleared by a start that lost its run to a later one [TASK-R102]', async () => {
+    // The later start's turn already works in the task's file.
+    await turn('task-1');
+    const held = [...(io.files.get('conversation-task-1.db') ?? [])];
+    await turn('task-1', { lost: true });
+    expect(io.turns).toHaveLength(1);
+    expect(io.files.get('conversation-task-1.db')).toEqual(held);
   });
 
   it('survive a comment that restarts the turn [TASK-R102]', async () => {
