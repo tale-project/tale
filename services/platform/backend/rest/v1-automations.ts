@@ -32,6 +32,7 @@ import {
 import { pgAutomationStore } from '../domains/automations/dispatch-store.ts';
 import { legacyRunStopSchema } from '../domains/automations/legacy-quarantine.ts';
 import {
+  automationHidden,
   automationVisible,
   readableProjectIds,
 } from '../domains/automations/project-visibility.ts';
@@ -384,18 +385,15 @@ export function createAutomationRestRoutes(deps: { sql: Sql }): Hono<RestEnv> {
 
   /** Whether the automation is installed only in projects the key holder
    * cannot read — it then answers exactly like one that does not exist
-   * (`automationVisible`), on every read of it. */
+   * (`automationHidden`), on every read and write of it. */
   const hiddenFrom = async (
     c: Context<RestEnv>,
     name: string,
   ): Promise<boolean> => {
-    const bindings = await bindingProjectIds(
-      deps.sql,
-      c.get('organizationId'),
-      name,
+    return automationHidden(
+      await bindingProjectIds(deps.sql, c.get('organizationId'), name),
+      () => visibleProjectIds(c),
     );
-    if (bindings.length === 0) return false;
-    return !automationVisible(bindings, await visibleProjectIds(c));
   };
 
   app.get('/automations', noQuery, async (c) => {
@@ -427,7 +425,9 @@ export function createAutomationRestRoutes(deps: { sql: Sql }): Hono<RestEnv> {
       requireDeveloper(c);
       const name = decodeName(c);
       if (name instanceof Response) return name;
-      if (!(await exists(c, name))) return automationNotFound(c);
+      if (!(await exists(c, name)) || (await hiddenFrom(c, name))) {
+        return automationNotFound(c);
+      }
       await asKeyWrite(c, (origin) =>
         deleteAutomationCascade(deps.sql, {
           organizationId: c.get('organizationId'),
@@ -1029,7 +1029,9 @@ export function createAutomationRestRoutes(deps: { sql: Sql }): Hono<RestEnv> {
       requireDeveloper(c);
       const name = decodeName(c);
       if (name instanceof Response) return name;
-      if (!(await exists(c, name))) return automationNotFound(c);
+      if (!(await exists(c, name)) || (await hiddenFrom(c, name))) {
+        return automationNotFound(c);
+      }
       const organizationId = c.get('organizationId');
       const result = await asKeyWrite(c, (origin) =>
         setTrigger(deps.sql, {
@@ -1055,7 +1057,9 @@ export function createAutomationRestRoutes(deps: { sql: Sql }): Hono<RestEnv> {
       requireDeveloper(c);
       const name = decodeName(c);
       if (name instanceof Response) return name;
-      if (!(await exists(c, name))) return automationNotFound(c);
+      if (!(await exists(c, name)) || (await hiddenFrom(c, name))) {
+        return automationNotFound(c);
+      }
       await asKeyWrite(c, (origin) =>
         deleteTrigger(deps.sql, c.get('organizationId'), name, origin),
       );
@@ -1093,6 +1097,7 @@ export function createAutomationRestRoutes(deps: { sql: Sql }): Hono<RestEnv> {
       const name = decodeName(c);
       if (name instanceof Response) return name;
       const auth = await restProjectAuth(deps.sql, c);
+      const hidden = await hiddenFrom(c, name);
       const result = await asKeyWrite(c, (origin) =>
         transactSerializable(deps.sql, async (tx) => {
           const project = await loadRestProject(
@@ -1101,7 +1106,10 @@ export function createAutomationRestRoutes(deps: { sql: Sql }): Hono<RestEnv> {
             c.req.param('id') ?? '',
             { write: true },
           );
-          if (!(await automationExists(tx, auth.organizationId, name)))
+          if (
+            hidden ||
+            !(await automationExists(tx, auth.organizationId, name))
+          )
             return null;
           return unbindProjectInTx(tx, {
             organizationId: auth.organizationId,
@@ -1135,6 +1143,7 @@ export function createAutomationRestRoutes(deps: { sql: Sql }): Hono<RestEnv> {
       const name = decodeName(c);
       if (name instanceof Response) return name;
       const auth = await restProjectAuth(deps.sql, c);
+      const hidden = await hiddenFrom(c, name);
       const result = await asKeyWrite(c, (origin) =>
         transactSerializable(deps.sql, async (tx) => {
           const project = await loadRestProject(
@@ -1143,7 +1152,10 @@ export function createAutomationRestRoutes(deps: { sql: Sql }): Hono<RestEnv> {
             c.req.param('id') ?? '',
             { write: true },
           );
-          if (!(await automationExists(tx, auth.organizationId, name)))
+          if (
+            hidden ||
+            !(await automationExists(tx, auth.organizationId, name))
+          )
             return null;
           return bindProjectInTx(tx, {
             organizationId: auth.organizationId,
@@ -1396,7 +1408,9 @@ export function createAutomationRestRoutes(deps: { sql: Sql }): Hono<RestEnv> {
       if (auth !== null && projectId !== undefined) {
         await loadRestProject(deps.sql, auth, projectId, { write: true });
       }
-      if (!(await exists(c, name))) return automationNotFound(c);
+      if (!(await exists(c, name)) || (await hiddenFrom(c, name))) {
+        return automationNotFound(c);
+      }
       if (body.version !== undefined) {
         const named = await versionRow(
           deps.sql,

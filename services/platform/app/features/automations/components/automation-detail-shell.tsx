@@ -75,7 +75,9 @@ interface AutomationDetailShellProps {
  *
  * An unknown slug renders the not-found state under the same breadcrumb (so
  * the trail — and the mobile back control — still lead to the list) with no
- * tabs to open. A DELETED automation is not unknown: its run history stays
+ * tabs to open — except on a run's own page, which still renders: a person
+ * may read a run whose automation they may not, and the page says itself
+ * when there is no such run. A DELETED automation is not unknown: its run history stays
  * until retention removes it, so the Runs pages still render — under a
  * banner naming the deletion date — while Editor and Versions, which have
  * nothing left to show, stay visible but disabled.
@@ -117,6 +119,8 @@ function AutomationDetailFrame({
   const onEditor = pathname === `${root}/editor`;
   const onRuns =
     pathname === `${root}/runs` || pathname.startsWith(`${root}/runs/`);
+  // One run's page, or two compared: each answers for its own runs.
+  const onRunPage = pathname.startsWith(`${root}/runs/`);
   const onVersions =
     pathname === `${root}/versions` || pathname.startsWith(`${root}/versions/`);
 
@@ -174,14 +178,18 @@ function AutomationDetailFrame({
           </AdaptiveHeaderRoot>
         }
       >
-        <ContentArea variant="narrow">
-          <EmptyState
-            icon={SearchX}
-            title={t('notFound.title')}
-            description={t('notFound.description')}
-            headingLevel={2}
-          />
-        </ContentArea>
+        {onRunPage ? (
+          children
+        ) : (
+          <ContentArea variant="narrow">
+            <EmptyState
+              icon={SearchX}
+              title={t('notFound.title')}
+              description={t('notFound.description')}
+              headingLevel={2}
+            />
+          </ContentArea>
+        )}
       </PageLayout>
     );
   }

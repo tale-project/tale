@@ -298,6 +298,36 @@ describe('AutomationDetailShell', () => {
     ).not.toBeInTheDocument();
   });
 
+  it.each([undefined, 'proj-1'])(
+    'leaves a run page to answer for its run when the automation is not found (project %s) [AUTO-R27]',
+    (projectId) => {
+      const scope = projectId === undefined ? '' : `/projects/${projectId}`;
+      const root = `/dashboard/org-1${scope}/automations/billing__dunning`;
+      fixtures.automation = undefined;
+      fixtures.error = { data: { code: 'automation not found' } };
+      for (const page of ['runs/run-1', 'runs/compare']) {
+        fixtures.pathname = `${root}/${page}`;
+        const { unmount } = renderShell({ projectId });
+        expect(screen.getByTestId('outlet')).toBeVisible();
+        expect(
+          screen.queryByRole('heading', { name: 'Automation not found' }),
+        ).not.toBeInTheDocument();
+        // Nothing of the automation itself is offered.
+        expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
+        unmount();
+      }
+      for (const page of ['editor', 'general', 'runs', 'versions']) {
+        fixtures.pathname = `${root}/${page}`;
+        const { unmount } = renderShell({ projectId });
+        expect(
+          screen.getByRole('heading', { name: 'Automation not found' }),
+        ).toBeVisible();
+        expect(screen.queryByTestId('outlet')).not.toBeInTheDocument();
+        unmount();
+      }
+    },
+  );
+
   it('passes an axe audit', async () => {
     const { container } = renderShell();
     await checkAccessibility(container);
@@ -361,8 +391,7 @@ describe('AutomationDetailShell — a deleted automation', () => {
 
   it('keeps plain not-found for a name that was never saved', () => {
     fixtures.error = { data: { code: 'automation not found' } };
-    fixtures.pathname =
-      '/dashboard/org-1/automations/billing__dunning/runs/run-1';
+    fixtures.pathname = '/dashboard/org-1/automations/billing__dunning/runs';
     renderShell();
     expect(
       screen.getByRole('heading', { level: 2, name: 'Automation not found' }),

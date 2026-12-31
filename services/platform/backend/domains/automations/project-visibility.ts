@@ -9,6 +9,11 @@ import {
   type ProjectAuthContext,
   type ProjectRow,
 } from '../projects/service.ts';
+import {
+  assertAutomationName,
+  AutomationError,
+  bindingProjectIds,
+} from './store.ts';
 
 /**
  * Project visibility for automation runs and bindings. An organization run
@@ -57,14 +62,24 @@ export async function readableProjectIds(
  * by whoever can read one of its projects. One installed only in projects the
  * actor cannot read is left out of every listing and answers "not found" on
  * every read — listed with no installations, it would read as an
- * organization automation, where it cannot run. The rule of the app's
- * listing, the MCP tools and the REST API alike.
+ * organization automation, where it cannot run. The rule of the app, the
+ * MCP tools and the REST API alike.
  */
 export function automationVisible(
   bindings: readonly string[],
   readable: ReadonlySet<string>,
 ): boolean {
   return bindings.length === 0 || bindings.some((id) => readable.has(id));
+}
+
+/** {@link automationVisible} for a door that answers one automation by
+ * name: whether it is hidden from the actor. What they can read is asked
+ * only when the automation is installed somewhere. */
+export async function automationHidden(
+  bindings: readonly string[],
+  readable: () => Promise<ReadonlySet<string>>,
+): Promise<boolean> {
+  return bindings.length > 0 && !automationVisible(bindings, await readable());
 }
 
 /** Whether the actor may see a run: an organization run is visible to
@@ -113,4 +128,31 @@ export async function runControlAccess(
     throw error;
   }
   return 'ok';
+}
+
+/**
+ * The `authorize` check of a save by someone who can read `readable`: a
+ * version on top of an automation hidden from them would change it unseen,
+ * and the answer (its version, what it carried) would reveal it. Refused as
+ * the name being taken, the answer a create of an existing name gets. Asked
+ * about the name the store writes, by the store's own function: it drops
+ * white space around a name, and an automation is installed nowhere under
+ * the spelling that has it.
+ */
+export function refuseHiddenSave(args: {
+  organizationId: string;
+  name: string;
+  readable: ReadonlySet<string>;
+}): (tx: TransactionSql, latest: number | null) => Promise<void> {
+  return async (tx, latest) => {
+    if (latest === null) return;
+    const name = assertAutomationName(args.name);
+    const bindings = await bindingProjectIds(tx, args.organizationId, name);
+    if (automationVisible(bindings, args.readable)) return;
+    throw new AutomationError(
+      'AUTOMATION_NAME_TAKEN',
+      `An automation named "${name}" already exists — pick a different name.`,
+      409,
+    );
+  };
 }

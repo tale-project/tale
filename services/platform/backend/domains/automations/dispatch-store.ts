@@ -42,7 +42,9 @@ import { walkLlmServingForOrganization } from './llm-serving.ts';
 import { nodeRunBytes, writeNodeRunsInTx } from './node-runs.ts';
 import { readOrgFacts } from './org-facts.ts';
 import {
+  automationHidden,
   automationVisible,
+  refuseHiddenSave,
   readableProject,
   readableProjectIds,
   runControlAccess,
@@ -209,7 +211,8 @@ export interface PgStoreScope {
   projectId?: string;
   /** Answer reads as the app's listing would for the actor: an automation
    * installed only in projects the actor cannot read is "not found" on
-   * every read (`automationVisible`). The machine doors set it. */
+   * every read (`automationVisible`). The machine doors and the app's
+   * authoring doors set it. */
   visibleOnly?: boolean;
 }
 
@@ -289,9 +292,10 @@ export function pgAutomationStore(
   /** Whether a read of `name` answers "not found" for this actor. */
   const hidden = async (name: string): Promise<boolean> => {
     if (scope.visibleOnly !== true) return false;
-    const bindings = await bindingProjectIds(sql, organizationId, name);
-    if (bindings.length === 0) return false;
-    return !automationVisible(bindings, (await viewerOf()).readable);
+    return automationHidden(
+      await bindingProjectIds(sql, organizationId, name),
+      async () => (await viewerOf()).readable,
+    );
   };
   const authorizeInlineRun = async (
     handle: Sql | TransactionSql,
@@ -421,6 +425,7 @@ export function pgAutomationStore(
     // checks the inputs schema and the fixed input against. The same sample
     // the store's save and deploy warnings check.
     triggerInput: async (name) => {
+      if (await hidden(name)) return null;
       const row = (await listTriggers(sql, organizationId, name))[0];
       if (row === undefined || !row.enabled) return null;
       return triggerInputSample(row, Date.now());
@@ -459,22 +464,14 @@ export function pgAutomationStore(
             await writableActorProject(tx, saver.auth, named);
           return;
         }
-        // A version on top of an automation the person cannot see would
-        // change it unseen — and the answer (its version, what it carried)
-        // would reveal it. Refused as the name being taken, the answer a
-        // create of an existing name gets (MCP-R9).
+        // An automation the person cannot see is refused as the name being
+        // taken (MCP-R9).
         if (scope.visibleOnly !== true) return;
-        const bindings = await bindingProjectIds(tx, organizationId, name);
-        if (
-          bindings.length > 0 &&
-          !automationVisible(bindings, saver.readable)
-        ) {
-          throw new AutomationError(
-            'AUTOMATION_NAME_TAKEN',
-            `An automation named "${name}" already exists — pick a different name.`,
-            409,
-          );
-        }
+        await refuseHiddenSave({
+          organizationId,
+          name,
+          readable: saver.readable,
+        })(tx, latest);
       };
       const metadata = options?.metadata;
       return saveVersion(sql, {

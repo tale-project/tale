@@ -69,13 +69,16 @@ import {
   readManagedAutomation,
   writeManagedAutomation,
 } from './managed-configuration';
+import { managedConfigurationHash } from './managed-configuration-value';
 import {
   readOpenInDoubt,
   resolveInDoubtInTx,
   type InDoubtAttempt,
 } from './node-attempts.ts';
 import {
+  automationHidden,
   canReadRun,
+  refuseHiddenSave,
   readableProject,
   readableProjectIds,
   runControlAccess,
@@ -91,6 +94,7 @@ import {
   AutomationError,
   answerAsk,
   recordTestVerdict,
+  automationExists,
   automationTombstone,
   beginRun,
   cancelRun,
@@ -556,6 +560,61 @@ export function createAutomationRoutes(deps: {
       userId: c.get('sessionBundle').user.id,
       role: c.get('orgMember').role,
     });
+  const readableOf = async (c: Context<OrgEnv>): Promise<Set<string>> =>
+    new Set(await readableProjectIds(deps.sql, await projectAuth(c)));
+  /** Whether the automation is installed only in projects the member cannot
+   * read. Every route by name then answers what it answers for a name that
+   * does not exist, as the REST and engine doors do. */
+  const hiddenFrom = async (
+    c: Context<OrgEnv>,
+    name: string,
+  ): Promise<boolean> =>
+    automationHidden(
+      await bindingProjectIds(deps.sql, c.get('orgId'), name),
+      () => readableOf(c),
+    );
+  /** Refuse a write on an automation that does not exist or is hidden from
+   * the member — one answer for both, the REST door's. */
+  const assertKnown = async (
+    c: Context<OrgEnv>,
+    name: string,
+  ): Promise<void> => {
+    if (
+      !(await automationExists(deps.sql, c.get('orgId'), name)) ||
+      (await hiddenFrom(c, name))
+    ) {
+      throw new AutomationError(
+        'AUTOMATION_NOT_FOUND',
+        'Automation not found',
+        404,
+      );
+    }
+  };
+  /** The engine store of the app's authoring doors. It reads what the member
+   * may see, as the MCP tools' does: an automation hidden from them is not
+   * there to deploy, to restore, or for a document to call. */
+  const authoringStore = (c: Context<OrgEnv>) =>
+    pgAutomationStore(deps.sql, {
+      organizationId: c.get('orgId'),
+      origin: editorOrigin(c),
+      visibleOnly: true,
+    });
+  /** When the automation was deleted, for who may learn of it: the delete
+   * took its installations with it, so that is who can read a run it left,
+   * and owners and admins. Null for everyone else, as for an unknown name. */
+  const knownTombstone = async (c: Context<OrgEnv>, name: string) => {
+    const orgId = c.get('orgId');
+    const tombstone = await automationTombstone(deps.sql, orgId, name);
+    if (tombstone === null || isAdminRole(c.get('orgMember').role)) {
+      return tombstone;
+    }
+    const runs = await listRuns(deps.sql, orgId, {
+      name,
+      visibleProjectIds: [...(await readableOf(c))],
+      limit: 1,
+    });
+    return runs.length > 0 ? tombstone : null;
+  };
   const visibleRun = async (c: Context<OrgEnv>, runId: string) => {
     const run = await getRun(deps.sql, c.get('orgId'), runId);
     if (run === null) return null;
@@ -1125,14 +1184,21 @@ export function createAutomationRoutes(deps: {
       if (project === null || project.archivedAt !== null)
         return c.json({ error: 'PROJECT_NOT_FOUND' }, 404);
       assertWritable(project, auth);
+      const organizationId = c.get('orgId');
+      const name = nameFrom(c, 'configuration');
+      // Hidden, or deleted without the member's knowledge: no configuration,
+      // as for a name nothing was saved under.
+      if (
+        (await hiddenFrom(c, name)) ||
+        ((await automationTombstone(deps.sql, organizationId, name)) !== null &&
+          (await knownTombstone(c, name)) === null)
+      ) {
+        return c.json({ config: null, hash: managedConfigurationHash(null) });
+      }
       return c.json(
         await readManagedAutomation(
           deps.sql,
-          {
-            organizationId: c.get('orgId'),
-            name: nameFrom(c, 'configuration'),
-            projectId,
-          },
+          { organizationId, name, projectId },
           kind.data,
         ),
       );
@@ -1163,16 +1229,20 @@ export function createAutomationRoutes(deps: {
         return c.json({ error: 'PROJECT_NOT_FOUND' }, 404);
       assertWritable(project, auth);
       // Also refuses tombstones, unrelated project bindings and wrong trigger
-      // kinds before tests or mutation. The writer repeats CAS under its lock.
-      await readManagedAutomation(
-        deps.sql,
-        {
-          organizationId: c.get('orgId'),
-          name,
-          projectId: config.projectId,
-        },
-        managedAutomationKindSchema.parse(kind),
-      );
+      // kinds before tests or mutation. The writer repeats CAS under its lock,
+      // and it alone answers for an automation hidden from the member: it
+      // refuses one outside the declared project, as it does an unknown name.
+      if (!(await hiddenFrom(c, name))) {
+        await readManagedAutomation(
+          deps.sql,
+          {
+            organizationId: c.get('orgId'),
+            name,
+            projectId: config.projectId,
+          },
+          managedAutomationKindSchema.parse(kind),
+        );
+      }
       const result = await writeManagedAutomation(
         deps.sql,
         c.get('orgId'),
@@ -1201,7 +1271,16 @@ export function createAutomationRoutes(deps: {
         organizationId: c.get('orgId'),
         origin: editorOrigin(c),
       };
-      const store = pgAutomationStore(deps.sql, scope);
+      const store = pgAutomationStore(deps.sql, {
+        ...scope,
+        visibleOnly: true,
+      });
+      const name = nameFrom(c, 'save');
+      const authorize = refuseHiddenSave({
+        organizationId: scope.organizationId,
+        name,
+        readable: await readableOf(c),
+      });
       let storeError: unknown;
       let saved: SavedVersion | undefined;
       /** How the tests the save ran went, for the editor to say. */
@@ -1224,7 +1303,8 @@ export function createAutomationRoutes(deps: {
               }
               return saveVersion(deps.sql, {
                 ...scope,
-                name: nameFrom(c, 'save'),
+                name,
+                authorize,
                 document: automation,
                 ...(message !== undefined ? { message } : {}),
                 ...(options?.testsPassed !== undefined
@@ -1311,10 +1391,7 @@ export function createAutomationRoutes(deps: {
     }
     try {
       assembleAutomationAuthoringHost();
-      const store = pgAutomationStore(deps.sql, {
-        organizationId: c.get('orgId'),
-        origin: editorOrigin(c),
-      });
+      const store = authoringStore(c);
       const result = await dispatch(
         'validate_automation',
         {
@@ -1415,10 +1492,7 @@ export function createAutomationRoutes(deps: {
     if (oversized !== null) return tooLarge(c, oversized);
     try {
       assembleAutomationAuthoringHost();
-      const store = pgAutomationStore(deps.sql, {
-        organizationId: c.get('orgId'),
-        origin: editorOrigin(c),
-      });
+      const store = authoringStore(c);
       const target = await benchDocument(
         c,
         nameFrom(c, 'try'),
@@ -1480,7 +1554,7 @@ export function createAutomationRoutes(deps: {
       assembleAutomationAuthoringHost();
       const organizationId = c.get('orgId');
       const origin = editorOrigin(c);
-      const store = pgAutomationStore(deps.sql, { organizationId, origin });
+      const store = authoringStore(c);
       const name = nameFrom(c, 'run-tests');
       const target = await benchDocument(c, name, body.data, store);
       if (target instanceof Response) return target;
@@ -1547,12 +1621,9 @@ export function createAutomationRoutes(deps: {
     }
     try {
       const name = nameFrom(c, 'test-report');
-      const found = await readTestReport(
-        deps.sql,
-        c.get('orgId'),
-        name,
-        version,
-      );
+      const found = (await hiddenFrom(c, name))
+        ? undefined
+        : await readTestReport(deps.sql, c.get('orgId'), name, version);
       if (found === undefined) {
         throw new AutomationError(
           'AUTOMATION_VERSION_UNKNOWN',
@@ -1575,16 +1646,14 @@ export function createAutomationRoutes(deps: {
     }
     try {
       assembleAutomationAuthoringHost();
-      const store = pgAutomationStore(deps.sql, {
-        organizationId: c.get('orgId'),
-        origin: editorOrigin(c),
-      });
+      const name = nameFrom(c, 'deploy');
+      const store = authoringStore(c);
       let storeError: unknown;
       let deployed: DeployResult | undefined;
       const result = await dispatch(
         'deploy_automation',
         {
-          name: nameFrom(c, 'deploy'),
+          name,
           version: body.data.version,
           ...(body.data.expectedDeployedVersion !== undefined && {
             expectedDeployedVersion: body.data.expectedDeployedVersion,
@@ -1634,10 +1703,7 @@ export function createAutomationRoutes(deps: {
     try {
       assembleAutomationAuthoringHost();
       const name = nameFrom(c, 'restore');
-      const store = pgAutomationStore(deps.sql, {
-        organizationId: c.get('orgId'),
-        origin: editorOrigin(c),
-      });
+      const store = authoringStore(c);
       // The store's own refusals (a base version saved since, 409) keep
       // their status: they are thrown on, not answered as data.
       let storeError: unknown;
@@ -1709,10 +1775,12 @@ export function createAutomationRoutes(deps: {
         : handleError(c, refusal);
     }
     try {
+      const name = nameFrom(c, 'trigger');
+      await assertKnown(c, name);
       return c.json(
         await setTrigger(deps.sql, {
           organizationId: c.get('orgId'),
-          name: nameFrom(c, 'trigger'),
+          name,
           trigger: body.data,
           origin: editorOrigin(c),
         }),
@@ -1725,11 +1793,13 @@ export function createAutomationRoutes(deps: {
   app.delete('/:name{.+}/trigger', async (c) => {
     const denied = requireAuthor(c);
     if (denied) return denied;
+    const name = nameFrom(c, 'trigger');
+    if (await hiddenFrom(c, name)) return c.json({ deleted: false });
     return c.json({
       deleted: await deleteTrigger(
         deps.sql,
         c.get('orgId'),
-        nameFrom(c, 'trigger'),
+        name,
         editorOrigin(c),
       ),
     });
@@ -1743,9 +1813,11 @@ export function createAutomationRoutes(deps: {
       return invalidBodyResponse(c, body.error);
     }
     try {
+      const name = nameFrom(c, 'projects');
+      await assertKnown(c, name);
       await setAutomationProjects(deps.sql, {
         organizationId: c.get('orgId'),
-        name: nameFrom(c, 'projects'),
+        name,
         projectIds: body.data.projectIds,
         origin: editorOrigin(c),
         // The editor saves the bindings it was shown; bindings to projects
@@ -1788,22 +1860,29 @@ export function createAutomationRoutes(deps: {
           404,
         );
       }
-      const started = await beginRun(deps.sql, {
-        organizationId: c.get('orgId'),
-        name: nameFrom(c, 'start'),
-        input: body.data.input === undefined ? {} : body.data.input,
-        mode,
-        startedBy: `user:${c.get('sessionBundle').user.id}`,
-        // Admission checks the binding it actually resolves, including a
-        // sole inferred project and all bindings of an organization run.
-        visibleProjectIds,
-        ...(body.data.version !== undefined
-          ? { version: body.data.version }
-          : {}),
-        ...(body.data.projectId !== undefined
-          ? { projectId: body.data.projectId }
-          : {}),
-      });
+      const name = nameFrom(c, 'start');
+      const hidden = await automationHidden(
+        await bindingProjectIds(deps.sql, c.get('orgId'), name),
+        async () => new Set(visibleProjectIds),
+      );
+      const started = hidden
+        ? null
+        : await beginRun(deps.sql, {
+            organizationId: c.get('orgId'),
+            name,
+            input: body.data.input === undefined ? {} : body.data.input,
+            mode,
+            startedBy: `user:${c.get('sessionBundle').user.id}`,
+            // Admission checks the binding it actually resolves, including a
+            // sole inferred project and all bindings of an organization run.
+            visibleProjectIds,
+            ...(body.data.version !== undefined
+              ? { version: body.data.version }
+              : {}),
+            ...(body.data.projectId !== undefined
+              ? { projectId: body.data.projectId }
+              : {}),
+          });
       if (started === null) {
         return c.json(
           {
@@ -1827,6 +1906,14 @@ export function createAutomationRoutes(deps: {
   app.get('/:name{.+}/versions', async (c) => {
     const orgId = c.get('orgId');
     const name = nameFrom(c, 'versions');
+    if (await hiddenFrom(c, name)) {
+      return c.json({
+        versions: [],
+        nextBefore: null,
+        latestVersion: null,
+        deployedVersion: null,
+      });
+    }
     const limit = pageLimit(c.req.query('limit'));
     const before = pageLimit(c.req.query('before'));
     if (limit !== undefined) {
@@ -1866,6 +1953,10 @@ export function createAutomationRoutes(deps: {
   // `<at>:<id>` of the oldest event the last page answered), and what is
   // live now with its runs still going.
   app.get('/:name{.+}/deployments', async (c) => {
+    const name = nameFrom(c, 'deployments');
+    if (await hiddenFrom(c, name)) {
+      return c.json({ live: null, deployments: [], nextBefore: null });
+    }
     const raw = c.req.query('before') ?? '';
     const split = raw.indexOf(':');
     const at = Number(split > 0 ? raw.slice(0, split) : Number.NaN);
@@ -1874,15 +1965,10 @@ export function createAutomationRoutes(deps: {
         ? { at, id: raw.slice(split + 1) }
         : undefined;
     const limit = pageLimit(c.req.query('limit'));
-    const history = await listDeploymentEvents(
-      deps.sql,
-      c.get('orgId'),
-      nameFrom(c, 'deployments'),
-      {
-        ...(limit !== undefined && { limit }),
-        ...(before !== undefined && { before }),
-      },
-    );
+    const history = await listDeploymentEvents(deps.sql, c.get('orgId'), name, {
+      ...(limit !== undefined && { limit }),
+      ...(before !== undefined && { before }),
+    });
     return c.json({
       live: history.live === null ? null : liveDeploymentWire(history.live),
       deployments: history.events.map(deploymentEventWire),
@@ -1909,12 +1995,11 @@ export function createAutomationRoutes(deps: {
   });
 
   app.get('/:name{.+}/triggers', async (c) => {
+    const name = nameFrom(c, 'triggers');
     return c.json({
-      triggers: await listTriggers(
-        deps.sql,
-        c.get('orgId'),
-        nameFrom(c, 'triggers'),
-      ),
+      triggers: (await hiddenFrom(c, name))
+        ? []
+        : await listTriggers(deps.sql, c.get('orgId'), name),
     });
   });
 
@@ -1936,10 +2021,13 @@ export function createAutomationRoutes(deps: {
   app.get('/:name{.+}/approval-allowances', async (c) => {
     const denied = requireAuthor(c);
     if (denied) return denied;
-    const actions = await readApprovalAllowanceRows(deps.sql, {
-      organizationId: c.get('orgId'),
-      automation: nameFrom(c, 'approval-allowances'),
-    });
+    const name = nameFrom(c, 'approval-allowances');
+    const actions = (await hiddenFrom(c, name))
+      ? []
+      : await readApprovalAllowanceRows(deps.sql, {
+          organizationId: c.get('orgId'),
+          automation: name,
+        });
     return c.json({
       actions,
       canGrant: isAdminRole(c.get('orgMember').role),
@@ -1974,9 +2062,11 @@ export function createAutomationRoutes(deps: {
     const denied = requireAuthor(c);
     if (denied) return denied;
     try {
+      const name = nameFrom(c, '');
+      await assertKnown(c, name);
       await deleteAutomationCascade(deps.sql, {
         organizationId: c.get('orgId'),
-        name: nameFrom(c, ''),
+        name,
         origin: editorOrigin(c),
       });
     } catch (error) {
@@ -1992,6 +2082,9 @@ export function createAutomationRoutes(deps: {
   app.get('/:name{.+}', async (c) => {
     const name = nameFrom(c, '');
     const orgId = c.get('orgId');
+    if (await hiddenFrom(c, name)) {
+      return c.json({ error: 'automation not found' }, 404);
+    }
     const versionParam = Number(c.req.query('version') ?? Number.NaN);
     const row = await versionRow(
       deps.sql,
@@ -2022,7 +2115,7 @@ export function createAutomationRoutes(deps: {
       // retention removes them, and a run page must be able to say so — a
       // run link used to open a blank page under repeated 404s
       // (2026-09-26 evaluation, D-14). Still a 404, with the date.
-      const tombstone = await automationTombstone(deps.sql, orgId, name);
+      const tombstone = await knownTombstone(c, name);
       if (tombstone !== null) {
         return handleError(
           c,
@@ -2186,7 +2279,10 @@ export function createAutomationTemplateRoutes(deps: {
       });
       assembleAutomationAuthoringHost();
       const scope = { organizationId, origin: appOrigin(actor) };
-      const store = pgAutomationStore(deps.sql, scope);
+      const store = pgAutomationStore(deps.sql, {
+        ...scope,
+        visibleOnly: true,
+      });
       // The engine's save checks the document and runs its own tests; this
       // door keeps what the save would have written and writes it below,
       // with the deployment and the trigger, once the checks pass — so a

@@ -11,6 +11,7 @@ import {
   beginRunInTx,
   bindProject,
   bindProjectInTx,
+  bindingProjectIds,
   cancelRun,
   cancelRunInTx,
   getRun,
@@ -31,6 +32,7 @@ vi.mock('../domains/automations/store.ts', async (original) => ({
   beginRunInTx: vi.fn(),
   bindProject: vi.fn(),
   bindProjectInTx: vi.fn(),
+  bindingProjectIds: vi.fn(),
   cancelRun: vi.fn(),
   cancelRunInTx: vi.fn(),
   getRun: vi.fn(),
@@ -125,6 +127,7 @@ beforeEach(() => {
   vi.mocked(bindProject).mockResolvedValue({ bound: true });
   vi.mocked(bindProjectInTx).mockResolvedValue({ bound: true });
   vi.mocked(unbindProjectInTx).mockResolvedValue({ unbound: true });
+  vi.mocked(bindingProjectIds).mockResolvedValue([]);
   vi.mocked(cancelRun).mockResolvedValue({ cancelled: true });
   vi.mocked(cancelRunInTx).mockResolvedValue({ cancelled: true });
   vi.mocked(getRun).mockResolvedValue(run as never);
@@ -517,6 +520,32 @@ describe('installs made with an API key name the key [AUTO-R28]', () => {
           origin: { actor: 'api-key:user-1', via: 'rest', apiKeyId: 'key-7' },
         }),
       );
+    },
+  );
+});
+
+describe('installs of an automation installed only in hidden projects [AUTO-R27]', () => {
+  it.each([
+    ['POST', 201, bindProjectInTx],
+    ['DELETE', 204, unbindProjectInTx],
+  ] as const)(
+    '%s answers not found and changes nothing',
+    async (method, status, writer) => {
+      const send = () =>
+        mount().app.request(
+          '/api/v1/projects/p-1/automations/billing__dunning',
+          json(method),
+        );
+      vi.mocked(bindingProjectIds).mockResolvedValue(['p-hidden']);
+      const refused = await send();
+      expect(refused.status).toBe(404);
+      expect(await refused.json()).toMatchObject({
+        code: 'AUTOMATION_NOT_FOUND',
+      });
+      expect(writer).not.toHaveBeenCalled();
+      vi.mocked(bindingProjectIds).mockResolvedValue(['p-hidden', 'p-1']);
+      expect((await send()).status).toBe(status);
+      expect(writer).toHaveBeenCalledOnce();
     },
   );
 });

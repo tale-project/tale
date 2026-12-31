@@ -31,6 +31,15 @@ vi.mock('../../core/connector_credentials/connector_catalog.ts', () => ({
 vi.mock('./store.ts', async (original) => ({
   ...(await original<typeof import('./store.ts')>()),
   saveVersion: io.save,
+  bindingProjectIds: async () => [],
+}));
+vi.mock('./project-visibility.ts', async (original) => ({
+  ...(await original<typeof import('./project-visibility.ts')>()),
+  readableProjectIds: async () => [],
+}));
+vi.mock('../projects/service.ts', async (original) => ({
+  ...(await original<typeof import('../projects/service.ts')>()),
+  getProjectAuthContext: async () => ({}),
 }));
 vi.mock('./dispatch-store.ts', () => ({
   pgAutomationStore: () => ({

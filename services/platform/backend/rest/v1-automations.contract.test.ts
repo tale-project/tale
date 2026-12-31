@@ -1820,6 +1820,37 @@ describe('reads of an automation installed only in hidden projects [AUTO-R27]', 
     },
   );
 
+  it.each([
+    ['DELETE', `/api/v1/automations/${SAVED}`, undefined],
+    [
+      'PUT',
+      `/api/v1/automations/${SAVED}/triggers`,
+      '{"kind":"webhook","enabled":true}',
+    ],
+    ['DELETE', `/api/v1/automations/${SAVED}/triggers`, undefined],
+    ['POST', `/api/v1/automations/${SAVED}/runs`, '{"input":{}}'],
+  ])(
+    '%s %s answers not found and changes nothing',
+    async (method, path, body) => {
+      vi.mocked(bindingProjectIds).mockResolvedValue(['p-hidden']);
+      const res = await mount({ role: 'developer' }).app.request(
+        `http://localhost${path}`,
+        json(method, body),
+      );
+      expect(res.status).toBe(404);
+      expect(await res.json()).toMatchObject({ code: 'AUTOMATION_NOT_FOUND' });
+      for (const write of [
+        deleteAutomationCascade,
+        setTrigger,
+        deleteTrigger,
+        beginRun,
+        beginRunInTx,
+      ]) {
+        expect(write).not.toHaveBeenCalled();
+      }
+    },
+  );
+
   it('lists its runs in a scope the caller reads, where runs of it are', async () => {
     vi.mocked(bindingProjectIds).mockResolvedValue(['p-hidden']);
     const res = await mount({ role: 'member' }).app.request(
