@@ -460,6 +460,40 @@ sys.exit(1 if failures else 0)
     pass('all exact harness pins start offline within 60 seconds each');
   else fail('exact harness versions or bounded offline startup');
 }
+// OpenCode keeps a conversation in the file its variable names, beside the one
+// it uses by default. A version that no longer took the name would quietly go
+// back to one file for every task of a workspace, which grows until no turn
+// starts any more. Listing its sessions opens the file and needs no model.
+{
+  const { exec } = parseYaml(
+    readFileSync(
+      join(
+        PROJECT_ROOT,
+        'configs/platform/system/harnesses/opencode/harness.yml',
+      ),
+      'utf8',
+    ),
+  ) as {
+    exec: {
+      conversationStore: {
+        fileVar: string;
+        folder: string;
+        file: string;
+        sharedFile: string;
+      };
+    };
+  };
+  const { fileVar, folder, file, sharedFile } = exec.conversationStore;
+  const own = file.replace('${conversation}', 'probe');
+  // The session's home (/agent/.runtime/home) is this container's /workspace.
+  const inHome = folder.replace('.runtime/home', '/workspace');
+  const list = 'timeout 60 opencode session list </dev/null >/dev/null 2>&1';
+  await assertOk(
+    'opencode keeps a conversation in the file the platform names, and only there',
+    10001,
+    `${fileVar}=${own} ${list} && test -s ${inHome}/${own} && ! test -e ${inHome}/${sharedFile} && ${list} && test -s ${inHome}/${sharedFile}`,
+  );
+}
 // The npm launcher is a Node process that would stay the binary's parent for
 // the whole run; `codex` on PATH execs the native binary directly.
 await assertOk(
