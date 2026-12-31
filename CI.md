@@ -1039,8 +1039,20 @@ what it leaves out (`sparse-checkout`; the action then fetches with `filter: blo
 - **It takes two requests more than a whole checkout**, not one for each file, and a fifth of the
   server's time.
 - **A new job copies the list of the first row.** `tools/cli/lists/checkouts.test.ts` fails for a
-  checkout without one, and for a job whose Turbo tasks have an input that its checkout leaves out. A
-  job that does open pictures is named there.
+  checkout without one, and for a job whose tasks have an input that its checkout leaves out, whether
+  Turbo starts them or `bun run`. A job that does open pictures is named there. So is every other
+  command of a job without them, with the reason why it needs none.
+- **What did not come cannot be fetched later.** The forge answers nobody without a login, and a job
+  keeps none. A test that asks Git for the content of a left-out file, or of an older commit, fails
+  there (`git archive`, `git show`), while a clone on your machine fetches it unnoticed. To try a
+  list or a new command as a job has it, cut the clone off first:
+
+  ```sh
+  git clone --depth=1 --filter=blob:none --no-checkout https://git.tale.dev/tale/tale.git lean
+  cd lean
+  git sparse-checkout set --no-cone '/*' '!*.avif' '!*.mp4' '!*.webm' '!*.webp' '!/design/sources/**/*.png'
+  git checkout && git remote set-url origin cut-off && bun install
+  ```
 - **A task's `inputs` say whether it reads pictures.** Turbo hashes what is on disk: a task that
   counts pictures it never opens has another hash in a lean checkout, and runs again there.
 

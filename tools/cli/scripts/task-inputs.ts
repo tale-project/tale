@@ -29,6 +29,7 @@ export const summarySchema = z.object({
       command: z.string(),
       inputs: z.record(z.string(), z.string()),
       dependencies: z.array(z.string()),
+      with: z.array(z.string()),
       resolvedTaskDefinition: z.object({
         cache: z.boolean(),
         outputs: z.array(z.string()),

@@ -18,6 +18,7 @@ import { z } from 'zod';
 import {
   dependencyClosure,
   describeTasks,
+  posixPath,
   REPO_ROOT,
   repoInputs,
   type Task,
@@ -44,6 +45,33 @@ const OPEN_PICTURES = new Map<string, readonly string[]>([
  * it here. The static sites' builds copy the docs' films; no test plays one. */
 const COMMAND_AT_RUN_TIME = ['e2e.yml#static-sites'];
 
+/** What a job without pictures starts outside Turbo. No list says what these
+ * read, so this one says why they need no picture. Try a new one in such a
+ * checkout before it gets a line (CI.md, "What a checkout brings"). */
+const NEEDS_NO_PICTURE = new Map([
+  ['bash tools/opengrep/run.sh', 'scans source text'],
+  ['bun run "$BUILD_SCRIPT"', 'compiles the CLI'],
+  ['bun run backend:integration', 'makes the files it stores itself'],
+  ['bun run format:check', 'formats text'],
+  ['bun run knip:check', 'follows imports, and no module imports a picture'],
+  ['bun run lint:conflicts', 'looks for markers in text'],
+  ['bun run lint:links', 'asks Git for the names of the files left out'],
+  ['bun run test:performance', 'times code on data it makes itself'],
+  ['bun scripts/ci-task-cache.ts', 'asks Turbo what its cache holds'],
+  ['bun test tools/opengrep/run.test.ts', 'scans files it writes itself'],
+  [
+    'bun tools/cli/scripts/check-deployment-acceptance.ts',
+    'compares migrations with a database',
+  ],
+  ['bunx commitlint', 'reads commit messages'],
+  ['bunx playwright', 'opens the platform, which ships none'],
+  ['bunx tsc', 'prints its version'],
+]);
+
+/** A script, a suite or a tool of the repository, started without Turbo. */
+const STARTED =
+  /\bbun run (?:--filter[= ]\S+ )?\S+|\bbunx (?!turbo\b)[\w@/.-]+|\b(?:bun|bun test|node|python3?|bash|sh) [\w./*-]+\.\w+/g;
+
 const workflowSchema = z.object({
   jobs: z.record(
     z.string(),
@@ -53,6 +81,7 @@ const workflowSchema = z.object({
           z.object({
             uses: z.string().optional(),
             run: z.string().optional(),
+            'working-directory': z.string().default('.'),
             with: z.record(z.string(), z.unknown()).optional(),
           }),
         )
@@ -61,11 +90,20 @@ const workflowSchema = z.object({
   ),
 });
 
+const rootSchema = z.object({ tasks: z.record(z.string(), z.unknown()) });
+
+interface Started {
+  directory: string;
+  command: string;
+}
+
 interface Job {
   id: string;
   checkouts: Record<string, unknown>[];
   /** The arguments of every `turbo run` in the job. */
   turbo: string[];
+  /** What else of the repository the job starts. */
+  direct: Started[];
 }
 
 const jobs: Job[] = [
@@ -84,6 +122,11 @@ const jobs: Job[] = [
         .map((step) => step.with ?? {}),
       turbo: steps.flatMap(({ run = '' }) =>
         [...run.matchAll(/\bturbo run ([^\n]+)/g)].map(([, line = '']) => line),
+      ),
+      direct: steps.flatMap(({ run = '', 'working-directory': directory }) =>
+        [...run.replaceAll(/^\s*#.*$/gm, '').matchAll(STARTED)].map(
+          ([command]) => ({ directory, command }),
+        ),
       ),
     })),
   );
@@ -136,6 +179,35 @@ function tasksOf(line: string, tasks: Map<string, Task>): Task[] {
   });
 }
 
+/** The task of the package script a job starts with `bun run`. */
+function scriptTask(
+  { directory, command }: Started,
+  tasks: Map<string, Task>,
+): Task | undefined {
+  const [, workspace, script] =
+    /^bun run (?:--filter[= ](\S+) )?(\S+)$/.exec(command) ?? [];
+  return [...tasks.values()].find(
+    (task) =>
+      task.task === script &&
+      (workspace
+        ? task.taskId === `${workspace}#${script}`
+        : posixPath(task.directory) === directory),
+  );
+}
+
+/** A task with the lanes that start beside it (`with` in its `turbo.json`). */
+function withLanes(task: Task, tasks: Map<string, Task>): Task[] {
+  const workspace = task.taskId.slice(0, task.taskId.lastIndexOf('#'));
+  return [
+    task,
+    ...task.with.map((lane) => {
+      const beside = tasks.get(`${workspace}#${lane}`);
+      if (!beside) throw new Error(`Turbo did not describe ${lane}`);
+      return beside;
+    }),
+  ];
+}
+
 describe("what a job's checkout brings", () => {
   let tasks: Map<string, Task>;
 
@@ -143,8 +215,22 @@ describe("what a job's checkout brings", () => {
     const names = jobs.flatMap(({ turbo }) =>
       turbo.flatMap((line) => line.match(/^(?:[a-z][\w:-]*\s+)+/)?.[0] ?? []),
     );
+    const known = new Set(
+      Object.keys(
+        rootSchema.parse(
+          JSON.parse(readFileSync(join(REPO_ROOT, 'turbo.json'), 'utf8')),
+        ).tasks,
+      ).map((name) => name.replace(/^.*#/, '')),
+    );
+    const scripts = jobs
+      .flatMap(({ direct }) => direct.map(({ command }) => command))
+      .map((command) => command.replace(/^.* /, ''))
+      .filter((script) => known.has(script));
     ({ tasks } = describeTasks([
-      ...new Set(names.flatMap((line) => line.trim().split(/\s+/))),
+      ...new Set([
+        ...names.flatMap((line) => line.trim().split(/\s+/)),
+        ...scripts,
+      ]),
     ]));
   }, 60_000);
 
@@ -175,27 +261,54 @@ describe("what a job's checkout brings", () => {
     );
   });
 
+  test('a job without pictures starts nothing outside Turbo that needs one', () => {
+    const unknown: string[] = [];
+    const started = new Set<string>();
+    for (const { id, checkouts, direct } of jobs) {
+      if (OPEN_PICTURES.has(id)) continue;
+      // It has no checkout, or a few files by name, which are all it starts.
+      if (checkouts.every((checkout) => namesFiles(patternsOf(checkout))))
+        continue;
+      for (const start of direct) {
+        started.add(start.command);
+        if (!scriptTask(start, tasks) && !NEEDS_NO_PICTURE.has(start.command))
+          unknown.push(`${id}: ${start.command}`);
+      }
+    }
+    expect(unknown, 'NEEDS_NO_PICTURE says why it needs none').toEqual([]);
+    expect(
+      [...NEEDS_NO_PICTURE.keys()].filter((command) => !started.has(command)),
+      'no job starts these any more',
+    ).toEqual([]);
+  });
+
   test('no job leaves out what its tasks read', () => {
     const missing: string[] = [];
     const unread: string[] = [];
     let seen = 0;
-    for (const { id, checkouts, turbo } of jobs) {
+    for (const { id, checkouts, turbo, direct } of jobs) {
       const absent = leavesOut(checkouts.flatMap(patternsOf));
-      for (const line of turbo) {
-        const named = tasksOf(line, tasks);
-        if (named.length === 0) unread.push(id);
-        const all = new Set<string>();
-        for (const task of named) {
-          all.add(task.taskId);
-          for (const wanted of dependencyClosure(task, tasks)) all.add(wanted);
-        }
-        for (const taskId of all) {
-          const task = tasks.get(taskId)!;
-          if (task.command === '<NONEXISTENT>') continue;
-          for (const file of repoInputs(task)) {
-            if (leavesOut(TEXT)(file)) seen += 1;
-            if (absent(file)) missing.push(`${id}: ${taskId} reads ${file}`);
-          }
+      const underTurbo = turbo.map((line) => tasksOf(line, tasks));
+      if (underTurbo.some((named) => named.length === 0)) unread.push(id);
+      const run = [
+        ...underTurbo.flat().flatMap((task) => withLanes(task, tasks)),
+        ...direct
+          .flatMap((start) => scriptTask(start, tasks) ?? [])
+          .flatMap((task) => withLanes(task, tasks))
+          // The CLI's suite, started without Turbo, runs this file as well,
+          // which then judges no picture (below).
+          .filter(({ taskId }) => taskId !== '@tale/cli#test:lists'),
+      ];
+      const all = new Set(run.map(({ taskId }) => taskId));
+      for (const task of run) {
+        for (const wanted of dependencyClosure(task, tasks)) all.add(wanted);
+      }
+      for (const taskId of all) {
+        const task = tasks.get(taskId)!;
+        if (task.command === '<NONEXISTENT>') continue;
+        for (const file of repoInputs(task)) {
+          if (leavesOut(TEXT)(file)) seen += 1;
+          if (absent(file)) missing.push(`${id}: ${taskId} reads ${file}`);
         }
       }
     }
