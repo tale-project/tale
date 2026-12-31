@@ -154,11 +154,18 @@ describe('the password-change redirect', () => {
 });
 
 describe('the signal', () => {
+  /** The client took `fetch` as it was made, before a test replaces it. */
+  const createKey = () =>
+    authClient.apiKey.create({
+      name: 'laptop',
+      fetchOptions: { customFetchImpl: (input, init) => fetch(input, init) },
+    });
+
   it('is raised by the auth client’s refusals too', async () => {
     refusing(() => json(200, EXPIRED));
     const heard = vi.fn();
     const stop = onPasswordChangeRequired(heard);
-    await authClient.apiKey.create({ name: 'laptop' });
+    await createKey();
     stop();
     expect(heard).toHaveBeenCalledTimes(1);
   });
@@ -170,7 +177,7 @@ describe('the signal', () => {
     const heard = vi.fn();
     const stop = onPasswordChangeRequired(heard);
     await refused();
-    await authClient.apiKey.create({ name: 'laptop' });
+    await createKey();
     stop();
     expect(heard).not.toHaveBeenCalled();
   });
