@@ -186,5 +186,9 @@ export async function checkCodexRoundTrip(image: string): Promise<void> {
   const end = events.find((event) => event.type === 'turn-ended');
   assert.equal(end?.status, 'completed');
   assert.equal(end?.finalText, 'Codex synthetic tool round trip completed.');
-  assert.deepEqual(end?.usageTotals, { inputTokens: 22, outputTokens: 14 });
+  // The thread's running total: both requests of this turn, 11 in and 7 out each. It is never the turn's own count.
+  assert.equal(end?.usageTotals, undefined);
+  assert.deepEqual(end?.conversationUsage, [
+    { inputTokens: 22, outputTokens: 14 },
+  ]);
 }
