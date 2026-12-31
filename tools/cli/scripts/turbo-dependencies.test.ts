@@ -27,7 +27,7 @@ const HASH_TASKS = [
   'storybook:build',
 ];
 const ALL_TASKS = [...HASH_TASKS, 'build', 'test:prerender'];
-const DOCUMENTATION_PACKAGES = ['ui', 'marketing-ui', 'e2e'];
+const DOCUMENTATION_PACKAGES = ['ui', 'marketing-ui', 'e2e', 'shared', 'incus'];
 const DAEMON_TASKS = ['lint', 'typecheck', 'test'];
 const DAEMON_OUTSIDE_FILES = [
   'services/sandbox/src/session/runnerd-client.ts',
@@ -105,8 +105,8 @@ async function fixture(includeDaemon = false): Promise<string> {
       name: 'cache-regression-fixture',
       private: true,
       packageManager: 'bun@1.4.4',
-      // Root workspace dependencies participate in Turbo's global hash.
-      devDependencies: { '@tale/shared': 'workspace:*' },
+      // Like the real root: a workspace the root depends on joins Turbo's
+      // global hash, and any edit to it invalidates every task there is.
       workspaces: [
         'packages/*',
         ...(includeDaemon ? ['services/sandbox-runtime/daemon'] : []),
@@ -139,7 +139,13 @@ async function fixture(includeDaemon = false): Promise<string> {
         version: '0.0.0',
         dependencies,
         scripts: Object.fromEntries(
-          [...ALL_TASKS, 'setup', 'generate']
+          [
+            ...ALL_TASKS,
+            'setup',
+            'generate',
+            // The lane Turbo starts beside the CLI's `test`.
+            ...(name === 'cli' ? ['test:ci'] : []),
+          ]
             .filter(
               (task) =>
                 (name !== 'ui' && name !== 'marketing-ui') || task !== 'build',
@@ -155,8 +161,11 @@ async function fixture(includeDaemon = false): Promise<string> {
       if (existsSync(config))
         await writeFile(join(workspace, 'turbo.json'), await readFile(config));
     }
-    if (DOCUMENTATION_PACKAGES.includes(name) || name === 'shared')
+    if (DOCUMENTATION_PACKAGES.includes(name)) {
       await writeFile(join(workspace, 'README.md'), `# ${name} package\n`);
+      await writeFile(join(workspace, 'widget.test.ts'), 'export {};\n');
+      await writeFile(join(workspace, 'widget.stories.tsx'), 'export {};\n');
+    }
     if (name === 'ui' || name === 'marketing-ui') {
       await writeFile(
         join(workspace, 'tailwind-preset.ts'),
@@ -294,7 +303,7 @@ describe('dependency-aware Turbo cache', () => {
         service,
       ).toBeDefined();
     }
-    const inputs = getTask(tasks, '@tale/cli#test').inputs;
+    const inputs = getTask(tasks, '@tale/cli#test:ci').inputs;
     for (const file of [
       'packages/ui/bin/build-client.ts',
       'services/ui-docs/playwright.config.ts',
@@ -349,11 +358,14 @@ describe('dependency-aware Turbo cache', () => {
       }
     }
     // Generic checks hash their own effective inputs and reach upstream
-    // sources. CLI checks also reach their own transit's external import inputs.
+    // sources. The CLI's static checks also reach their own transit's external
+    // import inputs; its tests hash what they load, which is far less.
     for (const name of ['lint', 'typecheck', 'test']) {
       const task = getTask(tasks, `@tale/cli#${name}`);
       expect(task.dependencies, task.taskId).toContain('@tale/cli#generate');
-      expect(task.dependencies, task.taskId).toContain('@tale/cli#transit');
+      expect(task.dependencies.includes('@tale/cli#transit'), task.taskId).toBe(
+        name !== 'test',
+      );
     }
     // Covers a transitive dependency even though web also declares UI directly.
     expect(getTask(tasks, '@tale/marketing-ui#transit').dependencies).toContain(
@@ -442,7 +454,7 @@ describe('dependency-aware Turbo cache', () => {
   }, 60_000);
 
   for (const packageName of DOCUMENTATION_PACKAGES) {
-    test(`${packageName} documentation preserves consumer checks while package checks, builds and publication stay current`, async () => {
+    test(`${packageName} documentation and tests preserve consumer results while package checks and publication stay current`, async () => {
       const directory = await fixture();
       const baseline = graph(directory);
       const config = z
@@ -463,41 +475,57 @@ describe('dependency-aware Turbo cache', () => {
         '$TURBO_EXTENDS$',
         '$TURBO_DEFAULT$',
       ]);
-      const consumers =
-        packageName === 'ui' ? ['marketing-ui', 'web'] : ['web'];
-      const readme = join(directory, 'packages', packageName, 'README.md');
-      const original = await readFile(readme, 'utf8');
-      await writeFile(readme, `${original}\nUpdated installation guide.\n`);
-      const documentationChanged = graph(directory);
-      for (const name of HASH_TASKS) {
-        for (const consumer of consumers) {
-          const id = `@tale/${consumer}#${name}`;
-          expect(getTask(documentationChanged, id).hash, id).toBe(
+      const consumers = {
+        ui: ['marketing-ui', 'web'],
+        'marketing-ui': ['web'],
+        e2e: ['web'],
+        shared: ['cli'],
+        incus: ['sandbox'],
+      }[packageName];
+      if (!consumers) throw new Error(`No fixture consumes ${packageName}`);
+      // What only the package itself reads: an edit re-runs its own checks and
+      // no consumer's check or build. Stories belong to the packages that
+      // have a Storybook.
+      const own = [
+        'README.md',
+        'widget.test.ts',
+        ...(packageName === 'ui' || packageName === 'marketing-ui'
+          ? ['widget.stories.tsx']
+          : []),
+      ];
+      for (const file of own) {
+        const target = join(directory, 'packages', packageName, file);
+        const original = await readFile(target, 'utf8');
+        await writeFile(target, `${original}\n// Updated.\n`);
+        const changed = graph(directory);
+        for (const name of ALL_TASKS) {
+          for (const consumer of consumers) {
+            const id = `@tale/${consumer}#${name}`;
+            expect(getTask(changed, id).hash, `${id}: ${file}`).toBe(
+              getTask(baseline, id).hash,
+            );
+          }
+        }
+        for (const name of HASH_TASKS) {
+          const id = `@tale/${packageName}#${name}`;
+          expect(getTask(changed, id).hash, `${id}: ${file}`).not.toBe(
             getTask(baseline, id).hash,
           );
         }
-        const own = `@tale/${packageName}#${name}`;
-        expect(getTask(documentationChanged, own).hash, own).not.toBe(
-          getTask(baseline, own).hash,
-        );
-      }
-      for (const name of ['build', 'test:prerender']) {
-        for (const consumer of consumers) {
-          const id = `@tale/${consumer}#${name}`;
-          expect(getTask(documentationChanged, id).hash, id).not.toBe(
-            getTask(baseline, id).hash,
+        // The publication suite reads the published packages' READMEs.
+        if (
+          file === 'README.md' &&
+          (packageName === 'ui' || packageName === 'marketing-ui')
+        )
+          expect(getTask(changed, '@tale/cli#test:ci').hash).not.toBe(
+            getTask(baseline, '@tale/cli#test:ci').hash,
           );
-        }
+        await writeFile(target, original);
+        expect(graph(directory)).toEqual(baseline);
       }
-      if (packageName === 'ui' || packageName === 'marketing-ui')
-        expect(getTask(documentationChanged, '@tale/cli#test').hash).not.toBe(
-          getTask(baseline, '@tale/cli#test').hash,
-        );
-      await writeFile(readme, original);
-      expect(graph(directory)).toEqual(baseline);
 
-      // Only documentation drops from transit: source, catalogs, the public
-      // export map and exported files outside src remain dependencies.
+      // Nothing else drops out: source, catalogs, the public export map and
+      // exported files outside src remain dependencies.
       const files = ['source.ts', 'catalog.yml', 'package.json'];
       if (packageName === 'ui' || packageName === 'marketing-ui')
         files.push('tailwind-preset.ts');
@@ -530,44 +558,46 @@ describe('dependency-aware Turbo cache', () => {
     }, 60_000);
   }
 
-  test('package documentation boundaries retain compiler and root workspace dependency global hashes', async () => {
+  test('the root depends on no workspace, whose edits would invalidate every task', async () => {
+    const manifest = z
+      .object({
+        dependencies: z.record(z.string(), z.string()),
+        devDependencies: z.record(z.string(), z.string()),
+      })
+      .parse(JSON.parse(await readFile(join(ROOT, 'package.json'), 'utf8')));
+    expect(
+      Object.entries({
+        ...manifest.dependencies,
+        ...manifest.devDependencies,
+      }).filter(([, version]) => version.startsWith('workspace:')),
+      'import a workspace module by its path from scripts/ instead',
+    ).toEqual([]);
+    expect(repository.globalCacheInputs.hashOfInternalDependencies).toBe('');
+  });
+
+  test('a compiler configuration edit invalidates every task', async () => {
     const directory = await fixture();
-    const baselineRun = dryRun(directory);
-    const baseline = new Map(
-      baselineRun.tasks.map((task) => [task.taskId, task]),
+    const baseline = graph(directory);
+    const target = join(directory, 'tsconfig.base.json');
+    const contents = await readFile(target, 'utf8');
+    await writeFile(
+      target,
+      JSON.stringify({
+        ...JSON.parse(contents),
+        compilerOptions: {
+          ...JSON.parse(contents).compilerOptions,
+          strict: false,
+        },
+      }),
     );
-    for (const file of ['tsconfig.base.json', 'packages/shared/README.md']) {
-      const target = join(directory, file);
-      const contents = await readFile(target, 'utf8');
-      await writeFile(
-        target,
-        file.endsWith('.json')
-          ? JSON.stringify({
-              ...JSON.parse(contents),
-              compilerOptions: {
-                ...JSON.parse(contents).compilerOptions,
-                strict: false,
-              },
-            })
-          : `${contents}\nUpdated shared package guide.\n`,
+    const changed = graph(directory);
+    for (const task of baseline.values()) {
+      expect(getTask(changed, task.taskId).hash, task.taskId).not.toBe(
+        task.hash,
       );
-      const changedRun = dryRun(directory);
-      const changed = new Map(
-        changedRun.tasks.map((task) => [task.taskId, task]),
-      );
-      if (file === 'packages/shared/README.md')
-        expect(
-          changedRun.globalCacheInputs.hashOfInternalDependencies,
-        ).not.toBe(baselineRun.globalCacheInputs.hashOfInternalDependencies);
-      for (const task of baseline.values()) {
-        expect(
-          getTask(changed, task.taskId).hash,
-          `${task.taskId}: ${file}`,
-        ).not.toBe(task.hash);
-      }
-      await writeFile(target, contents);
-      expect(graph(directory)).toEqual(baseline);
     }
+    await writeFile(target, contents);
+    expect(graph(directory)).toEqual(baseline);
   }, 60_000);
 
   test('daemon checks hash their canonical client closure without hashing unrelated sandbox source', async () => {
@@ -640,7 +670,9 @@ describe('dependency-aware Turbo cache', () => {
 
   test('static build caches restore SSR, SEO and source-side generated data', () => {
     for (const [workspace, generated] of [
-      ['web', ['app/generated/releases-manifest.ts']],
+      // The site's release snapshot is a committed input: a build that wrote it
+      // changed its own hash, and never ran from the cache.
+      ['web', []],
       ['docs', ['app/content/frontmatter.json', 'public/search-index-*.json']],
       ['ui-docs', ['app/content/frontmatter.json', 'public/search-index.json']],
     ] as const) {
@@ -654,11 +686,9 @@ describe('dependency-aware Turbo cache', () => {
       ])
         expect(outputs, `${workspace} ${output}`).toContain(output);
     }
-    expect(
-      getTask(tasks, '@tale/web#build').inputs[
-        'app/generated/releases-manifest.ts'
-      ],
-    ).toBeDefined();
+    const web = getTask(tasks, '@tale/web#build');
+    expect(web.inputs['app/generated/releases-manifest.ts']).toBeDefined();
+    expect(web.command).not.toContain('fetch-releases');
   });
 
   test('a committed release snapshot edit invalidates the web build', async () => {

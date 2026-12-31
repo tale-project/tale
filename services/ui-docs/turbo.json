@@ -11,9 +11,20 @@
       ]
     },
     "build": {
+      "description": "Builds the site. What only a test, a story, a lint rule or the image reads is no input, so an edit there builds nothing.",
       "inputs": [
         "$TURBO_EXTENDS$",
         "$TURBO_DEFAULT$",
+        "!**/*.{test,stories}.{ts,tsx}",
+        "!tests/**",
+        "!.storybook/**",
+        "!vitest*.config.ts",
+        "!playwright.config.ts",
+        "!README.md",
+        "!.oxlintrc.json",
+        "!.env.example",
+        "!Dockerfile*",
+        "!docker-entrypoint.sh",
         "$TURBO_ROOT$/packages/ui/src/components/docs/*.ts"
       ],
       "outputs": [

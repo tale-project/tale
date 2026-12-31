@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi, type TestContext } from 'vitest';
 
 import {
   RENDER_CRASH_ERROR_PATTERN,
@@ -859,31 +859,28 @@ const NODE_BIN = path.basename(process.execPath).startsWith('node')
   : 'node';
 const execFileAsync = promisify(execFile);
 
-describe('render worker — output budget in bytes', () => {
-  let root: string;
-  let agent: string;
-
-  beforeEach(() => {
-    root = mkdtempSync(path.join(tmpdir(), 'render-worker-'));
-    agent = path.join(root, 'agent');
-    const fakeDir = path.join(agent, 'code', 'node_modules', 'playwright-core');
-    mkdirSync(fakeDir, { recursive: true });
-    writeFileSync(
-      path.join(fakeDir, 'package.json'),
-      JSON.stringify({ name: 'playwright-core', main: 'index.js' }),
-    );
-    writeFileSync(path.join(fakeDir, 'index.js'), FAKE_PLAYWRIGHT);
-    // The worker's paths are fixed to /agent inside the sandbox; point them
-    // at the temp root here.
-    writeFileSync(
-      path.join(agent, 'code', 'render.mjs'),
-      RENDER_WORKER_SOURCE.replaceAll("'/agent/", `'${agent}/`),
-    );
-  });
-
-  afterEach(() => {
-    rmSync(root, { recursive: true, force: true });
-  });
+/**
+ * One test's worker: the staged script, its fake browser and its files, in a
+ * directory of the test's own. Every test waits for a real process (a page
+ * settles for seconds), so they run side by side and share nothing.
+ */
+function stageWorker(onTestFinished: TestContext['onTestFinished']) {
+  const root = mkdtempSync(path.join(tmpdir(), 'render-worker-'));
+  onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+  const agent = path.join(root, 'agent');
+  const fakeDir = path.join(agent, 'code', 'node_modules', 'playwright-core');
+  mkdirSync(fakeDir, { recursive: true });
+  writeFileSync(
+    path.join(fakeDir, 'package.json'),
+    JSON.stringify({ name: 'playwright-core', main: 'index.js' }),
+  );
+  writeFileSync(path.join(fakeDir, 'index.js'), FAKE_PLAYWRIGHT);
+  // The worker's paths are fixed to /agent inside the sandbox; point them
+  // at the temp root here.
+  writeFileSync(
+    path.join(agent, 'code', 'render.mjs'),
+    RENDER_WORKER_SOURCE.replaceAll("'/agent/", `'${agent}/`),
+  );
 
   /** The contexts the worker opened, one options object per line. */
   function contextsOpened(): Record<string, unknown>[] {
@@ -966,7 +963,14 @@ describe('render worker — output budget in bytes', () => {
     return parseRenderResults(payload, urls).outcomes;
   }
 
-  it('a browser that will not launch leaves every URL not attempted — the host fails that batch', async () => {
+  return { root, contextsOpened, runWorker, workerLeftBehind };
+}
+
+describe.concurrent('render worker — output budget in bytes', () => {
+  it('a browser that will not launch leaves every URL not attempted — the host fails that batch', async ({
+    onTestFinished,
+  }) => {
+    const { workerLeftBehind } = stageWorker(onTestFinished);
     const urls = ['https://site.example/a', 'https://site.example/b'];
     const results = await workerLeftBehind(
       urls,
@@ -982,7 +986,10 @@ describe('render worker — output budget in bytes', () => {
   // Regression: a page that held the browser past the exec budget was never
   // written, so it came back `not_attempted`, led the next batch (never
   // crawled sorts first) and stalled the site's scan for good.
-  it('a page the worker is cut off in is left on file as unfinished, the page before it as rendered', async () => {
+  it('a page the worker is cut off in is left on file as unfinished, the page before it as rendered', async ({
+    onTestFinished,
+  }) => {
+    const { workerLeftBehind } = stageWorker(onTestFinished);
     const urls = ['a', 'b', 'c'].map((p) => `https://site.example/${p}`);
     const results = await workerLeftBehind(
       urls,
@@ -1001,7 +1008,10 @@ describe('render worker — output budget in bytes', () => {
   // The same cut, under a page that was started with less than its own time
   // left in the batch: the batch's doing, recorded without a strike. The
   // page is still stamped, so it does not come back within the scan.
-  it('a page started too close to the batch end to finish is recorded without a strike', async () => {
+  it('a page started too close to the batch end to finish is recorded without a strike', async ({
+    onTestFinished,
+  }) => {
+    const { workerLeftBehind } = stageWorker(onTestFinished);
     const urls = ['a', 'b'].map((p) => `https://site.example/${p}`);
     const results = await workerLeftBehind(
       urls,
@@ -1018,7 +1028,10 @@ describe('render worker — output budget in bytes', () => {
 
   // The pause a site asks for between two pages was slept through before
   // the budget was looked at, so a page could start after it — and be cut.
-  it('does not start a page whose Crawl-delay would carry it past the budget', async () => {
+  it('does not start a page whose Crawl-delay would carry it past the budget', async ({
+    onTestFinished,
+  }) => {
+    const { runWorker } = stageWorker(onTestFinished);
     const urls = ['a', 'b'].map((p) => `https://site.example/${p}`);
     const startedAt = Date.now();
     const { results } = await runWorker(
@@ -1036,7 +1049,10 @@ describe('render worker — output budget in bytes', () => {
   // page and checked only before the NEXT one, so pages.json could exceed the
   // host's read cap (and by more with multibyte text) — the host then saw no
   // output and the crawl retried the same batch forever.
-  it('keeps pages.json under maxTotalBytes and hands back the page that would not fit', async () => {
+  it('keeps pages.json under maxTotalBytes and hands back the page that would not fit', async ({
+    onTestFinished,
+  }) => {
+    const { runWorker } = stageWorker(onTestFinished);
     const urls = ['a', 'b', 'c', 'd'].map((p) => `https://site.example/${p}`);
     // 1700 chars = 3400 UTF-8 bytes per page: two fit under 10 000, the third
     // would not.
@@ -1061,7 +1077,10 @@ describe('render worker — output budget in bytes', () => {
 
   // A page that fits no batch was handed back every time: it led the next
   // batch, was rendered and handed back again, round after round.
-  it('charges a page that does not fit an empty batch instead of handing it back', async () => {
+  it('charges a page that does not fit an empty batch instead of handing it back', async ({
+    onTestFinished,
+  }) => {
+    const { runWorker } = stageWorker(onTestFinished);
     const urls = ['a', 'b'].map((p) => `https://site.example/${p}`);
     // 1700 chars = 3400 bytes: under the per-page bound, over the batch's.
     const { results } = await runWorker(
@@ -1078,7 +1097,10 @@ describe('render worker — output budget in bytes', () => {
     }
   }, 30_000);
 
-  it('opens the browser context under the User-Agent the host hands in, and under none otherwise', async () => {
+  it('opens the browser context under the User-Agent the host hands in, and under none otherwise', async ({
+    onTestFinished,
+  }) => {
+    const { contextsOpened, runWorker } = stageWorker(onTestFinished);
     // The render leg browsed as a stock HeadlessChrome: the host now hands
     // the crawler's own identity in with the batch (2026-09-15 evaluation,
     // i6) and the worker applies it to the context it opens.
@@ -1095,7 +1117,10 @@ describe('render worker — output budget in bytes', () => {
   // its own programs. Handed to Chromium as a bypass, it let a page's
   // scripts reach them straight, past the egress proxy that refuses them —
   // the backend's unauthenticated /metrics among them.
-  it('launches the browser through the egress proxy with no bypass, NO_PROXY and loopback included', async () => {
+  it('launches the browser through the egress proxy with no bypass, NO_PROXY and loopback included', async ({
+    onTestFinished,
+  }) => {
+    const { root, runWorker } = stageWorker(onTestFinished);
     const caps = { maxHtmlBytes: 1_000_000, maxTotalBytes: 2_000_000 };
     const launched = path.join(root, 'launch-options.json');
     const noProxy = {
@@ -1139,7 +1164,10 @@ describe('render worker — output budget in bytes', () => {
     });
   }, 30_000);
 
-  it('hands back the markup with the layout written in, and the plain serialization when the page refuses the script', async () => {
+  it('hands back the markup with the layout written in, and the plain serialization when the page refuses the script', async ({
+    onTestFinished,
+  }) => {
+    const { runWorker } = stageWorker(onTestFinished);
     const caps = { maxHtmlBytes: 1_000_000, maxTotalBytes: 2_000_000 };
     const url = 'https://site.example/a';
     const laidOut = '<html><body>\n<span>Price</span>\n</body></html>';
@@ -1171,7 +1199,10 @@ describe('render worker — output budget in bytes', () => {
     });
   }, 30_000);
 
-  it('applies the per-page bound in bytes, not UTF-16 code units', async () => {
+  it('applies the per-page bound in bytes, not UTF-16 code units', async ({
+    onTestFinished,
+  }) => {
+    const { runWorker } = stageWorker(onTestFinished);
     const urls = ['https://site.example/big'];
     // 1700 code units pass a 3000 "length" check but are 3400 bytes.
     const { results } = await runWorker(
@@ -1199,7 +1230,10 @@ describe('render worker — output budget in bytes', () => {
   const C = 'https://site.example/c';
   const ABORTED = 'page.goto: net::ERR_ABORTED; maybe frame was detached?';
 
-  it('a proxy refusal halts the batch: the page and the rest go back untouched, with the reason', async () => {
+  it('a proxy refusal halts the batch: the page and the rest go back untouched, with the reason', async ({
+    onTestFinished,
+  }) => {
+    const { contextsOpened, runWorker } = stageWorker(onTestFinished);
     const { results, halted } = await runWorker(
       [A, B],
       CAPS,
@@ -1222,7 +1256,10 @@ describe('render worker — output budget in bytes', () => {
     expect(contextsOpened()).toHaveLength(1);
   }, 30_000);
 
-  it('a lost navigation is retried once in a fresh context, and the page renders', async () => {
+  it('a lost navigation is retried once in a fresh context, and the page renders', async ({
+    onTestFinished,
+  }) => {
+    const { contextsOpened, runWorker } = stageWorker(onTestFinished);
     const { results, halted } = await runWorker(
       [A, B],
       CAPS,
@@ -1240,7 +1277,10 @@ describe('render worker — output budget in bytes', () => {
     expect(contextsOpened()).toHaveLength(2);
   }, 30_000);
 
-  it('a navigation lost twice is a transient failure — recorded, not charged — and the batch goes on', async () => {
+  it('a navigation lost twice is a transient failure — recorded, not charged — and the batch goes on', async ({
+    onTestFinished,
+  }) => {
+    const { runWorker } = stageWorker(onTestFinished);
     const { results, halted } = await runWorker(
       [A, B],
       CAPS,
@@ -1261,7 +1301,10 @@ describe('render worker — output budget in bytes', () => {
     expect(results.get(B)).toMatchObject({ kind: 'ok', status: 200 });
   }, 30_000);
 
-  it("a page's own failure after a retry is charged as before", async () => {
+  it("a page's own failure after a retry is charged as before", async ({
+    onTestFinished,
+  }) => {
+    const { runWorker } = stageWorker(onTestFinished);
     const { results } = await runWorker(
       [A],
       CAPS,
@@ -1280,7 +1323,10 @@ describe('render worker — output budget in bytes', () => {
     });
   }, 30_000);
 
-  it('a document whose download broke off is never stored as the page: retried like a crash', async () => {
+  it('a document whose download broke off is never stored as the page: retried like a crash', async ({
+    onTestFinished,
+  }) => {
+    const { contextsOpened, runWorker } = stageWorker(onTestFinished);
     const { results } = await runWorker(
       [A],
       CAPS,
@@ -1296,7 +1342,10 @@ describe('render worker — output budget in bytes', () => {
     expect(contextsOpened()).toHaveLength(2);
   }, 30_000);
 
-  it("a bot check whose script passes in the browser: the page answers the check's reload, and is rendered", async () => {
+  it("a bot check whose script passes in the browser: the page answers the check's reload, and is rendered", async ({
+    onTestFinished,
+  }) => {
+    const { runWorker } = stageWorker(onTestFinished);
     const { results } = await runWorker(
       [A],
       CAPS,
@@ -1323,7 +1372,10 @@ describe('render worker — output budget in bytes', () => {
     });
   }, 30_000);
 
-  it('a bot check the browser does not get past comes back with the headers that mark it, and no others', async () => {
+  it('a bot check the browser does not get past comes back with the headers that mark it, and no others', async ({
+    onTestFinished,
+  }) => {
+    const { runWorker } = stageWorker(onTestFinished);
     const { results } = await runWorker(
       [A, B],
       CAPS,
@@ -1377,7 +1429,10 @@ describe('render worker — output budget in bytes', () => {
   // Cloudflare's check page says "Just a moment..." and settles at once; its
   // script reloads the page seconds later. The page was captured as the
   // check, a 403 marked `cf-mitigated`, before the reload came.
-  it('waits for the reload of a check whose page settled before its script was done, and renders the page', async () => {
+  it('waits for the reload of a check whose page settled before its script was done, and renders the page', async ({
+    onTestFinished,
+  }) => {
+    const { runWorker } = stageWorker(onTestFinished);
     const { results } = await runWorker(
       [A],
       CAPS,
@@ -1404,7 +1459,10 @@ describe('render worker — output budget in bytes', () => {
     });
   }, 30_000);
 
-  it('reports a check that never lets the page through once the page’s own time is spent', async () => {
+  it('reports a check that never lets the page through once the page’s own time is spent', async ({
+    onTestFinished,
+  }) => {
+    const { runWorker } = stageWorker(onTestFinished);
     const started = Date.now();
     const { results } = await runWorker(
       [A],
@@ -1433,7 +1491,10 @@ describe('render worker — output budget in bytes', () => {
     expect(Date.now() - started).toBeLessThan(15_000);
   }, 30_000);
 
-  it("a frame's document never stands for the page's", async () => {
+  it("a frame's document never stands for the page's", async ({
+    onTestFinished,
+  }) => {
+    const { runWorker } = stageWorker(onTestFinished);
     const { results } = await runWorker(
       [A],
       CAPS,
@@ -1464,7 +1525,10 @@ describe('render worker — output budget in bytes', () => {
     });
   }, 30_000);
 
-  it('a browser that opens no page halts the batch after what rendered', async () => {
+  it('a browser that opens no page halts the batch after what rendered', async ({
+    onTestFinished,
+  }) => {
+    const { runWorker } = stageWorker(onTestFinished);
     const { results, halted } = await runWorker(
       [A, B, C],
       CAPS,

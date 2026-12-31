@@ -7,6 +7,10 @@ import { describe, expect, it } from 'vitest';
 
 const ENV_SH = fileURLToPath(new URL('../../env.sh', import.meta.url));
 
+/** Ends a script that hangs. Beside the other suites one that works has taken
+ * 25 s, most of it waiting for its turn on the processor. */
+const HANG_LIMIT_MS = 100_000;
+
 // Source the real env.sh the web role runs, normalize, and print the one
 // variable under test. SITE_URL and DB_PASSWORD are the minimum
 // env_normalize_common insists on before it gets that far.
@@ -26,7 +30,7 @@ function normalizedBackendUrl(extra: Record<string, string>): string {
         ...extra,
       },
       encoding: 'utf8',
-      timeout: 5000,
+      timeout: HANG_LIMIT_MS,
     },
   );
   expect(result.status, result.stderr).toBe(0);

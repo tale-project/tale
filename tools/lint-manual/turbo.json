@@ -1,0 +1,15 @@
+{
+  "$schema": "https://turbo.build/schema.v2.json",
+  "extends": ["//"],
+  "tasks": {
+    "test": {
+      "description": "Among its tests is the gate itself, over every manual test tree of this checkout.",
+      "inputs": [
+        "$TURBO_EXTENDS$",
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/{packages,services,tools}/*/tests/manual/**",
+        "$TURBO_ROOT$/tools/plop/templates/**/tests/manual/**"
+      ]
+    }
+  }
+}

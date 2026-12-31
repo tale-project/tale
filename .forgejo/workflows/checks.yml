@@ -308,7 +308,9 @@ jobs:
           # Reuse Node's parsed dependency bytecode across workers. This caches
           # no test results.
           NODE_COMPILE_CACHE: ${{ runner.temp }}/node-compile-cache
-        run: bunx turbo run test --filter=@tale/platform --output-logs=errors-only --summarize -- --shard=${{ matrix.shard }}/2
+        # Every lane by its name: Turbo hands --shard to the tasks the command names, and to none it
+        # starts beside them (`with`), whatever its dry run prints.
+        run: bunx turbo run test test:app test:guards test:image test:pii --filter=@tale/platform --output-logs=errors-only --summarize -- --shard=${{ matrix.shard }}/2
 
       - name: Upload Turbo execution summary
         if: always()
@@ -319,11 +321,11 @@ jobs:
           name: turbo-test-platform-shards-${{ matrix.shard }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             .turbo/runs/*.json
-            packages/*/.turbo/turbo-test.log
-            services/*/.turbo/turbo-test.log
-            services/sandbox-runtime/daemon/.turbo/turbo-test.log
-            tools/*/.turbo/turbo-test.log
-            configs/platform/custom/skills/*/.turbo/turbo-test.log
+            packages/*/.turbo/turbo-test*.log
+            services/*/.turbo/turbo-test*.log
+            services/sandbox-runtime/daemon/.turbo/turbo-test*.log
+            tools/*/.turbo/turbo-test*.log
+            configs/platform/custom/skills/*/.turbo/turbo-test*.log
           include-hidden-files: true
           if-no-files-found: ignore
           retention-days: 7
@@ -365,11 +367,11 @@ jobs:
           name: turbo-test-workspaces-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             .turbo/runs/*.json
-            packages/*/.turbo/turbo-test.log
-            services/*/.turbo/turbo-test.log
-            services/sandbox-runtime/daemon/.turbo/turbo-test.log
-            tools/*/.turbo/turbo-test.log
-            configs/platform/custom/skills/*/.turbo/turbo-test.log
+            packages/*/.turbo/turbo-test*.log
+            services/*/.turbo/turbo-test*.log
+            services/sandbox-runtime/daemon/.turbo/turbo-test*.log
+            tools/*/.turbo/turbo-test*.log
+            configs/platform/custom/skills/*/.turbo/turbo-test*.log
           include-hidden-files: true
           if-no-files-found: ignore
           retention-days: 7

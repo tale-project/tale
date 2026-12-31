@@ -1,11 +1,11 @@
 // @vitest-environment node
 
-import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { beforeAll, describe, expect, it } from 'vitest';
-import { z } from 'zod';
+
+import { vitestProjects } from '../utils/vitest-projects';
 
 /**
  * The platform's jsdom suite is `vitest.ui.config.ts`, the one `test:ui` runs
@@ -27,81 +27,11 @@ const PLATFORM_ROOT = path.resolve(
 );
 const SELF = path.relative(PLATFORM_ROOT, fileURLToPath(import.meta.url));
 
-/** Starts the probe's report line: the Storybook plugin writes to stdout too. */
-const MARKER = 'jsdom-suite-guard ';
-
-/** Prints every project of each config: its name, environment and files. */
-const PROBE = `
-import path from 'node:path';
-import { createVitest } from 'vitest/node';
-
-const report = {};
-for (const config of ['vitest.config.ts', 'vitest.ui.config.ts']) {
-  const vitest = await createVitest('test', {
-    root: process.cwd(),
-    config,
-    watch: false,
-  });
-  try {
-    const specifications = await vitest.globTestSpecifications();
-    report[config] = vitest.projects.map((project) => ({
-      name: project.name,
-      environment: project.config.environment,
-      files: specifications
-        .filter((specification) => specification.project === project)
-        .map((specification) =>
-          path.relative(process.cwd(), specification.moduleId),
-        ),
-    }));
-  } finally {
-    await vitest.close();
-  }
-}
-console.log(${JSON.stringify(MARKER)} + JSON.stringify(report));
-`;
-
-const projectsSchema = z.array(
-  z.object({
-    name: z.string(),
-    environment: z.string(),
-    files: z.array(z.string()),
-  }),
-);
-const reportSchema = z.object({
-  'vitest.config.ts': projectsSchema,
-  'vitest.ui.config.ts': projectsSchema,
-});
-
 describe('the platform jsdom suite', () => {
-  let report: z.infer<typeof reportSchema>;
+  let report: ReturnType<typeof vitestProjects>;
 
   beforeAll(() => {
-    const result = spawnSync(
-      process.execPath,
-      ['--input-type=module', '-e', PROBE],
-      {
-        cwd: PLATFORM_ROOT,
-        encoding: 'utf8',
-        // What the Vitest CLI sets before it loads a config. The Storybook
-        // plugin reads `VITEST`: without it, its project claims every test.
-        env: {
-          ...process.env,
-          TEST: 'true',
-          VITEST: 'true',
-          NODE_ENV: process.env.NODE_ENV ?? 'test',
-        },
-        maxBuffer: 16 * 1024 * 1024,
-        timeout: 90_000,
-      },
-    );
-    if (result.error) throw result.error;
-    expect(result.status, result.stderr).toBe(0);
-    const line = result.stdout
-      .split('\n')
-      .find((candidate) => candidate.startsWith(MARKER));
-    if (line === undefined)
-      throw new Error(`The probe printed no report:\n${result.stdout}`);
-    report = reportSchema.parse(JSON.parse(line.slice(MARKER.length)));
+    report = vitestProjects();
   }, 120_000);
 
   it('is vitest.ui.config.ts, jsdom over the component, feature, hook and route tests', () => {

@@ -66,14 +66,11 @@ console.log(
   `${BOLD}╚══════════════════════════════════════════════════════════╝${NC}`,
 );
 
-// 1. Vitest — Server Tests (Convex, Libs, Utils)
+// 1. Vitest — Server Tests (every node lane: backend, libraries, guards, PII)
 header('Vitest — Server Tests                    ');
-await runSuite('Vitest:Server', 'bunx vitest --run --project server', [
-  'bunx',
-  'vitest',
-  '--run',
-  '--project',
-  'server',
+await runSuite('Vitest:Server', 'bun scripts/test.ts', [
+  'bun',
+  'scripts/test.ts',
 ]);
 
 // 2. Vitest — UI Component Tests (jsdom)

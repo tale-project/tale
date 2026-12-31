@@ -58,6 +58,9 @@ export default defineConfig({
       'dist',
       'backend/**',
       '**/*.browser.test.{ts,tsx}',
+      // Reads the backend's source as text, and runs with the guards for it
+      // (REPOSITORY_READERS in vitest.config.ts).
+      'app/features/tasks/lib/display.test.ts',
     ],
     deps: {
       optimizer: {

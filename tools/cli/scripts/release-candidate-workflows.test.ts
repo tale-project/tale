@@ -1252,8 +1252,10 @@ test('source contract edits trigger native CI and invalidate CLI caches', async 
   expect(
     matches((cli.on.push as { paths: string[] }).paths, '.gitattributes'),
   ).toBe(true);
-  expect(turbo.tasks.test.inputs).toContain('$TURBO_ROOT$/.gitattributes');
-  for (const task of ['transit', 'test'])
+  expect(turbo.tasks['test:ci'].inputs).toContain(
+    '$TURBO_ROOT$/.gitattributes',
+  );
+  for (const task of ['transit', 'test:ci'])
     expect(turbo.tasks[task].inputs).toContain(
       '$TURBO_ROOT$/.github/release-candidate-contract.json',
     );

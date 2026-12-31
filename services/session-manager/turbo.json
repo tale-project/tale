@@ -1,0 +1,33 @@
+{
+  "$schema": "https://turbo.build/schema.v2.json",
+  "extends": ["//"],
+  "tasks": {
+    "test:ui": {
+      "description": "The component suite. The backend's own tests are no input of it.",
+      "inputs": [
+        "$TURBO_EXTENDS$",
+        "$TURBO_DEFAULT$",
+        "!backend/**/*.test.ts",
+        "!tests/{e2e,manual}/**"
+      ]
+    },
+    "build": {
+      "description": "Builds the site. What only a test, a story, a lint rule or the image reads is no input, so an edit there builds nothing.",
+      "inputs": [
+        "$TURBO_EXTENDS$",
+        "$TURBO_DEFAULT$",
+        "!**/*.{test,stories}.{ts,tsx}",
+        "!tests/**",
+        "!.storybook/**",
+        "!vitest*.config.ts",
+        "!playwright.config.ts",
+        "!README.md",
+        "!.oxlintrc.json",
+        "!.env.example",
+        "!Dockerfile*",
+        "!docker-entrypoint.sh",
+        "!backend/**"
+      ]
+    }
+  }
+}
