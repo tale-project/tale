@@ -6,6 +6,7 @@ import {
   mkdtemp,
   readdir,
   readFile,
+  realpath,
   rm,
   stat,
   symlink,
@@ -158,7 +159,11 @@ async function setup(
   root: string;
   relays: RawRelayDirectory;
 }> {
-  const root = await mkdtemp(join(tmpdir(), 'tale-raw-backend-'));
+  // The backend names files by their real path, and macOS links its temporary
+  // directory.
+  const root = await mkdtemp(
+    join(await realpath(tmpdir()), 'tale-raw-backend-'),
+  );
   dirs.push(root);
   for (const dir of ['sessions', 'control', 'logs', 'bin']) {
     await mkdir(join(root, dir), { recursive: true });

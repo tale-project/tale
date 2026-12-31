@@ -440,6 +440,9 @@ describe("runnerd's token", () => {
   // Characters a shell would act on, so that any it acted on shows.
   const TOKEN = 'tok$HOME `id` "dq" \'sq\' \\x ;|&*';
   const KILL = 'kill -s KILL -- -1';
+  // A process's environment and descriptors are read from Linux's /proc, which
+  // the image has and a Mac does not.
+  const procTest = existsSync('/proc/self/environ') ? test : test.skip;
 
   interface Seen {
     status: number | null;
@@ -559,56 +562,65 @@ describe("runnerd's token", () => {
         entry.includes(TOKEN) || entry.startsWith('TALE_RUNNERD_TOKEN='),
     );
 
-  test('runnerd starts with the token on fd 9, read once, and nowhere in its environment', async () => {
-    const seen = await boot({ TALE_RUNNERD_TOKEN: TOKEN });
-    expect(seen.stderr).toBe('');
-    expect(seen.status).toBe(0);
-    expect(seen.stdout).toBe(
-      'tini -g -- node --disable-sigusr1 /usr/local/lib/tale/runnerd.mjs\n',
-    );
-    expect(holding(seen.environ)).toEqual([]);
-    expect(seen.environ).toContain('TALE_RUNNERD_TOKEN_FD=9');
-    expect(seen.fd9).toStartWith('pipe:');
-    expect(seen.token).toBe(`${TOKEN}\n`);
-    // Nothing writes to the pipe any more: a second read finds it empty.
-    expect(seen.again).toBe('');
-    expect(seen.purgeFd9).toBe('closed\n');
-  });
+  procTest(
+    'runnerd starts with the token on fd 9, read once, and nowhere in its environment',
+    async () => {
+      const seen = await boot({ TALE_RUNNERD_TOKEN: TOKEN });
+      expect(seen.stderr).toBe('');
+      expect(seen.status).toBe(0);
+      expect(seen.stdout).toBe(
+        'tini -g -- node --disable-sigusr1 /usr/local/lib/tale/runnerd.mjs\n',
+      );
+      expect(holding(seen.environ)).toEqual([]);
+      expect(seen.environ).toContain('TALE_RUNNERD_TOKEN_FD=9');
+      expect(seen.fd9).toStartWith('pipe:');
+      expect(seen.token).toBe(`${TOKEN}\n`);
+      // Nothing writes to the pipe any more: a second read finds it empty.
+      expect(seen.again).toBe('');
+      expect(seen.purgeFd9).toBe('closed\n');
+    },
+  );
 
-  test('so it does where root drops to the session user for runnerd', async () => {
-    const seen = await boot(
-      {
+  procTest(
+    'so it does where root drops to the session user for runnerd',
+    async () => {
+      const seen = await boot(
+        {
+          TALE_RUNNERD_TOKEN: TOKEN,
+          TALE_SHM_SIZE: '64m',
+          TALE_DROP_UID: '10001',
+          TALE_DROP_GID: '10001',
+        },
+        true,
+      );
+      expect(seen.status).toBe(0);
+      expect(seen.stdout).toContain(
+        'tini -g -- setpriv --reuid 10001 --regid 10001 --init-groups -- node --disable-sigusr1 /usr/local/lib/tale/runnerd.mjs',
+      );
+      expect(holding(seen.environ)).toEqual([]);
+      expect(seen.environ).toContain('TALE_RUNNERD_TOKEN_FD=9');
+      expect(seen.token).toBe(`${TOKEN}\n`);
+      expect(seen.purgeFd9).toBe('closed\n');
+    },
+  );
+
+  procTest(
+    'the shell that waits for runnerd under TALE_END_WITH_RUNNERD=1 never held it either',
+    async () => {
+      const seen = await boot({
         TALE_RUNNERD_TOKEN: TOKEN,
-        TALE_SHM_SIZE: '64m',
-        TALE_DROP_UID: '10001',
-        TALE_DROP_GID: '10001',
-      },
-      true,
-    );
-    expect(seen.status).toBe(0);
-    expect(seen.stdout).toContain(
-      'tini -g -- setpriv --reuid 10001 --regid 10001 --init-groups -- node --disable-sigusr1 /usr/local/lib/tale/runnerd.mjs',
-    );
-    expect(holding(seen.environ)).toEqual([]);
-    expect(seen.environ).toContain('TALE_RUNNERD_TOKEN_FD=9');
-    expect(seen.token).toBe(`${TOKEN}\n`);
-    expect(seen.purgeFd9).toBe('closed\n');
-  });
-
-  test('the shell that waits for runnerd under TALE_END_WITH_RUNNERD=1 never held it either', async () => {
-    const seen = await boot({
-      TALE_RUNNERD_TOKEN: TOKEN,
-      TALE_END_WITH_RUNNERD: '1',
-    });
-    expect(seen.status).toBe(0);
-    expect(seen.stdout).toBe(
-      'tini -g -- node --disable-sigusr1 /usr/local/lib/tale/runnerd.mjs\neverything else is ended\n',
-    );
-    expect(seen.parentEnviron).toContain('TALE_END_WITH_RUNNERD=1');
-    expect(holding(seen.parentEnviron)).toEqual([]);
-    expect(holding(seen.environ)).toEqual([]);
-    expect(seen.token).toBe(`${TOKEN}\n`);
-  });
+        TALE_END_WITH_RUNNERD: '1',
+      });
+      expect(seen.status).toBe(0);
+      expect(seen.stdout).toBe(
+        'tini -g -- node --disable-sigusr1 /usr/local/lib/tale/runnerd.mjs\neverything else is ended\n',
+      );
+      expect(seen.parentEnviron).toContain('TALE_END_WITH_RUNNERD=1');
+      expect(holding(seen.parentEnviron)).toEqual([]);
+      expect(holding(seen.environ)).toEqual([]);
+      expect(seen.token).toBe(`${TOKEN}\n`);
+    },
+  );
 
   test('without a token there is no descriptor, and runnerd starts unsigned as before', async () => {
     const envs: Array<Record<string, string>> = [

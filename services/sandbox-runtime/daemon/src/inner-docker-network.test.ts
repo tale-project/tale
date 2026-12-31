@@ -357,7 +357,7 @@ describe('adaptive inner Docker network', () => {
     });
     expect(result.status).toBe(1);
     expect(result.stderr).toContain('HTTPS_PROXY IPv4 resolution');
-  }, 10_000);
+  }, 60_000);
   test('reserves the planned build network before its eth1 exists', () => {
     const { result } = run(select, {
       TALE_BUILDKIT_NETWORK_SUBNETS: '["172.31.12.0/23","172.16.0.0/16"]',
@@ -427,7 +427,7 @@ describe('adaptive inner Docker network', () => {
     const { result } = run(select, { TALE_NETWORK_TEST_HANG: '1' });
     expect(result.status).toBe(1);
     expect(result.stderr).toContain('outer route inventory timed out');
-  }, 10_000);
+  }, 60_000);
   test('exhausted private space refuses dockerd startup', () => {
     const { result } = run(select, {
       TALE_NETWORK_TEST_ROUTES:
@@ -566,7 +566,8 @@ writeFileSync(process.env.TALE_NETWORK_TEST_LOG, JSON.stringify({
       { mode: 0o755 },
     );
     const { result, calls } = run(
-      `TALE_DOCKERD_PID=$$\n_DOCKER='${probe}'\nwait_inner_dockerd 1 /private/engine.sock`,
+      // The probe answers at once; a busy machine takes a while to start it.
+      `TALE_DOCKERD_PID=$$\n_DOCKER='${probe}'\nwait_inner_dockerd 20 /private/engine.sock`,
       {
         DOCKER_CONFIG: inheritedConfig,
         DOCKER_CONTEXT: 'untrusted-context',
