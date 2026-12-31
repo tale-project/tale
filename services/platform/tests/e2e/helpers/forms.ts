@@ -1,6 +1,38 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 
 import { TIMEOUT } from './env';
+import { t } from './i18n';
+
+/**
+ * The page's Save button. The Save/Discard cluster can stand in two places, the
+ * header of a wide window and the dock of a narrow one: this is the visible one.
+ */
+export function visibleSaveButton(page: Page): Locator {
+  return page
+    .getByRole('button', { name: t('common.actions.save'), exact: true })
+    .filter({ visible: true });
+}
+
+/**
+ * Save the page's form and wait until the server has stored it.
+ *
+ * Save is disabled while the request is in flight as well as when the form is
+ * clean, so a disabled button does not say that anything was stored: a reload
+ * right after it cuts the request off, and a working form looks as though it
+ * had lost the value. The server's answer says it.
+ */
+export async function saveChanges(page: Page, pathname: string): Promise<void> {
+  const save = visibleSaveButton(page);
+  await expect(save).toBeEnabled({ timeout: TIMEOUT.VISIBLE });
+  const answer = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'POST' &&
+      new URL(response.url()).pathname === pathname,
+  );
+  await save.click();
+  expect((await answer).ok()).toBe(true);
+  await expect(save).toBeDisabled({ timeout: TIMEOUT.PERSIST });
+}
 
 /**
  * Save→reload→assert helper. The old depth specs reloaded and immediately

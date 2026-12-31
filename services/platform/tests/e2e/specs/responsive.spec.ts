@@ -1,8 +1,6 @@
-import { type Page } from '@playwright/test';
-
 import { TIMEOUT } from '../helpers/env';
 import { test, expect } from '../helpers/fixtures';
-import { reloadAndSettle } from '../helpers/forms';
+import { reloadAndSettle, visibleSaveButton } from '../helpers/forms';
 import { t } from '../helpers/i18n';
 
 /**
@@ -25,16 +23,6 @@ import { t } from '../helpers/i18n';
 // Phone viewport — OVERRIDES the project's Desktop Chrome viewport for this file
 // while the owner storageState (auth) carries through unchanged.
 test.use({ viewport: { width: 390, height: 844 } });
-
-/**
- * Settings mounts Save once via `useIsMobile`: the floating dock on `< md`, the
- * header slot on `md+`. At phone width the visible Save is the floating dock.
- */
-function visibleSaveButton(page: Page) {
-  return page
-    .getByRole('button', { name: t('common.actions.save'), exact: true })
-    .filter({ visible: true });
-}
 
 test.describe('responsive / mobile layout', () => {
   test('app shell: desktop rail collapses; the bottom tab bar holds the sections', async ({
@@ -109,6 +97,14 @@ test.describe('responsive / mobile layout', () => {
     await expect(page).toHaveURL(
       new RegExp(`/dashboard/${organizationId}/settings$`),
     );
+    // The address changes before the page does, and a scroll that comes before
+    // the list has nothing to move.
+    await expect(
+      page.getByRole('navigation', {
+        name: t('navigation.userSettings'),
+        exact: true,
+      }),
+    ).toBeVisible({ timeout: TIMEOUT.VISIBLE });
     await page.mouse.move(180, 350);
     await page.mouse.wheel(0, 350);
     await expect

@@ -2,7 +2,7 @@ import type { Locator, Page } from '@playwright/test';
 
 import { TIMEOUT } from '../helpers/env';
 import { test, expect } from '../helpers/fixtures';
-import { reloadAndSettle } from '../helpers/forms';
+import { reloadAndSettle, saveChanges } from '../helpers/forms';
 import { t } from '../helpers/i18n';
 
 /**
@@ -14,20 +14,6 @@ import { t } from '../helpers/i18n';
 
 const governanceBase = (organizationId: string) =>
   `/dashboard/${organizationId}/settings/governance`;
-
-/**
- * The settings shell's single Save button. Every form-backed governance editor
- * registers with the page-level editor group and is committed from this one
- * control (there are no per-section Save buttons any more). It renders twice —
- * a desktop `hidden md:flex` slot and a `md:hidden` mobile bar — so filter to
- * the copy visible on the Desktop Chrome viewport. Autosaving toggles
- * (voice-output, content-safety) never involve it.
- */
-function globalSaveButton(page: Page): Locator {
-  return page
-    .getByRole('button', { name: t('common.actions.save'), exact: true })
-    .filter({ visible: true });
-}
 
 /** Radix `Switch` exposes its checked state via `aria-checked`. */
 function isChecked(locator: Locator): Promise<boolean> {
@@ -104,22 +90,7 @@ function systemPromptInstructionsField(page: Page): Locator {
   });
 }
 
-// Save is disabled while the request is in flight as well as when the form is
-// clean. Observe the completed mutation before reloading, or navigation can
-// abort the write and make a valid editor look as though it lost the value.
-async function saveSystemPrompt(page: Page): Promise<void> {
-  const save = globalSaveButton(page);
-  await expect(save).toBeEnabled({ timeout: TIMEOUT.VISIBLE });
-  const committed = page.waitForResponse(
-    (response) =>
-      response.request().method() === 'POST' &&
-      new URL(response.url()).pathname ===
-        '/api/app/governance/policies/system_prompt',
-  );
-  await save.click();
-  expect((await committed).ok()).toBe(true);
-  await expect(save).toBeDisabled({ timeout: TIMEOUT.PERSIST });
-}
+const SYSTEM_PROMPT_POLICY = '/api/app/governance/policies/system_prompt';
 
 test('system prompt: edits, persists, and restores', async ({ page, org }) => {
   const { organizationId } = org;
@@ -153,7 +124,7 @@ test('system prompt: edits, persists, and restores', async ({ page, org }) => {
 
   // Editing makes the form dirty, which enables the EditorActions Save button.
   await prefixField.fill(marker);
-  await saveSystemPrompt(page);
+  await saveChanges(page, SYSTEM_PROMPT_POLICY);
 
   await reloadAndSettle(page, systemPromptInstructionsField(page));
   await expect(systemPromptInstructionsField(page)).toHaveValue(marker, {
@@ -162,7 +133,7 @@ test('system prompt: edits, persists, and restores', async ({ page, org }) => {
 
   // Restore unconditionally.
   await systemPromptInstructionsField(page).fill(original);
-  await saveSystemPrompt(page);
+  await saveChanges(page, SYSTEM_PROMPT_POLICY);
   await expect(systemPromptInstructionsField(page)).toHaveValue(original);
   if (!initiallyEnabled) {
     await enableSwitch.click();

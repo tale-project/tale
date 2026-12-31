@@ -2,7 +2,7 @@ import { type Locator, type Page } from '@playwright/test';
 
 import { ENTITY_ID, TIMEOUT } from '../helpers/env';
 import { test, expect } from '../helpers/fixtures';
-import { reloadAndSettle } from '../helpers/forms';
+import { reloadAndSettle, saveChanges } from '../helpers/forms';
 import { t } from '../helpers/i18n';
 
 /**
@@ -12,13 +12,6 @@ import { t } from '../helpers/i18n';
  * editors; several create surfaces share a label, so locators scope to the open
  * dialog.
  */
-
-/** The tab-strip Save button (shared Save/Discard cluster); filter to visible. */
-function visibleSaveButton(page: Page): Locator {
-  return page
-    .getByRole('button', { name: t('common.actions.save'), exact: true })
-    .filter({ visible: true });
-}
 
 /** Create a throwaway project and return its detail-route base path. */
 async function createProject(
@@ -61,7 +54,14 @@ async function deleteProject(
   organizationId: string,
   name: string,
 ): Promise<void> {
+  // The rows are drawn once more when the team names have arrived, which closes
+  // a menu or a dialog that opened from one of them before.
+  const teamNames = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === '/api/app/teams/directory',
+  );
   await page.goto(`/dashboard/${organizationId}/projects`);
+  await (await teamNames).finished();
   const row = page.getByRole('row').filter({ hasText: name });
   await expect(row).toBeVisible({ timeout: TIMEOUT.VISIBLE });
   await row.getByRole('button', { name: t('common.actions.openMenu') }).click();
@@ -100,6 +100,7 @@ test('project settings: rename + instructions persist across reloads', async ({
   const renamedName = `E2E Settings Renamed ${suffix}`;
   const instructionsText = `Project instructions for the depth E2E run ${suffix}.`;
   const base = await createProject(page, organizationId, projectName);
+  const projectApi = `/api/app/projects/${base.split('/').at(-1)}`;
 
   try {
     // Instructions: edit → arm the tab-strip Save → save → reload → assert the
@@ -113,17 +114,7 @@ test('project settings: rename + instructions persist across reloads', async ({
     });
     await expect(instructionsField).toBeVisible({ timeout: TIMEOUT.VISIBLE });
     await instructionsField.fill(instructionsText);
-
-    const saveInstructions = visibleSaveButton(page);
-    await expect(saveInstructions).toBeEnabled({ timeout: TIMEOUT.VISIBLE });
-    await saveInstructions.click();
-
-    // Commit gate: the instructions editor toasts only on error, so gate on the
-    // tab-strip Save going disabled — the form editor flips `isDirty` false the
-    // instant the save mutation resolves, which disables Save. Without this the
-    // reload aborts the in-flight save and the field rehydrates to its original
-    // (empty) value.
-    await expect(saveInstructions).toBeDisabled({ timeout: TIMEOUT.VISIBLE });
+    await saveChanges(page, `${projectApi}/instructions`);
 
     const reloadedInstructions = page.getByRole('textbox', {
       name: t('projects.instructions.label'),
@@ -149,20 +140,7 @@ test('project settings: rename + instructions persist across reloads', async ({
       timeout: TIMEOUT.VISIBLE,
     });
     await nameField.fill(renamedName);
-
-    const saveRename = visibleSaveButton(page);
-    await expect(saveRename).toBeEnabled({ timeout: TIMEOUT.VISIBLE });
-    await saveRename.click();
-
-    // Commit gate: wait for the Save cluster to settle BEFORE reloading — the
-    // reload otherwise aborts the in-flight save mutation and the reloaded
-    // field rehydrates to the original (pre-rename) name. The page toasts
-    // nothing on success; the cluster flashes "Saved" and then settles back to
-    // a DISABLED "Save" once the form is clean again, which is the stable
-    // commit signal (a failed save leaves the form dirty and the button
-    // enabled). `visibleSaveButton` matches the label exactly, so it can't
-    // match the in-flight "Saving…" or the "Saved" flash.
-    await expect(saveRename).toBeDisabled({ timeout: TIMEOUT.VISIBLE });
+    await saveChanges(page, `${projectApi}/identity`);
 
     const reloadedName = page.getByRole('textbox', {
       name: t('projects.settings.name'),

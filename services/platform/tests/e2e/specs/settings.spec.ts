@@ -1,8 +1,6 @@
-import { type Page } from '@playwright/test';
-
 import { TIMEOUT } from '../helpers/env';
 import { test, expect } from '../helpers/fixtures';
-import { reloadAndSettle } from '../helpers/forms';
+import { reloadAndSettle, saveChanges } from '../helpers/forms';
 import { t } from '../helpers/i18n';
 
 /**
@@ -22,15 +20,6 @@ const SHIPPED_CONNECTOR_DISPLAY_NAME = 'GitHub';
 
 function settingsUrl(organizationId: string, path: string): string {
   return `/dashboard/${organizationId}/settings/${path}`;
-}
-
-// The unified Save/Discard cluster renders twice (a desktop `hidden md:flex`
-// slot + a `md:hidden` mobile bar), so the Save button matches two DOM nodes;
-// scope to the one visible on the Desktop Chrome viewport.
-function visibleSaveButton(page: Page) {
-  return page
-    .getByRole('button', { name: t('common.actions.save'), exact: true })
-    .filter({ visible: true });
 }
 
 test.describe('core settings', () => {
@@ -61,29 +50,16 @@ test.describe('core settings', () => {
     const newName = `E2E Owner ${Date.now().toString(36)}`;
     expect(newName).not.toBe(originalName);
 
-    // Editing makes the form dirty, which enables the Save cluster.
+    // Persistence is asserted off the reloaded FIELD: the page toasts nothing
+    // on success.
     await nameField.fill(newName);
-    const save = visibleSaveButton(page);
-    await expect(save).toBeEnabled({ timeout: TIMEOUT.VISIBLE });
-    await save.click();
-
-    // Commit gate: wait for the Save cluster to settle BEFORE reloading. The
-    // reload navigation aborts any in-flight save request, so reloading before
-    // the mutation has committed would race it (the reloaded field shows the
-    // original value). The page toasts nothing on success — the cluster flashes
-    // "Saved" and settles back to a DISABLED "Save" once the form is clean
-    // again, which is the commit signal. Persistence is asserted off the
-    // reloaded FIELD below.
-    await expect(save).toBeDisabled({ timeout: TIMEOUT.VISIBLE });
+    await saveChanges(page, '/api/app/users/update-name');
     await reloadAndSettle(page, nameField);
     await expect(nameField).toHaveValue(newName, { timeout: TIMEOUT.PERSIST });
 
     // Unconditionally restore the original value (keeps re-runs deterministic).
     await nameField.fill(originalName);
-    const restoreSave = visibleSaveButton(page);
-    await expect(restoreSave).toBeEnabled({ timeout: TIMEOUT.VISIBLE });
-    await restoreSave.click();
-    await expect(restoreSave).toBeDisabled({ timeout: TIMEOUT.VISIBLE });
+    await saveChanges(page, '/api/app/users/update-name');
     await reloadAndSettle(page, nameField);
     await expect(nameField).toHaveValue(originalName, {
       timeout: TIMEOUT.PERSIST,

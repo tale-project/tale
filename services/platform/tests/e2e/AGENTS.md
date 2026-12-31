@@ -28,9 +28,11 @@ When a manual case earns automation, bring it here under these rules.
   `PERSIST`, `EXECUTION`). The old suite's 329 hand-coded `120_000`s waited on
   the wrong signal.
 - **Wait on authoritative state, not races.** A chat turn is done when the
-  Send⇄Stop toggle flips (`waitForReplyComplete`), not when text appears. A saved
-  value is confirmed by reload-then-read (`reloadAndSettle` from
-  [`helpers/forms.ts`](helpers/forms.ts)), never the transient toast.
+  Send⇄Stop toggle flips (`waitForReplyComplete`), not when text appears. A form
+  is saved when the server has answered (`saveChanges` from
+  [`helpers/forms.ts`](helpers/forms.ts)): its Save button is disabled while the
+  request is still on its way, and a reload then cuts it off. The value is
+  confirmed by reload-then-read (`reloadAndSettle`), never the transient toast.
 - **Deterministic cleanup.** Delete created threads by id (`deleteThreadById`),
   never `.first()`. Restore any toggled setting/governance flag unconditionally.
 - **LLM assertions are mode-gated.** Assert canned content only under
@@ -45,7 +47,7 @@ When a manual case earns automation, bring it here under these rules.
 | [`helpers/chat.ts`](helpers/chat.ts)         | `sendNewThreadMessage`, `sendInOpenThread`, `waitForReplyComplete`, `expectCannedReply`, `deleteThreadById`, `fillComposer` |
 | [`helpers/providers.ts`](helpers/providers.ts) | `connectMockProvider` — the mock LLM as the org's AI provider, before a spec chats |
 | [`helpers/automations.ts`](helpers/automations.ts) | `uploadAutomationDraft`, `deleteAutomationRow`                                                         |
-| [`helpers/forms.ts`](helpers/forms.ts)       | `reloadAndSettle`                                                                                       |
+| [`helpers/forms.ts`](helpers/forms.ts)       | `saveChanges`, `visibleSaveButton`, `reloadAndSettle`, `labelStart`                                     |
 | [`helpers/totp.ts`](helpers/totp.ts)         | RFC-6238 codes for the 2FA flow                                                                         |
 | [`helpers/seed.ts`](helpers/seed.ts)         | backend-seeded starter-content names (the "Getting started" project)                                    |
 | [`helpers/env.ts`](helpers/env.ts)           | `BASE_URL`, `isMockLlmMode()`, `TIMEOUT`                                                                |

@@ -2,7 +2,7 @@ import { type Locator, type Page } from '@playwright/test';
 
 import { TIMEOUT } from '../helpers/env';
 import { test, expect } from '../helpers/fixtures';
-import { reloadAndSettle } from '../helpers/forms';
+import { reloadAndSettle, saveChanges } from '../helpers/forms';
 import { t } from '../helpers/i18n';
 
 /**
@@ -15,15 +15,6 @@ import { t } from '../helpers/i18n';
 
 function settingsUrl(organizationId: string, path: string): string {
   return `/dashboard/${organizationId}/settings/${path}`;
-}
-
-// The unified Save/Discard cluster renders twice (a desktop `hidden md:flex`
-// slot + a `md:hidden` mobile bar), so the Save button matches two DOM nodes;
-// scope to the one visible on the Desktop Chrome viewport.
-function visibleSaveButton(page: Page): Locator {
-  return page
-    .getByRole('button', { name: t('common.actions.save'), exact: true })
-    .filter({ visible: true });
 }
 
 /** Isolate the single table row that names `name` exactly — by its text,
@@ -61,30 +52,16 @@ test.describe('settings depth — organization', () => {
     const newName = `E2E Org ${Date.now().toString(36)}`;
     expect(newName).not.toBe(originalName);
 
-    // Editing makes the form dirty, which enables the Save cluster.
+    // Persistence is asserted off the reloaded FIELD: the page toasts nothing
+    // on success.
     await nameField.fill(newName);
-    const save = visibleSaveButton(page);
-    await expect(save).toBeEnabled({ timeout: TIMEOUT.VISIBLE });
-    await save.click();
-
-    // Commit gate: wait for the Save cluster to settle BEFORE reloading.
-    // Reloading mid-save aborts the in-flight mutation and the reloaded field
-    // would still show the original name. The page toasts nothing on success —
-    // the cluster flashes "Saved" and then settles back to a DISABLED "Save"
-    // once the form is clean again, which is the stable commit signal (a failed
-    // save leaves the form dirty and the button enabled). `visibleSaveButton`
-    // matches the label exactly, so it can't match the in-flight "Saving…" or
-    // the "Saved" flash. We assert persistence off the reloaded FIELD.
-    await expect(save).toBeDisabled({ timeout: TIMEOUT.VISIBLE });
+    await saveChanges(page, '/api/auth/organization/update');
     await reloadAndSettle(page, nameField);
     await expect(nameField).toHaveValue(newName, { timeout: TIMEOUT.PERSIST });
 
     // Unconditionally restore the original name.
     await nameField.fill(originalName);
-    const restoreSave = visibleSaveButton(page);
-    await expect(restoreSave).toBeEnabled({ timeout: TIMEOUT.VISIBLE });
-    await restoreSave.click();
-    await expect(restoreSave).toBeDisabled({ timeout: TIMEOUT.VISIBLE });
+    await saveChanges(page, '/api/auth/organization/update');
     await reloadAndSettle(page, nameField);
     await expect(nameField).toHaveValue(originalName, {
       timeout: TIMEOUT.PERSIST,
@@ -202,17 +179,7 @@ test.describe('settings depth — branding', () => {
 
     const newAccentColorHex = '123456'; // 6 hex digits; the control prepends `#`.
     await accentColorField.fill(newAccentColorHex);
-
-    const save = visibleSaveButton(page);
-    await expect(save).toBeEnabled({ timeout: TIMEOUT.VISIBLE });
-    await save.click();
-
-    // Commit gate: wait for the Save cluster to settle BEFORE reloading.
-    // Reloading mid-save aborts the in-flight mutation. The page toasts nothing
-    // on success — the cluster flashes "Saved" and settles back to a DISABLED
-    // "Save" once the form is clean again, which is the stable commit signal.
-    // Persistence is asserted off the reloaded FIELD below.
-    await expect(save).toBeDisabled({ timeout: TIMEOUT.VISIBLE });
+    await saveChanges(page, '/api/app/branding/save');
     await reloadAndSettle(page, accentColorField);
     await expect(accentColorField).toHaveValue(/123456/i, {
       timeout: TIMEOUT.PERSIST,
@@ -221,10 +188,7 @@ test.describe('settings depth — branding', () => {
     // Restore. The accent color is optional, so an empty value is a valid
     // saved state — the restore always round-trips end-to-end.
     await accentColorField.fill(originalAccentColor.replace('#', ''));
-    const restoreSave = visibleSaveButton(page);
-    await expect(restoreSave).toBeEnabled({ timeout: TIMEOUT.VISIBLE });
-    await restoreSave.click();
-    await expect(restoreSave).toBeDisabled({ timeout: TIMEOUT.VISIBLE });
+    await saveChanges(page, '/api/app/branding/save');
     await reloadAndSettle(page, accentColorField);
     await expect(accentColorField).toHaveValue(originalAccentColor, {
       timeout: TIMEOUT.PERSIST,
