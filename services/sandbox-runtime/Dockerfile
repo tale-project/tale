@@ -36,13 +36,16 @@ RUN bun build --target=node src/main.ts --outfile /runnerd.mjs \
     && bun build --target=node src/lazy-docker-entry.ts --outfile /lazy-docker.mjs
 
 # Gemini's system settings must be immutable and root-owned. Derive them
-# from the platform's existing harness interpreter, without a package install.
+# from the platform's existing harness interpreter, without a package install:
+# `--no-install` keeps Bun from fetching a missing one by itself, so an import
+# that leaves the copied folder stops here (daemon/src/gemini-settings.test.ts
+# runs this stage's own lines without Docker).
 FROM oven/bun:1.4.4@sha256:1d22548f177f4ff38e0c15baa3c2c46c6c2060ba2d1bc573bb4720b407548f1d AS gemini-settings-build
 WORKDIR /build
 COPY services/platform/lib/harnesses/ services/platform/lib/harnesses/
 COPY configs/platform/system/harnesses/gemini/harness.yml configs/platform/system/harnesses/gemini/harness.yml
 COPY services/sandbox-runtime/build-gemini-settings.ts services/sandbox-runtime/build-gemini-settings.ts
-RUN bun services/sandbox-runtime/build-gemini-settings.ts /gemini-settings
+RUN bun --no-install services/sandbox-runtime/build-gemini-settings.ts /gemini-settings
 
 # --- exec shim build stage: the subreaper runnerd runs every exec under -----
 # Everything an exec starts stays the shim's descendant, so runnerd ends what

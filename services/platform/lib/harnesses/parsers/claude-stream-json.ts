@@ -50,22 +50,6 @@ import type {
 } from '../types';
 
 // ---------------------------------------------------------------------------
-// stdin line shapes (stream-json input)
-// ---------------------------------------------------------------------------
-// Single source for the NDJSON user-message line so the initial prompt and
-// the platform's mid-run steer pushes can't drift. Verified on the pinned
-// CLI: it accepts {type:"user", message:{role, content:[{type:"text",…}]}}
-// lines; a malformed line exits the whole process (the runner re-validates).
-
-/** One newline-terminated stream-json user message. */
-export function buildStdinUserMessage(text: string): string {
-  return `${JSON.stringify({
-    type: 'user',
-    message: { role: 'user', content: [{ type: 'text', text }] },
-  })}\n`;
-}
-
-// ---------------------------------------------------------------------------
 // stdout stream parser
 // ---------------------------------------------------------------------------
 
