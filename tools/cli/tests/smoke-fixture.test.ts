@@ -56,6 +56,11 @@ Bun.spawn = (command, options) => {
           cwd: resolve(import.meta.dir, '..'),
           env: {
             ...process.env,
+            // Under any of these Bun takes its caller for an agent and leaves
+            // out the lines of passing tests, which are read below.
+            CLAUDECODE: undefined,
+            AGENT: undefined,
+            REPL_ID: undefined,
             TALE_BINARY: binary,
             TALE_SMOKE_GUARD_CALLS: calls,
             TALE_SMOKE_GUARD_REMOVE_CHILD: String(removeChild),
