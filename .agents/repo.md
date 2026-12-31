@@ -296,7 +296,7 @@ E2E pull requests first compute a fail-closed platform, web, docs and session-ma
 candidates, nightly and manual runs select every service. Candidate receipts require
 the scope, the stable UI aggregate and every individual UI and E2E shard.
 
-The **Type check** job needs a machine that has about 8 GiB for one compiler. The platform
+The **Type check** job needs a machine that has about 4 GiB for one compiler. The platform
 checks its frontend, backend and tests as one program, and the native compiler keeps it outside
 Node's heap, where no `NODE_OPTIONS` bounds it. The job logs the compiler's version, the
 machine's memory, each program's `--extendedDiagnostics` and the largest process's peak RSS. A
@@ -368,9 +368,11 @@ isolate the one file.
 `@tale/ui/testing/processor-time`. Suites run side by side, and the clock on the wall also counts
 the time the calculation waited for a processor.
 
-**Two compilers, one job each.** `tsc` is TypeScript 7, the native compiler (`@typescript/native`
-in the root manifest). `import ts from 'typescript'` is 6.0, for the scripts and guards that need the
-compiler's API, which 7 does not have yet. Raise the two together.
+**Two compilers, one job each.** `tsc` is TypeScript 7, the native compiler (`@typescript/native`).
+`import ts from 'typescript'` is 6.0, for the scripts and guards written for its API: 7.1 brought an
+API of its own, and a different one. Raise `@typescript/native` in every manifest that names it at
+once, the generator's template and the two nested lock files (`services/sandbox`, its runtime's
+`daemon`) included.
 
 Turbo's default source inputs cover a task's own workspace. A task that reads a file outside
 it lists the file in its workspace's `turbo.json` `inputs`; otherwise an edit to that file
