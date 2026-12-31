@@ -21478,6 +21478,9 @@ async function checkRestProjectAgents(sql: Sql, base: string): Promise<void> {
     .parse(await readJson(orgResponse, 'project agent API org'));
   const ctx = { ...user, orgId: org.id };
   const key = await mintRestKey(base, ctx.cookie, 'Project agent proof');
+  // Both checks lower this actor's role to prove what the doors refuse a
+  // Member and an Editor; the grant keeps their key let in (APIKEY-R14).
+  await grantKeyCompetence(sql, ctx);
   // An agent's model is checked against what the organization can serve —
   // the agent check names `test-model` on `itestagent`.
   const agentProvider = await seedItestAgentProvider({
@@ -59726,6 +59729,17 @@ async function checkAccountAuthzHardening(
       }),
     });
     const memberCookie = cookieHeaderFrom(memberSignIn);
+    // The owner typed this password, so the server refuses the member
+    // everything but its change until they have made it.
+    await fetch(`${base}/api/app/users/update-password`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        cookie: memberCookie,
+        origin: base,
+      },
+      body: JSON.stringify({ newPassword: 'Itest-Passw0rd!4' }),
+    });
     const capability = async (
       cookie: string,
     ): Promise<{ canCreate: boolean; reason?: string } | null> => {

@@ -328,42 +328,58 @@ export async function checkAgentLifecycle(
       `seize=${seized.status}, noah=${JSON.stringify(afterSeizure)}, mia=${JSON.stringify(afterReset)}, audit=${JSON.stringify(adminAudit)}, notices=${JSON.stringify(noahNotices)}/${JSON.stringify(miaNoticesAfterReset)}`,
     );
 
-    // The temporary password an admin set is replaced at the forced rotation,
-    // which writes the credential itself rather than asking Better Auth to
-    // change it: the agents the person connected meanwhile end with it.
+    // No agent comes out of a sign-in with the temporary password an admin set
+    // (USER-R10): the person replaces it first.
     const noahChosen = 'Itest-Passw0rd!3';
-    const noahTemporary = cookieHeaderFrom(
-      await fetch(`${base}/api/auth/sign-in/email`, {
+    const noahRotated = 'Itest-Passw0rd!4';
+    const noahSignIn = (password: string) =>
+      fetch(`${base}/api/auth/sign-in/email`, {
         method: 'POST',
         headers,
-        body: JSON.stringify({ email: noah.email, password: NEW_PASSWORD }),
-      }),
-    );
-    await connect(inAcme, noahTemporary);
+        body: JSON.stringify({ email: noah.email, password }),
+      });
+    /** The forced change, which asks for the new password alone. */
+    const replacePassword = (cookie: string, newPassword: string) =>
+      fetch(`${base}/api/app/users/update-password`, {
+        method: 'POST',
+        headers: { ...headers, cookie },
+        body: JSON.stringify({ newPassword }),
+      });
+    const noahTemporary = cookieHeaderFrom(await noahSignIn(NEW_PASSWORD));
+    const whilePending = await inAcme.allow(noahTemporary);
+    const liveWhilePending = await liveCount(noah.userId);
+    const replaced = await replacePassword(noahTemporary, noahChosen);
+
+    // A password whose time is up is replaced at the same forced change, which
+    // writes the credential itself rather than asking Better Auth to change
+    // it: the agents the person connected meanwhile end with it. The lane
+    // writes the state the rotation period would bring.
+    const noahOwn = cookieHeaderFrom(await noahSignIn(noahChosen));
+    await connect(inAcme, noahOwn);
     const liveBeforeRotation = await liveCount(noah.userId);
-    const rotation = await fetch(`${base}/api/app/users/update-password`, {
-      method: 'POST',
-      headers: { ...headers, cookie: noahTemporary },
-      body: JSON.stringify({ newPassword: noahChosen }),
-    });
+    await sql`
+      UPDATE app.user_password_metadata SET force_change_on_next_login = true
+      WHERE user_id = ${noah.userId}
+    `;
+    const rotation = await replacePassword(noahOwn, noahRotated);
     const afterRotation = await connectionsOf(noah.userId);
     const noahNoticesAfterRotation = await noticesOf(noah.userId);
-    const chosenWorks = await fetch(`${base}/api/auth/sign-in/email`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({ email: noah.email, password: noahChosen }),
-    });
+    const rotatedWorks = await noahSignIn(noahRotated);
     record(
-      'agent lifecycle: replacing a temporary or expired password at the forced rotation ends the agents the person connected meanwhile (AGCONN-R17)',
-      liveBeforeRotation === 1 &&
+      'agent lifecycle: no agent comes out of an admin-set password (USER-R10), and replacing a password at the forced change ends the agents the person connected meanwhile (AGCONN-R17)',
+      whilePending.status === 403 &&
+        whilePending.code === undefined &&
+        liveWhilePending === 0 &&
+        replaced.status === 200 &&
+        liveBeforeRotation === 1 &&
         rotation.status === 200 &&
-        chosenWorks.status === 200 &&
+        rotatedWorks.status === 200 &&
         afterRotation.length === 2 &&
         !afterRotation[1]?.live &&
         afterRotation[1].reason === 'account_security' &&
         afterRotation[1].by === 'system' &&
         noahNoticesAfterRotation.length === 2,
-      `before=${liveBeforeRotation}, rotate=${rotation.status}, sign-in=${chosenWorks.status}, noah=${JSON.stringify(afterRotation)}, notices=${noahNoticesAfterRotation.length}`,
+      `pending=${whilePending.status}/${liveWhilePending} (want 403/0), replaced=${replaced.status}, before=${liveBeforeRotation}, rotate=${rotation.status}, sign-in=${rotatedWorks.status}, noah=${JSON.stringify(afterRotation)}, notices=${noahNoticesAfterRotation.length}`,
     );
 
     // An erasure deletes the person's connections in the organization — and
