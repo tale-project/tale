@@ -20818,9 +20818,12 @@ async function checkRestResources(
   // entry's backing document is file-backed, so its file row can be put
   // into the two states the door now names — a fresh job in flight, a type
   // no extractor reads. The PATCH above queued an index job for that row;
-  // the worker may still write its rag_status, so the lane waits for every
-  // index or read job of the row to settle first. After that, the two
-  // UPDATEs below are the only writers the retries read.
+  // the worker may still write its rag_status, so the lane takes the row's
+  // waiting index and read jobs off the queue and lets a running one end.
+  // Waiting alone does not settle them: the embedding provider of this
+  // organization is an earlier lane's stand-in, closed with that lane, so
+  // the job goes from one retry to the next for minutes. After that, the
+  // two UPDATEs below are the only writers the retries read.
   const entryDocumentId = entryPatched.success
     ? entryPatched.data.documentId
     : 'none';
@@ -20829,6 +20832,12 @@ async function checkRestResources(
   `;
   const entryFileId = entryFileRows[0]?.id ?? 'none';
   const indexSettled = await waitFor(async () => {
+    await sql`
+      UPDATE pgboss.job SET state = 'cancelled', completed_on = now()
+      WHERE name IN ('rag.index_file', 'rag.read_file')
+        AND data ->> 'fileId' = ${entryFileId}
+        AND state IN ('created', 'retry')
+    `;
     const rows = await sql<{ count: string }[]>`
       SELECT count(*)::text AS count FROM pgboss.job
       WHERE name IN ('rag.index_file', 'rag.read_file')
