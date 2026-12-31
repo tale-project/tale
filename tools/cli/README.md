@@ -939,9 +939,10 @@ expecting both binaries at that path. Linux x64 CPUs without AVX2 need
 `build:host` regenerates the embedded catalog, compiles for the machine that runs
 it and checks the bundle; the Unix installer points there on a system or
 architecture without a release binary. Move that `dist/tale` into a directory on
-your `PATH` to run it as `tale`. The complete `build` script regenerates inputs,
-builds the backend-local bundle and release targets, then checks the compiled
-bundle.
+your `PATH` to run it as `tale`. `build`, which `bun run build` runs for the whole
+repository, adds the backend-local bundle to that. It compiles for no other
+machine: the release workflow builds each target on its own, and a target differs
+only in the Bun runtime it carries.
 
 `TALE_BINARY` selects the compiled executable for `tests/smoke.test.ts`; CI sets
 it on each native target. The parent-directory `dev` case uses a valid child

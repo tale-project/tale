@@ -12,6 +12,7 @@ import { readdir } from 'node:fs/promises';
 import { dirname, join, relative, resolve } from 'node:path';
 
 import { toEmbeddedKey } from './embedded-key';
+import { writeGenerated } from './write-generated';
 
 const CLI_ROOT = resolve(dirname(Bun.main), '..');
 const REPO_ROOT = resolve(CLI_ROOT, '../..');
@@ -160,9 +161,9 @@ async function main() {
 
   const outDir = join(CLI_ROOT, 'src', 'generated');
   const outPath = join(outDir, 'embedded-files.ts');
-  await Bun.write(outPath, output);
+  const outcome = await writeGenerated(outPath, output);
 
-  console.log(`Written to ${relative(CLI_ROOT, outPath)}`);
+  console.log(`${relative(CLI_ROOT, outPath)} ${outcome}`);
   console.log(
     `  Reference: ${referenceFiles.size} files, Examples: ${exampleFiles.size} files`,
   );

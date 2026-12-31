@@ -75,6 +75,7 @@ async function buildFixture(sourceLayout: WindowsSource = 'current') {
     'tools/cli/scripts/generate-embedded.ts',
     'tools/cli/scripts/generate-raw-runtime.ts',
     'tools/cli/scripts/embedded-key.ts',
+    'tools/cli/scripts/write-generated.ts',
     'tools/cli/scripts/check-bundle.ts',
     'tools/cli/src/lib/deployment/build.ts',
     'tools/cli/src/lib/config/releases/model.ts',
