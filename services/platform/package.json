@@ -118,7 +118,6 @@
     "striptags": "3.2.0",
     "swagger-ui-react": "5.32.15",
     "tailwindcss": "4.2.2",
-    "typescript": "6.0.2",
     "undici": "7.30.1",
     "validator": "13.15.35",
     "vite": "8.1.7",
@@ -163,6 +162,7 @@
     "postcss-load-config": "6.0.1",
     "sharp": "0.35.5",
     "tree-kill": "1.2.2",
+    "typescript": "npm:@typescript/typescript6@6.0.2",
     "vitest-axe": "1.0.0-pre.5"
   },
   "optionalDependencies": {
