@@ -72,6 +72,13 @@ function EditorView(props: Partial<ComponentProps<typeof SandboxQuotaEditor>>) {
   );
 }
 
+/** Save opens a moment after an edit, once the form has checked the values. */
+async function pressSave(user: ReturnType<typeof render>['user']) {
+  const button = screen.getByRole('button', { name: 'Save' });
+  await waitFor(() => expect(button).toBeEnabled());
+  await user.click(button);
+}
+
 beforeEach(() => {
   state.canEdit = true;
   state.usage.isLoading = false;
@@ -109,7 +116,7 @@ describe('SandboxQuotaEditor', () => {
       expect(total).toHaveTextContent(sum);
     }
     await user.tab();
-    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await pressSave(user);
     await waitFor(() =>
       expect(save).toHaveBeenCalledWith({
         organizationId: 'org-1',
@@ -138,7 +145,7 @@ describe('SandboxQuotaEditor', () => {
     await user.clear(input);
     await user.type(input, '6');
     await user.tab();
-    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await pressSave(user);
     await waitFor(() =>
       expect(save).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -184,8 +191,7 @@ describe('SandboxQuotaEditor', () => {
     expect(
       screen.getByRole('status', { name: 'Total organization sessions' }),
     ).toHaveTextContent('18 / 18');
-    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
-    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await pressSave(user);
     await waitFor(() => expect(save).toHaveBeenCalledOnce());
   });
 
@@ -217,7 +223,7 @@ describe('SandboxQuotaEditor', () => {
     await user.tab();
     // Beyond the deployment's 10, inside its 10 plus the devices' 4.
     expect(total).toHaveTextContent('14 / 14');
-    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await pressSave(user);
     await waitFor(() => expect(save).toHaveBeenCalledOnce());
   });
 
@@ -323,8 +329,7 @@ describe('SandboxQuotaEditor', () => {
       expect(
         screen.getByRole('status', { name: 'Total organization sessions' }),
       ).toHaveTextContent('8 / Unavailable');
-      expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
-      await user.click(screen.getByRole('button', { name: 'Save' }));
+      await pressSave(user);
       await waitFor(() =>
         expect(save).toHaveBeenCalledWith(
           expect.objectContaining({
@@ -346,7 +351,9 @@ describe('SandboxQuotaEditor', () => {
     await user.clear(input);
     await user.type(input, '8');
     await user.tab();
-    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled(),
+    );
     rerender(
       <EditorView
         deploymentLimits={{ status: 'available', maxSessions: 10 }}
@@ -360,8 +367,7 @@ describe('SandboxQuotaEditor', () => {
     await user.clear(input);
     await user.type(input, '4');
     await user.tab();
-    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
-    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await pressSave(user);
     await waitFor(() => expect(save).toHaveBeenCalledOnce());
   });
 
@@ -382,7 +388,7 @@ describe('SandboxQuotaEditor', () => {
     await user.clear(input);
     await user.type(input, '4');
     await user.tab();
-    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await pressSave(user);
     await waitFor(() =>
       expect(save).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -425,7 +431,7 @@ describe('SandboxQuotaEditor', () => {
       await user.clear(input);
       await user.type(input, '8');
       await user.tab();
-      await user.click(screen.getByRole('button', { name: 'Save' }));
+      await pressSave(user);
       await waitFor(() =>
         expect(toast).toHaveBeenCalledWith(
           expect.objectContaining({
@@ -580,7 +586,7 @@ describe('SandboxQuotaEditor', () => {
       await user.clear(workflow);
       await user.type(workflow, '5');
       await user.tab();
-      await user.click(screen.getByRole('button', { name: 'Save' }));
+      await pressSave(user);
       await waitFor(() =>
         expect(save).toHaveBeenCalledWith({
           organizationId: 'org-1',
@@ -604,7 +610,9 @@ describe('SandboxQuotaEditor', () => {
     await user.clear(workflow);
     await user.type(workflow, '3');
     await user.tab();
-    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled(),
+    );
     state.usage.isError = true;
     state.usage.error = new BackendApiError(503, 'Reader failed');
     rerender(<EditorView />);

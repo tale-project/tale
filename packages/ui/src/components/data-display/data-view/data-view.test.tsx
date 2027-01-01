@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { checkAccessibility } from '@/tests/utils/a11y';
-import { render, screen, within } from '@/tests/utils/render';
+import { render, screen, waitFor, within } from '@/tests/utils/render';
 
 import type { SchemaTreeSchema } from '../../../data/infer-schema';
 import { DataView, ShapeView } from './data-view';
@@ -114,10 +114,12 @@ describe('DataView', () => {
     const writeText = vi.spyOn(navigator.clipboard, 'writeText');
     await user.click(screen.getByRole('button', { name: 'Copy JSON' }));
     expect(writeText).toHaveBeenCalledWith(JSON.stringify(OUTPUT, null, 2));
-    const statuses = within(
-      screen.getByRole('group', { name: 'Returned' }),
-    ).getAllByRole('status');
-    expect(statuses.map((status) => status.textContent)).toContain('Copied');
+    const returned = within(screen.getByRole('group', { name: 'Returned' }));
+    await waitFor(() =>
+      expect(
+        returned.getAllByRole('status').map((status) => status.textContent),
+      ).toContain('Copied'),
+    );
   });
 
   it('hides the switch and toolbar when the host asks', () => {

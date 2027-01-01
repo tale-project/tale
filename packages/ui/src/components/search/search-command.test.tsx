@@ -66,12 +66,18 @@ function useMockSource(query: string): SearchSourceState {
 }
 const mockSource: SearchSource = useMockSource;
 
+// Every letter starts the search over, and with it the selection. A test that
+// moves the selection gives its rows to the whole word alone: with rows for its
+// first letters as well, a key pressed before the last one counts is lost. And
+// like every source it answers after the query, in an effect of its own.
 function createScopedSource(
   scope: 'everything' | 'chats',
   results: Record<'everything' | 'chats', SearchResult[]>,
 ): SearchSource {
   return function useScopedSource(query: string): SearchSourceState {
-    return query
+    const [answered, setAnswered] = useState('');
+    useEffect(() => setAnswered(query), [query]);
+    return answered === 'query' && query === answered
       ? { results: results[scope], status: 'ready' }
       : { results: [], status: 'idle' };
   };
@@ -196,14 +202,15 @@ describe('SearchCommand', () => {
   });
 
   it('navigates rows in DOM (visual) order when groups interleave by score', async () => {
-    respond = () => ({
+    const rows = [
+      result({ id: 'a1', title: 'A1', group: 'alpha', href: '/a/1' }),
+      result({ id: 'b1', title: 'B1', group: 'bravo', href: '/b/1' }),
+      result({ id: 'a2', title: 'A2', group: 'alpha', href: '/a/2' }),
+      result({ id: 'b2', title: 'B2', group: 'bravo', href: '/b/2' }),
+    ];
+    respond = (query) => ({
       kind: 'ready',
-      results: [
-        result({ id: 'a1', title: 'A1', group: 'alpha', href: '/a/1' }),
-        result({ id: 'b1', title: 'B1', group: 'bravo', href: '/b/1' }),
-        result({ id: 'a2', title: 'A2', group: 'alpha', href: '/a/2' }),
-        result({ id: 'b2', title: 'B2', group: 'bravo', href: '/b/2' }),
-      ],
+      results: query === 'foo' ? rows : [],
     });
     const { user } = renderCommand();
     await user.type(screen.getByPlaceholderText(L.placeholder), 'foo');
@@ -222,13 +229,14 @@ describe('SearchCommand', () => {
   });
 
   it('Enter navigates the visually-selected row, not the score-ordered one', async () => {
-    respond = () => ({
+    const rows = [
+      result({ id: 'a1', title: 'A1', group: 'alpha', href: '/a/1' }),
+      result({ id: 'b1', title: 'B1', group: 'bravo', href: '/b/1' }),
+      result({ id: 'a2', title: 'A2', group: 'alpha', href: '/a/2' }),
+    ];
+    respond = (query) => ({
       kind: 'ready',
-      results: [
-        result({ id: 'a1', title: 'A1', group: 'alpha', href: '/a/1' }),
-        result({ id: 'b1', title: 'B1', group: 'bravo', href: '/b/1' }),
-        result({ id: 'a2', title: 'A2', group: 'alpha', href: '/a/2' }),
-      ],
+      results: query === 'foo' ? rows : [],
     });
     const onSelect = vi.fn();
     const { user } = renderCommand({ onSelect });

@@ -289,7 +289,7 @@ describe('ThreadRow', () => {
       expect(renameMock).toHaveBeenCalledWith('t1', 'Board deck'),
     );
     // The row is back to its link presentation.
-    expect(screen.queryByRole('textbox')).toBeNull();
+    await waitFor(() => expect(screen.queryByRole('textbox')).toBeNull());
   });
 
   it('keeps the rename open while Enter confirms an IME candidate', async () => {
@@ -314,7 +314,7 @@ describe('ThreadRow', () => {
       expect(renameMock).toHaveBeenCalledWith('t1', 'にほん'),
     );
     expect(renameMock).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole('textbox')).toBeNull();
+    await waitFor(() => expect(screen.queryByRole('textbox')).toBeNull());
   });
 
   it('leaves composition keys to the IME, Escape included', async () => {
@@ -385,7 +385,7 @@ describe('ThreadRow', () => {
     await waitFor(() =>
       expect(renameMock).toHaveBeenCalledWith('t1', 'Board deck'),
     );
-    expect(screen.queryByRole('textbox')).toBeNull();
+    await waitFor(() => expect(screen.queryByRole('textbox')).toBeNull());
   });
 
   it('commits on blur mid-composition too: the guard never holds focus', async () => {
@@ -399,7 +399,7 @@ describe('ThreadRow', () => {
     await waitFor(() =>
       expect(renameMock).toHaveBeenCalledWith('t1', 'にほん'),
     );
-    expect(screen.queryByRole('textbox')).toBeNull();
+    await waitFor(() => expect(screen.queryByRole('textbox')).toBeNull());
   });
 
   it('saves once when a blur follows Enter in the same batch', async () => {

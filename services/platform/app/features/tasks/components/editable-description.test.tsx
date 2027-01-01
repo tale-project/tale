@@ -3,7 +3,7 @@ import '@testing-library/jest-dom/vitest';
 import { describe, expect, it, vi } from 'vitest';
 
 import { TASK_DESCRIPTION_MAX } from '@/backend/core/tasks/helpers';
-import { render, screen } from '@/tests/utils/render';
+import { render, screen, waitFor } from '@/tests/utils/render';
 
 // The mention machinery is a separate concern with its own tests, and it talks
 // to Convex; this file is about WHEN the field is prose, when it is a textarea,
@@ -195,7 +195,7 @@ describe('EditableDescription', () => {
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
     expect(onSave).toHaveBeenCalledWith('Q2 excludes the March bordereau.');
-    expect(screen.queryByRole('textbox')).toBeNull();
+    await waitFor(() => expect(screen.queryByRole('textbox')).toBeNull());
     rerenderWith('Q2 excludes the March bordereau.');
     expect(
       screen.getByText('Q2 excludes the March bordereau.'),

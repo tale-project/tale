@@ -96,6 +96,11 @@ async function reopen(user: User) {
 const settle = () =>
   act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
 
+// A step opens a moment after Next, once the form has checked the one before
+// it. Only Pricing asks for a price, and only Review offers Create.
+const onPricing = () => screen.findByLabelText(/^Price/);
+const onReview = () => screen.findByRole('button', { name: 'Create' });
+
 function expectNoImage() {
   expect(
     screen.queryByRole('button', { name: 'Remove image' }),
@@ -111,8 +116,9 @@ describe('Product Create image upload and its draft', () => {
     const run = vi.spyOn(createProduct, 'run').mockResolvedValue('product-2');
     await user.type(screen.getByLabelText('Product name'), name);
     await user.click(screen.getByRole('button', { name: 'Next' }));
+    await onPricing();
     await user.click(screen.getByRole('button', { name: 'Next' }));
-    await user.click(screen.getByRole('button', { name: 'Create' }));
+    await user.click(await onReview());
     await waitFor(() => expect(run).toHaveBeenCalledTimes(1));
     return run.mock.calls[0]?.[0];
   }
@@ -189,13 +195,15 @@ describe('Product Create image upload and its draft', () => {
     await user.type(screen.getByLabelText('Product name'), 'Shoe');
     await chooseImage(user);
     await user.click(screen.getByRole('button', { name: 'Next' }));
+    await onPricing();
 
     upload.accept(FIRST_IMAGE);
     await settle();
     await user.click(screen.getByRole('button', { name: 'Next' }));
 
+    const createButton = await onReview();
     expect(document.querySelector(`img[src="${FIRST_IMAGE}"]`)).not.toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Create' }));
+    await user.click(createButton);
     await waitFor(() => expect(run).toHaveBeenCalledTimes(1));
     expect(run.mock.calls[0]?.[0]).toMatchObject({ imageUrl: FIRST_IMAGE });
   });

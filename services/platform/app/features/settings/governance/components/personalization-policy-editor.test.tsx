@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { act, render, screen } from '@/tests/utils/render';
+import { act, render, screen, waitFor } from '@/tests/utils/render';
 
 import { PersonalizationPolicyEditor } from './personalization-policy-editor';
 
@@ -176,7 +176,9 @@ describe('PersonalizationPolicyEditor', () => {
       await user.click(toggle);
       // `pending` is cleared in `finally`, so the failed toggle re-derives from
       // the (unchanged) server state rather than sticking at the optimistic value.
-      expect(toggle).toHaveAttribute('aria-checked', 'false');
+      await waitFor(() =>
+        expect(toggle).toHaveAttribute('aria-checked', 'false'),
+      );
     });
   });
 

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { checkAccessibility } from '@/tests/utils/a11y';
-import { render, screen, within } from '@/tests/utils/render';
+import { render, screen, waitFor, within } from '@/tests/utils/render';
 
 import type { ValueMark, ValueMarkKind } from './model';
 import { ValueTree } from './value-tree';
@@ -217,7 +217,9 @@ describe('ValueTree', () => {
     expect(writeText).toHaveBeenLastCalledWith('Fix');
     await user.keyboard('{Control>}{Shift>}C{/Shift}{/Control}');
     expect(writeText).toHaveBeenLastCalledWith('issues[0].title');
-    expect(await screen.findByRole('status')).toHaveTextContent('Copied');
+    await waitFor(() =>
+      expect(screen.getByRole('status')).toHaveTextContent('Copied'),
+    );
     await user.keyboard('{Home}{Meta>}c{/Meta}');
     expect(writeText).toHaveBeenLastCalledWith(
       JSON.stringify([{ title: 'Fix' }], null, 2),

@@ -152,7 +152,7 @@ describe('RestoreVersionDialog', () => {
     const { user } = renderDialog();
     await user.click(screen.getByRole('button', { name: 'Restore' }));
     expect(
-      screen.getByText(
+      await screen.findByText(
         'Ada Lovelace saved v6 while this was open. Restore on top of v6?',
       ),
     ).toBeVisible();
@@ -186,7 +186,7 @@ describe('RestoreVersionDialog', () => {
     const { user } = renderDialog();
     await user.click(screen.getByRole('button', { name: 'Restore' }));
     expect(
-      screen.getByText(
+      await screen.findByText(
         "v2 doesn't pass today's checks, so it can't be restored as it is. Open it, fix what's listed and save a new version.",
       ),
     ).toBeVisible();

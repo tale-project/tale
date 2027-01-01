@@ -326,9 +326,11 @@ describe('the member door on another organization', () => {
       '[auth] Ending the session to sign in again failed',
       expect.any(Error),
     );
-    expect(
-      screen.getByRole('button', { name: RESTRICTED.en.action }),
-    ).toBeEnabled();
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: RESTRICTED.en.action }),
+      ).toBeEnabled(),
+    );
     expect(page.href).toBe(HERE);
   });
 });

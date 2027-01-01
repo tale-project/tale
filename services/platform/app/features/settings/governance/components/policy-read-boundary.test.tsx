@@ -173,7 +173,9 @@ describe('governance policy read safety', () => {
     const retry = screen.getByRole('button', { name: 'Retry' });
     await user.click(retry);
     expect(retry).toHaveFocus();
-    expect(retry).toHaveAttribute('aria-disabled', 'false');
+    await waitFor(() =>
+      expect(retry).toHaveAttribute('aria-disabled', 'false'),
+    );
     expect(screen.getByRole('alert')).toBeInTheDocument();
     expect(screen.queryAllByRole('switch')).toHaveLength(0);
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();

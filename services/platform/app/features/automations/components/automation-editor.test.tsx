@@ -1339,7 +1339,7 @@ describe('AutomationEditor', () => {
     await waitFor(() => {
       expect(onSelectVersion).toHaveBeenLastCalledWith(undefined);
     });
-    expect(versionPicker()).toHaveTextContent('v3');
+    await waitFor(() => expect(versionPicker()).toHaveTextContent('v3'));
   });
 
   it('toggles the last-run overlay from a canvas control', async () => {

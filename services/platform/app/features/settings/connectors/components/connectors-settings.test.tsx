@@ -555,8 +555,12 @@ describe('ConnectorsSettings', () => {
         name: 'CI bot',
         token: 'ghp_supersecret',
       });
+      // The form, and the token typed into it, leave once the credential is
+      // stored.
+      await waitFor(() =>
+        expect(screen.queryByDisplayValue('ghp_supersecret')).toBeNull(),
+      );
       expect(screen.queryByText('ghp_supersecret')).not.toBeInTheDocument();
-      expect(screen.queryByDisplayValue('ghp_supersecret')).toBeNull();
     });
 
     it('asks a per-credential connector for its instance URL', async () => {

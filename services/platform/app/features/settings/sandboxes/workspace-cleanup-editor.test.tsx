@@ -63,6 +63,13 @@ function daysInput() {
   return screen.getByRole('spinbutton', { name: 'Days without use' });
 }
 
+/** Save opens a moment after an edit, once the form has checked the values. */
+async function pressSave(user: ReturnType<typeof render>['user']) {
+  const button = screen.getByRole('button', { name: 'Save' });
+  await waitFor(() => expect(button).toBeEnabled());
+  await user.click(button);
+}
+
 beforeEach(() => {
   state.policy = { isLoading: false, isError: false, data: null };
   query.mockReset().mockImplementation(() => state.policy);
@@ -107,7 +114,7 @@ describe('WorkspaceCleanupEditor', () => {
     await user.clear(daysInput());
     await user.type(daysInput(), '45');
     await user.tab();
-    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await pressSave(user);
     await waitFor(() =>
       expect(save).toHaveBeenCalledWith({
         organizationId: 'org-1',
@@ -123,7 +130,7 @@ describe('WorkspaceCleanupEditor', () => {
     expect(deleteSwitch()).not.toBeChecked();
     expect(daysInput()).toBeDisabled();
     expect(daysInput()).toHaveValue(30);
-    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await pressSave(user);
     await waitFor(() =>
       expect(save).toHaveBeenCalledWith({
         organizationId: 'org-1',
@@ -159,11 +166,15 @@ describe('WorkspaceCleanupEditor', () => {
       await user.type(daysInput(), String(days));
       await user.tab();
       if (accepted) {
-        expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+        await waitFor(() =>
+          expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled(),
+        );
         expect(screen.queryByText(INVALID_DAYS)).not.toBeInTheDocument();
       } else {
-        expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
         expect(await screen.findByText(INVALID_DAYS)).toBeInTheDocument();
+        await waitFor(() =>
+          expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled(),
+        );
       }
     },
   );
@@ -179,7 +190,7 @@ describe('WorkspaceCleanupEditor', () => {
     await user.click(deleteSwitch());
     expect(daysInput()).toHaveValue(30);
     expect(screen.queryByText(INVALID_DAYS)).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await pressSave(user);
     await waitFor(() =>
       expect(save).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -203,7 +214,7 @@ describe('WorkspaceCleanupEditor', () => {
     await user.clear(daysInput());
     await user.type(daysInput(), '60');
     await user.tab();
-    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await pressSave(user);
     await waitFor(() =>
       expect(toast).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -278,7 +289,7 @@ describe('WorkspaceCleanupEditor — disk space and size', () => {
     await user.clear(sizeInput());
     await user.type(sizeInput(), '30');
     await user.tab();
-    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await pressSave(user);
     await waitFor(() =>
       expect(save).toHaveBeenCalledWith({
         organizationId: 'org-1',
@@ -309,7 +320,7 @@ describe('WorkspaceCleanupEditor — disk space and size', () => {
     expect(hoursInput()).toHaveValue(6);
     await user.click(capSwitch());
     expect(sizeInput()).toBeDisabled();
-    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await pressSave(user);
     await waitFor(() =>
       expect(save).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -346,11 +357,15 @@ describe('WorkspaceCleanupEditor — disk space and size', () => {
       await user.type(sizeInput(), String(gib));
       await user.tab();
       if (accepted) {
-        expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+        await waitFor(() =>
+          expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled(),
+        );
         expect(screen.queryByText(INVALID_SIZE)).not.toBeInTheDocument();
       } else {
-        expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
         expect(await screen.findByText(INVALID_SIZE)).toBeInTheDocument();
+        await waitFor(() =>
+          expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled(),
+        );
       }
     },
   );
@@ -367,11 +382,15 @@ describe('WorkspaceCleanupEditor — disk space and size', () => {
       await user.type(hoursInput(), String(hours));
       await user.tab();
       if (accepted) {
-        expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+        await waitFor(() =>
+          expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled(),
+        );
         expect(screen.queryByText(INVALID_HOURS)).not.toBeInTheDocument();
       } else {
-        expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
         expect(await screen.findByText(INVALID_HOURS)).toBeInTheDocument();
+        await waitFor(() =>
+          expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled(),
+        );
       }
     },
   );

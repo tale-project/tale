@@ -383,17 +383,19 @@ describe('editing a project’s dispatch', () => {
         t('dispatch.editor.validation.wholeNumber', { min: 1, max: 500 }),
       ),
     ).toBeInTheDocument();
+    // A field the person left says so at once, the others when Save has
+    // checked them all.
     expect(
-      dialog.getByText(t('dispatch.editor.validation.key')),
+      await dialog.findByText(t('dispatch.editor.validation.key')),
     ).toBeInTheDocument();
     expect(
-      dialog.getByText(t('dispatch.editor.validation.roleAgent')),
+      await dialog.findByText(t('dispatch.editor.validation.roleAgent')),
     ).toBeInTheDocument();
     expect(
-      dialog.getByText(t('dispatch.editor.validation.roleTask')),
+      await dialog.findByText(t('dispatch.editor.validation.roleTask')),
     ).toBeInTheDocument();
     expect(
-      dialog.getByText(
+      await dialog.findByText(
         tAutomations('trigger.cronInvalidReason', {
           reason: tAutomations('trigger.cronProblems.outOfRange', {
             field: tAutomations('trigger.cronFields.minute'),

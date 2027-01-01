@@ -70,6 +70,16 @@ function renderDialog(strict = false) {
   return { ...rendered, client, onClose, setExternalOpen };
 }
 
+// From Basics to Create. A step opens a moment after Next, once the form has
+// checked the one before it: only Pricing asks for a price, and only Review
+// offers Create.
+async function createFromBasics(user: ReturnType<typeof renderDialog>['user']) {
+  await user.click(screen.getByRole('button', { name: 'Next' }));
+  await screen.findByLabelText(/^Price/);
+  await user.click(screen.getByRole('button', { name: 'Next' }));
+  await user.click(await screen.findByRole('button', { name: 'Create' }));
+}
+
 async function submitWizard(user: ReturnType<typeof renderDialog>['user']) {
   await user.type(
     screen.getByLabelText('Product name'),
@@ -79,9 +89,7 @@ async function submitWizard(user: ReturnType<typeof renderDialog>['user']) {
     screen.getByLabelText('Description', { exact: false }),
     'Original description',
   );
-  await user.click(screen.getByRole('button', { name: 'Next' }));
-  await user.click(screen.getByRole('button', { name: 'Next' }));
-  await user.click(screen.getByRole('button', { name: 'Create' }));
+  await createFromBasics(user);
 }
 
 describe('Product Create pending lifecycle', () => {
@@ -214,9 +222,7 @@ describe('Product Create pending lifecycle', () => {
     await user.type(name, 'Repaired product draft');
     expect(client.isMutating()).toBe(0);
     expect(onClose).not.toHaveBeenCalled();
-    await user.click(screen.getByRole('button', { name: 'Next' }));
-    await user.click(screen.getByRole('button', { name: 'Next' }));
-    await user.click(screen.getByRole('button', { name: 'Create' }));
+    await createFromBasics(user);
     await waitFor(() => expect(client.isMutating()).toBe(1));
     expect(run).toHaveBeenCalledTimes(2);
     expect(run.mock.calls[1]?.[0]).toMatchObject({

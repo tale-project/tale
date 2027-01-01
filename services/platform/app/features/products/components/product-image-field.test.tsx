@@ -68,7 +68,7 @@ describe('ProductImageField upload refusals', () => {
       }),
     );
     expect(
-      screen.getByText('Image upload failed. Try again.'),
+      await screen.findByText('Image upload failed. Try again.'),
     ).toBeInTheDocument();
   });
 

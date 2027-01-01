@@ -296,8 +296,12 @@ describe('DocsSearchDialog', () => {
     await waitFor(() => {
       expect(listbox.scrollTop).toBe(0);
     });
-    const options = screen.getAllByRole('option');
-    expect(options[0]).toHaveAttribute('aria-selected', 'true');
+    await waitFor(() =>
+      expect(screen.getAllByRole('option')[0]).toHaveAttribute(
+        'aria-selected',
+        'true',
+      ),
+    );
   });
 
   it('navigates rows in DOM (visual) order when sections interleave by score', async () => {

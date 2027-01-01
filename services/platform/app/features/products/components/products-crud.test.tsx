@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { checkAccessibility } from '@/tests/utils/a11y';
-import { render, screen, within } from '@/tests/utils/render';
+import { render, screen, waitFor, within } from '@/tests/utils/render';
 
 // Migrated from the knowledge E2E "creates, edits and deletes a products
 // entity". That spec drove three pure client-side flows against the shared
@@ -104,17 +104,20 @@ describe('Product create wizard', () => {
     );
     expect(next()).toBeEnabled();
 
-    // basics -> pricing
+    // basics -> pricing, a moment after the click: once the form has checked
+    // the step.
     await user.click(next());
     // The pricing step exposes the Price field; the review step doesn't.
     // `required={false}` appends a muted "(optional)" into the accessible name.
-    expect(within(dialog).getByLabelText(/Price/)).toBeInTheDocument();
+    expect(await within(dialog).findByLabelText(/Price/)).toBeInTheDocument();
 
     // pricing -> review
     await user.click(next());
     // The review step echoes the typed name; the wizard footer now shows
     // "Create" in place of "Next".
-    const create = within(dialog).getByRole('button', { name: 'Create' });
+    const create = await within(dialog).findByRole('button', {
+      name: 'Create',
+    });
     expect(create).toBeInTheDocument();
     expect(within(dialog).getAllByText('Acme Widget').length).toBeGreaterThan(
       0,
@@ -123,11 +126,11 @@ describe('Product create wizard', () => {
     await user.click(create);
 
     // Create mutation fires with the trimmed name; success closes the dialog.
-    expect(mockCreate).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(1));
     expect(mockCreate).toHaveBeenCalledWith(
       expect.objectContaining({ organizationId: 'org-1', name: 'Acme Widget' }),
     );
-    expect(onClose).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
   });
 
   it('renders nothing while closed', () => {
@@ -158,7 +161,7 @@ describe('Product row actions: edit', () => {
     await user.type(nameField, 'Acme Widget edited');
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
 
-    expect(mockUpdate).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(mockUpdate).toHaveBeenCalledTimes(1));
     expect(mockUpdate).toHaveBeenCalledWith(
       expect.objectContaining({
         productId: 'product-1',

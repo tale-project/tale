@@ -500,7 +500,7 @@ describe('TaskSubjectPanel', () => {
       taskId: 'task_1',
       body: '[@Document verification desk](mention:automation/document-verify-desk) Check the last document.',
     });
-    await user.click(screen.getByRole('button', { name: 'Approve' }));
+    await user.click(await screen.findByRole('button', { name: 'Approve' }));
     expect(mocks.updateStatus).toHaveBeenCalledExactlyOnceWith({
       taskId: 'task_1',
       status: 'done',

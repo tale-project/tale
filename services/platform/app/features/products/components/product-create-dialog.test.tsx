@@ -76,18 +76,31 @@ function renderDialog() {
   );
 }
 
-// Walk the 3-step wizard (Basics → Pricing → Review) and click Create.
-async function submitWizard(user: ReturnType<typeof renderDialog>['user']) {
+// Names the product and goes on to Pricing. A step opens a moment after Next,
+// once the form has checked the one before it.
+async function toPricing(user: ReturnType<typeof renderDialog>['user']) {
   await user.type(
     screen.getByLabelText('products.edit.labels.name', { exact: false }),
     'Widget',
   );
-  // Next (Basics → Pricing), Next (Pricing → Review), then Create on Review.
   await user.click(screen.getByRole('button', { name: 'common.actions.next' }));
+  await screen.findByLabelText('products.edit.labels.price', { exact: false });
+}
+
+// Goes on from Pricing to Review and clicks Create there.
+async function createFromPricing(
+  user: ReturnType<typeof renderDialog>['user'],
+) {
   await user.click(screen.getByRole('button', { name: 'common.actions.next' }));
   await user.click(
-    screen.getByRole('button', { name: 'common.actions.create' }),
+    await screen.findByRole('button', { name: 'common.actions.create' }),
   );
+}
+
+// Walk the 3-step wizard (Basics → Pricing → Review) and click Create.
+async function submitWizard(user: ReturnType<typeof renderDialog>['user']) {
+  await toPricing(user);
+  await createFromPricing(user);
 }
 
 describe('ProductCreateDialog', () => {
@@ -170,13 +183,7 @@ describe('ProductCreateDialog', () => {
     });
 
     const { user } = renderDialog();
-    await user.type(
-      screen.getByLabelText('products.edit.labels.name', { exact: false }),
-      'Widget',
-    );
-    await user.click(
-      screen.getByRole('button', { name: 'common.actions.next' }),
-    );
+    await toPricing(user);
     const currency = screen.getByLabelText('products.edit.labels.currency', {
       exact: false,
     });
@@ -198,12 +205,7 @@ describe('ProductCreateDialog', () => {
     });
     await user.clear(again);
     await user.type(again, 'eur');
-    await user.click(
-      screen.getByRole('button', { name: 'common.actions.next' }),
-    );
-    await user.click(
-      screen.getByRole('button', { name: 'common.actions.create' }),
-    );
+    await createFromPricing(user);
     await waitFor(() => {
       expect(mockMutate).toHaveBeenCalledTimes(1);
     });
@@ -215,16 +217,6 @@ describe('ProductCreateDialog — price and stock', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
-
-  async function toPricing(user: ReturnType<typeof renderDialog>['user']) {
-    await user.type(
-      screen.getByLabelText('products.edit.labels.name', { exact: false }),
-      'Widget',
-    );
-    await user.click(
-      screen.getByRole('button', { name: 'common.actions.next' }),
-    );
-  }
 
   // A negative price and stock used to reach Review and be created; an
   // amount past the safe range failed after Create as a bare toast.
@@ -270,12 +262,7 @@ describe('ProductCreateDialog — price and stock', () => {
       screen.getByLabelText('products.edit.labels.stock', { exact: false }),
       '3',
     );
-    await user.click(
-      screen.getByRole('button', { name: 'common.actions.next' }),
-    );
-    await user.click(
-      screen.getByRole('button', { name: 'common.actions.create' }),
-    );
+    await createFromPricing(user);
     await waitFor(() => expect(mockMutate).toHaveBeenCalledTimes(1));
     expect(mockMutate.mock.calls[0]?.[0]).toMatchObject({
       price: 12.5,
@@ -403,12 +390,10 @@ describe('ProductCreateDialog — pasted image URL', () => {
     });
     const { user } = renderDialog();
     await pasteImageUrl(user, ' https://cdn.example.com/cat.png ');
-    await user.click(
-      screen.getByRole('button', { name: 'common.actions.next' }),
-    );
-    await user.click(
-      screen.getByRole('button', { name: 'common.actions.create' }),
-    );
+    await screen.findByLabelText('products.edit.labels.price', {
+      exact: false,
+    });
+    await createFromPricing(user);
 
     await waitFor(() => {
       expect(mockMutate).toHaveBeenCalledTimes(1);

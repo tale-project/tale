@@ -634,7 +634,7 @@ describe('TemplateCatalogDialog', { timeout: 30_000 }, () => {
 
     const name = screen.getByRole('textbox', { name: /^Name/ });
     await waitFor(() => expect(name).toHaveFocus());
-    expect(name).toBeInvalid();
+    await waitFor(() => expect(name).toBeInvalid());
   });
 
   it('shows a webhook template its address once, then opens the automation', async () => {

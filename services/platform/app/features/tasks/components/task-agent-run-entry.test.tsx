@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { cloneElement } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -295,7 +295,11 @@ describe('TaskAgentRunEntry', () => {
             : 'agentRun.automationUnavailable',
         variant: 'destructive',
       });
-      expect(screen.getByRole('button', { name: 'Start agent' })).toBeEnabled();
+      await waitFor(() =>
+        expect(
+          screen.getByRole('button', { name: 'Start agent' }),
+        ).toBeEnabled(),
+      );
     },
   );
   // A refused cancel said the run "could not start"; it names the cancel.
@@ -673,8 +677,15 @@ describe('TaskAgentRunEntry with a missing agent', () => {
       />,
     );
 
+    /** Retries the run; the button is back once the last start is refused. */
+    const retry = async () => {
+      const button = await screen.findByRole('button', { name: 'Retry' });
+      await waitFor(() => expect(button).toBeEnabled());
+      await user.click(button);
+    };
+
     startRun.mockResolvedValueOnce({ started: false, reason: 'agent_missing' });
-    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    await retry();
     expect(toast).toHaveBeenLastCalledWith({
       title: 'The assigned agent no longer exists.',
       variant: 'destructive',
@@ -685,7 +696,7 @@ describe('TaskAgentRunEntry with a missing agent', () => {
       started: false,
       reason: 'agent_out_of_reach',
     });
-    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    await retry();
     expect(toast).toHaveBeenLastCalledWith({
       title: 'The assigned agent’s dispatch no longer serves this board.',
       variant: 'destructive',
@@ -695,14 +706,14 @@ describe('TaskAgentRunEntry with a missing agent', () => {
       started: false,
       reason: 'no_agent_assignee',
     });
-    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    await retry();
     expect(toast).toHaveBeenLastCalledWith({
       title: 'No agent is assigned to this task.',
       variant: 'destructive',
     });
 
     startRun.mockResolvedValueOnce({ started: false, reason: 'capacity' });
-    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    await retry();
     expect(toast).toHaveBeenLastCalledWith({
       title: 'The agent run could not start.',
       variant: 'destructive',

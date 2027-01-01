@@ -35,6 +35,13 @@ vi.mock('@/app/features/settings/governance/hooks/queries', async () => {
   return { usePasswordPolicy: () => DEFAULT_PASSWORD_POLICY };
 });
 
+/** Save opens a moment after an edit, once the form has checked the values. */
+async function pressSave(user: ReturnType<typeof render>['user']) {
+  const save = screen.getByRole('button', { name: 'Save' });
+  await waitFor(() => expect(save).toBeEnabled());
+  await user.click(save);
+}
+
 function renderDialog(
   memberOverrides: Partial<
     NonNullable<Parameters<typeof EditMemberDialog>[0]['member']>
@@ -128,7 +135,7 @@ describe('EditMemberDialog name validation', () => {
 
       await user.clear(input);
       await user.type(input, 'Bob');
-      await user.click(screen.getByRole('button', { name: 'Save' }));
+      await pressSave(user);
       await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
       expect(updateNameMock).toHaveBeenCalledExactlyOnceWith({
         memberId: 'member-1',
@@ -208,7 +215,7 @@ describe('EditMemberDialog unrelated edits with legacy names', () => {
       const roleSelect = screen.getByRole('combobox', { name: 'Role' });
       await user.click(roleSelect);
       await user.click(screen.getByRole('option', { name: role }));
-      await user.click(screen.getByRole('button', { name: 'Save' }));
+      await pressSave(user);
 
       await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
       expect(updateRoleMock).toHaveBeenCalledExactlyOnceWith({
@@ -230,7 +237,7 @@ describe('EditMemberDialog unrelated edits with legacy names', () => {
         screen.getByRole('checkbox', { name: /Update password/i }),
       );
       await user.type(screen.getByLabelText('Password'), 'ValidPassword1!');
-      await user.click(screen.getByRole('button', { name: 'Save' }));
+      await pressSave(user);
 
       await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
       expect(setPasswordMock).toHaveBeenCalledExactlyOnceWith({

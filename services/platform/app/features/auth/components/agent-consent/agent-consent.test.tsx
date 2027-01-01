@@ -740,7 +740,9 @@ describe('connecting [AGCONN-R22]', () => {
     h.consent.mockResolvedValueOnce({ data: {}, error: null });
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(h.consent).toHaveBeenCalledTimes(2));
-    expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled(),
+    );
   });
 });
 

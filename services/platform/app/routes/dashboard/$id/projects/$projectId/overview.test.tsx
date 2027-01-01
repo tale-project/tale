@@ -278,7 +278,7 @@ describe('project overview navigation identity', () => {
     expect(router.state.location.pathname).toContain('/org-2/');
     await screen.findByDisplayValue('Project A');
     expect(descriptionField()).toHaveValue('A description');
-    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    expect(await screen.findByRole('button', { name: 'Save' })).toBeDisabled();
     expect(updateIdentity).not.toHaveBeenCalled();
   });
 });

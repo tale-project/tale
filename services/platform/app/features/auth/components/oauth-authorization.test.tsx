@@ -192,9 +192,11 @@ describe('native identity consent', () => {
         await screen.findByRole('button', { name: 'Try again' }),
       );
 
-      expect(
-        await screen.findByRole('button', { name: 'Allow and continue' }),
-      ).toBeEnabled();
+      await waitFor(() =>
+        expect(
+          screen.getByRole('button', { name: 'Allow and continue' }),
+        ).toBeEnabled(),
+      );
       expect(screen.getByText('staff@example.test')).toBeVisible();
     });
 

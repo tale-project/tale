@@ -347,8 +347,10 @@ describe('Textarea', () => {
         screen.getByRole('button', { name: 'Copy Private key' }),
       );
       expect(await navigator.clipboard.readText()).toBe('line one\nline two');
-      expect(screen.getByRole('status')).toHaveTextContent(
-        'Private key copied',
+      await waitFor(() =>
+        expect(screen.getByRole('status')).toHaveTextContent(
+          'Private key copied',
+        ),
       );
       expect(
         screen.getByRole('button', { name: 'Show value' }),

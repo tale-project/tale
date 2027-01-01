@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { checkAccessibility } from '@/tests/utils/a11y';
-import { fireEvent, render, screen } from '@/tests/utils/render';
+import { fireEvent, render, screen, waitFor } from '@/tests/utils/render';
 
 import { useAssignableActors } from '../hooks/use-actor-directory';
 import type { TaskDoc } from '../lib/display';
@@ -219,7 +219,11 @@ describe('TasksList keyboard access', () => {
       expect(fireEvent.keyUp(current, { key: ' ' })).toBe(false);
     }
     await user.keyboard('{Escape}');
-    expect(screen.getAllByRole('button', { name: task.title })).toHaveLength(1);
+    await waitFor(() =>
+      expect(screen.getAllByRole('button', { name: task.title })).toHaveLength(
+        1,
+      ),
+    );
     expect(onOpenTask).not.toHaveBeenCalled();
   });
 

@@ -326,6 +326,11 @@ describe.each(['delete', 'archive'] as const)('%s recovery', (action) => {
       expect(operate.mock.calls.map(([id]) => id)).toEqual(['alpha', 'bravo']);
       expect(screen.getByLabelText('Unselected Charlie')).not.toBeChecked();
       if (outcome !== 'success') {
+        // The dialog lists the failures, and the selection narrows to them, a
+        // moment after the toast.
+        const alert = await within(screen.getByRole('dialog')).findByRole(
+          'alert',
+        );
         expect(onClear).not.toHaveBeenCalled();
         expect(onComplete).not.toHaveBeenCalled();
         expect(screen.getByLabelText('Selected Bravo')).toBeChecked();
@@ -333,7 +338,6 @@ describe.each(['delete', 'archive'] as const)('%s recovery', (action) => {
         if (outcome === 'refused')
           expect(screen.getByLabelText('Selected Alpha')).toBeChecked();
         else expect(screen.getByLabelText('Selected Alpha')).not.toBeChecked();
-        const alert = within(screen.getByRole('dialog')).getByRole('alert');
         expect(within(alert).getByText('Not allowed')).toBeInTheDocument();
         expect(within(alert).getByText('Selected Bravo')).toBeInTheDocument();
         if (outcome === 'mixed')

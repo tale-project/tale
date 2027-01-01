@@ -1,7 +1,7 @@
 import { afterEach, describe, it, expect, vi } from 'vitest';
 
 import { checkAccessibility } from '@/tests/utils/a11y';
-import { render, screen } from '@/tests/utils/render';
+import { render, screen, waitFor } from '@/tests/utils/render';
 
 import { CopyableField, CopyableText } from './copyable-field';
 
@@ -98,7 +98,9 @@ describe('CopyableField of a secret', () => {
     );
     await user.click(screen.getByRole('button', { name: 'Copy' }));
     expect(await navigator.clipboard.readText()).toBe(PASSWORD);
-    expect(screen.getByRole('status')).toHaveTextContent('Password copied');
+    await waitFor(() =>
+      expect(screen.getByRole('status')).toHaveTextContent('Password copied'),
+    );
     expect(document.body.innerHTML).not.toContain(PASSWORD);
     expect(screen.getByRole('button', { name: 'Show value' })).toHaveAttribute(
       'aria-pressed',
@@ -109,7 +111,9 @@ describe('CopyableField of a secret', () => {
   it('says "Copied" unless told otherwise', async () => {
     const { user } = render(<CopyableField masked value="abc" />);
     await user.click(screen.getByRole('button', { name: 'Copy' }));
-    expect(screen.getByRole('status')).toHaveTextContent('Copied');
+    await waitFor(() =>
+      expect(screen.getByRole('status')).toHaveTextContent('Copied'),
+    );
   });
 
   it('does not say it copied when the browser refused', async () => {
@@ -229,8 +233,10 @@ describe('CopyableField of a secret', () => {
       screen.getByRole('button', { name: 'Copy Security answer' }),
     );
     expect(await navigator.clipboard.readText()).toBe(long);
-    expect(screen.getByRole('status')).toHaveTextContent(
-      'Security answer copied',
+    await waitFor(() =>
+      expect(screen.getByRole('status')).toHaveTextContent(
+        'Security answer copied',
+      ),
     );
     // The pill is not a button named by what it holds.
     expect(screen.getAllByRole('button')).toHaveLength(1);

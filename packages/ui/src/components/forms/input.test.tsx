@@ -619,7 +619,9 @@ describe('Input', () => {
       );
       expect(screen.getByRole('status')).toBeEmptyDOMElement();
       await user.click(screen.getByRole('button', { name: 'Copy' }));
-      expect(screen.getByRole('status')).toHaveTextContent('Copied');
+      await waitFor(() =>
+        expect(screen.getByRole('status')).toHaveTextContent('Copied'),
+      );
 
       rerender(
         <Input
@@ -630,7 +632,9 @@ describe('Input', () => {
         />,
       );
       await user.click(screen.getByRole('button', { name: 'Copy' }));
-      expect(screen.getByRole('status')).toHaveTextContent('Token copied');
+      await waitFor(() =>
+        expect(screen.getByRole('status')).toHaveTextContent('Token copied'),
+      );
     });
 
     it('does not say it copied when the browser refused', async () => {

@@ -169,8 +169,10 @@ describe('TriggerDeployNotice', () => {
         input: { owner: 'acme', repo: 'web' },
       },
     });
-    expect(await screen.findByRole('status')).toHaveTextContent(
-      'The trigger is on.',
+    await waitFor(() =>
+      expect(screen.getByRole('status')).toHaveTextContent(
+        'The trigger is on.',
+      ),
     );
     expect(
       screen.queryByRole('button', { name: 'Turn on the trigger' }),

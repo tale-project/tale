@@ -297,8 +297,8 @@ describe('Save sends the version it was made from [BRAND-R3]', () => {
         expect.objectContaining({ description: "Couldn't update branding" }),
       ),
     );
+    await waitFor(() => expect(saveButton()).toBeEnabled());
     expect(accentField()).toHaveValue('224466');
-    expect(saveButton()).toBeEnabled();
   });
 });
 

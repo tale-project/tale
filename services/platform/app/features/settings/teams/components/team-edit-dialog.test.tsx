@@ -145,9 +145,9 @@ describe('TeamEditDialog', () => {
     await waitFor(() =>
       expect(authClient.organization.updateTeam).toHaveBeenCalledTimes(1),
     );
+    await waitFor(() => expect(name).toHaveAttribute('readonly'));
     expect(name).toHaveFocus();
     expect(name).not.toBeDisabled();
-    expect(name).toHaveAttribute('readonly');
     await user.keyboard('Later unsaved draft');
     expect(name).toHaveValue('First draft');
     await act(async () =>
@@ -208,7 +208,7 @@ describe('TeamEditDialog', () => {
     await waitFor(() =>
       expect(authClient.organization.updateTeam).toHaveBeenCalledTimes(1),
     );
-    expect(member).toBeDisabled();
+    await waitFor(() => expect(member).toBeDisabled());
     expect(name).toHaveAttribute('readonly');
     expect(addMember).not.toHaveBeenCalled();
     await act(async () => rename.resolve({ data: null, error: null }));
@@ -279,10 +279,10 @@ describe('TeamEditDialog', () => {
       });
       expect(onOpenChange).not.toHaveBeenCalled();
       if (attemptLaterEdits) {
+        await waitFor(() => expect(name).toHaveAttribute('readonly'));
         await user.type(name, 'Later unsaved draft');
         await user.click(screen.getByRole('button', { name: 'Add user-b' }));
         expect(name).not.toBeDisabled();
-        expect(name).toHaveAttribute('readonly');
         expect(name).toHaveValue('First draft');
         expect(
           screen.getByRole('button', { name: 'Add user-b' }),

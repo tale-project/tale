@@ -590,10 +590,12 @@ describe('OneDriveImportDialog', () => {
         }),
       ),
     );
-    expect(onOpenChange).not.toHaveBeenCalled();
     expect(
-      screen.getByRole('button', { name: /documents\.onedrive\.importItems/ }),
+      await screen.findByRole('button', {
+        name: /documents\.onedrive\.importItems/,
+      }),
     ).toBeInTheDocument();
+    expect(onOpenChange).not.toHaveBeenCalled();
     expect(deps.upsertSyncConfig).not.toHaveBeenCalled();
     expect(deps.createDocument).not.toHaveBeenCalled();
   });

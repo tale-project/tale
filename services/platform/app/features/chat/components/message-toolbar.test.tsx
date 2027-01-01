@@ -134,7 +134,11 @@ describe('MessageToolbar feedback', () => {
         'Wrong tone',
       ),
     );
-    expect(screen.queryByPlaceholderText('What could be improved?')).toBeNull();
+    await waitFor(() =>
+      expect(
+        screen.queryByPlaceholderText('What could be improved?'),
+      ).toBeNull(),
+    );
   });
 
   it('latches from the server-provided rating', () => {

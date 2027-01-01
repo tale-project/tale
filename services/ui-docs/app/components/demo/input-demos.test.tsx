@@ -1,5 +1,5 @@
 import { TooltipProvider } from '@tale/ui/tooltip';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactElement } from 'react';
 import { describe, expect, it } from 'vitest';
@@ -57,11 +57,13 @@ describe('the secret example of the Input page', () => {
 
     await user.click(screen.getByRole('button', { name: 'Copy card number' }));
     expect(await navigator.clipboard.readText()).toBe('0000 1111 2222 3333');
-    expect(
-      screen
-        .getAllByRole('status')
-        .some((status) => status.textContent === 'Card number copied'),
-    ).toBe(true);
+    await waitFor(() =>
+      expect(
+        screen
+          .getAllByRole('status')
+          .some((status) => status.textContent === 'Card number copied'),
+      ).toBe(true),
+    );
     // Copying did not show it.
     expect(card).toHaveAttribute('type', 'password');
   });

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { checkAccessibility } from '@/tests/utils/a11y';
-import { render, screen, within } from '@/tests/utils/render';
+import { render, screen, waitFor, within } from '@/tests/utils/render';
 
 import { GrantCompetenceDialog } from './grant-competence-dialog';
 
@@ -85,6 +85,13 @@ async function choose(
   await user.click(await screen.findByRole('option', { name: option }));
 }
 
+/** Grant opens a moment after the last choice, once the dialog has taken it. */
+async function pressGrant(user: ReturnType<typeof renderDialog>['user']) {
+  const grant = screen.getByRole('button', { name: 'Grant' });
+  await waitFor(() => expect(grant).toBeEnabled());
+  await user.click(grant);
+}
+
 describe('GrantCompetenceDialog', () => {
   it('grants a platform capability that never expires', async () => {
     state.grant.mockResolvedValue({ recordId: 'record-a' });
@@ -94,10 +101,13 @@ describe('GrantCompetenceDialog', () => {
     await choose(user, 'Competence', 'Act for another member tale:rest.act-as');
     // The chosen capability explains itself under the field.
     expect(
-      screen.getByText(/so the record shows that person instead of the key/),
+      await screen.findByText(
+        /so the record shows that person instead of the key/,
+      ),
     ).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Grant' }));
+    await pressGrant(user);
 
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
     expect(state.grant).toHaveBeenCalledWith({
       organizationId: 'org-a',
       userId: 'user-worker',
@@ -106,7 +116,6 @@ describe('GrantCompetenceDialog', () => {
     expect(state.toast).toHaveBeenCalledWith(
       expect.objectContaining({ title: 'Competence granted' }),
     );
-    expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
   it('grants a named qualification with an expiry and evidence', async () => {
@@ -130,10 +139,10 @@ describe('GrantCompetenceDialog', () => {
       'Certified 2026',
     );
     const before = Date.now();
-    await user.click(screen.getByRole('button', { name: 'Grant' }));
+    await pressGrant(user);
+    await waitFor(() => expect(state.grant).toHaveBeenCalledTimes(1));
     const after = Date.now();
 
-    expect(state.grant).toHaveBeenCalledTimes(1);
     const args = state.grant.mock.calls[0]![0] as Record<string, unknown>;
     expect(args).toMatchObject({
       userId: 'user-reviewer',
@@ -175,11 +184,13 @@ describe('GrantCompetenceDialog', () => {
 
     await choose(user, 'Member', 'Integration Worker worker@example.com');
     await choose(user, 'Competence', 'Act for another member tale:rest.act-as');
-    await user.click(screen.getByRole('button', { name: 'Grant' }));
+    await pressGrant(user);
 
     const dialog = screen.getByRole('dialog');
     expect(
-      within(dialog).getByText(/This member already holds this competence/),
+      await within(dialog).findByText(
+        /This member already holds this competence/,
+      ),
     ).toBeInTheDocument();
     expect(onOpenChange).not.toHaveBeenCalledWith(false);
 
@@ -188,9 +199,11 @@ describe('GrantCompetenceDialog', () => {
       'Competence',
       'Export notifications tale:notifications.export',
     );
-    expect(
-      within(dialog).queryByText(/This member already holds this competence/),
-    ).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        within(dialog).queryByText(/This member already holds this competence/),
+      ).not.toBeInTheDocument(),
+    );
   });
 
   it('passes an axe audit when open', async () => {

@@ -551,7 +551,7 @@ describe('ApiKeyCreateDialog', () => {
           owner: { kind: 'organization', role: 'developer' },
         }),
       );
-      expect(screen.getByText('New API key')).toBeInTheDocument();
+      expect(await screen.findByText('New API key')).toBeInTheDocument();
     });
 
     it('offers a team’s key no admin role, and falls back to Member [APIKEY-R4]', async () => {
@@ -598,10 +598,12 @@ describe('ApiKeyCreateDialog', () => {
       await user.click(screen.getByRole('button', { name: /^Member/ }));
       await user.keyboard('{Escape}');
       // The refusal, and beside it why Ines was not there to pick.
-      expect(
-        document.getElementById('api-key-member'),
-      ).toHaveAccessibleDescription(
-        'Choose whom the key belongs to. Only members whose role is below yours are listed. A key acts as its member, so it is never made for someone at or above your role.',
+      await waitFor(() =>
+        expect(
+          document.getElementById('api-key-member'),
+        ).toHaveAccessibleDescription(
+          'Choose whom the key belongs to. Only members whose role is below yours are listed. A key acts as its member, so it is never made for someone at or above your role.',
+        ),
       );
     });
 

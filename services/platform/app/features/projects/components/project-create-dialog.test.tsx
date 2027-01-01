@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { checkAccessibility } from '@/tests/utils/a11y';
-import { render, screen, within } from '@/tests/utils/render';
+import { render, screen, waitFor, within } from '@/tests/utils/render';
 
 import { ProjectCreateDialog } from './project-create-dialog';
 
@@ -136,13 +136,16 @@ describe('ProjectCreateDialog', () => {
       'Launch',
     );
     await user.click(screen.getByRole('button', { name: 'Create project' }));
-    expect(mockCreateProject).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(mockCreateProject).toHaveBeenCalledTimes(1));
     expect(mockCreateProject.mock.calls[0]?.[0]).not.toHaveProperty('icon');
     expect(mockCreateProject.mock.calls[0]?.[0]).not.toHaveProperty('color');
 
-    await user.click(
-      screen.getByRole('button', { name: /Change icon and color/ }),
-    );
+    // Locked while the create runs, like the rest of the form.
+    const iconAndColor = screen.getByRole('button', {
+      name: /Change icon and color/,
+    });
+    await waitFor(() => expect(iconAndColor).toBeEnabled());
+    await user.click(iconAndColor);
     await user.click(
       within(
         await screen.findByRole('radiogroup', { name: 'Color' }),
@@ -157,8 +160,10 @@ describe('ProjectCreateDialog', () => {
     await user.keyboard('{Escape}');
     await user.click(screen.getByRole('button', { name: 'Create project' }));
 
-    expect(mockCreateProject).toHaveBeenLastCalledWith(
-      expect.objectContaining({ icon: 'Rocket', color: 'teal' }),
+    await waitFor(() =>
+      expect(mockCreateProject).toHaveBeenLastCalledWith(
+        expect.objectContaining({ icon: 'Rocket', color: 'teal' }),
+      ),
     );
   });
 });

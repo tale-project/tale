@@ -87,12 +87,16 @@ describe('product stock over the real write path', () => {
         within(dialog).getByLabelText(/^Product name/),
         'Audit widget',
       );
+      // A step opens a moment after Next, once the form has checked the one
+      // before it.
       await user.click(within(dialog).getByRole('button', { name: 'Next' }));
-      fireEvent.change(within(dialog).getByLabelText(/^Stock/), {
+      fireEvent.change(await within(dialog).findByLabelText(/^Stock/), {
         target: { value: entered },
       });
       await user.click(within(dialog).getByRole('button', { name: 'Next' }));
-      await user.click(within(dialog).getByRole('button', { name: 'Create' }));
+      await user.click(
+        await within(dialog).findByRole('button', { name: 'Create' }),
+      );
 
       await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
       expect(sent).toEqual([

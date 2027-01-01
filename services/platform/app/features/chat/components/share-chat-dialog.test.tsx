@@ -246,7 +246,7 @@ describe('ShareChatDialog — sharing and revoking', () => {
     expect(backend.row.isShared).toBe(false);
 
     backend.control.shareRefused = false;
-    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    await user.click(await screen.findByRole('button', { name: 'Try again' }));
     await waitFor(() => expect(copyLinkButton()).toBeInTheDocument());
     expect(copyLinkButton()).toHaveTextContent(
       'http://localhost:3000/dashboard/org-1/chat/shared/tok-new',
@@ -271,7 +271,7 @@ describe('ShareChatDialog — sharing and revoking', () => {
         variant: 'destructive',
       }),
     );
-    expect(organizationLink()).toBeChecked();
+    await waitFor(() => expect(organizationLink()).toBeChecked());
     expect(keepPrivate()).not.toBeChecked();
     expect(backend.row.isShared).toBe(true);
     expect(copyLinkButton()).toBeVisible();
@@ -370,7 +370,7 @@ describe('ShareChatDialog — the access picker from the keyboard (#3719)', () =
         variant: 'destructive',
       }),
     );
-    expect(organizationLink()).toBeChecked();
+    await waitFor(() => expect(organizationLink()).toBeChecked());
     expect(keepPrivate()).toHaveFocus();
 
     // Space on the focused option tries again, and this time it lands.

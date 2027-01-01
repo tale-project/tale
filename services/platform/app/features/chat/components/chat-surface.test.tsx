@@ -771,10 +771,15 @@ describe('ChatSurface when the backend is live and a model is listed', () => {
       );
       const request = start.mock.calls[0]?.[0];
       expect(request.attachments ?? []).toEqual(expectedAttachments);
-      const pending = vi
-        .mocked(useThreadView)
-        .mock.calls.map((call) => call[2])
-        .find((send) => send?.threadId === 't-edit');
+      // The thread shows the edited message while it is on its way.
+      const pending = await waitFor(() => {
+        const send = vi
+          .mocked(useThreadView)
+          .mock.calls.map((call) => call[2])
+          .find((shown) => shown?.threadId === 't-edit');
+        expect(send).toBeDefined();
+        return send;
+      });
       expect(pending?.attachments ?? []).toEqual(expectedAttachments);
       expect(rows[0]?.parts).toEqual([
         { type: 'text', text: 'Read this audit' },
