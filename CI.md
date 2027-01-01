@@ -1057,6 +1057,11 @@ morning adds a comment to it. A workflow that gets a schedule needs a line in it
 landing on `main` ended red, and when the image of its own machine is two weeks old or lacks 200
 packages of `main`.
 
+The forge reads the schedules again with every landing, but only if git calls the landed commit `main`.
+While the branch of the pull request stands on the same commit, git may choose that name instead. Then
+the schedules stay as they were, on the commit of the landing before, until the next one. So let the merge
+delete the branch.
+
 **No job waits twice.** The forge hands out what waits by the time it became ready, so a job that
 waited for another one goes to the end of the queue, behind every job of every other push. A job that
 only looks at others, or only decides whether they run, costs a push that wait once more. Together
