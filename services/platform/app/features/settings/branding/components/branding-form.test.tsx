@@ -106,6 +106,7 @@ vi.mock('./image-upload-field', () => ({
     onUpload: (filename: string, file: File) => void;
   }) => (
     <button
+      type="button"
       data-testid={`upload-${props.imageType}`}
       onClick={() => {
         props.onWritten?.({ hash: `h-${props.imageType}`, previousHash: null });
