@@ -106,7 +106,7 @@ import {
   withdrawWaitingAgentRunInTx,
 } from './agent-runs.ts';
 import { assertAutomationForTask } from './automation-access.ts';
-import { openTaskBlockerIds } from './dependencies.ts';
+import { openTaskBlockerIds, tasksWaitingFor } from './dependencies.ts';
 import { heldGateNamingLabel } from './dispatch-gates.ts';
 import { agentReachesProject } from './dispatch-reach.ts';
 import { TaskError } from './errors.ts';
@@ -3615,41 +3615,74 @@ export async function deleteTask(
 // Dependencies (advisory DAG)
 // ---------------------------------------------------------------------------
 
-/** BFS from `from` along blocker→blocked edges; true if `target` reachable. */
-async function dependencyPathExists(
+/**
+ * Write one "Blocked by" edge, or take it off, with its activity line and
+ * its audit row: both are the BLOCKED task's, whose record the edge is. An
+ * edge that is there already, or is not, leaves no trail. The caller has
+ * authorized the write and judged the edge; with `agentId` the edge, the line
+ * and the row name that agent, as its other writes do.
+ */
+async function writeTaskDependency(
   tx: TransactionSql,
-  projectId: string,
-  from: string,
-  target: string,
-): Promise<boolean> {
-  const rows = await tx<{ blockerTaskId: string; blockedTaskId: string }[]>`
-    SELECT blocker_task_id AS "blockerTaskId", blocked_task_id AS "blockedTaskId"
-    FROM app.task_dependencies WHERE project_id = ${projectId}
-  `;
-  const edges = new Map<string, string[]>();
-  for (const row of rows) {
-    const list = edges.get(row.blockerTaskId) ?? [];
-    list.push(row.blockedTaskId);
-    edges.set(row.blockerTaskId, list);
+  auth: ProjectAuthContext,
+  args: {
+    change: 'added' | 'removed';
+    blockerTaskId: string;
+    blocked: TaskRow;
+    agentId?: string;
+  },
+): Promise<void> {
+  const { blocked, blockerTaskId, agentId } = args;
+  const added = args.change === 'added';
+  const actorType = agentId === undefined ? 'user' : 'agent';
+  const actorId = agentId ?? auth.userId;
+  const written = added
+    ? await tx`
+        INSERT INTO app.task_dependencies (
+          org_id, project_id, blocker_task_id, blocked_task_id, created_by,
+          created_by_type, created_at_ms
+        ) VALUES (
+          ${auth.organizationId}, ${blocked.projectId}, ${blockerTaskId},
+          ${blocked.id}, ${actorId}, ${actorType}, ${Date.now()}
+        )
+        ON CONFLICT (blocker_task_id, blocked_task_id) DO NOTHING
+      `
+    : await tx`
+        DELETE FROM app.task_dependencies
+        WHERE blocker_task_id = ${blockerTaskId}
+          AND blocked_task_id = ${blocked.id}
+      `;
+  if (written.count === 0) {
+    return;
   }
-  const queue = [from];
-  const seen = new Set<string>([from]);
-  while (queue.length > 0) {
-    const node = queue.shift();
-    if (node === undefined) {
-      break;
-    }
-    if (node === target) {
-      return true;
-    }
-    for (const next of edges.get(node) ?? []) {
-      if (!seen.has(next)) {
-        seen.add(next);
-        queue.push(next);
-      }
-    }
-  }
-  return false;
+  await recordActivity(tx, {
+    task: blocked,
+    actorType,
+    actorId,
+    action: added ? 'dependency.added' : 'dependency.removed',
+    ...(added ? { toValue: blockerTaskId } : { fromValue: blockerTaskId }),
+  });
+  await createAuditLog(tx, {
+    ...taskAudit(
+      auth,
+      blocked,
+      added
+        ? TASK_AUDIT_ACTIONS.dependencyAdded
+        : TASK_AUDIT_ACTIONS.dependencyRemoved,
+      { metadata: { blockerTaskId } },
+    ),
+    ...(agentId !== undefined
+      ? {
+          actorType: 'api' as const,
+          actorId: agentId,
+          metadata: {
+            viaAgent: true,
+            projectId: blocked.projectId,
+            blockerTaskId,
+          },
+        }
+      : {}),
+  });
 }
 
 export async function addTaskDependency(
@@ -3685,44 +3718,21 @@ export async function addTaskDependency(
   assertTaskNotArchived(blocked);
   assertTaskNotArchived(blocker);
 
-  // Adding blocker→blocked creates a cycle iff blocker is reachable FROM
-  // blocked already.
-  if (
-    await dependencyPathExists(
-      tx,
-      blocker.projectId,
-      args.blockedTaskId,
-      args.blockerTaskId,
-    )
-  ) {
+  // Adding blocker→blocked creates a cycle iff the blocker already waits for
+  // the blocked task.
+  const waiting = await tasksWaitingFor(
+    tx,
+    blocker.projectId,
+    args.blockedTaskId,
+  );
+  if (waiting.has(args.blockerTaskId)) {
     throw new TaskError('TASK_DEPENDENCY_CYCLE', 'Dependency would cycle');
   }
-  const inserted = await tx`
-    INSERT INTO app.task_dependencies (
-      org_id, project_id, blocker_task_id, blocked_task_id, created_by,
-      created_by_type, created_at_ms
-    ) VALUES (
-      ${auth.organizationId}, ${blocker.projectId}, ${args.blockerTaskId},
-      ${args.blockedTaskId}, ${auth.userId}, 'user', ${Date.now()}
-    )
-    ON CONFLICT (blocker_task_id, blocked_task_id) DO NOTHING
-  `;
-  if (inserted.count === 0) {
-    return;
-  }
-  await recordActivity(tx, {
-    task: blocked,
-    actorType: 'user',
-    actorId: auth.userId,
-    action: 'dependency.added',
-    toValue: args.blockerTaskId,
+  await writeTaskDependency(tx, auth, {
+    change: 'added',
+    blockerTaskId: args.blockerTaskId,
+    blocked,
   });
-  await createAuditLog(
-    tx,
-    taskAudit(auth, blocked, TASK_AUDIT_ACTIONS.dependencyAdded, {
-      metadata: { blockerTaskId: args.blockerTaskId },
-    }),
-  );
 }
 
 export async function removeTaskDependency(
@@ -3741,27 +3751,47 @@ export async function removeTaskDependency(
   // an active task, the one way to free it.
   await assertTaskWorkable(tx, project, blocked, auth);
   assertTaskNotArchived(blocked);
-  const deleted = await tx`
-    DELETE FROM app.task_dependencies
-    WHERE blocker_task_id = ${args.blockerTaskId}
-      AND blocked_task_id = ${args.blockedTaskId}
-  `;
-  if (deleted.count === 0) {
-    return;
-  }
-  await recordActivity(tx, {
-    task: blocked,
-    actorType: 'user',
-    actorId: auth.userId,
-    action: 'dependency.removed',
-    fromValue: args.blockerTaskId,
+  await writeTaskDependency(tx, auth, {
+    change: 'removed',
+    blockerTaskId: args.blockerTaskId,
+    blocked,
   });
-  await createAuditLog(
-    tx,
-    taskAudit(auth, blocked, TASK_AUDIT_ACTIONS.dependencyRemoved, {
-      metadata: { blockerTaskId: args.blockerTaskId },
-    }),
-  );
+}
+
+/**
+ * TRUSTED agent-side half of the two writers above, for the guarded metadata
+ * tool (`agent-metadata.ts`), which has resolved what the run reaches, locked
+ * the blocked task and judged every link by their rules. The agent, never
+ * the synthetic access context, is recorded as who set or dropped the links.
+ */
+export async function agentUpdateTaskBlockersTrusted(
+  tx: TransactionSql,
+  args: {
+    task: TaskRow;
+    actorId: string;
+    add: readonly string[];
+    remove: readonly string[];
+  },
+): Promise<void> {
+  const auth: ProjectAuthContext = {
+    organizationId: args.task.organizationId,
+    userId: args.actorId,
+    role: 'admin',
+    teamIds: [],
+  };
+  for (const [change, blockerTaskIds] of [
+    ['removed', args.remove],
+    ['added', args.add],
+  ] as const) {
+    for (const blockerTaskId of blockerTaskIds) {
+      await writeTaskDependency(tx, auth, {
+        change,
+        blockerTaskId,
+        blocked: args.task,
+        agentId: args.actorId,
+      });
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------

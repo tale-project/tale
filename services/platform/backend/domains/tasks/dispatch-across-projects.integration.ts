@@ -494,7 +494,7 @@ export async function checkDispatchAcrossProjects(
         allowedModels: [],
         connectorGrants: [],
         budgetCents: 100,
-        toolGrants: ['task_find', 'task_get'],
+        toolGrants: ['task_find', 'task_get', 'task_update_metadata'],
         taskRun: { execId: importerRun.execId },
       },
       ttlMs: 600_000,
@@ -502,7 +502,11 @@ export async function checkDispatchAcrossProjects(
     const runTool = async (
       tool: string,
       args: Record<string, unknown>,
-    ): Promise<{ status: unknown; output: Record<string, unknown> }> => {
+    ): Promise<{
+      status: unknown;
+      message: string;
+      output: Record<string, unknown>;
+    }> => {
       const res = await fetch(`${base}/api/tools/execute`, {
         method: 'POST',
         headers: {
@@ -516,8 +520,9 @@ export async function checkDispatchAcrossProjects(
         return null;
       });
       const status = isRecord(body) ? body.status : 'PARSE_ERROR';
+      const message = isRecord(body) ? String(body.message) : '';
       const output = isRecord(body) && isRecord(body.output) ? body.output : {};
-      return { status, output };
+      return { status, message, output };
     };
     const labelsOf = (value: unknown): string =>
       JSON.stringify(isRecord(value) ? value.labels : undefined);
@@ -540,6 +545,54 @@ export async function checkDispatchAcrossProjects(
         invoicesRead.status === 'ok' &&
         labelsOf(invoicesRead.output.task) === billingLabels,
       `find=${String(todo.status)} rows=${JSON.stringify(todoRows.map((row) => ({ taskId: row.taskId, labels: row.labels })))} get=${String(invoicesRead.status)} ${labelsOf(invoicesRead.output.task)}`,
+    );
+    // It links two of Billing's tasks there as it would on its own board,
+    // and never one board's task to the other's.
+    const linked = await runTool('task_update_metadata', {
+      taskId: tasks.invoices,
+      blockedBy: { add: [tasks.importer] },
+    });
+    const acrossBoards = [
+      await runTool('task_update_metadata', {
+        taskId: tasks.invoices,
+        blockedBy: { add: [tasks.releaseNotes] },
+      }),
+      await runTool('task_update_metadata', {
+        taskId: tasks.releaseNotes,
+        blockedBy: { add: [tasks.importer] },
+      }),
+    ];
+    const billingLinks = await sql<
+      { blocker: string; blocked: string; projectId: string }[]
+    >`
+      SELECT blocker_task_id AS blocker, blocked_task_id AS blocked,
+             project_id AS "projectId"
+      FROM app.task_dependencies
+      WHERE project_id = ANY(${[development, billing]})
+    `;
+    const unlinked = await runTool('task_update_metadata', {
+      taskId: tasks.invoices,
+      blockedBy: { remove: [tasks.importer] },
+    });
+    record(
+      "dispatch across projects: the dispatch's run links two tasks of the board it serves, and no task to one of another board [TASK-R110]",
+      linked.status === 'ok' &&
+        acrossBoards.every(
+          ({ status, message }) =>
+            status === 'invalid_args' &&
+            message.startsWith('TASK_DEPENDENCY_PROJECT_MISMATCH:'),
+        ) &&
+        JSON.stringify(billingLinks) ===
+          JSON.stringify([
+            {
+              blocker: tasks.importer,
+              blocked: tasks.invoices,
+              projectId: billing,
+            },
+          ]) &&
+        unlinked.status === 'ok' &&
+        JSON.stringify(unlinked.output.blockedBy) === '[]',
+      `linked=${JSON.stringify(linked)} across=${JSON.stringify(acrossBoards)} links=${JSON.stringify(billingLinks)} unlinked=${JSON.stringify(unlinked)}`,
     );
     // The steps below judge the Coder's sessions without this one.
     await sql`DELETE FROM app.sandbox_session_tokens WHERE token_hash = ${tokenHash}`;

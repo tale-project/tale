@@ -42,6 +42,10 @@ import { renderLaneShimHandlers } from '../sandbox/render-lane-shim.ts';
 import { readAgentTaskLabels } from '../tasks/agent-labels.ts';
 import { readTaskCommentPage } from '../tasks/comments.ts';
 import {
+  readAgentTaskBlockers,
+  readAgentTaskBlocks,
+} from '../tasks/dependencies.ts';
+import {
   getChatModel,
   getEffectiveCustomInstructions,
 } from '../user_preferences/service.ts';
@@ -222,10 +226,9 @@ interface TaskLegRow {
 
 const OPEN_EXCLUDED = ['done', 'cancelled'];
 
-/** How many subtasks and blockers one task context read lists; past either
- * cap it says the list was cut (`subtasksTruncated`, `blockedByTruncated`). */
+/** How many subtasks one task context read lists; past the cap it says the
+ * list was cut (`subtasksTruncated`). */
 const TASK_CONTEXT_SUBTASKS_MAX = 50;
-const TASK_CONTEXT_BLOCKERS_MAX = 25;
 
 /**
  * The zero-hit listing fallback's page size — the 0.4 `LIST_CAP`.
@@ -1065,10 +1068,11 @@ export function chatShimHandlers(sql: Sql): ShimHandlers {
         WHERE id = ${task.projectId ?? ''} LIMIT 1
       `;
       const project = projects[0];
-      // A subtask and a blocker never cross projects (the writers refuse
-      // it); the reads hold to that rather than trust it, so no other
-      // project's title reaches the agent. One row past each cap says the
-      // list was cut — a cut list must never read as the whole of it.
+      // A subtask never crosses projects (the writers refuse it); the read
+      // holds to that rather than trust it, so no other project's title
+      // reaches the agent. One row past the cap says the list was cut — a
+      // cut list must never read as the whole of it. The tasks at both ends
+      // of its links are read the same way (`tasks/dependencies.ts`).
       const subtasks = await sql<
         {
           taskId: string;
@@ -1088,24 +1092,13 @@ export function chatShimHandlers(sql: Sql): ShimHandlers {
         ORDER BY created_at_ms, id
         LIMIT ${TASK_CONTEXT_SUBTASKS_MAX + 1}
       `;
-      const blockedBy = await sql<
-        {
-          taskId: string;
-          number: number | null;
-          title: string;
-          status: string;
-        }[]
-      >`
-        SELECT b.id AS "taskId", b.number, b.title, b.status
-        FROM app.task_dependencies dep
-        JOIN app.tasks b ON b.id = dep.blocker_task_id
-        WHERE dep.blocked_task_id = ${args.taskId}
-          AND b.org_id = ${args.organizationId}
-          AND b.project_id = ${task.projectId ?? ''}
-          AND b.archived_at_ms IS NULL
-        ORDER BY b.created_at_ms, b.id
-        LIMIT ${TASK_CONTEXT_BLOCKERS_MAX + 1}
-      `;
+      const linkScope = {
+        id: args.taskId,
+        organizationId: args.organizationId,
+        projectId: task.projectId ?? '',
+      };
+      const blockers = await readAgentTaskBlockers(sql, linkScope);
+      const blocks = await readAgentTaskBlocks(sql, linkScope);
       // The task's own comment feed (`readTaskCommentPage`, the page the
       // app and REST read): each comment with its id, newest page first and
       // chronological within it, `commentsBefore` continuing an earlier page.
@@ -1166,18 +1159,8 @@ export function chatShimHandlers(sql: Sql): ShimHandlers {
         ...(subtasks.length > TASK_CONTEXT_SUBTASKS_MAX
           ? { subtasksTruncated: true }
           : {}),
-        blockedBy: blockedBy
-          .slice(0, TASK_CONTEXT_BLOCKERS_MAX)
-          .map((row) =>
-            Object.assign(
-              { taskId: row.taskId },
-              row.number !== null ? { number: row.number } : {},
-              { title: row.title, status: row.status },
-            ),
-          ),
-        ...(blockedBy.length > TASK_CONTEXT_BLOCKERS_MAX
-          ? { blockedByTruncated: true }
-          : {}),
+        ...blockers,
+        ...blocks,
         comments: commentPage.comments.map((comment) =>
           Object.assign(
             {

@@ -550,8 +550,8 @@ sandbox may write, it is not continued, and the fresh one starts in an empty fil
 
 A project's dispatch starts its ready work on its idle agents without anyone starting each run.
 People and their manager agents decide what is ready and in what order: the column a task waits
-in, its priority, its place on the board, its assignee. Dispatch decides when, and on which agent
-of its pool, as the sandbox host allows.
+in, its priority, its place on the board, its assignee, the tasks it waits for. Dispatch decides
+when, and on which agent of its pool, as the sandbox host allows.
 
 ### TASK-R41 · Dispatch starts ready work on idle agents of its pool, up to its limits
 
@@ -587,6 +587,30 @@ and files stay where they are.
 
 - **Example**: The dispatch hands work to its pool. "Sitemap" is assigned to nobody, Scribe is
   busy and Lector idle → Lector is assigned "Sitemap" and starts on it.
+
+### TASK-R110 · An agent links a task to the tasks it waits for
+
+An agent granted the task metadata tool links a task to the tasks it waits for and takes links off,
+as people do under **Blocked by**, on every board its run reaches (`TASK-R73`). A linked task may
+stand in To do: dispatch, like every automated start of an agent, leaves it alone until the last of
+them is done or cancelled. Only a task in Backlog, To do or In progress takes blockers
+(`TASK_METADATA_BLOCKERS_PROTECTED`), and a run already working on it goes on. A link stays within
+one project (`TASK_DEPENDENCY_PROJECT_MISMATCH`, the answer for a task that does not exist as
+well); no task waits for itself (`TASK_DEPENDENCY_SELF`), for one that waits for it
+(`TASK_DEPENDENCY_CYCLE`), for an archived one (`TASK_ARCHIVED`) or for a managed review context
+(`TASK_DEPENDENCY_REVIEW_CONTEXT`). A link that is there already, or is not, changes nothing. What
+one request names — links, priority, agent — is written together or not at all, and the link, its
+line in the task's history and its audit entry name the agent.
+
+An agent sees what waits: every task it lists counts its unfinished blockers, and a task it reads in
+full names them, one archived unfinished marked as such, beside the unfinished tasks that wait for
+it, because cancelling a task frees those as finishing it does.
+
+- **Example**: "Ship the importer" stands in Backlog with the comment "waits for the format". Ada's
+  manager agent links it to "Agree the format" and moves it to To do → dispatch starts it once Mia
+  marks "Agree the format" Done, and not before.
+- **Example**: The manager also links "Agree the format" to "Ship the importer" → refused: neither
+  could ever start.
 
 ### TASK-R43 · An agent whose model is at capacity takes no work from dispatch
 

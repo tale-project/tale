@@ -9,6 +9,7 @@ import { AGENT_TOOL_CATALOG } from '../../core/sandbox/tool_names.ts';
  * optional metadata tool. Queued agent work is held by the existing test
  * fixture: no sandbox or provider runs, including in the real-start races. */
 import { markAutomationWriterInTx } from '../automations/writer-protocol.ts';
+import type { ProjectAuthContext } from '../projects/service.ts';
 import { insertSessionToken } from '../sandbox/sessions.ts';
 import { updateAgentTaskMetadata } from './agent-metadata.ts';
 import {
@@ -19,7 +20,14 @@ import {
   runsOf,
 } from './delegated-start.integration.ts';
 import { startDelegatedAgentRun } from './delegated-start.ts';
-import { loadTaskOrThrow } from './service.ts';
+import { saveProjectDispatch } from './dispatch-config.ts';
+import { runDispatchPass } from './dispatch-pass.ts';
+import { raiseAgentWorkers } from './dispatch.integration.ts';
+import {
+  listTaskDependencies,
+  loadTaskOrThrow,
+  updateTaskStatus,
+} from './service.ts';
 
 type Body = Record<string, unknown>;
 const isRecord = (value: unknown): value is Body =>
@@ -682,6 +690,592 @@ export async function checkAgentTaskMetadata(
     });
     await sql`DELETE FROM app.approvals WHERE org_id = ${orgId} AND metadata ->> 'projectId' = ${project}`;
     await sql`DELETE FROM app.projects WHERE id = ANY(${[project, otherProject, foreignProject]})`;
+    await fx.teardownUsers();
+  }
+}
+
+/**
+ * `blockedBy` of the same tool [TASK-R110]: an agent links a task to the
+ * tasks it waits for over the real tool door, and the project's dispatch
+ * leaves the linked To do task alone until the last of them is done or
+ * cancelled. The links, their refusals, the whole request's rollback and two
+ * links that would close a circle at once run on real PostgreSQL; agent turns
+ * and dispatch passes are held, so every pass is the lane's own.
+ */
+export async function checkAgentTaskBlockers(
+  sql: Sql,
+  base: string,
+  ctx: LaneCtx,
+  record: Recorder,
+): Promise<void> {
+  const { orgId, userId } = ctx;
+  const fx = fixtures(sql, ctx);
+  const project = randomUUID();
+  const neighbour = randomUUID();
+  const foreignOrg = randomUUID();
+  const foreignProject = randomUUID();
+  const manager = randomUUID();
+  const outsider = randomUUID();
+  const runners = [randomUUID(), randomUUID(), randomUUID()] as const;
+  const editor = `blockers-editor-${fx.suffix}`;
+  const sessionId = `pa-${manager}`;
+  const hashes: string[] = [];
+  const owner: ProjectAuthContext = {
+    organizationId: orgId,
+    userId,
+    role: 'owner',
+    teamIds: [],
+  };
+  const releaseJobs = await holdAgentJobs(
+    sql,
+    `blockers_${fx.suffix}`,
+    [project, neighbour],
+    { extraQueues: ['tasks.dispatch_project', 'task.agent_park_wake'] },
+  );
+  const restoreQuota = await raiseAgentWorkers(sql, orgId, 10);
+
+  const task = (title: string, status = 'todo', agentId?: string) =>
+    fx.insertTask({
+      projectId: project,
+      title,
+      status,
+      ...(agentId !== undefined ? { agentId } : {}),
+    });
+  const links = async (blocked: string) =>
+    (
+      await sql<{ id: string }[]>`
+        SELECT blocker_task_id AS id FROM app.task_dependencies
+        WHERE blocked_task_id = ${blocked} ORDER BY blocker_task_id
+      `
+    ).map((row) => row.id);
+  /** Everything one request could leave on a task. */
+  const trace = async (id: string) =>
+    JSON.stringify([
+      await loadTaskOrThrow(sql, id, orgId),
+      await links(id),
+      await sql`
+        SELECT (SELECT count(*)::int FROM app.task_activity WHERE task_id = ${id}) AS activity,
+          (SELECT count(*)::int FROM app.audit_logs WHERE org_id = ${orgId} AND resource_id = ${id}) AS audits,
+          (SELECT count(*)::int FROM app_realtime.outbox WHERE org_id = ${orgId} AND entity = 'task' AND entity_id = ${id}) AS hints
+      `,
+    ]);
+  const run = async (agentId: string, taskId: string) => {
+    const execId = `blockers-${randomUUID()}`;
+    await sql`
+      INSERT INTO app.project_agent_runs (org_id, project_id, task_id, agent_id, exec_id, session_id, status, harness, model, trigger, started_by, started_at_ms, launched_at_ms, deadline_at_ms, updated_at_ms)
+      VALUES (${orgId}, ${project}, ${taskId}, ${agentId}, ${execId}, ${`pa-${agentId}`}, 'running', 'claude-code', 'itest-model', 'manual', ${editor}, ${fx.now}, ${fx.now}, ${fx.now + 3_600_000}, ${fx.now})
+    `;
+    return execId;
+  };
+  const tokenFor = async (execId: string, toolGrants: string[]) => {
+    const token = `itest-blockers-${randomUUID()}`;
+    const tokenHash = createHash('sha256').update(token).digest('hex');
+    hashes.push(tokenHash);
+    await insertSessionToken(sql, {
+      organizationId: orgId,
+      sessionId,
+      tokenHash,
+      scope: {
+        agentKind: 'claude-code',
+        allowedModels: [],
+        connectorGrants: [],
+        budgetCents: 100,
+        toolGrants,
+        taskRun: { execId },
+      },
+      ttlMs: 600_000,
+    });
+    return token;
+  };
+  const callAs = async (
+    token: string,
+    tool: string,
+    args: Body,
+  ): Promise<Body> => {
+    const response = await fetch(`${base}/api/tools/execute`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ tool, args }),
+    });
+    const body: unknown = await response.json();
+    if (!isRecord(body)) throw new Error('blockers tool returned no object');
+    return body;
+  };
+
+  try {
+    await fx.insertUser(editor, 'editor');
+    await fx.insertProject(project, 'Blockers project');
+    await fx.insertProject(neighbour, 'Blockers neighbour');
+    const foreign = fixtures(sql, { ...ctx, orgId: foreignOrg });
+    await foreign.insertProject(foreignProject, 'Other tenant');
+    await fx.insertAgent(manager, project, 'Manager');
+    await fx.insertAgent(outsider, neighbour, 'Neighbour');
+    for (const [index, id] of runners.entries())
+      await fx.insertAgent(id, project, `Runner ${index}`);
+    await sql`
+      INSERT INTO app.sandbox_sessions (org_id, session_id, status, owner_type, owner_id, created_by, created_at_ms, expires_at_ms)
+      VALUES (${orgId}, ${sessionId}, 'active', 'project_agent', ${manager}, 'itest:blockers', ${fx.now}, ${fx.now + 3_600_000})
+    `;
+    const execId = await run(
+      manager,
+      await task('Manager role', 'in_progress', manager),
+    );
+    const token = await tokenFor(execId, [
+      'task_find',
+      'task_get',
+      'task_update_metadata',
+    ]);
+    const change = (taskId: string, blockedBy: Body, more: Body = {}) =>
+      callAs(token, 'task_update_metadata', { taskId, blockedBy, ...more });
+    const read = async (taskId: string, end = 'blockedBy') =>
+      JSON.stringify(output(await callAs(token, 'task_get', { taskId }))[end]);
+    const rowOf = async (taskId: string, args: Body = {}): Promise<Body> => {
+      const found = output(
+        await callAs(token, 'task_find', { limit: 50, ...args }),
+      ).tasks;
+      return (
+        (Array.isArray(found) ? found : []).find(
+          (row): row is Body => isRecord(row) && row.taskId === taskId,
+        ) ?? {}
+      );
+    };
+
+    // ---- the link, its trail and both readers -----------------------------
+    const waiting = await task('Ship the importer', 'backlog');
+    const first = await task('Agree the format', 'in_progress');
+    const added = await change(waiting, { add: [first] });
+    const edges = await sql<Body[]>`
+      SELECT org_id AS "orgId", project_id AS "projectId",
+        blocker_task_id AS blocker, created_by AS "createdBy",
+        created_by_type AS "createdByType"
+      FROM app.task_dependencies WHERE blocked_task_id = ${waiting}
+    `;
+    const lines = await sql<Body[]>`
+      SELECT actor_type AS "actorType", actor_id AS "actorId", action,
+        to_value AS "toValue"
+      FROM app.task_activity WHERE task_id = ${waiting}
+    `;
+    const audits = await sql<Body[]>`
+      SELECT actor_type AS "actorType", actor_id AS "actorId", action, metadata
+      FROM app.audit_logs WHERE org_id = ${orgId} AND resource_id = ${waiting}
+    `;
+    const answered = JSON.stringify(output(added).blockedBy);
+    const board = await listTaskDependencies(sql, owner, waiting);
+    record(
+      'blockers: an agent links a task to the one it waits for, without an expectation; the link, its timeline line and its audit entry name the agent [TASK-R110]',
+      added.status === 'ok' &&
+        output(added).changed === true &&
+        JSON.stringify(edges) ===
+          JSON.stringify([
+            {
+              orgId,
+              projectId: project,
+              blocker: first,
+              createdBy: manager,
+              createdByType: 'agent',
+            },
+          ]) &&
+        JSON.stringify(lines) ===
+          JSON.stringify([
+            {
+              actorType: 'agent',
+              actorId: manager,
+              action: 'dependency.added',
+              toValue: first,
+            },
+          ]) &&
+        audits.length === 1 &&
+        audits[0]?.action === 'task.dependency.added' &&
+        audits[0].actorType === 'api' &&
+        audits[0].actorId === manager &&
+        isRecord(audits[0].metadata) &&
+        audits[0].metadata.viaAgent === true &&
+        audits[0].metadata.blockerTaskId === first,
+      `${JSON.stringify(added)} edges=${JSON.stringify(edges)} lines=${JSON.stringify(lines)} audits=${JSON.stringify(audits)}`,
+    );
+    record(
+      'blockers: the answer, task_get and the board name the same blocker, and its task_find row counts it [TASK-R110]',
+      answered ===
+        JSON.stringify([
+          { taskId: first, title: 'Agree the format', status: 'in_progress' },
+        ]) &&
+        (await read(waiting)) === answered &&
+        board.blockedBy.length === 1 &&
+        board.blockedBy[0]?.id === first &&
+        (await rowOf(waiting)).openBlockers === 1 &&
+        (await rowOf(first)).openBlockers === 0,
+      `answer=${answered} get=${await read(waiting)} board=${board.blockedBy.length} row=${JSON.stringify((await rowOf(waiting)).openBlockers)}`,
+    );
+
+    // Cancelling a blocker frees what waits for it, so it names them: the
+    // unfinished ones on the board, never another project's.
+    const followers = {
+      finished: await task('Shipped already', 'done'),
+      shelved: await task('Shelved follower'),
+      elsewhere: await fx.insertTask({
+        projectId: neighbour,
+        title: 'Neighbour follower',
+      }),
+    };
+    for (const id of Object.values(followers))
+      await fx.block(id, first, project);
+    await sql`UPDATE app.tasks SET archived_at_ms = ${fx.now} WHERE id = ${followers.shelved}`;
+    const blocks = await read(first, 'blocks');
+    record(
+      'blockers: task_get names the unfinished tasks that wait for a task, and no finished, archived or foreign one [TASK-R110]',
+      blocks ===
+        JSON.stringify([
+          { taskId: waiting, title: 'Ship the importer', status: 'backlog' },
+        ]) && (await read(waiting, 'blocks')) === '[]',
+      `blocks=${blocks}`,
+    );
+
+    const before = await trace(waiting);
+    const again = await change(waiting, { add: [first] });
+    const absent = await change(waiting, { remove: [randomUUID()] });
+    record(
+      'blockers: adding a link that is there, or removing one that is not, changes nothing and is no error [TASK-R110]',
+      again.status === 'ok' &&
+        output(again).changed === false &&
+        absent.status === 'ok' &&
+        output(absent).changed === false &&
+        (await trace(waiting)) === before,
+      `again=${JSON.stringify(again)} absent=${JSON.stringify(absent)}`,
+    );
+
+    // ---- one request, one transaction -------------------------------------
+    const second = await task('Write the importer', 'todo');
+    const together = await change(
+      waiting,
+      { add: [second], remove: [first] },
+      {
+        priority: 'p1',
+        agentId: runners[0],
+        expected: { priority: null, assignee: null },
+      },
+    );
+    const both = await loadTaskOrThrow(sql, waiting, orgId);
+    record(
+      'blockers: links change beside priority and agent in one request [TASK-R110]',
+      together.status === 'ok' &&
+        both.priority === 'p1' &&
+        both.assigneeId === runners[0] &&
+        (await links(waiting)).join() === second,
+      JSON.stringify(together),
+    );
+
+    const worked = await task('Being worked on', 'in_progress', runners[1]);
+    await run(runners[1], worked);
+    const dated = await task('Dates the wrong way round');
+    await sql`UPDATE app.tasks SET start_date_ms = 2000, due_date_ms = 1000 WHERE id = ${dated}`;
+    for (const [what, id, code, blockedBy, more] of [
+      // The first three refuse only after the link was written: the rollback
+      // is the transaction's.
+      [
+        'an agent of another project',
+        second,
+        'AGENT_NOT_ALLOWED_IN_PROJECT',
+        { add: [first] },
+        { agentId: outsider, expected: { assignee: null } },
+      ],
+      [
+        'a transfer under a live run',
+        worked,
+        'TASK_HAS_LIVE_RUN',
+        { add: [first] },
+        {
+          agentId: runners[0],
+          expected: { assignee: { type: 'agent', id: runners[1] } },
+        },
+      ],
+      [
+        'a priority the edit refuses',
+        dated,
+        'TASK_SCHEDULE_INVALID',
+        { add: [first] },
+        { priority: 'p0', expected: { priority: null } },
+      ],
+      [
+        'a stale priority',
+        second,
+        'TASK_METADATA_STALE',
+        { add: [first] },
+        { priority: 'p0', expected: { priority: 'p3' } },
+      ],
+      [
+        'one bad blocker among good ones',
+        second,
+        'TASK_DEPENDENCY_SELF',
+        { add: [first, second] },
+        {},
+      ],
+    ] as const) {
+      const untouched = await trace(id);
+      const result = await change(id, blockedBy, more);
+      record(
+        `blockers: ${what} refuses the whole request, its links included [TASK-R110]`,
+        refused(result, code) && (await trace(id)) === untouched,
+        JSON.stringify(result),
+      );
+    }
+    const underRun = await change(worked, { add: [first] });
+    record(
+      'blockers: a live run on the blocked task is no obstacle to the link, and goes on [TASK-R110]',
+      underRun.status === 'ok' &&
+        (await links(worked)).join() === first &&
+        (await runsOf(sql, worked)).every((row) => row.status === 'running'),
+      JSON.stringify(underRun),
+    );
+
+    // ---- what is refused ---------------------------------------------------
+    const third = await task('Publish the importer');
+    await change(third, { add: [waiting] });
+    const archived = await task('Shelved', 'todo');
+    await sql`UPDATE app.tasks SET archived_at_ms = ${fx.now} WHERE id = ${archived}`;
+    const context = await task('Standing review');
+    await sql`UPDATE app.tasks SET review_context = true WHERE id = ${context}`;
+    const elsewhere = await fx.insertTask({
+      projectId: neighbour,
+      title: 'Neighbour task',
+    });
+    const otherTenant = await foreign.insertTask({
+      projectId: foreignProject,
+      title: 'Other tenant task',
+    });
+    const nowhere = randomUUID();
+    const answers = new Map<string, Body>();
+    for (const [what, blocked, blocker, code] of [
+      ['itself', waiting, waiting, 'TASK_DEPENDENCY_SELF'],
+      ['a task that waits for it', second, waiting, 'TASK_DEPENDENCY_CYCLE'],
+      [
+        'a task that waits for it through another',
+        second,
+        third,
+        'TASK_DEPENDENCY_CYCLE',
+      ],
+      ['an archived task', second, archived, 'TASK_ARCHIVED'],
+      [
+        'a managed review context',
+        second,
+        context,
+        'TASK_DEPENDENCY_REVIEW_CONTEXT',
+      ],
+      [
+        'a task of another project',
+        second,
+        elsewhere,
+        'TASK_DEPENDENCY_PROJECT_MISMATCH',
+      ],
+      [
+        'a task of another organization',
+        second,
+        otherTenant,
+        'TASK_DEPENDENCY_PROJECT_MISMATCH',
+      ],
+      ['no task at all', second, nowhere, 'TASK_DEPENDENCY_PROJECT_MISMATCH'],
+    ] as const) {
+      const untouched = await trace(blocked);
+      const result = await change(blocked, { add: [blocker] });
+      answers.set(blocker, result);
+      record(
+        `blockers: a link to ${what} is refused with what to do, and nothing is written [TASK-R110]`,
+        refused(result, code) &&
+          String(result.message).length > code.length + 40 &&
+          (await trace(blocked)) === untouched,
+        JSON.stringify(result),
+      );
+    }
+    const elsewhereAnswers = [elsewhere, otherTenant, nowhere].map((id) =>
+      JSON.stringify(answers.get(id)),
+    );
+    record(
+      'blockers: a blocker elsewhere reads like one that does not exist, and the answer says that a link stays within one project [TASK-R110]',
+      new Set(elsewhereAnswers).size === 1 &&
+        elsewhereAnswers[0].includes('A link stays within one project') &&
+        elsewhereAnswers[0].includes('write a comment'),
+      JSON.stringify(elsewhereAnswers),
+    );
+    const unreached = await change(elsewhere, { add: [elsewhere] });
+    const missing = await change(nowhere, { add: [first] });
+    record(
+      'blockers: a task of a board the agent does not reach is refused like one that does not exist [TASK-R110]',
+      unreached.status === 'not_found' &&
+        JSON.stringify(unreached) === JSON.stringify(missing) &&
+        (await links(elsewhere)).length === 0,
+      `unreached=${JSON.stringify(unreached)} missing=${JSON.stringify(missing)}`,
+    );
+    const ungranted = await callAs(
+      await tokenFor(
+        execId,
+        AGENT_TOOL_CATALOG.map((entry) => entry.name).filter(
+          (name) => name !== 'task_update_metadata',
+        ),
+      ),
+      'task_update_metadata',
+      { taskId: second, blockedBy: { add: [first] } },
+    );
+    record(
+      'blockers: every other grant together still sets no link [TASK-R110]',
+      ungranted.status === 'unavailable' &&
+        JSON.stringify(ungranted).includes('not_granted') &&
+        (await links(second)).length === 0,
+      JSON.stringify(ungranted),
+    );
+
+    for (const status of ['in_review', 'done', 'cancelled']) {
+      const closed = await task(`Already ${status}`, status);
+      await fx.block(closed, first, project);
+      const untouched = await trace(closed);
+      const results = [
+        await change(closed, { add: [third] }),
+        await change(closed, { remove: [first] }),
+      ];
+      record(
+        `blockers: a task in ${status} neither takes a blocker nor loses one [TASK-R110]`,
+        results.every((result) =>
+          refused(result, 'TASK_METADATA_BLOCKERS_PROTECTED'),
+        ) && (await trace(closed)) === untouched,
+        JSON.stringify(results),
+      );
+    }
+
+    // ---- an archived blocker holds the task until somebody takes it off ----
+    const stuck = await task('Held by a shelved task');
+    await change(stuck, { add: [first] });
+    await sql`UPDATE app.tasks SET archived_at_ms = ${fx.now} WHERE id = ${first}`;
+    const shown = await read(stuck);
+    const counted = (await rowOf(stuck)).openBlockers;
+    await sql`UPDATE app.tasks SET archived_at_ms = ${fx.now} WHERE id = ${stuck}`;
+    const frozen = await change(stuck, { remove: [first] });
+    await sql`UPDATE app.tasks SET archived_at_ms = NULL WHERE id = ${stuck}`;
+    const freed = await change(stuck, { remove: [first] });
+    await sql`UPDATE app.tasks SET archived_at_ms = NULL WHERE id = ${first}`;
+    record(
+      'blockers: an archived blocker is still named and counted while it holds the task, and can be taken off; the links of an archived task stay as they are [TASK-R110]',
+      shown ===
+        JSON.stringify([
+          {
+            taskId: first,
+            title: 'Agree the format',
+            status: 'in_progress',
+            archived: true,
+          },
+        ]) &&
+        counted === 1 &&
+        refused(frozen, 'TASK_ARCHIVED') &&
+        freed.status === 'ok' &&
+        JSON.stringify(output(freed).blockedBy) === '[]' &&
+        (await rowOf(stuck)).openBlockers === 0,
+      `shown=${shown} counted=${String(counted)} frozen=${JSON.stringify(frozen)} freed=${JSON.stringify(freed)}`,
+    );
+
+    // ---- two links at once that would close a circle -----------------------
+    const left = await task('Left');
+    const right = await task('Right');
+    const wrote = latch();
+    const release = latch();
+    const readBoard = latch();
+    const link = (tx: TransactionSql, blocked: string, blocker: string) =>
+      updateAgentTaskMetadata(tx, {
+        organizationId: orgId,
+        projectId: project,
+        actorId: manager,
+        patch: { taskId: blocked, blockedBy: { add: [blocker] } },
+      });
+    const winner = transactSerializable(sql, async (tx) => {
+      await link(tx, left, right);
+      wrote.release();
+      await bounded(release.ready);
+    });
+    let follower: Promise<unknown> | undefined;
+    try {
+      await bounded(wrote.ready);
+      follower = transactSerializable(sql, (tx) =>
+        link(observeTaskRead(tx, readBoard.release), right, left),
+      ).then(
+        () => 'linked',
+        (error: unknown) => (isRecord(error) ? error.code : String(error)),
+      );
+      await bounded(readBoard.ready);
+    } finally {
+      release.release();
+    }
+    const [, followed] = await bounded(Promise.all([winner, follower]));
+    record(
+      'blockers: of two links set at once that would close a circle only the first stands [TASK-R110]',
+      followed === 'TASK_DEPENDENCY_CYCLE' &&
+        (await links(left)).join() === right &&
+        (await links(right)).length === 0,
+      `second=${String(followed)}`,
+    );
+
+    // ---- what the link is for: dispatch ------------------------------------
+    // Three agents with one To do task each: two the manager links, one free.
+    const [deployer, announcer, tidier] = runners;
+    await sql`DELETE FROM app.project_agent_runs WHERE task_id = ${worked}`;
+    await sql`UPDATE app.tasks SET assignee_type = NULL, assignee_id = NULL WHERE project_id = ${project} AND assignee_id = ANY(${[...runners]})`;
+    const build = await task('Build', 'in_progress');
+    const approve = await task('Approve the text', 'backlog');
+    const deploy = await task('Deploy', 'todo', deployer);
+    const announce = await task('Announce', 'todo', announcer);
+    const tidy = await task('Tidy up', 'todo', tidier);
+    await change(deploy, { add: [build] });
+    await change(announce, { add: [approve] });
+    await transactSerializable(sql, (tx) =>
+      saveProjectDispatch(tx, owner, {
+        projectId: project,
+        dispatch: {
+          enabled: true,
+          agents: [...runners],
+          maxConcurrentRuns: 3,
+          statuses: ['todo'],
+          assignment: 'assigned',
+          admission: { preset: 'default', startSpacingSeconds: 0 },
+        },
+        expectedHash: null,
+      }),
+    );
+    const pass = async () =>
+      (
+        await runDispatchPass(
+          sql,
+          { organizationId: orgId, projectId: project, trigger: 'manual' },
+          {
+            askHost: () =>
+              Promise.resolve({
+                admitted: true,
+                retryAfterMs: null,
+                reason: null,
+                evidence: { stand_in: 'admit' },
+              }),
+          },
+        )
+      )?.started.map((start) => start.taskId);
+    const whileOpen = [await pass(), await pass()];
+    await transactSerializable(sql, (tx) =>
+      updateTaskStatus(tx, owner, build, 'done'),
+    );
+    const afterDone = await pass();
+    await transactSerializable(sql, (tx) =>
+      updateTaskStatus(tx, owner, approve, 'cancelled'),
+    );
+    const afterCancelled = await pass();
+    record(
+      'blockers: dispatch starts the free task and leaves the linked To do tasks alone, then starts each once its blocker is done, or cancelled [TASK-R110]',
+      JSON.stringify([...whileOpen, afterDone, afterCancelled]) ===
+        JSON.stringify([[tidy], [], [deploy], [announce]]),
+      `tidy=${tidy} deploy=${deploy} announce=${announce} while open=${JSON.stringify(whileOpen)} done=${JSON.stringify(afterDone)} cancelled=${JSON.stringify(afterCancelled)}`,
+    );
+  } finally {
+    await sql`UPDATE app.project_dispatch SET enabled = false WHERE project_id = ${project}`;
+    await restoreQuota();
+    await releaseJobs();
+    await sql`DELETE FROM app.sandbox_session_tokens WHERE token_hash = ANY(${hashes})`;
+    await sql`DELETE FROM app.sandbox_sessions WHERE session_id = ${sessionId}`;
+    await sql`DELETE FROM app.projects WHERE id = ANY(${[project, neighbour, foreignProject]})`;
     await fx.teardownUsers();
   }
 }

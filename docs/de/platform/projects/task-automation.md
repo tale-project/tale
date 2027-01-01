@@ -108,6 +108,16 @@ Ein Durchgang kann länger dauern als ein Lauf. Bevor sein Lauf endet, hält der
 
 Transkripte, Fehlertexte und Ergebnisse gehören nicht zur Antwort, ebenso wenig etwas aus einem anderen Projekt.
 
+### Verknüpfen, worauf eine Aufgabe wartet {#link-blockers}
+
+Angenommene Arbeit, die auf eine andere Aufgabe wartet, gehört mit einer Verknüpfung nach **Zu erledigen**, nicht mit einem Kommentar ins **Backlog**. Die Arbeitsverteilung lässt eine verknüpfte Aufgabe liegen, und auch keine Automatisierung und kein anderer Agent startet einen Agenten für sie. Ist die letzte Aufgabe, auf die sie wartet, erledigt oder abgebrochen, startet die Arbeitsverteilung sie. So läuft die Arbeit in der richtigen Reihenfolge, und niemand muss an den Kommentar denken.
+
+Mit [**Aufgabenpriorität und Agentenzuweisung ändern**](/de/platform/projects/project-agents) setzt der Manager Verknüpfungen über `blockedBy: {add: [...]}` und löst sie mit `remove`: bis zu 20 Aufgaben-IDs in einer Anfrage, allein oder zusammen mit einer Priorität oder einem Agenten. Die Verknüpfungen erscheinen unter **Blockiert von**, und der Verlauf der Aufgabe nennt den Agenten, der sie geändert hat.
+
+Jede aufgeführte Aufgabe enthält `openBlockers`, die Zahl der unerledigten Aufgaben, auf die sie wartet. **Aufgabe lesen** nennt sie unter `blockedBy`. Unter `blocks` stehen die unerledigten Aufgaben, die auf diese warten: Wird eine Aufgabe abgebrochen, gibt das sie genauso frei, wie wenn sie erledigt wäre. Der Manager entscheidet deshalb zuerst über sie, indem er sie mit anderer Arbeit verknüpft oder ebenfalls abbricht. Ein Blocker, den jemand unerledigt archiviert hat, hält seine Aufgabe weiter auf und trägt `archived: true`; diese Verknüpfung löst der Manager.
+
+Beide Aufgaben müssen im selben Projekt liegen, die blockierte in **Backlog**, **Zu erledigen** oder **In Bearbeitung**. Eine Verknüpfung mit der Aufgabe selbst oder mit einer archivierten wird abgelehnt, ebenso eine, durch die zwei Aufgaben aufeinander warten würden; die Antwort sagt, was stattdessen zu tun ist. Wird ein Teil einer Anfrage abgelehnt, wird nichts davon gespeichert.
+
 ### Eine Routinefrage beantworten
 
 Eine Routinefrage ist eine Frage, die der Manager aus dem beantworten kann, was das Projekt bereits festhält. Schreib dasselbe Vorgehen in die Anweisungen der arbeitenden Agenten und des Managers:

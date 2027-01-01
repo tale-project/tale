@@ -108,6 +108,16 @@ Un passage peut durer plus longtemps qu’une exécution. Avant la fin de son ex
 
 La réponse ne contient ni transcriptions, ni textes d’erreur, ni résultats, et rien qui vienne d’un autre projet.
 
+### Associer ce qu’une tâche attend {#link-blockers}
+
+Un travail accepté qui attend une autre tâche a sa place dans **À faire**, avec un lien vers cette tâche, et non dans **Backlog** avec un commentaire qui le signale. La répartition laisse de côté une tâche ainsi liée, et ni une automatisation ni un autre agent n’y démarre d’agent ; dès que la dernière tâche qu’elle attend est terminée ou annulée, la répartition la lance. Le travail avance alors dans le bon ordre, et personne n’a à se souvenir du commentaire.
+
+Avec [**Modifier la priorité et l'agent assigné aux tâches**](/fr/platform/projects/project-agents), le coordinateur pose des liens avec `blockedBy: {add: [...]}` et les retire avec `remove` : jusqu’à 20 identifiants de tâches par demande, seuls ou avec une priorité ou un agent. Les liens apparaissent sous **Bloqué par**, et l’historique de la tâche nomme l’agent qui les a modifiés.
+
+Chaque tâche listée contient `openBlockers`, le nombre de tâches inachevées qu’elle attend. **Lire une tâche** les désigne sous `blockedBy`. Sous `blocks`, il désigne les tâches inachevées qui attendent celle-ci : annuler une tâche les libère tout autant que la terminer. Le coordinateur décide donc d’abord de leur sort, en les liant à un autre travail ou en les annulant aussi. Un bloqueur archivé avant d’être terminé retient toujours sa tâche et porte `archived: true` ; le coordinateur retire ce lien.
+
+Les deux tâches doivent appartenir au même projet, et la tâche bloquée se trouver dans **Backlog**, **À faire** ou **En cours**. Un lien vers la tâche elle-même ou vers une tâche archivée est refusé, tout comme un lien par lequel deux tâches s’attendraient l’une l’autre ; la réponse indique quoi faire à la place. Si une partie d’une demande est refusée, rien n’en est enregistré.
+
 ### Répondre à une question de routine
 
 Une question de routine est une question à laquelle le coordinateur peut répondre à partir de ce que le projet consigne déjà. Écris le même protocole dans les instructions des agents qui travaillent et dans celles du coordinateur :

@@ -289,6 +289,13 @@ const ADMITTED = [
   // The task's own status (`TaskStatus`, a fixed vocabulary), told to the
   // caller deciding its review: the state it is in, never a value it sent.
   "rest/v1-tasks.ts 'TASK_NOT_IN_REVIEW' task.status",
+  // The same, told to an agent changing the blockers of a closed task.
+  "domains/tasks/agent-metadata.ts 'TASK_METADATA_BLOCKERS_PROTECTED' task.status",
+  // Where the refused blocker stands in the caller's own list, a number
+  // counted there: never the id it named, which rides in `data`.
+  "domains/tasks/agent-metadata.ts 'TASK_ARCHIVED' position",
+  "domains/tasks/agent-metadata.ts 'TASK_DEPENDENCY_CYCLE' position",
+  "domains/tasks/agent-metadata.ts 'TASK_DEPENDENCY_PROJECT_MISMATCH' position",
   // The folder domain re-throws two static sentences under its own class:
   // `FolderNameError`'s "Folder name <rule>", the rule one of the fixed
   // phrases of `FOLDER_NAME_RULES` (`domains/folders/paths.ts`), never the

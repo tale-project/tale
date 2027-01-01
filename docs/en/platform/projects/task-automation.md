@@ -108,6 +108,16 @@ A pass can outlast one run. Before its run ends, the manager saves a checkpoint 
 
 The answer leaves out transcripts, error texts and results, and anything from another project.
 
+### Link what a task waits for {#link-blockers}
+
+Accepted work that waits for another task belongs in **To do** with a link to that task, not in **Backlog** with a comment that says so. Dispatch leaves a linked task alone, and no automation or other agent starts an agent on it either; once the last task it waits for is done or cancelled, dispatch starts it. The work then runs in the right order, and nobody has to remember the comment.
+
+With [**Change task priority and agent assignment**](/platform/projects/project-agents), the manager sets links with `blockedBy: {add: [...]}` and takes them off with `remove`: up to 20 task IDs in one request, alone or together with a priority or an agent. The links appear under **Blocked by**, and the task's history names the agent that changed them.
+
+Each listed task carries `openBlockers`, the number of unfinished tasks it waits for. **Read a task** names them under `blockedBy`. Under `blocks` it names the unfinished tasks that wait for this one: cancelling a task frees them just as finishing it does, so the manager decides those first, by linking them to other work or cancelling them too. A blocker someone archived before it was finished still holds its task and reads `archived: true`; the manager takes that link off.
+
+Both tasks must be in the same project, and the blocked one in **Backlog**, **To do** or **In progress**. A link that names the task itself or an archived one, or that would make two tasks wait for each other, is refused with what to do instead. When one part of a request is refused, none of it is saved.
+
 ### Answer a routine question
 
 A routine question is one the manager can answer from what the project already records. Write the same protocol into the instructions of the working agents and of the manager:

@@ -399,6 +399,13 @@ describe("chat shim 'tasks/internal_queries:getTaskContextForAgent' — ids and 
       status: 'in_progress',
     });
     expect(read.blockedByTruncated).toBe(true);
+    // The tasks that wait for it, in the same shape.
+    expect((read.blocks as Record<string, unknown>[])[0]).toEqual({
+      taskId: 'blk-0',
+      title: 'Blocker 0',
+      status: 'in_progress',
+    });
+    expect(read.blocksTruncated).toBe(true);
 
     // The comment feed's own page: newest ten, oldest first, each with its
     // id, and the order the next older page ends before.
@@ -425,13 +432,16 @@ describe("chat shim 'tasks/internal_queries:getTaskContextForAgent' — ids and 
     expect(subtaskRead?.values).toEqual(
       expect.arrayContaining(['t-1', 'org-1', 'p-1']),
     );
-    const blockerRead = statements.find((s) =>
+    const linkReads = statements.filter((s) =>
       s.text.includes('FROM app.task_dependencies'),
     );
-    expect(blockerRead?.text).toContain('AND b.project_id = ?');
-    expect(blockerRead?.values).toEqual(
-      expect.arrayContaining(['org-1', 'p-1']),
-    );
+    expect(linkReads).toHaveLength(2);
+    for (const linkRead of linkReads) {
+      expect(linkRead.text).toMatch(/AND [bw]\.project_id = \?/);
+      expect(linkRead.values).toEqual(
+        expect.arrayContaining(['t-1', 'org-1', 'p-1']),
+      );
+    }
     // The page continues before the cursor it was handed.
     const tail = statements.find((s) => s.text.includes('FROM app.messages'));
     expect(tail?.values).toEqual(expect.arrayContaining([111, 0]));

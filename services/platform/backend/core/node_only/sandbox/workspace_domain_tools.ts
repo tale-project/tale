@@ -55,7 +55,11 @@ import {
   taskLimitText,
   taskTitleRefusal,
 } from '../../tasks/helpers';
-import { TASK_PRIORITIES, taskMetadataPatchSchema } from '../../tasks/metadata';
+import {
+  TASK_BLOCKER_CHANGES_MAX,
+  TASK_PRIORITIES,
+  taskMetadataPatchSchema,
+} from '../../tasks/metadata';
 import {
   isRecord,
   readBoolean,
@@ -188,7 +192,9 @@ type ProjectLabel = { name: string; key?: string };
 
 /** The compact task shape the list/read tools answer with — identity, board
  * position, the label names, the external-sync key, and the schedule and
- * repeat rule when the row carries them; `description` only on `task_get`. */
+ * repeat rule when the row carries them; `description` only on `task_get`,
+ * how many unfinished tasks it waits for only on `task_find`, since `task_get`
+ * names them. */
 function compactTask(
   task: Doc<'tasks'> & { pendingReview?: PendingReviewIdentity | null },
   project?: ProjectLabel | null,
@@ -200,6 +206,7 @@ function compactTask(
   // (`domains/tasks/agent-labels.ts`); a row without them says nothing,
   // rather than "none".
   const labels: unknown = task.labels;
+  const openBlockers: unknown = task.openBlockers;
   return {
     taskId: String(task._id),
     number: task.number,
@@ -220,6 +227,7 @@ function compactTask(
           ),
         }
       : {}),
+    ...(typeof openBlockers === 'number' ? { openBlockers } : {}),
     ...(task.assigneeType !== undefined
       ? { assigneeType: task.assigneeType }
       : {}),
@@ -1479,6 +1487,10 @@ export async function runTaskTool(
           ...(context.blockedByTruncated === true
             ? { blockedByTruncated: true }
             : {}),
+          blocks: context.blocks,
+          ...(context.blocksTruncated === true
+            ? { blocksTruncated: true }
+            : {}),
           comments: context.comments.map(agentComment),
           commentsPage: pageOf(
             context.commentsHasMore === true &&
@@ -1743,7 +1755,7 @@ export async function runTaskTool(
     if (args.tool === 'task_update_metadata') {
       if (confinedTo !== undefined) {
         return memberRunRefusal(
-          'It cannot triage task priority or ownership. An editor must start the agent for that.',
+          'It cannot triage task priority, ownership or blockers. An editor must start the agent for that.',
         );
       }
       if (
@@ -1765,8 +1777,7 @@ export async function runTaskTool(
       if (!parsed.success) {
         return {
           status: 'invalid_args',
-          message:
-            'task_update_metadata needs {taskId, priority?, agentId?, expected: {priority?, assignee?}}. Name the current value of each field being changed; null clears it. No other fields are accepted.',
+          message: `task_update_metadata needs {taskId, priority?, agentId?, expected?: {priority?, assignee?}, blockedBy?: {add?, remove?}}. Name in expected the current value of each of priority and agentId being changed; null clears it. blockedBy names task ids, at most ${TASK_BLOCKER_CHANGES_MAX} in all and none under both add and remove. No other fields are accepted.`,
         };
       }
       const output = await ctx.runMutation(

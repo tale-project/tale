@@ -31,7 +31,7 @@ Open the project, choose **Dispatch**, then **Edit**, or **Set up dispatch** whi
 | **Time between starts (seconds)**                  | The least time between two starts, 30 seconds by default, so a host is not hit by many starts at once.                                                                                                    |
 | **Ask a busy host again after (seconds)**          | When the host holds a start, dispatch asks again after these delays in turn, 60, 120 and 240 seconds by default, then keeps the last.                                                                     |
 
-A board's ready work is ranked by column, then priority, then its place on the board, then age; the boards a dispatch [serves](#sources) share its workers. A task is ready when it sits in a chosen column, is not archived, has no unfinished blocker and no run working on it.
+A board's ready work is ranked by column, then priority, then its place on the board, then age; the boards a dispatch [serves](#sources) share its workers. A task is ready when it sits in a chosen column, is not archived, has no unfinished blocker and no run working on it. A task that waits for other work can therefore already stand in **To do**: link that work under **Blocked by**, or let a manager agent [link it](/platform/projects/task-automation#link-blockers), and dispatch starts the task once the last of its blockers is done or cancelled.
 
 ## How dispatch starts work
 

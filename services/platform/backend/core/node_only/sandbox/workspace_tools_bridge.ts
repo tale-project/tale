@@ -46,6 +46,7 @@ import {
   TASK_TITLE_MAX,
   taskLimitText,
 } from '../../tasks/helpers';
+import { TASK_BLOCKER_CHANGES_MAX } from '../../tasks/metadata';
 import {
   isWorkspaceTaskTool,
   runDocumentCreate,
@@ -217,7 +218,9 @@ const TOOL_DESCRIPTIONS: Record<string, string> = {
     'tasks too. reviewerAgentId matches the captured ' +
     'pending native reviewer, not a future default or implementation owner. ' +
     'Each task includes labels — its label names as the project spells ' +
-    'them, sorted, [] when it has none — and pendingReview: null or ' +
+    'them, sorted, [] when it has none — openBlockers, how many unfinished ' +
+    'tasks it waits for (while it is not 0 only a person can start an agent ' +
+    'on it; task_get names them), and pendingReview: null or ' +
     '{approvalId, runId, reviewer}. ' +
     'A manager pages in_review to discover all captured owners, including ' +
     'deleted agents; task_get gives the current blocker and exact evidence.',
@@ -225,7 +228,9 @@ const TOOL_DESCRIPTIONS: Record<string, string> = {
     'Read one task in full — description, labels (its label names as the ' +
     'project spells them, sorted, [] when it has none), project, subtasks ' +
     'and blockers ' +
-    '(each with its taskId), comments, its project-agent runs, its ' +
+    '(blockedBy, each with its taskId; one archived unfinished reads ' +
+    'archived: true and still holds the task), the unfinished tasks that ' +
+    'wait for it (blocks), comments, its project-agent runs, its ' +
     'automation run and a pending review. A mention in the description or a ' +
     'comment reads [@Name](mention:agent/<agentId>) (kind user, agent or ' +
     'automation): Name is who it names today, the id what to act on. ' +
@@ -305,7 +310,10 @@ const TOOL_DESCRIPTIONS: Record<string, string> = {
   task_update_status:
     'Move a task to another board column. Args: {taskId: string, status: ' +
     '"backlog"|"todo"|"in_progress"|"in_review"|"cancelled"}. Agents never ' +
-    'set done through this tool — finished work parks at in_review for its reviewer.',
+    'set done through this tool — finished work parks at in_review for its reviewer. ' +
+    'Cancelling a task frees the tasks that wait for it as finishing it ' +
+    'does, and dispatch may start them at once: decide those first, as ' +
+    'task_get names them under blocks.',
   task_start_agent:
     'Put a project agent of this project to work on a task: its agent ' +
     'assignee, or first assign it to agentId. Args: {taskId: string, ' +
@@ -351,19 +359,28 @@ const TOOL_DESCRIPTIONS: Record<string, string> = {
     'start cannot start further agents. Keep the run id in your report. ' +
     LENGTH_UNIT_NOTE,
   task_update_metadata:
-    'Change an existing task’s priority or agent assignment without starting work. ' +
+    'Change an existing task’s priority, agent assignment or blockers without starting work. ' +
     'Args: {taskId: string, priority?: "p0"|"p1"|"p2"|"p3"|null, ' +
-    'agentId?: string|null, expected: {priority?: "p0"|"p1"|"p2"|"p3"|null, ' +
-    'assignee?: {type: "user"|"agent"|"app", id: string}|null}}. ' +
+    'agentId?: string|null, expected?: {priority?: "p0"|"p1"|"p2"|"p3"|null, ' +
+    'assignee?: {type: "user"|"agent"|"app", id: string}|null}, ' +
+    'blockedBy?: {add?: string[], remove?: string[]}}. ' +
     'Read the task first. Build expected.assignee from its assigneeType and ' +
     'assigneeId as {type, id}; an absent priority or assignee becomes null. ' +
-    'Name the current value in expected for each field ' +
+    'Name the current value in expected for each of priority and agentId ' +
     'you change; null clears it, omitted fields stay untouched. At least one ' +
     'change field is required; no other fields are accepted. A stale value ' +
-    'refuses the whole request: read again before deciding. Ownership changes ' +
+    'or a refused part refuses the whole request: read again before deciding. ' +
+    'Ownership changes ' +
     'require backlog, todo or in_progress with no live agent/automation run ' +
     'and no pending review or question. Priority alone preserves those ' +
-    'handoffs. Answers {taskId, priority, assigneeType, assigneeId, changed}. ' +
+    'handoffs. blockedBy links the task to the tasks it waits for, or takes ' +
+    `links off: at most ${TASK_BLOCKER_CHANGES_MAX} taskIds of its own project in all, no expected ` +
+    'needed, also while a run works it, but only in backlog, todo or ' +
+    'in_progress. A task with an unfinished blocker may stand in todo: ' +
+    'dispatch starts it when the last one is done or cancelled. So link what ' +
+    'a task waits for instead of leaving it in backlog with a comment that ' +
+    'says so. Answers {taskId, priority, assigneeType, assigneeId, blockedBy, ' +
+    'changed}, blockedBy as task_get names the blockers. ' +
     'Does not change status, reviewer, questions, budgets, or start any run.',
   task_delegate_review:
     'Delegate one captured pending agent review to another eligible agent of the task’s project, ' +

@@ -17,6 +17,7 @@ import {
   readTaskWorkState,
 } from '../tasks/agent-work-state.ts';
 import { addTaskComment } from '../tasks/comments.ts';
+import { countOpenTaskBlockers } from '../tasks/dependencies.ts';
 import { upsertTaskByExternalRef } from '../tasks/external-ref.ts';
 import {
   agentCreateTaskTrusted,
@@ -96,8 +97,9 @@ export async function coded<T>(run: () => Promise<T>): Promise<T> {
 /** The row shape the reused bridge's `compactTask` reads: `_id`, and absent
  * rather than null for everything optional. `rank` is not shown to the model
  * — the bridge reads it, with `status`, `createdAt` and `_id`, as the sort
- * key a `task_find` page's cursor resumes after. The page's label names and
- * captured reviews are read once for the page and added beside it. */
+ * key a `task_find` page's cursor resumes after. The page's label names,
+ * open blockers and captured reviews are read once for the page and added
+ * beside it. */
 function toAgentTaskDoc(task: TaskRow): Record<string, unknown> {
   return Object.fromEntries(
     Object.entries({
@@ -127,17 +129,23 @@ export function workspaceWriteShimHandlers(sql: Sql): ShimHandlers {
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- shim boundary: the bridge passes exactly this shape
       const args = raw as Parameters<typeof listTasksForAgent>[1];
       const rows = await coded(() => listTasksForAgent(sql, args));
-      const [reviews, labels] = await Promise.all([
+      const [reviews, labels, blockers] = await Promise.all([
         readAgentTaskReviewSummaries(
           sql,
           args.organizationId,
           rows.map((task) => task.id),
         ),
         readAgentTaskLabels(sql, args.organizationId, rows),
+        countOpenTaskBlockers(
+          sql,
+          args.organizationId,
+          rows.map((task) => task.id),
+        ),
       ]);
       return rows.map((task) =>
         Object.assign(toAgentTaskDoc(task), {
           labels: labels.get(task.id) ?? [],
+          openBlockers: blockers.get(task.id) ?? 0,
           pendingReview: reviews.get(task.id) ?? null,
         }),
       );

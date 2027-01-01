@@ -75,13 +75,64 @@ function fixture(
     pendingReview?: boolean;
     live?: 'agent' | 'automation';
     invalidAgent?: boolean;
+    /** The project's links, `[blocker, blocked]` each. */
+    links?: readonly (readonly [string, string])[];
+    /** The other tasks of the task's own project. */
+    others?: readonly {
+      id: string;
+      archived?: boolean;
+      reviewContext?: boolean;
+    }[];
   } = {},
 ) {
   const task = taskRow(options.task);
+  const links = [...(options.links ?? [])];
+  const others = options.others ?? [];
   const statements: { text: string; values: unknown[] }[] = [];
+  const named = (values: unknown[]) =>
+    values.find((value): value is string[] => Array.isArray(value)) ?? [];
   const tag = async (strings: TemplateStringsArray, ...values: unknown[]) => {
     const text = strings.join('?').replaceAll(/\s+/g, ' ').trim();
     statements.push({ text, values });
+    if (text.startsWith('INSERT INTO app.task_dependencies')) {
+      links.push([String(values[2]), String(values[3])]);
+      return Object.assign([], { count: 1 });
+    }
+    if (text.startsWith('DELETE FROM app.task_dependencies')) {
+      const at = links.findIndex(
+        ([blocker, blocked]) => blocker === values[0] && blocked === values[1],
+      );
+      if (at !== -1) links.splice(at, 1);
+      return Object.assign([], { count: at === -1 ? 0 : 1 });
+    }
+    if (text.includes('FROM app.task_dependencies dep'))
+      return links
+        .filter(([, blocked]) => blocked === values[0])
+        .map(([blocker]) => ({
+          taskId: blocker,
+          number: null,
+          title: `Title of ${blocker}`,
+          status: 'todo',
+          archived: others.find(({ id }) => id === blocker)?.archived === true,
+        }));
+    if (text.includes('FROM app.task_dependencies WHERE blocked_task_id'))
+      return links
+        .filter(
+          ([blocker, blocked]) =>
+            blocked === values[0] && named(values).includes(blocker),
+        )
+        .map(([blockerTaskId]) => ({ blockerTaskId }));
+    if (text.includes('FROM app.task_dependencies WHERE project_id'))
+      return links.map(([blockerTaskId, blockedTaskId]) => ({
+        blockerTaskId,
+        blockedTaskId,
+      }));
+    if (text.includes('review_context AS "reviewContext" FROM app.tasks'))
+      return [{ id: task.id }, ...others]
+        .filter(({ id }) => named(values).includes(id))
+        .map((row) =>
+          Object.assign({ archived: false, reviewContext: false }, row),
+        );
     if (text.startsWith('SELECT ? FROM app.tasks'))
       return options.missing ? [] : [{ ...task }];
     if (text.startsWith('SELECT ? FROM app.projects'))
@@ -126,6 +177,7 @@ function fixture(
   }) as unknown as TransactionSql;
   return {
     task,
+    links,
     statements,
     tx,
     call: (patch: unknown, reachedProjectIds?: string[]) =>
@@ -160,6 +212,7 @@ describe('agent metadata domain', () => {
       priority: 'p1',
       assigneeType: 'agent',
       assigneeId: 'worker',
+      blockedBy: [],
       changed: true,
     });
     const lock = f.statements.findIndex(({ text }) =>
@@ -232,6 +285,7 @@ describe('agent metadata domain', () => {
       priority: null,
       assigneeType: null,
       assigneeId: null,
+      blockedBy: [],
       changed: true,
     });
     expect(notifyTaskAssigned).toHaveBeenCalledWith(
@@ -376,6 +430,253 @@ describe('agent metadata domain', () => {
         expected: { assignee: null },
       }),
     ).rejects.toMatchObject({ code: 'TASK_HAS_LIVE_RUN' });
+  });
+});
+
+describe('an agent links a task to the tasks it waits for [TASK-R110]', () => {
+  const first = { id: 'first' };
+  const second = { id: 'second' };
+  interface Blockers {
+    add?: readonly string[];
+    remove?: readonly string[];
+  }
+  const link = (blockedBy: Blockers) => ({ taskId: 'task', blockedBy });
+
+  it('names the agent on the link, its timeline line and its audit entry, and answers the blockers', async () => {
+    const f = fixture({ others: [first, second] });
+    expect(await f.call(link({ add: ['first', 'second', 'first'] }))).toEqual({
+      taskId: 'task',
+      priority: null,
+      assigneeType: null,
+      assigneeId: null,
+      blockedBy: [
+        { taskId: 'first', title: 'Title of first', status: 'todo' },
+        { taskId: 'second', title: 'Title of second', status: 'todo' },
+      ],
+      changed: true,
+    });
+    const inserts = f.statements.filter(({ text }) =>
+      text.startsWith('INSERT INTO app.task_dependencies'),
+    );
+    expect(inserts.map(({ values }) => values.slice(0, 6))).toEqual([
+      ['org', 'project', 'first', 'task', 'manager', 'agent'],
+      ['org', 'project', 'second', 'task', 'manager', 'agent'],
+    ]);
+    expect(activity(f.statements).map((row) => row.values.slice(3, 8))).toEqual(
+      [
+        ['agent', 'manager', 'dependency.added', null, 'first'],
+        ['agent', 'manager', 'dependency.added', null, 'second'],
+      ],
+    );
+    expect(vi.mocked(createAuditLog).mock.calls.map((call) => call[1])).toEqual(
+      ['first', 'second'].map((blockerTaskId) =>
+        expect.objectContaining({
+          action: 'task.dependency.added',
+          actorType: 'api',
+          actorId: 'manager',
+          resourceId: 'task',
+          metadata: { viaAgent: true, projectId: 'project', blockerTaskId },
+        }),
+      ),
+    );
+    expect(emitHintInTx).toHaveBeenCalledTimes(2);
+    // The task is locked before its links are read, and nothing else of it
+    // changes.
+    const at = (start: string) =>
+      f.statements.findIndex(({ text }) => text.includes(start));
+    expect(at('SET updated_at_ms = updated_at_ms')).toBeLessThan(
+      at('FROM app.task_dependencies'),
+    );
+    expect(f.task).toEqual(taskRow());
+  });
+
+  it('takes a link off, an archived blocker’s included, and names the one that is left', async () => {
+    const f = fixture({
+      others: [{ ...first, archived: true }, second],
+      links: [
+        ['first', 'task'],
+        ['second', 'task'],
+      ],
+    });
+    expect(await f.call(link({ remove: ['first'] }))).toMatchObject({
+      blockedBy: [{ taskId: 'second' }],
+      changed: true,
+    });
+    expect(activity(f.statements).map((row) => row.values.slice(3, 8))).toEqual(
+      [['agent', 'manager', 'dependency.removed', 'first', null]],
+    );
+    expect(vi.mocked(createAuditLog).mock.calls[0]?.[1]).toMatchObject({
+      action: 'task.dependency.removed',
+      actorId: 'manager',
+      metadata: { viaAgent: true, blockerTaskId: 'first' },
+    });
+  });
+
+  it.each([
+    ['adding a link that is there', { add: ['first'] }],
+    ['adding one whose blocker was archived since', { add: ['retired'] }],
+    ['removing one that is not', { remove: ['second'] }],
+    ['removing one no task has', { remove: ['nowhere'] }],
+  ])(
+    'changes nothing and refuses nothing: %s, even on a closed task',
+    async (_case, blockedBy) => {
+      const f = fixture({
+        task: { status: 'done' },
+        others: [first, second, { id: 'retired', archived: true }],
+        links: [
+          ['first', 'task'],
+          ['retired', 'task'],
+        ],
+      });
+      expect(await f.call(link(blockedBy))).toMatchObject({
+        blockedBy: [{ taskId: 'first' }, { taskId: 'retired', archived: true }],
+        changed: false,
+      });
+      expect(activity(f.statements)).toEqual([]);
+      expect(createAuditLog).not.toHaveBeenCalled();
+      expect(emitHintInTx).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['backlog', 'todo', 'in_progress'] as const)(
+    'links a task in %s, also while a run works it',
+    async (status) => {
+      for (const live of ['agent', 'automation'] as const) {
+        const f = fixture({ task: { status }, others: [first], live });
+        expect(await f.call(link({ add: ['first'] }))).toMatchObject({
+          changed: true,
+        });
+        expect(f.links).toEqual([['first', 'task']]);
+      }
+    },
+  );
+
+  const refusals: readonly (readonly [
+    string,
+    NonNullable<Parameters<typeof fixture>[0]>,
+    Blockers,
+    string,
+    RegExp,
+  ])[] = [
+    [
+      'a link to itself',
+      {},
+      { add: ['task'] },
+      'TASK_DEPENDENCY_SELF',
+      /cannot wait for itself/,
+    ],
+    [
+      'a link to a task of another project, or to none at all',
+      { others: [first] },
+      { add: ['first', 'elsewhere'] },
+      'TASK_DEPENDENCY_PROJECT_MISMATCH',
+      /stays within one project.*blockedBy\.add\[1\].*write a comment/,
+    ],
+    [
+      'a link to an archived task',
+      { others: [first, { id: 'retired', archived: true }] },
+      { add: ['first', 'retired'] },
+      'TASK_ARCHIVED',
+      /blockedBy\.add\[1\] is archived/,
+    ],
+    [
+      'a link to a task that waits for it',
+      { others: [first], links: [['task', 'first']] },
+      { add: ['first'] },
+      'TASK_DEPENDENCY_CYCLE',
+      /blockedBy\.add\[0\] waits for this task.*neither could ever start/,
+    ],
+    [
+      'a link to a task that waits for it through another',
+      {
+        others: [first, second],
+        links: [
+          ['task', 'first'],
+          ['first', 'second'],
+        ],
+      },
+      { add: ['second'] },
+      'TASK_DEPENDENCY_CYCLE',
+      /blockedBy\.add\[0\] waits for this task/,
+    ],
+    [
+      'a link to a managed review context',
+      { others: [{ ...first, reviewContext: true }] },
+      { add: ['first'] },
+      'TASK_DEPENDENCY_REVIEW_CONTEXT',
+      /managed review context neither waits/,
+    ],
+    ...(['in_review', 'done', 'cancelled'] as const).map(
+      (status) =>
+        [
+          `a new blocker in ${status}`,
+          { task: { status }, others: [first] },
+          { add: ['first'] },
+          'TASK_METADATA_BLOCKERS_PROTECTED',
+          new RegExp(`this one is ${status}`),
+        ] as const,
+    ),
+    [
+      'taking a blocker off in in_review',
+      { task: { status: 'in_review' }, links: [['first', 'task']] },
+      { remove: ['first'] },
+      'TASK_METADATA_BLOCKERS_PROTECTED',
+      /this one is in_review/,
+    ],
+  ];
+  it.each(refusals)(
+    'refuses %s, says what to do, and writes nothing of the request',
+    async (_case, options, blockedBy, code, message) => {
+      const f = fixture(options);
+      const before = { ...f.task };
+      await expect(
+        f.call({
+          ...combined,
+          blockedBy: { add: [], remove: [], ...blockedBy },
+        }),
+      ).rejects.toMatchObject({
+        code,
+        message: expect.stringMatching(message),
+      });
+      expect(f.task).toEqual(before);
+      expect(f.links).toEqual(options.links ?? []);
+      expect(activity(f.statements)).toEqual([]);
+      expect(createAuditLog).not.toHaveBeenCalled();
+      // What an agent reads of a refusal is cut at 400 characters.
+      const refusal = await f.call(link(blockedBy)).then(
+        () => '',
+        (error: unknown) => (error instanceof Error ? error.message : ''),
+      );
+      expect(refusal).not.toBe('');
+      expect(refusal.length).toBeLessThan(400);
+    },
+  );
+
+  it('reads no link for a request that names none', async () => {
+    const f = fixture();
+    await f.call({ ...combined, blockedBy: { add: [], remove: [] } });
+    expect(
+      f.statements.filter(({ text }) =>
+        text.includes('FROM app.task_dependencies'),
+      ),
+    ).toHaveLength(1);
+  });
+
+  it('links tasks of a board its project’s dispatch serves, and never one of a board it does not', async () => {
+    const served = fixture({
+      task: { projectId: 'served-board' },
+      others: [first],
+    });
+    await served.call(link({ add: ['first'] }), ['served-board']);
+    expect(served.links).toEqual([['first', 'task']]);
+    const unserved = fixture({
+      task: { projectId: 'other-board' },
+      others: [first],
+    });
+    await expect(
+      unserved.call(link({ add: ['first'] }), ['served-board']),
+    ).rejects.toMatchObject({ code: 'TASK_NOT_FOUND' });
+    expect(unserved.links).toEqual([]);
   });
 });
 

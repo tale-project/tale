@@ -2888,6 +2888,57 @@ describe('dispatchWorkspaceToolImpl — task_update_metadata', () => {
     ]);
   });
 
+  it.each([
+    { taskId: 'task_1', blockedBy: { add: ['task_2'], remove: ['task_3'] } },
+    { ...metadata, blockedBy: { add: ['task_2'] } },
+  ])(
+    'hands blockers on, alone without an expectation or beside the other changes (%j) [TASK-R110]',
+    async (patch) => {
+      const { result, mutations } = await call(patch);
+      expect(result.status).toBe('ok');
+      expect(mutations.map((mutation) => mutation.patch)).toEqual([patch]);
+    },
+  );
+
+  it('says how to name blockers when it cannot read them [TASK-R110]', async () => {
+    for (const blockedBy of [
+      { add: Array.from({ length: 21 }, (_, index) => `task_${index}`) },
+      { add: ['task_2'], remove: ['task_2'] },
+      { add: 'task_2' },
+    ]) {
+      const { result, mutations } = await call({ taskId: 'task_1', blockedBy });
+      expect(result).toEqual({
+        status: 'invalid_args',
+        message: expect.stringContaining(
+          'blockedBy names task ids, at most 20 in all and none under both add and remove',
+        ),
+      });
+      expect(mutations).toEqual([]);
+    }
+  });
+
+  it('tells the agent that a task with an unfinished blocker may stand in todo [TASK-R110]', async () => {
+    const { status } = await getActions();
+    const [tool] = status(['task_update_metadata']).tools as {
+      description: string;
+    }[];
+    for (const words of [
+      'blockedBy?: {add?: string[], remove?: string[]}',
+      'at most 20 taskIds of its own project',
+      'may stand in todo: dispatch starts it when the last one is done or cancelled',
+    ]) {
+      expect(tool?.description).toContain(words);
+    }
+    // Cancelling a blocker frees the tasks behind it: the tool that cancels
+    // and the one that names them both say so.
+    const [cancels] = status(['task_update_status']).tools as {
+      description: string;
+    }[];
+    expect(cancels?.description).toContain('decide those first');
+    const [reads] = status(['task_get']).tools as { description: string }[];
+    expect(reads?.description).toContain('wait for it (blocks)');
+  });
+
   it('allows clearing priority without changing ownership', async () => {
     const patch = {
       taskId: 'task_1',

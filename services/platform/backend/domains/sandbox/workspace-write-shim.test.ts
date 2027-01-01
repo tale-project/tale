@@ -227,6 +227,9 @@ describe('workspaceWriteShimHandlers — the task_find page', () => {
           { id: 'l-human', projectId: 'proj-1', name: 'Needs-human' },
         ]);
       }
+      if (text.includes('JOIN app.task_dependencies')) {
+        return Promise.resolve([{ taskId: 'task-2', open: 3 }]);
+      }
       return Promise.resolve([]);
     };
     const sql = Object.assign(tag, { unsafe: (text: string) => text });
@@ -254,6 +257,27 @@ describe('workspaceWriteShimHandlers — the task_find page', () => {
     // One catalog read for the whole page.
     expect(
       statements.filter((text) => text.includes('FROM app.task_labels')),
+    ).toHaveLength(1);
+  });
+
+  it('hands each row how many unfinished tasks it waits for, 0 for none, in one read [TASK-R110]', async () => {
+    const { sql, statements } = pageSql();
+    const list =
+      workspaceWriteShimHandlers(sql)[
+        'tasks/internal_queries:listTasksForAgent'
+      ];
+    if (list === undefined) throw new Error('page handler missing');
+    const page = (await list({
+      organizationId: 'org-1',
+      projectId: 'proj-1',
+      limit: 21,
+    })) as Record<string, unknown>[];
+    expect(page.map((row) => [row._id, row.openBlockers])).toEqual([
+      ['task-1', 0],
+      ['task-2', 3],
+    ]);
+    expect(
+      statements.filter((text) => text.includes('app.task_dependencies')),
     ).toHaveLength(1);
   });
 });

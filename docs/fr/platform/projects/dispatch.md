@@ -31,7 +31,7 @@ Ouvre le projet, choisis **Répartition du travail**, puis **Modifier**, ou **Co
 | **Délai entre deux démarrages (secondes)** | Le temps minimal entre deux démarrages, 30 secondes par défaut, pour qu’un hôte ne reçoive pas beaucoup de démarrages d’un coup. |
 | **Redemander à un hôte occupé après (secondes)** | Quand l’hôte retient un démarrage, la répartition redemande après ces délais tour à tour, 60, 120 et 240 secondes par défaut, puis garde le dernier. |
 
-Le travail prêt d’un tableau est classé par colonne, puis par priorité, puis par sa place sur le tableau, puis par ancienneté ; les tableaux que dessert une répartition [se partagent](#sources) ses workers. Une tâche est prête lorsqu’elle se trouve dans une colonne choisie, n’est pas archivée, n’a pas de bloqueur ouvert et qu’aucune exécution n’y travaille.
+Le travail prêt d’un tableau est classé par colonne, puis par priorité, puis par sa place sur le tableau, puis par ancienneté ; les tableaux que dessert une répartition [se partagent](#sources) ses workers. Une tâche est prête lorsqu’elle se trouve dans une colonne choisie, n’est pas archivée, n’a pas de bloqueur ouvert et qu’aucune exécution n’y travaille. Une tâche qui attend un autre travail peut donc déjà se trouver dans **À faire** : associe ce travail sous **Bloqué par**, ou laisse un agent coordinateur [l’associer](/fr/platform/projects/task-automation#link-blockers), et la répartition lance la tâche dès que le dernier de ses bloqueurs est terminé ou annulé.
 
 ## Comment la répartition lance le travail
 

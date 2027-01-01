@@ -192,7 +192,10 @@ import {
   checkSsoGroupLinks,
   plantLinkedTeam,
 } from './domains/sso/group-links.integration.ts';
-import { checkAgentTaskMetadata } from './domains/tasks/agent-metadata.integration.ts';
+import {
+  checkAgentTaskBlockers,
+  checkAgentTaskMetadata,
+} from './domains/tasks/agent-metadata.integration.ts';
 import { checkAgentTaskReadTools } from './domains/tasks/agent-read-tools.integration.ts';
 import { checkAgentTaskReviewRouting } from './domains/tasks/agent-review-routing.integration.ts';
 import { checkAgentTaskReviews } from './domains/tasks/agent-review.integration.ts';
@@ -67615,6 +67618,10 @@ async function main(): Promise<void> {
       [
         'checkAgentTaskMetadata',
         () => checkAgentTaskMetadata(sql, baseUrl, authCtx, record),
+      ],
+      [
+        'checkAgentTaskBlockers',
+        () => checkAgentTaskBlockers(sql, baseUrl, authCtx, record),
       ],
       [
         'checkTaskAutomationOccupancy',

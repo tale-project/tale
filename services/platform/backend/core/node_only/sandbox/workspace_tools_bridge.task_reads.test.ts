@@ -349,6 +349,23 @@ describe('task_find pages a whole queue', () => {
     });
   });
 
+  it('says on each row how many unfinished tasks it waits for, and nothing where the platform did not count them [TASK-R110]', async () => {
+    const [waits, free, uncounted] = tiedBoard(3);
+    const { call } = createHarness({
+      board: [
+        Object.assign({}, waits, { openBlockers: 2 }),
+        Object.assign({}, free, { openBlockers: 0 }),
+        uncounted,
+      ].filter((task) => task !== undefined),
+    });
+    const rows = outputOf(await call('task_find', {})).tasks as Record<
+      string,
+      unknown
+    >[];
+    expect(rows.map((row) => row.openBlockers)).toEqual([2, 0, undefined]);
+    expect(rows[2]).not.toHaveProperty('openBlockers');
+  });
+
   it('names a total only when one page holds every matching task', async () => {
     const { call } = createHarness({ board: tiedBoard(3) });
     const result = await call('task_find', {});
@@ -577,7 +594,7 @@ describe('task_get reads what a manager decides with', () => {
     ...overrides,
   });
 
-  it('answers ids for subtasks, blockers and comments, and ISO dates', async () => {
+  it('answers ids for subtasks, both ends of its links and comments, and ISO dates', async () => {
     const { call } = createHarness({
       context: () => ({
         task: { _id: 't-0000', title: 'Ship it', status: 'in_review' },
@@ -588,6 +605,10 @@ describe('task_get reads what a manager decides with', () => {
         blockedBy: [
           { taskId: 't-0002', number: 3, title: 'Blocker', status: 'done' },
         ],
+        blocks: [
+          { taskId: 't-0003', number: 4, title: 'Waits', status: 'backlog' },
+        ],
+        blocksTruncated: true,
         comments: [
           {
             commentId: 'm-1',
@@ -610,6 +631,11 @@ describe('task_get reads what a manager decides with', () => {
     expect(output.blockedBy).toEqual([
       { taskId: 't-0002', number: 3, title: 'Blocker', status: 'done' },
     ]);
+    expect(output.blocks).toEqual([
+      { taskId: 't-0003', number: 4, title: 'Waits', status: 'backlog' },
+    ]);
+    expect(output.blocksTruncated).toBe(true);
+    expect(output).not.toHaveProperty('blockedByTruncated');
     expect(output.comments).toEqual([
       {
         commentId: 'm-1',
