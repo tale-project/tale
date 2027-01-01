@@ -120,9 +120,10 @@ describe('ContactCreateDialog', () => {
 
     // Not `+41`: the shared fields used to strip the letters and the
     // schema then passed what was left.
-    await waitFor(() => {
-      expect(phoneInput).toHaveFocus();
-    });
+    // The field is locked while Save checks the values: free again, the check
+    // has run and failed. That it gets the focus back is asked of a real
+    // browser (`contact-dialogs-focus.browser.test.tsx`).
+    await waitFor(() => expect(phoneInput).toBeEnabled());
     expect(phoneInput).toHaveValue('+41abc');
     expect(screen.getByRole('alert')).toHaveTextContent(
       'Enter a phone number using digits and + ( ) - only',

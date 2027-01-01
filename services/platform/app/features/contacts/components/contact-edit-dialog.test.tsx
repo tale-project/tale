@@ -164,11 +164,11 @@ describe('ContactEditDialog', () => {
         await user.type(phoneInput, typed);
         await user.click(screen.getByRole('button', { name: /save/i }));
 
-        // The refused submit hands focus back to the field: proof the
-        // submit's validation ran and failed, not merely that it is pending.
-        await waitFor(() => {
-          expect(phoneInput).toHaveFocus();
-        });
+        // The field is locked while Save checks the values: free again, the
+        // check has run and failed, and is not merely pending. That it gets
+        // the focus back is asked of a real browser
+        // (`contact-dialogs-focus.browser.test.tsx`).
+        await waitFor(() => expect(phoneInput).toBeEnabled());
         expect(phoneInput).toHaveValue(typed);
         expect(phoneInput).toHaveAttribute('aria-invalid', 'true');
         expect(screen.getByRole('alert')).toHaveTextContent(PHONE_MESSAGE);
@@ -191,9 +191,8 @@ describe('ContactEditDialog', () => {
       await user.clear(phoneInput);
       await user.type(phoneInput, '00kkkk');
       await user.click(screen.getByRole('button', { name: /save/i }));
-      await waitFor(() => {
-        expect(phoneInput).toHaveFocus();
-      });
+      await waitFor(() => expect(phoneInput).toBeEnabled());
+      expect(screen.getByRole('alert')).toHaveTextContent(PHONE_MESSAGE);
 
       await user.type(phoneInput, '{Backspace>4/}');
       expect(phoneInput).toHaveValue('00');
