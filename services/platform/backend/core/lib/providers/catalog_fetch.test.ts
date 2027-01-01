@@ -14,6 +14,7 @@ import {
   getProviderCatalog,
   invalidateCatalogFetchCache,
   openRouterEndpointsRefusingWidth,
+  setCatalogRetryDelayForTests,
 } from './catalog_fetch';
 
 vi.mock('../../../../lib/net/safe-fetch', async (importOriginal) => {
@@ -166,6 +167,37 @@ afterEach(() => {
   invalidateCatalogFetchCache();
   vi.clearAllMocks();
   vi.useRealTimers();
+});
+
+describe('the attempts at a listing that cannot be reached', () => {
+  const attemptsAt = async (): Promise<number[]> => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const started = Date.now();
+    const at: number[] = [];
+    mockedFetch.mockImplementation(async () => {
+      at.push(Date.now() - started);
+      throw new SafeFetchError('network_error', 'connect refused');
+    });
+    const outcome = getProviderCatalog(
+      { ...OPENROUTER, name: 'custom-router' },
+      { requiredCapability: 'transcription' },
+    ).catch(() => 'refused');
+    await vi.runAllTimersAsync();
+    expect(await outcome).toBe('refused');
+    return at;
+  };
+
+  it('are two seconds and then four apart', async () => {
+    expect(await attemptsAt()).toEqual([0, 2_000, 6_000]);
+  });
+
+  it('follow as closely as a suite asks, until it puts the wait back', async () => {
+    const restore = setCatalogRetryDelayForTests(10);
+    expect(await attemptsAt()).toEqual([0, 10, 30]);
+    restore();
+    invalidateCatalogFetchCache();
+    expect(await attemptsAt()).toEqual([0, 2_000, 6_000]);
+  });
 });
 
 describe('getProviderCatalog — live sources', () => {

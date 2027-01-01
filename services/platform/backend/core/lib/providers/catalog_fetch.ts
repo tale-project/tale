@@ -111,7 +111,21 @@ const FETCH_TIMEOUT_MS = 20_000;
  * well past safeFetch's 1 MB default and keeps growing. */
 const MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
 const DEFAULT_MAX_ATTEMPTS = 3;
-const RETRY_BASE_DELAY_MS = 2_000;
+/** The wait before a listing's second attempt; the third waits twice that. */
+let retryBaseDelayMs = 2_000;
+
+/**
+ * Test seam: a listing's attempts follow each other at `ms`, until the
+ * returned restore is called. A suite whose stand-in provider has closed
+ * otherwise waits six seconds whenever its listing is read.
+ */
+export function setCatalogRetryDelayForTests(ms: number): () => void {
+  const previous = retryBaseDelayMs;
+  retryBaseDelayMs = ms;
+  return () => {
+    retryBaseDelayMs = previous;
+  };
+}
 
 interface CachedCatalog {
   fetchedAt: number;
@@ -351,7 +365,7 @@ export async function fetchListingPayload(
         `[catalog] ${provider} fetch attempt ${attempt}/${maxAttempts} failed: ${message}${offlineHint}`,
       );
       if (err instanceof CatalogListingError && !err.transient) break;
-      if (attempt < maxAttempts) await sleep(RETRY_BASE_DELAY_MS * attempt);
+      if (attempt < maxAttempts) await sleep(retryBaseDelayMs * attempt);
     }
   }
   throw lastErr instanceof Error ? lastErr : new Error(String(lastErr));

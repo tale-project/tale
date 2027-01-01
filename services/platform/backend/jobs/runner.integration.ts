@@ -32,7 +32,7 @@
  * is touched. */
 import { randomUUID } from 'node:crypto';
 
-import type { CompleteOptions, PgBoss, SendOptions } from 'pg-boss';
+import type { CompleteOptions, PgBoss, Queue, SendOptions } from 'pg-boss';
 import type { Sql } from 'postgres';
 
 import { startWorker } from './runner.ts';
@@ -192,19 +192,23 @@ export async function checkWorkerDrainHandOff(
         `${row.state}:${row.key ?? '∅'}:${row.seq ?? '?'}:p${row.priority}:+${Math.round(row.delay)}s${row.message === null ? '' : `:${row.message}`}`,
     );
 
+  /** As `ensureQueues` makes every queue: a job's insert wakes its worker. */
+  const createQueue = (name: string, options: Omit<Queue, 'name'>) =>
+    boss.createQueue(name, { notify: true, ...options });
+
   try {
-    await boss.createQueue(queues.short, { policy: 'short' });
-    await boss.createQueue(queues.standard, { policy: 'standard' });
-    await boss.createQueue(queues.exclusive, { policy: 'exclusive' });
-    await boss.createQueue(queues.stately, { policy: 'stately' });
+    await createQueue(queues.short, { policy: 'short' });
+    await createQueue(queues.standard, { policy: 'standard' });
+    await createQueue(queues.exclusive, { policy: 'exclusive' });
+    await createQueue(queues.stately, { policy: 'stately' });
     // No retries: a claim the hand-over does not end stays where pg-boss's
     // failure path puts it.
-    await boss.createQueue(queues.guard, { policy: 'standard', retryLimit: 0 });
-    await boss.createQueue(queues.guardExclusive, {
+    await createQueue(queues.guard, { policy: 'standard', retryLimit: 0 });
+    await createQueue(queues.guardExclusive, {
       policy: 'exclusive',
       retryLimit: 0,
     });
-    await boss.createQueue(queues.live, { policy: 'short' });
+    await createQueue(queues.live, { policy: 'short' });
     const runs = (queue: string) => async (payload: unknown) => {
       ran.push(`${queue}:${JSON.stringify(payload)}`);
     };

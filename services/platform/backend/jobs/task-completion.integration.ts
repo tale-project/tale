@@ -69,7 +69,12 @@ export async function checkTaskCompletionEvidence(
     return false;
   }
   try {
-    await boss.createQueue(queue, { retryLimit: 0, expireInSeconds: 1 });
+    // As `ensureQueues` makes every queue: a job's insert wakes its worker.
+    await boss.createQueue(queue, {
+      notify: true,
+      retryLimit: 0,
+      expireInSeconds: 1,
+    });
     await start();
     const handedOver = await boss.send(queue, { kind: 'success' });
     const handedOverSettled = await settled(handedOver);

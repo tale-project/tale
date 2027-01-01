@@ -136,7 +136,10 @@ import {
   uriLengthGuard,
 } from './lib/http-hygiene.ts';
 import { createSseAuthRoutes } from './realtime/oracle-routes.ts';
-import { createEventsHandler } from './realtime/sse.ts';
+import {
+  createEventsHandler,
+  type EventsHandlerOptions,
+} from './realtime/sse.ts';
 import { mountRestV1Routes } from './rest/v1.ts';
 import { probeAppDatabase, probeStores } from './store-health.ts';
 import { backendMetricsResponse, initBackendTelemetry } from './telemetry.ts';
@@ -150,6 +153,8 @@ export interface AppDeps {
    * blue/green runtime sets to take this replica out of its traffic switch.
    */
   withdrawnMarker?: string;
+  /** The intervals of the `/events` stream, where they are not its own. */
+  events?: EventsHandlerOptions;
 }
 
 /** Set by the Incus runtime's `withdraw`; Docker never sets it. */
@@ -412,7 +417,11 @@ export function createApp(deps: AppDeps): Hono<AuthEnv> {
   app.get(`${PROTECTED_RESOURCE_METADATA_PATH}/*`, (c) =>
     protectedResourceMetadataAnswer(c.req.raw, oidcRealm(), agentOAuth),
   );
-  app.get('/events', requireSession(deps.auth), createEventsHandler(deps.sql));
+  app.get(
+    '/events',
+    requireSession(deps.auth),
+    createEventsHandler(deps.sql, deps.events),
+  );
   // The remote images an email draws, fetched by the backend so the sender
   // never sees the reader (`EmailPreview` rewrites every one to this door).
   app.route('/api/image-proxy', createImageProxyRoutes(deps));

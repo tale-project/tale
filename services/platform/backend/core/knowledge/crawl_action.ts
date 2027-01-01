@@ -154,11 +154,26 @@ const SCAN_BUDGET_MS = 300_000;
  * and these actions share the backend process with everything else. A
  * site's own `Crawl-delay` lengthens it (never shortens it). */
 const FETCH_DELAY_MS = 500;
+let fetchFloorMs = FETCH_DELAY_MS;
+
+/**
+ * Test seam: `ms` is the floor between two fetches from one site, until the
+ * returned restore is called. The sites of a test are served by the test
+ * itself, which needs no sparing. A site's own `Crawl-delay` still holds.
+ */
+export function setCrawlFetchDelayForTests(ms: number): () => void {
+  const previous = fetchFloorMs;
+  fetchFloorMs = ms;
+  return () => {
+    fetchFloorMs = previous;
+  };
+}
+
 /** The pause between two fetches from one site: the floor above, or the
  * `Crawl-delay` its robots.txt asks of this crawler (2026-09-18
  * evaluation, J6-8). */
 function fetchDelayMs(policy: RobotsPolicy): number {
-  return Math.max(FETCH_DELAY_MS, policy.crawlDelayMs);
+  return Math.max(fetchFloorMs, policy.crawlDelayMs);
 }
 /** Pause before the next continuation link. */
 const CONTINUATION_DELAY_MS = 5_000;

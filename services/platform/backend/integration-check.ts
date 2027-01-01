@@ -68,7 +68,9 @@ import { checkLapsedTeamWrites } from './auth/team-lapse.integration.ts';
 import { ASK_DEADLINE_MARGIN_MS } from './core/automations/agent_host.ts';
 import { checkMediaInputFormats } from './core/file_metadata/media_input_formats.integration.ts';
 import { buildPeriodKeyFromTimestamp } from './core/governance/helpers.ts';
+import { setCrawlFetchDelayForTests } from './core/knowledge/crawl_action.ts';
 import { computeAuditHash } from './core/lib/helpers/audit_hash.ts';
+import { setCatalogRetryDelayForTests } from './core/lib/providers/catalog_fetch.ts';
 import type { SessionExecResult } from './core/node_only/sandbox/helpers/session_client.ts';
 import {
   TASK_COMMENT_MAX,
@@ -988,7 +990,7 @@ async function checkAuthAndSse(
   // session revoked mid-stream are each told `forbidden` and ended on the
   // next re-check tick, instead of tailing the org's hints until the tab
   // reconnects. Two throwaway members, both streams opened before either is
-  // revoked, so the (coarse, 15s) cadence is paid once for both cases.
+  // revoked, so the cadence is paid once for both cases.
   const kicked = await signUpOrgMember(
     sql,
     base,
@@ -11879,6 +11881,12 @@ async function checkChat(
   const REFUSED_ON_STREAM_MARKER = 'REFUSE ON THE STREAM';
   const FINAL_ANSWER = 'The ledger mentions verdigris pigments.';
   const SLOW_CHUNKS = 40;
+  /** Does the slow answer take its time? Only where a probe needs a turn
+   * that is still running. Anywhere else the marker asks for an answer
+   * without a tool round, and its words come at once: a thread keeps the
+   * marker in its transcript, so every later turn of it would take the four
+   * seconds too. */
+  let dripping = false;
   /** Every chat-completion request body the model saw, in order — the
    * guardrail probe reads what actually reached the wire. */
   const aiBodies: string[] = [];
@@ -12089,26 +12097,29 @@ async function checkChat(
       if (transcript.includes(SLOW_MARKER)) {
         // A slow drip the cancel test can interrupt mid-stream.
         let sent = 0;
-        const timer = setInterval(() => {
-          sent += 1;
-          res.write(
-            sse({
-              choices: [
-                {
-                  index: 0,
-                  delta: { content: `tick${sent} ` },
-                  finish_reason: null,
-                },
-              ],
-            }),
-          );
-          if (sent >= SLOW_CHUNKS) {
-            clearInterval(timer);
-            finish('stop');
+        let timer: NodeJS.Timeout | undefined;
+        const drip = (): void => {
+          const until = dripping ? sent + 1 : SLOW_CHUNKS;
+          while (sent < until) {
+            sent += 1;
+            res.write(
+              sse({
+                choices: [
+                  {
+                    index: 0,
+                    delta: { content: `tick${sent} ` },
+                    finish_reason: null,
+                  },
+                ],
+              }),
+            );
           }
-        }, 100);
+          if (sent >= SLOW_CHUNKS) finish('stop');
+          else timer = setTimeout(drip, 100);
+        };
+        drip();
         res.on('close', () => {
-          clearInterval(timer);
+          clearTimeout(timer);
         });
         return;
       }
@@ -12815,6 +12826,7 @@ async function checkChat(
       }
     })();
 
+    dripping = true;
     const slowSend = send(
       `/api/app/chat/threads/${threadId}/messages?orgId=${orgId}`,
       {
@@ -12831,6 +12843,7 @@ async function checkChat(
       `/api/app/chat/threads/${threadId}/cancel?orgId=${orgId}`,
     );
     const slowOutcome = await slowSend;
+    dripping = false;
     streamController.abort();
     const finalRows = await sql<{ text: string | null; status: string }[]>`
       SELECT text, status FROM app.messages
@@ -12929,16 +12942,18 @@ async function checkChat(
       modelId: 'itest-chat',
       providerSlug: 'itestchat',
     });
-    const raced = await Promise.all([
+    // The winner's answer drips until the loser has its refusal, however
+    // long that takes, and comes to its end at once after it.
+    dripping = true;
+    const racing = ['tab one', 'tab two'].map((tab) =>
       send(
         `/api/app/chat/threads/${raceThreadId}/messages?orgId=${orgId}`,
-        raceBody('tab one'),
+        raceBody(tab),
       ),
-      send(
-        `/api/app/chat/threads/${raceThreadId}/messages?orgId=${orgId}`,
-        raceBody('tab two'),
-      ),
-    ]);
+    );
+    await Promise.race(racing);
+    dripping = false;
+    const raced = await Promise.all(racing);
     const raceOutcome = z.object({ status: z.string() });
     const raceStatuses = (
       await Promise.all(
@@ -66307,6 +66322,12 @@ async function main(): Promise<void> {
   globalThis.fetch = boundary;
   setSafeFetchResolverForTests(itestResolve);
   setUrlSafetyResolverForTests(itestResolve);
+  // What the product waits out of courtesy, the suite does not: its sites
+  // and providers are its own. Half a second between two pages of a site,
+  // and six before a closed stand-in counts as unreachable, were a minute
+  // and a half of every run.
+  setCrawlFetchDelayForTests(0);
+  setCatalogRetryDelayForTests(10);
 
   // Give the scaffold job real (empty) config roots so org creation's
   // `org.scaffold` job runs to success instead of retrying on misconfig.
@@ -66589,7 +66610,12 @@ async function main(): Promise<void> {
     `first=${describeIndexHealth(indexHealth)} second=${describeIndexHealth(indexHealthAgain)}`,
   );
 
-  const app = createApp({ sql, auth });
+  const app = createApp({
+    sql,
+    auth,
+    // Fifteen seconds in the product, and one check waits for it.
+    events: { authRecheckIntervalMs: 500 },
+  });
   // The production listener's options (header budget, bodiless-answer
   // response class): the harness proves the same wire the deployment sends.
   const server = serve({
