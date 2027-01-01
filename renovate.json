@@ -43,6 +43,15 @@
         "(?<depName>ghcr\\.io/distribution/distribution):(?<currentValue>\\d+\\.\\d+\\.\\d+)@(?<currentDigest>sha256:[a-f0-9]{64})"
       ],
       "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "description": "The database of the end-to-end tests, pinned by version and digest in a docker run command of the forge's workflow rather than an image key, so no built-in manager sees it",
+      "managerFilePatterns": ["/^\\.forgejo/workflows/.+\\.yml$/"],
+      "matchStrings": [
+        "docker\\.io/library/(?<depName>postgres):(?<currentValue>\\d+\\.\\d+)@(?<currentDigest>sha256:[a-f0-9]{64})"
+      ],
+      "datasourceTemplate": "docker"
     }
   ],
   "packageRules": [
