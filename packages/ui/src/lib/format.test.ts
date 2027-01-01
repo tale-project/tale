@@ -2,14 +2,12 @@ import { describe, expect, it } from 'vitest';
 
 import { formatCompactCurrency, formatCurrency, formatNumber } from './format';
 
-// Intl.NumberFormat output varies subtly across ICU builds: it can use a
-// non-breaking space (U+00A0) or a narrow no-break space (U+202F) before
-// the currency digits, and Swiss locales use a typographic right single
-// quote (U+2019) for grouping on full-ICU runtimes but fall back to a
-// plain apostrophe (U+0027) on slim-ICU runtimes (the CI Node image is
-// one such environment). The component renders all variants correctly in
-// HTML — we normalize here so the assertions stay readable and pass on
-// every runtime.
+// Intl.NumberFormat output varies with the runtime's language data: it can use
+// a non-breaking space (U+00A0) or a narrow no-break space (U+202F) before the
+// currency digits, and Swiss locales group with a typographic right single
+// quote (U+2019) up to CLDR 47 and with a plain apostrophe (U+0027) from 48 on.
+// The component renders all variants correctly in HTML — we normalize here so
+// the assertions stay readable and pass on every runtime.
 function normalize(value: string): string {
   return value.replace(/ /g, ' ').replace(/ /g, ' ').replace(/[‘’]/g, "'");
 }

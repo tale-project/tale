@@ -150,8 +150,11 @@ describe('conditionText', () => {
   });
 
   it('writes Swiss German without ß and with its own quotes', () => {
+    // The mark between the thousands follows the runtime's language data: a
+    // typographic apostrophe up to CLDR 47, a straight one from 48 on.
+    const thousand = new Intl.NumberFormat('de-CH').format(1000);
     expect(say('{{ nodes.score.output.total > 1000 }}', 'de-CH')).toBe(
-      'total von Score grösser als 1’000 ist',
+      `total von Score grösser als ${thousand} ist`,
     );
     expect(say('{{ item.state === "open" }}', 'de-CH')).toBe(
       'state des Elements gleich «open» ist',

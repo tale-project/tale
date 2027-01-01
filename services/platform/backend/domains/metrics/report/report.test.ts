@@ -196,7 +196,13 @@ describe('the PDF report [MET-R6]', () => {
 
   it.each([
     ['de', 'Metrik-Bericht', 'Seite 1 von', '1.234.567'],
-    ['de-CH', 'Metrik-Bericht', 'Seite 1 von', '1’234’567'],
+    [
+      'de-CH',
+      'Metrik-Bericht',
+      'Seite 1 von',
+      // A typographic apostrophe up to CLDR 47, a straight one from 48 on.
+      new Intl.NumberFormat('de-CH').format(1_234_567),
+    ],
     ['fr', 'Rapport de métriques', 'Page 1 sur', '1 234 567'],
   ] as const)('speaks %s', async (locale, title, page, tokens) => {
     const { text } = await read({ locale });

@@ -97,7 +97,7 @@ function resolveLocale(
  *
  * @example
  * formatNumber(1199, { locale: 'de-CH' })
- * // => "1’199"
+ * // => "1'199"
  */
 export function formatNumber(
   value: number,
@@ -115,7 +115,7 @@ export function formatNumber(
  * // => "CHF 299.00"
  *
  * formatCurrency(1199, { currency: 'CHF', locale: 'de-CH', maximumFractionDigits: 0 })
- * // => "CHF 1’199"
+ * // => "CHF 1'199"
  */
 export function formatCurrency(
   value: number,

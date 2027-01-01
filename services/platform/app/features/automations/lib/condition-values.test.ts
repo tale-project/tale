@@ -91,7 +91,10 @@ describe('conditionWithValues', () => {
     expect(
       conditionWithValues(AMOUNT, amountExplained, false, ctx('de-CH'))
         .sentence,
-    ).toBe('amount der Laufeingabe (250) nicht grösser als 1’000 ist');
+    ).toBe(
+      // The apostrophe in it follows the runtime's language data.
+      `amount der Laufeingabe (250) nicht grösser als ${new Intl.NumberFormat('de-CH').format(1000)} ist`,
+    );
     expect(
       conditionWithValues(AMOUNT, amountExplained, false, ctx('fr')).sentence,
     ).toBe('amount de l’entrée (250) n’est pas supérieur à 1 000');
