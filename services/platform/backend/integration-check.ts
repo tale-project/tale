@@ -51903,6 +51903,7 @@ async function checkKnowledgeEntries(
         'knowledge_entries/internal_queries:listEntriesForAgent'
       ]?.({
         organizationId: orgId,
+        access: { includeHub: true, isAdmin: false, teamIds: [] },
         topic: 'vat',
         paginationOpts: { numItems: 10, cursor: null },
       }),
