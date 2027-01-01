@@ -1035,7 +1035,15 @@ such a case, and the workflow's header says what to do.
 since midnight: Images, E2E and Isolated tests every night, Security on Monday, SAST on Tuesday. One
 that is not green, or never started, opens an issue. While that issue is open, every further such
 morning adds a comment to it. A workflow that gets a schedule needs a line in its table:
-`tools/cli/scripts/scheduled-runs.test.ts` fails until it has one.
+`tools/cli/scripts/scheduled-runs.test.ts` fails until it has one. It also opens an issue when the image
+of its own machine is two weeks old or lacks 200 packages of `main`.
+
+**The runner's image brings a job's packages**: Node, Bun, every npm package of one release's lock file
+and Chromium, in the places where the jobs' own set-up looks first. No workflow knows of it. The npm
+packages come from a small server in the machine, packed, so `bun install` checks each against `bun.lock`.
+What the image does not hold, the server sends on to npm. So a job of any commit works, and an old image only
+costs time. The image is made from the last public release and never from `main`, because other
+repositories run their jobs in it too.
 
 **Every workflow gives Node five seconds for an address** (`NODE_OPTIONS` above its jobs). The runner
 VMs have no IPv6 route, and with Node's own 250 ms a job on a busy link can fail with `ETIMEDOUT`

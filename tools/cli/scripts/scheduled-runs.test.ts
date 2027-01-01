@@ -4,8 +4,9 @@
  * so a workflow the check does not know can be red for weeks, or never start.
  */
 
-import { describe, expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
+import { afterAll, describe, expect, test } from 'bun:test';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -81,6 +82,22 @@ const runOf = (
   trigger_event,
 });
 
+const folder = mkdtempSync(join(tmpdir(), 'tale-scheduled-runs-'));
+afterAll(() => rmSync(folder, { recursive: true }));
+
+/** A lock file as Bun writes it, as far as its packages go. */
+const lockOf = (packages: number) =>
+  [
+    '{',
+    '  "packages": {',
+    ...Array.from(
+      { length: packages },
+      (_, n) => `    "p${n}": ["p${n}@1.0.0", "", {}, "sha512-${n}=="],`,
+    ),
+    '  }',
+    '}',
+  ].join('\n');
+
 describe('the morning check over the scheduled runs', () => {
   /** Runs the script against a stand-in for the forge. */
   async function morning({
@@ -88,12 +105,19 @@ describe('the morning check over the scheduled runs', () => {
     runs,
     open = [],
     status = 200,
+    image = { made: today, lacks: 0 },
   }: {
     today: string;
     runs: Record<string, ReturnType<typeof runOf>[]>;
     open?: { number: number; title: string }[];
     status?: number;
+    image?: { made?: string; lacks: number };
   }) {
+    const record = join(folder, 'image');
+    const imageLock = join(folder, 'bun.lock');
+    const from = `jobs-from=tale c0ffee of ${image.made}T08:38:01+00:00, bun.lock f00d`;
+    writeFileSync(record, `swap=8 GiB\n${image.made ? `${from}\n` : ''}`);
+    writeFileSync(imageLock, lockOf(300 - image.lacks));
     const asked: string[] = [];
     const written: { to: string; body: unknown }[] = [];
     const tokens = new Set<string | null>();
@@ -114,6 +138,10 @@ describe('the morning check over the scheduled runs', () => {
           asked.push(workflow);
           return Response.json({ workflow_runs: runs[workflow] ?? [] });
         }
+        if (path === 'raw/bun.lock') {
+          expect(searchParams.get('ref')).toBe('main');
+          return new Response(lockOf(300));
+        }
         // Without the quotes the forge answers with whatever shares a word,
         // and an older issue is not among the first fifty.
         const phrase = /^"(.+)"$/.exec(searchParams.get('q') ?? '')?.[1];
@@ -128,8 +156,12 @@ describe('the morning check over the scheduled runs', () => {
         PATH: process.env.PATH,
         TOKEN: 'the-job-token',
         TODAY: today,
+        IMAGE: record,
+        IMAGE_LOCK: imageLock,
         GITHUB_API_URL: new URL('/api/v1', forge.url).href,
         GITHUB_REPOSITORY: 'tale/tale',
+        GITHUB_RUN_NUMBER: '31',
+        GITHUB_SERVER_URL: 'https://forge.test',
       },
       stdout: 'pipe',
       stderr: 'pipe',
@@ -167,7 +199,11 @@ describe('the morning check over the scheduled runs', () => {
     // Three hours: the longest of them may take half of that.
     const last = Math.max(...scheduled.map(({ due: [minute] }) => minute));
     expect(check?.[0]).toBeGreaterThanOrEqual(last + 180);
-    expect(report?.permissions).toEqual({ actions: 'read', issues: 'write' });
+    expect(report?.permissions).toEqual({
+      actions: 'read',
+      contents: 'read',
+      issues: 'write',
+    });
   });
 
   test('says nothing on a green morning, and asks only for what was due', async () => {
@@ -264,6 +300,43 @@ describe('the morning check over the scheduled runs', () => {
     ]);
     expect(stdout).toContain('added to issue #5');
     expect(stdout).toContain('opened issue #7');
+  });
+
+  test('leaves an image alone that is two weeks old and lacks 200 packages', async () => {
+    const { stdout, written } = await morning({
+      today: WEDNESDAY,
+      runs: green(WEDNESDAY),
+      image: { made: '2026-12-16', lacks: 200 },
+    });
+    expect(written).toEqual([]);
+    expect(stdout).toContain('14 days ago. 200 packages of main are not in it');
+  });
+
+  test.each([
+    [{ made: '2026-12-15', lacks: 0 }, '15 days ago. 0 packages of main'],
+    [{ made: WEDNESDAY, lacks: 201 }, '0 days ago. 201 packages of main'],
+    [{ lacks: 0 }, 'The image holds no packages.'],
+  ])('opens an issue for the image %o', async (image, said) => {
+    const { exitCode, written } = await morning({
+      today: WEDNESDAY,
+      runs: green(WEDNESDAY),
+      image,
+    });
+    expect(exitCode).toBe(0);
+    expect(written).toEqual([
+      {
+        to: 'issues',
+        body: {
+          title: "ci: the runners' image is out of date",
+          body: expect.stringContaining(said),
+        },
+      },
+    ]);
+    expect(written[0]?.body).toMatchObject({
+      body: expect.stringContaining(
+        'https://forge.test/tale/tale/actions/runs/31',
+      ),
+    });
   });
 
   test('fails when the forge refuses, rather than calling the night green', async () => {

@@ -4,6 +4,8 @@ name: Scheduled runs
 # this looks at what was due since midnight, and opens an issue for each workflow without a green run: one issue for a
 # workflow, and a comment on it for every further such morning until somebody closes it.
 #
+# It looks at one more thing that nobody waits for: how old the packages in the image of its own machine are.
+#
 # `tools/cli/scripts/scheduled-runs.test.ts` holds the table below to the workflows' schedules, and runs the script
 # against a stand-in for the forge.
 
@@ -33,12 +35,18 @@ jobs:
     timeout-minutes: 5
     permissions:
       actions: read
+      contents: read
       issues: write
 
     steps:
-      - name: Look at the runs that were due since midnight
+      - name: Look at the runs that were due since midnight, and at the age of the runners' image
         env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # What the image says of itself, and the lock file whose packages it holds.
+          IMAGE: /etc/tale-b0-image
+          IMAGE_LOCK: /usr/local/lib/tale-b0-packages/install/bun.lock
+          MOST_DAYS: 14
+          MOST_PACKAGES: 200
           # The workflow, its weekday (1 is Monday, * every day), and what to do about a run that is not green.
           DUE: |
             e2e.yml * The policy in the workflow's header applies: a red run counts as a regression until somebody has shown that it is none.
@@ -56,8 +64,8 @@ jobs:
           today=${TODAY:-$(date -u +%F)}
           weekday=$(jq -nr --arg day "$today" '"\($day)T00:00:00Z" | fromdateiso8601 | gmtime | strftime("%u")')
 
-          report() { # <workflow> <what happened> <what to do>
-            local title="ci: the scheduled run of $1 is not green" open
+          report() { # <title> <what happened> <what to do>
+            local title=$1 open
             # In quotes, so that the forge looks for the phrase. Without them it returns every issue that shares a
             # word, and an older one is not among the first fifty.
             open=$(forge --get "$api/issues" -d state=open -d type=issues -d limit=50 --data-urlencode "q=\"$title\"" |
@@ -68,7 +76,7 @@ jobs:
             else
               jq -nc --arg title "$title" --arg what "$2" --arg advice "$3" '{
                 title: $title,
-                body: "\($what)\n\n\($advice)\n\nClose this issue once that is done. The next morning without a green run opens a new one."
+                body: "\($what)\n\n\($advice)\n\nClose this issue once that is done. The next such morning opens a new one."
               }' | forge --data-binary @- "$api/issues" | jq -r '"  opened issue #\(.number)"'
             fi
           }
@@ -80,15 +88,39 @@ jobs:
               jq -r --arg today "$today" '.workflow_runs
                 | map(select(.trigger_event == "schedule" and (.created | startswith($today)))) | first // empty
                 | "\(.status) \(.html_url) on \(.commit_sha)"')
+            title="ci: the scheduled run of $workflow is not green"
             case "$run" in
               'success '*) echo "$workflow: $run" ;;
               '')
                 echo "$workflow: no scheduled run on $today"
-                report "$workflow" "The run of $today never started." "$advice"
+                report "$title" "The run of $today never started." "$advice"
                 ;;
               *)
                 echo "$workflow: $run"
-                report "$workflow" "The run of $today is not green. Its state is ${run%% *}: ${run#* }" "$advice"
+                report "$title" "The run of $today is not green. Its state is ${run%% *}: ${run#* }" "$advice"
                 ;;
             esac
           done 3<<< "${DUE%$'\n'}"
+
+          # The runners' image holds the packages of one release's lock file. What is not in it a job loads from npm, so an
+          # old image turns nothing red. It only costs every job its time, and nobody would notice.
+          packages() { # <lock file>: each package with its version
+            grep -oE '^ +"[^"]+": \["[^"]+"' "$1" | sed 's/.*\["//; s/"$//' | sort -u
+          }
+          made=$(sed -n 's/^jobs-from=tale [0-9a-f]* of \([0-9-]*\)T.*/\1/p' "$IMAGE" || true)
+          if [ -n "$made" ]; then
+            days=$(jq -nr --arg made "$made" --arg today "$today" \
+              '[$today, $made] | map("\(.)T00:00:00Z" | fromdateiso8601) | (.[0] - .[1]) / 86400 | floor')
+            lock=$(mktemp)
+            forge "$api/raw/bun.lock?ref=main" > "$lock"
+            missing=$(comm -13 <(packages "$IMAGE_LOCK") <(packages "$lock") | wc -l)
+            what="The image holds the packages of the lock file of $made, $days days ago. $((missing)) packages of main are not in it."
+          else
+            days=0 missing=0 what='The image holds no packages.'
+          fi
+          echo "$what"
+          if [ -z "$made" ] || [ "$days" -gt "$MOST_DAYS" ] || [ "$missing" -gt "$MOST_PACKAGES" ]; then
+            report "ci: the runners' image is out of date" \
+              "$what Seen on the runner of $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_NUMBER." \
+              "Every job loads what is missing from npm, so nothing breaks, and each takes longer. The operator of the runner Macs makes the image again from the last release on GitHub, on all of them: each has an image of its own."
+          fi
