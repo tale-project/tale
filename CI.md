@@ -1058,11 +1058,13 @@ on four machines. So:
   owed is a step that ends early, never a job that is left out.
 - Inside a called workflow `github.event_name` is `workflow_call`. A step that treats a pull request in
   another way looks at `github.event.pull_request`.
-- One job waits for another only for what that one built: Playwright's parts for the platform's bundle.
+- No job waits for another one. What several jobs need, each makes for itself: the four parts of the
+  browser tests each build the platform, in half a minute. While one job built it for all of them, half of
+  the rounds waited more than seven minutes for the first part.
 - The longest job stands first in its file.
 
-`tools/cli/scripts/forge-verdicts.test.ts` fails for a job with a condition, for a second wait and for a
-step that asks for `github.event_name`.
+`tools/cli/scripts/forge-verdicts.test.ts` fails for a job with a condition, for a job that waits and for
+a step that asks for `github.event_name`.
 
 **A landing costs one small job.** A pull request that stands on `main`'s head lands by fast-forward, so
 `main` then holds the very commit that its checks have proven. Repeating them kept the runners busy for

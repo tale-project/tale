@@ -9,83 +9,8 @@ env:
   NODE_OPTIONS: --network-family-autoselection-attempt-timeout=5000
 
 jobs:
-  # Build the platform prod bundle ONCE per run and hand it to every shard.
-  # Before this job existed every shard restored the dist cache itself and,
-  # on a cold key, every shard missed and built in parallel (issue #2385).
-  # Turbo can restore the same build that Checks validated, and it flows
-  # to the shards as a run artifact — deterministic within the run (no
-  # cache-visibility race between sibling jobs) and still available to
-  # `gh run rerun --failed` from the first attempt.
-  build:
-    name: Build platform (E2E preview bundle)
-    runs-on: tale-ci
-    # Sized for the COLD path: a lockfile bump invalidates the toolchain and
-    # dist caches at once, and the uncached install + prod build exceeds 15
-    # minutes on the 4-vCPU runner (observed: a one-line dependency override
-    # timed the job out and skipped every shard). The warm path stays ~4
-    # minutes; the ceiling only bounds a wedged build.
-    timeout-minutes: 30
-    permissions:
-      contents: read
-
-    outputs:
-      dist_artifact_id: ${{ steps.bundle-artifact.outputs.artifact-id }}
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
-        with:
-          # This job only reads/builds — don't leave the GITHUB_TOKEN in git config.
-          persist-credentials: false
-          # Nothing here opens a picture or a film, and they are nine tenths of a checkout
-          # (CI.md, "What a checkout brings").
-          filter: sparse:oid=${{ github.sha }}:.forgejo/checkouts/text
-          sparse-checkout: |
-            /*
-            !*.avif
-            !*.mp4
-            !*.webm
-            !*.webp
-            !/design/sources/**/*.png
-          sparse-checkout-cone-mode: false
-
-      - name: Setup toolchain
-        uses: ./.forgejo/actions/setup-turbo
-        with:
-          start-turbo-cache: 'false'
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          cache-scope: build
-
-      # Serve a production build instead of the Vite dev server. `vite dev`
-      # transpiles on the fly — the dominant CPU consumer that, on the 4-vCPU
-      # runner, starved the backend into flaking the suite. A prebuilt dist/
-      # makes the webServer (scripts/dev.ts, TALE_E2E_SERVE_BUILD=1) serve via
-      # `vite preview`: static assets + API proxy only, no transpilation.
-      # Built here (not inside the webServer) so the boot stays inside the
-      # Playwright webServer timeout. Reuse the normal build task and its
-      # declared inputs instead of a second, incomplete cache-key file list.
-      - name: Build platform (prod bundle for E2E preview)
-        run: bunx turbo run build --filter=@tale/platform
-
-      # Uploaded whether the bundle came from the cache or a fresh build — the
-      # shards always download this artifact and never build. 7 days covers
-      # late `gh run rerun --failed` re-runs; a re-run after expiry needs a
-      # full workflow re-run instead.
-      - name: Upload platform dist for the shards
-        id: bundle-artifact
-        uses: forgejo/upload-artifact@cb8afe72b42edc798abfb8fcb556cf660d894245 # v5, patched for Forgejo
-        with:
-          name: e2e-platform-dist-attempt-${{ github.run_attempt }}
-          path: services/platform/dist
-          retention-days: 7
-          if-no-files-found: error
-          compression-level: 0
-
   e2e:
     name: Playwright (platform ${{ matrix.shard }}/4)
-    # Without a condition of their own the parts of a failed build end as skipped
-    # on the forge itself; with one, each would take a machine to find that out.
-    needs: [build]
     runs-on: tale-ci
     timeout-minutes: 30
     # Keep one worker per independent stack: more workers starve the backend.
@@ -150,15 +75,6 @@ jobs:
             !/design/sources/**/*.png
           sparse-checkout-cone-mode: false
 
-      - name: Validate platform bundle artifact identity
-        env:
-          DIST_ARTIFACT_ID: ${{ needs.build.outputs.dist_artifact_id }}
-        run: |
-          if [[ ! "$DIST_ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]]; then
-            echo '::error::The platform build reported no valid bundle artifact ID'
-            exit 1
-          fi
-
       - name: Setup toolchain
         uses: ./.forgejo/actions/setup-turbo
         with:
@@ -195,16 +111,18 @@ jobs:
           sudo apt-config shell IPv4 Acquire::ForceIPv4 HTTPTimeout Acquire::http::Timeout HTTPSTimeout Acquire::https::Timeout Retries Acquire::Retries
           bunx playwright install --with-deps --only-shell chromium
 
-      # The prod bundle is built (or cache-restored) exactly once by the
-      # upstream `build` job — see its comments for why the suite serves a
-      # prebuilt dist/ via `vite preview` (TALE_E2E_SERVE_BUILD=1). Shards only
-      # download it; none ever runs `bun run build` (issue #2385).
-      - name: Download platform dist (built once by the build job)
-        uses: forgejo/download-artifact@769f970437aa3291b13f35dc23fc87967d7fb19f # v7, patched for Forgejo
-        with:
-          # Failed-only reruns keep the successful build's original output.
-          artifact-ids: ${{ needs.build.outputs.dist_artifact_id }}
-          path: services/platform/dist
+      # Serve a production build instead of the Vite dev server. `vite dev`
+      # transpiles on the fly, which starved the backend beside it until the
+      # suite flaked. From a prebuilt dist/ the webServer (scripts/dev.ts,
+      # TALE_E2E_SERVE_BUILD=1) serves via `vite preview`: static assets and
+      # the API proxy only. Built here and not inside the webServer, so the boot
+      # stays inside Playwright's timeout.
+      # Each part builds its own. That takes half a minute. One job that builds
+      # it for all of them made each part wait in the queue a second time (half
+      # of the rounds for more than seven minutes, up to 39), and the bundle
+      # went over the site's line five times, 110 MB each (January 2027).
+      - name: Build platform (prod bundle for E2E preview)
+        run: bunx turbo run build --filter=@tale/platform
 
       - name: Run E2E suite (shard ${{ matrix.shard }}/4)
         working-directory: services/platform

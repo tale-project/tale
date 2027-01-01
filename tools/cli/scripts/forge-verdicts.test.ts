@@ -44,10 +44,6 @@ const started = files
 const contextOf = (stem: string) =>
   new Map<string, string>(Object.entries(CI_CONTEXTS)).get(stem) ?? '';
 
-/** The one wait inside a workflow: these take what that one built. A red one
- * leaves them skipped, and the verdict is red because of it. */
-const WAITS = new Map([['e2e-jobs.yml#e2e', ['build']]]);
-
 describe('the verdicts of a pull request', () => {
   test('are the six that `main` asks for, by these names', () => {
     const declared = z
@@ -76,22 +72,23 @@ describe('the verdicts of a pull request', () => {
     },
   );
 
-  test('no job can be missing under one: none has a condition, and one alone waits', () => {
+  test('no job can be missing under one: none has a condition, and none waits', () => {
     const conditions: string[] = [];
-    const waits = new Map<string, unknown>();
+    const waits: string[] = [];
     for (const stem of started) {
       const file = `${stem}-jobs.yml`;
       const jobs = Object.entries(workflow(file).jobs);
       expect(jobs.length, file).toBeGreaterThan(0);
       for (const [id, job] of jobs) {
         if ('if' in job) conditions.push(`${file}#${id}: ${job.if}`);
-        if ('needs' in job) waits.set(`${file}#${id}`, job.needs);
+        if ('needs' in job) waits.push(`${file}#${id}: ${job.needs}`);
       }
     }
     expect(conditions, 'a skipped job counts as a green one').toEqual([]);
-    expect(waits, 'a job that waits goes to the end of the queue').toEqual(
-      WAITS,
-    );
+    expect(
+      waits,
+      'a job that waits goes to the end of the queue once more',
+    ).toEqual([]);
   });
 
   test('no called job asks for the name of its event', () => {
