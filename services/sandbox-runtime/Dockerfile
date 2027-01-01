@@ -62,7 +62,7 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 COPY services/sandbox-runtime/daemon/exec-shim/tale-exec-shim.c /build/tale-exec-shim.c
 RUN gcc -O2 -Wall -Wextra -Werror -o /tale-exec-shim /build/tale-exec-shim.c
-COPY --from=node:24.21.0-bookworm-slim@sha256:d6aa754f16b3197301076f047b5def2f02ea1dbbc2ca920407d46d7ec7f87b20 /usr/local/include/node /build/node-include
+COPY --from=node:24.24.0-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 /usr/local/include/node /build/node-include
 COPY services/sandbox-runtime/daemon/nondumpable/tale-nondumpable.c /build/tale-nondumpable.c
 RUN gcc -O2 -Wall -Wextra -Werror -shared -fPIC -I/build/node-include \
       -o /tale-nondumpable.node /build/tale-nondumpable.c
@@ -83,7 +83,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       git \
       unzip \
     && rm -rf /var/lib/apt/lists/*
-COPY --from=node:24.21.0-bookworm-slim@sha256:d6aa754f16b3197301076f047b5def2f02ea1dbbc2ca920407d46d7ec7f87b20 /usr/local /opt/node
+COPY --from=node:24.24.0-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 /usr/local /opt/node
 ENV PATH=/opt/agents/bin:/opt/node/bin:/usr/local/bin:/usr/bin:/bin
 ENV NPM_CONFIG_UPDATE_NOTIFIER=false
 ENV PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright
@@ -657,18 +657,24 @@ COPY --link --from=ghcr.io/astral-sh/uv:0.5@sha256:7bff3c3776ec467fc1437960f2c46
 
 # Node 24 LTS. OpenClaw requires at least 24.16.0; pin the verified LTS patch
 # so a cached floating image cannot silently leave the upgraded CLI unusable.
-COPY --link --from=node:24.21.0-bookworm-slim@sha256:d6aa754f16b3197301076f047b5def2f02ea1dbbc2ca920407d46d7ec7f87b20 /usr/local /opt/node
+COPY --link --from=node:24.24.0-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 /usr/local /opt/node
 # Its bin links yarn/yarnpkg into /opt/yarn-v1.22.22, which comes along, and
 # links nodejs to /usr/local/bin/node, which the RUN below repoints.
-COPY --link --from=node:24.21.0-bookworm-slim@sha256:d6aa754f16b3197301076f047b5def2f02ea1dbbc2ca920407d46d7ec7f87b20 /opt/yarn-v1.22.22 /opt/yarn-v1.22.22
+COPY --link --from=node:24.24.0-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 /opt/yarn-v1.22.22 /opt/yarn-v1.22.22
 
 # bun — many JS/TS projects (Tale included) use it for install/test/scripts, so
 # an in-sandbox coding agent needs it on PATH. Reuse the daemon-build stage's
 # already-pulled oven/bun image (Debian/glibc, matches this base); bun is a
 # single self-contained binary. `bunx` is just bun with a subcommand.
 COPY --link --from=daemon-build /usr/local/bin/bun /usr/local/bin/bun
+# Node carries a Brotli of its own. The error code -17 came with the fix for
+# CVE-2026-111497, and a Node that does not know it stops the build.
 RUN ln -sf /usr/local/bin/bun /usr/local/bin/bunx \
-    && ln -sf node /opt/node/bin/nodejs
+    && ln -sf node /opt/node/bin/nodejs \
+    && NODE_BROTLI_FIX="$(/opt/node/bin/node -p "require('node:zlib').constants.BROTLI_DECODER_ERROR_FORMAT_BLOCK_SWITCH")" \
+    && if [ "$NODE_BROTLI_FIX" != -17 ]; then \
+        echo "Node $(/opt/node/bin/node --version) has a Brotli without the fix for CVE-2026-111497" >&2; exit 1; \
+       fi
 
 ENV PATH=/opt/agents/bin:/opt/node/bin:/usr/local/bin:/usr/bin:/bin
 ENV PYTHONDONTWRITEBYTECODE=1

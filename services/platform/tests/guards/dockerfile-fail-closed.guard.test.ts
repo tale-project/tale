@@ -915,6 +915,39 @@ describe('platform runner: system packages fail closed', () => {
   });
 });
 
+describe("sandbox-runtime: Node's own Brotli has its security fix", () => {
+  // The step calls Node by its path: PATH names it only further down.
+  const command = runCommand(
+    SANDBOX_RUNTIME_DOCKERFILE,
+    'runtime',
+    '/opt/node/bin/nodejs',
+  ).replaceAll('/opt/node/bin/node ', 'node ');
+  const run = (answer: string, failing: string[] = []) =>
+    runWithDoubles(command, ['ln', 'node'], failing, { node: answer });
+
+  it('accepts a Node that knows the error code of the fix', () => {
+    const result = run('-17');
+    expect(result.error).toBeUndefined();
+    expect(result.status).toBe(0);
+    expect(result.calls.filter((call) => call.startsWith('node '))).toEqual([
+      "node -p require('node:zlib').constants.BROTLI_DECODER_ERROR_FORMAT_BLOCK_SWITCH",
+    ]);
+  });
+
+  it('refuses one that does not', () => {
+    const result = run('undefined');
+    expect(result.error).toBeUndefined();
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(
+      'has a Brotli without the fix for CVE-2026-111497',
+    );
+  });
+
+  it('refuses one that does not start', () => {
+    expect(run('-17', ['"node -p "*']).status).toBe(1);
+  });
+});
+
 describe('sandbox-runtime: independently cached toolchains', () => {
   const source = instructions(SANDBOX_RUNTIME_DOCKERFILE);
   const pins = [
