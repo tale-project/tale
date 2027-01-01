@@ -173,7 +173,9 @@ jobs:
 
       - name: Run Trivy filesystem scan
         id: report
-        timeout-minutes: 3
+        # It installs Trivy and loads the list of vulnerabilities: 190 MB in every run, because nothing outlives a job's
+        # machine. Three minutes were too few while a release went out over the same line (January 2027).
+        timeout-minutes: 10
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: 'fs'
