@@ -89,6 +89,22 @@ export function requestedLanes(
   );
 }
 
+/**
+ * The half of the suite `ITEST_HALF` asks for, or null for all of it. The two
+ * halves run at the same time, each in a process of its own with a database
+ * and an object store of its own (`scripts/backend-proof.sh`), and the proof
+ * is both of them.
+ */
+export function requestedHalf(
+  env: NodeJS.ProcessEnv = process.env,
+): 1 | 2 | null {
+  const raw = env.ITEST_HALF?.trim();
+  if (!raw) return null;
+  if (raw === '1') return 1;
+  if (raw === '2') return 2;
+  throw new Error(`ITEST_HALF is 1 or 2, not ${raw}`);
+}
+
 /** The S3-compatible store the blob lanes write to. */
 export interface ItestObjectStore {
   endpoint: string;
@@ -173,7 +189,9 @@ export async function videoLaneFfmpegLocation(
  * Why this run cannot cover every lane when it must, or nothing: a lane
  * filter, or an object-store variable left to its default. Only a run with
  * {@link everyLaneRequired} is judged; the harness refuses to start with any
- * blocker, before a single lane has run.
+ * blocker, before a single lane has run. One half ({@link requestedHalf}) is
+ * no blocker: it owes every lane of that half, and its tally says that the
+ * other half is missing.
  */
 export function fullCoverageBlockers(
   env: NodeJS.ProcessEnv = process.env,

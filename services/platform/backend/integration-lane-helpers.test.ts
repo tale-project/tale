@@ -40,6 +40,7 @@ import {
   ownedDatabaseAdmin,
   recordOpenStreams,
   recordSkip,
+  requestedHalf,
   requestedLanes,
   setOwnedDatabaseBudgetInTx,
   settleTeardown,
@@ -85,6 +86,25 @@ describe('requestedLanes', () => {
   it('is null for the full run', () => {
     expect(requestedLanes({})).toBeNull();
     expect(requestedLanes({ ITEST_LANES: '  ' })).toBeNull();
+  });
+});
+
+describe('requestedHalf', () => {
+  it('is the half a run is asked for', () => {
+    expect(requestedHalf({ ITEST_HALF: '1' })).toBe(1);
+    expect(requestedHalf({ ITEST_HALF: ' 2 ' })).toBe(2);
+  });
+
+  it('is null for the full run', () => {
+    expect(requestedHalf({})).toBeNull();
+    expect(requestedHalf({ ITEST_HALF: '' })).toBeNull();
+  });
+
+  it('refuses anything else, so that no typo runs the wrong lanes', () => {
+    for (const ITEST_HALF of ['0', '3', '1/2', 'first'])
+      expect(() => requestedHalf({ ITEST_HALF })).toThrow(
+        `ITEST_HALF is 1 or 2, not ${ITEST_HALF}`,
+      );
   });
 });
 
@@ -185,6 +205,13 @@ describe('fullCoverageBlockers', () => {
 
   it('lets a full run with an object store start', () => {
     expect(fullCoverageBlockers(required)).toEqual([]);
+  });
+
+  it('lets one half start: it owes every lane of its own', () => {
+    expect(fullCoverageBlockers({ ...required, ITEST_HALF: '2' })).toEqual([]);
+    expect(
+      fullCoverageBlockers({ ITEST_REQUIRE_ALL_LANES: '1', ITEST_HALF: '2' }),
+    ).toHaveLength(3);
   });
 
   it('refuses a lane filter, naming the lanes it keeps', () => {

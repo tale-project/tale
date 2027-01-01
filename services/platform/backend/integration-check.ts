@@ -277,6 +277,7 @@ import {
   ORG_SCAFFOLD_SETTLE_BUDGET_MS,
   recordOpenStreams,
   recordSkip,
+  requestedHalf,
   requestedLanes,
   settleTeardown,
   signUpOrgOwner,
@@ -3777,13 +3778,6 @@ async function checkTasksOrgIsolation(
 }
 
 /**
- * Files vertical against a REAL S3-compatible store (MinIO): seed the
- * deployment-default connection into the config tree, create the bucket,
- * then run handoff → presigned PUT → register (HEAD-verified) → presigned
- * GET round-trip → delete. Gated on ITEST_S3_ENDPOINT — recorded as skipped
- * (visibly, never silently) when no store is provided.
- */
-/**
  * Override process env for one lane and put it back exactly as it was.
  *
  * A lane that `delete`s a variable it merely OVERRODE silently disarms every
@@ -3808,16 +3802,18 @@ function overrideEnv(vars: Record<string, string>): () => void {
   };
 }
 
-async function checkFiles(
-  sql: Sql,
-  base: string,
-  ctx: { cookie: string; orgId: string },
-): Promise<void> {
+/**
+ * The deployment-default object store, brought up as `main.ts` brings it up at
+ * boot, before any lane: so every lane finds the store a deployment has,
+ * whichever lanes ran before it, and the bucket this proof deletes is empty.
+ */
+async function checkObjectStoreAtBoot(sql: Sql): Promise<void> {
+  const CHECK = 'object store: the deployment default seeds itself at boot';
   const store = itestObjectStore();
   if (!store) {
     recordSkip(
       record,
-      'files upload/serve/delete',
+      CHECK,
       'no ITEST_S3_ENDPOINT — S3 lanes not exercised in this run',
     );
     return;
@@ -3832,7 +3828,7 @@ async function checkFiles(
   // real deployment refused every upload while the suite stayed green.
   const configRoot = process.env.TALE_CONFIG_DIR;
   if (!configRoot) {
-    record('files upload/serve/delete', false, 'TALE_CONFIG_DIR unset');
+    record(CHECK, false, 'TALE_CONFIG_DIR unset');
     return;
   }
   const bucket = 'itest-blobs';
@@ -3889,7 +3885,7 @@ async function checkFiles(
     JSON.parse(await readFile(connectionPath, 'utf8')),
   );
   record(
-    'object store: the deployment default seeds itself at boot',
+    CHECK,
     seeded.status === 'seeded' &&
       reseeded.status === 'present' &&
       bucketDropped &&
@@ -3901,7 +3897,29 @@ async function checkFiles(
       written.data.forcePathStyle,
     `seed=${seeded.status} (want seeded), reseed=${reseeded.status} (want present), dropped=${bucketDropped}${dropDetail}→healed=${healed.status}/back=${bucketBack} (want present/true), bucket=${written.success ? written.data.bucket : 'ERR'}, pathStyle=${written.success ? String(written.data.forcePathStyle) : 'ERR'}`,
   );
+}
 
+/**
+ * Files vertical against a REAL S3-compatible store (MinIO), the deployment
+ * default that `checkObjectStoreAtBoot` seeded: handoff → presigned PUT →
+ * register (HEAD-verified) → presigned GET round-trip → delete. Gated on
+ * ITEST_S3_ENDPOINT — recorded as skipped (visibly, never silently) when no
+ * store is provided.
+ */
+async function checkFiles(
+  sql: Sql,
+  base: string,
+  ctx: { cookie: string; orgId: string },
+): Promise<void> {
+  const store = itestObjectStore();
+  if (!store) {
+    recordSkip(
+      record,
+      'files upload/serve/delete',
+      'no ITEST_S3_ENDPOINT — S3 lanes not exercised in this run',
+    );
+    return;
+  }
   const { cookie, orgId } = ctx;
   const send = (
     method: 'POST' | 'DELETE',
@@ -11850,7 +11868,7 @@ function fakeEmbeddingsPayload(rawBody: string): string {
 async function checkChat(
   sql: Sql,
   base: string,
-  ctx: { cookie: string; orgId: string },
+  ctx: { cookie: string; orgId: string; userId: string },
   orgSlug: string,
 ): Promise<void> {
   if (!itestObjectStore()) {
@@ -11861,7 +11879,7 @@ async function checkChat(
     );
     return;
   }
-  const { cookie, orgId } = ctx;
+  const { cookie, orgId, userId } = ctx;
   const { createServer } = await import('node:http');
 
   const SLOW_MARKER = 'COUNT SLOWLY';
@@ -12298,6 +12316,34 @@ async function checkChat(
         Number(usageRows[0]?.count ?? '0') >= 1 &&
         settledGen[0]?.count === '0',
       `outcome=${outcome.success ? outcome.data.status : 'ERR'}${outcome.success && outcome.data.reason !== undefined ? ` (${outcome.data.reason})` : ''}, messages=${history.success ? history.data.messages.length : 'ERR'}, toolRound=${assistantRaw.includes('rag_search') && assistantRaw.includes('verdigris')}, usageRows=${usageRows[0]?.count}, genSettled=${settledGen[0]?.count === '0'}`,
+    );
+
+    // The turn and its tool dispatch accumulate in the ledger's buckets.
+    const buckets = await sql<
+      { totalTokens: number; costEstimateCents: number }[]
+    >`
+      SELECT total_tokens::float8 AS "totalTokens",
+             cost_estimate_cents AS "costEstimateCents"
+      FROM app.usage_ledger
+      WHERE org_id = ${orgId} AND user_id = ${userId}
+        AND model = 'itest-chat' AND granularity = 'daily'
+      ORDER BY period_key DESC
+      LIMIT 1
+    `;
+    const chatBucket = buckets[0];
+    const connectorBuckets = await sql<{ count: string }[]>`
+      SELECT count(*)::text AS count FROM app.usage_ledger
+      WHERE org_id = ${orgId} AND connector_name = 'chat-tools'
+    `;
+    record(
+      'governance usage buckets: a chat turn and its tool call are booked',
+      chatBucket !== undefined &&
+        chatBucket.totalTokens > 0 &&
+        // Booked at the catalog price, not 0: the usage dashboard and the
+        // cost budgets read this column.
+        chatBucket.costEstimateCents > 0 &&
+        Number(connectorBuckets[0]?.count ?? '0') >= 1,
+      `bucket tokens=${chatBucket?.totalTokens ?? 'MISSING'} cost=${chatBucket?.costEstimateCents ?? 'MISSING'} (want > 0), connectorBuckets=${connectorBuckets[0]?.count} (want at least 1)`,
     );
 
     // A turn the provider fails INSIDE its opened stream still consumed the
@@ -18678,9 +18724,9 @@ async function checkRetiredBuilderRoute(
 
 /**
  * Governance enforcement: the model-access policy FILE blocks a model at
- * the chat turn boundary with the 0.4 evaluator's own wording, feature
- * flags cap the context window, and the usage ledger aggregates the turns
- * already run into period buckets.
+ * the chat turn boundary with the 0.4 evaluator's own wording, and feature
+ * flags cap the context window. What a turn books in the usage ledger is
+ * judged where the turns run (`checkChat`).
  */
 async function checkGovernance(
   sql: Sql,
@@ -18836,24 +18882,6 @@ async function checkGovernance(
     `restore doc → ${restoreDoc.status}, thread → ${restoreThread.status}; after sweep (orgHeld=${holdsNow.orgHeld}): doc=${String(restoredDocState)} (want null), control=${String(controlDocState)} (want expired), thread=${restoredThreadState ?? 'missing'} (want active), conversation → ${restoreConversation.status}: ${String(restoredConversationState)} (want null)`,
   );
 
-  // The chat turns and tool dispatches already run accumulated buckets.
-  const buckets = await sql<
-    { totalTokens: number; costEstimateCents: number }[]
-  >`
-    SELECT total_tokens::float8 AS "totalTokens",
-           cost_estimate_cents AS "costEstimateCents"
-    FROM app.usage_ledger
-    WHERE org_id = ${orgId} AND user_id = ${userId}
-      AND model = 'itest-chat' AND granularity = 'daily'
-    ORDER BY period_key DESC
-    LIMIT 1
-  `;
-  const chatBucket = buckets[0];
-  const connectorBuckets = await sql<{ count: string }[]>`
-    SELECT count(*)::text AS count FROM app.usage_ledger
-    WHERE org_id = ${orgId} AND connector_name = 'chat-tools'
-  `;
-
   const configRoot = process.env.TALE_CONFIG_DIR ?? '';
   const governanceDir = path.join(configRoot, orgSlug, 'governance');
   await mkdir(governanceDir, { recursive: true });
@@ -18944,20 +18972,14 @@ async function checkGovernance(
   });
 
   record(
-    'governance enforcement (model access + caps + usage buckets)',
-    chatBucket !== undefined &&
-      chatBucket.totalTokens > 0 &&
-      // Booked at the catalog price, not 0: the usage dashboard and the cost
-      // budgets read this column.
-      chatBucket.costEstimateCents > 0 &&
-      Number(connectorBuckets[0]?.count ?? '0') >= 1 &&
-      refused.success &&
+    'governance enforcement (model access + caps)',
+    refused.success &&
       refused.data.status === 'refused' &&
       (refused.data.reason ?? '').includes('not available for your account') &&
       cap === 9000 &&
       autoRefsOk &&
       reopened.allowed,
-    `bucket tokens=${chatBucket?.totalTokens ?? 'MISSING'} cost=${chatBucket?.costEstimateCents ?? 'MISSING'} (want > 0), connectorBuckets=${connectorBuckets[0]?.count}, blocked=${refused.success ? refused.data.status : 'ERR'} ("${refused.success ? refused.data.reason : ''}"), cap=${cap} (want 9000), autoRefs=${autoPick.accessibleModelRefs.join(',')} (want vendor/itest-model), reopened=${reopened.allowed}`,
+    `blocked=${refused.success ? refused.data.status : 'ERR'} ("${refused.success ? refused.data.reason : ''}"), cap=${cap} (want 9000), autoRefs=${autoPick.accessibleModelRefs.join(',')} (want vendor/itest-model), reopened=${reopened.allowed}`,
   );
 
   // Budget scope alignment over the live 0.5 enforcer (`checkOrgBudget`,
@@ -30521,6 +30543,12 @@ async function checkConversationReplyMailbox(
     survivors.length === 3 && orphaned === 2,
     `messages=${survivors.length} (want 3), nulled=${orphaned} (want 2)`,
   );
+  // The other two go as well: they hold no secret, so a lane that syncs the
+  // organization's mail could not sign in to them.
+  await sql`
+    DELETE FROM app.connector_credentials
+    WHERE id = ANY(${[mailboxA, mailboxC]}::text[])
+  `;
 }
 
 async function checkConversations(
@@ -47665,12 +47693,18 @@ async function checkSandboxSpawner(
           })
         ).json(),
       );
+    const toolProduct = `Tool door widget ${randomUUID().slice(0, 8)}`;
+    await fetch(`${base}/api/app/products?orgId=${orgId}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie, origin: base },
+      body: JSON.stringify({ name: toolProduct, status: 'active' }),
+    });
     const productFind = z
       .object({ status: z.string() })
       .loose()
       .safeParse(
         await (
-          await dispatch({ tool: 'product_find', args: { name: 'Widget' } })
+          await dispatch({ tool: 'product_find', args: { name: toolProduct } })
         ).json(),
       );
     const productRaw = JSON.stringify(productFind.success ? productFind : {});
@@ -47696,14 +47730,14 @@ async function checkSandboxSpawner(
           'product_find,document_find' &&
         productFind.success &&
         productFind.data.status === 'ok' &&
-        productRaw.includes('Widget') &&
+        productRaw.includes(toolProduct) &&
         ungranted.success &&
         ungranted.data.status === 'unavailable' &&
         badToken.status === 401 &&
         ledger.some(
           (row) => row.tool === 'product_find' && row.outcome === 'ok',
         ),
-      `status=${statusListing.success ? statusListing.data.tools.length : 'ERR'} tools, product_find=${productFind.success ? productFind.data.status : 'ERR'} (hit=${productRaw.includes('Widget')}), ungranted=${ungranted.success ? ungranted.data.status : 'ERR'}, badToken → ${badToken.status} (want 401), ledger=${ledger.map((r) => `${r.tool}:${r.outcome}`).join('/')}`,
+      `status=${statusListing.success ? statusListing.data.tools.length : 'ERR'} tools, product_find=${productFind.success ? productFind.data.status : 'ERR'} (hit=${productRaw.includes(toolProduct)}), ungranted=${ungranted.success ? ungranted.data.status : 'ERR'}, badToken → ${badToken.status} (want 401), ledger=${ledger.map((r) => `${r.tool}:${r.outcome}`).join('/')}`,
     );
 
     // The same status answer names the release this backend serves, from its
@@ -66027,11 +66061,19 @@ async function checkOrganizationLifecycle(
 
 type Lane = readonly [name: string, run: () => Promise<void>];
 
+/**
+ * Stands between the two halves in the list of lanes (`ITEST_HALF`). A lane
+ * behind it finds nothing that a lane before it left: they run at the same
+ * time, each half on a database of its own. `scripts/backend-proof.sh` prints
+ * how long each half took: move this when one takes much longer.
+ */
+const SECOND_HALF = 'the second half starts here';
+
 interface LaneSummary {
   ran: number;
   total: number;
   truncatedAt: string | null;
-  /** The `ITEST_LANES` filter in force, or null for the full run. */
+  /** What the run left out on purpose, for the tally; null for the full run. */
   filter: string | null;
 }
 
@@ -66138,12 +66180,31 @@ function envLeaks(before: ReadonlyMap<string, string | undefined>): string[] {
  * truncates the full run. A name no lane carries throws (a typo must not
  * pass as "nothing to run"), and the tally names the filter, so a partial
  * run can never read as full coverage.
+ *
+ * `ITEST_HALF=1` or `2` runs the lanes before or behind {@link SECOND_HALF}.
  */
-function selectLanes(lanes: readonly Lane[]): {
+function selectLanes(registered: readonly (Lane | typeof SECOND_HALF)[]): {
   selected: readonly Lane[];
   filter: string | null;
 } {
+  const isLane = (entry: Lane | typeof SECOND_HALF): entry is Lane =>
+    entry !== SECOND_HALF;
+  const lanes = registered.filter(isLane);
   const wanted = requestedLanes();
+  const half = requestedHalf();
+  if (half !== null) {
+    if (wanted !== null) {
+      throw new Error('ITEST_HALF and ITEST_LANES both choose: set one');
+    }
+    const cut = registered.indexOf(SECOND_HALF);
+    const selected = registered
+      .slice(...(half === 1 ? [0, cut] : [cut + 1]))
+      .filter(isLane);
+    return {
+      selected,
+      filter: `half ${half} of 2, and the suite has ${lanes.length} lanes`,
+    };
+  }
   if (wanted === null) return { selected: lanes, filter: null };
   const unknown = [...wanted].filter(
     (name) => !lanes.some(([laneName]) => laneName === name),
@@ -66157,7 +66218,10 @@ function selectLanes(lanes: readonly Lane[]): {
   console.log(
     `[itest] ITEST_LANES — running ${selected.length} of ${lanes.length} registered lane(s): ${selected.map(([name]) => name).join(', ')}`,
   );
-  return { selected, filter: [...wanted].join(',') };
+  return {
+    selected,
+    filter: `ITEST_LANES=${[...wanted].join(',')}: a filtered run, not full coverage`,
+  };
 }
 
 async function runLanes(
@@ -66165,7 +66229,7 @@ async function runLanes(
   base: string,
   ctx: { cookie: string; userId: string },
   boundary: typeof globalThis.fetch,
-  registered: readonly Lane[],
+  registered: readonly (Lane | typeof SECOND_HALF)[],
 ): Promise<LaneSummary> {
   const { selected: lanes, filter } = selectLanes(registered);
   for (const [index, [name, run]] of lanes.entries()) {
@@ -66626,6 +66690,7 @@ async function main(): Promise<void> {
   installClientErrorEnvelope(server);
   let lanes: LaneSummary | null = null;
   try {
+    await checkObjectStoreAtBoot(sql);
     await checkSerializableRetry(sql);
     await checkAuditChainConcurrentAppenders(sql);
     await checkAuditChainLateCommit(sql);
@@ -67481,6 +67546,7 @@ async function main(): Promise<void> {
         'checkStandingRoleWakeScenarios',
         () => checkStandingRoleWakeScenarios(sql, authCtx, record),
       ],
+      SECOND_HALF,
       [
         'checkDelegatedAgentStartTool',
         () => checkDelegatedAgentStartTool(sql, baseUrl, authCtx, record),
@@ -67747,7 +67813,10 @@ async function main(): Promise<void> {
       ['checkInboxTriageLane', () => checkInboxTriageLane(sql, authCtx)],
       [
         'checkNotificationEmailSink',
-        () => checkNotificationEmailSink(sql, authCtx),
+        () =>
+          withMailbox(sql, authCtx, () =>
+            checkNotificationEmailSink(sql, authCtx),
+          ),
       ],
       [
         'checkChatConversationSearchLeg',
@@ -68155,7 +68224,7 @@ async function main(): Promise<void> {
     );
   }
   console.log(
-    `\n[itest] ${results.length - failed.length}/${results.length} checks passed across ${lanes?.ran ?? 0}/${lanes?.total ?? '?'} lanes${skipped > 0 ? `, ${skipped} of them skipped: not full coverage` : ''}${lanes?.filter ? ` — ITEST_LANES=${lanes.filter}: a filtered run, not full coverage` : ''}`,
+    `\n[itest] ${results.length - failed.length}/${results.length} checks passed across ${lanes?.ran ?? 0}/${lanes?.total ?? '?'} lanes${skipped > 0 ? `, ${skipped} of them skipped: not full coverage` : ''}${lanes?.filter ? ` — ${lanes.filter}` : ''}`,
   );
   process.exit(failed.length === 0 ? 0 : 1);
 }
