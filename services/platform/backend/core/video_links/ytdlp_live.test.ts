@@ -5,12 +5,13 @@
  * we get past YouTube's bot wall and pull a non-empty transcript.
  *
  * Gated behind `YOUTUBE_LIVE_TEST=1` so it is SKIPPED in the ordinary unit
- * suite and RUN only where the toolchain + a suitable egress exist: the Unit
- * platform workers in `.github/workflows/checks.yml` (with a bgutil PO-token
- * provider) and any developer who opts in locally. GitHub runners are DATACENTER
- * IPs — the exact environment where YouTube's "confirm you're not a bot" wall
- * appears — so a green CI run is the real proof that ingestion works from a
- * server, not just from a residential laptop.
+ * suite and RUN only where the toolchain + a suitable egress exist: every night
+ * in `.forgejo/workflows/isolated-tests.yml`, in the Unit platform workers of
+ * the release lane on GitHub (`.github/workflows/checks.yml`), both with a
+ * bgutil PO-token provider, and by any developer who opts in locally. GitHub
+ * runners are DATACENTER IPs — the exact environment where YouTube's "confirm
+ * you're not a bot" wall appears — so a green run there is the real proof that
+ * ingestion works from a server, not just from a residential laptop.
  *
  * SELF-PROVISIONING: `yt-dlp`, `deno` (JS-challenge solver), `ffmpeg` (subtitle
  * conversion), and the bgutil PO-token plugin are NO LONGER installed by a

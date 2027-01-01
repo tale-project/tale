@@ -23,7 +23,12 @@ const workflow = z
       z.string(),
       z.object({
         env: z.record(z.string(), z.string()).optional(),
-        steps: z.array(z.object({ run: z.string().optional() })),
+        steps: z.array(
+          z.object({
+            env: z.record(z.string(), z.string()).optional(),
+            run: z.string().optional(),
+          }),
+        ),
       }),
     ),
   })
@@ -72,6 +77,29 @@ describe('the nightly run with a worker for every test file', () => {
     });
     expect(nightly.sort()).toEqual(shared.map(taskOf).sort());
     expect(workflow.on.schedule).toHaveLength(1);
+  });
+
+  test('YouTube itself is asked here, and by no pull request', () => {
+    const asking = [
+      ...new Bun.Glob('.forgejo/workflows/*.yml').scanSync({
+        cwd: root,
+        dot: true,
+      }),
+    ].filter((file) => read(file).includes('YOUTUBE_LIVE_TEST'));
+    expect(asking).toEqual(['.forgejo/workflows/isolated-tests.yml']);
+
+    const live = Object.values(workflow.jobs)
+      .flatMap(({ steps }) => steps)
+      .find(({ env }) => env?.YOUTUBE_LIVE_TEST === '1');
+    const file = /vitest --run --project server (\S+)/.exec(live?.run ?? '');
+    expect(read(join('services/platform', file?.[1] ?? ''))).toContain(
+      "process.env.YOUTUBE_LIVE_TEST === '1'",
+    );
+    // The provider a deployment runs beside the platform, not another version.
+    const image = /image: (\S*bgutil-ytdlp-pot-provider\S*)/.exec(
+      read('compose.yml'),
+    );
+    expect(live?.run).toContain(` docker.io/${image?.[1]}\n`);
   });
 
   test('no suite turns isolation off for good', () => {

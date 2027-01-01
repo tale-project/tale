@@ -1029,7 +1029,9 @@ night: that test fails until it has one of the two.
 suites whose workers run many files a worker for every file again (`TALE_TEST_ISOLATE=true`). A
 package stays in a shared worker with whatever one file did to it, so code that leans on that passes
 in Checks. No pull request waits for this run: red here and green in Checks on the same commit is
-such a case, and the workflow's header says what to do.
+such a case, and the workflow's header says what to do. It also takes a real video's captions from
+YouTube (`ytdlp_live.test.ts`), which downloads its tools and waits for YouTube for minutes. On GitHub
+the release lane's Unit workers still do that.
 
 **Scheduled runs** (`scheduled-runs.yml`) looks every morning at 06:30 UTC at the runs that were due
 since midnight: Images, E2E and Isolated tests every night, Security on Monday, SAST on Tuesday. One

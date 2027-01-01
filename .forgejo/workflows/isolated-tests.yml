@@ -8,7 +8,13 @@ name: Isolated tests
 # the set-up it forgot, and name the package in `packages/ui/src/testing/reloaded-packages.ts`, so that Checks
 # finds the next one itself.
 #
-# `tools/cli/scripts/isolated-tests.test.ts` holds this file to every suite that shares its workers.
+# One more test waits for the night: the one that takes a real video's metadata and captions from YouTube
+# (`backend/core/video_links/ytdlp_live.test.ts` of the platform). It downloads its tools and waits for YouTube,
+# minutes that no pull request should stand still for. It skips itself when YouTube takes the runner for a bot. Red
+# means that a link somebody pastes into a chat now most likely fails too: the error names what YouTube answered, and a
+# newer yt-dlp is the usual cure.
+#
+# `tools/cli/scripts/isolated-tests.test.ts` holds this file to every suite that shares its workers, and to the live test.
 
 on:
   schedule:
@@ -65,3 +71,15 @@ jobs:
       - name: Run the component suites
         if: "!cancelled() && steps.toolchain.outcome == 'success'"
         run: bunx turbo run test:ui --filter=@tale/platform --continue --output-logs=errors-only
+
+      # The provider of the tokens that get a server past YouTube's bot wall, as compose.yml runs it beside the platform.
+      - name: Take a video's captions from YouTube itself
+        if: "!cancelled() && steps.toolchain.outcome == 'success'"
+        working-directory: services/platform
+        env:
+          YOUTUBE_LIVE_TEST: '1'
+          VIDEO_INGEST_POT_PROVIDER_URL: http://127.0.0.1:4416
+        run: |
+          set -euo pipefail
+          docker run -d --name service-bgutil -p 127.0.0.1:4416:4416 docker.io/brainicism/bgutil-ytdlp-pot-provider:1.3.1
+          bunx vitest --run --project server backend/core/video_links/ytdlp_live.test.ts
