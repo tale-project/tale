@@ -28,7 +28,11 @@ const { getProviderCatalog, resolveConnectors, loadHarnesses } = vi.hoisted(
   }),
 );
 
-vi.mock('./catalog_fetch', () => ({ getProviderCatalog }));
+vi.mock('./catalog_fetch', () => ({
+  getProviderCatalog,
+  // No shipped catalog here: an allowlisted id is nobody's model.
+  knownModelLookup: () => () => undefined,
+}));
 vi.mock('./org_providers', () => ({
   resolveProvidersForOrgId: resolveConnectors,
 }));

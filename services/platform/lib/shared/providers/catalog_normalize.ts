@@ -12,7 +12,8 @@
  *  - OpenAI-compatible `/models` listings with capability metadata (e.g. the
  *    Vercel AI Gateway): `context_window`, `max_tokens`,
  *    `modalities.{input,output}`, `pricing.{input,output}`, `type`,
- *    `supported_parameters`.
+ *    `supported_parameters`. A model server such as vLLM names the window it
+ *    serves the model with as `max_model_len`, and nothing else.
  *  - Both spell the prompt-cache prices `pricing.input_cache_read` /
  *    `pricing.input_cache_write` (dollars per token) — read into the entry's
  *    `cacheRead` / `cacheWrite` cents so the gateway bills a cache hit at
@@ -291,19 +292,21 @@ export interface NormalizedCatalog {
 export type KnownModel = Pick<
   ModelCatalogEntry,
   'tags' | 'supportsTools' | 'supportsVision' | 'reasoning' | 'maxOutputTokens'
->;
+> &
+  Partial<Pick<ModelCatalogEntry, 'contextWindow'>>;
 
 export interface NormalizeCatalogOptions {
   /**
    * The context window for a BARE entry — one the listing describes by id
-   * alone, with no `context_length`/`context_window` at all. That is what
-   * `/v1/models` looks like on api.openai.com and on most OpenAI-compatible
-   * servers (DashScope, DeepSeek, vLLM, Ollama): `id`, `object`, `created`,
-   * `owned_by`. Without this option such an entry is dropped, which is right
-   * for a catalog that always publishes the window (OpenRouter) and wrong for
-   * a custom provider's own listing, whose every model would vanish. It is
-   * offered for such a listing only, and also lets an undescribed entry read
-   * as tool-capable (see {@link normalizeCatalogModel}).
+   * alone, with no window at all. That is what `/v1/models` looks like on
+   * api.openai.com and on most OpenAI-compatible servers (DashScope,
+   * DeepSeek, Ollama): `id`, `object`, `created`, `owned_by`. It is assumed
+   * only for a model Tale does not know: one {@link knownModel} knows has
+   * its own window. Without this option such an entry is dropped, which is
+   * right for a catalog that always publishes the window (OpenRouter) and
+   * wrong for a custom provider's own listing, whose every model would
+   * vanish. It is offered for such a listing only, and also lets an
+   * undescribed entry read as tool-capable (see {@link normalizeCatalogModel}).
    */
   readonly defaultContextWindow?: number;
   /**
@@ -374,11 +377,16 @@ export function normalizeCatalogModel(
   const absentTokenWindow = [m.context_length, m.context_window].every(
     (value) => value === undefined || value === 0 || value === '0',
   );
+  // `max_model_len` is what a model server was told to serve the model with,
+  // often less than the vendor gives it, so it is a published window too.
   const publishedWindow =
-    positiveInt(m.context_length) ?? positiveInt(m.context_window);
+    positiveInt(m.context_length) ??
+    positiveInt(m.context_window) ??
+    positiveInt(m.max_model_len);
   // A bare entry: the listing names the model and nothing about its window.
-  // With a default on offer it stands in for the window the server did not
-  // publish; without one the entry is unusable and dropped.
+  // With a default on offer, the window Tale's catalogs know for the model
+  // stands in for the one the server did not publish, and the default for a
+  // model they do not know; without one the entry is unusable and dropped.
   const bareEntry =
     !isTranscription &&
     publishedWindow === undefined &&
@@ -396,7 +404,8 @@ export function normalizeCatalogModel(
     (isTranscription && absentTokenWindow
       ? 0
       : bareEntry
-        ? options.defaultContextWindow
+        ? (positiveInt(options.knownModel?.(m.id)?.contextWindow) ??
+          options.defaultContextWindow)
         : drawsOnly && absentTokenWindow
           ? 0
           : undefined);

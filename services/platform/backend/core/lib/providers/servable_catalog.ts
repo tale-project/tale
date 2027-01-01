@@ -10,7 +10,8 @@
  *    exactly as before;
  *  - a `catalog: none` provider (Azure deployment names, a subscription
  *    marketplace) has nothing to filter: the credential's allowlist IS its
- *    availability set, synthesized into neutral entries. Without this every
+ *    availability set, synthesized into neutral entries that are as large as
+ *    Tale's shipped catalogs know their models to be. Without this every
  *    lane gated on an empty catalog and such a provider — configured exactly
  *    as documented — could never serve anything.
  */
@@ -21,7 +22,11 @@ import type {
 } from '@tale/shared/schemas/providers';
 
 import { synthesizeAllowlistCatalog } from '../../../../lib/shared/providers/allowlist_catalog';
-import { getProviderCatalog, type CatalogFetchOptions } from './catalog_fetch';
+import {
+  getProviderCatalog,
+  knownModelLookup,
+  type CatalogFetchOptions,
+} from './catalog_fetch';
 
 export async function getServableCatalog(
   provider: ProviderDefinition,
@@ -29,7 +34,11 @@ export async function getServableCatalog(
   options: CatalogFetchOptions = {},
 ): Promise<readonly ModelCatalogEntry[]> {
   if (provider.catalog.source === 'none') {
-    return synthesizeAllowlistCatalog(provider, allowlist);
+    return synthesizeAllowlistCatalog(
+      provider,
+      allowlist,
+      knownModelLookup(options),
+    );
   }
   return getProviderCatalog(provider, options);
 }

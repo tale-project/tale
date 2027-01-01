@@ -5,8 +5,8 @@
 A provider is a service an organization gets its AI models from. Some ship with Tale; an
 organization can also define its own, with its address and the models it offers. These rules
 cover who can change an organization's own provider definitions, what a change is held to, whose
-models each provider lists, and where the prices of the shipped models come from. The rest of the
-shipped providers and the credentials are not covered; see Not yet.
+models each provider lists and how large they are, and where the prices of the shipped models come
+from. The rest of the shipped providers and the credentials are not covered; see Not yet.
 
 ## Defining a provider
 
@@ -65,6 +65,24 @@ provider shows the failure on its own entry.
 - **Example**: Ada's organization uses OpenRouter. She defines its own provider at an address
   that does not resolve → OpenRouter still lists all its models, and the new provider lists none
   and says its address cannot be reached.
+
+### PROV-R12 · A model Tale knows keeps its own size where its provider does not say it
+
+Some providers list their models by name alone, and others list nothing, so an admin types the
+model IDs. When Tale's built-in lists hold a model of that ID, in either spelling of it, the model
+has the context window and the longest reply they give. A window the provider itself publishes
+always wins. For an ID they do not hold, such as the name of an Azure deployment, a window of
+128,000 tokens is assumed. A typed ID takes those two sizes and nothing else: not that the model
+reads images, not a reasoning effort and no price. An organization's context limit narrows the
+window of its agents and chats as before, and never widens it.
+
+- **Example**: Ada's organization uses a gateway that lists no models. She types `claude-opus-5-6`
+  and `gpt-5-eu-prod` → an agent on the first works in a window of 1,000,000 tokens, one on the
+  second in 128,000.
+- **Example**: Ada then sets a context limit of 300,000 tokens for all users → the agent on
+  `claude-opus-5-6` works in 300,000.
+- **Example**: Noah's own model server lists `glm-5.2` with the 131,072 tokens it was started
+  with → his agents work in 131,072, however much the vendor offers.
 
 ### PROV-R9 · A provider that shows a fallback list says so
 

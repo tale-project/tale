@@ -786,14 +786,14 @@ function shippedCatalogsVendorFirst(
 
 /**
  * Tale's shipped catalogs as one lookup by model: what Tale knows about a
- * model a custom provider's listing names without describing it. The id
- * dialects meet through `modelIdMatchKey` (a gateway's `openai/gpt-5.6-luna`
- * is the vendor's `gpt-5.6-luna`, `claude-haiku-4-5` is `claude-haiku-4.5`),
- * and a vendor's own catalog answers before an aggregator's shipped
- * defaults. Built on first use, so a catalog read from the cache never pays
- * for it.
+ * model a custom provider's listing names without describing it, or that the
+ * allowlist of a credential names (`servable_catalog.ts`). The id dialects
+ * meet through `modelIdMatchKey` (a gateway's `openai/gpt-5.6-luna` is the
+ * vendor's `gpt-5.6-luna`, `claude-haiku-4-5` is `claude-haiku-4.5`), and a
+ * vendor's own catalog answers before an aggregator's shipped defaults.
+ * Built on first use, so a catalog read from the cache never pays for it.
  */
-function knownModelLookup(
+export function knownModelLookup(
   options: LoadSystemConfigOptions,
 ): (id: string) => ModelCatalogEntry | undefined {
   let index: Map<string, ModelCatalogEntry> | undefined;
@@ -980,10 +980,11 @@ export async function readProviderCatalog(
         isPrivateIp(endpointHost) ? [endpointHost] : undefined,
         {
           // An OpenAI-style `/v1/models` names its models and nothing else
-          // (api.openai.com, DashScope, DeepSeek, vLLM, Ollama): such an
-          // entry gets the same assumed window an allowlist entry carries
-          // instead of being dropped — otherwise a custom provider's whole
-          // listing would normalize to nothing.
+          // (api.openai.com, DashScope, DeepSeek, Ollama): an entry of a
+          // model the lookup below does not know gets the same assumed
+          // window an allowlist entry carries instead of being dropped —
+          // otherwise a custom provider's whole listing would normalize to
+          // nothing.
           defaultContextWindow: ALLOWLIST_CATALOG_CONTEXT_WINDOW,
           // A gateway names the vendor models it routes without describing
           // them; what Tale's own catalogs know about each fills the gap.

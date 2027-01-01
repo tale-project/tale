@@ -5,7 +5,11 @@
 # tier (an opt-in 1M window is a per-session concern, not a catalog fact);
 # Claude Opus 5.5, Claude Fable 5.1 and Claude Sonnet 5.5 carry 1M, which for
 # them is both the default and the maximum (platform.claude.com/docs, read
-# 2026-09-27; Sonnet 5.5 on 2026-10-28).
+# 2026-09-27; Sonnet 5.5 on 2026-10-28). So do Claude Opus 5.6, Claude Fable
+# 5.2, Claude Sonnet 5.6 and Claude Haiku 5.5
+# (platform.claude.com/docs/en/models/overview, read 2027-01-01). A credential's
+# allowlist and a gateway's bare listing take their window and reply limit from
+# here too, by the model's id.
 # Pricing is cents per million tokens, written by `bun run prices:update` from
 # the vendor's own endpoint on OpenRouter; never edit a price here by hand.
 #
@@ -17,13 +21,34 @@
 # request, not just the pick.
 # `cacheRead` = hits and refreshes, `cacheWrite` = 5-minute writes,
 # `cacheWrite1h` = the 1-hour writes Claude Code makes on a subscription. The
-# hits of Opus 5.5, Sonnet 5.5 and Fable 5.1 are 0.05x, 0.05x and 0.025x of
-# input, not the usual 0.1x.
+# hits of Opus 5.5 and 5.6, Sonnet 5.5 and 5.6 and Fable 5.1 and 5.2 are 0.05x,
+# 0.05x and 0.025x of input, not the usual 0.1x. Haiku 5.5 charges five times
+# as much for a request whose prompt is over 100,000 tokens (`tiers`).
 # Opus 5.5, Fable 5.1 and Sonnet 5.5 cannot turn thinking off (a disabled or
 # budgeted `thinking` is a 400; Sonnet 5.5's lowest setting is
 # `between_tools`), so they declare no `reasoning.off`: the Default step
 # leaves the parameter off the wire and the model answers at its own default
-# effort (`medium` on Opus 5.5, `high` on Sonnet 5.5).
+# effort (`medium` on Opus 5.5, `high` on Sonnet 5.5). Opus 5.6, Fable 5.2 and
+# Sonnet 5.6 always think as well, Sonnet 5.6 without `between_tools`; they
+# default to `medium`, `high` and `medium`. Haiku 5.5 can turn thinking off up
+# to effort `high`, which is a `thinking` type and no effort level, so it
+# declares no off value either and answers at `medium`.
+- id: claude-fable-5-2
+  provider: anthropic
+  tags:
+    - chat
+  supportsTools: true
+  supportsVision: true
+  reasoning:
+    knob: effort
+  contextWindow: 1000000
+  maxOutputTokens: 128000
+  pricing:
+    inputCentsPerMillion: 800
+    outputCentsPerMillion: 4000
+    cacheReadCentsPerMillion: 20
+    cacheWriteCentsPerMillion: 1000
+    cacheWrite1hCentsPerMillion: 1600
 - id: claude-fable-5-1
   provider: anthropic
   tags:
@@ -56,6 +81,22 @@
     cacheReadCentsPerMillion: 100
     cacheWriteCentsPerMillion: 1250
     cacheWrite1hCentsPerMillion: 2000
+- id: claude-opus-5-6
+  provider: anthropic
+  tags:
+    - chat
+  supportsTools: true
+  supportsVision: true
+  reasoning:
+    knob: effort
+  contextWindow: 1000000
+  maxOutputTokens: 128000
+  pricing:
+    inputCentsPerMillion: 400
+    outputCentsPerMillion: 2000
+    cacheReadCentsPerMillion: 20
+    cacheWriteCentsPerMillion: 500
+    cacheWrite1hCentsPerMillion: 800
 - id: claude-opus-5-5
   provider: anthropic
   tags:
@@ -88,6 +129,22 @@
     cacheReadCentsPerMillion: 50
     cacheWriteCentsPerMillion: 625
     cacheWrite1hCentsPerMillion: 1000
+- id: claude-sonnet-5-6
+  provider: anthropic
+  tags:
+    - chat
+  supportsTools: true
+  supportsVision: true
+  reasoning:
+    knob: effort
+  contextWindow: 1000000
+  maxOutputTokens: 128000
+  pricing:
+    inputCentsPerMillion: 200
+    outputCentsPerMillion: 1000
+    cacheReadCentsPerMillion: 10
+    cacheWriteCentsPerMillion: 250
+    cacheWrite1hCentsPerMillion: 400
 - id: claude-sonnet-5-5
   provider: anthropic
   tags:
@@ -120,6 +177,29 @@
     cacheReadCentsPerMillion: 20
     cacheWriteCentsPerMillion: 250
     cacheWrite1hCentsPerMillion: 400
+- id: claude-haiku-5-5
+  provider: anthropic
+  tags:
+    - chat
+  supportsTools: true
+  supportsVision: true
+  reasoning:
+    knob: effort
+  contextWindow: 1000000
+  maxOutputTokens: 128000
+  pricing:
+    inputCentsPerMillion: 10
+    outputCentsPerMillion: 50
+    cacheReadCentsPerMillion: 1
+    cacheWriteCentsPerMillion: 12.5
+    cacheWrite1hCentsPerMillion: 20
+    tiers:
+      - abovePromptTokens: 100000
+        inputCentsPerMillion: 50
+        outputCentsPerMillion: 250
+        cacheReadCentsPerMillion: 5
+        cacheWriteCentsPerMillion: 62.5
+        cacheWrite1hCentsPerMillion: 100
 # Haiku 4.5 takes no effort parameter and reasons only through a manual
 # `thinking.budget_tokens` budget, whose tool-use turns must replay the
 # signed thinking blocks — a replay the chat lane does not do yet. Until it

@@ -1250,6 +1250,33 @@ describe('getProviderCatalog — bare models endpoint listing', () => {
     });
   });
 
+  it("gives a bare row the window and the reply limit Tale's shipped catalogs know [PROV-R12]", async () => {
+    const bare = (id: string) => ({ id, object: 'model', owned_by: 'gateway' });
+    mockedFetch.mockResolvedValue(
+      listingResponse({
+        data: [
+          bare('anthropic/claude-opus-5-6'),
+          bare('claude-haiku-4.5'),
+          { ...bare('claude-sonnet-5-6'), context_window: 400_000 },
+          bare('our-own-deployment'),
+        ],
+      }),
+    );
+    const entries = await getProviderCatalog(VERCEL, { maxAttempts: 1 });
+    expect(
+      entries.map(({ id, contextWindow, maxOutputTokens }) => [
+        id,
+        contextWindow,
+        maxOutputTokens,
+      ]),
+    ).toEqual([
+      ['anthropic/claude-opus-5-6', 1_000_000, 128_000],
+      ['claude-haiku-4.5', 200_000, 64_000],
+      ['claude-sonnet-5-6', 400_000, 128_000],
+      ['our-own-deployment', 128_000, undefined],
+    ]);
+  });
+
   it('keeps refusing bare entries from a catalog that always publishes the window', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     try {

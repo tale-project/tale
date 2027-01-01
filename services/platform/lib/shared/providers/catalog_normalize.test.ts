@@ -691,6 +691,65 @@ describe('normalizeCatalogModel — bare listing entries', () => {
       })?.contextWindow,
     ).toBe(128_000);
   });
+
+  it('takes the window Tale knows for the model where the listing publishes none [PROV-R12]', () => {
+    const known: KnownModel = {
+      tags: ['chat'],
+      supportsTools: true,
+      supportsVision: false,
+      contextWindow: 1_000_000,
+      maxOutputTokens: 65_536,
+    };
+    const sizesOf = (
+      row: Record<string, unknown>,
+      knownModel: () => KnownModel | undefined = () => known,
+    ) => {
+      const entry = normalizeCatalogModel({ ...BARE, ...row }, 'qwen-cn', {
+        defaultContextWindow: 128_000,
+        knownModel,
+      });
+      return [entry?.contextWindow, entry?.maxOutputTokens];
+    };
+    expect(sizesOf({})).toEqual([1_000_000, 65_536]);
+    expect(sizesOf({ context_length: 0 })).toEqual([1_000_000, 65_536]);
+    // A row that says what the model takes but not how large it is, too.
+    expect(sizesOf({ supported_parameters: ['tools'] })).toEqual([
+      1_000_000, 65_536,
+    ]);
+    // A published window wins, in every spelling, larger or smaller: the
+    // server knows what it serves the model with.
+    expect(sizesOf({ context_length: 40_960 })).toEqual([40_960, 20_480]);
+    expect(sizesOf({ context_window: 2_000_000 })).toEqual([2_000_000, 65_536]);
+    expect(sizesOf({ max_model_len: 131_072 })).toEqual([131_072, 65_536]);
+    // A model nobody knows, or known without a window, gets the default.
+    expect(sizesOf({}, () => undefined)).toEqual([128_000, undefined]);
+    expect(sizesOf({}, () => ({ ...known, contextWindow: 0 }))).toEqual([
+      128_000, 65_536,
+    ]);
+    // A catalog that always publishes the window still loses a bare row.
+    expect(
+      normalizeCatalogModel(BARE, 'openrouter', { knownModel: () => known }),
+    ).toBeNull();
+  });
+
+  it('reads the window a vLLM server was started with', () => {
+    /** Abridged row of vLLM's own `/v1/models` (0.35): `max_model_len` is the
+     * window it serves the model with, null for an adapter. */
+    const VLLM = {
+      id: 'meta-llama/Llama-3.3-70B-Instruct',
+      object: 'model',
+      created: 1789726387,
+      owned_by: 'vllm',
+      root: 'meta-llama/Llama-3.3-70B-Instruct',
+      parent: null,
+      max_model_len: 65_536,
+    };
+    const windowOf = (row: unknown) =>
+      normalizeCatalogModel(row, 'vllm', { defaultContextWindow: 128_000 })
+        ?.contextWindow;
+    expect(windowOf(VLLM)).toBe(65_536);
+    expect(windowOf({ ...VLLM, max_model_len: null })).toBe(128_000);
+  });
 });
 
 describe('normalizeCatalogModel — undescribed gateway entries', () => {
