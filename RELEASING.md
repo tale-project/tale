@@ -314,8 +314,10 @@ Release, starts no push workflow, while a `workflow_dispatch` always starts one
 Publish packages checks out `<sha>`, validates the version's notes in that checkout, and
 pushes only the two tags, once its publisher has confirmed that the remote's `vX.Y.Z` names
 `<sha>`. A version snapshot uses tracked package files from that clean source; local ignored
-files are excluded. It leaves `dist/ui` and `dist/marketing-ui` at their current commits.
-Pushes to `main` and manual runs without version inputs update those rolling snapshots.
+files are excluded. Consumers install the packages by these tags alone: no rolling branch is
+published any more, and `dist/ui` and `dist/marketing-ui` are retired. Until the workflow loses
+the steps for them, a push to `main` where it is enabled and a run without `release_tag` would
+push both again, so dispatch it with `release_tag` only.
 A version whose Release stops before `Create release` gets no package tags.
 
 The validator and publisher run from `main`'s tooling checkout and read the selected source
@@ -390,7 +392,7 @@ that already exists never moves: if its contents are identical, the run pushes n
 succeeds; if they differ, it fails. Reconcile that conflict using the recorded source and
 publication evidence, preserving the existing tags. Never dispatch Publish packages on a tag or any ref other than
 `main`: the run would use that ref's copy of the workflow and publisher, and the copy in an
-older tag also force-moves `dist/ui` and `dist/marketing-ui` back to the tagged commit.
+older tag also pushes the retired branches `dist/ui` and `dist/marketing-ui` again.
 
 ### How the Release tag workflow is set up
 

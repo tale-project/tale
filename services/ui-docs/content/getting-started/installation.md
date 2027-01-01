@@ -21,16 +21,16 @@ Add `"@tale/marketing-ui": "workspace:*"` only if that service renders marketing
 
 ### Consume it from another repository
 
-The release workflow publishes each package as a root-level Git snapshot. For a trial installation:
+A release publishes each package as a root-level Git snapshot with a tag of its own. Install the package by that tag:
 
 ```bash
-bun add 'github:tale-project/tale#dist/ui' react@19 react-dom@19 tailwindcss@4
+bun add 'github:tale-project/tale#ui-v0.5.120' react@19 react-dom@19 tailwindcss@4
 bun add --dev vite @vitejs/plugin-react @tailwindcss/vite typescript @types/react @types/react-dom
 ```
 
-For marketing components, also install `github:tale-project/tale#dist/marketing-ui`. That package requires `@tale/ui` as a peer.
+For marketing components, also install `github:tale-project/tale#marketing-ui-v0.5.120`. That package requires `@tale/ui` as a peer, so use both tags of the same release.
 
-For a reproducible release, replace the moving branch with a published `ui-v<version>` tag and, when used, its matching `marketing-ui-v<version>` tag. `<version>` is a placeholder, not a tag to install literally. Commit the resulting lockfile. To deliberately refresh a moving Git dependency, use `bun install --force` and review the lockfile changes.
+The newest tags are in [GitHub's list of tags](https://github.com/tale-project/tale/tags); their version is that of the [latest release](https://github.com/tale-project/tale/releases/latest). A published tag never moves. To take a newer release, run the same command with its tags. Commit the lockfile each time.
 
 The packages' export maps point at TypeScript source. Run Vite through Bun (`bun --bun vite` for development and `bun --bun vite build` for a client build). In the Tale monorepo, use `bun run --filter @tale/<service> build` for the complete production build; its shared client helper waits for Vite plugins to finish before exiting. Use TypeScript's bundler module resolution and React JSX transform. Inside Tale-project repositories, select the appropriate shared `tsconfig` family rather than adding workspace-specific compiler options.
 

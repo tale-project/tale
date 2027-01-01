@@ -2,14 +2,17 @@
 # Publish the design-system packages as installable git snapshots.
 # =============================================================================
 # Bun cannot install a package from a subdirectory of a git repository, so
-# every push to main republishes `packages/ui` and `packages/marketing-ui` as
-# orphan snapshots on the `dist/ui` / `dist/marketing-ui` branches, and every
-# release pins the snapshot of its own commit with a `ui-v<version>` /
-# `marketing-ui-v<version>` tag, once the version's authored release notes
+# every release publishes `packages/ui` and `packages/marketing-ui` as orphan
+# snapshots of its own commit, tagged `ui-v<version>` and
+# `marketing-ui-v<version>`, once the version's authored release notes
 # validate at that commit. A consumer then depends on
 #
-#   "@tale/ui": "github:tale-project/tale#dist/ui"          (moving)
-#   "@tale/ui": "github:tale-project/tale#ui-v0.5.25"       (pinned)
+#   "@tale/ui": "github:tale-project/tale#ui-v0.5.25"
+#
+# No rolling branch is published any more: `dist/ui` and `dist/marketing-ui`
+# are retired, and the documentation names the tags alone. The push trigger
+# and the steps that move the two branches are still in this file; they go
+# with a change of the publisher.
 #
 # Release dispatches the tag run after it creates the GitHub release: the tag
 # it writes with GITHUB_TOKEN starts no push workflow, while a dispatch does

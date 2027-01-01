@@ -77,14 +77,19 @@ supported locale.
 
 ## Install from another repository
 
-Use the Git snapshot dependency `github:tale-project/tale#dist/marketing-ui`, or a published
-`marketing-ui-v<version>` tag. Install the matching `@tale/ui` snapshot plus `react`, `react-dom`,
-and `tailwindcss`, which are peers rather than bundled app dependencies.
+Install the package by the tag of a release, with the `@tale/ui` tag of the same release:
+
+```bash
+bun add 'github:tale-project/tale#marketing-ui-v0.5.120' 'github:tale-project/tale#ui-v0.5.120' react@19 react-dom@19 tailwindcss@4
+```
+
+`@tale/ui`, `react`, `react-dom`, and `tailwindcss` are peers rather than bundled app dependencies.
+The newest tags are in [GitHub's list of tags](https://github.com/tale-project/tale/tags); their version is that of the
+[latest release](https://github.com/tale-project/tale/releases/latest).
 
 Follow [`@tale/ui`’s consumer setup](https://github.com/tale-project/tale/blob/main/packages/ui/README.md#install-from-another-repository) for the Bun,
-Vite, TypeScript, and YAML configuration. Import the marketing stylesheet shown above. The
-[publishing workflow](https://github.com/tale-project/tale/blob/main/.github/workflows/publish-packages.yml) updates the `dist/marketing-ui`
-and `dist/ui` branches from `main` and adds versioned tags built from each release's own commit. Each snapshot includes the [MIT license](https://github.com/tale-project/tale/blob/main/LICENSE). These are Git dependencies, not npm registry releases.
+Vite, TypeScript, and YAML configuration. Import the marketing stylesheet shown above. Each
+snapshot is built from the release's own commit, and its tag never moves. It includes the [MIT license](https://github.com/tale-project/tale/blob/main/LICENSE). These are Git dependencies, not npm registry releases.
 
 ## Build a demo that remains understandable
 

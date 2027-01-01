@@ -3,7 +3,6 @@
  * Publish a workspace package as a root-level git snapshot so another
  * repository can install it with a GitHub URL:
  *
- *   "@tale/ui": "github:tale-project/tale#dist/ui"
  *   "@tale/ui": "github:tale-project/tale#ui-v0.5.25"
  *
  * Bun (1.4) cannot install a package that lives in a subdirectory of a git
@@ -11,7 +10,8 @@
  * the snapshot is the package directory and its license, with every `workspace:` entry
  * stripped (those are monorepo links — a consumer supplies the peer itself),
  * committed as an orphan. Without `--release`, that commit is force-pushed to
- * the rolling `dist/<name>` branch.
+ * the `dist/<name>` branch. Those rolling branches are retired: none is
+ * published any more, and consumers install by tag.
  *
  * With `--release v1.2.3`, it is pushed only as the `<name>-v1.2.3` tag, and
  * no branch moves. The checkout must be the clean commit `--source` names, and

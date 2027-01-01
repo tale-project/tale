@@ -127,11 +127,16 @@ responsibility.
 
 ## Install from another repository
 
-The [package publishing workflow](https://github.com/tale-project/tale/blob/main/.github/workflows/publish-packages.yml) exports each
-package as a repository-root snapshot. Install the `dist/ui` branch, which follows `main`, with
-`github:tale-project/tale#dist/ui`, or select a published `ui-v<version>` tag, built from that
-release's own commit, for a reproducible release. Each snapshot includes the [MIT license](https://github.com/tale-project/tale/blob/main/LICENSE). These are Git dependencies, not npm registry releases. Install the required peers
-`react`, `react-dom`, and `tailwindcss` as well; see `peerDependencies` in `package.json`.
+A release publishes each package as a repository-root snapshot, built from the release's own
+commit, with a tag of its own. Install this one by its tag, together with the required peers
+(`peerDependencies` in `package.json`):
+
+```bash
+bun add 'github:tale-project/tale#ui-v0.5.120' react@19 react-dom@19 tailwindcss@4
+```
+
+The newest tag is in [GitHub's list of tags](https://github.com/tale-project/tale/tags); its version is that of the
+[latest release](https://github.com/tale-project/tale/releases/latest). A published tag never moves. Each snapshot includes the [MIT license](https://github.com/tale-project/tale/blob/main/LICENSE). These are Git dependencies, not npm registry releases.
 
 The consuming build must process TypeScript, React JSX, CSS, and YAML. Tale uses Vite and
 Tailwind v4 under Bun, with TypeScript `moduleResolution: "bundler"` and `jsx: "react-jsx"`.
