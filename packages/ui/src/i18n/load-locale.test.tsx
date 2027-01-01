@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import { createInstance, type i18n as I18nInstance } from 'i18next';
 import { I18nextProvider } from 'react-i18next';
 import { describe, expect, it, vi } from 'vitest';
@@ -107,6 +107,7 @@ describe('useLocalesLoad', () => {
       .mockResolvedValueOnce({ home: { title: 'Accueil' } });
     registerLocaleLoader(i18n, 'fr', fetch);
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const listen = vi.spyOn(window, 'addEventListener');
     function Placeholder() {
       const loads = useLocalesLoad(['en', 'fr']);
       return <span>{`${loads.en} ${loads.fr}`}</span>;
@@ -120,6 +121,11 @@ describe('useLocalesLoad', () => {
     expect(await screen.findByText('loaded failed')).toBeInTheDocument();
     expect(warn).toHaveBeenCalled();
 
+    // The hook starts to listen shortly after it has said `failed`: on a busy
+    // machine an event sent at once is lost, and nothing fetches again.
+    await waitFor(() => {
+      expect(listen).toHaveBeenCalledWith('online', expect.any(Function));
+    });
     act(() => {
       window.dispatchEvent(new Event('online'));
     });
@@ -128,5 +134,6 @@ describe('useLocalesLoad', () => {
     expect(fetch).toHaveBeenCalledTimes(2);
     expect(i18n.getFixedT('fr', 'home')('title')).toBe('Accueil');
     warn.mockRestore();
+    listen.mockRestore();
   });
 });
