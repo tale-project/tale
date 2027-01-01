@@ -62,8 +62,15 @@ jobs:
             echo '::error::locales must be locale codes separated by commas, such as en,de,fr'; exit 1
           fi
 
+      - name: Start from the release in the machine
+        run: |
+          mkdir -p "$RUNNER_TEMP/checkout/info"
+          if [ -d /opt/tale-ci/checkout ]; then cp -R /opt/tale-ci/checkout/. "$RUNNER_TEMP/checkout/"; fi
+
       - name: Checkout
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        env:
+          GIT_TEMPLATE_DIR: ${{ runner.temp }}/checkout
         with:
           persist-credentials: false
           # A capture drops the manifest entry of every picture it does not find.

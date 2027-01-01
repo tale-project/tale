@@ -30,8 +30,15 @@ jobs:
       contents: read
 
     steps:
+      - name: Start from the release in the machine
+        run: |
+          mkdir -p "$RUNNER_TEMP/checkout/info"
+          if [ -d /opt/tale-ci/checkout ]; then cp -R /opt/tale-ci/checkout/. "$RUNNER_TEMP/checkout/"; fi
+
       - name: Checkout
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        env:
+          GIT_TEMPLATE_DIR: ${{ runner.temp }}/checkout
         with:
           persist-credentials: false
           # Nothing here opens a picture or a film, and they are nine tenths of a checkout
@@ -214,8 +221,15 @@ jobs:
       contents: read
 
     steps:
+      - name: Start from the release in the machine
+        run: |
+          mkdir -p "$RUNNER_TEMP/checkout/info"
+          if [ -d /opt/tale-ci/checkout ]; then cp -R /opt/tale-ci/checkout/. "$RUNNER_TEMP/checkout/"; fi
+
       - name: Checkout
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        env:
+          GIT_TEMPLATE_DIR: ${{ runner.temp }}/checkout
         with:
           persist-credentials: false
           # Nothing here opens a picture or a film, and they are nine tenths of a checkout
@@ -264,8 +278,15 @@ jobs:
     # workspaces' compilers run two at a time beside it.
 
     steps:
+      - name: Start from the release in the machine
+        run: |
+          mkdir -p "$RUNNER_TEMP/checkout/info"
+          if [ -d /opt/tale-ci/checkout ]; then cp -R /opt/tale-ci/checkout/. "$RUNNER_TEMP/checkout/"; fi
+
       - name: Checkout
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        env:
+          GIT_TEMPLATE_DIR: ${{ runner.temp }}/checkout
         with:
           persist-credentials: false
           # Nothing here opens a picture or a film, and they are nine tenths of a checkout
@@ -329,8 +350,15 @@ jobs:
       contents: read
 
     steps:
+      - name: Start from the release in the machine
+        run: |
+          mkdir -p "$RUNNER_TEMP/checkout/info"
+          if [ -d /opt/tale-ci/checkout ]; then cp -R /opt/tale-ci/checkout/. "$RUNNER_TEMP/checkout/"; fi
+
       - name: Checkout
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        env:
+          GIT_TEMPLATE_DIR: ${{ runner.temp }}/checkout
         with:
           persist-credentials: false
           # The sites ship their pictures and films, and the crawl asks for each.
@@ -385,8 +413,15 @@ jobs:
         shard: [1, 2]
 
     steps:
+      - name: Start from the release in the machine
+        run: |
+          mkdir -p "$RUNNER_TEMP/checkout/info"
+          if [ -d /opt/tale-ci/checkout ]; then cp -R /opt/tale-ci/checkout/. "$RUNNER_TEMP/checkout/"; fi
+
       - name: Checkout
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        env:
+          GIT_TEMPLATE_DIR: ${{ runner.temp }}/checkout
         with:
           persist-credentials: false
           # Nothing here opens a picture or a film, and they are nine tenths of a checkout
@@ -446,8 +481,15 @@ jobs:
       contents: read
 
     steps:
+      - name: Start from the release in the machine
+        run: |
+          mkdir -p "$RUNNER_TEMP/checkout/info"
+          if [ -d /opt/tale-ci/checkout ]; then cp -R /opt/tale-ci/checkout/. "$RUNNER_TEMP/checkout/"; fi
+
       - name: Checkout
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        env:
+          GIT_TEMPLATE_DIR: ${{ runner.temp }}/checkout
         with:
           persist-credentials: false
           # The tests of the two sites measure their pictures and films.
@@ -504,8 +546,15 @@ jobs:
         shard: [1, 2, 3, 4]
 
     steps:
+      - name: Start from the release in the machine
+        run: |
+          mkdir -p "$RUNNER_TEMP/checkout/info"
+          if [ -d /opt/tale-ci/checkout ]; then cp -R /opt/tale-ci/checkout/. "$RUNNER_TEMP/checkout/"; fi
+
       - name: Checkout
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        env:
+          GIT_TEMPLATE_DIR: ${{ runner.temp }}/checkout
         with:
           persist-credentials: false
           # Nothing here opens a picture or a film, and they are nine tenths of a checkout
@@ -568,8 +617,15 @@ jobs:
       contents: read
 
     steps:
+      - name: Start from the release in the machine
+        run: |
+          mkdir -p "$RUNNER_TEMP/checkout/info"
+          if [ -d /opt/tale-ci/checkout ]; then cp -R /opt/tale-ci/checkout/. "$RUNNER_TEMP/checkout/"; fi
+
       - name: Checkout
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        env:
+          GIT_TEMPLATE_DIR: ${{ runner.temp }}/checkout
         with:
           persist-credentials: false
           # Nothing here opens a picture or a film, and they are nine tenths of a checkout
@@ -635,8 +691,15 @@ jobs:
       contents: read
 
     steps:
+      - name: Start from the release in the machine
+        run: |
+          mkdir -p "$RUNNER_TEMP/checkout/info"
+          if [ -d /opt/tale-ci/checkout ]; then cp -R /opt/tale-ci/checkout/. "$RUNNER_TEMP/checkout/"; fi
+
       - name: Checkout
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        env:
+          GIT_TEMPLATE_DIR: ${{ runner.temp }}/checkout
         with:
           persist-credentials: false
           # Nothing here opens a picture or a film, and they are nine tenths of a checkout
@@ -674,8 +737,15 @@ jobs:
       contents: read
 
     steps:
+      - name: Start from the release in the machine
+        run: |
+          mkdir -p "$RUNNER_TEMP/checkout/info"
+          if [ -d /opt/tale-ci/checkout ]; then cp -R /opt/tale-ci/checkout/. "$RUNNER_TEMP/checkout/"; fi
+
       - name: Checkout
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        env:
+          GIT_TEMPLATE_DIR: ${{ runner.temp }}/checkout
         with:
           persist-credentials: false
           # Nothing here opens a picture or a film, and they are nine tenths of a checkout
@@ -785,8 +855,15 @@ jobs:
       contents: read
 
     steps:
+      - name: Start from the release in the machine
+        run: |
+          mkdir -p "$RUNNER_TEMP/checkout/info"
+          if [ -d /opt/tale-ci/checkout ]; then cp -R /opt/tale-ci/checkout/. "$RUNNER_TEMP/checkout/"; fi
+
       - name: Checkout
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        env:
+          GIT_TEMPLATE_DIR: ${{ runner.temp }}/checkout
         with:
           persist-credentials: false
           # Nothing here opens a picture or a film, and they are nine tenths of a checkout

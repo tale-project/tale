@@ -46,8 +46,15 @@ jobs:
       TALE_TEST_ISOLATE: 'true'
 
     steps:
+      - name: Start from the release in the machine
+        run: |
+          mkdir -p "$RUNNER_TEMP/checkout/info"
+          if [ -d /opt/tale-ci/checkout ]; then cp -R /opt/tale-ci/checkout/. "$RUNNER_TEMP/checkout/"; fi
+
       - name: Checkout
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        env:
+          GIT_TEMPLATE_DIR: ${{ runner.temp }}/checkout
         with:
           persist-credentials: false
           # The marketing site's tests measure its pictures and films.

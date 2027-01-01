@@ -1118,6 +1118,15 @@ list, as a file under `.forgejo/checkouts/`):
 | opens the sites' pictures: static sites, isolated tests, screenshots | the pictures in `design/sources/` and the films of the docs                  | 102 MB |
 | opens the films of the docs too: Build, Unit (workspaces), `images.yml` | the pictures in `design/sources/`                                            | 337 MB |
 
+- **A checkout starts from the last public release, where the machine holds it.** The runners' image
+  can hold that release with all its files. The step before each checkout copies a template for
+  `git init` out of the image, and the forge then sends only what the release has not: 138 KB for a
+  branch twelve commits after it, with every list, instead of what the table says. A machine without
+  the release fetches as the table says. The image holds a release and never `main`: the same
+  machines serve other repositories, and a release is on GitHub for everybody. Format and Commitlint
+  want the history, which no release brings, and start from nothing.
+  `tools/cli/scripts/checkout-start.test.ts` fails for a new checkout without the step, and checks
+  out commits before, beside and after a release, with and without it.
 - **Every text file comes**, captions, manifests and design files included, so the format, conflict,
   link and secret checks read what a whole checkout has. `lint:links` asks Git for the names of the
   files that were left out: the site serves them, and a page that shows one is no broken link.
@@ -1134,8 +1143,9 @@ list, as a file under `.forgejo/checkouts/`):
   a job without them, with the reason why it needs none.
 - **What did not come cannot be fetched later.** The forge answers nobody without a login, and a job
   keeps none. A test that asks Git for the content of a left-out file, or of an older commit, fails
-  there (`git archive`, `git show`), while a clone on your machine fetches it unnoticed. To try a
-  list or a new command as a job has it, cut the clone off first:
+  there (`git archive`, `git show`), while a clone on your machine fetches it unnoticed. On a machine
+  that holds the release Git may know that content all the same: do not count on it. To try a list
+  or a new command as a job has it, cut the clone off first:
 
   ```sh
   git clone --depth=1 --filter=blob:none --no-checkout https://git.tale.dev/tale/tale.git lean

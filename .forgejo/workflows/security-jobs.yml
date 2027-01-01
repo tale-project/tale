@@ -27,8 +27,15 @@ jobs:
       contents: read
 
     steps:
+      - name: Start from the release in the machine
+        run: |
+          mkdir -p "$RUNNER_TEMP/checkout/info"
+          if [ -d /opt/tale-ci/checkout ]; then cp -R /opt/tale-ci/checkout/. "$RUNNER_TEMP/checkout/"; fi
+
       - name: Checkout
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        env:
+          GIT_TEMPLATE_DIR: ${{ runner.temp }}/checkout
         with:
           persist-credentials: false
           # Nothing here opens a picture or a film, and they are nine tenths of a checkout
@@ -140,9 +147,16 @@ jobs:
       GIT_CONFIG_VALUE_0: ''
 
     steps:
+      - name: Start from the release in the machine
+        run: |
+          mkdir -p "$RUNNER_TEMP/checkout/info"
+          if [ -d /opt/tale-ci/checkout ]; then cp -R /opt/tale-ci/checkout/. "$RUNNER_TEMP/checkout/"; fi
+
       - name: Checkout
         id: source
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        env:
+          GIT_TEMPLATE_DIR: ${{ runner.temp }}/checkout
         with:
           persist-credentials: false
           # Nothing here opens a picture or a film, and they are nine tenths of a checkout
