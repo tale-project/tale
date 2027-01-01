@@ -213,8 +213,9 @@ get_latest_tag() {
 
     # Match the asset name with its surrounding JSON quotes — some names are
     # prefixes of others (tale_linux / tale_linux_arm64), so a bare substring
-    # match would hit the wrong asset.
-    tag=$(echo "$releases_json" | sed -n '/"tag_name"/{ s/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/; h; }; /"'"$asset_name"'"/{ g; p; q; }')
+    # match would hit the wrong asset. No pipe: sed stops at the first match,
+    # and a program still writing the list would end the script with 141.
+    tag=$(sed -n '/"tag_name"/{ s/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/; h; }; /"'"$asset_name"'"/{ g; p; q; }' <<<"$releases_json")
 
     [ -z "$tag" ] && error "No release found with ${asset_name} binary"
     echo "$tag"

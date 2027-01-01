@@ -436,6 +436,26 @@ get_latest_tag`;
     });
   }
 
+  test('reads a list longer than a pipe holds and stops at the release it takes', () => {
+    // The newest release carries the asset, so most of the list stays unread: a
+    // program still writing it into a pipe would be ended, and the lookup with it.
+    const result = runBash(releaseLookup('curl'), {
+      API_STATUS: '200',
+      API_BODY: JSON.stringify(
+        Array.from({ length: 900 }, (_, index) => ({
+          tag_name: `v9.${900 - index}.0`,
+          assets: [{ name: 'tale_linux_arm64' }, { name: 'tale_linux' }],
+        })),
+        null,
+        1,
+      ),
+      LATEST_TAG: 'v9.900.0',
+      GITHUB_TOKEN: '',
+    });
+    expect(result.exitCode, result.output).toBe(0);
+    expect(result.output.trim()).toBe('v9.900.0');
+  });
+
   test('reports a missing release only for a release list without the asset', () => {
     const result = runBash(releaseLookup('curl'), {
       API_STATUS: '200',
