@@ -111,8 +111,9 @@ const WRITE_TOOL_SET: ReadonlySet<string> = new Set(WRITE_EFFECT_TOOLS);
 /**
  * The role-matrix table each tool reads, for the per-dispatch access check.
  * Scoped document passages and listings share `documents`. Knowledge entries
- * are organization-wide, so their own subject must reach the user fallback
- * gate instead of inheriting a project API key's document access.
+ * belong to the organization, never to a project, so their own subject must
+ * reach the user fallback gate instead of inheriting a project API key's
+ * document access; which entries are read then follows the document reach.
  */
 const TOOL_READ_SUBJECT: Record<WorkspaceReadTool, SessionActionSubject> = {
   rag_search: 'documents',
@@ -437,9 +438,10 @@ const TOOL_DESCRIPTIONS: Record<string, string> = {
     'string (default text/plain)}. The same name refreshes the same document ' +
     '(idempotent).',
   [KNOWLEDGE_ENTRY_WRITE_TOOL]:
-    "Save one fact to the organization's knowledge entries — org-wide " +
-    'shared knowledge every member and agent of the organization reads, ' +
-    'whichever project you work in. One fact per entry, under a topic that ' +
+    "Save one fact to the organization's knowledge entries. A new entry is " +
+    'read by every member and agent of the organization, whichever project ' +
+    'you work in; one whose document is limited to teams stays limited to ' +
+    'them. One fact per entry, under a topic that ' +
     'names it; never secrets, credentials or personal data. Args: {topic: ' +
     `string (${atMost(TOPIC_MAX_LENGTH)}), content: string (markdown, ` +
     `${atMost(CONTENT_MAX_LENGTH)}), expectedVersionId?: string}. ` +
@@ -450,7 +452,9 @@ const TOOL_DESCRIPTIONS: Record<string, string> = {
     'expectedVersionId. Without it, or onto a version replaced since, ' +
     'nothing is saved: the answer is {outcome: "refused", reason, guidance, ' +
     'current: {versionId, topic, content, updatedAt}} — merge your change ' +
-    'into current.content and save again with current.versionId. Saving the ' +
+    'into current.content and save again with current.versionId. Reason ' +
+    '"topic_taken" comes with current null: the topic is in use by an entry ' +
+    'you cannot read, so choose another topic. Saving the ' +
     'text the entry already has saves nothing (outcome "unchanged"). Answers ' +
     '{outcome: "created"|"updated"|"unchanged", versionId, topic, ' +
     'documentId}. knowledge_entry_find lists a saved entry at once; ' +
@@ -719,6 +723,22 @@ async function runWorkspaceTool(
         organizationId: args.organizationId,
         callArgs,
         authority,
+        // What the write may see of an existing entry: the session's own
+        // reach over documents, as its knowledge search has it. Entries are
+        // the hub's, so a reach without the hub may not touch them.
+        resolveAccess: async () => {
+          const access = await resolveKnowledgeAccess(ctx, args, 'documents');
+          if (access.allowed && access.scope.includeHub) {
+            return { scope: access.scope };
+          }
+          const reason = access.allowed ? 'read_denied' : access.reason;
+          return {
+            refused: {
+              status: 'unavailable',
+              blockers: [KNOWLEDGE_ACCESS_BLOCKERS[reason]],
+            },
+          };
+        },
       });
     }
     return await runTaskTool(ctx, {
@@ -880,10 +900,20 @@ async function runWorkspaceTool(
   }
 
   if (args.tool === 'knowledge_entry_find') {
+    // An entry follows the teams of its document, so the session's reach over
+    // documents decides which entries it lists.
+    const access = await resolveKnowledgeAccess(ctx, args, 'documents');
+    if (!access.allowed) {
+      return {
+        status: 'unavailable',
+        blockers: [KNOWLEDGE_ACCESS_BLOCKERS[access.reason]],
+      };
+    }
     const page = await ctx.runQuery(
       internal.knowledge_entries.internal_queries.listEntriesForAgent,
       {
         organizationId: args.organizationId,
+        access: access.scope,
         ...(typeof callArgs.topic === 'string' && callArgs.topic.trim() !== ''
           ? { topic: callArgs.topic }
           : {}),

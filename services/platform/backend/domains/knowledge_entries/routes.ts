@@ -3,6 +3,7 @@ import type { Sql } from 'postgres';
 import { z } from 'zod';
 
 import type { Auth } from '../../auth/auth.ts';
+import { getUserTeamIds } from '../../auth/membership.ts';
 import { requireOrgMember, type OrgEnv } from '../../auth/org.ts';
 import { requireSession } from '../../auth/session.ts';
 import {
@@ -77,6 +78,16 @@ export function createKnowledgeEntryRoutes(deps: {
   const app = new Hono<OrgEnv>();
   app.use(requireSession(deps.auth), requireOrgMember(deps.sql));
 
+  /** The signed-in member as the entries' rule needs them: role and teams. */
+  const readerOf = async (c: Context<OrgEnv>) => ({
+    role: c.get('orgMember').role,
+    teamIds: await getUserTeamIds(
+      deps.sql,
+      c.get('orgId'),
+      c.get('sessionBundle').user.id,
+    ),
+  });
+
   app.get('/', async (c) => {
     const query = parseListQuery({
       cursor: c.req.query('cursor'),
@@ -90,13 +101,22 @@ export function createKnowledgeEntryRoutes(deps: {
       );
     }
     return c.json(
-      await listKnowledgeEntries(deps.sql, c.get('orgId'), query.data),
+      await listKnowledgeEntries(
+        deps.sql,
+        c.get('orgId'),
+        await readerOf(c),
+        query.data,
+      ),
     );
   });
 
   app.get('/count', async (c) => {
     return c.json({
-      count: await countKnowledgeEntries(deps.sql, c.get('orgId')),
+      count: await countKnowledgeEntries(
+        deps.sql,
+        c.get('orgId'),
+        await readerOf(c),
+      ),
     });
   });
 
@@ -106,6 +126,7 @@ export function createKnowledgeEntryRoutes(deps: {
         deps.sql,
         c.get('orgId'),
         c.req.param('entryId'),
+        await readerOf(c),
       ),
     });
   });
@@ -129,7 +150,7 @@ export function createKnowledgeEntryRoutes(deps: {
       const written = await createKnowledgeEntry(deps.sql, {
         organizationId: c.get('orgId'),
         userId: c.get('sessionBundle').user.id,
-        role: c.get('orgMember').role,
+        ...(await readerOf(c)),
         topic: body.data.topic,
         content: body.data.content,
       });
@@ -155,7 +176,7 @@ export function createKnowledgeEntryRoutes(deps: {
       const written = await updateKnowledgeEntry(deps.sql, {
         organizationId: c.get('orgId'),
         userId: c.get('sessionBundle').user.id,
-        role: c.get('orgMember').role,
+        ...(await readerOf(c)),
         entryId: c.req.param('entryId'),
         topic: body.data.topic,
         content: body.data.content,
@@ -171,7 +192,7 @@ export function createKnowledgeEntryRoutes(deps: {
       await deleteKnowledgeEntry(deps.sql, {
         organizationId: c.get('orgId'),
         entryId: c.req.param('entryId'),
-        role: c.get('orgMember').role,
+        ...(await readerOf(c)),
       });
       return c.json({ ok: true });
     } catch (error) {

@@ -176,6 +176,7 @@ describe('materializing an entry', () => {
   it('locks the tenant-scoped normalized topic before the transactional create lookup [KENTRY-R2]', async () => {
     const { sql, statements } = fakeSql({});
     await createKnowledgeEntry(sql, {
+      teamIds: [],
       ...WRITER,
       topic: '  REFUND   policy ',
       content: '30 days',
@@ -205,6 +206,7 @@ describe('materializing an entry', () => {
       },
     });
     await updateKnowledgeEntry(sql, {
+      teamIds: [],
       ...WRITER,
       entryId: 'old',
       topic: 'New topic',
@@ -228,6 +230,7 @@ describe('materializing an entry', () => {
     const { sql, statements } = fakeSql({});
 
     const written = await createKnowledgeEntry(sql, {
+      teamIds: [],
       ...WRITER,
       topic: 'Store hours',
       content: 'Open 9-5',
@@ -272,6 +275,7 @@ describe('materializing an entry', () => {
     });
 
     const written = await updateKnowledgeEntry(sql, {
+      teamIds: [],
       ...WRITER,
       entryId: 'entry-old',
       topic: 'Store hours',
@@ -329,6 +333,7 @@ describe('a write that repeats the active row', () => {
   it('answers the active row and writes nothing — no blob, no row, no re-index [KENTRY-R4]', async () => {
     const { sql, statements } = fakeSql({ current: active });
     const written = await updateKnowledgeEntry(sql, {
+      teamIds: [],
       ...WRITER,
       entryId: 'entry-old',
       topic: 'Store hours',
@@ -346,6 +351,7 @@ describe('a write that repeats the active row', () => {
   it('treats surrounding whitespace as no difference [KENTRY-R4]', async () => {
     const { sql, statements } = fakeSql({ current: active });
     const written = await updateKnowledgeEntry(sql, {
+      teamIds: [],
       ...WRITER,
       entryId: 'entry-old',
       topic: '  Store hours ',
@@ -359,6 +365,7 @@ describe('a write that repeats the active row', () => {
   it('writes a version for a case-only topic change [KENTRY-R3]', async () => {
     const { sql, statements } = fakeSql({ current: active });
     const written = await updateKnowledgeEntry(sql, {
+      teamIds: [],
       ...WRITER,
       entryId: 'entry-old',
       topic: 'STORE HOURS',
@@ -376,6 +383,7 @@ describe('a write that repeats the active row', () => {
   it('writes a version for a content change [KENTRY-R3]', async () => {
     const { sql, statements } = fakeSql({ current: active });
     const written = await updateKnowledgeEntry(sql, {
+      teamIds: [],
       ...WRITER,
       entryId: 'entry-old',
       topic: 'Store hours',
@@ -400,6 +408,7 @@ describe('a write that repeats the active row', () => {
     });
     await expect(
       updateKnowledgeEntry(sql, {
+        teamIds: [],
         ...WRITER,
         entryId: 'entry-old',
         topic: 'Store hours',
@@ -419,6 +428,7 @@ describe('a write that repeats the active row', () => {
     });
     await expect(
       updateKnowledgeEntry(sql, {
+        teamIds: [],
         ...WRITER,
         entryId: 'entry-old',
         topic: 'Store hours',
@@ -437,6 +447,7 @@ describe('a write that repeats the active row', () => {
       currentInTx: active,
     });
     const written = await updateKnowledgeEntry(sql, {
+      teamIds: [],
       ...WRITER,
       entryId: 'entry-old',
       topic: 'Store hours',
@@ -481,6 +492,7 @@ describe('storing the entry blob', () => {
     const { sql, statements } = fakeSql({});
 
     const outcome = createKnowledgeEntry(sql, {
+      teamIds: [],
       ...WRITER,
       topic: 'Store hours',
       content: 'Open 9-5',
@@ -515,6 +527,7 @@ describe('storing the entry blob', () => {
 
     await expect(
       createKnowledgeEntry(sql, {
+        teamIds: [],
         ...WRITER,
         topic: 'Store hours',
         content: 'Open 9-5',
@@ -544,6 +557,7 @@ describe('a superseded entry [KENTRY-R5]', () => {
     let caught: unknown;
     try {
       await updateKnowledgeEntry(sql, {
+        teamIds: [],
         ...WRITER,
         entryId: 'entry-old',
         topic: 'Refunds',
@@ -575,6 +589,7 @@ describe('an entry whose backing document is gone [KENTRY-R9]', () => {
 
     await expect(
       updateKnowledgeEntry(sql, {
+        teamIds: [],
         ...WRITER,
         entryId: 'entry-old',
         topic: 'Store hours',

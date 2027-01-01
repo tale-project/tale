@@ -7,10 +7,12 @@
  * written for the model and the call into the entries domain's write by
  * topic, which decides, versions, audits and rate-limits.
  *
- * Entries are org-wide: every member and agent of the organization reads
- * them, whichever project the writing agent works in. So a run a member
+ * A new entry is org-wide: every member and agent of the organization reads
+ * it, whichever project the writing agent works in. So a run a member
  * started — confined to its own task — writes none, the same boundary that
- * keeps it from saving project documents.
+ * keeps it from saving project documents. An entry whose document is limited
+ * to teams follows those teams: outside the session's reach over documents
+ * the write learns only that the topic is taken.
  *
  * A changed fact is written only onto the version the agent read
  * (`expectedVersionId`); anything else comes back as a refusal carrying the
@@ -19,6 +21,7 @@
  * (`status: ok`) the model reads, not a failed call.
  */
 
+import type { KnowledgeAccessScope } from '../../../../lib/knowledge/types';
 import {
   CONTENT_MAX_LENGTH,
   TOPIC_MAX_LENGTH,
@@ -58,7 +61,11 @@ type EntryWriteAnswer =
     }
   | {
       outcome: 'refused';
-      reason: 'version_required' | 'version_conflict' | 'entry_gone';
+      reason:
+        | 'version_required'
+        | 'version_conflict'
+        | 'entry_gone'
+        | 'topic_taken';
       current: CurrentEntry | null;
     }
   | { outcome: 'rate_limited'; retryAfterMs: number };
@@ -81,6 +88,10 @@ const REFUSAL_GUIDANCE: Record<
     'The entry you read has been deleted since; nothing was saved. Someone ' +
     'removed it on purpose: save it again only if your task needs it, as a ' +
     'new entry (without expectedVersionId).',
+  topic_taken:
+    'This topic is already in use by an entry you cannot read; nothing was ' +
+    'saved. Save your fact under another topic, or tell the person you work ' +
+    'for that the topic is taken.',
 };
 
 /** Why an argument is refused, in the words the signature uses, or null. */
@@ -113,6 +124,12 @@ export async function runKnowledgeEntryWrite(
     organizationId: string;
     callArgs: Record<string, unknown>;
     authority: WorkspaceActionAuthority;
+    /** Resolves the session's reach over documents, which entries follow, or
+     * the answer that refuses it. Asked only for a write that is otherwise
+     * in order. */
+    resolveAccess: () => Promise<
+      { scope: KnowledgeAccessScope } | { refused: ToolResult }
+    >;
   },
 ): Promise<ToolResult> {
   if (args.authority.confinedToTaskId !== undefined) {
@@ -141,6 +158,9 @@ export async function runKnowledgeEntryWrite(
     };
   }
 
+  const access = await args.resolveAccess();
+  if ('refused' in access) return access.refused;
+
   let answer: EntryWriteAnswer;
   try {
     answer = await ctx.runMutation(
@@ -148,6 +168,10 @@ export async function runKnowledgeEntryWrite(
       {
         organizationId: args.organizationId,
         actorId: args.authority.actorId,
+        reader: {
+          isAdmin: access.scope.isAdmin === true,
+          teamIds: access.scope.teamIds,
+        },
         topic,
         content,
         ...(version !== undefined ? { expectedVersionId: version } : {}),

@@ -85,6 +85,7 @@ interface TopicRow {
   documentId: string | null;
   createdAt: number;
   documentActive?: boolean;
+  readable?: boolean;
 }
 
 interface Script {
@@ -108,6 +109,8 @@ function fakeSql(script: Script): {
   let transactions = 0;
   const query = (strings: TemplateStringsArray, ...values: unknown[]) => {
     const text = strings.join('?');
+    // A nested fragment (the access rule) is part of a statement, not one.
+    if (text.startsWith('(')) return { text, values };
     statements.push({ text, values });
     if (text.includes('SELECT id, topic, document_id')) {
       reads += 1;
@@ -115,7 +118,9 @@ function fakeSql(script: Script): {
         reads > 1 && script.currentInTx !== undefined
           ? script.currentInTx
           : script.current;
-      return Promise.resolve(row ? [{ documentActive: true, ...row }] : []);
+      return Promise.resolve(
+        row ? [{ documentActive: true, readable: true, ...row }] : [],
+      );
     }
     if (text.includes('INSERT INTO app.knowledge_entries')) {
       return Promise.resolve([{ id: 'version-new' }]);
@@ -158,7 +163,11 @@ function fakeSql(script: Script): {
 }
 
 const ORG = 'org-1';
-const AGENT = { organizationId: ORG, actorId: 'agent-7' };
+const AGENT = {
+  organizationId: ORG,
+  actorId: 'agent-7',
+  reader: { isAdmin: false, teamIds: [] },
+};
 const SUPPORT_HOURS: TopicRow = {
   id: 'version-1',
   topic: 'Support hours',
@@ -485,6 +494,7 @@ describe('the agent-facing listing', () => {
     const statements: Statement[] = [];
     const query = (strings: TemplateStringsArray, ...values: unknown[]) => {
       const text = strings.join('?');
+      if (text.startsWith('(')) return { text, values };
       statements.push({ text, values });
       if (text.includes('min(created_at_ms)')) {
         return Promise.resolve([
@@ -529,6 +539,7 @@ describe('the agent-facing listing', () => {
   it('names each entry’s current version and when it was first and last written', async () => {
     const { sql } = listingSql();
     const listed = await listEntriesForAgent(sql, {
+      reader: { isAdmin: false, teamIds: [] },
       organizationId: ORG,
       numItems: 10,
       cursor: null,
@@ -556,6 +567,7 @@ describe('the agent-facing listing', () => {
   it('looks in the content only when asked to', async () => {
     const topicsOnly = listingSql();
     await listEntriesForAgent(topicsOnly.sql, {
+      reader: { isAdmin: false, teamIds: [] },
       organizationId: ORG,
       topic: 'opening hours',
       matchWords: true,
@@ -564,6 +576,7 @@ describe('the agent-facing listing', () => {
     });
     const withContent = listingSql();
     await listEntriesForAgent(withContent.sql, {
+      reader: { isAdmin: false, teamIds: [] },
       organizationId: ORG,
       topic: 'opening hours',
       matchWords: true,

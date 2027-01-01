@@ -7,6 +7,8 @@ Use a knowledge entry for a short fact that colleagues should be able to find ag
 
 Members can read entries. Creating, editing, and deleting them requires the Editor role or higher. Entries belong to the organization's shared knowledge; do not use one for a personal note or a fact intended only for a particular project.
 
+Each entry is backed by a document in the library, and the teams of that document decide who can read the entry and its history. Without a team, the whole organization can. With teams, members of any of them can, and Owners and Admins always can. To change the teams, use **Assign team** on the document under [Documents](/platform/knowledge/documents#choose-who-can-read-it); editing the entry keeps them. To everyone else the entry is not listed or counted, and it cannot be edited or deleted. If Tale says a topic is taken but you can't find the entry, ask an Owner or Admin.
+
 ## Add a fact
 
 <Steps>
@@ -69,7 +71,9 @@ A project agent or an automation's agent step can save facts too. Give it **Add 
 
 To change an existing entry, the agent must name the version it read. If a person or another agent changed the entry in the meantime, nothing is saved: the agent receives the current text and merges its change into it. **Version history** keeps every earlier text, as it does for your own edits.
 
-Entries belong to the whole organization, so a run a Member started can't save any, and no agent can delete an entry. Agents have their own limit on how many entries they save per minute, so a busy agent never holds up people editing entries. Every save by an agent is recorded in the audit log.
+An agent reads and changes only entries whose document it can reach in knowledge search. For a topic outside that reach it learns only that the topic is taken.
+
+Entries are shared knowledge, so a run a Member started can't save any, and no agent can delete an entry. Agents have their own limit on how many entries they save per minute, so a busy agent never holds up people editing entries. Every save by an agent is recorded in the audit log.
 
 Agents always search the knowledge base, with no grant needed: the equipment menu lists this as **Search the knowledge base**, always on.
 

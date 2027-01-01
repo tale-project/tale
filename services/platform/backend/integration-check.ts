@@ -149,6 +149,7 @@ import { checkInboundEmailBodies } from './domains/knowledge/message-index.integ
 import { checkScopeRefHolder } from './domains/knowledge/scope-holder.integration.ts';
 import { checkRagStatusHintScope } from './domains/knowledge/status-hints.integration.ts';
 import { checkVectorWidths } from './domains/knowledge/vector-width.integration.ts';
+import { checkKnowledgeEntryAccess } from './domains/knowledge_entries/access.integration.ts';
 import { checkKnowledgeEntryIndexing } from './domains/knowledge_entries/indexing.integration.ts';
 import {
   checkAgentWriteBudget,
@@ -67905,6 +67906,17 @@ async function main(): Promise<void> {
             authCtx,
             `itest-${orgSuffix}`,
           ),
+      ],
+      [
+        'checkKnowledgeEntryAccess',
+        async () => {
+          await checkKnowledgeEntryAccess(sql);
+          record(
+            'knowledge entries: an entry follows the teams of its document',
+            true,
+            'service and REST, as a team member, an outsider and an admin: lists, pages, count, single read, history, refused writes and a folder move',
+          );
+        },
       ],
       [
         'checkKnowledgeEntryIndexing',

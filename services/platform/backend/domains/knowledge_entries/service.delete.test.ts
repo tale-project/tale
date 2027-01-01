@@ -46,6 +46,8 @@ function fakeSql(lookup: unknown[]): { sql: Sql; statements: Statement[] } {
   const statements: Statement[] = [];
   const tx = (strings: TemplateStringsArray, ...values: unknown[]) => {
     const text = strings.join('?').replace(/\s+/g, ' ').trim();
+    // A nested fragment (the access rule) is part of a statement, not one.
+    if (text.startsWith('(')) return { text, values };
     statements.push({ text, values });
     if (text.startsWith('SELECT ke.status')) return Promise.resolve(lookup);
     return Promise.resolve([]);
@@ -57,7 +59,12 @@ function fakeSql(lookup: unknown[]): { sql: Sql; statements: Statement[] } {
   return { sql: sql as unknown as Sql, statements };
 }
 
-const args = { organizationId: 'org-1', entryId: 'k-1', role: 'admin' };
+const args = {
+  organizationId: 'org-1',
+  entryId: 'k-1',
+  role: 'admin',
+  teamIds: [],
+};
 
 const updates = (statements: Statement[]) =>
   statements.filter((s) => s.text.startsWith('UPDATE'));

@@ -1602,6 +1602,7 @@ describe('knowledge entries: documentId, versions, topic, supersededAt', () => {
       expect.anything(),
       'org-1',
       'ke-old',
+      expect.objectContaining({ teamIds: expect.any(Array) }),
     );
     const missing = await mount(entryDoor(null).sql).request(
       'http://localhost/knowledge-entries/ke-none/versions',

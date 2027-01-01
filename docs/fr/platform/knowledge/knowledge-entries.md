@@ -7,6 +7,8 @@ Une entrée de connaissances convient à une information courte que tes collègu
 
 Les membres peuvent lire les entrées. Le rôle Éditeur ou supérieur est nécessaire pour les créer, les modifier et les supprimer. Elles font partie des connaissances partagées de l’organisation : réserve tes notes personnelles et les informations destinées à un seul projet à un autre espace.
 
+Chaque entrée repose sur un document de la bibliothèque, et les équipes de ce document déterminent qui peut lire l’entrée et son historique : sans équipe, toute l’organisation ; avec des équipes, les membres de l’une d’elles, et toujours les propriétaires et admins. Pour changer les équipes, utilise **Assigner une équipe** sur le document, sous [Documents](/fr/platform/knowledge/documents#choisir-qui-peut-lire-le-document) ; modifier l’entrée les conserve. Pour toutes les autres personnes, l’entrée n’est ni listée ni comptée, et elles ne peuvent ni la modifier ni la supprimer. Si Tale indique qu’un sujet est déjà pris alors que tu ne trouves pas l’entrée, adresse-toi à un propriétaire ou à un admin.
+
 ## Ajouter une information
 
 <Steps>
@@ -69,7 +71,9 @@ Un agent de projet ou l’étape agent d’une automatisation peut aussi enregis
 
 Pour modifier une entrée existante, l’agent doit indiquer la version qu’il a lue. Si une personne ou un autre agent a modifié l’entrée entre-temps, rien n’est enregistré : l’agent reçoit le texte actuel et y intègre sa modification. L’**Historique des versions** conserve chaque texte précédent, comme pour tes propres modifications.
 
-Les entrées appartiennent à toute l’organisation : une exécution lancée par un Membre ne peut donc pas en enregistrer, et aucun agent ne peut supprimer une entrée. Les agents ont leur propre limite d’entrées enregistrées par minute, si bien qu’un agent très actif ne gêne jamais les personnes qui modifient des entrées. Chaque enregistrement par un agent est consigné dans le journal d’audit.
+Un agent ne lit et ne modifie que les entrées dont il peut atteindre le document par la recherche dans les connaissances. Pour un sujet hors de cette portée, il apprend seulement que le sujet est déjà pris.
+
+Les entrées sont des connaissances partagées : une exécution lancée par un Membre ne peut donc pas en enregistrer, et aucun agent ne peut supprimer une entrée. Les agents ont leur propre limite d’entrées enregistrées par minute, si bien qu’un agent très actif ne gêne jamais les personnes qui modifient des entrées. Chaque enregistrement par un agent est consigné dans le journal d’audit.
 
 Les agents peuvent toujours rechercher dans les connaissances, sans autorisation : le menu d’équipement l’affiche comme **Rechercher dans les connaissances**, toujours actif.
 

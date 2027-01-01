@@ -85,8 +85,10 @@ import { syncRagDocumentScope } from '../domains/knowledge/service.ts';
 import {
   createKnowledgeEntry,
   deleteKnowledgeEntry,
+  entryReadableClause,
   findActiveEntryForDocument,
   getKnowledgeEntryVersions,
+  type KnowledgeEntryReader,
   updateKnowledgeEntry,
 } from '../domains/knowledge_entries/service.ts';
 import { resolveModelApiGate } from '../domains/model_api/access.ts';
@@ -1313,6 +1315,16 @@ export function createCoreRoutes(deps: { sql: Sql }): Hono<RestEnv> {
     created_at_ms::float8 AS "createdAt", seq::float8 AS seq
   `;
 
+  /** The key's holder as the entries' rule needs them: role and teams. */
+  const entryReader = async (c: Context<RestEnv>) => ({
+    role: c.get('role'),
+    teamIds: await getUserTeamIds(
+      deps.sql,
+      c.get('organizationId'),
+      c.get('userId'),
+    ),
+  });
+
   app.get('/knowledge-entries', async (c) => {
     const query = readQuery(c, {
       ...PAGE_QUERY,
@@ -1331,11 +1343,13 @@ export function createCoreRoutes(deps: { sql: Sql }): Hono<RestEnv> {
     if (limit instanceof Response) return limit;
     const cursor = readIntegerCursor(c, 'knowledge-entries');
     if (cursor instanceof Response) return cursor;
+    const reader = await entryReader(c);
     const rows = await deps.sql<(RestEntryRow & { seq: number })[]>`
       SELECT ${deps.sql.unsafe(ENTRY_VIEW_COLUMNS)}
-      FROM app.knowledge_entries
+      FROM app.knowledge_entries ke
       WHERE org_id = ${c.get('organizationId')} AND status = ${status}
         AND deleted_at_ms IS NULL
+        AND ${entryReadableClause(deps.sql, reader)}
         AND (${topicKey}::text IS NULL OR topic_key = ${topicKey})
         AND (${cursor}::bigint IS NULL OR seq < ${cursor})
       ORDER BY seq DESC
@@ -1375,16 +1389,20 @@ export function createCoreRoutes(deps: { sql: Sql }): Hono<RestEnv> {
   const chargeKnowledgeMutate = (c: Context<RestEnv>) =>
     restChargeOrg(deps.sql, c, 'knowledge:mutate', c.get('organizationId'));
 
+  /** One entry the caller may read; null for a hidden one as for a missing
+   * one, so both answer the same 404. */
   const loadEntry = async (
     c: Context<RestEnv>,
     entryId: string,
+    reader: KnowledgeEntryReader,
   ): Promise<RestEntryRow | null> => {
     const rows = await deps.sql<RestEntryRow[]>`
       SELECT ${deps.sql.unsafe(ENTRY_VIEW_COLUMNS)}
-      FROM app.knowledge_entries
+      FROM app.knowledge_entries ke
       WHERE id = ${entryId}
         AND org_id = ${c.get('organizationId')}
         AND deleted_at_ms IS NULL
+        AND ${entryReadableClause(deps.sql, reader)}
       LIMIT 1
     `;
     return rows[0] ?? null;
@@ -1401,7 +1419,7 @@ export function createCoreRoutes(deps: { sql: Sql }): Hono<RestEnv> {
       const written = await createKnowledgeEntry(deps.sql, {
         organizationId: c.get('organizationId'),
         userId: c.get('userId'),
-        role: c.get('role'),
+        ...(await entryReader(c)),
         topic: body.topic,
         content: body.content,
         // The lane the fact came through: an operator reading the table's
@@ -1418,7 +1436,7 @@ export function createCoreRoutes(deps: { sql: Sql }): Hono<RestEnv> {
   });
 
   app.get('/knowledge-entries/:id', noQuery, async (c) => {
-    const entry = await loadEntry(c, c.req.param('id'));
+    const entry = await loadEntry(c, c.req.param('id'), await entryReader(c));
     if (entry === null) {
       return notFound(c, 'Entry not found', 'KNOWLEDGE_ENTRY_NOT_FOUND');
     }
@@ -1431,7 +1449,8 @@ export function createCoreRoutes(deps: { sql: Sql }): Hono<RestEnv> {
    * versions are not listed. The same service the app's history panel
    * reads. */
   app.get('/knowledge-entries/:id/versions', noQuery, async (c) => {
-    const entry = await loadEntry(c, c.req.param('id'));
+    const reader = await entryReader(c);
+    const entry = await loadEntry(c, c.req.param('id'), reader);
     if (entry === null) {
       return notFound(c, 'Entry not found', 'KNOWLEDGE_ENTRY_NOT_FOUND');
     }
@@ -1439,6 +1458,7 @@ export function createCoreRoutes(deps: { sql: Sql }): Hono<RestEnv> {
       deps.sql,
       c.get('organizationId'),
       entry.id,
+      reader,
     );
     return c.json({ versions: versions.map(entryView) });
   });
@@ -1454,7 +1474,7 @@ export function createCoreRoutes(deps: { sql: Sql }): Hono<RestEnv> {
       const written = await updateKnowledgeEntry(deps.sql, {
         organizationId: c.get('organizationId'),
         userId: c.get('userId'),
-        role: c.get('role'),
+        ...(await entryReader(c)),
         entryId: c.req.param('id'),
         topic: body.topic,
         content: body.content,
@@ -1473,7 +1493,7 @@ export function createCoreRoutes(deps: { sql: Sql }): Hono<RestEnv> {
       await deleteKnowledgeEntry(deps.sql, {
         organizationId: c.get('organizationId'),
         entryId: c.req.param('id'),
-        role: c.get('role'),
+        ...(await entryReader(c)),
       });
       return c.body(null, 204);
     } catch (error) {

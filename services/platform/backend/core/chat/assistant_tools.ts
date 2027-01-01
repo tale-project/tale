@@ -1749,13 +1749,15 @@ export function createChatToolExecutor(
     // concatenated list, which would let document hits starve an exact
     // contact or product match out of the results entirely.
 
-    // Leg 2 — organization-wide knowledge entries (lexical topic match).
+    // Leg 2 — knowledge entries (lexical topic match), within the reach the
+    // document leg has: an entry follows the teams of its document.
     if (runLeg('knowledge-entry')) {
       if (knowledgeEntriesAllowed) {
         const entries = await ctx.runQuery(
           internal.knowledge_entries.internal_queries.listEntriesForAgent,
           {
             organizationId: who.organizationId,
+            access: await knowledgeAccess(),
             topic: query,
             paginationOpts: {
               numItems: Math.min(limit, RAG_SEARCH_ENTITY_LIMIT),
@@ -2248,6 +2250,7 @@ export function createChatToolExecutor(
         internal.knowledge_entries.internal_queries.listEntriesForAgent,
         {
           organizationId: who.organizationId,
+          access: await knowledgeAccess(),
           paginationOpts: { numItems: limit, cursor },
         },
       );

@@ -68,13 +68,23 @@ export async function checkKnowledgeEntryIndexing(sql: Sql): Promise<void> {
       // Sql and TransactionSql share the tagged-query surface used here.
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- this fixture uses only the shared tagged-query surface
       const scopedSql = tx as unknown as Sql;
-      const first = await listKnowledgeEntries(scopedSql, orgId, { limit: 2 });
+      const first = await listKnowledgeEntries(
+        scopedSql,
+        orgId,
+        { isAdmin: false, teamIds: [] },
+        { limit: 2 },
+      );
       assert.equal(first.rows.length, 2);
       assert.ok(first.nextCursor);
-      const second = await listKnowledgeEntries(scopedSql, orgId, {
-        limit: 10,
-        cursor: first.nextCursor,
-      });
+      const second = await listKnowledgeEntries(
+        scopedSql,
+        orgId,
+        { isAdmin: false, teamIds: [] },
+        {
+          limit: 10,
+          cursor: first.nextCursor,
+        },
+      );
       assert.equal(second.nextCursor, null);
       const rows = [...first.rows, ...second.rows];
       assert.equal(
@@ -102,9 +112,14 @@ export async function checkKnowledgeEntryIndexing(sql: Sql): Promise<void> {
         rows.find((row) => row.topic === 'Legacy entry')?.ragStatus,
         undefined,
       );
-      const filtered = await listKnowledgeEntries(scopedSql, orgId, {
-        topic: 'COMPLETED',
-      });
+      const filtered = await listKnowledgeEntries(
+        scopedSql,
+        orgId,
+        { isAdmin: false, teamIds: [] },
+        {
+          topic: 'COMPLETED',
+        },
+      );
       assert.equal(filtered.rows.length, 1);
       assert.equal(filtered.rows[0]?.ragStatus, 'completed');
       throw rollback;

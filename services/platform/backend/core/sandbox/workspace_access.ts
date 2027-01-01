@@ -21,9 +21,10 @@
  * `documents` and `tasks` narrow to the caller's team/project visibility,
  * and `conversations` narrows further still to its assignment scope (a
  * conversation assigned to nobody is admin triage only). Treating `allowed:
- * true` as "read the whole org" is a leak for those three. Organization-wide
- * `knowledge_entries` are a separate subject: unlike scoped documents, they
- * are never readable by a project's own API key.
+ * true` as "read the whole org" is a leak for those three.
+ * `knowledge_entries` follow the teams of the document behind them
+ * (`entryReadableClause`). They are a separate subject because, unlike
+ * documents, they are never readable by a project's own API key.
  */
 export type AgentReadSubject =
   | 'documents'

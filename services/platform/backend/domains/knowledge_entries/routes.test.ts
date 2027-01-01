@@ -48,6 +48,7 @@ describe('listEntriesForAgent cursor', () => {
     async (cursor) => {
       await expect(
         listEntriesForAgent(neverSql, {
+          reader: { isAdmin: false, teamIds: [] },
           organizationId: 'org-1',
           numItems: 10,
           cursor,
@@ -63,6 +64,7 @@ describe('listEntriesForAgent cursor', () => {
   it('the refusal is a KnowledgeEntryError the route maps to its status', async () => {
     await expect(
       listEntriesForAgent(neverSql, {
+        reader: { isAdmin: false, teamIds: [] },
         organizationId: 'org-1',
         numItems: 10,
         cursor: 'abc',

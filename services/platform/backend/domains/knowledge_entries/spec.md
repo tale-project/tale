@@ -4,9 +4,9 @@
 
 A knowledge entry is a short fact with a topic and a body, such as the support hours. It is
 part of the organization's knowledge and is found by the assistant's search. These rules cover
-what an entry can hold, how editing keeps earlier versions, what deleting removes, and how an
-agent writes entries. Which people can write entries and how an entry is indexed are not
-covered; see Not yet.
+what an entry can hold, who can read it, how editing keeps earlier versions, what deleting
+removes, and how an agent writes entries. Which roles can write entries and how an entry is
+indexed are not covered; see Not yet.
 
 ## What an entry holds
 
@@ -28,6 +28,24 @@ Two topics are the same when they differ only in upper and lower case or in spac
 
 - **Example**: An entry `Support hours` exists. Noah saves a fact under `support  hours` → it
   reaches that same entry, and no second entry is created.
+
+## Who can read an entry
+
+### KENTRY-R14 · An entry is read by those who can read the document behind it
+
+An entry whose document has no team is read by the whole organization. One whose document is
+limited to teams is read by the members of any of those teams, and by Owners and Admins. This
+holds for the current version and every earlier one, in lists, counts and searches, and a new
+version keeps the teams. An agent reads and changes the entries whose documents it can reach in
+knowledge search.
+
+To everyone else the entry is not there: reading, editing or deleting it is answered as not
+found (`KNOWLEDGE_ENTRY_NOT_FOUND`). A save under its topic is refused and says only that the
+topic is taken (`KNOWLEDGE_ENTRY_DUPLICATE`, for an agent `topic_taken`). An entry from before
+entries had documents is read by the whole organization.
+
+- **Example**: Noah limits the document behind `Contract terms` to the Legal team. Mia is not in
+  it → her list and its count leave the entry out, and its address answers as not found.
 
 ## Editing an entry
 
@@ -107,7 +125,7 @@ is recorded in the audit log. A save that repeats the current text writes nothin
 
 ### KENTRY-R11 · A run a member started cannot write entries
 
-Entries are shared with the whole organization, while a run a member started acts only on its
+Entries are shared knowledge, while a run a member started acts only on its
 own task. Such a run's saves are refused (`member_run`) and nothing is written; a run an
 editor started writes as the agent's equipment allows.
 
@@ -136,8 +154,8 @@ is written, while people keep editing.
 
 ## Not yet
 
-- **Who can read and write entries**: members read; editors and above write, as the user docs
-  say. No test here holds it (`routes.ts`).
+- **Which roles can write entries**: editors and above, as the user docs say. No test here
+  holds it (`routes.ts`).
 - **Indexing an entry**, its status and retrying a failed one.
 - **Entries the assistant captures in chat, and entries over the REST API.**
 - **Two writes at the same moment**: an integration lane proves that one wins and the other

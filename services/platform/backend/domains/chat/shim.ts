@@ -1,5 +1,6 @@
 import type { Sql } from 'postgres';
 
+import type { KnowledgeAccessScope } from '../../../lib/knowledge/types.ts';
 import { parseTaskRepeat } from '../../../lib/shared/task-repeat.ts';
 import { findActingMember } from '../../auth/membership.ts';
 import { isAudienceAdmin } from '../../core/lib/audience.ts';
@@ -1316,14 +1317,27 @@ export function chatShimHandlers(sql: Sql): ShimHandlers {
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- shim boundary: the 0.4 tool leg passes exactly this shape
       const args = raw as {
         organizationId: string;
+        /** The caller's reach over documents, which entries follow. */
+        access: Pick<
+          KnowledgeAccessScope,
+          'teamIds' | 'isAdmin' | 'includeHub'
+        >;
         topic?: string;
         /** The agents' `knowledge_entry_find` also looks in the content;
          * the chat legs match topics only. */
         matchContent?: boolean;
         paginationOpts: { numItems: number; cursor: string | null };
       };
+      // Every entry is the hub's: a reach without the hub holds none.
+      if (!args.access.includeHub) {
+        return { page: [], isDone: true, continueCursor: '' };
+      }
       return listEntriesForAgent(sql, {
         organizationId: args.organizationId,
+        reader: {
+          isAdmin: args.access.isAdmin === true,
+          teamIds: args.access.teamIds,
+        },
         ...(args.topic !== undefined ? { topic: args.topic } : {}),
         ...(args.matchContent === true ? { matchContent: true } : {}),
         matchWords: true,

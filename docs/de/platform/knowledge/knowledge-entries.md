@@ -7,6 +7,8 @@ Ein Wissenseintrag eignet sich für kurze Informationen, die dein Team später w
 
 Mitglieder können Einträge lesen. Zum Erstellen, Bearbeiten und Löschen brauchst du die Rolle Redakteur oder höher. Einträge gehören zum gemeinsamen Wissen der Organisation. Persönliche Notizen und Informationen, die nur für ein bestimmtes Projekt gedacht sind, gehören deshalb an einen anderen Ort.
 
+Hinter jedem Eintrag steht ein Dokument in der Bibliothek. Die Teams dieses Dokuments legen fest, wer den Eintrag und seinen Verlauf lesen kann: ohne Team die ganze Organisation, mit Teams die Mitglieder eines dieser Teams, Inhaber und Admins immer. Ändern kannst du die Teams unter [Dokumente](/de/platform/knowledge/documents#festlegen-wer-das-dokument-lesen-kann) mit **Team zuweisen**; beim Bearbeiten des Eintrags bleiben sie erhalten. Für alle anderen wird der Eintrag weder aufgelistet noch gezählt, und sie können ihn nicht bearbeiten oder löschen. Meldet Tale ein Thema als vergeben, obwohl du den Eintrag nicht findest, wende dich an einen Inhaber oder Admin.
+
 ## Eine Information hinzufügen
 
 <Steps>
@@ -69,7 +71,9 @@ Auch ein Projektagent oder der Agentenschritt einer Automatisierung kann Informa
 
 Um einen vorhandenen Eintrag zu ändern, muss der Agent die Version nennen, die er gelesen hat. Hat eine Person oder ein anderer Agent den Eintrag inzwischen geändert, wird nichts gespeichert: Der Agent erhält den aktuellen Text und führt seine Änderung darin zusammen. Der **Versionsverlauf** bewahrt jeden früheren Text auf, wie bei deinen eigenen Änderungen.
 
-Einträge gehören der ganzen Organisation. Ein Lauf, den ein Mitglied gestartet hat, kann deshalb keine speichern, und kein Agent kann einen Eintrag löschen. Für Agenten gilt ein eigenes Limit, wie viele Einträge sie pro Minute speichern, sodass ein beschäftigter Agent niemanden beim Bearbeiten aufhält. Jede Speicherung durch einen Agenten wird im Audit-Log festgehalten.
+Ein Agent liest und ändert nur Einträge, deren Dokument er über die Wissenssuche erreicht. Bei einem Thema außerhalb davon erfährt er nur, dass es vergeben ist.
+
+Einträge sind gemeinsames Wissen. Ein Lauf, den ein Mitglied gestartet hat, kann deshalb keine speichern, und kein Agent kann einen Eintrag löschen. Für Agenten gilt ein eigenes Limit, wie viele Einträge sie pro Minute speichern, sodass ein beschäftigter Agent niemanden beim Bearbeiten aufhält. Jede Speicherung durch einen Agenten wird im Audit-Log festgehalten.
 
 Durchsuchen können Agenten das Wissen immer, ohne Freigabe: Das Ausstattungsmenü zeigt das als **Wissen durchsuchen**, immer aktiv.
 

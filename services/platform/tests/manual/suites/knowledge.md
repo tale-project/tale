@@ -632,6 +632,14 @@ records and delete them after.
   document goes while it is away, and the sync resumes by itself once it is
   back. **Open menu** on the row → **Stop syncing** ends a sync whose folder is
   gone for good, and the documents stay.
+- [ ] `KNOW-F47` · **An entry follows the teams of its document** — As an
+  Admin add the entry `Contract terms`, edit it once, then under
+  **Documents** use **Assign team** on its document and pick a team. As a
+  member of that team open **Knowledge entries** → the entry and its
+  **Version history** are there. As an Editor outside the team → the entry is
+  not listed, the count leaves it out, and adding an entry `contract terms`
+  says the topic is taken without showing any of its text. Remove the team →
+  the Editor sees the entry after a reload.
 
 ## Boundary & error tests
 

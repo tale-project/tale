@@ -180,9 +180,16 @@ export async function checkConcurrentEntryCreation(
   const topic = `Refund policy ${randomUUID()}`;
   const results = await raceWrites(
     sql,
-    (db) => createKnowledgeEntry(db, { ...writer, topic, content: '30 days' }),
     (db) =>
       createKnowledgeEntry(db, {
+        teamIds: [],
+        ...writer,
+        topic,
+        content: '30 days',
+      }),
+    (db) =>
+      createKnowledgeEntry(db, {
+        teamIds: [],
         ...writer,
         topic: topic.toUpperCase(),
         content: '60 days',
@@ -201,7 +208,12 @@ export async function checkConcurrentEntryCreation(
   `;
   assert.deepEqual([...documents], [{ id: winner.documentId }]);
   await assert.rejects(
-    createKnowledgeEntry(sql, { ...writer, topic, content: '90 days' }),
+    createKnowledgeEntry(sql, {
+      teamIds: [],
+      ...writer,
+      topic,
+      content: '90 days',
+    }),
     { code: 'KNOWLEDGE_ENTRY_DUPLICATE', status: 409 },
   );
 }
@@ -214,6 +226,7 @@ export async function checkConcurrentEntryUpdates(
 ): Promise<void> {
   const topic = `Support hours ${randomUUID()}`;
   const initial = await createKnowledgeEntry(sql, {
+    teamIds: [],
     ...writer,
     topic,
     content: '9–5',
@@ -222,6 +235,7 @@ export async function checkConcurrentEntryUpdates(
     sql,
     (db) =>
       updateKnowledgeEntry(db, {
+        teamIds: [],
         ...writer,
         entryId: initial.id,
         topic: rename ? `${topic} weekdays` : topic,
@@ -229,6 +243,7 @@ export async function checkConcurrentEntryUpdates(
       }),
     (db) =>
       updateKnowledgeEntry(db, {
+        teamIds: [],
         ...writer,
         entryId: initial.id,
         topic: rename ? `${topic} weekends` : topic,
@@ -241,6 +256,7 @@ export async function checkConcurrentEntryUpdates(
     sql,
     writer.organizationId,
     initial.id,
+    { isAdmin: false, teamIds: [] },
   );
   assert.equal(versions.length, 2);
   const current = versions[0];
@@ -257,6 +273,7 @@ export async function checkConcurrentEntryUpdates(
   assert.equal(await readBlob(document.fileRef), current.content);
   assert.deepEqual(
     await updateKnowledgeEntry(sql, {
+      teamIds: [],
       ...writer,
       entryId: winner.id,
       topic: current.topic,
@@ -265,12 +282,17 @@ export async function checkConcurrentEntryUpdates(
     winner,
   );
   assert.equal(
-    (await getKnowledgeEntryVersions(sql, writer.organizationId, winner.id))
-      .length,
+    (
+      await getKnowledgeEntryVersions(sql, writer.organizationId, winner.id, {
+        isAdmin: false,
+        teamIds: [],
+      })
+    ).length,
     2,
   );
   await assert.rejects(
     updateKnowledgeEntry(sql, {
+      teamIds: [],
       ...writer,
       entryId: initial.id,
       topic,
@@ -280,14 +302,21 @@ export async function checkConcurrentEntryUpdates(
   );
   if (rename) {
     const reused = await createKnowledgeEntry(sql, {
+      teamIds: [],
       ...writer,
       topic,
       content: 'New independent fact',
     });
     assert.notEqual(reused.documentId, winner.documentId);
     assert.equal(
-      (await getKnowledgeEntryVersions(sql, writer.organizationId, initial.id))
-        .length,
+      (
+        await getKnowledgeEntryVersions(
+          sql,
+          writer.organizationId,
+          initial.id,
+          { isAdmin: false, teamIds: [] },
+        )
+      ).length,
       2,
     );
   }
@@ -299,6 +328,7 @@ export async function checkConcurrentEntryRenameAndCreate(
 ): Promise<void> {
   const topic = `Office ${randomUUID()}`;
   const initial = await createKnowledgeEntry(sql, {
+    teamIds: [],
     ...writer,
     topic,
     content: 'Old address',
@@ -308,6 +338,7 @@ export async function checkConcurrentEntryRenameAndCreate(
     sql,
     (db) =>
       updateKnowledgeEntry(db, {
+        teamIds: [],
         ...writer,
         entryId: initial.id,
         topic: destination,
@@ -315,6 +346,7 @@ export async function checkConcurrentEntryRenameAndCreate(
       }),
     (db) =>
       createKnowledgeEntry(db, {
+        teamIds: [],
         ...writer,
         topic: destination.toUpperCase(),
         content: 'Other address',
@@ -371,6 +403,7 @@ export async function checkConcurrentAgentCreates(
     sql,
     (db) =>
       upsertKnowledgeEntryByTopic(db, {
+        reader: { isAdmin: false, teamIds: [] },
         organizationId: writer.organizationId,
         actorId: 'race-agent-a',
         topic,
@@ -378,6 +411,7 @@ export async function checkConcurrentAgentCreates(
       }),
     (db) =>
       upsertKnowledgeEntryByTopic(db, {
+        reader: { isAdmin: false, teamIds: [] },
         organizationId: writer.organizationId,
         actorId: 'race-agent-b',
         topic: topic.toUpperCase(),
@@ -399,6 +433,7 @@ export async function checkConcurrentAgentCreates(
           sql,
           writer.organizationId,
           winner.versionId,
+          { isAdmin: false, teamIds: [] },
         )
       )[0]?.createdAt,
     },
@@ -447,6 +482,7 @@ export async function checkConcurrentAgentAndPersonEdits(
 ): Promise<void> {
   const agentFirst = `Return window ${randomUUID()}`;
   const before = await createKnowledgeEntry(sql, {
+    teamIds: [],
     ...writer,
     topic: agentFirst,
     content: '30 days',
@@ -458,6 +494,7 @@ export async function checkConcurrentAgentAndPersonEdits(
     sql,
     (db) =>
       upsertKnowledgeEntryByTopic(db, {
+        reader: { isAdmin: false, teamIds: [] },
         organizationId: writer.organizationId,
         actorId: 'race-agent-a',
         topic: agentFirst,
@@ -466,6 +503,7 @@ export async function checkConcurrentAgentAndPersonEdits(
       }),
     (db) =>
       updateKnowledgeEntry(db, {
+        teamIds: [],
         ...writer,
         entryId: before.id,
         topic: agentFirst,
@@ -491,13 +529,18 @@ export async function checkConcurrentAgentAndPersonEdits(
     },
   ]);
   assert.equal(
-    (await getKnowledgeEntryVersions(sql, writer.organizationId, before.id))
-      .length,
+    (
+      await getKnowledgeEntryVersions(sql, writer.organizationId, before.id, {
+        isAdmin: false,
+        teamIds: [],
+      })
+    ).length,
     2,
   );
 
   const personFirst = `Delivery time ${randomUUID()}`;
   const read = await createKnowledgeEntry(sql, {
+    teamIds: [],
     ...writer,
     topic: personFirst,
     content: '3 days',
@@ -509,6 +552,7 @@ export async function checkConcurrentAgentAndPersonEdits(
     sql,
     (db) =>
       updateKnowledgeEntry(db, {
+        teamIds: [],
         ...writer,
         entryId: read.id,
         topic: personFirst,
@@ -516,6 +560,7 @@ export async function checkConcurrentAgentAndPersonEdits(
       }),
     (db) =>
       upsertKnowledgeEntryByTopic(db, {
+        reader: { isAdmin: false, teamIds: [] },
         organizationId: writer.organizationId,
         actorId: 'race-agent-b',
         topic: personFirst,
@@ -563,6 +608,7 @@ export async function checkAgentWriteBudget(
   `;
   try {
     const answer = await upsertKnowledgeEntryByTopic(sql, {
+      reader: { isAdmin: false, teamIds: [] },
       organizationId: writer.organizationId,
       actorId: 'race-agent-a',
       topic,

@@ -370,6 +370,46 @@ describe('composed project-key knowledge tools [APIKEY-R6]', () => {
         status: 'ok',
       });
       expect(listEntriesForAgent).toHaveBeenCalledTimes(3);
+      // Every one of them reads entries with the reach documents have.
+      for (const [, args] of vi.mocked(listEntriesForAgent).mock.calls) {
+        expect(args).toMatchObject({
+          organizationId: 'org-1',
+          reader: { isAdmin: false, teamIds: ['team-a'] },
+        });
+      }
     },
   );
+});
+
+describe('the entry door behind the chat and sandbox tools [KENTRY-R14]', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  const LIST = 'knowledge_entries/internal_queries:listEntriesForAgent';
+  async function list(access: Record<string, unknown>): Promise<unknown> {
+    const handler = chatShimHandlers({} as unknown as Sql)[LIST];
+    if (handler === undefined) throw new Error('entry door missing');
+    return handler({
+      organizationId: 'org-1',
+      access,
+      paginationOpts: { numItems: 5, cursor: null },
+    });
+  }
+
+  it('reads as an administrator only for a reach that is one', async () => {
+    await list({ teamIds: [], isAdmin: true, includeHub: true });
+    expect(vi.mocked(listEntriesForAgent).mock.lastCall?.[1]).toMatchObject({
+      reader: { isAdmin: true, teamIds: [] },
+    });
+    await list({ teamIds: ['team-b'], includeHub: true });
+    expect(vi.mocked(listEntriesForAgent).mock.lastCall?.[1]).toMatchObject({
+      reader: { isAdmin: false, teamIds: ['team-b'] },
+    });
+  });
+
+  it('answers an empty page for a reach without the library', async () => {
+    expect(
+      await list({ teamIds: ['team-a'], isAdmin: true, includeHub: false }),
+    ).toEqual({ page: [], isDone: true, continueCursor: '' });
+    expect(listEntriesForAgent).not.toHaveBeenCalled();
+  });
 });

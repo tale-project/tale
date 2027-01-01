@@ -23,6 +23,7 @@ vi.mock('../../lib/helpers/org_slug', () => ({
 }));
 
 const ACTION_FN = 'sandbox/workspace_access:resolveSessionActionContext';
+const REACH_FN = 'sandbox/workspace_access:resolveKnowledgeToolAccess';
 const WRITE_FN = 'knowledge_entries/internal_mutations:upsertEntryForAgent';
 
 const PROJECT_AGENT = {
@@ -31,8 +32,20 @@ const PROJECT_AGENT = {
   scope: { kind: 'project', projectId: 'proj_1' },
 };
 
+/** A project agent's reach over documents: its project's teams and the Hub. */
+const TEAM_REACH = {
+  allowed: true,
+  scope: {
+    teamIds: ['team_sales'],
+    isAdmin: false,
+    projectIds: ['proj_1'],
+    includeHub: true,
+  },
+};
+
 function createCtx(
   options: {
+    reach?: Record<string, unknown>;
     actionContext?: Record<string, unknown>;
     write?: (args: Record<string, unknown>) => Promise<unknown>;
     read?: (args: Record<string, unknown>) => Promise<unknown>;
@@ -42,6 +55,9 @@ function createCtx(
     (ref: unknown, args: Record<string, unknown>): Promise<unknown> => {
       if (functionRefName(ref) === ACTION_FN) {
         return Promise.resolve(options.actionContext ?? PROJECT_AGENT);
+      }
+      if (functionRefName(ref) === REACH_FN) {
+        return Promise.resolve(options.reach ?? TEAM_REACH);
       }
       return options.read?.(args) ?? Promise.resolve(null);
     },
@@ -110,6 +126,7 @@ describe('knowledge_entry_write saves a fact as the acting agent [KENTRY-R10]', 
     expect(write).toHaveBeenCalledWith({
       organizationId: 'org_1',
       actorId: 'agent_7',
+      reader: { isAdmin: false, teamIds: ['team_sales'] },
       topic: 'Support hours',
       content: 'Mon–Fri 8–18',
     });
@@ -268,6 +285,45 @@ describe('knowledge_entry_write onto a fact that changed [KENTRY-R12]', () => {
   });
 });
 
+describe('knowledge_entry_write within the reach over documents [KENTRY-R14]', () => {
+  const fact = { topic: 'Return window', content: '30 days' };
+
+  it('relays a taken topic with nothing of the entry', async () => {
+    const { ctx } = createCtx({
+      write: () =>
+        Promise.resolve({
+          outcome: 'refused',
+          reason: 'topic_taken',
+          current: null,
+        }),
+    });
+    expect(await call(ctx, 'knowledge_entry_write', fact)).toEqual({
+      status: 'ok',
+      output: {
+        outcome: 'refused',
+        reason: 'topic_taken',
+        guidance: expect.stringContaining('another topic'),
+        current: null,
+      },
+    });
+  });
+
+  it.each([
+    ['is refused', { allowed: false, reason: 'read_denied' }],
+    [
+      'leaves out the Hub',
+      { allowed: true, scope: { ...TEAM_REACH.scope, includeHub: false } },
+    ],
+  ])('writes nothing when that reach %s', async (_case, reach) => {
+    const { ctx, writes } = createCtx({ reach });
+    expect(await call(ctx, 'knowledge_entry_write', fact)).toMatchObject({
+      status: 'unavailable',
+      blockers: [{ code: 'access_denied' }],
+    });
+    expect(writes()).toEqual([]);
+  });
+});
+
 describe('knowledge_entry_write on a spent agent budget [KENTRY-R13]', () => {
   it('answers unavailable with the time to wait', async () => {
     const { ctx } = createCtx({
@@ -301,10 +357,26 @@ describe('knowledge_entry_find for agents', () => {
     expect(read).toHaveBeenCalledWith(
       expect.objectContaining({
         organizationId: 'org_1',
+        access: TEAM_REACH.scope,
         topic: 'opening hours',
         matchContent: true,
       }),
     );
+  });
+
+  it('lists nothing for a session without a reach over documents [KENTRY-R14]', async () => {
+    const read = vi.fn(() => Promise.resolve(null));
+    const { ctx } = createCtx({
+      read,
+      reach: { allowed: false, reason: 'read_denied' },
+    });
+    expect(
+      await call(ctx, 'knowledge_entry_find', { topic: 'opening hours' }),
+    ).toMatchObject({
+      status: 'unavailable',
+      blockers: [{ code: 'access_denied' }],
+    });
+    expect(read).not.toHaveBeenCalled();
   });
 });
 
@@ -336,7 +408,9 @@ describe('the knowledge tools in the status listing', () => {
       'content: string (markdown, ≤ 8,000 UTF-16 code units)',
     );
     expect(write).toContain('Most emoji count as 2 code units.');
-    expect(write).toContain('org-wide');
+    expect(write).toContain('read by every member and agent');
+    expect(write).toContain('limited to teams stays limited to them');
+    expect(write).toContain('"topic_taken"');
     expect(write).toContain('never secrets, credentials or personal data');
     expect(write).toContain('expectedVersionId');
     expect(write).toContain(

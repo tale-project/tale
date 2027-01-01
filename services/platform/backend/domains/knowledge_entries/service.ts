@@ -5,6 +5,12 @@ import type { Sql, TransactionSql } from 'postgres';
 import { authorizeRls } from '../../auth/access.ts';
 import { KNOWLEDGE_SOURCE_PROVIDER } from '../../core/knowledge_entries/constants.ts';
 import { validateTopicAndContent } from '../../core/knowledge_entries/helpers.ts';
+import {
+  audienceClause,
+  grantOf,
+  type AudienceGrant,
+  type AudienceViewer,
+} from '../../core/lib/audience.ts';
 import { addJobInTx } from '../../jobs/enqueue.ts';
 import {
   buildObjectKey,
@@ -51,6 +57,9 @@ import { markRagQueued, syncRagRefHolderScopes } from '../knowledge/service.ts';
  * 'write')`): entries materialize `app.documents` rows and feed the org's
  * RAG corpus, so a read-only member must not be able to plant or edit them
  * through the app or REST lanes.
+ *
+ * Who may READ an entry is its document's audience, judged by
+ * {@link entryReadableClause} in every statement that serves or targets one.
  */
 
 /** The lanes a fact arrives through — the column's CHECK (`0027`, widened
@@ -82,6 +91,43 @@ export class KnowledgeEntryError extends Error {
     this.status = status;
     if (data !== undefined) this.data = data;
   }
+}
+
+/** Who asks: a member (role and teams) or an already resolved reach. Required
+ * on every read and write of an entry, so no lane can forget it. */
+export type KnowledgeEntryReader = AudienceViewer | AudienceGrant;
+
+/**
+ * The rows of `app.knowledge_entries ke` the reader may see: the audience of
+ * the document behind the entry, read from its CURRENT `team_tags` — the
+ * documents' own rule (`hasKnowledgeHubDocumentAccess`), as SQL. Every version
+ * of a chain shares the document, so superseded rows follow it too. A row
+ * that never had a document is organization-wide. One whose document is
+ * missing, or sits in a project, is left to owners and admins: nothing says
+ * who else may read it.
+ */
+export function entryReadableClause(
+  sql: Sql | TransactionSql,
+  reader: KnowledgeEntryReader,
+) {
+  const grant = grantOf(reader);
+  return sql`(ke.document_id IS NULL OR ${grant.isAdmin} OR EXISTS (
+    SELECT 1 FROM app.documents d
+    WHERE d.id = ke.document_id AND d.org_id = ke.org_id
+      AND d.project_id IS NULL
+      AND ${audienceClause(sql, 'd.team_tags', grant)}
+  ))`;
+}
+
+/** A topic that already has an entry. Names the topic as the CALLER wrote it
+ * and nothing of the entry: the caller may not be allowed to read it, and
+ * the answer must not tell whether they are. */
+function topicTaken(topic: string): KnowledgeEntryError {
+  return new KnowledgeEntryError(
+    'KNOWLEDGE_ENTRY_DUPLICATE',
+    `An entry for "${topic}" already exists`,
+    409,
+  );
 }
 
 /** The write gate every mutation lane (app routes, REST) funnels through:
@@ -130,6 +176,8 @@ interface ActiveEntry {
   createdAt: number;
   /** Whether the backing document is still active (or the row has none). */
   documentActive: boolean;
+  /** Whether the reader the lookup was given may read the entry. */
+  readable: boolean;
 }
 
 async function lockEntryTopic(
@@ -149,6 +197,7 @@ async function findActiveByTopicKey(
   tx: TransactionSql | Sql,
   organizationId: string,
   topicKey: string,
+  reader: KnowledgeEntryReader,
 ): Promise<ActiveEntry | null> {
   const rows = await tx<ActiveEntry[]>`
     SELECT id, topic, document_id AS "documentId", content,
@@ -158,7 +207,8 @@ async function findActiveByTopicKey(
              WHERE d.id = ke.document_id
                AND d.lifecycle_status IS NOT NULL
                AND d.lifecycle_status <> 'active'
-           ) AS "documentActive"
+           ) AS "documentActive",
+           ${entryReadableClause(tx, reader)} AS "readable"
     FROM app.knowledge_entries ke
     WHERE ke.org_id = ${organizationId} AND ke.topic_key = ${topicKey}
       AND ke.status = 'active' AND ke.deleted_at_ms IS NULL
@@ -191,7 +241,8 @@ interface UpdateTarget {
  * The backing document must still be ACTIVE: a version written onto a
  * trashed document would rotate its blob and index content nobody can
  * retrieve (the filter excludes trashed documents). Such an entry is gone
- * from the caller's point of view, so it answers as not found. A superseded
+ * from the caller's point of view, so it answers as not found — and so does
+ * one the caller may not read. A superseded
  * row is manifestly there (it reads, it lists under `?status=superseded`)
  * — it is its STATE that refuses a new version, which is the documented
  * 409, not the 404 a missing row answers.
@@ -200,6 +251,7 @@ async function loadUpdateTarget(
   db: Sql | TransactionSql,
   organizationId: string,
   entryId: string,
+  reader: KnowledgeEntryReader,
 ): Promise<UpdateTarget> {
   const currents = await db<UpdateTarget[]>`
     SELECT ke.id, ke.status, ke.superseded_by AS "supersededBy",
@@ -211,6 +263,7 @@ async function loadUpdateTarget(
       AND ke.deleted_at_ms IS NULL
       AND (d.id IS NULL OR d.lifecycle_status IS NULL
            OR d.lifecycle_status = 'active')
+      AND ${entryReadableClause(db, reader)}
     LIMIT 1
     FOR UPDATE OF ke
   `;
@@ -463,6 +516,8 @@ export async function createKnowledgeEntry(
     organizationId: string;
     userId: string;
     role: string;
+    /** The writer's teams. */
+    teamIds: readonly string[];
     topic: string;
     content: string;
     /** Where the fact came from — the assistant's capture (`chat`), the
@@ -475,17 +530,15 @@ export async function createKnowledgeEntry(
 ): Promise<KnowledgeEntryWritten> {
   assertCanWriteEntries(args.role);
   const { topic, topicKey, content } = validate(args.topic, args.content);
+  const reader = { role: args.role, teamIds: args.teamIds };
   const precheck = await findActiveByTopicKey(
     sql,
     args.organizationId,
     topicKey,
+    reader,
   );
   if (precheck) {
-    throw new KnowledgeEntryError(
-      'KNOWLEDGE_ENTRY_DUPLICATE',
-      `An entry for "${precheck.topic}" already exists`,
-      409,
-    );
+    throw topicTaken(topic);
   }
   const blob = await storeEntryBlob(sql, args.organizationId, content);
   return sql.begin(async (tx) => {
@@ -494,13 +547,10 @@ export async function createKnowledgeEntry(
       tx,
       args.organizationId,
       topicKey,
+      reader,
     );
     if (existing) {
-      throw new KnowledgeEntryError(
-        'KNOWLEDGE_ENTRY_DUPLICATE',
-        `An entry for "${existing.topic}" already exists`,
-        409,
-      );
+      throw topicTaken(topic);
     }
     const rows = await tx<{ id: string }[]>`
       INSERT INTO app.knowledge_entries (
@@ -533,6 +583,8 @@ export async function updateKnowledgeEntry(
     organizationId: string;
     userId: string;
     role: string;
+    /** The writer's teams: an entry they may not read is not there. */
+    teamIds: readonly string[];
     entryId: string;
     topic: string;
     content: string;
@@ -551,7 +603,13 @@ export async function updateKnowledgeEntry(
   // often a client wrote. The refusals (404 / 409) are judged here too, so
   // an identical write onto a superseded or vanished row still answers
   // them rather than a hollow 200.
-  const before = await loadUpdateTarget(sql, args.organizationId, args.entryId);
+  const reader = { role: args.role, teamIds: args.teamIds };
+  const before = await loadUpdateTarget(
+    sql,
+    args.organizationId,
+    args.entryId,
+    reader,
+  );
   if (repeatsActiveRow(before, topic, content)) {
     return { id: before.id, documentId: before.documentId };
   }
@@ -562,6 +620,7 @@ export async function updateKnowledgeEntry(
       tx,
       args.organizationId,
       args.entryId,
+      reader,
     );
     // The pre-check above saved the upload; the transaction is where the
     // rule holds. Should the row read identical here, the blob stored a
@@ -580,13 +639,10 @@ export async function updateKnowledgeEntry(
         tx,
         args.organizationId,
         topicKey,
+        reader,
       );
       if (clash && clash.id !== current.id) {
-        throw new KnowledgeEntryError(
-          'KNOWLEDGE_ENTRY_DUPLICATE',
-          `An entry for "${clash.topic}" already exists`,
-          409,
-        );
+        throw topicTaken(topic);
       }
     }
     const now = Date.now();
@@ -633,14 +689,18 @@ export interface AgentEntryCurrent {
  *   write named no version — a blind overwrite of a curated fact;
  * - `version_conflict`: the version the write named is no longer current;
  * - `entry_gone`: the write named a version, but the topic has no entry any
- *   more (someone deleted it since). */
+ *   more (someone deleted it since);
+ * - `topic_taken`: the topic has an entry outside the writer's reach. The
+ *   answer carries nothing of it. */
 export type AgentEntryRefusal =
   | 'version_required'
   | 'version_conflict'
-  | 'entry_gone';
+  | 'entry_gone'
+  | 'topic_taken';
 
 /** What an agent's write by topic answers. A refusal is an answer, not a
- * throw: it carries the current text the agent merges onto. */
+ * throw: it carries the current text the agent merges onto, when the agent's
+ * reach includes the entry. */
 export type AgentKnowledgeEntryWrite =
   | {
       outcome: 'created' | 'updated' | 'unchanged';
@@ -681,6 +741,11 @@ function judgeAgentWrite(
     return expectedVersionId === undefined
       ? { kind: 'create' }
       : { kind: 'refused', reason: 'entry_gone', current: null };
+  }
+  if (!current.readable) {
+    // Before every other verdict: "unchanged", a version conflict or a
+    // missing document would each tell something about the entry.
+    return { kind: 'refused', reason: 'topic_taken', current: null };
   }
   if (!current.documentActive) {
     // The document behind the entry is gone: the entry is gone from every
@@ -739,7 +804,8 @@ function agentWriteAnswer(
  * content: nothing is written. Other content: a new version, but only onto
  * the version the agent names in `expectedVersionId`; anything else is
  * refused with the current text, so the agent merges instead of
- * overwriting.
+ * overwriting. An entry outside the agent's reach is refused as a taken
+ * topic, without its text.
  *
  * Authority is already resolved by the dispatch — a project agent's run or
  * an automation's agent step granted the tool — so there is no role matrix
@@ -764,6 +830,8 @@ export async function upsertKnowledgeEntryByTopic(
     organizationId: string;
     /** The acting agent: a project agent's id, or `automation:<name>`. */
     actorId: string;
+    /** What the agent may read: its reach over Hub documents. */
+    reader: KnowledgeEntryReader;
     topic: string;
     content: string;
     /** The version the agent read — required to change an existing fact. */
@@ -772,7 +840,7 @@ export async function upsertKnowledgeEntryByTopic(
 ): Promise<AgentKnowledgeEntryWrite> {
   const { topic, topicKey, content } = validate(args.topic, args.content);
   const before = judgeAgentWrite(
-    await findActiveByTopicKey(sql, args.organizationId, topicKey),
+    await findActiveByTopicKey(sql, args.organizationId, topicKey, args.reader),
     content,
     args.expectedVersionId,
   );
@@ -789,7 +857,12 @@ export async function upsertKnowledgeEntryByTopic(
   return sql.begin(async (tx): Promise<AgentKnowledgeEntryWrite> => {
     await lockEntryTopic(tx, args.organizationId, topicKey);
     const verdict = judgeAgentWrite(
-      await findActiveByTopicKey(tx, args.organizationId, topicKey),
+      await findActiveByTopicKey(
+        tx,
+        args.organizationId,
+        topicKey,
+        args.reader,
+      ),
       content,
       args.expectedVersionId,
     );
@@ -950,7 +1023,13 @@ export async function findActiveEntryForDocument(
  */
 export async function deleteKnowledgeEntry(
   sql: Sql,
-  args: { organizationId: string; entryId: string; role: string },
+  args: {
+    organizationId: string;
+    entryId: string;
+    role: string;
+    /** The caller's teams: an entry they may not read is not there. */
+    teamIds: readonly string[];
+  },
 ): Promise<void> {
   assertCanWriteEntries(args.role);
   const retired = await sql.begin(async (tx) => {
@@ -970,6 +1049,7 @@ export async function deleteKnowledgeEntry(
       LEFT JOIN app.documents d ON d.id = ke.document_id
       WHERE ke.id = ${args.entryId} AND ke.org_id = ${args.organizationId}
         AND ke.deleted_at_ms IS NULL
+        AND ${entryReadableClause(tx, { role: args.role, teamIds: args.teamIds })}
       LIMIT 1
     `;
     const entry = rows[0];
@@ -1068,6 +1148,7 @@ type StoredKnowledgeEntryRow = Omit<
 export async function listKnowledgeEntries(
   sql: Sql,
   organizationId: string,
+  reader: KnowledgeEntryReader,
   options: {
     cursor?: number;
     limit?: number;
@@ -1106,6 +1187,7 @@ export async function listKnowledgeEntries(
     ) fm ON true
     WHERE ke.org_id = ${organizationId} AND ke.status = 'active'
       AND ke.deleted_at_ms IS NULL
+      AND ${entryReadableClause(sql, reader)}
       AND (${topicLower}::text IS NULL
            OR lower(ke.topic) LIKE '%' || ${topicLower} || '%'
            OR (${words.length > 0} AND ke.topic ~* ANY(${words}))
@@ -1143,11 +1225,13 @@ export async function listKnowledgeEntries(
 export async function countKnowledgeEntries(
   sql: Sql,
   organizationId: string,
+  reader: KnowledgeEntryReader,
 ): Promise<number> {
   const rows = await sql<{ count: string }[]>`
-    SELECT count(*)::text AS count FROM app.knowledge_entries
-    WHERE org_id = ${organizationId} AND status = 'active'
-      AND deleted_at_ms IS NULL
+    SELECT count(*)::text AS count FROM app.knowledge_entries ke
+    WHERE ke.org_id = ${organizationId} AND ke.status = 'active'
+      AND ke.deleted_at_ms IS NULL
+      AND ${entryReadableClause(sql, reader)}
   `;
   return Number(rows[0]?.count ?? '0');
 }
@@ -1170,19 +1254,22 @@ export interface KnowledgeEntryVersionRow {
   createdAt: number;
 }
 
-/** The version chain of one entry's topic, newest first. */
+/** The version chain of one entry's topic, newest first. Empty for an entry
+ * the reader may not read, exactly as for one that does not exist. */
 export async function getKnowledgeEntryVersions(
   sql: Sql,
   organizationId: string,
   entryId: string,
+  reader: KnowledgeEntryReader,
 ): Promise<KnowledgeEntryVersionRow[]> {
   // The chain is the DOCUMENT (see deleteKnowledgeEntry); the topic key is
   // the fallback for a legacy row that never got one. Pruned versions
   // (soft-deleted history) are not listed.
   const keys = await sql<{ topicKey: string; documentId: string | null }[]>`
     SELECT topic_key AS "topicKey", document_id AS "documentId"
-    FROM app.knowledge_entries
-    WHERE id = ${entryId} AND org_id = ${organizationId}
+    FROM app.knowledge_entries ke
+    WHERE ke.id = ${entryId} AND ke.org_id = ${organizationId}
+      AND ${entryReadableClause(sql, reader)}
     LIMIT 1
   `;
   const head = keys[0];
@@ -1227,6 +1314,8 @@ export async function listEntriesForAgent(
   sql: Sql,
   args: {
     organizationId: string;
+    /** Whose reach the listing follows. */
+    reader: KnowledgeEntryReader;
     topic?: string;
     numItems: number;
     cursor: string | null;
@@ -1253,6 +1342,7 @@ export async function listEntriesForAgent(
   const { rows, nextCursor } = await listKnowledgeEntries(
     sql,
     args.organizationId,
+    args.reader,
     {
       ...(cursor !== null ? { cursor } : {}),
       limit: args.numItems,
