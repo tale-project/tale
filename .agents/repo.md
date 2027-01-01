@@ -250,6 +250,12 @@ and validated scope. Their source contract, conditional limits and
 separate required-check activation procedure are in [`CI.md`](../CI.md).
 They do not replace independent review or the release-candidate gate.
 
+**On Forgejo**, which checks every pull request, the six **CI ready** checks come from the forge itself
+and take no machine: each calls its jobs (`.forgejo/workflows/<name>-jobs.yml`) and turns red when one of
+them is red ([`CI.md`](../CI.md), "No job waits twice"). There is no **Unit** or **UI** aggregate, no scope
+job and no skipped job: every job runs for every pull request, and to repeat a red one is enough. What
+follows about aggregates and scopes is the release lane on GitHub.
+
 Most CI check jobs use `setup-turbo` plus a root script, so many results are **replays**:
 `@tale/ui:test:browser`, for instance, actually executed four times in one recent stretch of
 forty `checks.yml` runs. Whichever run first executes a given input hash freezes its verdict for

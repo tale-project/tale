@@ -4,8 +4,9 @@
  * An image holds a part of the tree: what its Dockerfile copies and its own
  * ignore list lets through. A file missing from that part shows when the image
  * is built, and nowhere else. A pull request builds what runs our own code
- * (the job `images` in `.forgejo/workflows/checks.yml`), the night builds every
- * image (`.forgejo/workflows/images.yml`), both with `scripts/build-images.sh`.
+ * (the job `images` in `.forgejo/workflows/checks-jobs.yml`), the night builds
+ * every image (`.forgejo/workflows/images.yml`), both with
+ * `scripts/build-images.sh`.
  */
 
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
@@ -121,7 +122,6 @@ const workflowSchema = z.object({
   jobs: z.record(
     z.string(),
     z.object({
-      needs: z.union([z.string(), z.array(z.string())]).optional(),
       'runs-on': z.string(),
       steps: z
         .array(
@@ -151,7 +151,7 @@ function argumentsOf(file: string, job: string): string[] {
 
 describe('what is built before a release', () => {
   test('a pull request builds every stage that runs a file of ours, or says why not', () => {
-    const targets = argumentsOf('checks.yml', 'images');
+    const targets = argumentsOf('checks-jobs.yml', 'images');
     const unknown: string[] = [];
     const unbuilt: string[] = [];
     const excused = new Set<string>();
@@ -179,7 +179,7 @@ describe('what is built before a release', () => {
     }
     expect(
       unbuilt,
-      'the job `images` in checks.yml builds these, or LEFT_TO_THE_NIGHT says why not',
+      'the job `images` in checks-jobs.yml builds these, or LEFT_TO_THE_NIGHT says why not',
     ).toEqual([]);
     expect(unknown, 'no Dockerfile has these stages').toEqual([]);
     expect(
@@ -195,10 +195,6 @@ describe('what is built before a release', () => {
     ).toEqual([]);
   });
 
-  test('a pull request waits for it', () => {
-    expect(jobsOf('checks.yml')['ci-ready']?.needs).toContain('images');
-  });
-
   test('the night builds every image, whole and without a cache', () => {
     expect(services.length).toBeGreaterThanOrEqual(11);
     expect(argumentsOf('images.yml', 'images')).toEqual(['--no-cache']);
@@ -206,7 +202,7 @@ describe('what is built before a release', () => {
     expect(jobsOf('images.yml').images?.['runs-on']).toBe('tale-ci-large');
   });
 
-  test.each(['checks.yml', 'images.yml'])(
+  test.each(['checks-jobs.yml', 'images.yml'])(
     '%s takes the images of Docker Hub from its mirror',
     (file) => {
       const builder = jobsOf(file).images?.steps.find(({ uses }) =>

@@ -1,0 +1,79 @@
+name: The jobs of SAST
+
+on:
+  workflow_call:
+
+# The runner VMs have no IPv6 route, and Node gives each address 250 ms to connect before it tries the next: on a busy
+# link every attempt can run out, and a download fails with ETIMEDOUT.
+env:
+  NODE_OPTIONS: --network-family-autoselection-attempt-timeout=5000
+
+jobs:
+  sast:
+    name: Opengrep
+    runs-on: tale-ci
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      security-events: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          persist-credentials: false
+          # Nothing here opens a picture or a film, and they are nine tenths of a checkout
+          # (CI.md, "What a checkout brings").
+          filter: sparse:oid=${{ github.sha }}:.forgejo/checkouts/text
+          sparse-checkout: |
+            /*
+            !*.avif
+            !*.mp4
+            !*.webm
+            !*.webp
+            !/design/sources/**/*.png
+          sparse-checkout-cone-mode: false
+
+      - name: Setup Bun for scanner regressions
+        if: hashFiles('tools/opengrep/run.test.ts') != ''
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: '1.4.4'
+
+      # The blocking gate: downloads the pinned engine (cached above), runs the
+      # vendored ruleset, writes SARIF, and exits non-zero on any finding.
+      # Repos without the opengrep port keep this identical file and self-skip.
+      - name: Run Opengrep
+        id: scanner
+        env:
+          # Candidates cannot upload against moving main. Both modes enforce
+          # the same blocking scan; normal runs also serialize its SARIF.
+          OPENGREP_SARIF_OUTPUT: opengrep.sarif
+        run: |
+          if [ ! -f tools/opengrep/run.sh ]; then
+            echo "No tools/opengrep/run.sh in this repository — skipping the SAST gate."
+            exit 0
+          fi
+          bash tools/opengrep/run.sh
+
+      # Run against the exact binary provisioned above, including after a
+      # finding. This builtin-only suite needs no workspace dependency install.
+      - name: Verify scanner reporting and blocking behavior
+        id: scanner-regressions
+        if: always() && !cancelled() && hashFiles('tools/opengrep/run.test.ts') != ''
+        run: bun test tools/opengrep/run.test.ts
+
+      - name: Retain scanner evidence
+        if: "!cancelled() && hashFiles('opengrep.sarif') != ''"
+        uses: forgejo/upload-artifact@cb8afe72b42edc798abfb8fcb556cf660d894245 # v5, patched for Forgejo
+        with:
+          name: opengrep-attempt-${{ github.run_attempt }}
+          path: opengrep.sarif
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Summary
+        if: always()
+        run: |
+          echo "## Opengrep SAST" >> "$GITHUB_STEP_SUMMARY"
+          echo "Vendored ruleset (tools/opengrep/config.yml). Findings fail this required check; normal runs also upload them to the Security tab under \`opengrep\`." >> "$GITHUB_STEP_SUMMARY"

@@ -80,8 +80,8 @@ test.each(['linux', 'macos', 'windows'])(
 );
 
 test('on Forgejo a pull request that has the suite in Unit (workspaces) does not run it again', async () => {
-  const [cli, checks] = await Promise.all(
-    ['cli', 'checks'].map(
+  const [cli, checks, checksJobs] = await Promise.all(
+    ['cli-jobs', 'checks', 'checks-jobs'].map(
       async (name) =>
         parse(
           await readFile(
@@ -106,8 +106,9 @@ test('on Forgejo a pull request that has the suite in Unit (workspaces) does not
   // job leaves no workspace but the platform out.
   expect(checks?.on.pull_request.branches).toEqual(['main', 'release/**']);
   expect(checks?.on.pull_request.paths).toBeUndefined();
-  const workspaces = checks?.jobs['test-workspaces'];
-  expect(workspaces?.if).toBe('!cancelled()');
+  const workspaces = checksJobs?.jobs['test-workspaces'];
+  expect(workspaces).toBeDefined();
+  expect(workspaces?.if).toBeUndefined();
   const suites = workspaces?.steps.filter(({ run }) =>
     run?.includes('turbo run test '),
   );

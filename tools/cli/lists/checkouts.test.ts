@@ -43,17 +43,17 @@ const LEAVES_OUT = {
 /** The jobs that open pictures or films, with the list they take. The comment
  * beside each list in the workflow says what the job opens. */
 const OPEN_PICTURES = new Map<string, keyof typeof LEAVES_OUT>([
-  ['checks.yml#build', 'films'],
-  ['checks.yml#test-workspaces', 'films'],
+  ['checks-jobs.yml#build', 'films'],
+  ['checks-jobs.yml#test-workspaces', 'films'],
   ['docs-screenshots.yml#capture', 'pictures'],
-  ['e2e.yml#static-sites', 'pictures'],
+  ['e2e-jobs.yml#static-sites', 'pictures'],
   ['images.yml#images', 'films'],
   ['isolated-tests.yml#isolated-tests', 'pictures'],
 ]);
 
 /** Jobs whose Turbo command is put together at run time, so no case can read
  * it here. The static sites' builds copy the docs' films; no test plays one. */
-const COMMAND_AT_RUN_TIME = ['e2e.yml#static-sites'];
+const COMMAND_AT_RUN_TIME = ['e2e-jobs.yml#static-sites'];
 
 /** What a job without pictures starts outside Turbo. No list says what these
  * read, so this one says why they need no picture. Try a new one in such a
@@ -150,11 +150,6 @@ const patternsOf = (checkout: Record<string, unknown>): string[] =>
     .split('\n')
     .map((line) => line.trim())
     .filter(Boolean);
-
-/** A list of single files, such as a readiness job's two scripts. */
-const namesFiles = (patterns: string[]): boolean =>
-  patterns.length > 0 &&
-  patterns.every((pattern) => /^\/[\w./-]+\.\w+$/.test(pattern));
 
 /** `!*.webp` leaves the type out everywhere, `!/x/**\/*.png` below `x`. */
 function leavesOut(patterns: string[]): (file: string) => boolean {
@@ -259,12 +254,6 @@ describe("what a job's checkout brings", () => {
           checkout['sparse-checkout-cone-mode'],
           `${id}: a checkout lists what it leaves out, in patterns`,
         ).toBe(false);
-        // The action's own filter for a list: names first, and the few files
-        // with a second request.
-        if (namesFiles(patterns)) {
-          expect(checkout.filter, id).toBeUndefined();
-          continue;
-        }
         const list = OPEN_PICTURES.get(id) ?? 'text';
         expect(patterns, id).toEqual(['/*', ...LEAVES_OUT[list]]);
         // The action repeats its fetch when the line breaks, and not the
@@ -301,10 +290,8 @@ describe("what a job's checkout brings", () => {
     const unknown: string[] = [];
     const started = new Set<string>();
     for (const { id, checkouts, direct } of jobs) {
-      if (OPEN_PICTURES.has(id)) continue;
-      // It has no checkout, or a few files by name, which are all it starts.
-      if (checkouts.every((checkout) => namesFiles(patternsOf(checkout))))
-        continue;
+      // Without a checkout it can start nothing of the repository.
+      if (OPEN_PICTURES.has(id) || checkouts.length === 0) continue;
       for (const start of direct) {
         started.add(start.command);
         if (!scriptTask(start, tasks) && !NEEDS_NO_PICTURE.has(start.command))

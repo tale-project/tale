@@ -26,7 +26,9 @@ rules that find what to change from what it says.
 
 The cut-over is made (#5591). `.forgejo/workflows/docs-screenshots.yml`, `images.yml`,
 `issue-labeler.yml`, `isolated-tests.yml` and `scheduled-runs.yml` have no source under `.github/`, so
-`generate --write --force` would delete them, and the job `images` of `checks.yml` with them.
+`generate --write --force` would delete them. The six workflows of a pull request have parted from it
+too: their jobs are in `checks-jobs.yml` and its five siblings, `images` has no model on GitHub, and the
+forge gives their verdict itself (CI.md, "No job waits twice"). So no workflow runs `ready.ts` any more.
 
 ## Commands
 
@@ -54,7 +56,7 @@ until `--force` is given.
 | Release candidate | the `candidate-source` and `candidate-gate` jobs, `run-name`, and every condition on them | the candidate runs are GitHub's dispatch, which only the release lane on GitHub receives |
 | Conditions | folded by what the port knows (the events the workflow has, the jobs it lost, the size of a matrix); a job or step that can never run is removed; a condition that called `always()`, `cancelled()`, `failure()` or `success()` still calls one when it folds to true | Forgejo evaluates `if` on the runner, so a skipped job still takes a runner; an `if:` that calls no status function waits for its `needs` to succeed |
 | Scope | the `ci-scope` step is replaced by what it answers when a run owes everything (below); Security runs on every pull request | the answer is then a function of the event, and the files a pull request touches need GitHub's API |
-| Readiness | each `CI ready (…)` job sets up the Bun of Tale's toolchain action (the manifest's `toolchain`: its pinned `oven-sh/setup-bun` and `bun-version` default) and runs `forgejo-port/ready.ts`, which hands a pull request's needs to Tale's own policy (`../ci-ready.ts`) and requires what only the forge has (`FORGE_JOBS`) itself | the check a pull request waits for is the one GitHub's pull request waits for; GitHub's version runs on `actions/github-script`, and the lane's machines hold no Bun |
+| Readiness | each `CI ready (…)` job sets up the Bun of Tale's toolchain action (the manifest's `toolchain`: its pinned `oven-sh/setup-bun` and `bun-version` default) and runs `forgejo-port/ready.ts`, which hands a pull request's needs to Tale's own policy (`../ci-ready.ts`) | the check a pull request waits for is the one GitHub's pull request waits for; GitHub's version runs on `actions/github-script`, and the lane's machines hold no Bun |
 | Services | `services:` become `docker run` steps on the loopback address; a service's `credentials` and `volumes` are not carried over and are reported as warnings | a runner in host mode never starts them |
 | Matrix | `strategy.job-total` is written as the number; rows whose runner the pool does not serve are removed | the runner leaves `job-total` empty, and a label it does not serve falls back to a Docker image instead of waiting |
 | Runner | a `runs-on` that takes its label from a repository variable (`vars.LINUX_RUNNER`, `vars.LINUX_TEST_RUNNER`), with or without the fork guard, is written as the label it falls back to, when the pool serves it | the label must be known when the file is generated, and a pull request from a fork is not validated on Forgejo |

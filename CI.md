@@ -1022,7 +1022,7 @@ is built and started by Backend integration. From an empty cache that took 257 s
 big as the job's machine, with 2.5 GB of downloads, 4.2 GiB of memory and 16 GB of disk (December 2026).
 Every night at 01:00 UTC `images.yml` builds all of them complete and without a cache, because a
 download can break an image without a change of ours. A new service or stage goes on the list in
-`checks.yml`, or into `tools/cli/scripts/image-builds.test.ts` with the reason why it can wait for the
+`checks-jobs.yml`, or into `tools/cli/scripts/image-builds.test.ts` with the reason why it can wait for the
 night: that test fails until it has one of the two.
 
 **Isolated tests** (`isolated-tests.yml`) runs every night, an hour after E2E, and by hand. It gives the
@@ -1039,6 +1039,26 @@ that is not green, or never started, opens an issue. While that issue is open, e
 morning adds a comment to it. A workflow that gets a schedule needs a line in its table:
 `tools/cli/scripts/scheduled-runs.test.ts` fails until it has one. It also opens an issue when the image
 of its own machine is two weeks old or lacks 200 packages of `main`.
+
+**No job waits twice.** The forge hands out what waits by the time it became ready, so a job that
+waited for another one goes to the end of the queue, behind every job of every other push. A job that
+only looks at others, or only decides whether they run, costs a push that wait once more. Together
+these waits were a third of the time a pull request took, worked out from the pushes of 1 January 2027
+on four machines. So:
+
+- The jobs of a workflow are in a file of their own (`checks-jobs.yml`), and the workflow a push starts
+  (`checks.yml`) has one job that calls it: `CI ready (Checks)`. The forge itself gives that job its
+  verdict when the called jobs have ended, red if one of them is red, and no machine runs for it. To
+  repeat a red job is enough: the verdict follows.
+- The forge counts a **skipped** job as good. So no job there has a condition, and a check that is not
+  owed is a step that ends early, never a job that is left out.
+- Inside a called workflow `github.event_name` is `workflow_call`. A step that treats a pull request in
+  another way looks at `github.event.pull_request`.
+- One job waits for another only for what that one built: Playwright's parts for the platform's bundle.
+- The longest job stands first in its file.
+
+`tools/cli/scripts/forge-verdicts.test.ts` fails for a job with a condition, for a second wait and for a
+step that asks for `github.event_name`.
 
 **The runner's image brings a job's packages**: Node, Bun, every npm package of one release's lock file
 and Chromium, in the places where the jobs' own set-up looks first. No workflow knows of it. The npm

@@ -39,6 +39,10 @@ test('every workflow gives Node five seconds for an address', () => {
     const workflow = workflowSchema.parse(
       parse(readFileSync(join(WORKFLOWS, file), 'utf8')),
     );
+    // One that only calls another starts nothing itself, and its `env` does
+    // not reach the jobs it calls.
+    if (Object.values(workflow.jobs).every(({ steps }) => steps.length === 0))
+      continue;
     if (!workflow.env.NODE_OPTIONS?.includes(SETTING)) lacking.push(file);
     for (const [job, own] of Object.entries(workflow.jobs)) {
       // NODE_OPTIONS of a job or a step replace the workflow's, so they need

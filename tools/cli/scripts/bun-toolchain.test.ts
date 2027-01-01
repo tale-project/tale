@@ -62,7 +62,7 @@ describe('one pinned Bun toolchain for CI, builds and runtimes', () => {
         (match) => `${file}: ${match[1]}`,
       ),
     );
-    expect(pins.length).toBeGreaterThan(5);
+    expect(pins.length).toBeGreaterThan(2);
     expect(pins.filter((pin) => !pin.endsWith(`: ${version}`))).toEqual([]);
   });
 

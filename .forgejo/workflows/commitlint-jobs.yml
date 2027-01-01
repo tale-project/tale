@@ -1,0 +1,69 @@
+name: The jobs of Commitlint
+
+on:
+  workflow_call:
+
+# The runner VMs have no IPv6 route, and Node gives each address 250 ms to connect before it tries the next: on a busy
+# link every attempt can run out, and a download fails with ETIMEDOUT.
+env:
+  NODE_OPTIONS: --network-family-autoselection-attempt-timeout=5000
+
+jobs:
+  commitlint:
+    name: Lint commits
+    runs-on: tale-ci
+    timeout-minutes: 20
+    permissions:
+      contents: read
+
+    steps:
+      # Nobody merges a fork's branch here. One red check is enough to hold it.
+      - name: Refuse a pull request from a fork
+        if: github.event.pull_request.head.repo.fork
+        run: |
+          echo '::error::A pull request from a fork is not validated here: a maintainer pushes the branch to the repository.'
+          exit 1
+
+      - name: Checkout
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          # The ranges of a pull request and of a push need the history.
+          fetch-depth: 0
+          # Ranges need commit messages, never historical file contents.
+          filter: blob:none
+          persist-credentials: false
+          # Nothing here opens a picture or a film, and they are nine tenths of a checkout
+          # (CI.md, "What a checkout brings").
+          sparse-checkout: |
+            /*
+            !*.avif
+            !*.mp4
+            !*.webm
+            !*.webp
+            !/design/sources/**/*.png
+          sparse-checkout-cone-mode: false
+
+      - name: Setup toolchain
+        uses: ./.forgejo/actions/setup-turbo
+        with:
+          start-turbo-cache: 'false'
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          turbo-cache: 'false'
+
+      - name: Run commitlint
+        # PR: lint the branch range. Push: lint the pushed range; a forced or
+        # history-less push (all-zero `before`) degrades to the last commit.
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          PUSH_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [ -n "$PR_HEAD" ]; then
+            bunx commitlint --from "$PR_BASE" --to "$PR_HEAD" --verbose
+          elif [ -z "$PUSH_BEFORE" ] || [ "$PUSH_BEFORE" = "0000000000000000000000000000000000000000" ]; then
+            bunx commitlint --last --verbose
+          else
+            bunx commitlint --from "$PUSH_BEFORE" --to "$PUSH_SHA" --verbose
+          fi

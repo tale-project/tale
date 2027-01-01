@@ -43,14 +43,6 @@ export interface Verdict {
   readonly jobs: readonly { job: string; result: string; policy: string }[];
 }
 
-/**
- * The jobs only the forge's copy of a workflow has. GitHub's workflow lacks them, so the
- * policy both share does not know them; a pull request owes every one of them.
- */
-export const FORGE_JOBS: Readonly<Record<string, readonly string[]>> = {
-  checks: ['images'],
-};
-
 function record(value: unknown): Record<string, unknown> | undefined {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
     ? Object.fromEntries(Object.entries(value))
@@ -105,19 +97,10 @@ export function judgeReadiness(input: ReadyInput): Verdict {
   for (const [id, removed] of Object.entries(input.removed)) {
     if (known.includes(id) && !(id in filled)) filled[id] = removed;
   }
-  const own = (FORGE_JOBS[input.workflow] ?? []).map((job) => {
-    const result = record(filled[job])?.result;
-    delete filled[job];
-    return {
-      job,
-      result: typeof result === 'string' ? result : 'missing',
-      policy: 'required',
-    };
-  });
   // A work in progress is not held here: Forgejo raises no event when one is marked
   // ready, so a hold would stay on a pull request that is ready. Forgejo itself refuses
   // to merge a work in progress.
-  const shared = evaluateReadiness({
+  return evaluateReadiness({
     workflow: input.workflow,
     event: 'pull_request',
     payload: {
@@ -131,17 +114,6 @@ export function judgeReadiness(input: ReadyInput): Verdict {
     needs: filled,
     source: input.sha,
   });
-  const reasons = [
-    ...shared.reasons,
-    ...own
-      .filter(({ result }) => result !== 'success')
-      .map(({ job, result }) => `${job}: expected success, got ${result}`),
-  ];
-  return {
-    passed: reasons.length === 0,
-    reasons,
-    jobs: [...shared.jobs, ...own],
-  };
 }
 
 function jobResult(value: unknown, where: string): JobResult {
