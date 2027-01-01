@@ -69,11 +69,22 @@ found" over the API and MCP too, unless runs of it are in a scope the person can
 of a run they can read still opens in the app. Listed with no installations, it would read as
 an organization automation, where it cannot run.
 
+The run figures an agent reads over MCP count the runs its person may read: every run for owners
+and admins, else those that belong to no project and those in projects they can read. This holds
+for every total, the days, the period before and the busiest automations. The metrics pages are
+for owners and admins only (MET-R4).
+
+That an automation was deleted is told to owners, admins and members who can read a run it left.
+A managed configuration write under its name is refused for everyone. Anyone else is told that
+the name is taken when they write a definition, and is answered as for a name nobody saved when
+they write a deployment or a schedule.
+
 - **Example**: `hr/onboarding` is installed only in a project shared with the HR team. Mia, an
   ordinary member outside that team, lists the automations with her API key → it is not there;
   she asks for its versions → "not found"; she asks for its runs → "not found", as for a name
   nobody saved. She opens its address in the app → "Automation not found". Ada, in the HR team,
-  sees it and its versions.
+  sees it and its versions. The run figures Mia's agent reads leave out its runs in the HR
+  project; those Ada's agent reads count them.
 
 ## Versions and deployment
 

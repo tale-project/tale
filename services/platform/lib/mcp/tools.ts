@@ -466,7 +466,7 @@ const PLATFORM_TOOLS = [
   {
     name: 'get_automation_metrics',
     description:
-      "The organization's run figures for a window: runs by outcome, success rate, average duration, a per-day series and the busiest automations, each against the window before.",
+      'The figures of the automation runs you may read, for a window: runs by outcome, success rate, average duration, a per-day series and the busiest automations, each against the window before.',
     annotations: READ,
     group: 'management',
   },

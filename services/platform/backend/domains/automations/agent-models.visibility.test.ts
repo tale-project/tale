@@ -46,7 +46,7 @@ vi.mock('../projects/service.ts', async (importOriginal) => ({
 }));
 
 import { refuseHiddenSave } from './project-visibility.ts';
-import { saveVersion } from './store.ts';
+import { outsideManagedProject, saveVersion } from './store.ts';
 import { commitTemplateInstance } from './templates.ts';
 import { uploadAutomationPg } from './upload.ts';
 
@@ -177,7 +177,13 @@ const DOORS: Door[] = [
     // the latest.
     visible: 'AUTOMATION_VERSION_STALE',
     open: (name) =>
-      save(name, { managed: { projectId: SHARED, expectedHash: null } }),
+      save(name, {
+        managed: {
+          projectId: SHARED,
+          expectedHash: null,
+          refuseDeleted: async () => outsideManagedProject(),
+        },
+      }),
   },
   {
     door: 'a create',

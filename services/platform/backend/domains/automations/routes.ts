@@ -68,6 +68,7 @@ import {
   managedAutomationWriteSchema,
   readManagedAutomation,
   writeManagedAutomation,
+  type ManagedReader,
 } from './managed-configuration';
 import { managedConfigurationHash } from './managed-configuration-value';
 import {
@@ -78,6 +79,7 @@ import {
 import {
   automationHidden,
   canReadRun,
+  knownTombstone,
   refuseHiddenSave,
   readableProject,
   readableProjectIds,
@@ -95,7 +97,6 @@ import {
   answerAsk,
   recordTestVerdict,
   automationExists,
-  automationTombstone,
   beginRun,
   cancelRun,
   requestLegacyRunStopInTx,
@@ -599,22 +600,19 @@ export function createAutomationRoutes(deps: {
       origin: editorOrigin(c),
       visibleOnly: true,
     });
-  /** When the automation was deleted, for who may learn of it: the delete
-   * took its installations with it, so that is who can read a run it left,
-   * and owners and admins. Null for everyone else, as for an unknown name. */
-  const knownTombstone = async (c: Context<OrgEnv>, name: string) => {
-    const orgId = c.get('orgId');
-    const tombstone = await automationTombstone(deps.sql, orgId, name);
-    if (tombstone === null || isAdminRole(c.get('orgMember').role)) {
-      return tombstone;
-    }
-    const runs = await listRuns(deps.sql, orgId, {
+  /** When the automation was deleted, for a member who may learn of it. */
+  const tombstoneFor = (c: Context<OrgEnv>, name: string) =>
+    knownTombstone(deps.sql, {
+      organizationId: c.get('orgId'),
       name,
-      visibleProjectIds: [...(await readableOf(c))],
-      limit: 1,
+      role: c.get('orgMember').role,
+      readable: () => readableOf(c),
     });
-    return runs.length > 0 ? tombstone : null;
-  };
+  /** The member, to a managed configuration's reads and writes. */
+  const managedReader = async (c: Context<OrgEnv>): Promise<ManagedReader> => ({
+    role: c.get('orgMember').role,
+    readable: await readableOf(c),
+  });
   const visibleRun = async (c: Context<OrgEnv>, runId: string) => {
     const run = await getRun(deps.sql, c.get('orgId'), runId);
     if (run === null) return null;
@@ -1186,13 +1184,9 @@ export function createAutomationRoutes(deps: {
       assertWritable(project, auth);
       const organizationId = c.get('orgId');
       const name = nameFrom(c, 'configuration');
-      // Hidden, or deleted without the member's knowledge: no configuration,
-      // as for a name nothing was saved under.
-      if (
-        (await hiddenFrom(c, name)) ||
-        ((await automationTombstone(deps.sql, organizationId, name)) !== null &&
-          (await knownTombstone(c, name)) === null)
-      ) {
+      // Hidden: no configuration, as for a name nothing was saved under. The
+      // read answers the same for one deleted without the member's knowledge.
+      if (await hiddenFrom(c, name)) {
         return c.json({ config: null, hash: managedConfigurationHash(null) });
       }
       return c.json(
@@ -1200,6 +1194,7 @@ export function createAutomationRoutes(deps: {
           deps.sql,
           { organizationId, name, projectId },
           kind.data,
+          await managedReader(c),
         ),
       );
     } catch (error) {
@@ -1228,6 +1223,7 @@ export function createAutomationRoutes(deps: {
       if (project === null || project.archivedAt !== null)
         return c.json({ error: 'PROJECT_NOT_FOUND' }, 404);
       assertWritable(project, auth);
+      const reader = await managedReader(c);
       // Also refuses tombstones, unrelated project bindings and wrong trigger
       // kinds before tests or mutation. The writer repeats CAS under its lock,
       // and it alone answers for an automation hidden from the member: it
@@ -1241,12 +1237,14 @@ export function createAutomationRoutes(deps: {
             projectId: config.projectId,
           },
           managedAutomationKindSchema.parse(kind),
+          reader,
         );
       }
       const result = await writeManagedAutomation(
         deps.sql,
         c.get('orgId'),
         appOrigin(c.get('sessionBundle').user.id, 'managed'),
+        reader,
         body.data,
       );
       return authoringRefusal(c, result) ?? c.json(result);
@@ -2115,7 +2113,7 @@ export function createAutomationRoutes(deps: {
       // retention removes them, and a run page must be able to say so — a
       // run link used to open a blank page under repeated 404s
       // (2026-09-26 evaluation, D-14). Still a 404, with the date.
-      const tombstone = await knownTombstone(c, name);
+      const tombstone = await tombstoneFor(c, name);
       if (tombstone !== null) {
         return handleError(
           c,

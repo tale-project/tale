@@ -274,23 +274,29 @@ describe('app writes by name follow the automation visibility rule [AUTO-R27]', 
 
   it('has no definition to deploy from a managed configuration of a hidden automation', async () => {
     const deployManaged = async (name: string) =>
-      writeManagedAutomation(sql, 'o1', { actor: 'u1', via: 'managed' }, {
-        resource: {
-          kind: 'automation-deployment',
-          config: {
-            name,
-            projectId: SHARED,
-            definitionSha256: managedConfigurationHash(
-              managedDefinitionValue(
-                SHARED,
-                name,
-                await store.versionRow(sql, 'o1', name),
+      writeManagedAutomation(
+        sql,
+        'o1',
+        { actor: 'u1', via: 'managed' },
+        { role: 'developer', readable: new Set([SHARED]) },
+        {
+          resource: {
+            kind: 'automation-deployment',
+            config: {
+              name,
+              projectId: SHARED,
+              definitionSha256: managedConfigurationHash(
+                managedDefinitionValue(
+                  SHARED,
+                  name,
+                  await store.versionRow(sql, 'o1', name),
+                ),
               ),
-            ),
+            },
           },
-        },
-        expectedHash: null,
-      } as never);
+          expectedHash: null,
+        } as never,
+      );
     for (const name of ['ops/outside', UNKNOWN]) {
       await expect(deployManaged(name)).rejects.toMatchObject({
         code: 'AUTOMATION_VERSION_STALE',

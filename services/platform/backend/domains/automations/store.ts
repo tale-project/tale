@@ -337,7 +337,12 @@ export interface SaveVersionArgs {
   metadataMode?: 'explicit' | 'carry';
   /** Declarative ownership is field/value bounded and checked under the
    * same native name lock as every version writer. */
-  managed?: { projectId: string; expectedHash: string | null };
+  managed?: {
+    projectId: string;
+    expectedHash: string | null;
+    /** What a deleted name is refused with ({@link DeletedNameRefusal}). */
+    refuseDeleted: DeletedNameRefusal;
+  };
   /** The door's own check of THIS save, run under the name lock once the
    * latest version is known (null: the save creates the automation) and
    * before anything is written — so what it decides cannot change before
@@ -420,19 +425,30 @@ function assertManagedHash(
     );
 }
 
+/** The refusal of a managed write under a deleted name, asked inside the
+ * writer's transaction. It words the refusal for who writes (AUTO-R27) and
+ * cannot let the write go on. */
+export type DeletedNameRefusal = (
+  tx: TransactionSql,
+) => Promise<AutomationError>;
+
+/** The refusal of a managed write on a name its project does not hold. */
+export function outsideManagedProject(): AutomationError {
+  return new AutomationError(
+    'AUTOMATION_PROJECT_UNKNOWN',
+    'Managed configuration cannot adopt an automation outside its declared project.',
+    409,
+  );
+}
+
 async function assertManagedProject(
   tx: TransactionSql,
   organizationId: string,
   name: string,
-  projectId: string,
+  managed: { projectId: string; refuseDeleted: DeletedNameRefusal },
   bound: boolean,
 ): Promise<void> {
-  if (await automationTombstone(tx, organizationId, name))
-    throw new AutomationError(
-      'AUTOMATION_DELETED',
-      'Deleted automation requires explicit recovery before managed adoption.',
-      409,
-    );
+  const { projectId } = managed;
   const projects = await tx<{ id: string }[]>`
     SELECT id FROM app.projects
     WHERE id = ${projectId} AND org_id = ${organizationId} AND archived_at_ms IS NULL
@@ -444,18 +460,15 @@ async function assertManagedProject(
       'Managed configuration requires the declared active project.',
       404,
     );
+  if ((await automationTombstone(tx, organizationId, name)) !== null)
+    throw await managed.refuseDeleted(tx);
   if (bound) {
     const bindings = await tx<{ projectId: string }[]>`
       SELECT project_id AS "projectId" FROM app.automation_project_bindings
       WHERE org_id = ${organizationId} AND automation_name = ${name} AND project_id = ${projectId}
       FOR SHARE
     `;
-    if (bindings.length !== 1)
-      throw new AutomationError(
-        'AUTOMATION_PROJECT_UNKNOWN',
-        'Managed configuration cannot adopt an automation outside its declared project.',
-        409,
-      );
+    if (bindings.length !== 1) throw outsideManagedProject();
   }
 }
 
@@ -485,7 +498,7 @@ async function assertSaveTarget(
       tx,
       args.organizationId,
       name,
-      args.managed.projectId,
+      args.managed,
       latest !== null,
     );
   }
@@ -1030,6 +1043,8 @@ export interface DeployArgs {
     projectId: string;
     expectedHash: string | null;
     definitionSha256: string;
+    /** What a deleted name is refused with ({@link DeletedNameRefusal}). */
+    refuseDeleted: DeletedNameRefusal;
   };
 }
 
@@ -1131,7 +1146,7 @@ export async function deployInTx(
         tx,
         args.organizationId,
         args.name,
-        args.managed.projectId,
+        args.managed,
         true,
       );
       const latest = await versionRow(
@@ -2086,6 +2101,8 @@ export interface SetTriggerArgs {
     projectId: string;
     expectedHash: string | null;
     definitionSha256: string;
+    /** What a deleted name is refused with ({@link DeletedNameRefusal}). */
+    refuseDeleted: DeletedNameRefusal;
   };
 }
 
@@ -2145,7 +2162,7 @@ export async function setTriggerInTx(
         tx,
         args.organizationId,
         args.name,
-        args.managed.projectId,
+        args.managed,
         true,
       );
       const selected = await deployedVersion(
@@ -3414,7 +3431,7 @@ export interface ListRunsOptions {
 /** Newest first, ordered on `(started_at_ms DESC, id DESC)` — the total
  * order the keyset cursor walks. */
 async function runRows(
-  sql: Sql,
+  sql: Sql | TransactionSql,
   organizationId: string,
   options: ListRunsOptions,
   limit: number,
@@ -3442,7 +3459,7 @@ async function runRows(
 }
 
 export async function listRuns(
-  sql: Sql,
+  sql: Sql | TransactionSql,
   organizationId: string,
   options: ListRunsOptions & { limit?: number } = {},
 ): Promise<RunRow[]> {

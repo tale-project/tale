@@ -46,6 +46,7 @@ import {
   bindProject,
   bindProjectInTx,
   deploy,
+  outsideManagedProject,
   saveVersion,
   setAutomationProjects,
   setTrigger,
@@ -960,6 +961,7 @@ export async function checkStandingRoleWakeScenarios(
           projectId: s.project,
           expectedHash: managedConfigurationHash(current),
           definitionSha256,
+          refuseDeleted: async () => outsideManagedProject(),
         },
       }).then(
         () => null,

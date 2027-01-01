@@ -172,6 +172,7 @@ describe('managed automation configuration door', () => {
       expect.anything(),
       { organizationId: 'o1', projectId: 'p1', name: 'example/review' },
       'automation-definition',
+      { role: 'admin', readable: new Set(['p1']) },
     );
     expect((await request('POST')).status).toBe(200);
     // Through the managed door, as the person who applies it.
@@ -179,6 +180,7 @@ describe('managed automation configuration door', () => {
       expect.anything(),
       'o1',
       { actor: 'u1', via: 'managed' },
+      { role: 'admin', readable: new Set(['p1']) },
       body,
     );
   });

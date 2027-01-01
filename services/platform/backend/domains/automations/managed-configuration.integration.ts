@@ -13,6 +13,7 @@ import { appOrigin } from '../../lib/write-origin.ts';
 import { createProject } from '../projects/service.ts';
 import { managedConfigurationHash } from './managed-configuration-value.ts';
 import {
+  type ManagedReader,
   readManagedAutomation,
   writeManagedAutomation,
 } from './managed-configuration.ts';
@@ -61,22 +62,33 @@ export async function checkManagedAutomationConfiguration(
     presentation: null,
     taskContract: null,
   });
+  const owner: ManagedReader = {
+    role: 'owner',
+    readable: new Set([projectId]),
+  };
   const write = (
     resource: ManagedPlatformResource,
     expectedHash: string | null,
     definitionSha256?: string,
+    reader = owner,
   ) =>
-    writeManagedAutomation(sql, ctx.orgId, appOrigin(ctx.userId, 'managed'), {
-      resource,
-      expectedHash,
-      ...(definitionSha256 ? { definitionSha256 } : {}),
-    });
+    writeManagedAutomation(
+      sql,
+      ctx.orgId,
+      appOrigin(ctx.userId, 'managed'),
+      reader,
+      {
+        resource,
+        expectedHash,
+        ...(definitionSha256 ? { definitionSha256 } : {}),
+      },
+    );
   const read = (
     kind:
       | 'automation-definition'
       | 'automation-deployment'
       | 'automation-schedule',
-  ) => readManagedAutomation(sql, scope, kind);
+  ) => readManagedAutomation(sql, scope, kind, owner);
   const oneWinner = (outcomes: PromiseSettledResult<unknown>[]) => {
     assert.equal(
       outcomes.filter((item) => item.status === 'fulfilled').length,
@@ -423,6 +435,7 @@ export async function checkManagedAutomationConfiguration(
         sql,
         { ...scope, projectId: 'unrelated-project' },
         'automation-definition',
+        owner,
       ),
       { code: 'AUTOMATION_PROJECT_UNKNOWN' },
     );
@@ -441,6 +454,56 @@ export async function checkManagedAutomationConfiguration(
       'managed adoption cannot cross a project boundary or resurrect a deleted automation',
       true,
       'scope check and tombstone checked again under the native name lock',
+    );
+
+    // The run it left is in the project: who reads it may know of the
+    // deletion, who does not is answered as for a name they cannot see
+    // (AUTO-R27). Nobody brings the automation back.
+    const inside: ManagedReader = { ...owner, role: 'developer' };
+    const outside: ManagedReader = { role: 'developer', readable: new Set() };
+    const kinds: [
+      Parameters<typeof read>[0],
+      ManagedPlatformResource,
+      string,
+      string,
+      string?,
+    ][] = [
+      [
+        'automation-definition',
+        { kind: 'automation-definition', config: definition(1) },
+        'AUTOMATION_DELETED',
+        'AUTOMATION_NAME_TAKEN',
+      ],
+      // No version is left to put live: the read before the write is what
+      // tells who may know.
+      [
+        'automation-deployment',
+        { kind: 'automation-deployment', config: next },
+        'AUTOMATION_VERSION_STALE',
+        'AUTOMATION_VERSION_STALE',
+      ],
+      [
+        'automation-schedule',
+        { kind: 'automation-schedule', config: schedule },
+        'AUTOMATION_DELETED',
+        'AUTOMATION_PROJECT_UNKNOWN',
+        edited.hash,
+      ],
+    ];
+    for (const [kind, resource, known, unknown, sha] of kinds) {
+      await assert.rejects(readManagedAutomation(sql, scope, kind, inside), {
+        code: 'AUTOMATION_DELETED',
+      });
+      await assert.rejects(write(resource, null, sha, inside), { code: known });
+      await assert.rejects(write(resource, null, sha, outside), {
+        code: unknown,
+      });
+    }
+    assert.equal(await versionRow(sql, ctx.orgId, name, undefined), null);
+    record(
+      'a managed write under a deleted name tells of the deletion only to who may know',
+      true,
+      'each kind refused for a reader of its run and for a member outside its project; no version saved',
     );
   } finally {
     if (runId) await cancelRun(sql, ctx.orgId, runId, ctx.userId);

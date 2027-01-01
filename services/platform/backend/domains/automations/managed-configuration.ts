@@ -6,7 +6,7 @@ import {
   managedPlatformResourceSchema,
   type ManagedPlatformResource,
 } from '@tale/shared/schemas/managed-configuration';
-import type { Sql } from 'postgres';
+import type { Sql, TransactionSql } from 'postgres';
 import { z } from 'zod';
 
 import { dispatch } from '../../../lib/engine/api/dispatch';
@@ -19,13 +19,18 @@ import {
   managedScheduleValue,
 } from './managed-configuration-value';
 import {
+  knownTombstone,
+  nameTaken,
+  refuseHiddenSave,
+} from './project-visibility';
+import {
   AutomationError,
   assertAutomationName,
-  automationTombstone,
   bindingProjectIds,
   deployedVersion,
   deploy,
   listTriggers,
+  outsideManagedProject,
   saveVersion,
   versionRow,
   setTrigger,
@@ -50,20 +55,56 @@ export const managedAutomationWriteSchema = z
 type Kind = z.infer<typeof managedAutomationKindSchema>;
 type Scope = { organizationId: string; name: string; projectId: string };
 
+/** Who reads or applies the configuration, to the visibility rule
+ * (AUTO-R27): their role in the organization and the projects they can read. */
+export interface ManagedReader {
+  role: string;
+  readable: ReadonlySet<string>;
+}
+
+/** Whether to tell the reader that the name was deleted. */
+async function deletionKnown(
+  sql: Sql | TransactionSql,
+  organizationId: string,
+  name: string,
+  reader: ManagedReader,
+): Promise<boolean> {
+  const tombstone = await knownTombstone(sql, {
+    organizationId,
+    name,
+    role: reader.role,
+    readable: async () => reader.readable,
+  });
+  return tombstone !== null;
+}
+
+const deletedName = () =>
+  new AutomationError(
+    'AUTOMATION_DELETED',
+    'Deleted automation requires explicit recovery before managed adoption.',
+    409,
+  );
+
+const undeclaredDefinition = () =>
+  new AutomationError(
+    'AUTOMATION_VERSION_STALE',
+    'Managed deployment requires the exact latest declared definition.',
+    409,
+  );
+
 /** The configuration view only exposes definition fields, never credentials,
- * execution history or trigger tokens. Operational stamps are not desired state. */
+ * execution history or trigger tokens. Operational stamps are not desired state.
+ * A deleted name is refused to who may know of the deletion and reads as one
+ * nothing was saved under to anyone else. */
 export async function readManagedAutomation(
   sql: Sql,
   scope: Scope,
   kind: Kind,
+  reader: ManagedReader,
 ) {
   assertAutomationName(scope.name);
-  if (await automationTombstone(sql, scope.organizationId, scope.name))
-    throw new AutomationError(
-      'AUTOMATION_DELETED',
-      'Deleted automation requires explicit recovery before managed adoption.',
-      409,
-    );
+  if (await deletionKnown(sql, scope.organizationId, scope.name, reader))
+    throw deletedName();
   const latest = await versionRow(
     sql,
     scope.organizationId,
@@ -153,6 +194,7 @@ export async function writeManagedAutomation(
   /** Who applies the configuration — the managed door
    * (`appOrigin(userId, 'managed')`). */
   origin: WriteOrigin,
+  reader: ManagedReader,
   body: z.infer<typeof managedAutomationWriteSchema>,
 ) {
   const resource: ManagedPlatformResource = body.resource;
@@ -168,6 +210,13 @@ export async function writeManagedAutomation(
   const { name, projectId } = resource.config;
   assertAutomationName(name);
   const scope = { organizationId, origin };
+  /** The writer refuses a deleted name to everyone; only who may know of the
+   * deletion is told of it, anyone else gets `otherwise`. */
+  const refuseDeleted =
+    (otherwise: () => AutomationError) => async (tx: TransactionSql) =>
+      (await deletionKnown(tx, organizationId, name, reader))
+        ? deletedName()
+        : otherwise();
   if (resource.kind === 'automation-schedule') {
     if (!body.definitionSha256)
       throw new AutomationError(
@@ -198,6 +247,8 @@ export async function writeManagedAutomation(
         projectId,
         expectedHash: body.expectedHash,
         definitionSha256: body.definitionSha256,
+        // A name nothing was saved under is outside every project.
+        refuseDeleted: refuseDeleted(outsideManagedProject),
       },
     });
     return { ok: true };
@@ -229,7 +280,16 @@ export async function writeManagedAutomation(
               ...(options?.testReport === undefined
                 ? {}
                 : { testReport: options.testReport }),
-              managed: { projectId, expectedHash: body.expectedHash },
+              authorize: refuseHiddenSave({
+                organizationId,
+                name,
+                readable: reader.readable,
+              }),
+              managed: {
+                projectId,
+                expectedHash: body.expectedHash,
+                refuseDeleted: refuseDeleted(() => nameTaken(name)),
+              },
             }).catch((error: unknown) => {
               storeError = error;
               throw error;
@@ -256,11 +316,7 @@ export async function writeManagedAutomation(
       managedDefinitionValue(projectId, name, latest),
     ) !== resource.config.definitionSha256
   )
-    throw new AutomationError(
-      'AUTOMATION_VERSION_STALE',
-      'Managed deployment requires the exact latest declared definition.',
-      409,
-    );
+    throw undeclaredDefinition();
   const result = await dispatch(
     'deploy_automation',
     { name, version: latest.version },
@@ -282,6 +338,7 @@ export async function writeManagedAutomation(
               projectId,
               expectedHash: body.expectedHash,
               definitionSha256: resource.config.definitionSha256,
+              refuseDeleted: refuseDeleted(undeclaredDefinition),
             },
           }).catch((error: unknown) => {
             storeError = error;

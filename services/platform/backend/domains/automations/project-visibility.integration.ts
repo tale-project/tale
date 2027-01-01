@@ -1,9 +1,11 @@
 import { randomUUID } from 'node:crypto';
 
+import { rangeOfPreset, utcDay } from '@tale/ui/metrics/metrics-range';
 import type { Sql } from 'postgres';
 import { z } from 'zod';
 
 import { appOrigin } from '../../lib/write-origin.ts';
+import { readAutomationRuns } from '../metrics/runs.ts';
 import { getProjectAuthContext } from '../projects/service.ts';
 import { pgAutomationStore } from './dispatch-store.ts';
 import { readableProjectIds } from './project-visibility.ts';
@@ -274,6 +276,50 @@ export async function checkAutomationProjectVisibility(
         ?.projectIds?.join() === shared &&
       !engineList.some((item) => item.name === names.hidden),
     `runs=${engineRuns?.length}, hidden=${JSON.stringify(engineHidden)}, bindings=${engineList.find((item) => item.name === names.mixed)?.projectIds?.join()}`,
+  );
+
+  // Run figures (AUTO-R27), in an organization of their own: many hidden
+  // runs, all newer than the two the reader may see.
+  const metricsOrg = randomUUID();
+  await sql.begin(async (fixtureTx) => {
+    await markAutomationWriterInTx(fixtureTx);
+    await fixtureTx`
+      INSERT INTO app.automation_runs (
+        id, org_id, project_id, name, version, status, mode, started_by,
+        input, checkpoints, started_at_ms
+      )
+      SELECT gen_random_uuid()::text, ${metricsOrg},
+        CASE n WHEN 1 THEN NULL WHEN 2 THEN ${shared} ELSE ${hidden} END,
+        CASE WHEN n <= 2 THEN ${names.shared} ELSE ${names.hidden} END,
+        1, 'waiting', 'live', ${`user:${userId}`}, '{}'::jsonb,
+        ${sql.json({ nodes: {}, executions: 0 })},
+        ${now}::bigint - CASE WHEN n <= 2 THEN 1000 ELSE 0 END
+      FROM generate_series(1, 5003) AS n
+    `;
+  });
+  const figures = async (readableProjects: string[] | 'all') =>
+    readAutomationRuns(sql, metricsOrg, {
+      range: rangeOfPreset('7d', utcDay(now)),
+      readableProjects,
+    });
+  const partial = await figures([shared]);
+  const orgOnly = await figures([]);
+  const everything = await figures([shared, hidden]);
+  const unlimited = await figures('all');
+  await sql.begin(async (fixtureTx) => {
+    await markAutomationWriterInTx(fixtureTx);
+    await fixtureTx`DELETE FROM app.automation_runs WHERE org_id = ${metricsOrg}`;
+  });
+  record(
+    'automation figures count only the runs of readable projects and of no project',
+    partial.summary.runs === 2 &&
+      partial.summary.waiting === 2 &&
+      partial.series.reduce((sum, day) => sum + day.runs, 0) === 2 &&
+      partial.automations.map((row) => row.name).join() === names.shared &&
+      orgOnly.summary.runs === 1 &&
+      everything.summary.runs === 5003 &&
+      unlimited.summary.runs === 5003,
+    `partial=${JSON.stringify(partial.summary)}, organization only=${orgOnly.summary.runs}, everything=${everything.summary.runs}, unlimited=${unlimited.summary.runs}`,
   );
 
   const beforeStarts = await sql<{ count: number }[]>`

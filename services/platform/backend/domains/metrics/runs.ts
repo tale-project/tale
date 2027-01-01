@@ -61,7 +61,8 @@ function ranked<Row extends RunFigures>(
 }
 
 /** The runs page's read: the project agents' and automations' agent turns, and
- * the automations' runs. */
+ * the automations' runs. Of the whole organization, so every door to it admits
+ * owners and admins only (MET-R4). */
 export async function readRunMetrics(
   sql: Sql,
   organizationId: string,
@@ -72,7 +73,12 @@ export async function readRunMetrics(
     readAgentRuns(sql, organizationId, { range, filter }, people),
     narrowsBeyond(pickFacets(filter, AGENT_RUN_FACETS), AUTOMATION_RUN_FACETS)
       ? null
-      : readAutomationRuns(sql, organizationId, { range, filter }, people),
+      : readAutomationRuns(
+          sql,
+          organizationId,
+          { range, filter, readableProjects: 'all' },
+          people,
+        ),
   ]);
   return { range, previousRange: previousRange(range), agents, automations };
 }
@@ -283,6 +289,10 @@ async function readAgentRuns(
  * Every automation run that started in the range and in the days before it. A
  * test run is none (`mode`). A run that names no project counts in every
  * project its automation is bound to, as its spend does.
+ *
+ * `readableProjects` says whose figures these are: `all` for an owner or an
+ * admin, else the projects the reader can read, and only the runs in one of
+ * them or in no project count, in every figure (AUTO-R27).
  */
 export async function readAutomationRuns(
   sql: Sql,
@@ -291,12 +301,17 @@ export async function readAutomationRuns(
     range,
     filter = {},
     mode = 'live',
-  }: MetricsQuery & { mode?: 'live' | 'mock' },
+    readableProjects,
+  }: MetricsQuery & {
+    mode?: 'live' | 'mock';
+    readableProjects: readonly string[] | 'all';
+  },
   people: string[] | null = null,
 ): Promise<AutomationRunMetrics> {
   const { scanStart, start, end } = scanWindow(range);
   const projects = facetValues(filter, 'project');
   const names = facetValues(filter, 'agent');
+  const readable = readableProjects === 'all' ? null : [...readableProjects];
   const rows = await sql<
     {
       section: 'day' | 'automation';
@@ -318,6 +333,8 @@ export async function readAutomationRuns(
       FROM app.automation_runs r
       WHERE r.org_id = ${organizationId} AND r.mode = ${mode}
         AND r.started_at_ms >= ${scanStart} AND r.started_at_ms < ${end}
+        AND (${readable}::text[] IS NULL OR r.project_id IS NULL
+          OR r.project_id = ANY(${readable}::text[]))
         AND (${names}::text[] IS NULL OR r.name = ANY(${names}::text[]))
         AND (${projects}::text[] IS NULL
           OR r.project_id = ANY(${projects}::text[])

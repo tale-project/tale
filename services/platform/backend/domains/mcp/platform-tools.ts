@@ -26,7 +26,7 @@ import {
   successShare,
   type AutomationRunFigures,
 } from '../../../lib/shared/run-metrics.ts';
-import { isAdminOrDeveloperRole } from '../../auth/membership.ts';
+import { isAdminOrDeveloperRole, isAdminRole } from '../../auth/membership.ts';
 import { optionAnswersChatTurns } from '../../core/chat/composer.ts';
 import { listConnectorSummaries } from '../../core/connector_credentials/connector_catalog.ts';
 import { loadHarnesses } from '../../core/lib/providers/load_system_config.ts';
@@ -34,6 +34,7 @@ import { listAgentSecrets } from '../agent_secrets/service.ts';
 import {
   automationVisible,
   readableProject,
+  readableProjectIds,
 } from '../automations/project-visibility.ts';
 import { listAutomations } from '../automations/store.ts';
 import {
@@ -59,8 +60,10 @@ function runTotals(runs: AutomationRunFigures) {
   };
 }
 
-/** The run figures the metrics pages show, for the days up to today — every
- * member's agent may read them. */
+/** The automation runs' figures for the days up to today, of the runs the
+ * caller may read (AUTO-R27): an owner or an admin gets what the metrics pages
+ * show, anyone else the organization's own runs and those of the projects they
+ * can read. */
 async function automationMetrics(
   sql: Sql,
   caller: McpCaller,
@@ -72,7 +75,13 @@ async function automationMetrics(
   const { summary, previous, series, automations } = await readAutomationRuns(
     sql,
     caller.organizationId,
-    { range: rangeOfPreset(`${periodDays}d`, utcDay(Date.now())), mode },
+    {
+      range: rangeOfPreset(`${periodDays}d`, utcDay(Date.now())),
+      mode,
+      readableProjects: isAdminRole(caller.role)
+        ? 'all'
+        : await readableProjectIds(sql, await projectAuth(sql, caller)),
+    },
   );
   const lastRun = Math.max(0, ...automations.map((row) => row.lastRunAt));
   return {

@@ -1,5 +1,6 @@
 import type { Sql, TransactionSql } from 'postgres';
 
+import { isAdminRole } from '../../auth/membership.ts';
 import {
   assertReadable,
   assertWritable,
@@ -12,7 +13,9 @@ import {
 import {
   assertAutomationName,
   AutomationError,
+  automationTombstone,
   bindingProjectIds,
+  listRuns,
 } from './store.ts';
 
 /**
@@ -82,6 +85,30 @@ export async function automationHidden(
   return bindings.length > 0 && !automationVisible(bindings, await readable());
 }
 
+/** When and by whom the automation was deleted, for who may learn of it: the
+ * delete took its installations with it, so that is who can read a run it
+ * left, and owners and admins. Null for everyone else, as for a name nobody
+ * deleted. What the actor can read is asked only when it decides. */
+export async function knownTombstone(
+  sql: Sql | TransactionSql,
+  args: {
+    organizationId: string;
+    name: string;
+    role: string;
+    readable: () => Promise<ReadonlySet<string>>;
+  },
+): Promise<{ deletedAt: number; deletedBy: string } | null> {
+  const { organizationId, name } = args;
+  const tombstone = await automationTombstone(sql, organizationId, name);
+  if (tombstone === null || isAdminRole(args.role)) return tombstone;
+  const runs = await listRuns(sql, organizationId, {
+    name,
+    visibleProjectIds: [...(await args.readable())],
+    limit: 1,
+  });
+  return runs.length > 0 ? tombstone : null;
+}
+
 /** Whether the actor may see a run: an organization run is visible to
  * every member, a project run needs read access to its project. */
 export async function canReadRun(
@@ -130,6 +157,15 @@ export async function runControlAccess(
   return 'ok';
 }
 
+/** The refusal of a save under a name the actor may not know more about. */
+export function nameTaken(name: string): AutomationError {
+  return new AutomationError(
+    'AUTOMATION_NAME_TAKEN',
+    `An automation named "${name}" already exists — pick a different name.`,
+    409,
+  );
+}
+
 /**
  * The `authorize` check of a save by someone who can read `readable`: a
  * version on top of an automation hidden from them would change it unseen,
@@ -149,10 +185,6 @@ export function refuseHiddenSave(args: {
     const name = assertAutomationName(args.name);
     const bindings = await bindingProjectIds(tx, args.organizationId, name);
     if (automationVisible(bindings, args.readable)) return;
-    throw new AutomationError(
-      'AUTOMATION_NAME_TAKEN',
-      `An automation named "${name}" already exists — pick a different name.`,
-      409,
-    );
+    throw nameTaken(name);
   };
 }
