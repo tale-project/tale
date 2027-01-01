@@ -69,7 +69,10 @@ export interface ScrubberOptions {
   /** Input byte cap before scanning. Defaults to 50 KB. */
   maxBytes?: number;
 
-  /** Per-pattern regex wall-clock budget in milliseconds. Default 50. */
+  /**
+   * Per-pattern regex wall-clock budget in milliseconds. Default 50. A
+   * message's only: `scrubDocument` scans under a limit of its own.
+   */
   perPatternBudgetMs?: number;
 }
 

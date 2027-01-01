@@ -13,16 +13,18 @@
  * spikes on phone-saturated payloads, so its pass is gated on input length
  * (32 KB) and cluster count (200) and cut off by a 40 ms wall-clock budget
  * — fail-open, with the sub-millisecond context regex as the remaining
- * net. Business-card `00`-prefixed international numbers (`0049 30 …`) are
- * converted to `+` form for the scan through a position map that
- * translates libphonenumber's offsets back to the original text; the
- * conversion only fires at a string start or after a non-digit, never
+ * net. Those gates are a message's: a document scan (`PiiScan`) runs the
+ * pass over every window, whose size bounds the work, and reports the one
+ * it did not finish. Business-card `00`-prefixed international numbers
+ * (`0049 30 …`) are converted to `+` form for the scan through a position
+ * map that translates libphonenumber's offsets back to the original text;
+ * the conversion only fires at a string start or after a non-digit, never
  * inside a number body.
  */
 
-import { findPhoneNumbersInText } from 'libphonenumber-js/min';
+import { searchPhoneNumbersInText } from 'libphonenumber-js/min';
 
-import type { PiiMatchSpan, PiiPattern } from '../core/types';
+import type { PiiMatchSpan, PiiPattern, PiiScan } from '../core/types';
 import type { LocaleConfig } from '../schema';
 import { composeKeywordAlternation } from './keywords';
 import type { NativePatternBuilder } from './native';
@@ -119,19 +121,21 @@ function composePhoneContextRegex(
 export const buildPhonePattern: NativePatternBuilder = (file) => (locales) => {
   const contextRegex = composePhoneContextRegex(locales);
 
-  const detect = (text: string): PiiMatchSpan[] => {
+  const detect = (text: string, scan?: PiiScan): PiiMatchSpan[] => {
     const out: PiiMatchSpan[] = [];
 
-    // libphonenumber pass, gated on size and cluster count.
-    const tooLarge = text.length > PHONE_LIBPHONE_MAX_LEN;
-    const clusterCount = countMatches(PHONE_CLUSTER_RE, text);
-    const tooMany = clusterCount > PHONE_LIBPHONE_MAX_CLUSTERS;
+    // libphonenumber pass, gated on size and cluster count for a message.
+    const gatedOut =
+      scan === undefined &&
+      (text.length > PHONE_LIBPHONE_MAX_LEN ||
+        countMatches(PHONE_CLUSTER_RE, text) > PHONE_LIBPHONE_MAX_CLUSTERS);
 
-    if (!tooLarge && !tooMany) {
+    if (!gatedOut) {
+      const budgetMs = scan?.budgetMs ?? PHONE_LIBPHONE_BUDGET_MS;
       const { converted, mapToOrig } = buildPhonePosMap(text);
       const start = Date.now();
       try {
-        for (const n of findPhoneNumbersInText(converted)) {
+        for (const n of searchPhoneNumbersInText(converted)) {
           const origStart = mapToOrig(n.startsAt);
           const origEnd = mapToOrig(n.endsAt);
           out.push({
@@ -139,10 +143,11 @@ export const buildPhonePattern: NativePatternBuilder = (file) => (locales) => {
             end: origEnd,
             matchedText: text.slice(origStart, origEnd),
           });
-          if (Date.now() - start > PHONE_LIBPHONE_BUDGET_MS) {
+          if (Date.now() - start > budgetMs) {
             console.debug(
               '[pii] libphonenumber-js exceeded budget, partial result',
             );
+            scan?.onIncomplete();
             break;
           }
         }
@@ -150,6 +155,7 @@ export const buildPhonePattern: NativePatternBuilder = (file) => (locales) => {
         console.debug(
           `[pii] libphonenumber-js threw: ${err instanceof Error ? err.name : 'unknown'}`,
         );
+        scan?.onIncomplete();
       }
     }
 

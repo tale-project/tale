@@ -34,6 +34,19 @@ export interface PiiMatch {
 }
 
 /**
+ * A scan that must cover its text whole: a document window bound for the
+ * index, where a partial match set would store what the policy keeps out
+ * and would differ from run to run. A scan without one is a chat message's
+ * and keeps the tight fail-open limits.
+ */
+export interface PiiScan {
+  /** Safety stop per pattern, far above what any window needs. */
+  readonly budgetMs: number;
+  /** Called when a pattern stopped or failed before the end of the text. */
+  readonly onIncomplete: () => void;
+}
+
+/**
  * A runtime pattern, discriminated so no value can carry both `regex` and
  * `detect`:
  *
@@ -43,7 +56,8 @@ export interface PiiMatch {
  *    classes pure regex cannot.
  *  - `PiiPatternDetect`: function shape for libraries with their own
  *    scanner (libphonenumber). Owns its own performance contract, so the
- *    regex budget does not apply.
+ *    regex budget does not apply; given a `PiiScan` it drops every limit of
+ *    its own but that scan's and reports a text it did not finish.
  *
  * `regex` stays optional on the regex variant so the detector's defensive
  * log-and-skip branch narrows cleanly; the discriminator is `detect`, not
@@ -60,7 +74,7 @@ export interface PiiPatternRegex {
 
 export interface PiiPatternDetect {
   readonly name: string;
-  readonly detect: (text: string) => PiiMatchSpan[];
+  readonly detect: (text: string, scan?: PiiScan) => PiiMatchSpan[];
   readonly replacement: string;
   readonly regex?: never;
   readonly validate?: never;

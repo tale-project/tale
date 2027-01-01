@@ -9,7 +9,7 @@
  * halves rather than returned.
  */
 
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   MAX_MESSAGE_BYTES,
@@ -414,5 +414,124 @@ describe('scrubDocument aggregation', () => {
     });
     const o = scrubDocument(scrubber, 'one two', { windowBytes: 16 });
     expect(o).toEqual(blocked(['email'], 1));
+  });
+});
+
+describe('scrubDocument on a slow machine', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  /** A clock that moves `stepMs` on every reading, whatever the work. */
+  function clockAdvancing(stepMs: number): void {
+    let now = 1_000_000;
+    vi.spyOn(Date, 'now').mockImplementation(() => (now += stepMs));
+  }
+
+  const DATES = Array.from(
+    { length: 900 },
+    (_, i) => `Entry ${i}: born ${(i % 28) + 1} March 1974, mail u${i}@ex.com`,
+  ).join('\n');
+  const scrubber = createScrubber({
+    mode: 'mask',
+    registry: REGISTRY,
+    patterns: { email: true, dateOfBirth: { locales: ['en-US'] } },
+  });
+
+  it('masks the same text whatever the clock says', () => {
+    const calm = scrubDocument(scrubber, DATES);
+    clockAdvancing(60); // past the 50 ms message budget at every reading
+    const slow = scrubDocument(scrubber, DATES);
+    expect(slow).toEqual(calm);
+    expect(slow.kind).toBe('modified');
+    if (slow.kind !== 'modified') return;
+    expect(slow.text).not.toContain('March 1974');
+    expect(slow.text).not.toContain('@ex.com');
+  });
+
+  it('does not apply the message budget of the scrubber', () => {
+    const tiny = createScrubber({
+      mode: 'mask',
+      registry: REGISTRY,
+      patterns: { email: true },
+      perPatternBudgetMs: 1,
+    });
+    clockAdvancing(5);
+    const o = scrubDocument(tiny, DATES);
+    expect(o.kind === 'modified' && o.matchCount).toBe(900);
+  });
+
+  it('masks every phone number of a window, past the message gates', () => {
+    const phones = createScrubber({
+      mode: 'mask',
+      registry: REGISTRY,
+      patterns: { phone: true },
+    });
+    const list = Array.from(
+      { length: 600 },
+      (_, i) => `Row ${i}: +49 30 ${12_345_000 + i}`,
+    ).join('\n');
+    // Past the 40 ms message budget within a few numbers, short of the
+    // safety stop over a whole window of them.
+    clockAdvancing(10);
+    const o = scrubDocument(phones, list);
+    expect(o.kind).toBe('modified');
+    if (o.kind !== 'modified') return;
+    expect(o.matchCount).toBe(600);
+    expect(o.text).not.toContain('+49');
+  });
+
+  it('is a step error, never a partial text, once the safety stop is hit', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    clockAdvancing(5);
+    expect(scrubDocument(scrubber, DATES, { budgetMs: 1 })).toEqual({
+      kind: 'step_error',
+      filterName: 'pii',
+      reason: 'incomplete: a window could not be scanned whole',
+    });
+  });
+
+  it('is a step error when a pattern throws', () => {
+    const fail = (): never => {
+      throw new Error('broken');
+    };
+    const broken: PiiPattern[] = [
+      { name: 'x', detect: fail, replacement: '[X]' },
+      { name: 'x', regex: /born/g, validate: fail, replacement: '[X]' },
+    ];
+    for (const pattern of broken) {
+      const registry = PatternRegistry.fromDefaults().add('broken', () => [
+        pattern,
+      ]);
+      const o = scrubDocument(
+        createScrubber({ mode: 'mask', registry, patterns: { broken: true } }),
+        'born today',
+      );
+      expect(o.kind).toBe('step_error');
+    }
+  });
+
+  it('still blocks on a value behind a part it could not scan', () => {
+    const registry = PatternRegistry.fromDefaults().add('broken', () => [
+      {
+        name: 'broken',
+        detect: (text) => {
+          if (text.includes('FIRST')) throw new Error('broken');
+          return [];
+        },
+        replacement: '[X]',
+      },
+    ]);
+    const strict = createScrubber({
+      mode: 'block',
+      registry,
+      patterns: { broken: true, creditCard: true },
+    });
+    expect(scrubDocument(strict, longText('FIRST', 'clean')).kind).toBe(
+      'step_error',
+    );
+    expect(scrubDocument(strict, longText('FIRST', CARD))).toEqual(
+      blocked(['creditCard'], 1),
+    );
   });
 });

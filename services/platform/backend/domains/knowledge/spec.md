@@ -183,6 +183,9 @@ index. In **Block** mode a document with a detected value is refused: its status
 with the code `pii_blocked`, and the reason names the kind of data, not the value. With PII
 protection off, text is indexed as it is.
 
+The same file under the same policy gives the same masked text on every attempt, however busy
+the machine is, so an interrupted document goes on from the passages already stored.
+
 A document the protection cannot scan is not indexed, in any mode: when the protection cannot
 be started for the policy, or when a part of the document (its text, its title or its stored
 name) cannot be scanned whole. Its status is Failed with the code `pii_scan_failed`, and the

@@ -71,6 +71,25 @@ export function clampMessage(
   };
 }
 
+/**
+ * The engine's own copy of each pattern, kept as long as the pattern is. V8
+ * drops the compiled code of a RegExp nobody holds at a garbage collection,
+ * so a copy per call paid the compilation again and again: over 150 ms for
+ * the largest address pattern, three times the budget, against 3 ms of
+ * scanning.
+ */
+const localCopies = new WeakMap<RegExp, RegExp>();
+
+function localCopyOf(regex: RegExp): RegExp {
+  let copy = localCopies.get(regex);
+  if (copy === undefined) {
+    copy = new RegExp(regex.source, regex.flags);
+    localCopies.set(regex, copy);
+  }
+  copy.lastIndex = 0;
+  return copy;
+}
+
 export interface BudgetedMatch {
   index: number;
   length: number;
@@ -82,15 +101,16 @@ export interface BudgetedMatch {
  * exhaustion the matches collected so far are returned and a warning is
  * logged — fail-open by design (for PII scrubbing a partial match set
  * beats a hung guardrail); this function never throws for input reasons.
+ * A caller that may not use a partial set passes `onExhausted`.
  *
  * Contract:
  *  - `regex` must carry the `g` flag (otherwise `exec` re-matches the same
  *    span forever) — a missing flag is a programmer error and throws.
- *  - The regex is cloned locally: a `g` regex keeps mutable `lastIndex`
- *    state on the object, and the registry hands the same compiled
- *    instance to every scrub, so concurrent callers would otherwise race
- *    on it (skipped ranges, re-scans, missed PII). V8 caches compilation
- *    on (source, flags), so the clone is cheap.
+ *  - The loop runs on a copy of the regex: a `g` regex keeps mutable
+ *    `lastIndex` state on the object, and the caller's must neither steer
+ *    the scan nor be moved by it. The copy is kept and rewound per call;
+ *    the loop is synchronous and calls nothing that scans, so two calls
+ *    never share it.
  *  - Zero-length matches advance `lastIndex` by one to avoid an infinite
  *    loop on lookarounds and anchors.
  *  - A misconfigured budget (NaN, Infinity, <= 0) falls back to the
@@ -104,6 +124,7 @@ export function execWithBudget(
   regex: RegExp,
   text: string,
   budgetMs: number = REGEX_EXEC_BUDGET_MS,
+  onExhausted?: () => void,
 ): BudgetedMatch[] {
   if (!regex.global) {
     throw new Error('[pii] execWithBudget requires a regex with the g flag');
@@ -114,7 +135,7 @@ export function execWithBudget(
 
   const matches: BudgetedMatch[] = [];
   const start = Date.now();
-  const local = new RegExp(regex.source, regex.flags);
+  const local = localCopyOf(regex);
 
   let match: RegExpExecArray | null;
   let iterations = 0;
@@ -129,6 +150,7 @@ export function execWithBudget(
       console.warn(
         `[pii] regex exec budget ${effectiveBudget}ms exceeded for pattern ${regex.source.slice(0, 60)}`,
       );
+      onExhausted?.();
       break;
     }
     if (match[0].length === 0) {
