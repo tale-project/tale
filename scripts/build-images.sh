@@ -6,6 +6,10 @@
 #   bun run docker:check web sandbox-runtime:daemon-build   # these: an image, or one stage of it
 #   bun run docker:check --no-cache                         # download and build everything again
 #
+# PACKAGES_FROM names a server on this machine that has the npm packages, as the runners' machines do. Without it they
+# come from npm. The install writes that address into the lock file inside the image: right for these, which nobody
+# keeps, and for no others.
+#
 # JOBS says how many are built at once (2). One that fails gets a second try, for what a registry's bad minute broke;
 # it goes on from the steps that are done. Docker's build cache keeps the steps, as after any build.
 set -euo pipefail
@@ -18,6 +22,8 @@ if [ "${1:-}" = --one ]; then
   trap 'rm -f "$log"' EXIT
   build=(docker buildx build --progress=plain --output=type=cacheonly --file "services/$service/Dockerfile")
   if [ "$target" != "$service" ]; then build+=(--target "${target#*:}"); fi
+  # The steps reach that server only on the machine's own network.
+  if [ -n "${PACKAGES_FROM:-}" ]; then build+=(--network=host --build-arg "BUN_CONFIG_REGISTRY=$PACKAGES_FROM"); fi
   if "${build[@]}" ${NO_CACHE:+--no-cache} . > "$log" 2>&1; then
     echo "$target: built in $SECONDS s"
   elif echo "$target: failed after $SECONDS s, once more" && "${build[@]}" . > "$log" 2>&1; then

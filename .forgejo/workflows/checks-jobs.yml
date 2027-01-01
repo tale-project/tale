@@ -801,9 +801,22 @@ jobs:
             !/design/sources/**/*.png
           sparse-checkout-cone-mode: false
 
-      # Docker Hub limits what one address may fetch without a login, and the machines of the lane share one. Google's
-      # public mirror has its images, as for a release (.github/workflows/release.yml); what it lacks comes from there.
+      # A machine's own image can hold the steps of these images already, made by Docker's own builder, and says so.
+      # That builder then does only what this commit changed, and an install inside it takes the packages from the
+      # machine, as the jobs' own set-up does.
+      - name: Look for the steps in the machine
+        id: kept
+        run: |
+          if grep -s '^images-from=' /etc/tale-b0-image; then
+            echo 'here=true' >> "$GITHUB_OUTPUT"
+            echo "PACKAGES_FROM=$(sed -n 's/^registry = "\(.*\)"$/\1/p' ~/.bunfig.toml)" >> "$GITHUB_ENV"
+          fi
+
+      # Without them, a builder for this job. Docker Hub limits what one address may fetch without a login, and the
+      # machines of the lane share one. Google's public mirror has its images, as for a release
+      # (.github/workflows/release.yml); what it lacks comes from there.
       - name: Setup Docker builder
+        if: steps.kept.outputs.here != 'true'
         uses: docker/setup-buildx-action@4d04d5d9486b7bd6fa91e7baf45bbb4f8b9deedd # v4.0.0
         with:
           cleanup: false

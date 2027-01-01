@@ -34,6 +34,12 @@ WORKDIR /app
 # ============================================================================
 FROM bun-base AS workspace-deps
 
+# Ahead of the manifests: a changed one of those, several a day, leaves it alone.
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    --mount=type=cache,target=/var/lib/apt,sharing=locked \
+    apt-get -o Acquire::Retries=3 update \
+    && apt-get install -y --no-install-recommends python3 make g++
+
 COPY package.json bun.lock bunfig.toml ./
 # The root package.json's `patchedDependencies` (patches/README.md): `bun install`
 # refuses to run without the patch files, and they must reach the installed packages.
@@ -54,11 +60,10 @@ COPY tools/cli/package.json ./tools/cli/
 COPY tools/plop/package.json ./tools/plop/
 COPY tools/opengrep/package.json ./tools/opengrep/
 
-RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
-    --mount=type=cache,target=/var/lib/apt,sharing=locked \
-    apt-get -o Acquire::Retries=3 update \
-    && apt-get install -y --no-install-recommends python3 make g++ \
-    && HUSKY=0 bun install
+# Where `bun install` asks for packages. A machine that holds them serves them
+# itself (scripts/build-images.sh); the lock file checks each, wherever it is from.
+ARG BUN_CONFIG_REGISTRY=https://registry.npmjs.org/
+RUN HUSKY=0 bun install
 
 # ============================================================================
 # Stage 2: Builder
@@ -243,6 +248,7 @@ WORKDIR /tmp/workspace
 # `|| true`s stay inside the braces — sh groups && and || left to right, and
 # an unbraced `|| true` would swallow a failed install too, shipping the
 # builder's dev node_modules instead.
+ARG BUN_CONFIG_REGISTRY=https://registry.npmjs.org/
 RUN HUSKY=0 bun install --production \
     && rm -rf /app/node_modules \
     && mv /tmp/workspace/node_modules /app/node_modules \

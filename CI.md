@@ -1023,6 +1023,10 @@ job that has the whole tree. A pull request builds all but two in Checks. Of the
 builds the stages with our sources, because the rest is some 2 GB of downloads, and the database's image
 is built and started by Backend integration (below). From an empty cache that took 257 seconds on a builder as
 big as the job's machine, with 2.5 GB of downloads, 4.2 GiB of memory and 16 GB of disk (December 2026).
+A runner's machine can hold the steps and the npm packages already, and then the job uses them: with a
+changed manifest and a changed source file the two heaviest images took 53 seconds and 8 MB (January 2027).
+That holds while the steps stand in the order of how seldom they change: Debian's packages, the manifests,
+`bun install`, the sources.
 Every night at 01:00 UTC `images.yml` builds all of them complete and without a cache, because a
 download can break an image without a change of ours. A new service or stage goes on the list in
 `checks-jobs.yml`, or into `tools/cli/scripts/image-builds.test.ts` with the reason why it can wait for the

@@ -126,6 +126,8 @@ const workflowSchema = z.object({
       steps: z
         .array(
           z.object({
+            id: z.string().optional(),
+            if: z.string().optional(),
             uses: z.string().optional(),
             run: z.string().optional(),
             with: z.record(z.string(), z.unknown()).optional(),
@@ -140,8 +142,8 @@ const jobsOf = (file: string) =>
 
 /** The arguments a job gives the script. */
 function argumentsOf(file: string, job: string): string[] {
-  const commands = (jobsOf(file)[job]?.steps ?? []).flatMap(
-    ({ run }) => run ?? [],
+  const commands = (jobsOf(file)[job]?.steps ?? []).flatMap(({ run }) =>
+    run?.includes('scripts/build-images.sh') ? run : [],
   );
   expect(commands).toHaveLength(1);
   const [shell, script, ...args] = (commands[0] ?? '').trim().split(/\s+/);
@@ -216,6 +218,66 @@ describe('what is built before a release', () => {
       );
     },
   );
+
+  test('a pull request uses what its machine holds, and the night never does', async () => {
+    const builder = (file: string) =>
+      jobsOf(file).images?.steps.find(({ uses }) =>
+        uses?.startsWith('docker/setup-buildx-action@'),
+      );
+    expect(builder('checks-jobs.yml')?.if).toBe(
+      "steps.kept.outputs.here != 'true'",
+    );
+    expect(builder('images.yml')?.if).toBeUndefined();
+
+    const look =
+      jobsOf('checks-jobs.yml').images?.steps.find(({ id }) => id === 'kept')
+        ?.run ?? '';
+    const home = mkdtempSync(join(tmpdir(), 'tale-kept-steps-'));
+    try {
+      const written = (name: string) => readFileSync(join(home, name), 'utf8');
+      /** What the step says of a machine whose record has these lines. */
+      const say = async (record?: string) => {
+        for (const name of ['output', 'env'])
+          writeFileSync(join(home, name), '');
+        if (record !== undefined) writeFileSync(join(home, 'record'), record);
+        const child = Bun.spawn(
+          [
+            'bash',
+            '-eo',
+            'pipefail',
+            '-c',
+            look.replace('/etc/tale-b0-image', join(home, 'record')),
+          ],
+          {
+            env: {
+              PATH: process.env.PATH,
+              HOME: home,
+              GITHUB_OUTPUT: join(home, 'output'),
+              GITHUB_ENV: join(home, 'env'),
+            },
+            stderr: 'pipe',
+          },
+        );
+        expect(await child.stderr.text()).toBe('');
+        expect(await child.exited).toBe(0);
+        return [written('output'), written('env')];
+      };
+      expect(await say(), 'a runner that is no such machine').toEqual(['', '']);
+      expect(await say('swap=8 GiB\n'), 'a machine without them').toEqual([
+        '',
+        '',
+      ]);
+      writeFileSync(
+        join(home, '.bunfig.toml'),
+        '# B0\n[install]\nregistry = "http://127.0.0.1:4873/"\n',
+      );
+      expect(
+        await say('images-from=tale c0ffee of 2027-01-15T06:00:00+00:00\n'),
+      ).toEqual(['here=true\n', 'PACKAGES_FROM=http://127.0.0.1:4873/\n']);
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('the packages of the workspace', () => {
@@ -249,6 +311,33 @@ describe('the packages of the workspace', () => {
       'these are no single files',
     ).toEqual([]);
   });
+
+  // A manifest changes on most days. Whatever stands behind it in the stage is
+  // done again each time, and on a pull request that was 2.5 GB of downloads.
+  test.each([...sharing, 'platform'])(
+    '%s installs them behind what changes less, from where it is told to',
+    (service) => {
+      const stages = stagesOf(service);
+      const steps =
+        stages.find(({ name }) => name === 'workspace-deps')?.instructions ??
+        [];
+      const first = (start: RegExp) =>
+        steps.findIndex((step) => start.test(step));
+      expect(first(/^RUN .*apt-get install/)).toBeGreaterThanOrEqual(0);
+      expect(first(/^RUN .*apt-get install/)).toBeLessThan(
+        first(/^COPY package\.json/),
+      );
+      // The build argument is the variable that `bun install` reads.
+      const installs = stages.flatMap(({ instructions }) =>
+        instructions.flatMap((step, index) =>
+          /^RUN .*\bbun install\b/.test(step) ? [instructions[index - 1]] : [],
+        ),
+      );
+      expect(new Set(installs)).toEqual(
+        new Set(['ARG BUN_CONFIG_REGISTRY=https://registry.npmjs.org/']),
+      );
+    },
+  );
 });
 
 describe("a service's own docker:build", () => {
@@ -291,7 +380,11 @@ describe('scripts/build-images.sh', () => {
   });
 
   /** Runs it with a stand-in for Docker that fails as told. */
-  async function build(args: string[], fails = 'false') {
+  async function build(
+    args: string[],
+    fails = 'false',
+    given: Record<string, string> = {},
+  ) {
     const calls = join(directory, 'calls');
     writeFileSync(
       join(directory, 'docker'),
@@ -308,6 +401,7 @@ if ${fails}; then exit 1; fi
         PATH: `${directory}:${process.env.PATH}`,
         TMPDIR: directory,
         JOBS: '4',
+        ...given,
       },
       stdout: 'pipe',
       stderr: 'pipe',
@@ -337,6 +431,17 @@ if ${fails}; then exit 1; fi
     );
     for (const service of services)
       expect(stdout).toMatch(new RegExp(`^${service}: built in \\d+ s$`, 'm'));
+  });
+
+  test('lets the steps ask a server of this machine for the npm packages', async () => {
+    const from = 'http://127.0.0.1:4873/';
+    const { calls, exitCode } = await build(['web'], 'false', {
+      PACKAGES_FROM: from,
+    });
+    expect(exitCode).toBe(0);
+    expect(calls).toEqual([
+      buildOf('web', ` --network=host --build-arg BUN_CONFIG_REGISTRY=${from}`),
+    ]);
   });
 
   test('builds an image, or one stage of it, by name', async () => {
