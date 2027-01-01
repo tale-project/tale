@@ -225,7 +225,7 @@ const TOOL_DESCRIPTIONS: Record<string, string> = {
     'A manager pages in_review to discover all captured owners, including ' +
     'deleted agents; task_get gives the current blocker and exact evidence.',
   task_get:
-    'Read one task in full — description, labels (its label names as the ' +
+    'Read one task in full — priority and assignee, labels (its label names as the ' +
     'project spells them, sorted, [] when it has none), project, subtasks ' +
     'and blockers ' +
     '(blockedBy, each with its taskId; one archived unfinished reads ' +
@@ -237,7 +237,15 @@ const TOOL_DESCRIPTIONS: Record<string, string> = {
     'Args: {taskId: string, ' +
     'commentLimit?: number (≤ 50, default 20), commentCursor?: string, ' +
     'runLimit?: number (≤ 20, default 5), runCursor?: string, ' +
-    'reviewFileCursor?: string}. For a compact run observation use only ' +
+    'reviewFileCursor?: string, includeInstructions?: boolean}. ' +
+    'The answer names first what a decision needs and last the long texts: ' +
+    'description is a field of its own near the end. task.priority, ' +
+    'task.assigneeType and task.assigneeId are null when nothing is set; ' +
+    'task.commentCount counts the whole discussion. Your turn on a task ' +
+    'opens with the instructions of its project, so a task run’s read leaves ' +
+    'them out: project.instructionsOmitted says how long they are, and ' +
+    'includeInstructions: true reads them — once is enough, every task of a ' +
+    'project carries the same. For a compact run observation use only ' +
     '{taskId, view: "occupancy", requestedRunId?: string}: no paging arguments. ' +
     'Require output.view "occupancy" to confirm support; an older full reply ' +
     'does not bind the requested run. It returns currentRun (newest) and, ' +

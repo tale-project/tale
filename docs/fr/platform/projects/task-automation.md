@@ -106,7 +106,9 @@ Un passage peut durer plus longtemps qu’une exécution. Avant la fin de son ex
 - `retryPending: true` signifie qu’une nouvelle tentative automatique reste prévue pour la dernière exécution en échec et que son quota de tentatives le permet. Laisse Tale s’en charger. `false` signifie qu’aucune tentative n’est en attente pour cette exécution ; si le champ manque sur une ancienne plateforme, cet état est inconnu. Il ne donne ni l’heure de réinitialisation du fournisseur ni l’autorisation de relancer : relis d’abord la tâche, son responsable, ses exécutions et sa revue, puis respecte l’attente du fournisseur et tout `retryAfter` renvoyé lors d’un refus de démarrage.
 - Un `workflowRun` qui attend une question (`ask`) ou une approbation (`approval`) attend une personne. Une `pendingReview` désigne son relecteur humain ou agent ; le coordinateur lui laisse la décision, sauf s’il est lui-même le relecteur indépendant désigné et dispose de la permission requise.
 
-La réponse ne contient ni transcriptions, ni textes d’erreur, ni résultats, et rien qui vienne d’un autre projet.
+La réponse ne contient ni transcriptions, ni textes d’erreur, ni résultats, et rien qui vienne d’un autre projet. Elle commence par ce qu’il faut pour décider : le titre, le statut, la priorité et l’assignation, les tâches liées et les commentaires les plus récents. La description vient vers la fin.
+
+Un agent qui travaille sur une tâche connaît déjà les instructions de son projet, et chaque tâche d’un projet les répéterait : ses lectures les laissent donc de côté, et `project.instructionsOmitted` en indique la longueur. Pour les lire, par exemple une fois pour le tableau d’un autre projet qu’il dessert, l’agent passe `includeInstructions: true`. Une étape d’agent d’une automatisation les reçoit à chaque lecture, car son exécution ne commence pas par elles.
 
 ### Associer ce qu’une tâche attend {#link-blockers}
 

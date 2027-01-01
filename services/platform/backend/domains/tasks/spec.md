@@ -1108,6 +1108,21 @@ leaves out the rest of the task.
   lists the To do column → the task reads `labels: ["hold", "Needs-human"]`, and so does its full
   read. The Coder is started on it → its brief reads "Labels: hold, Needs-human".
 
+### TASK-R111 · An agent's full read of a task names what it decides on first
+
+A task an agent reads in full (`task_get`) opens with its title, status, priority and assignee, the
+tasks it is linked to and its newest comments; the description comes near the end. Priority and
+assignee are named even when nothing is set, so an agent that changes them can state what it read,
+and the number of comments is the whole discussion's. The instructions of the task's project are
+left out of a task run's read, with how long they are and how to ask for them: its turn opened with
+its own project's (`TASK-R49`), and every task of a project would repeat the same. An automation's
+agent step, whose turn carries no project's instructions, still reads them with the task.
+
+- **Example**: The Fleet project's instructions are 12,000 characters long, and its manager reads 40
+  tasks in one run → each answer holds the task and its newest comments, and says that 12,000
+  characters of instructions were left out. Before it decides on a task of Billing, it asks for
+  Billing's once.
+
 ## Runs that need no workspace
 
 The organization's standard agent works a task with what a chat reply has: the model, the

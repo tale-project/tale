@@ -1038,10 +1038,12 @@ export function chatShimHandlers(sql: Sql): ShimHandlers {
           startDate: number | null;
           repeat: unknown;
           labelIds: string[] | null;
+          commentCount: number;
         })[]
       >`
         SELECT id AS "_id", title, description, number, status, priority,
-               project_id AS "projectId",
+               assignee_type AS "assigneeType", assignee_id AS "assigneeId",
+               comment_count AS "commentCount", project_id AS "projectId",
                discussion_thread_id AS "discussionThreadId",
                start_date_ms::float8 AS "startDate",
                due_date_ms::float8 AS "dueDate", repeat_rule AS "repeat",
@@ -1127,6 +1129,12 @@ export function chatShimHandlers(sql: Sql): ShimHandlers {
           _id: task._id,
           title: task.title,
           status: task.status,
+          // Named even when nothing is set: an agent that changes one states
+          // the value it read, and a field left out reads as unknown.
+          priority: task.priority ?? null,
+          assigneeType: task.assigneeType ?? null,
+          assigneeId: task.assigneeId ?? null,
+          commentCount: task.commentCount,
           ...(task.number != null ? { number: task.number } : {}),
           ...(task.description != null
             ? { description: relabelTaskMentions(task.description, names) }

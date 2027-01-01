@@ -308,6 +308,10 @@ describe("chat shim 'tasks/internal_queries:getTaskContextForAgent' — ids and 
             status: 'todo',
             projectId: 'p-1',
             discussionThreadId: 'thread-1',
+            priority: null,
+            assigneeType: 'agent',
+            assigneeId: 'agent-1',
+            commentCount: 100,
           },
         ]);
       }
@@ -381,6 +385,15 @@ describe("chat shim 'tasks/internal_queries:getTaskContextForAgent' — ids and 
       commentLimit: 10,
       commentsBefore: 111,
     })) as Record<string, unknown>;
+
+    // What a change of the task expects, an unset value named as such, and
+    // the whole discussion's count [TASK-R111].
+    expect(read.task).toMatchObject({
+      priority: null,
+      assigneeType: 'agent',
+      assigneeId: 'agent-1',
+      commentCount: 100,
+    });
 
     const subtasks = read.subtasks as Record<string, unknown>[];
     expect(subtasks).toHaveLength(50);

@@ -250,6 +250,41 @@ export async function checkAgentTaskMetadata(
       `status=${String(changed.status)} activity=${trail.length} audits=${audit.length} hints=${changedCounts?.hints}`,
     );
 
+    // What a manager is told to do: read the task, then name what it read.
+    for (const [what, id, expected] of [
+      ['nothing set', await task('Unset'), { priority: null, assignee: null }],
+      [
+        'both set',
+        target,
+        { priority: 'p1', assignee: { type: 'agent', id: worker } },
+      ],
+    ] as const) {
+      const seen = output(
+        await dispatch(issuer.token, { taskId: id }, 'task_get'),
+      );
+      const read = isRecord(seen.task) ? seen.task : {};
+      const built = {
+        priority: read.priority,
+        assignee:
+          read.assigneeId === null
+            ? null
+            : { type: read.assigneeType, id: read.assigneeId },
+      };
+      const same = await dispatch(issuer.token, {
+        taskId: id,
+        priority: built.priority,
+        agentId: read.assigneeId,
+        expected: built,
+      });
+      record(
+        `metadata: an expectation built from task_get's priority and assignee is accepted, ${what} [TASK-R111]`,
+        JSON.stringify(built) === JSON.stringify(expected) &&
+          same.status === 'ok' &&
+          output(same).changed === false,
+        `read=${JSON.stringify(built)} answer=${JSON.stringify(same)}`,
+      );
+    }
+
     const matching = {
       taskId: target,
       priority: 'p1',

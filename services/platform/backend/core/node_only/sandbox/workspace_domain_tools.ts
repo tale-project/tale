@@ -192,9 +192,8 @@ type ProjectLabel = { name: string; key?: string };
 
 /** The compact task shape the list/read tools answer with — identity, board
  * position, the label names, the external-sync key, and the schedule and
- * repeat rule when the row carries them; `description` only on `task_get`,
- * how many unfinished tasks it waits for only on `task_find`, since `task_get`
- * names them. */
+ * repeat rule when the row carries them; how many unfinished tasks it waits
+ * for only on `task_find`, since `task_get` names them. */
 function compactTask(
   task: Doc<'tasks'> & { pendingReview?: PendingReviewIdentity | null },
   project?: ProjectLabel | null,
@@ -263,6 +262,32 @@ function compactTask(
     // "dueDate"` when the next task also comes on the due date): closing a
     // repeating task creates its next one.
     ...(isRecord(task.repeat) ? { repeat: task.repeat } : {}),
+  };
+}
+
+/**
+ * What `task_get` says of the task's project. Its instructions are the same
+ * for every task of the board and can outweigh the rest of the answer many
+ * times over, so an agent that reads one task after the other would fill its
+ * context with copies of them: unless they are wanted, one short field says
+ * how long they are and how to read them.
+ */
+function projectOfTask(
+  project: (ProjectLabel & { instructions?: string }) | null,
+  withInstructions: boolean,
+): Record<string, unknown> | null {
+  if (project === null) return null;
+  const { instructions, ...named } = project;
+  if (instructions === undefined || instructions === '') return named;
+  return {
+    ...named,
+    ...(withInstructions
+      ? { instructions }
+      : {
+          instructionsOmitted:
+            `${instructions.length} characters; pass includeInstructions: ` +
+            'true to read them',
+        }),
   };
 }
 
@@ -1257,6 +1282,7 @@ export async function runTaskTool(
             'runLimit',
             'runCursor',
             'reviewFileCursor',
+            'includeInstructions',
           ].some((key) => callArgs[key] !== undefined))
       ) {
         return {
@@ -1469,20 +1495,18 @@ export async function runTaskTool(
         }
       }
       const oldestRun = work.agentRuns.at(-1);
+      // A project agent's task run opens with the instructions of its project
+      // (`domains/tasks/run-instructions.ts`); an automation's agent step is
+      // handed none with its turn, so its reads keep them.
+      const withInstructions =
+        readBoolean(callArgs.includeInstructions) ??
+        args.session?.taskRunExecId === undefined;
+      // What a decision needs comes first and the long texts last: an agent
+      // that reads many tasks keeps the head of an old answer longest.
       return {
         status: 'ok',
         output: {
-          task: {
-            ...compactTask(context.task, context.project),
-            ...(context.task.description !== undefined
-              ? { description: context.task.description }
-              : {}),
-          },
-          project: context.project,
-          subtasks: context.subtasks,
-          ...(context.subtasksTruncated === true
-            ? { subtasksTruncated: true }
-            : {}),
+          task: compactTask(context.task, context.project),
           blockedBy: context.blockedBy,
           ...(context.blockedByTruncated === true
             ? { blockedByTruncated: true }
@@ -1502,6 +1526,10 @@ export async function runTaskTool(
                 )
               : undefined,
           ),
+          pendingReview: pendingReviewView(work.pendingReview),
+          reviewDecision: work.reviewDecision ?? null,
+          reviewDelegation: work.reviewDelegation ?? null,
+          workflowRun: workflowRunView(work.workflowRun),
           agentRuns: work.agentRuns.map(agentRunView),
           agentRunsPage: pageOf(
             work.agentRunsHasMore && oldestRun !== undefined
@@ -1512,11 +1540,15 @@ export async function runTaskTool(
                 )
               : undefined,
           ),
-          workflowRun: workflowRunView(work.workflowRun),
-          pendingReview: pendingReviewView(work.pendingReview),
-          reviewDecision: work.reviewDecision ?? null,
-          reviewDelegation: work.reviewDelegation ?? null,
+          subtasks: context.subtasks,
+          ...(context.subtasksTruncated === true
+            ? { subtasksTruncated: true }
+            : {}),
           reviewFiles,
+          ...(context.task.description !== undefined
+            ? { description: context.task.description }
+            : {}),
+          project: projectOfTask(context.project, withInstructions),
         },
       };
     }

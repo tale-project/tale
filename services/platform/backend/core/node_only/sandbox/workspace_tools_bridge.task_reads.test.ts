@@ -182,11 +182,16 @@ function createHarness(overrides: Partial<Harness> = {}) {
     runMutation: vi.fn(() => Promise.resolve(null)),
     runAction: vi.fn(),
   };
-  const call = (tool: string, callArgs: Record<string, unknown>) =>
+  /** `taskRun: false`: an automation's agent step, whose token names none. */
+  const call = (
+    tool: string,
+    callArgs: Record<string, unknown>,
+    { taskRun = true }: { taskRun?: boolean } = {},
+  ) =>
     dispatchWorkspaceToolImpl(ctx as never, {
       organizationId: 'org-1',
       sessionId: 'pa-agent-1',
-      taskRunExecId: 'exec-1',
+      ...(taskRun ? { taskRunExecId: 'exec-1' } : {}),
       tool,
       callArgs,
     }) as Promise<Record<string, unknown>>;
@@ -1452,9 +1457,7 @@ describe('task_get compact occupancy', () => {
       view: 'occupancy',
       requestedRunId: 'requested',
     });
-    expect((outputOf(full).task as Record<string, unknown>).description).toBe(
-      description,
-    );
+    expect(outputOf(full).description).toBe(description);
     expect(outputOf(full)).not.toHaveProperty('view');
     const fullBytes = Buffer.byteLength(JSON.stringify(full));
     const compactBytes = Buffer.byteLength(JSON.stringify(compact));
@@ -1468,6 +1471,139 @@ describe('task_get compact occupancy', () => {
       compactBytes,
       reduction: 1 - compactBytes / fullBytes,
     });
+  });
+});
+
+describe('what a full read of a task carries [TASK-R111]', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  const instructions = 'Every task names its customer. '.repeat(400);
+  const description = 'The importer drops the last row. '.repeat(45);
+  /** A task of a board with long instructions and sixty comments, of which
+   * the read hands out the newest as the real one does. */
+  const longBoard = (project: Record<string, unknown> | null) => ({
+    context: (args: Record<string, unknown>) => ({
+      task: {
+        _id: 't-0000',
+        number: 12,
+        title: 'Fix the importer',
+        status: 'todo',
+        projectId: 'p-1',
+        priority: null,
+        assigneeType: 'agent',
+        assigneeId: 'agent-impl',
+        commentCount: 60,
+        description,
+      },
+      project,
+      subtasks: [],
+      blockedBy: [{ taskId: 't-0001', title: 'Agree', status: 'todo' }],
+      blocks: [],
+      comments: Array.from({ length: 60 }, (_, index) => ({
+        commentId: `m-${index + 1}`,
+        authorType: 'user',
+        authorId: 'mia',
+        body: `Comment ${index + 1}: ${'still the last row. '.repeat(10)}`,
+        createdAt: 1_790_000_000_000 + index,
+      })).slice(-Number(args.commentLimit)),
+      commentsHasMore: true,
+      commentsNextBefore: 57,
+    }),
+  });
+  const fleet = { name: 'Fleet', key: 'FL', instructions };
+
+  it('leaves the project’s instructions out of a task run’s read, says how long they are, and stays short', async () => {
+    const { call } = createHarness(longBoard(fleet));
+    const result = await call('task_get', {
+      taskId: 't-0000',
+      commentLimit: 3,
+    });
+    const answer = JSON.stringify(result);
+    expect(instructions.length).toBeGreaterThan(12_000);
+    expect(answer).not.toContain('Every task names its customer.');
+    expect(outputOf(result).project).toEqual({
+      name: 'Fleet',
+      key: 'FL',
+      instructionsOmitted: `${instructions.length} characters; pass includeInstructions: true to read them`,
+    });
+    // The description, three comments and the frame around them.
+    expect(answer.length).toBeLessThan(description.length + 2_500);
+    expect(outputOf(result).comments).toHaveLength(3);
+  });
+
+  it('names what a decision needs first and the long texts last', async () => {
+    const { call } = createHarness(longBoard(fleet));
+    for (const args of [{}, { includeInstructions: true }]) {
+      const output = outputOf(
+        await call('task_get', { taskId: 't-0000', commentLimit: 3, ...args }),
+      );
+      expect(Object.keys(output).slice(0, 4)).toEqual([
+        'task',
+        'blockedBy',
+        'blocks',
+        'comments',
+      ]);
+      expect(Object.keys(output).slice(-2)).toEqual(['description', 'project']);
+      expect(output.task).not.toHaveProperty('description');
+    }
+  });
+
+  it('names priority and assignee even when nothing is set, and counts the whole discussion', async () => {
+    const { call } = createHarness(longBoard(fleet));
+    const { task } = outputOf(
+      await call('task_get', { taskId: 't-0000', commentLimit: 3 }),
+    );
+    expect(task).toMatchObject({
+      title: 'Fix the importer',
+      status: 'todo',
+      priority: null,
+      assigneeType: 'agent',
+      assigneeId: 'agent-impl',
+      commentCount: 60,
+    });
+  });
+
+  it('hands the instructions whole to who asks, and to an automation’s agent step, whose turn carries none', async () => {
+    const { call } = createHarness(longBoard(fleet));
+    const projectOf = async (
+      callArgs: Record<string, unknown>,
+      options?: { taskRun?: boolean },
+    ) =>
+      outputOf(
+        await call('task_get', { taskId: 't-0000', ...callArgs }, options),
+      ).project;
+    expect(await projectOf({ includeInstructions: true })).toEqual(fleet);
+    expect(await projectOf({}, { taskRun: false })).toEqual(fleet);
+    expect(
+      await projectOf({ includeInstructions: false }, { taskRun: false }),
+    ).toHaveProperty('instructionsOmitted');
+  });
+
+  it.each([
+    [{ name: 'Fleet' }, { name: 'Fleet' }],
+    [{ name: 'Fleet', instructions: '' }, { name: 'Fleet' }],
+    [null, null],
+  ])(
+    'says nothing of instructions a project does not have (%j)',
+    async (project, expected) => {
+      const { call } = createHarness(longBoard(project));
+      expect(
+        outputOf(await call('task_get', { taskId: 't-0000' })).project,
+      ).toEqual(expected);
+    },
+  );
+
+  it('keeps the compact run view free of them', async () => {
+    const { call } = createHarness(longBoard(fleet));
+    expect(
+      (
+        await call('task_get', {
+          taskId: 't-0000',
+          view: 'occupancy',
+          includeInstructions: true,
+        })
+      ).status,
+    ).toBe('invalid_args');
   });
 });
 

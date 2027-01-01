@@ -1217,7 +1217,7 @@ export async function checkAgentTaskReadTools(
         observationsOk &&
         compactBytes < fullBytes / 4 &&
         compactBytes < 4096 &&
-        textAt(recordAt(out(fullSample), 'task'), 'description').startsWith(
+        textAt(out(fullSample), 'description').startsWith(
           'Synthetic occupancy context.',
         ) &&
         !('description' in recordAt(out(compactSample), 'task')),
@@ -1229,6 +1229,37 @@ export async function checkAgentTaskReadTools(
         compact: timing(compactTimes),
         latencyThresholdAsserted: false,
       }),
+    );
+
+    // ---- a long board: the instructions stay out, the answer stays short ----
+    const boardInstructions = 'Every task names its customer. '.repeat(400);
+    await sql`UPDATE app.projects SET instructions = ${boardInstructions} WHERE id = ${projectA}`;
+    await sql`UPDATE app.tasks SET description = ${'Keep the budget per task. '.repeat(40)}, assignee_type = 'agent', assignee_id = ${worker} WHERE id = ${questionTask}`;
+    const readLong = (args: Record<string, unknown> = {}) =>
+      dispatch(m1, 'task_get', {
+        taskId: questionTask,
+        commentLimit: 3,
+        ...args,
+      });
+    const short = await readLong();
+    const whole = await readLong({ includeInstructions: true });
+    const shortLength = JSON.stringify(short).length;
+    const longTask = recordAt(out(short), 'task');
+    await sql`UPDATE app.projects SET instructions = NULL WHERE id = ${projectA}`;
+    record(
+      'read tools: a task run’s full read leaves twelve thousand characters of project instructions out and says so, counts all 56 comments and names priority and assignee; asked for, it carries them whole [TASK-R111]',
+      short.status === 'ok' &&
+        shortLength < 6_000 &&
+        recordAt(out(short), 'project').instructionsOmitted ===
+          `${boardInstructions.length} characters; pass includeInstructions: true to read them` &&
+        !JSON.stringify(short).includes('Every task names its customer.') &&
+        listAt(out(short), 'comments').length === 3 &&
+        longTask.commentCount === 56 &&
+        longTask.priority === null &&
+        longTask.assigneeType === 'agent' &&
+        longTask.assigneeId === worker &&
+        recordAt(out(whole), 'project').instructions === boardInstructions,
+      `length=${shortLength} whole=${JSON.stringify(whole).length} task=${JSON.stringify(longTask)}`,
     );
 
     // ---- what stays a person's ---------------------------------------------

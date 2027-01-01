@@ -502,6 +502,7 @@ export async function checkDispatchAcrossProjects(
     const runTool = async (
       tool: string,
       args: Record<string, unknown>,
+      as = token,
     ): Promise<{
       status: unknown;
       message: string;
@@ -511,7 +512,7 @@ export async function checkDispatchAcrossProjects(
         method: 'POST',
         headers: {
           'content-type': 'application/json',
-          authorization: `Bearer ${token}`,
+          authorization: `Bearer ${as}`,
         },
         body: JSON.stringify({ tool, args }),
       });
@@ -594,8 +595,84 @@ export async function checkDispatchAcrossProjects(
         JSON.stringify(unlinked.output.blockedBy) === '[]',
       `linked=${JSON.stringify(linked)} across=${JSON.stringify(acrossBoards)} links=${JSON.stringify(billingLinks)} unlinked=${JSON.stringify(unlinked)}`,
     );
-    // The steps below judge the Coder's sessions without this one.
-    await sql`DELETE FROM app.sandbox_session_tokens WHERE token_hash = ${tokenHash}`;
+    // A role works the boards from its own project: the Reviewer's run is on
+    // a Development task, so its turn opened with Development's instructions
+    // alone. Its read of a Billing task leaves Billing's out and says so;
+    // asked for, it carries them.
+    const roleTask = randomUUID();
+    await insertTask({
+      id: roleTask,
+      projectId: development,
+      title: 'Review every board',
+      priority: 'p3',
+      rank: 'z',
+    });
+    const roleSession = standingSessionIdForProjectAgent(agents.reviewer);
+    const roleExec = `exec-${suffix}-role`;
+    await sql`
+      INSERT INTO app.project_agent_runs (org_id, project_id, task_id,
+        agent_id, exec_id, session_id, status, harness, model, trigger,
+        started_by, started_at_ms, launched_at_ms, deadline_at_ms,
+        updated_at_ms)
+      VALUES (${orgId}, ${development}, ${roleTask}, ${agents.reviewer},
+        ${roleExec}, ${roleSession}, 'running', 'codex', ${model}, 'dispatch',
+        ${`dispatch:${development}`}, ${now}, ${now}, ${now + 3_600_000},
+        ${now})
+    `;
+    sessionRowIds.push(
+      ...(
+        await sql<{ id: string }[]>`
+          INSERT INTO app.sandbox_sessions (org_id, session_id, status,
+            owner_type, owner_id, created_by, created_at_ms, expires_at_ms)
+          VALUES (${orgId}, ${roleSession}, 'active', 'project_agent',
+            ${agents.reviewer}, 'itest:across', ${now}, ${now + 3_600_000})
+          RETURNING id
+        `
+      ).map((row) => row.id),
+    );
+    const roleToken = `itest-across-${randomUUID()}`;
+    const roleTokenHash = createHash('sha256').update(roleToken).digest('hex');
+    tokenHashes.push(roleTokenHash);
+    await insertSessionToken(sql, {
+      organizationId: orgId,
+      sessionId: roleSession,
+      tokenHash: roleTokenHash,
+      scope: {
+        agentKind: 'codex',
+        allowedModels: [],
+        connectorGrants: [],
+        budgetCents: 100,
+        toolGrants: ['task_get'],
+        taskRun: { execId: roleExec },
+      },
+      ttlMs: 600_000,
+    });
+    const boardOf = async (args: Record<string, unknown>) => {
+      const read = await runTool(
+        'task_get',
+        { taskId: tasks.invoices, ...args },
+        roleToken,
+      );
+      return read.status === 'ok' ? read.output.project : read;
+    };
+    const leftOut = await boardOf({});
+    const asked = await boardOf({ includeInstructions: true });
+    const billingInstructions = 'Every task names its customer.';
+    record(
+      "dispatch across projects: a role's read of a task on a board it serves says how long that board's instructions are, and carries them when it asks [TASK-R111]",
+      isRecord(leftOut) &&
+        leftOut.name === 'Billing' &&
+        leftOut.instructionsOmitted ===
+          `${billingInstructions.length} characters; pass includeInstructions: true to read them` &&
+        !('instructions' in leftOut) &&
+        isRecord(asked) &&
+        asked.name === 'Billing' &&
+        asked.instructions === billingInstructions,
+      `left out=${JSON.stringify(leftOut)} asked=${JSON.stringify(asked)}`,
+    );
+    await sql`DELETE FROM app.tasks WHERE id = ${roleTask}`;
+    // The steps below judge the agents' sessions without these two.
+    await sql`DELETE FROM app.sandbox_session_tokens WHERE token_hash = ANY(${tokenHashes})`;
     await sql`DELETE FROM app.sandbox_sessions WHERE id = ANY(${sessionRowIds})`;
 
     // 8. A person's run of the Coder on Billing answers to both projects.

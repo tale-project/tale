@@ -106,7 +106,9 @@ Ein Durchgang kann länger dauern als ein Lauf. Bevor sein Lauf endet, hält der
 - `retryPending: true` bedeutet, dass für den neuesten fehlgeschlagenen Lauf noch eine automatische Wiederholung mit verfügbarem Versuchskontingent vorgemerkt ist. Überlass diese Wiederholung Tale. Bei `false` steht für diesen Lauf keine Wiederholung aus; fehlt das Feld auf einer älteren Plattform, ist der Zustand unbekannt. Es nennt weder einen Rücksetzzeitpunkt des Anbieters noch erlaubt es einen Neustart: Lies zuerst Aufgabe, Zuständigkeit, Läufe und Prüfung neu und beachte dann die Wartezeit des Anbieters sowie `retryAfter` einer Startablehnung.
 - Ein `workflowRun`, der auf eine Frage (`ask`) oder Genehmigung (`approval`) wartet, wartet auf eine Person. Eine `pendingReview` nennt ihren menschlichen Reviewer oder Reviewer-Agenten. Der Manager überlässt ihm die Entscheidung, sofern er nicht selbst der zugewiesene unabhängige Reviewer mit der nötigen Berechtigung ist.
 
-Transkripte, Fehlertexte und Ergebnisse gehören nicht zur Antwort, ebenso wenig etwas aus einem anderen Projekt.
+Transkripte, Fehlertexte und Ergebnisse gehören nicht zur Antwort, ebenso wenig etwas aus einem anderen Projekt. Am Anfang steht, was der Agent braucht, um zu entscheiden: Titel, Status, Priorität und Zuweisung, die verknüpften Aufgaben und die neuesten Kommentare. Die Beschreibung folgt gegen Ende.
+
+Ein Agent, der an einer Aufgabe arbeitet, kennt die Anweisungen seines Projekts schon, und jede Aufgabe eines Projekts würde sie wiederholen. Beim Lesen bleiben sie deshalb weg, und `project.instructionsOmitted` nennt ihre Länge. Mit `includeInstructions: true` liest der Agent sie trotzdem, zum Beispiel einmal für das Board eines anderen Projekts, das er bedient. Ein Agentenschritt einer Automatisierung erhält sie bei jedem Lesen, weil sein Lauf nicht mit ihnen beginnt.
 
 ### Verknüpfen, worauf eine Aufgabe wartet {#link-blockers}
 

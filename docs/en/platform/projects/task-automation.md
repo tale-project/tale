@@ -106,7 +106,9 @@ A pass can outlast one run. Before its run ends, the manager saves a checkpoint 
 - `retryPending: true` means the newest failed run still has an armed automatic retry with budget remaining. Leave that retry to Tale. `false` means no retry is pending for that run; a missing field on an older platform means unknown. It supplies no provider reset time or permission to restart: first read the current task, assignee, runs and review, then honor any provider wait and admission `retryAfter`.
 - A `workflowRun` waiting for an `ask` or an `approval` waits on a person. A `pendingReview` records its human or agent reviewer; a manager leaves the decision to that reviewer unless it is itself the assigned independent reviewer with the review grant.
 
-The answer leaves out transcripts, error texts and results, and anything from another project.
+The answer leaves out transcripts, error texts and results, and anything from another project. It opens with what a decision needs: title, status, priority and assignee, the linked tasks and the newest comments. The description comes near the end.
+
+An agent working on a task already has the instructions of its own project, and every task of a project would repeat them, so its reads leave them out. `project.instructionsOmitted` says how long they are. To read them, for example once for a board of another project the agent serves, pass `includeInstructions: true`. An agent step of an automation gets them with every read, because its run does not start with them.
 
 ### Link what a task waits for {#link-blockers}
 
