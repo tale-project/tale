@@ -815,6 +815,7 @@ describe('platform runner: system packages fail closed', () => {
     'curl',
     'dpkg',
     'dpkg-query',
+    'node',
     'sha256sum',
     'chmod',
     'mkdir',
@@ -822,10 +823,11 @@ describe('platform runner: system packages fail closed', () => {
     'useradd',
     'rm',
   ];
-  const run = (failing: string[] = [], arch = 'amd64') =>
+  const run = (failing: string[] = [], arch = 'amd64', nodeAnswer = '-17') =>
     runWithDoubles(command, commands, failing, {
       dpkg: arch,
       'dpkg-query': 'installed',
+      node: nodeAnswer,
     });
 
   it.each(['amd64', 'arm64'])(
@@ -839,6 +841,7 @@ describe('platform runner: system packages fail closed', () => {
         'apt-get',
         'dpkg-query',
         'dpkg',
+        'node',
         'dpkg',
         'curl',
         'sha256sum',
@@ -878,9 +881,20 @@ describe('platform runner: system packages fail closed', () => {
     expect(result.calls.at(-1)).toBe(check);
   });
 
+  it('refuses a Node whose own Brotli lacks the same fix', () => {
+    const result = run([], 'amd64', 'undefined');
+    expect(result.error).toBeUndefined();
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(
+      'has a Brotli without the fix for CVE-2026-111497',
+    );
+    expect(result.calls.at(-1)).toBe('node --version');
+  });
+
   it.each([
     ['the package install', '"apt-get install "*'],
     ['the libbrotli1 version query', '"dpkg-query "*'],
+    ['the question to Node', '"node -p "*'],
     ['the SOPS download', '"curl "*'],
     ['the SOPS checksum', '"sha256sum "*'],
   ])('fails the build when %s fails', (_step, pattern) => {

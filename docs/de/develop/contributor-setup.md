@@ -11,7 +11,7 @@ Arbeite in einem lokalen Checkout des [Tale-Repositorys](https://github.com/tale
 | Voraussetzung | Aufgabe | Prüfung |
 | --- | --- | --- |
 | Bun-Version aus der `package.json` im Repository-Stamm | Workspaces, Abhängigkeiten, Vite und Entwicklungsskripte | `bun --version` |
-| Node.js ab 22.21.1 innerhalb von 22.x | Anwendungsbackend; das Container-Image verwendet 22.21.1 | `node --version` |
+| Node.js ab 22.24.0 innerhalb von 22.x | Anwendungsbackend; das Container-Image verwendet 22.24.0 | `node --version` |
 | Docker mit Compose | Anwendungs- und Wissensdatenbank, Objektspeicher und Sandbox-Dienste | `docker info` und `docker compose version` |
 | Freie lokale Ports | App auf 3000 und Backend auf 3005 | `bun run setup:check` |
 

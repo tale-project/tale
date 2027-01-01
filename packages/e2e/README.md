@@ -77,10 +77,11 @@ marker it adds to the document's `#root`. It refuses an HTTP redirect and a docu
 without `#root`. It marks the document through `page.route`, which cannot see a navigation
 an active service worker serves, so a suite whose site registers one passes
 `serviceWorkers: 'block'` to `createPlaywrightConfig`, as docs does. It parses the document
-with `jsdom`: on Node 22.21.1, the version the repository pins, Playwright's default
-synchronous loader cannot load that import, so a suite that uses the helper runs Playwright
-through scripts that set `PLAYWRIGHT_FORCE_ASYNC_LOADER=1`, as the web and docs `test:e2e`
-scripts do. Cold-start specs that test the transition itself keep `page.goto`.
+with `jsdom`, which Playwright's default synchronous loader could not load on Node 22.21. So a
+suite that uses the helper runs Playwright through scripts that set
+`PLAYWRIGHT_FORCE_ASYNC_LOADER=1`, as the web and docs `test:e2e` scripts do. The Node the
+repository pins now loads it either way, so the flag can go. Cold-start specs that test the
+transition itself keep `page.goto`.
 
 ## Crawl a built site
 

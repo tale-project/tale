@@ -9,9 +9,10 @@ export const CLIENT_PAGE_SNAPSHOT = '[data-startup-snapshot="client-page"]';
  * and `load` does not wait for the lazy route chunk that commit awaits.
  * The document is marked through `page.route`, which cannot see a navigation
  * an active service worker serves: a suite whose site registers one (docs)
- * runs with `serviceWorkers: 'block'`. Playwright's synchronous loader cannot
- * load `jsdom` on the pinned Node 22.21.1, so a suite that imports this runs
- * through scripts that set `PLAYWRIGHT_FORCE_ASYNC_LOADER=1` (web, docs).
+ * runs with `serviceWorkers: 'block'`. Playwright's synchronous loader could not
+ * load `jsdom` on Node 22.21, so a suite that imports this runs through
+ * scripts that set `PLAYWRIGHT_FORCE_ASYNC_LOADER=1` (web, docs). The pinned
+ * Node loads it either way, so the flag can go.
  * The web cold-start specs use the same hidden snapshot convention independently. */
 export async function gotoClientPage(page: Page, url: string) {
   let rootMarked = false;

@@ -778,11 +778,11 @@ test('shared setup pins the exact production Node and disables redundant npm cac
     expect(version).toMatch(/^\d+\.\d+\.\d+$/);
     for (const [source, expected] of [
       [dockerfile, version],
-      ['FROM node:22.21.1-bookworm-slim AS node-bin\n', '22.21.1'],
+      ['FROM node:22.24.0-bookworm-slim AS node-bin\n', '22.24.0'],
       ['FROM node:latest AS node-bin\n', undefined],
       ['FROM node:22-bookworm-slim AS node-bin\n', undefined],
       [
-        'FROM node:22.21.1-bookworm-slim AS node-bin\nFROM node:22.21.2-bookworm-slim AS node-bin\n',
+        'FROM node:22.24.0-bookworm-slim AS node-bin\nFROM node:22.24.1-bookworm-slim AS node-bin\n',
         undefined,
       ],
       ['', undefined],
@@ -850,10 +850,10 @@ test('actual Bun, Node and runner identity reach Turbo hashes while telemetry re
     expect(config.globalEnv).toContain('TALE_CI_RUNTIME');
     const hashes: string[][] = [];
     for (const identity of [
-      'Linux-X64-ubuntu-24.04-v22.21.1-1.4.4',
-      'Linux-X64-ubuntu-24.04-v22.21.2-1.4.4',
-      'Linux-X64-ubuntu-24.04-v22.21.1-1.4.3',
-      'Linux-X64-ubuntu-26.04-v22.21.1-1.4.4',
+      'Linux-X64-ubuntu-24.04-v22.24.0-1.4.4',
+      'Linux-X64-ubuntu-24.04-v22.24.1-1.4.4',
+      'Linux-X64-ubuntu-24.04-v22.24.0-1.4.3',
+      'Linux-X64-ubuntu-26.04-v22.24.0-1.4.4',
     ]) {
       const dry = spawnSync(
         process.execPath,

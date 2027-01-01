@@ -11,7 +11,7 @@ Utilise un clone local du [dépôt Tale](https://github.com/tale-project/tale). 
 | Prérequis | Rôle | Vérification |
 | --- | --- | --- |
 | Version de Bun fixée dans le `package.json` à la racine | Workspaces, dépendances, Vite et scripts de développement | `bun --version` |
-| Node.js 22.21.1 ou plus récent dans la branche 22.x | Backend de l’application ; l’image utilise 22.21.1 | `node --version` |
+| Node.js 22.24.0 ou plus récent dans la branche 22.x | Backend de l’application ; l’image utilise 22.24.0 | `node --version` |
 | Docker avec Compose | Bases applicative et documentaire, stockage objet et services sandbox | `docker info` et `docker compose version` |
 | Ports locaux libres | Application sur 3000, backend sur 3005 | `bun run setup:check` |
 

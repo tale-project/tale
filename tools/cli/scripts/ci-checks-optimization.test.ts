@@ -216,18 +216,18 @@ describe('Checks execution optimizations', () => {
     '%s pins production Node for historical candidates without repeating modern setup',
     async (id) => {
       const job = (await workflow()).jobs[id]!;
-      const dockerfile = 'FROM node:22.21.1-bookworm-slim AS node-bin\n';
+      const dockerfile = 'FROM node:22.24.0-bookworm-slim AS node-bin\n';
       const legacy = await candidateNodeFixture(job, '', dockerfile);
       expect(legacy.code, legacy.diagnostic).toBe(0);
-      expect(legacy.versions).toEqual(['22.21.1']);
-      expect(legacy.actual).toBe('v22.21.1');
-      const current = await candidateNodeFixture(job, '22.21.1', dockerfile);
+      expect(legacy.versions).toEqual(['22.24.0']);
+      expect(legacy.actual).toBe('v22.24.0');
+      const current = await candidateNodeFixture(job, '22.24.0', dockerfile);
       expect(current.code, current.diagnostic).toBe(0);
       expect(current.versions).toEqual([]);
-      expect(current.actual).toBe('v22.21.1');
+      expect(current.actual).toBe('v22.24.0');
       for (const result of [legacy, current])
         expect(result.evidence).toBe(
-          id === 'backend-integration' ? 'node-version=22.21.1\n' : '',
+          id === 'backend-integration' ? 'node-version=22.24.0\n' : '',
         );
       expect(current.executed).not.toContain("Resolve the platform's Node");
       expect(current.executed).not.toContain('Setup legacy candidate Node');
@@ -262,7 +262,7 @@ describe('Checks execution optimizations', () => {
         '',
         'FROM node:latest AS node-bin\n',
         'FROM node:22-bookworm-slim AS node-bin\n',
-        'FROM node:22.21.1-bookworm-slim AS node-bin\nFROM node:22.21.2-bookworm-slim AS node-bin\n',
+        'FROM node:22.24.0-bookworm-slim AS node-bin\nFROM node:22.24.1-bookworm-slim AS node-bin\n',
       ]) {
         const result = await candidateNodeFixture(job, '', dockerfile);
         expect(result.code).toBe(1);
@@ -277,8 +277,8 @@ describe('Checks execution optimizations', () => {
     const job = (await workflow()).jobs['backend-integration']!;
     const result = await candidateNodeFixture(
       job,
-      '22.21.1',
-      'FROM node:22.21.1-bookworm-slim AS node-bin\n',
+      '22.24.0',
+      'FROM node:22.24.0-bookworm-slim AS node-bin\n',
       '18.0.0',
     );
     expect(result.code).toBe(1);

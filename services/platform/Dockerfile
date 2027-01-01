@@ -17,7 +17,7 @@ FROM oven/bun:1.4.4@sha256:1d22548f177f4ff38e0c15baa3c2c46c6c2060ba2d1bc573bb472
 # Node binary for the 0.5 backend roles (api/worker). The backend runs its .ts
 # sources directly via Node's type stripping (>= 22.18); only the binary is
 # needed — no npm, no corepack.
-FROM node:22.21.1-bookworm-slim@sha256:25b3eb23a00590b7499f2a2ce939322727fcce1b15fdd69754fcd09536a3ae2c AS node-bin
+FROM node:22.24.0-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e AS node-bin
 
 # ============================================================================
 # Shared build/install base — no source or installed dependencies
@@ -294,7 +294,8 @@ WORKDIR /app
 ARG SOPS_VERSION=3.13.3
 # curl brings in libbrotli1 and accepts any version of it, so the install refuses
 # one older than Debian 12's fix for CVE-2026-111497. Raising the minimum also
-# retires the cached layer.
+# retires the cached layer. Node carries a Brotli of its own: the error code -17
+# came with the same fix, and a Node that does not know it stops the build.
 # Only the group and user creation may fail; their `|| true`s are braced so
 # a failed package install, SOPS download or SOPS checksum above them still
 # fails the build.
@@ -306,6 +307,10 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     && BROTLI_VERSION="$(dpkg-query -W -f='${Version}' libbrotli1)" \
     && if ! dpkg --compare-versions "$BROTLI_VERSION" ge '1.0.9-2+deb12u1'; then \
         echo "libbrotli1 $BROTLI_VERSION is older than the fixed 1.0.9-2+deb12u1" >&2; exit 1; \
+       fi \
+    && NODE_BROTLI_FIX="$(node -p "require('node:zlib').constants.BROTLI_DECODER_ERROR_FORMAT_BLOCK_SWITCH")" \
+    && if [ "$NODE_BROTLI_FIX" != -17 ]; then \
+        echo "Node $(node --version) has a Brotli without the fix for CVE-2026-111497" >&2; exit 1; \
        fi \
     && SOPS_ARCH="$(dpkg --print-architecture)" \
     && case "$SOPS_ARCH" in \

@@ -11,7 +11,7 @@ Use a local checkout of the [Tale repository](https://github.com/tale-project/ta
 | Requirement | What it runs | Check |
 | --- | --- | --- |
 | Bun version pinned in the root `package.json` | Workspaces, dependency installation, Vite and development scripts | `bun --version` |
-| Node.js 22.21.1 or newer in the 22.x line | The application backend; the container pins 22.21.1 | `node --version` |
+| Node.js 22.24.0 or newer in the 22.x line | The application backend; the container pins 22.24.0 | `node --version` |
 | Docker with Compose | Application and knowledge databases, object storage and sandbox services | `docker info` and `docker compose version` |
 | Free local ports | App on 3000 and backend on 3005 | `bun run setup:check` |
 

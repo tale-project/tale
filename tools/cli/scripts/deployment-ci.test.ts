@@ -1903,7 +1903,7 @@ fi
 `,
     ffmpeg: '#!/bin/sh\nprintf "ffmpeg version 6.1.1\\n"\n',
     ffprobe: '#!/bin/sh\nprintf "ffprobe version 6.1.1\\n"\n',
-    node: '#!/bin/sh\nprintf "v22.21.1\\n"\n',
+    node: '#!/bin/sh\nprintf "v22.24.0\\n"\n',
     bun: '#!/bin/sh\nprintf "1.4.4\\n"\n',
   };
 
@@ -1941,7 +1941,7 @@ fi
         await readFile(join(result.root, 'apt-install.log'), 'utf8'),
       ).toStartWith('apt-get -q install -y --no-install-recommends ffmpeg\n');
       expect(await readFile(join(result.root, 'toolchain.txt'), 'utf8')).toBe(
-        'v22.21.1\n1.4.4\nffmpeg version 6.1.1\nffprobe version 6.1.1\n',
+        'v22.24.0\n1.4.4\nffmpeg version 6.1.1\nffprobe version 6.1.1\n',
       );
       expect(await Bun.file(join(result.root, 'apt-state.txt')).exists()).toBe(
         false,
@@ -2160,7 +2160,7 @@ esac
           LANE_EXIT: String(code),
         },
         {
-          node: '#!/bin/sh\n[ "$*" = --version ] || exit 97\nprintf "v22.21.1\n"\n',
+          node: '#!/bin/sh\n[ "$*" = --version ] || exit 97\nprintf "v22.24.0\n"\n',
           bun: `#!/bin/sh
 [ "$*" = 'run backend:integration' ] || exit 99
 [ "$ITEST_REQUIRE_ALL_LANES" = 1 ] || exit 98
