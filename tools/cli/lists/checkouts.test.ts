@@ -59,13 +59,14 @@ const COMMAND_AT_RUN_TIME = ['e2e-jobs.yml#static-sites'];
  * read, so this one says why they need no picture. Try a new one in such a
  * checkout before it gets a line (CI.md, "What a checkout brings"). */
 const NEEDS_NO_PICTURE = new Map([
+  ['bash .forgejo/scripts/install-ffmpeg.sh', 'asks APT for a package'],
+  ['bash scripts/backend-proof.sh', 'makes the files it stores itself'],
   [
     'bash scripts/build-images.sh',
     'copies pictures into stages it throws away',
   ],
   ['bash tools/opengrep/run.sh', 'scans source text'],
   ['bun run "$BUILD_SCRIPT"', 'compiles the CLI'],
-  ['bun run backend:integration', 'makes the files it stores itself'],
   ['bun run format:check', 'formats text'],
   ['bun run knip:check', 'follows imports, and no module imports a picture'],
   ['bun run lint:conflicts', 'looks for markers in text'],
@@ -73,10 +74,6 @@ const NEEDS_NO_PICTURE = new Map([
   ['bun run test:performance', 'times code on data it makes itself'],
   ['bun scripts/ci-task-cache.ts', 'asks Turbo what its cache holds'],
   ['bun test tools/opengrep/run.test.ts', 'scans files it writes itself'],
-  [
-    'bun tools/cli/scripts/check-deployment-acceptance.ts',
-    'compares migrations with a database',
-  ],
   ['bunx commitlint', 'reads commit messages'],
   ['bunx playwright', 'opens the platform, which ships none'],
   ['bunx tsc', 'prints its version'],

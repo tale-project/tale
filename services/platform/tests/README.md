@@ -8,7 +8,7 @@ Choose the layer that proves your change. Run workspace scripts from the reposit
 | Server and library tests | Domain rules, request handling, parsing, and deterministic effects | `bun run --filter @tale/platform test` |
 | React interaction tests | Component behavior, validation, and accessibility semantics | `bun run --filter @tale/platform test:ui` |
 | Browser component tests | Behavior that depends on the browser engine | `bun run --filter @tale/platform test:browser` |
-| Backend integration | Real Postgres, migrations, transactions, auth, and API effects | `bun run --filter @tale/platform backend:integration` |
+| Backend integration | Real Postgres, migrations, transactions, auth, and API effects | `bun run backend:proof` |
 | Full application | Browser journeys against a running platform | [E2E README](e2e/README.md) |
 | Manual review | Layout, focus, live interactions, and exploratory behavior | [Manual test guide](manual/readme.md) |
 | Documentation images | Repeatable captures of real UI with demo data | [Screenshot runbook](docs-screenshots/README.md) |
@@ -44,7 +44,8 @@ the test found just before a later render replaced it.
 
 CI runs the backend integration layer in the **Backend integration** check, against the
 `tale-db` image built from the change and the CLI's object-store pin. The
-[backend README](../backend/README.md) explains its prerequisites and when CI runs it. Use a dedicated test
+[backend README](../backend/README.md) explains its prerequisites and when CI runs it. `bun run backend:proof`
+starts a database and an object store of its own. A lane you run without it needs a dedicated test
 database and configuration directory. A separate Git checkout alone does not isolate Postgres,
 object storage, or other backing services.
 

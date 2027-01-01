@@ -1,0 +1,77 @@
+name: Backend on amd64
+
+# The backend's proof once more, once a week, on the database image for amd64. Checks runs it for every pull request on
+# the image for its machine's own processor, arm64, where nothing is emulated. The servers that Tale runs on are amd64,
+# and the image's two extensions (pg_search and pgvector) are compiled for each processor.
+#
+# Red here and green in Checks on the same commit is a fault of the image for amd64, or of its emulation on the runner.
+# `bun run backend:proof --platform linux/amd64` repeats it on your machine.
+
+on:
+  schedule:
+    # Saturdays at 00:30 UTC, before the nightly runs.
+    - cron: '30 0 * * 6'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# The runner VMs have no IPv6 route, and Node gives each address 250 ms to connect before it tries the next: on a busy
+# link every attempt can run out, and a download fails with ETIMEDOUT.
+env:
+  NODE_OPTIONS: --network-family-autoselection-attempt-timeout=5000
+
+jobs:
+  backend-amd64:
+    name: Backend integration on amd64
+    runs-on: tale-ci
+    timeout-minutes: 60
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          persist-credentials: false
+          # Nothing here opens a picture or a film, and they are nine tenths of a checkout
+          # (CI.md, "What a checkout brings").
+          filter: sparse:oid=${{ github.sha }}:.forgejo/checkouts/text
+          sparse-checkout: |
+            /*
+            !*.avif
+            !*.mp4
+            !*.webm
+            !*.webp
+            !/design/sources/**/*.png
+          sparse-checkout-cone-mode: false
+
+      - name: Setup toolchain
+        uses: ./.forgejo/actions/setup-turbo
+        with:
+          turbo-cache: 'false'
+
+      - name: Install ffmpeg
+        timeout-minutes: 8
+        run: bash .forgejo/scripts/install-ffmpeg.sh
+
+      - name: Prove the backend on a real Postgres
+        timeout-minutes: 45
+        env:
+          PROOF_DIR: ${{ runner.temp }}/backend-amd64
+        run: bash scripts/backend-proof.sh --platform linux/amd64
+
+      - name: Upload integration evidence
+        if: always()
+        uses: forgejo/upload-artifact@cb8afe72b42edc798abfb8fcb556cf660d894245 # v5, patched for Forgejo
+        with:
+          name: backend-amd64-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/backend-amd64/*.txt
+            ${{ runner.temp }}/backend-amd64/*.log
+          if-no-files-found: error
+          retention-days: 14

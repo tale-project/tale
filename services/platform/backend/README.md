@@ -161,21 +161,31 @@ runs `oidc-integration.ts` over real HTTP and Postgres.
 
 ```bash
 bun run --filter @tale/platform test
-bun run --filter @tale/platform backend:integration
+bun run backend:proof
 ```
 
-CI runs the second command in the **Backend integration** check
-(`.github/workflows/checks.yml`): on every push to `main` and release candidate,
-and on every pull request that touches the backend, its libraries,
-either database's migrations, `services/db`, the object-store pin, the
-dependencies or the workflow. It builds `tale-db` from the commit's own
-`services/db`, starts the object store the CLI pins
-(`THIRD_PARTY_IMAGES['object-store']`) and runs the suite on the platform image's
-Node with `ITEST_REQUIRE_ALL_LANES=1`. It calls the script directly, so its verdict is
-never a turbo replay; the job's summary lists the failed checks. A lane that starts
-importing a file outside that path list fails
+The second command proves the backend on a real Postgres
+([`scripts/backend-proof.sh`](../../../scripts/backend-proof.sh)). It needs Docker,
+ffmpeg and the platform image's Node version, and nothing else: it builds `tale-db` from
+the tree's own `services/db` with Docker's own builder, starts the object store the CLI
+pins (`THIRD_PARTY_IMAGES['object-store']`), runs the suite with
+`ITEST_REQUIRE_ALL_LANES=1`, and removes what it started. It runs the suite in two halves
+at the same time (`ITEST_HALF=1` and `2`), each in a process of its own on a database and
+an object store of its own, and it is green only when both halves are and together ran
+every lane. It calls the suite directly, so its verdict is never a turbo replay. The
+logs stay in the folder it names.
+
+CI runs the same command in the **Backend integration** check, on every pull request and
+every push to `main` (`.forgejo/workflows/checks-jobs.yml`). There the database runs on
+the machine's own processor, arm64. Every Saturday `backend-amd64.yml` runs
+`bun run backend:proof --platform linux/amd64`, the image that amd64 servers run. GitHub's
+copy (`.github/workflows/checks.yml`) runs the suite in one piece for a release candidate,
+and for a pull request that touches a path on its list. A lane that starts importing a
+file outside that list fails
 [`tests/guards/integration-scope.guard.test.ts`](../tests/guards/integration-scope.guard.test.ts)
-until the list names it. The suite's HTTP stays on the box:
+until the list names it.
+
+The suite's HTTP stays on the box:
 [`integration-vendor-stub.ts`](integration-vendor-stub.ts) answers the shipped
 vendor origins the lanes call (the OpenRouter and Vercel AI Gateway catalogs, the
 AI title lane's Anthropic call), lets the object store through wherever
@@ -187,15 +197,20 @@ that leaves its own `fetch` stub installed fails `harness: <lane> puts the
 outbound boundary back`. The run's `[itest] off the box:` line names what the stub
 answered and what was refused.
 
-The job requires both `pg_search` and `vector` to be loaded. Its
-`backend-integration-<run>-<attempt>` artifact retains the raw suite and service
-logs, checked-out source and workflow identity, runtime versions, image identity,
-extensions and suite-step exit code for 14 days, including failed runs. Configuration
+The proof requires both `pg_search` and `vector` to be loaded. CI's
+`backend-integration-<run>-<attempt>` artifact retains the raw suite, service and image
+build logs, checked-out source and workflow identity, runtime versions, image identity,
+extensions and the tally of both halves for 14 days, including failed runs. Configuration
 trees are excluded. A setup failure can leave a partial bundle; the artifact's
-presence alone is not a passing proof. The database build output remains in the
-existing Buildx step's Actions log.
+presence alone is not a passing proof.
 
-The second command requires a **fresh, disposable application database** and its
+To run the suite itself, for one lane or against a database you started:
+
+```bash
+ITEST_LANES=checkWatchdogs bun run --filter @tale/platform backend:integration
+```
+
+It requires a **fresh, disposable application database** and its
 own configuration directory. Never point it at a development or customer database
 you need to retain. It creates users and fixtures; some probes deliberately
 revoke sessions or make storage unavailable. Reusing a previous run's state can
@@ -229,7 +244,15 @@ ledger and held rows; a missing ledger cannot disable the fence.
 
 `ITEST_LANES=checkWatchdogs,checkDevSeed` runs only the named lanes — to prove one
 lane on the real schema while an unrelated earlier lane truncates the full run. The
-tally names the filter; a filtered run is never full coverage.
+tally names the filter; a filtered run is never full coverage. `ITEST_HALF` runs the lanes
+before (`1`) or behind (`2`) `SECOND_HALF` in the harness's list, and its tally says so.
+Move that mark when one half takes much longer than the other.
+
+The suite does not wait where only a stranger would be spared. A site of its own gets no
+half second between two pages (`setCrawlFetchDelayForTests`), a closed stand-in provider
+no six seconds before it counts as unreachable (`setCatalogRetryDelayForTests`), and an
+open `/events` stream re-proves its reader twice a second (`createApp`'s `events`). The
+product's own pauses are held by unit tests.
 
 The suite runs on shared runners whose speed varies from run to run, so a lane never
 lets the machine's speed decide its verdict (#5433). It waits for the state it reads,
@@ -258,7 +281,8 @@ to the ffmpeg on `PATH`, as `bun dev` does, and a Homebrew ffmpeg needs no
 setting. Set the variable only to hand yt-dlp a different ffmpeg. A whisper check
 that fails names the job's error.
 
-`ITEST_REQUIRE_ALL_LANES=1` asks for full coverage. The harness then refuses to
+`ITEST_REQUIRE_ALL_LANES=1` asks for full coverage, of one half where `ITEST_HALF` is
+set. The harness then refuses to
 start with a lane filter or without all three `ITEST_S3_*` variables, and a check
 that cannot run fails instead of reporting a skip. Every skip goes through
 `recordSkip` in [`integration-lane-helpers.ts`](integration-lane-helpers.ts), and
@@ -280,11 +304,13 @@ plants it with `withBuiltinCatalog`, in a throwaway catalog of its own
 (`integration-lane-helpers.test.ts` holds the harness to it). A lane that makes an
 automation from a shipped pack's template plants that pack too, since a run's
 catalog holds none: CI starts it empty
-(`tests/guards/integration-pack-catalog.guard.test.ts`). A lane's result never
-rests on rows another lane leaves or removes, so it passes alone (`ITEST_LANES`) and
-in any order: it seeds what it reads (an organization of its own from
-`signUpOrgOwner`, a mailbox from `withMailbox`, retention bounds from
-`ensureRetentionGovernance`) and cancels or deletes what it parks.
+(`tests/guards/integration-pack-catalog.guard.test.ts`). A lane's result must not
+rest on rows another lane leaves or removes: it seeds what it reads (an organization of
+its own from `signUpOrgOwner`, a mailbox from `withMailbox`, retention bounds from
+`ensureRetentionGovernance`) and cancels or deletes what it parks. The two halves hold
+the lanes to that across `SECOND_HALF`. Inside a half some older lanes still build on
+one before them (`checkChat` on `checkKnowledge`, for one), so a lane that fails alone
+under `ITEST_LANES` may only lack the other.
 
 The harness starts pg-boss with its cron clock off (`startBoss` with
 `schedule: false`): every schedule production registers is registered and reads

@@ -75,8 +75,8 @@ Tale is a monorepo on Bun workspaces; every workspace script runs through
   numbered `.ts` data migration in the same directory and order, which writes every statement
   itself and imports only pure rules (it runs against the schema at its number, with the newest
   image's code). The real-Postgres proof is
-  `bun run --filter @tale/platform backend:integration`, which CI's **Backend integration** check
-  runs against the `tale-db` image built from the change and the CLI's object-store pin (there is
+  `bun run backend:proof` (Docker and ffmpeg are all it needs), which CI's **Backend integration** check
+  runs as well, against the `tale-db` image built from the change and the CLI's object-store pin (there is
   no separate migrations gate or generated registry — filename order is the registry).
   Scaffold with `bun run gen:migration` and follow the
   [`create-migration`](skills/create-migration/SKILL.md) skill.
@@ -319,8 +319,10 @@ the candidate contract Ops pins holds that job's text, and the setting bounds no
 
 The **Backend integration** check is always a run: it calls `backend:integration` directly,
 never through turbo, with `ITEST_REQUIRE_ALL_LANES=1`, so a lane that cannot run fails instead of
-skipping. Its **Integration scope** job owes it to every push to `main` and release candidate,
-and to a pull request that touches the backend, its libraries, either database's
+skipping. On the forge every pull request owes it, and `scripts/backend-proof.sh` runs the suite in two
+halves at the same time; a lane behind `SECOND_HALF` in `backend/integration-check.ts` finds nothing that
+one before it left. On GitHub the **Integration scope** job owes it to every push to `main` and release
+candidate, and to a pull request that touches the backend, its libraries, either database's
 migrations, the database image, the object-store pin, the dependencies or `checks.yml`; on other
 pull requests the check reads skipped, and when the scope job itself fails the check fails. The
 path list is held to every module the harness imports and every file it reads by

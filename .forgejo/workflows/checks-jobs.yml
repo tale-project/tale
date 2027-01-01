@@ -9,36 +9,25 @@ env:
   NODE_OPTIONS: --network-family-autoselection-attempt-timeout=5000
 
 jobs:
-  # The real-Postgres proof: `backend:integration` (services/platform/backend/
-  # integration-check.ts) against the database image Tale ships — built here
-  # from this commit's services/db — and the object store the CLI deploys
-  # (THIRD_PARTY_IMAGES['object-store'] in tools/cli/src/lib/compose/types.ts),
-  # on the Node the platform image ships. It runs the script itself, never
-  # through turbo, so its verdict is never a cache replay.
-  # ITEST_REQUIRE_ALL_LANES makes the harness refuse a filtered run or a
-  # missing object store, and fail any lane that cannot run: green means every
-  # lane ran and passed. On a hosted runner the suite takes about three
-  # minutes and the job about five; the budget leaves room for a cold image
-  # build and the log dump after a wedged run.
+  # The real-Postgres proof (services/platform/backend/README.md): every lane of `backend:integration` against the
+  # database image Tale ships, built here from this commit's services/db, and the object store the CLI deploys, on the
+  # Node the platform image ships. `scripts/backend-proof.sh` runs the suite in two halves at the same time, each with a
+  # database and an object store of its own, and is green only when every lane of the suite ran and passed. It calls the
+  # suite's script, never turbo, so its verdict is never a cache replay. backend-amd64.yml repeats it once a week with
+  # the image for amd64.
   #
-  # It stands first because it is the longest job: the forge hands out the jobs
-  # of a push in the order of this file, and no push is done before this one.
+  # It stands first because it is the longest job: the forge hands out the jobs of a push in the order of this file, and
+  # no push is done before this one.
   #
-  # The harness keeps the suite's HTTP on the runner: it answers its lanes'
-  # vendor calls itself and refuses any other host, a redirect's next hop
-  # included (services/platform/backend/integration-vendor-stub.ts), so no
-  # vendor outage can fail a check. The setup steps still pull from
-  # registries and mirrors: re-run one that fails on their outage.
+  # The suite keeps its HTTP on the runner: it answers its lanes' vendor calls itself and refuses any other host, a
+  # redirect's next hop included (services/platform/backend/integration-vendor-stub.ts), so no vendor outage can fail a
+  # check. The setup steps still pull from registries and mirrors: re-run one that fails on their outage.
   backend-integration:
     name: Backend integration
     runs-on: tale-ci
     timeout-minutes: 40
     permissions:
       contents: read
-    env:
-      ITEST_DB_PASSWORD: tale_itest_ci
-      ITEST_S3_ACCESS_KEY: tale-itest
-      ITEST_S3_SECRET_KEY: tale_itest_object_store
 
     steps:
       - name: Checkout
@@ -113,215 +102,15 @@ jobs:
           fi
           echo "node-version=$NODE_VERSION" >> "$PROOF_DIR/source.txt"
 
-      # The transcription and video-link lanes run the real ffmpeg/ffprobe the
-      # platform image bakes in. Same APT bounds as the Playwright installs.
-      # A timeout under `-qq` once left no word of which phase stalled (#4010).
-      # Each phase now logs its start and duration and keeps APT's `-q` output
-      # (fetches, dpkg's unpacking) in the evidence as apt-<phase>.log. It runs
-      # as a background job because the runner's SIGINT at the step's timeout
-      # (or a cancellation) reaches a shell in `wait` at once, but a shell
-      # running a foreground command only after that command ends. The trap
-      # then names the phase and its elapsed time with a bounded snapshot of
-      # APT's state (apt-state.txt), and the runner still fails the step as
-      # timed out; a failed phase reports the same way and exits with APT's
-      # status. APT is left running, as the timeout always left it: dpkg
-      # stopped midway would break a persistent runner's package database for
-      # its next job. The step sets no deadline of its own, so the 8 minutes
-      # stay APT's: self-hosted installs that passed took up to 435 s
-      # (2026-10-29).
       - name: Install ffmpeg
         timeout-minutes: 8
-        run: |
-          sudo tee /etc/apt/apt.conf.d/99-tale-itest >/dev/null <<'APT'
-          Acquire::ForceIPv4 "true";
-          Acquire::http::Timeout "30";
-          Acquire::https::Timeout "30";
-          Acquire::Retries "1";
-          APT
-          # Best effort, and never the step's outcome: the phase's last APT
-          # lines, the processes the phase started (state, seconds running,
-          # kernel wait; no other process) and APT's partial downloads,
-          # bounded in lines and columns.
-          apt_report() {
-            echo "::error::apt-get $phase $1 after $((SECONDS - started)) s ($SECONDS s into this step)"
-            ( set +e
-              echo "--- $(date -u +%T) UTC: apt-get $phase $1 after $((SECONDS - started)) s"
-              echo '--- last APT output'
-              tail -n 20 "$log"
-              echo '--- APT processes'
-              sudo timeout 5 ps -e -ww -o pid,ppid,stat,etimes,wchan:32,args |
-                awk -v root="$apt_pid" 'NR == 1 { print; next }
-                  { pid[NR] = $1; up[$1] = $2; row[NR] = $0 }
-                  END { for (i = 2; i <= NR; i++) {
-                    p = pid[i]; for (n = 0; n < 64 && p != root && p in up; n++) p = up[p]
-                    if (p == root) print row[i] } }' | cut -c1-200 | head -n 20
-              echo '--- partial downloads'
-              sudo ls -l --time-style=+%T /var/lib/apt/lists/partial /var/cache/apt/archives/partial 2>&1 | head -n 12
-            ) 2>&1 | tee "$PROOF_DIR/apt-state.txt" || true
-          }
-          stopped() {
-            trap - INT TERM
-            apt_report 'was stopped mid-run'
-            exit "$1"
-          }
-          apt_phase() {
-            phase=$1
-            log="$PROOF_DIR/apt-$phase.log"
-            started=$SECONDS
-            echo "apt-get $phase: started"
-            trap 'stopped 130' INT
-            trap 'stopped 143' TERM
-            sudo apt-get -q "$@" > "$log" 2>&1 &
-            apt_pid=$!
-            status=0
-            wait "$apt_pid" || status=$?
-            trap - INT TERM
-            if [ "$status" -ne 0 ]; then
-              apt_report "failed with exit $status"
-              exit "$status"
-            fi
-            fetched=$(grep '^Fetched ' "$log" | tail -n 1)
-            echo "apt-get $phase: done in $((SECONDS - started)) s${fetched:+; $fetched}"
-          }
-          apt_phase update
-          apt_phase install -y --no-install-recommends ffmpeg
-          ffmpeg -hide_banner -version | head -n 1
-          { node --version; bun --version; ffmpeg -version; ffprobe -version; } > "$PROOF_DIR/toolchain.txt"
+        run: bash .forgejo/scripts/install-ffmpeg.sh
 
-      - name: Setup Docker builder
-        uses: docker/setup-buildx-action@4d04d5d9486b7bd6fa91e7baf45bbb4f8b9deedd # v4.0.0
-        with:
-          # The hosted runner is discarded after this job; deleting its
-          # builder adds teardown time without changing the integration proof.
-          cleanup: false
-
-      # Build's own layer cache (scope `db`) is read, never written: this job
-      # tests the image, the Build workflow publishes it.
-      - name: Build tale-db from services/db
-        uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
-        with:
-          context: .
-          file: services/db/Dockerfile
-          platforms: linux/amd64
-          push: false
-          load: true
-          tags: tale-db:itest
-          provenance: false
-
-      # The pin, read from the CLI source: a pin bump moves this job with it.
-      - name: Resolve the object-store pin
-        id: object-store
-        run: |
-          set -euo pipefail
-          image=$(bun -e "import { THIRD_PARTY_IMAGES } from './tools/cli/src/lib/compose/types.ts'; console.log(THIRD_PARTY_IMAGES['object-store'])")
-          if [ -z "$image" ]; then
-            echo '::error::THIRD_PARTY_IMAGES names no object-store image'; exit 1
-          fi
-          echo "image=${image}" >> "$GITHUB_OUTPUT"
-          echo "Object store: ${image}"
-          echo "object-store=$image" >> "$PROOF_DIR/source.txt"
-
-      # One tale-db container, in the image's default (knowledge) role, serves
-      # both databases, as the harness's own KNOWLEDGE_DATABASE_URL default
-      # expects: the init scripts create `tale_app` and `tale_knowledge`, and
-      # the role applies the corpus migrations. compose.yml runs the same
-      # image twice instead (`db` and `knowledge-db`). The object store runs
-      # as compose runs it.
-      - name: Start tale-db and the object store
-        env:
-          OBJECT_STORE_IMAGE: ${{ steps.object-store.outputs.image }}
-        run: |
-          set -euo pipefail
-          docker run -d --name tale-itest-db --shm-size 256m \
-            -p 127.0.0.1:5432:5432 -e DB_PASSWORD="$ITEST_DB_PASSWORD" tale-db:itest
-          docker run -d --name tale-itest-object-store -p 127.0.0.1:9000:9000 \
-            -e MINIO_ROOT_USER="$ITEST_S3_ACCESS_KEY" -e MINIO_ROOT_PASSWORD="$ITEST_S3_SECRET_KEY" \
-            -e MINIO_BROWSER=off "$OBJECT_STORE_IMAGE" server /data --address ':9000'
-          # The image's readiness marker, not pg_isready alone: the bootstrap
-          # server answers before the init scripts and migrations have run.
-          for _ in $(seq 1 90); do
-            if docker exec tale-itest-db test -f /tmp/.db_ready; then break; fi
-            sleep 2
-          done
-          docker exec tale-itest-db test -f /tmp/.db_ready || { echo '::error::tale-db never became ready'; exit 1; }
-          docker exec tale-itest-db psql -v ON_ERROR_STOP=1 -U tale -d tale_knowledge -Atc \
-            "SELECT string_agg(extname || ' ' || extversion, ', ' ORDER BY extname) FROM pg_extension"
-          for _ in $(seq 1 60); do
-            if curl --connect-timeout 2 --max-time 5 -sf -o /dev/null http://127.0.0.1:9000/minio/health/ready; then break; fi
-            sleep 1
-          done
-          curl --connect-timeout 2 --max-time 5 -sf -o /dev/null http://127.0.0.1:9000/minio/health/ready || { echo '::error::the object store never became ready'; exit 1; }
-
-      - name: Verify and record integration services
-        env:
-          OBJECT_STORE_IMAGE: ${{ steps.object-store.outputs.image }}
-        run: |
-          set -euo pipefail
-          docker exec tale-itest-db psql -v ON_ERROR_STOP=1 -U tale -d tale_knowledge -Atc \
-            "SELECT extname, extversion FROM pg_extension WHERE extname IN ('pg_search', 'vector')" \
-            > "$PROOF_DIR/extensions.txt"
-          extension_count="$(docker exec tale-itest-db psql -v ON_ERROR_STOP=1 -U tale -d tale_knowledge -Atc \
-            "SELECT count(*) FROM pg_extension WHERE extname IN ('pg_search', 'vector')")"
-          if [ "$extension_count" != 2 ]; then
-            echo '::error::tale-db must load both pg_search and vector'; exit 1
-          fi
-          docker image inspect --format '{{.Id}} {{json .RepoDigests}}' \
-            tale-db:itest "$OBJECT_STORE_IMAGE" > "$PROOF_DIR/images.txt"
-
-      - name: Run backend integration
-        working-directory: services/platform
+      # It builds the database's image with Docker's own builder, natively, and runs the two halves of the suite. Its
+      # logs and those of the services are in PROOF_DIR, whatever becomes of it.
+      - name: Prove the backend on a real Postgres
         timeout-minutes: 30
-        env:
-          DATABASE_URL: postgres://tale:${{ env.ITEST_DB_PASSWORD }}@127.0.0.1:5432/tale_app
-          KNOWLEDGE_DATABASE_URL: postgres://tale:${{ env.ITEST_DB_PASSWORD }}@127.0.0.1:5432/tale_knowledge
-          ITEST_S3_ENDPOINT: http://127.0.0.1:9000
-          ITEST_REQUIRE_ALL_LANES: '1'
-          TALE_CONFIG_DIR: ${{ runner.temp }}/itest-config
-          TALE_CONFIG_BUILTIN_DIR: ${{ runner.temp }}/itest-builtin
-        run: |
-          set -euo pipefail
-          trap 'echo "$?" > "$PROOF_DIR/exit-code.txt"' EXIT
-          mkdir -p "$TALE_CONFIG_DIR" "$TALE_CONFIG_BUILTIN_DIR"
-          node --version
-          bun run backend:integration 2>&1 | tee "$PROOF_DIR/backend-integration.log"
-
-      - name: Verify current deployment acceptance ledgers
-        run: bun tools/cli/scripts/check-deployment-acceptance.ts tale-itest-db
-
-      - name: Summarize
-        if: always()
-        run: |
-          log="${PROOF_DIR:-$RUNNER_TEMP/backend-integration-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT}/backend-integration.log"
-          [ -f "$log" ] || exit 0
-          {
-            echo '## Backend integration'
-            echo ''
-            grep -E '^\[itest\] (RUN TRUNCATED|[0-9]+/[0-9]+ checks passed)' "$log" || echo 'No tally: the run ended before it printed one.'
-            if grep -q '^FAIL' "$log"; then
-              echo ''
-              echo '```'
-              grep '^FAIL' "$log" | cut -c1-400
-              echo '```'
-            fi
-          } >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Dump service logs on failure
-        if: failure()
-        run: |
-          docker ps -a
-          docker logs --tail 200 tale-itest-db || true
-          docker exec tale-itest-db sh -c 'tail -n 200 /var/lib/postgresql/data/log/*.log' || true
-          docker logs --tail 200 tale-itest-object-store || true
-
-      - name: Retain integration service logs
-        if: always()
-        timeout-minutes: 2
-        run: |
-          PROOF_DIR="${PROOF_DIR:-$RUNNER_TEMP/backend-integration-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT}"
-          echo "PROOF_DIR=$PROOF_DIR" >> "$GITHUB_ENV"
-          mkdir -p "$PROOF_DIR"
-          docker logs tale-itest-db > "$PROOF_DIR/db.log" 2>&1 || true
-          docker logs tale-itest-object-store > "$PROOF_DIR/object-store.log" 2>&1 || true
+        run: bash scripts/backend-proof.sh
 
       - name: Upload integration evidence
         if: always()

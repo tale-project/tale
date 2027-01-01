@@ -24,7 +24,7 @@ and the generator is not run again. Until then it stays current with `.github/` 
 re-run, which is why it names no job or step that Tale edits daily: a workflow is ported by
 rules that find what to change from what it says.
 
-The cut-over is made (#5591). `.forgejo/workflows/docs-screenshots.yml`, `images.yml`,
+The cut-over is made (#5591). `.forgejo/workflows/backend-amd64.yml`, `docs-screenshots.yml`, `images.yml`,
 `issue-labeler.yml`, `isolated-tests.yml`, `main.yml`, `nightly-round.yml` and `scheduled-runs.yml` have no
 source under `.github/`, so `generate --write --force` would delete them. The six workflows of a pull request have parted from it
 too: their jobs are in `checks-jobs.yml` and its five siblings, `images` has no model on GitHub, and the
@@ -90,7 +90,7 @@ fleet. A job runs natively on arm64; an amd64 program runs through Rosetta once 
 | Mirrors (the instance resolves `uses:` at itself) | `actions/checkout`, `actions/setup-node`, `aquasecurity/trivy-action`, `astral-sh/setup-uv`, `docker/bake-action`, `docker/build-push-action`, `docker/login-action`, `docker/setup-buildx-action`, `dorny/paths-filter`, `forgejo/download-artifact`, `forgejo/upload-artifact`, `oven-sh/setup-bun`; and the pins those actions resolve before a job starts: `aquasecurity/setup-trivy`, `actions/cache` |
 | Runner labels | `tale-ci` (the standard machine: 4 CPUs, 6 GiB of memory, 80 GiB of disk) and `tale-ci-large` (8 CPUs, 12 GiB, 150 GiB: Type check, whose Node heap is 8 GiB, and by night `images.yml`); a job that names a label no Mac offers waits for one |
 | Runner image | Node (JavaScript actions run in host mode), git, jq, Docker with buildx and compose, and passwordless `sudo` for the runner's user; each job sets up its own Bun |
-| amd64 programs | Rosetta, registered as the x86_64 `binfmt_misc` handler so containers use it too: the CLI's `linux` row runs its x64 binary, Checks' backend integration and docs screenshots build `tale-db` for `linux/amd64` and run the object store's amd64-only pin. Without it those jobs fail; every other job runs natively on arm64 |
+| amd64 programs | Rosetta, registered as the x86_64 `binfmt_misc` handler so containers use it too: the CLI's `linux` row runs its x64 binary, and once a week `backend-amd64.yml` builds `tale-db` for `linux/amd64` and runs it. Without it those two fail; every other job runs natively on arm64 |
 | Secrets of the repository | none: the lane holds no credential, and no ported workflow reads a secret but the job's own token |
 
 `build.yml` and `publish-packages.yml` wait for a lane that may push: the first builds the CI images

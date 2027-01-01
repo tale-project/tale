@@ -56,6 +56,7 @@ jobs:
           CALLS: '["Checks", "CLI"]'
           # The workflow, its weekday (1 is Monday, * every day), and what to do about a run that is not green.
           DUE: |
+            backend-amd64.yml 6 The workflow's header says what a red run means and how to repeat it on your machine.
             e2e.yml * The policy in the workflow's header applies: a red run counts as a regression until somebody has shown that it is none.
             images.yml * A release cannot be built until this is green. The log names the image and the step, and the workflow's header the command that repeats it.
             isolated-tests.yml * The workflow's header says what a red run means and what to do.

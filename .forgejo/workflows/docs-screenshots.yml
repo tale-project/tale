@@ -109,27 +109,9 @@ jobs:
           sudo apt-config shell IPv4 Acquire::ForceIPv4 HTTPTimeout Acquire::http::Timeout HTTPSTimeout Acquire::https::Timeout Retries Acquire::Retries
           bunx playwright install --with-deps --only-shell chromium
 
-      - name: Setup Docker builder
-        uses: docker/setup-buildx-action@4d04d5d9486b7bd6fa91e7baf45bbb4f8b9deedd # v4.0.0
-        with:
-          cleanup: false
-
-      # Build's own layer cache (scope `db`) is read, never written. The action
-      # would also upload a build record as a second artifact, kept for the
-      # repository's default retention: the captures are the run's only one.
+      # With Docker's own builder, for the machine's own processor, as in `scripts/backend-proof.sh`.
       - name: Build tale-db from services/db
-        uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
-        env:
-          DOCKER_BUILD_RECORD_UPLOAD: 'false'
-          DOCKER_BUILD_SUMMARY: 'false'
-        with:
-          context: .
-          file: services/db/Dockerfile
-          platforms: linux/amd64
-          push: false
-          load: true
-          tags: tale-db:docs
-          provenance: false
+        run: docker buildx build --progress=plain --provenance=false --file services/db/Dockerfile --tag tale-db:docs .
 
       - name: Resolve the object-store pin
         id: object-store

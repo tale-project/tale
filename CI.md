@@ -1021,12 +1021,20 @@ or when a composite action or a script the port names is renamed or removed.
 only what its `Dockerfile` copies and its own ignore list lets through: a file missing there fails no
 job that has the whole tree. A pull request builds all but two in Checks. Of the sandbox runtime it
 builds the stages with our sources, because the rest is some 2 GB of downloads, and the database's image
-is built and started by Backend integration. From an empty cache that took 257 seconds on a builder as
+is built and started by Backend integration (below). From an empty cache that took 257 seconds on a builder as
 big as the job's machine, with 2.5 GB of downloads, 4.2 GiB of memory and 16 GB of disk (December 2026).
 Every night at 01:00 UTC `images.yml` builds all of them complete and without a cache, because a
 download can break an image without a change of ours. A new service or stage goes on the list in
 `checks-jobs.yml`, or into `tools/cli/scripts/image-builds.test.ts` with the reason why it can wait for the
 night: that test fails until it has one of the two.
+
+**Backend integration** is the longest job, so it stands first in Checks. It is one command,
+`bun run backend:proof`, which you can run as well (`services/platform/backend/README.md`). It builds the
+database's image for the machine's own processor, with the builder inside Docker: where the image's layers
+are there already, that takes a second. The suite runs in two halves at the same time, each with a database
+and an object store of its own: 312 lanes in 2 minutes instead of 6 on a machine of eight processors
+(January 2027). Every Saturday at 00:30 UTC `backend-amd64.yml` runs it on the image for amd64, which the
+servers run and the runners have to emulate.
 
 **Isolated tests** (`isolated-tests.yml`) runs every night, an hour after E2E, and by hand. It gives the
 suites whose workers run many files a worker for every file again (`TALE_TEST_ISOLATE=true`). A
@@ -1038,7 +1046,8 @@ the release lane's Unit workers still do that.
 
 **Scheduled runs** (`scheduled-runs.yml`) looks every morning at 06:30 UTC at the runs that were due
 since midnight: Images, the nightly round, E2E and Isolated tests every night, Security on Monday, SAST
-on Tuesday. One that is not green, or never started, opens an issue. While that issue is open, every further such
+on Tuesday, the backend on amd64 on Saturday. One that is not green, or never started, opens an issue.
+While that issue is open, every further such
 morning adds a comment to it. A workflow that gets a schedule needs a line in its table:
 `tools/cli/scripts/scheduled-runs.test.ts` fails until it has one. It also opens an issue when the last
 landing on `main` ended red, and when the image of its own machine is two weeks old or lacks 200
