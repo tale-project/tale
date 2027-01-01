@@ -35,21 +35,29 @@ echo "$plan" | awk '
   touch "$dir/INSTALLATION_COMPLETE"
 done
 
-# Read the executable from the same bundled registry, rather than guessing an
-# archive layout or making a fake full-Chromium installation marker. Fail the
-# build if the archive did not supply its expected executable.
-node - "$PLAYWRIGHT_BIN" "$BROWSER_MANIFEST" <<'NODEEOF'
+# The plan names the folder of the headless shell but not the program in it, and
+# Playwright keeps its registry to itself. The archive's own folder differs per
+# architecture, so look for the program by its name instead of guessing a path,
+# and fail the build unless it is there exactly once and can be run.
+shell_dir=$(echo "$plan" | awk '/Install location:/ && $3 ~ /\/chromium_headless_shell-[0-9]+$/ { print $3 }')
+node - "$PLAYWRIGHT_BIN" "$BROWSER_MANIFEST" "$shell_dir" <<'NODEEOF'
 const fs = require('node:fs');
 const path = require('node:path');
 const cli = fs.realpathSync(process.argv[2]);
 const paths = [path.dirname(cli)];
-const { registry, registryDirectory } = require(require.resolve('playwright-core/lib/server/registry/index', { paths }));
-const executablePath = registry.findExecutable('chromium-headless-shell').executablePath('javascript');
+const shellDir = process.argv[4];
+if (!shellDir) throw new Error('the plan names no Chromium headless shell');
+const programs = fs
+  .readdirSync(shellDir, { recursive: true, withFileTypes: true })
+  .filter((entry) => entry.isFile() && entry.name === 'chrome-headless-shell');
+if (programs.length !== 1)
+  throw new Error(`expected one chrome-headless-shell in ${shellDir}, found ${programs.length}`);
+const executablePath = path.join(programs[0].parentPath, programs[0].name);
 fs.accessSync(executablePath, fs.constants.X_OK);
 const serverPackage = require.resolve('@playwright/mcp/package.json', { paths });
 const server = fs.realpathSync(path.join(path.dirname(serverPackage), 'cli.js'));
 const serverVersion = JSON.parse(fs.readFileSync(serverPackage, 'utf8')).version;
 const manifest = process.argv[3];
 fs.mkdirSync(path.dirname(manifest), { recursive: true });
-fs.writeFileSync(manifest, JSON.stringify({ executablePath, server, serverVersion, browsersPath: registryDirectory }));
+fs.writeFileSync(manifest, JSON.stringify({ executablePath, server, serverVersion, browsersPath: path.dirname(shellDir) }));
 NODEEOF

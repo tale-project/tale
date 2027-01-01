@@ -311,18 +311,23 @@ await assertOk(
   10001,
   'test -x /usr/local/bin/tale-playwright-mcp',
 );
-// The baked shell comes from the MCP's bundled registry, without also retaining
-// full Chromium. Ordinary headless launches below still use its native default.
+// The baked shell is the one the MCP's bundled Playwright names, without also
+// retaining full Chromium. Ordinary headless launches below still use its
+// native default.
 await assertOk(
   "only the Chromium headless shell matches the MCP's bundled revision",
   10001,
   `node <<'NODEEOF'
 const assert = require('node:assert/strict');
+const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
-const { registry } = require('/opt/agents/lib/node_modules/@playwright/mcp/node_modules/playwright-core/lib/server/registry/index');
+const core = '/opt/agents/lib/node_modules/@playwright/mcp/node_modules/playwright-core';
+const { browsers } = JSON.parse(fs.readFileSync(core + '/browsers.json', 'utf8'));
+const { revision, browserVersion } = browsers.find(({ name }) => name === 'chromium-headless-shell');
 const { executablePath } = require('/opt/tale/playwright-mcp/browser.json');
-assert.equal(executablePath, registry.findExecutable('chromium-headless-shell').executablePath('javascript'));
+assert.ok(executablePath.startsWith('/opt/ms-playwright/chromium_headless_shell-' + revision + '/'), executablePath);
 fs.accessSync(executablePath, fs.constants.X_OK);
+assert.ok(execFileSync(executablePath, ['--version'], { encoding: 'utf8' }).trim().endsWith(' ' + browserVersion));
 assert.equal(fs.readdirSync('/opt/ms-playwright').some((name) => /^chromium-\\d+$/.test(name)), false);
 NODEEOF`,
 );
@@ -949,8 +954,21 @@ srv.stdout.on('data', (d) => {
       send({ jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'browser_install', arguments: {} } });
     }
     if (msg.id === 4) {
-      clearTimeout(deadline);
       if (msg.error || (msg.result && msg.result.isError)) { console.error('MCP_INSTALL_AFTER_FAILED ' + line); process.exit(1); }
+      require('fs').writeFileSync('/workspace/own.html', '<title>Own page</title><h1>Own page</h1>');
+      send({ jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'browser_navigate', arguments: { url: 'file:///workspace/own.html' } } });
+    }
+    if (msg.id === 5) {
+      if (msg.error || msg.result.isError || !line.includes('Own page')) { console.error('MCP_OWN_FILE_FAILED ' + line); process.exit(1); }
+      send({ jsonrpc: '2.0', id: 6, method: 'tools/call', params: { name: 'browser_take_screenshot', arguments: {} } });
+    }
+    if (msg.id === 6) {
+      clearTimeout(deadline);
+      // The file is named by its absolute path in the temp folder, and the
+      // project's folder holds nothing the agent did not put there.
+      const shot = /\\((\\/[^)]+\\.png)\\)/.exec(msg.result?.content?.[0]?.text ?? '')?.[1] ?? '';
+      const project = require('fs').readdirSync('/workspace').filter((name) => !name.startsWith('.home') && !name.startsWith('.tmp'));
+      if (!shot.startsWith(process.env.TMPDIR + '/playwright-mcp-output/') || !require('fs').existsSync(shot) || project.join() !== 'own.html') { console.error('MCP_SCREENSHOT_FAILED ' + project.join() + ' ' + line.slice(0, 400)); process.exit(1); }
       console.log('MCP_NAVIGATE_OK');
       srv.kill();
       process.exit(0);
@@ -991,7 +1009,7 @@ send({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '
   );
   if (combined.includes('MCP_NAVIGATE_OK')) {
     pass(
-      `playwright MCP installs defensively before and after navigation offline at uid 10001 on read-only rootfs (eager=${eager})`,
+      `playwright MCP navigates, opens an own file and keeps its screenshot out of the project, offline at uid 10001 on read-only rootfs (eager=${eager})`,
     );
   } else {
     fail(`playwright MCP navigate failed (got: ${combined.slice(0, 300)})`);

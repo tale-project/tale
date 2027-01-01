@@ -371,7 +371,7 @@ RUN --mount=type=cache,id=tale-sandbox-node-gyp-${TARGETARCH},target=/root/.cach
     && claude --version
 
 FROM harness-base AS playwright-build
-ARG PLAYWRIGHT_MCP_VERSION=0.0.41
+ARG PLAYWRIGHT_MCP_VERSION=0.0.88
 COPY services/sandbox-runtime/harness-node/playwright-mcp/package.json services/sandbox-runtime/harness-node/playwright-mcp/package-lock.json /opt/agents/lib/
 RUN --mount=type=cache,id=tale-sandbox-node-gyp-${TARGETARCH},target=/root/.cache/node-gyp,sharing=locked \
     npm ci --prefix /opt/agents/lib --install-strategy=shallow --omit=dev --no-audit --no-fund \
@@ -812,9 +812,18 @@ COPY services/sandbox-runtime/tale-git-credential /usr/local/bin/tale-git-creden
 # exec-builder.ts by its test): the server, a Node process holding ~100 MB,
 # starts only once the turn first uses the browser. The agent adapters use
 # this as the MCP command.
+# The browser meets the image's own libraries here for the first time, so here
+# it has to start and name its version. One older than the floor stops the
+# build: raise the floor together with the browser.
 COPY services/sandbox-runtime/tale-playwright-mcp /usr/local/bin/tale-playwright-mcp
 COPY services/sandbox-runtime/playwright-mcp-args.json /opt/tale/playwright-mcp/args.json
-RUN python3 -Es /usr/local/bin/tale-playwright-mcp --write-manifests /opt/tale/playwright-mcp/args.json
+RUN python3 -Es /usr/local/bin/tale-playwright-mcp --write-manifests /opt/tale/playwright-mcp/args.json \
+    && CHROMIUM="$(jq -er .executablePath /opt/tale/playwright-mcp/browser.json)" \
+    && CHROMIUM_VERSION="$("$CHROMIUM" --version)" \
+    && CHROMIUM_VERSION="${CHROMIUM_VERSION##* }" \
+    && if ! dpkg --compare-versions "$CHROMIUM_VERSION" ge '160.0.8195.19'; then \
+        echo "Chromium $CHROMIUM_VERSION is older than the floor, 160.0.8195.19" >&2; exit 1; \
+       fi
 
 # Connector-dispatch MCP bridge: a dependency-free stdio MCP server the agent
 # adapters wire in via --mcp-config. Relays connector({slug,operation,args})

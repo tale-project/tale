@@ -20,56 +20,45 @@ const installer = resolve(
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 describe('the pinned Playwright browser installer', () => {
-  function fixture(name: string, missingExecutable = false) {
+  // What the stand-in archive holds of the shell's program: one of them, none,
+  // or two, which leaves no way to tell which one is meant.
+  type Programs = 'one' | 'none' | 'two';
+  function fixture(
+    name: string,
+    programs: Programs = 'one',
+    folder = 'chrome-headless-shell-linux64',
+    planned = 'chromium_headless_shell-1259',
+  ) {
     const root = join(dir, name);
     const bin = join(root, 'bin');
     const mcp = join(root, 'agents/lib/node_modules/@playwright/mcp');
     const cli = join(mcp, 'node_modules/playwright/cli.js');
-    const core = join(mcp, 'node_modules/playwright-core');
     const browsers = join(root, 'browsers');
-    const shell = join(browsers, 'chromium_headless_shell-1194');
-    const ffmpeg = join(browsers, 'ffmpeg-1011');
-    const executablePath = join(shell, 'chrome-linux/headless_shell');
+    const shell = join(browsers, planned);
+    const ffmpeg = join(browsers, 'ffmpeg-1013');
+    const executablePath = join(shell, folder, 'chrome-headless-shell');
     const manifest = join(root, 'metadata/browser.json');
     const trace = join(root, 'downloads.log');
-    for (const path of [bin, dirname(cli), core, browsers])
+    for (const path of [bin, dirname(cli), browsers])
       mkdirSync(path, { recursive: true });
     writeFileSync(
       join(mcp, 'package.json'),
       JSON.stringify({
         name: '@playwright/mcp',
-        version: '0.0.41',
+        version: '0.0.88',
         exports: { './package.json': './package.json' },
       }),
     );
     writeFileSync(join(mcp, 'cli.js'), '// pinned MCP executable\n');
-    writeFileSync(
-      join(core, 'package.json'),
-      JSON.stringify({
-        name: 'playwright-core',
-        exports: { './lib/server/registry/index': './registry.cjs' },
-      }),
-    );
-    writeFileSync(
-      join(core, 'registry.cjs'),
-      [
-        'exports.registryDirectory = ' + JSON.stringify(browsers) + ';',
-        'exports.registry = { findExecutable(name) {',
-        "if (name !== 'chromium-headless-shell') throw new Error('wrong executable');",
-        'return { executablePath: () => ' +
-          JSON.stringify(executablePath) +
-          ' };',
-        '} };',
-      ].join('\n'),
-    );
     const plan = [
-      'browser: chromium-headless-shell version 141.0.7390.37',
-      '  Install location: ' + shell,
-      '  Download url: https://fixture.invalid/headless-shell.zip',
+      'Chrome Headless Shell 160.0.8195.19 (playwright chromium-headless-shell v1259)',
+      '  Install location:    ' + shell,
+      '  Download url:        https://fixture.invalid/headless-shell.zip',
       '  Download fallback 1: https://fallback.invalid/headless-shell.zip',
-      'browser: ffmpeg',
-      '  Install location: ' + ffmpeg,
-      '  Download url: https://fixture.invalid/ffmpeg.zip',
+      '',
+      'FFmpeg (playwright ffmpeg v1013)',
+      '  Install location:    ' + ffmpeg,
+      '  Download url:        https://fixture.invalid/ffmpeg.zip',
     ].join('\n');
     writeFileSync(
       cli,
@@ -104,12 +93,12 @@ describe('the pinned Playwright browser installer', () => {
         '  shift',
         'done',
         'case "$destination" in',
-        '  *chromium_headless_shell*)',
-        '    mkdir -p "$destination/chrome-linux"',
-        '    if [ "$INSTALLER_FIXTURE_MISSING" != "1" ]; then',
-        '      printf "#!/bin/sh\\nexit 0\\n" > "$destination/chrome-linux/headless_shell"',
-        '      chmod 755 "$destination/chrome-linux/headless_shell"',
-        '    fi',
+        '  *headless_shell*)',
+        '    for folder in $INSTALLER_FIXTURE_FOLDERS; do',
+        '      mkdir -p "$destination/$folder"',
+        '      printf "#!/bin/sh\\nexit 0\\n" > "$destination/$folder/chrome-headless-shell"',
+        '      chmod 755 "$destination/$folder/chrome-headless-shell"',
+        '    done',
         '    ;;',
         'esac',
       ].join('\n'),
@@ -122,7 +111,11 @@ describe('the pinned Playwright browser installer', () => {
         PATH: bin + ':' + (process.env.PATH ?? ''),
         INSTALLER_FIXTURE_ARGS: args,
         INSTALLER_FIXTURE_TRACE: trace,
-        INSTALLER_FIXTURE_MISSING: missingExecutable ? '1' : '0',
+        INSTALLER_FIXTURE_FOLDERS: {
+          one: folder,
+          none: '',
+          two: `${folder} copy`,
+        }[programs],
       },
       encoding: 'utf8',
     });
@@ -139,37 +132,64 @@ describe('the pinned Playwright browser installer', () => {
     };
   }
 
-  test('installs only the bundled headless shell and records its executable and MCP identity', () => {
-    const installed = fixture('complete');
-    expect(installed.result.status).toBe(0);
-    expect(JSON.parse(readFileSync(installed.args, 'utf8'))).toEqual([
-      'install',
-      '--dry-run',
-      '--only-shell',
-      'chromium',
-    ]);
-    const downloads = readFileSync(installed.trace, 'utf8');
-    expect(downloads).toContain('https://fixture.invalid/headless-shell.zip');
-    expect(downloads).toContain('https://fixture.invalid/ffmpeg.zip');
-    expect(downloads).not.toContain('fallback.invalid');
-    expect(existsSync(join(installed.shell, 'INSTALLATION_COMPLETE'))).toBe(
-      true,
-    );
-    expect(existsSync(join(installed.ffmpeg, 'INSTALLATION_COMPLETE'))).toBe(
-      true,
-    );
-    expect(existsSync(join(installed.browsers, 'chromium-1194'))).toBe(false);
-    expect(JSON.parse(readFileSync(installed.manifest, 'utf8'))).toEqual({
-      executablePath: installed.executablePath,
-      server: realpathSync(join(installed.mcp, 'cli.js')),
-      serverVersion: '0.0.41',
-      browsersPath: installed.browsers,
-    });
-  });
+  // Each architecture's archive has a folder of its own name.
+  test.each([
+    'chrome-headless-shell-linux64',
+    'chrome-headless-shell-linux-arm64',
+  ])(
+    'installs only the bundled headless shell and records its executable and MCP identity (%s)',
+    (folder) => {
+      const installed = fixture(folder, 'one', folder);
+      expect(installed.result.status).toBe(0);
+      expect(JSON.parse(readFileSync(installed.args, 'utf8'))).toEqual([
+        'install',
+        '--dry-run',
+        '--only-shell',
+        'chromium',
+      ]);
+      const downloads = readFileSync(installed.trace, 'utf8');
+      expect(downloads).toContain('https://fixture.invalid/headless-shell.zip');
+      expect(downloads).toContain('https://fixture.invalid/ffmpeg.zip');
+      expect(downloads).not.toContain('fallback.invalid');
+      expect(existsSync(join(installed.shell, 'INSTALLATION_COMPLETE'))).toBe(
+        true,
+      );
+      expect(existsSync(join(installed.ffmpeg, 'INSTALLATION_COMPLETE'))).toBe(
+        true,
+      );
+      expect(existsSync(join(installed.browsers, 'chromium-1259'))).toBe(false);
+      expect(JSON.parse(readFileSync(installed.manifest, 'utf8'))).toEqual({
+        executablePath: installed.executablePath,
+        server: realpathSync(join(installed.mcp, 'cli.js')),
+        serverVersion: '0.0.88',
+        browsersPath: installed.browsers,
+      });
+    },
+  );
 
-  test('fails the build instead of recording a missing shell executable', () => {
-    const installed = fixture('missing', true);
+  test.each(['none', 'two'] as const)(
+    'fails the build instead of guessing when the archive holds %s of the shell’s program',
+    (programs) => {
+      const installed = fixture(`program-${programs}`, programs);
+      expect(installed.result.status).not.toBe(0);
+      expect(installed.result.stderr).toContain(
+        'expected one chrome-headless-shell',
+      );
+      expect(existsSync(installed.manifest)).toBe(false);
+    },
+  );
+
+  test('fails the build when the plan names no headless shell', () => {
+    const installed = fixture(
+      'renamed',
+      'one',
+      'chrome-headless-shell-linux64',
+      'other_headless_shell-1259',
+    );
     expect(installed.result.status).not.toBe(0);
+    expect(installed.result.stderr).toContain(
+      'the plan names no Chromium headless shell',
+    );
     expect(existsSync(installed.manifest)).toBe(false);
   });
 });

@@ -21,11 +21,17 @@ starts it at once.
 
 Managed headless Chromium uses the bundled registry's official headless
 shell, recorded by the image installer in browser.json. The server's Chromium
-channel otherwise selects the full browser. Its browser_install tool also
-always installs that full channel, even with an explicit executable. For this
-verified image default, a defensive install request is answered with the
-already-installed shell; explicit browser/configuration choices remain the
-real server's responsibility.
+channel otherwise selects the full browser. The server of this image has no
+browser_install tool any more, but a conversation that began on an older image
+may still ask for it: for this verified image default, the request is answered
+with the already-installed shell; explicit browser/configuration choices remain
+the real server's responsibility.
+
+For the same managed browser it also spells out what an agent's turn counts on
+where the server's own default is another (settled_options). Those options fit
+one version of the server, so they are kept here, in the image that holds both,
+and not with the adapters: a session started on an older image keeps the
+launcher of its server.
 
 It also bridges the container's egress env to Chromium flags: Chromium ignores
 HTTPS_PROXY/NO_PROXY, and the sandbox network is internal-only, so without an
@@ -49,6 +55,7 @@ import signal
 import subprocess
 import sys
 import threading
+import time
 
 REAL_SERVER = 'mcp-server-playwright'
 MANIFEST_DIR = os.environ.get(
@@ -99,11 +106,42 @@ def server_argv(args, env):
     browser = managed_browser(args, env)
     if browser is not None:
         argv += ['--executable-path', browser['executablePath']]
+        argv += settled_options(args, env)
     if env.get('HTTPS_PROXY'):
         argv += ['--proxy-server', env['HTTPS_PROXY']]
     if env.get('NO_PROXY'):
         argv += ['--proxy-bypass', env['NO_PROXY']]
     return argv
+
+
+def settled_options(args, env):
+    """What a managed turn counts on, where the server's own default differs.
+
+    - Only the server's own tools are offered, none that a web page registers.
+    - An agent opens its own files by their file:// address. The server's
+      refusal guards against slips and is no fence: the agent reads the same
+      files with its other tools, and the container is the fence.
+    - A file the server names itself, a screenshot or a page snapshot, goes to
+      the temp folder and not among the files of the project.
+    - A result names a file by its absolute path, good from any folder.
+
+    An option the caller gives, or a setting in the environment, wins.
+    """
+    folder = os.path.join(
+        env.get('TMPDIR') or '/tmp', 'playwright-mcp-output', str(time.time_ns() // 1_000_000)
+    )
+    options = (
+        ('PLAYWRIGHT_MCP_WEBMCP', ['--no-webmcp']),
+        ('PLAYWRIGHT_MCP_ALLOW_UNRESTRICTED_FILE_ACCESS', ['--allow-unrestricted-file-access']),
+        ('PLAYWRIGHT_MCP_OUTPUT_DIR', ['--output-dir', folder]),
+        ('PLAYWRIGHT_MCP_FILE_PATHS', ['--file-paths', 'absolute']),
+    )
+    settled = []
+    for setting, option in options:
+        given = any(arg == option[0] or arg.startswith(option[0] + '=') for arg in args)
+        if not given and not env.get(setting):
+            settled += option
+    return settled
 
 
 def managed_browser(args, env):
@@ -444,9 +482,9 @@ class LazyServer:
             msg = message(line)
             if msg is not None and msg.get('method') == 'notifications/initialized':
                 self.client_initialized = True
-            # The pinned MCP installs the full chromium channel regardless of
-            # its executable-path option. This shell is already installed;
-            # do not mutate or redownload the read-only image on its behalf.
+            # A request for the browser_install of an older server. The shell
+            # is already installed; answer that instead of letting the request
+            # fail or change the read-only image.
             params = msg.get('params') if msg is not None else None
             if (
                 self.browser is not None and self.client_initialized and msg is not None

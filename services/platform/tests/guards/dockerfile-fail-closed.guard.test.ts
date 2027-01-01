@@ -948,6 +948,65 @@ describe("sandbox-runtime: Node's own Brotli has its security fix", () => {
   });
 });
 
+/**
+ * The image ships no browser older than the floor its Dockerfile names. The
+ * step asks the installed program itself, where the image's libraries are: one
+ * that does not start there stops the build as well.
+ */
+describe('sandbox-runtime: the browser starts and is not older than its floor', () => {
+  const command = runCommand(
+    SANDBOX_RUNTIME_DOCKERFILE,
+    'runtime',
+    '--write-manifests',
+  );
+  const FLOOR = '160.0.8195.19';
+  const COMPARE = `dpkg --compare-versions ${FLOOR} ge ${FLOOR}`;
+  const run = (
+    answer = `Google Chrome for Testing ${FLOOR}`,
+    failing: string[] = [],
+  ) =>
+    runWithDoubles(command, ['python3', 'jq', 'the-browser', 'dpkg'], failing, {
+      jq: 'the-browser',
+      'the-browser': answer,
+    });
+
+  it('asks the recorded program for its version, after the manifests', () => {
+    const result = run();
+    expect(result.error).toBeUndefined();
+    expect(result.stderr).toBe('');
+    expect(result.status).toBe(0);
+    expect(result.calls).toEqual([
+      'python3 -Es /usr/local/bin/tale-playwright-mcp --write-manifests /opt/tale/playwright-mcp/args.json',
+      'jq -er .executablePath /opt/tale/playwright-mcp/browser.json',
+      'the-browser --version',
+      COMPARE,
+    ]);
+  });
+
+  it('refuses a browser older than the floor', () => {
+    const old = '141.0.7390.37';
+    const result = run(`Chromium ${old}`, [
+      `"dpkg --compare-versions ${old} ge ${FLOOR}"`,
+    ]);
+    expect(result.error).toBeUndefined();
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(
+      `Chromium ${old} is older than the floor, ${FLOOR}`,
+    );
+  });
+
+  it.each([
+    ['the recording of the manifests', '"python3 "*'],
+    ['the lookup of the program', '"jq "*'],
+    ['the start of the browser', '"the-browser --version"'],
+    ['the comparison', '"dpkg "*'],
+  ])('fails the build when %s fails', (_step, pattern) => {
+    const result = run(undefined, [pattern]);
+    expect(result.error).toBeUndefined();
+    expect(result.status).not.toBe(0);
+  });
+});
+
 describe('sandbox-runtime: independently cached toolchains', () => {
   const source = instructions(SANDBOX_RUNTIME_DOCKERFILE);
   const pins = [

@@ -713,14 +713,25 @@ describe('the start of a turn without the server', () => {
     writeFileSync(executablePath, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
     writeFileSync(
       join(bin, 'package.json'),
-      JSON.stringify({ version: '0.0.41' }),
+      JSON.stringify({ version: '0.0.88' }),
     );
     const browser = {
       executablePath,
       server: realpathSync(join(bin, 'mcp-server-playwright')),
-      serverVersion: '0.0.41',
+      serverVersion: '0.0.88',
       browsersPath: '/opt/ms-playwright',
     };
+    // What the launcher adds for the managed browser, the time in the folder's
+    // name left out.
+    const started = () =>
+      received()[0]?.replace(
+        /(\/playwright-mcp-output\/)\d{13}(?= |$)/,
+        '$1<now>',
+      );
+    const managed = (temp: string, args: readonly string[] = ARGS) =>
+      `started ${args.join(' ')} --executable-path ${executablePath} --no-webmcp` +
+      ` --allow-unrestricted-file-access --output-dir ${temp}/playwright-mcp-output/<now>` +
+      ' --file-paths absolute';
     writeFileSync(
       join(managedManifests, 'browser.json'),
       JSON.stringify(browser),
@@ -731,7 +742,10 @@ describe('the start of a turn without the server', () => {
         readFileSync(join(manifests, name)),
       );
     }
-    const env = { TALE_PLAYWRIGHT_MCP_MANIFESTS: managedManifests };
+    const env = {
+      TALE_PLAYWRIGHT_MCP_MANIFESTS: managedManifests,
+      TMPDIR: '/agent/.runtime/tmp',
+    };
     const install = (id: number) => ({
       jsonrpc: '2.0',
       id,
@@ -787,9 +801,7 @@ describe('the start of a turn without the server', () => {
       mcp.send(install(4));
       await mcp.answer(4);
       expect(await mcp.close()).toBe(0);
-      expect(received()[0]).toBe(
-        `started ${ARGS.join(' ')} --executable-path ${executablePath}`,
-      );
+      expect(started()).toBe(managed('/agent/.runtime/tmp'));
       expect(
         received()
           .slice(1)
@@ -806,12 +818,69 @@ describe('the start of a turn without the server', () => {
       mcp.send(install(2));
       await mcp.answer(2);
       await mcp.close();
-      expect(received()[0]).toBe(
-        `started ${ARGS.join(' ')} --executable-path ${executablePath}`,
-      );
+      expect(started()).toBe(managed('/agent/.runtime/tmp'));
       expect(received().some((line) => line.includes('browser_install'))).toBe(
         false,
       );
+    });
+
+    test('a session without a temp folder of its own keeps the server’s files in /tmp', async () => {
+      const mcp = client({ ...env, TMPDIR: '' });
+      mcp.send(initialize('2025-06-18'));
+      await mcp.answer(1);
+      mcp.send(toolCall(2));
+      await mcp.answer(2);
+      await mcp.close();
+      expect(started()).toBe(managed('/tmp'));
+    });
+
+    test.each([
+      ['--output-dir', ['--output-dir', '/agent/shots']],
+      ['--output-dir', ['--output-dir=/agent/shots']],
+      ['--file-paths', ['--file-paths', 'relative']],
+      ['--no-webmcp', ['--no-webmcp']],
+      [
+        '--allow-unrestricted-file-access',
+        ['--allow-unrestricted-file-access'],
+      ],
+    ])(
+      'an option the caller gives is not given twice: %s %j',
+      async (name, given) => {
+        const mcp = client(env, [launcher], [...ARGS, ...given]);
+        mcp.send(initialize('2025-06-18'));
+        await mcp.answer(1);
+        mcp.send({ jsonrpc: '2.0', method: 'notifications/initialized' });
+        mcp.send(toolCall(2));
+        await mcp.answer(2);
+        await mcp.close();
+        const words = received()[0]?.split(' ') ?? [];
+        expect(words.slice(1, 1 + ARGS.length + given.length)).toEqual([
+          ...ARGS,
+          ...given,
+        ]);
+        expect(
+          words.filter((word) => word === name || word.startsWith(`${name}=`)),
+        ).toHaveLength(1);
+      },
+    );
+
+    test.each([
+      ['PLAYWRIGHT_MCP_WEBMCP', 'true', '--no-webmcp'],
+      [
+        'PLAYWRIGHT_MCP_ALLOW_UNRESTRICTED_FILE_ACCESS',
+        'false',
+        '--allow-unrestricted-file-access',
+      ],
+      ['PLAYWRIGHT_MCP_OUTPUT_DIR', '/agent/shots', '--output-dir'],
+      ['PLAYWRIGHT_MCP_FILE_PATHS', 'relative', '--file-paths'],
+    ])('a setting in the environment wins: %s', async (key, value, option) => {
+      const mcp = client({ ...env, [key]: value });
+      mcp.send(initialize('2025-06-18'));
+      await mcp.answer(1);
+      await mcp.close();
+      const words = received()[0]?.split(' ') ?? [];
+      expect(words).toContain('--executable-path');
+      expect(words).not.toContain(option);
     });
 
     test.each([

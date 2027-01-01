@@ -442,9 +442,17 @@ The image remains shared by concurrent sessions.
 
 Headless Chromium is the only baked browser. Playwright scripts use their usual
 `chromium.launch({ headless: true })`; the MCP launcher selects that same pinned
-executable and answers `browser_install` without downloading another browser
-when the baked browser is present. Explicit browser, executable and configuration
-overrides keep the real server's installation behavior. Office, PDF, CJK fonts,
+executable. The build starts it once and stops when it is older than the floor in
+the Dockerfile; raise the floor together with the browser. For that browser the
+launcher also sets what an agent counts on and the server would do otherwise: it
+offers only the server's own tools, never ones that a web page registers; an
+agent can open its own files by their `file://` address; files the server names
+itself (screenshots, page snapshots) go to `$TMPDIR/playwright-mcp-output` and not
+into the project; and results name a file by its absolute path. An option or a
+`PLAYWRIGHT_MCP_*` setting the session gives wins. A `browser_install` request
+from a conversation that began on an older image is answered without downloading
+another browser. Explicit browser, executable and configuration overrides keep
+the real server's own behavior. Office, PDF, CJK fonts,
 XeTeX, all managed harnesses and Docker tooling remain available offline.
 
 A C toolchain (`build-essential` and `pkg-config`) is part of the image, so a
