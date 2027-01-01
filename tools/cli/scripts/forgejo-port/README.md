@@ -25,8 +25,8 @@ re-run, which is why it names no job or step that Tale edits daily: a workflow i
 rules that find what to change from what it says.
 
 The cut-over is made (#5591). `.forgejo/workflows/docs-screenshots.yml`, `images.yml`,
-`issue-labeler.yml`, `isolated-tests.yml` and `scheduled-runs.yml` have no source under `.github/`, so
-`generate --write --force` would delete them. The six workflows of a pull request have parted from it
+`issue-labeler.yml`, `isolated-tests.yml`, `main.yml`, `nightly-round.yml` and `scheduled-runs.yml` have no
+source under `.github/`, so `generate --write --force` would delete them. The six workflows of a pull request have parted from it
 too: their jobs are in `checks-jobs.yml` and its five siblings, `images` has no model on GitHub, and the
 forge gives their verdict itself (CI.md, "No job waits twice"). So no workflow runs `ready.ts` any more.
 

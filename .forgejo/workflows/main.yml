@@ -1,0 +1,146 @@
+name: Main
+
+# What a landing owes. A pull request lands by fast-forward, so `main` then holds the very commit that its checks have
+# proven, and a second round on it tells nothing new. Each one kept the runners busy for 32 to 57 minutes, just when the
+# next pull request started its own (January 2027). So one small job asks the forge whether this commit has every verdict
+# that the rule of `main` asks for. If it has, nothing else runs.
+#
+# Whatever is unclear is not proven, and then everything runs: a direct push, a merge commit, a pull request that landed
+# before its checks had ended, a check that was left out, a forge that does not answer. The names come from the rule
+# itself, so a new one counts from the day it stands there.
+#
+# The answer is a matrix, because an empty one makes no job at all. A condition would not do: the forge hands a job with
+# one to a machine, and only there it turns out that there is nothing to do.
+#
+# A second look at the same commit did find something now and then: tests that are red by chance. nightly-round.yml keeps
+# it, once a night. `tools/cli/scripts/main-round.test.ts` runs the script below against a stand-in for the forge.
+
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# The runner VMs have no IPv6 route, and Node gives each address 250 ms to connect before it tries the next: on a busy
+# link every attempt can run out, and a download fails with ETIMEDOUT.
+env:
+  NODE_OPTIONS: --network-family-autoselection-attempt-timeout=5000
+
+jobs:
+  verdicts:
+    name: Look for the verdicts
+    runs-on: tale-ci
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+      statuses: read
+    outputs:
+      rounds: ${{ steps.look.outputs.rounds }}
+
+    steps:
+      - name: Ask the forge whether a pull request has proven this commit
+        id: look
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          work=$(mktemp -d)
+          forge() { # <path> <file>
+            # printf is the shell's own, so the token stands in no process's arguments.
+            curl -fsS --max-time 30 --retry 2 -H @<(printf 'Authorization: token %s' "$TOKEN") \
+              "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/$1" > "$work/$2"
+          }
+          # The newest verdict of every check on the commit. They come fifty to a page, and the page after the last is empty.
+          verdicts() {
+            local page
+            : > "$work/verdicts.json"
+            for page in {1..40}; do
+              forge "commits/$GITHUB_SHA/status?limit=50&page=$page" page.json || return 1
+              if jq -e '(.statuses // []) == []' "$work/page.json" > /dev/null; then return 0; fi
+              jq -c '.statuses[]' "$work/page.json" >> "$work/verdicts.json" || return 1
+            done
+            return 1
+          }
+
+          # A commit that no pull request has brought is nothing the forge can find.
+          forge "commits/$GITHUB_SHA/pull" pull.json || echo '{}' > "$work/pull.json"
+          answer='the forge did not answer'
+          if forge branches/main rule.json && verdicts; then
+            answer=$(
+              jq -nr --arg sha "$GITHUB_SHA" --slurpfile rule "$work/rule.json" --slurpfile pull "$work/pull.json" \
+                --slurpfile verdicts "$work/verdicts.json" '
+                $rule[0] as $rule | $pull[0] as $pull | ($rule.status_check_contexts // []) as $names |
+                if $rule.enable_status_check != true or ($names | length) == 0 then
+                  "the rule of main asks for no check"
+                elif $pull.merged != true or $pull.base.ref != "main" or $pull.head.sha != $sha then
+                  "no pull request has brought this commit"
+                else
+                  ($pull.created_at | fromdateiso8601) as $opened |
+                  [ $names[] as $name | [ $verdicts[] | select(.context == $name) ] | max_by(.id) |
+                    # A check that was left out is a success too, and only its description says so.
+                    select((.status == "success" and (.description | startswith("Successful"))
+                      and (.created_at | fromdateiso8601) >= $opened) | not) |
+                    "\($name): \(.description // "missing")" ] |
+                  if length == 0 then "proven by pull request #\($pull.number)" else join(", ") end
+                end'
+            ) || answer='the forge gave an answer that this script cannot read'
+          fi
+
+          case "$answer" in
+            'proven by '*)
+              echo "$GITHUB_SHA is $answer. Nothing else runs."
+              echo 'rounds=[]' >> "$GITHUB_OUTPUT"
+              ;;
+            *)
+              echo "$GITHUB_SHA is not proven: $answer. The whole round runs."
+              echo 'rounds=["the whole round"]' >> "$GITHUB_OUTPUT"
+              ;;
+          esac
+
+  # What a pull request owes, but for the end-to-end tests, which run every night (e2e.yml).
+  checks:
+    name: Checks
+    needs: [verdicts]
+    strategy:
+      matrix:
+        round: ${{ fromJSON(needs.verdicts.outputs.rounds) }}
+    uses: ./.forgejo/workflows/checks-jobs.yml
+
+  cli:
+    name: CLI
+    needs: [verdicts]
+    strategy:
+      matrix:
+        round: ${{ fromJSON(needs.verdicts.outputs.rounds) }}
+    uses: ./.forgejo/workflows/cli-jobs.yml
+
+  commitlint:
+    name: Commitlint
+    needs: [verdicts]
+    strategy:
+      matrix:
+        round: ${{ fromJSON(needs.verdicts.outputs.rounds) }}
+    uses: ./.forgejo/workflows/commitlint-jobs.yml
+
+  sast:
+    name: SAST
+    needs: [verdicts]
+    strategy:
+      matrix:
+        round: ${{ fromJSON(needs.verdicts.outputs.rounds) }}
+    uses: ./.forgejo/workflows/sast-jobs.yml
+
+  security:
+    name: Security
+    needs: [verdicts]
+    strategy:
+      matrix:
+        round: ${{ fromJSON(needs.verdicts.outputs.rounds) }}
+    uses: ./.forgejo/workflows/security-jobs.yml

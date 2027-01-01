@@ -191,7 +191,7 @@ GitHub-hosted runners.
   still generate and build their binaries; repeating the same source suite on the same
   host OS adds no platform coverage. On Forgejo that holds for a whole job: a pull request into
   `main` or `release/**` has the suite in Checks, Unit (workspaces), so its CLI job leaves it out,
-  builds both programs and runs the command suites against the Linux one. A push to `main` runs
+  builds both programs and runs the command suites against the Linux one. The nightly round runs
   it in the CLI job too, in one process, as GitHub's rows do: a file that only passes in a
   process of its own shows there. Cross legs use a proven CLI-only frozen install
   and keep its download cache in a separate namespace. Native source tests retain
@@ -981,7 +981,8 @@ beside them. What CI does for each:
 
 A pull request into `release/**` runs the same checks as one into `main` and reports the same
 `CI ready (…)` contexts: the pull-request workflows name both in their `pull_request` branches
-(CLI and SAST name none and run for every pull request), pushes stay on `main` alone, and
+(CLI and SAST name none and run for every pull request), pushes stay on `main` alone (on Forgejo
+`main.yml` takes them: "A landing costs one small job", below), and
 `.github/release-candidate-contract.json` and `tools/cli/scripts/ci-ready-workflows.test.ts` hold
 them to it. Scope, readiness and commit ranges compare a pull request with its own base, so one
 into `release/0.6` is judged against `release/0.6`, never against `main`.
@@ -989,7 +990,9 @@ into `release/0.6` is judged against `release/0.6`, never against `main`.
 `main`'s rule does not require a branch to be up to date before merging (GitHub's ruleset **Tale
 required CI**; on Forgejo, `blockOnOutdatedBranch: false` in `repositories.tale` of ops's
 `config/forgejo.yml`). Two changes that pass on their own can still conflict in meaning; the full
-validation of each push to `main` catches that. The release gate binds a candidate to the one pull
+validation of each push to `main` catches that. On Forgejo it runs when it can tell something new: a
+branch that does not stand on `main`'s head lands as a new commit, which no check has seen. The
+release gate binds a candidate to the one pull
 request whose merge commit it is: a squash merge's commit, or a train's last commit (GitHub records
 it as the rebase merge's merge commit; a Forgejo fast-forward makes it `main`'s head). A commit
 inside a train is not a release candidate. The gate reads those records on GitHub's
@@ -1034,11 +1037,12 @@ YouTube (`ytdlp_live.test.ts`), which downloads its tools and waits for YouTube 
 the release lane's Unit workers still do that.
 
 **Scheduled runs** (`scheduled-runs.yml`) looks every morning at 06:30 UTC at the runs that were due
-since midnight: Images, E2E and Isolated tests every night, Security on Monday, SAST on Tuesday. One
-that is not green, or never started, opens an issue. While that issue is open, every further such
+since midnight: Images, the nightly round, E2E and Isolated tests every night, Security on Monday, SAST
+on Tuesday. One that is not green, or never started, opens an issue. While that issue is open, every further such
 morning adds a comment to it. A workflow that gets a schedule needs a line in its table:
-`tools/cli/scripts/scheduled-runs.test.ts` fails until it has one. It also opens an issue when the image
-of its own machine is two weeks old or lacks 200 packages of `main`.
+`tools/cli/scripts/scheduled-runs.test.ts` fails until it has one. It also opens an issue when the last
+landing on `main` ended red, and when the image of its own machine is two weeks old or lacks 200
+packages of `main`.
 
 **No job waits twice.** The forge hands out what waits by the time it became ready, so a job that
 waited for another one goes to the end of the queue, behind every job of every other push. A job that
@@ -1059,6 +1063,20 @@ on four machines. So:
 
 `tools/cli/scripts/forge-verdicts.test.ts` fails for a job with a condition, for a second wait and for a
 step that asks for `github.event_name`.
+
+**A landing costs one small job.** A pull request that stands on `main`'s head lands by fast-forward, so
+`main` then holds the very commit that its checks have proven. Repeating them kept the runners busy for
+32 to 57 minutes after each landing, just when the next pull request started its own (January 2027).
+Now `main.yml` asks the forge for the commit's verdicts: every name that the rule of `main` asks for,
+green, not left out, and not older than the pull request. Then nothing else runs, and the verdicts to
+look at on `main` are those that end in `(pull_request)`. Whatever is missing or unclear means the whole
+round: a direct push, a merge commit, a forge that does not answer.
+`tools/cli/scripts/main-round.test.ts` runs the question against a stand-in for the forge.
+
+**The nightly round** (`nightly-round.yml`) runs Checks and CLI on `main` once more, every night at 01:30
+UTC. The code has passed them before, so what is red there is red by chance, or because something
+outside has changed. One such night is only said in the log of Scheduled runs, with the job's name. A job
+that is red on two of seven nights gets an issue: in a pull request a second try would hide it.
 
 **The runner's image brings a job's packages**: Node, Bun, every npm package of one release's lock file
 and Chromium, in the places where the jobs' own set-up looks first. No workflow knows of it. The npm

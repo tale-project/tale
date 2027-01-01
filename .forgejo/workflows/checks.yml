@@ -1,7 +1,7 @@
 name: Checks
 
-# What a pull request and every push to main owe: format, lint, types, build, the unit, component and browser tests, the
-# backend on a real database, and the images. The jobs are in checks-jobs.yml.
+# What a pull request owes: format, lint, types, build, the unit, component and browser tests, the backend on a real
+# database, and the images. The jobs are in checks-jobs.yml, and `main` repeats them only when it has to (main.yml).
 #
 # The one job here calls them, and the forge gives it its verdict itself the moment the last of them is done: red once
 # one of them is red. No machine runs for it. A job that looks at the others would wait in the queue once more, behind
@@ -13,9 +13,6 @@ on:
     branches:
       - main
       - 'release/**'
-  push:
-    branches:
-      - main
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

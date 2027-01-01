@@ -9,9 +9,6 @@ name: SAST
 on:
   pull_request:
     types: [opened, synchronize, reopened]
-  push:
-    branches:
-      - main
   schedule:
     - cron: '0 3 * * 2' # Tuesday 03:00 UTC (offset from the Monday dep scan)
   workflow_dispatch:

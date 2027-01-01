@@ -1,0 +1,30 @@
+name: Nightly round
+
+# Every night the jobs that a pull request owes run once more on `main`, where a landing does not repeat them (main.yml).
+# Their code has passed them before. So what is red here is red by chance, or because something outside has changed: a
+# test that reads the page a moment too early, a download, a date.
+#
+# The morning report (scheduled-runs.yml) names a red job, and opens an issue for one that is red twice within a week.
+#
+# The end-to-end tests have a night of their own (e2e.yml), and the scans their day of the week (sast.yml, security.yml).
+# A commit message does not change.
+
+on:
+  schedule:
+    # 01:30 UTC: the images have ended by then, and the end-to-end tests begin an hour later.
+    - cron: '30 1 * * *'
+  # By hand: the same on the branch it is started from.
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Checks
+    uses: ./.forgejo/workflows/checks-jobs.yml
+
+  cli:
+    name: CLI
+    uses: ./.forgejo/workflows/cli-jobs.yml

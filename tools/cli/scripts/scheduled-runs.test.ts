@@ -23,6 +23,8 @@ const workflowSchema = z.object({
   jobs: z.record(
     z.string(),
     z.object({
+      name: z.string(),
+      uses: z.string().optional(),
       permissions: z.record(z.string(), z.string()).optional(),
       steps: z
         .array(
@@ -82,6 +84,24 @@ const runOf = (
   trigger_event,
 });
 
+/**
+ * A job as the forge lists it, out of all runs together: under its bare name,
+ * and the job that called its file is one of its own.
+ */
+const jobOf = (
+  night: string,
+  name: string,
+  rest: { event?: string; status?: string; workflow_id?: string } = {},
+) => ({
+  created_at: `${night}T01:30:12Z`,
+  event: 'schedule',
+  name,
+  run_number: Number(night.slice(8, 10)),
+  status: 'failure',
+  workflow_id: 'nightly-round.yml',
+  ...rest,
+});
+
 const folder = mkdtempSync(join(tmpdir(), 'tale-scheduled-runs-'));
 afterAll(() => rmSync(folder, { recursive: true }));
 
@@ -103,12 +123,15 @@ describe('the morning check over the scheduled runs', () => {
   async function morning({
     today,
     runs,
+    jobs = [],
     open = [],
     status = 200,
     image = { made: today, lacks: 0 },
   }: {
     today: string;
     runs: Record<string, ReturnType<typeof runOf>[]>;
+    /** The newest first, as the forge has them. */
+    jobs?: ReturnType<typeof jobOf>[];
     open?: { number: number; title: string }[];
     status?: number;
     image?: { made?: string; lacks: number };
@@ -135,8 +158,19 @@ describe('the morning check over the scheduled runs', () => {
         }
         if (path === 'actions/runs') {
           const workflow = searchParams.get('workflow_id') ?? '';
+          // The forge keeps a push under another name than a schedule.
+          expect(searchParams.get('ref')).toBe(
+            workflow === 'main.yml' ? 'refs/heads/main' : 'main',
+          );
           asked.push(workflow);
           return Response.json({ workflow_runs: runs[workflow] ?? [] });
+        }
+        if (path === 'actions/tasks') {
+          const first = (Number(searchParams.get('page')) - 1) * 50;
+          expect(first).toBeLessThanOrEqual(jobs.length);
+          return Response.json({
+            workflow_runs: jobs.slice(first, first + 50),
+          });
         }
         if (path === 'raw/bun.lock') {
           expect(searchParams.get('ref')).toBe('main');
@@ -213,7 +247,9 @@ describe('the morning check over the scheduled runs', () => {
       'e2e.yml',
       'images.yml',
       'isolated-tests.yml',
+      'nightly-round.yml',
       'sast.yml',
+      'main.yml',
     ]);
     const wednesday = await morning({
       today: WEDNESDAY,
@@ -224,6 +260,8 @@ describe('the morning check over the scheduled runs', () => {
       'e2e.yml',
       'images.yml',
       'isolated-tests.yml',
+      'nightly-round.yml',
+      'main.yml',
     ]);
   });
 
@@ -300,6 +338,128 @@ describe('the morning check over the scheduled runs', () => {
     ]);
     expect(stdout).toContain('added to issue #5');
     expect(stdout).toContain('opened issue #7');
+  });
+
+  describe('of the nightly round', () => {
+    const UNIT = 'Unit (platform 1/2)';
+    const night = (jobs: ReturnType<typeof jobOf>[], state = 'failure') =>
+      morning({
+        today: WEDNESDAY,
+        runs: {
+          ...green(WEDNESDAY),
+          'nightly-round.yml': [runOf(`${WEDNESDAY}T01:30:12Z`, state)],
+        },
+        jobs,
+      });
+
+    test('knows which of its jobs only call others', () => {
+      const jobs = workflows.get('nightly-round.yml')?.jobs ?? {};
+      expect(JSON.parse(env.CALLS ?? '')).toEqual(
+        Object.values(jobs)
+          .filter(({ uses }) => uses)
+          .map(({ name }) => name),
+      );
+    });
+
+    test('only says which job was red in one night, whatever else was', async () => {
+      const { exitCode, stdout, written } = await night([
+        jobOf(WEDNESDAY, 'Checks'),
+        jobOf(WEDNESDAY, UNIT),
+        jobOf(WEDNESDAY, 'Lint', { status: 'success' }),
+        // By hand on a branch, in a pull request, and a week ago.
+        jobOf(TUESDAY, UNIT, { event: 'workflow_dispatch' }),
+        jobOf(TUESDAY, UNIT, { workflow_id: 'checks.yml' }),
+        // Two nights with a red job each, but not with the same.
+        jobOf(TUESDAY, 'Checks'),
+        jobOf(TUESDAY, 'Browser'),
+        jobOf('2026-12-23', UNIT),
+      ]);
+      expect(exitCode).toBe(0);
+      expect(written).toEqual([]);
+      expect(stdout).toContain(`red: ${UNIT}, on 1 of the last seven nights`);
+      expect(stdout).not.toContain('Browser');
+      expect(stdout).not.toContain('red: Checks');
+    });
+
+    test('opens an issue for a job that was red twice in seven nights', async () => {
+      const others = Array.from({ length: 120 }, (_, n) =>
+        jobOf(TUESDAY, `Unit (${n})`, { status: 'success' }),
+      );
+      const { exitCode, stdout, written } = await night([
+        jobOf(WEDNESDAY, UNIT),
+        // Tried once more by hand, and red again: still one night.
+        jobOf(WEDNESDAY, UNIT),
+        jobOf(WEDNESDAY, 'Browser'),
+        jobOf(WEDNESDAY, 'Checks'),
+        ...others,
+        jobOf('2026-12-24', UNIT),
+        jobOf('2026-12-24', 'Checks'),
+        jobOf('2026-12-23', 'Browser'),
+      ]);
+      expect(exitCode).toBe(0);
+      expect(stdout).toContain(`red: ${UNIT}, on 2 of the last seven nights`);
+      expect(written).toEqual([
+        {
+          to: 'issues',
+          body: {
+            title: `ci: ${UNIT} is red by chance at night`,
+            body: expect.stringContaining(
+              'It was red on 2 of the last seven nights: https://forge.test/tale/tale/actions/runs/24 https://forge.test/tale/tale/actions/runs/30\n\nIts code passed',
+            ),
+          },
+        },
+      ]);
+    });
+
+    test.each([
+      ['failure', 'none of its jobs is'],
+      ['cancelled', 'Its state is cancelled'],
+    ])(
+      'opens one for a run that ended as %s without a red job',
+      async (state, said) => {
+        // A file that cannot be called makes its calling job red alone.
+        const { written } = await night(
+          [jobOf(WEDNESDAY, 'CLI'), jobOf('2026-12-23', UNIT)],
+          state,
+        );
+        expect(written).toEqual([
+          {
+            to: 'issues',
+            body: {
+              title: titleOf('nightly-round.yml'),
+              body: expect.stringContaining(said),
+            },
+          },
+        ]);
+      },
+    );
+  });
+
+  test.each([
+    ['failure', 1],
+    ['cancelled', 1],
+    ['success', 0],
+    ['running', 0],
+  ])('asks for a repair when the last landing is %s', async (state, issues) => {
+    const { stdout, written } = await morning({
+      today: WEDNESDAY,
+      runs: {
+        ...green(WEDNESDAY),
+        'main.yml': [
+          runOf('2026-12-29T23:18:25Z', state, 'push'),
+          runOf('2026-12-28T22:22:10Z', 'failure', 'push'),
+        ],
+      },
+    });
+    expect(stdout).toContain(`main.yml: ${state} https://forge.test/`);
+    expect(written).toHaveLength(issues);
+    if (issues > 0)
+      expect(written[0]?.body).toEqual({
+        title: 'ci: the last landing on main is not proven',
+        body: expect.stringContaining(
+          `Its run ended as ${state}: https://forge.test/tale/tale/actions/runs/29 on c0ffee`,
+        ),
+      });
   });
 
   test('leaves an image alone that is two weeks old and lacks 200 packages', async () => {

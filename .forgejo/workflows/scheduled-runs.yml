@@ -4,7 +4,11 @@ name: Scheduled runs
 # this looks at what was due since midnight, and opens an issue for each workflow without a green run: one issue for a
 # workflow, and a comment on it for every further such morning until somebody closes it.
 #
-# It looks at one more thing that nobody waits for: how old the packages in the image of its own machine are.
+# The nightly round (nightly-round.yml) repeats what pull requests have proven, so a job can be red there by chance. One
+# such night is only said in this run's log, with the job's name. The same job twice within seven days gets an issue.
+#
+# It looks at two more things that nobody waits for: whether the whole round that a landing may owe (main.yml) was green,
+# and how old the packages in the image of its own machine are.
 #
 # `tools/cli/scripts/scheduled-runs.test.ts` holds the table below to the workflows' schedules, and runs the script
 # against a stand-in for the forge.
@@ -39,7 +43,7 @@ jobs:
       issues: write
 
     steps:
-      - name: Look at the runs that were due since midnight, and at the age of the runners' image
+      - name: Look at the runs that were due since midnight, at the last landing, and at the runners' image
         env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # What the image says of itself, and the lock file whose packages it holds.
@@ -47,11 +51,15 @@ jobs:
           IMAGE_LOCK: /usr/local/lib/tale-b0-packages/install/bun.lock
           MOST_DAYS: 14
           MOST_PACKAGES: 200
+          # The jobs of the nightly round that only call a file of jobs. The forge lists them beside the jobs of that file,
+          # and they are red whenever one of those is.
+          CALLS: '["Checks", "CLI"]'
           # The workflow, its weekday (1 is Monday, * every day), and what to do about a run that is not green.
           DUE: |
             e2e.yml * The policy in the workflow's header applies: a red run counts as a regression until somebody has shown that it is none.
             images.yml * A release cannot be built until this is green. The log names the image and the step, and the workflow's header the command that repeats it.
             isolated-tests.yml * The workflow's header says what a red run means and what to do.
+            nightly-round.yml * Its code passed the same jobs in its pull request. So look for what changes without us: a test that reads the page a moment too early, a download, a date. Find the test in the logs and take the cause away. A second try only hides it.
             sast.yml 2 `bun run lint:sast` runs the same scan on your machine.
             security.yml 1 An advisory that came out since the last merge turns this red without a change of ours. Take the version that fixes it. If there is none yet, the comments on the workflow's two jobs say how to accept the risk with a date.
         run: |
@@ -81,6 +89,36 @@ jobs:
             fi
           }
 
+          # A job of the nightly round is red by chance, or because something outside has changed. One such night is only said
+          # here, by the job's name. A job that was red on more than one of the last seven nights gets an issue.
+          by_chance() { # <address of last night's run> <title for a run without a red job> <what to do>
+            local work since page=0 nights job runs
+            work=$(mktemp -d)
+            since=$(jq -nr --arg day "$today" '"\($day)T00:00:00Z" | fromdateiso8601 - 6 * 86400 | todateiso8601')
+            # The forge lists the jobs of all runs together, fifty to a page and the newest first.
+            until jq -e --arg since "$since" '(last | .created_at // "") < $since' "$work/page" > /dev/null 2>&1; do
+              page=$((page + 1))
+              forge --get "$api/actions/tasks" -d limit=50 -d "page=$page" | jq -c '.workflow_runs // []' > "$work/page"
+              cat "$work/page" >> "$work/pages"
+            done
+            # Of each job that was red last night: the number of its red nights, its name, and their runs.
+            jq -rs --argjson last "${1##*/}" --arg at "${1%/*}" --arg since "$since" --argjson calls "$CALLS" '
+              add | map(select(.workflow_id == "nightly-round.yml" and .event == "schedule" and .status == "failure"
+                and .created_at >= $since and (.name | IN($calls[]) | not)))
+              | group_by(.name)[] | (map(.run_number) | unique) as $nights
+              | select($nights | index($last)) | [($nights | length), .[0].name, ($nights | map("\($at)/\(.)") | join(" "))]
+              | join("\t")' "$work/pages" > "$work/red"
+            if [ ! -s "$work/red" ]; then
+              report "$2" "The run of $today is red, and none of its jobs is: $1" "$3"
+            fi
+            while IFS=$'\t' read -r nights job runs <&4; do
+              echo "  red: $job, on $nights of the last seven nights"
+              if [ "$nights" -gt 1 ]; then
+                report "ci: $job is red by chance at night" "It was red on $nights of the last seven nights: $runs" "$3"
+              fi
+            done 4< "$work/red"
+          }
+
           while read -r workflow day advice <&3; do
             if [ "$day" != '*' ] && [ "$day" != "$weekday" ]; then continue; fi
             # The forge lists the newest first, and calls a scheduled run a push: only `trigger_event` tells.
@@ -97,10 +135,27 @@ jobs:
                 ;;
               *)
                 echo "$workflow: $run"
-                report "$title" "The run of $today is not green. Its state is ${run%% *}: ${run#* }" "$advice"
+                read -r state address _ <<< "$run"
+                if [ "$workflow $state" = 'nightly-round.yml failure' ]; then
+                  by_chance "$address" "$title" "$advice"
+                else
+                  report "$title" "The run of $today is not green. Its state is $state: ${run#* }" "$advice"
+                fi
                 ;;
             esac
           done 3<<< "${DUE%$'\n'}"
+
+          # A landing that no pull request has proven runs the whole round on main, and nobody waits for that one either.
+          landed=$(forge --get "$api/actions/runs" -d workflow_id=main.yml -d ref=refs/heads/main -d limit=50 |
+            jq -r '.workflow_runs | first // empty | "\(.status) \(.html_url) on \(.commit_sha)"')
+          echo "main.yml: ${landed:-no landing yet}"
+          case "$landed" in
+            '' | 'success '* | 'running '* | 'waiting '*) ;;
+            *)
+              report 'ci: the last landing on main is not proven' "Its run ended as ${landed%% *}: ${landed#* }" \
+                'No pull request had proven this commit, so it ran the whole round (main.yml), or the small job in front of that round broke. What is red is red on `main` itself: repair it there first.'
+              ;;
+          esac
 
           # The runners' image holds the packages of one release's lock file. What is not in it a job loads from npm, so an
           # old image turns nothing red. It only costs every job its time, and nobody would notice.
