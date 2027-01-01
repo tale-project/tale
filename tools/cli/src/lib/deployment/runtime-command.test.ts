@@ -4,6 +4,7 @@ import {
   expect,
   mock,
   setDefaultTimeout,
+  spyOn,
   test,
 } from 'bun:test';
 import { readFileSync, rmSync } from 'node:fs';
@@ -12,7 +13,7 @@ import { join } from 'node:path';
 import { ExitCode } from '../../utils/fail';
 import type { ExecResult } from '../docker/exec';
 import { applyRuntime } from './runtime-apply';
-import { runtimeCommand } from './runtime-command';
+import { pullRuntimeImage, runtimeCommand } from './runtime-command';
 import type { RuntimeDependencies } from './runtime-model';
 import { prepareRuntime } from './runtime-prepare';
 import {
@@ -202,6 +203,52 @@ describe('managed Docker operation diagnostics', () => {
   );
 });
 
+describe('the pull of one image', () => {
+  const image = 'registry.example.invalid/tale/tale-sandbox-runtime:0.5.0';
+  const threeHours = 3 * 60 * 60;
+
+  /** What a pull ends with when `seconds` pass before Docker's answer. */
+  async function pullAfter(seconds: number, answer: () => ExecResult) {
+    const clock = spyOn(performance, 'now').mockReturnValue(5);
+    try {
+      return await pullRuntimeImage(image, 'linux/amd64', {
+        exec: async (_command, args, options) => {
+          expect(args).toEqual(['pull', '--platform', 'linux/amd64', image]);
+          expect(options?.timeout).toBe(threeHours);
+          clock.mockReturnValue(5 + seconds * 1000);
+          return answer();
+        },
+      }).catch((error: unknown) => error);
+    } finally {
+      clock.mockRestore();
+    }
+  }
+
+  test('has three hours, and one the limit ends names the image and the time', async () => {
+    const ended = await pullAfter(threeHours, () => {
+      throw new Error(privateValue);
+    });
+    expect(ended).toMatchObject({
+      message: `Docker could not complete the managed runtime operation (the pull of ${image} had not ended after 3 hours).`,
+    });
+    expect(JSON.stringify(ended)).not.toContain(privateValue);
+  });
+
+  test.each([
+    ['Docker that does not start', 'could not complete', true],
+    ['Docker that refuses', 'refused', false],
+  ] as const)('blames no clock for a %s', async (_label, verb, throws) => {
+    expect(
+      await pullAfter(2, () => {
+        if (throws) throw new Error(privateValue);
+        return failedResult;
+      }),
+    ).toMatchObject({
+      message: `Docker ${verb} the managed runtime operation.`,
+    });
+  });
+});
+
 const fixtures: RuntimeFixture[] = [];
 afterEach(() => {
   for (const fixture of fixtures.splice(0))
@@ -231,10 +278,12 @@ describe.skipIf(process.platform === 'win32')(
           docker.dependencies(),
         );
         const composeCalls: string[][] = [];
+        const pullLimits = new Set<number | undefined>();
         expect(
           await applyRuntime(fixture.options, {
             ...docker.dependencies(),
             exec: async (command, args, options) => {
+              if (args[0] === 'pull') pullLimits.add(options?.timeout);
               if (args[0] === 'compose') {
                 composeCalls.push(args);
                 if (args.includes(step)) return failedResult;
@@ -247,6 +296,8 @@ describe.skipIf(process.platform === 'win32')(
           info: { summary, code: ExitCode.ExternalDep, cause: undefined },
         });
         expect(composeCalls.at(-1)).toContain(step);
+        // The server itself fetches every image, over whatever line it has.
+        expect([...pullLimits]).toEqual([3 * 60 * 60]);
         if (step === 'config')
           expect(composeCalls.some((args) => args.includes('up'))).toBe(false);
         expect(

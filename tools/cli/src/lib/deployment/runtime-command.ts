@@ -1,7 +1,7 @@
 import { externalDepError } from '../../utils/fail';
 import * as logger from '../../utils/logger';
 import { exec, type ExecResult } from '../docker/exec';
-import type { RuntimeDependencies } from './runtime-model';
+import type { RuntimeDependencies, RuntimePlatform } from './runtime-model';
 
 const DOCKER_ENVIRONMENT = [
   'PATH',
@@ -88,6 +88,40 @@ export async function runtimeCommand(
     );
   }
   return result;
+}
+
+/**
+ * How long Docker may take to pull one image, in seconds. It limits the whole
+ * pull, however well it moves, so it has to fit a slow line: the largest image,
+ * `tale-sandbox-runtime`, is about 2 GB compressed, and at 1 MB a second that
+ * is more than the half hour this was before (#5934). Three hours are enough
+ * down to 200 kB a second.
+ */
+const IMAGE_PULL_SECONDS = 3 * 60 * 60;
+
+/**
+ * Pull one image of a release. When the limit ends the pull, the message names
+ * the image and the time: its public name and the clock, nothing Docker printed.
+ */
+export function pullRuntimeImage(
+  reference: string,
+  platform: RuntimePlatform,
+  dependencies: RuntimeDependencies,
+  options: { allowFailure?: boolean } = {},
+): Promise<ExecResult> {
+  const started = performance.now();
+  return runtimeCommand(
+    ['pull', '--platform', platform, reference],
+    dependencies,
+    {
+      ...options,
+      timeout: IMAGE_PULL_SECONDS,
+      diagnose: async () =>
+        performance.now() - started < IMAGE_PULL_SECONDS * 1000
+          ? null
+          : `the pull of ${reference} had not ended after ${IMAGE_PULL_SECONDS / 3600} hours`,
+    },
+  );
 }
 
 export function runtimeSleep(

@@ -17,7 +17,11 @@ import {
   installedAutomationProtocol,
   requireAutomationProtocol,
 } from './automation-protocol';
-import { runtimeCommand, runtimeSleep } from './runtime-command';
+import {
+  pullRuntimeImage,
+  runtimeCommand,
+  runtimeSleep,
+} from './runtime-command';
 import {
   activateConfiguration,
   spawnerBootSchema,
@@ -1142,10 +1146,10 @@ export async function applyRuntime(
         bundle.migrations?.[0].ids.includes(AUTOMATION_PROTOCOL_MIGRATION),
       'Runtime automation writer protocol is not bound to its source and backend images.',
     );
-    await runtimeCommand(
-      ['pull', '--platform', bundle.platform, platformImage.reference],
+    await pullRuntimeImage(
+      platformImage.reference,
+      bundle.platform,
       dependencies,
-      { timeout: 1800 },
     );
     const verified = await inspectRuntimeImage(
       platformImage.reference,
@@ -1246,11 +1250,7 @@ export async function applyRuntime(
   // Fetch and verify all bytes before writing instance files or starting any
   // service. A selected tag is never consulted on the remote host.
   for (const image of bundle.images) {
-    await runtimeCommand(
-      ['pull', '--platform', bundle.platform, image.reference],
-      dependencies,
-      { timeout: 1800 },
-    );
+    await pullRuntimeImage(image.reference, bundle.platform, dependencies);
     const actual = await inspectRuntimeImage(
       image.reference,
       image.repository,

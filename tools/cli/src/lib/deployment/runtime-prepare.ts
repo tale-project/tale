@@ -15,7 +15,7 @@ import {
 } from '../oci/registry';
 import { AUTOMATION_PROTOCOL_MIGRATION } from './automation-model';
 import { imageWriterProtocol } from './automation-protocol';
-import { runtimeCommand } from './runtime-command';
+import { pullRuntimeImage, runtimeCommand } from './runtime-command';
 import {
   compileIncusStack,
   incusSandboxDeclaration,
@@ -143,11 +143,9 @@ function dockerImageReader(
   dependencies: RuntimeDependencies,
 ): ImageReader {
   return async (reference, repository, revision) => {
-    const pulled = await runtimeCommand(
-      ['pull', '--platform', platform, reference],
-      dependencies,
-      { timeout: 1800, allowFailure: true },
-    );
+    const pulled = await pullRuntimeImage(reference, platform, dependencies, {
+      allowFailure: true,
+    });
     if (!pulled.success) {
       requireRuntime(
         /manifest unknown|not found|no matching manifest/i.test(pulled.stderr),
