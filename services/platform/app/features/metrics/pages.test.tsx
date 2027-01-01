@@ -384,8 +384,11 @@ describe('a read of the metrics that fails', { timeout: 30_000 }, () => {
     await user.click(screen.getByRole('button', { name: 'Try again' }));
     await loaded('1,234,567');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    // The button is gone: its focus went to the figures it brought back.
-    expect(screen.getByRole('region', { name: 'Usage' })).toHaveFocus();
+    // The button is gone: its focus goes to the figures it brought back, one
+    // animation frame later.
+    await waitFor(() =>
+      expect(screen.getByRole('region', { name: 'Usage' })).toHaveFocus(),
+    );
   });
 
   it('leaves the figures of an earlier answer up, and says they may be old', async () => {
