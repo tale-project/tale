@@ -11,6 +11,9 @@
  * brief pretending to be memory. The handle only binds when it provably
  * belongs to this task's previous run on the SAME agent, harness, and sandbox
  * incarnation — anything else starts fresh on the preserved files.
+ *
+ * A standing role's task is the exception: it is never finished, and each of
+ * its occurrences is a piece of work of its own ({@link beginsRoleWork}).
  */
 
 /** What the schedulers know about the task's latest terminal run. */
@@ -49,6 +52,57 @@ export interface KickResumeContext {
    * conversation over the preserved workspace, whatever the predecessor
    * left — the exec builder refuses a handle on such a harness. */
   resumable: boolean;
+  /** A new piece of a standing role's work has begun since the predecessor
+   * ({@link beginsRoleWork}): this kick begins it, or takes up one whose own
+   * start never launched. The predecessor's conversation is closed. */
+  newRoleWork?: boolean;
+}
+
+/** How a start of a standing role's task came about. */
+export interface RoleTaskStart {
+  /** The run's `trigger` (`TaskAgentRunTrigger`). */
+  trigger: string | null | undefined;
+  /** The start carries the answer to what the task's last run asked, or what
+   * its reviewer sent back (`runsAnsweringReviews`). */
+  answersReview: boolean;
+}
+
+/** The triggers of a start no person made: the project's dispatch (the role's
+ * schedule), another agent, an automation. */
+const UNATTENDED_TRIGGERS: ReadonlySet<string> = new Set([
+  'dispatch',
+  'delegated',
+  'automation',
+]);
+
+/** Whether nobody made a start by hand, and no failed run asked for it again:
+ * on a standing role's task, such a start is the next piece of its work. */
+export function isUnattendedStart(trigger: string | null | undefined): boolean {
+  return (
+    trigger !== null &&
+    trigger !== undefined &&
+    UNATTENDED_TRIGGERS.has(trigger)
+  );
+}
+
+/**
+ * Whether a start of a STANDING ROLE's task begins a new piece of work, and
+ * with it a new conversation.
+ *
+ * A role's task is started again and again, every half hour for one that
+ * routes reviews. What an occurrence needs of the ones before it is on the
+ * board, in the task's comments and in the workspace; resumed as the next turn
+ * of ONE conversation instead, it carried every earlier round along for days,
+ * and the agent spent much of its time summarising what it had already done.
+ * So a start nobody made by hand begins afresh: the role's schedule, and
+ * another agent or an automation that puts the role to work.
+ *
+ * A start that takes up work already begun goes on in its conversation: the
+ * automatic retry of a run, a person's Retry or comment, and the answer to
+ * what the role's last run asked, whoever gives it.
+ */
+export function beginsRoleWork(start: RoleTaskStart): boolean {
+  return isUnattendedStart(start.trigger) && !start.answersReview;
 }
 
 /**
@@ -133,6 +187,11 @@ export function resolveTaskKickResume(args: {
     previous.status === 'settled'
       ? { sweep: true, inspectNote: false }
       : { sweep: false, inspectNote: true };
+
+  // A standing role's next piece of work is no next turn of the last one. Its
+  // box is treated as any fresh start treats it: what a failed run left
+  // unpublished there stays, and the brief says so.
+  if (kick.newRoleWork === true) return fresh;
 
   // A harness the platform never resumes starts fresh whatever handle the
   // predecessor announced: the handle is real, but the CLI cannot continue

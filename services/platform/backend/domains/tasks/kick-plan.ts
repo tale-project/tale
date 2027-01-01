@@ -7,9 +7,16 @@ import {
   freeCredentialRotations,
   type AutoRetryRunFacts,
 } from '../../core/tasks/task_auto_retry.ts';
-import { resolveTaskKickResume } from '../../core/tasks/task_kick_resume.ts';
+import {
+  beginsRoleWork,
+  isUnattendedStart,
+  resolveTaskKickResume,
+} from '../../core/tasks/task_kick_resume.ts';
 import { emitHintInTx } from '../../realtime/outbox.ts';
 import type { AgentRunHandoff } from './agent-runs.ts';
+import { isStandingRoleTask } from './dispatch-roles.ts';
+import { readStoredDispatch } from './dispatch-store.ts';
+import { runsAnsweringReviews } from './review-answers.ts';
 import { recordSlotReleaseInTx } from './slot-wakes.ts';
 
 /**
@@ -42,6 +49,49 @@ export interface TaskKickStartPlanArgs {
   inspectNote: boolean;
 }
 
+/** A start of the task since the predecessor's, as its run row tells it. */
+interface StartSince {
+  id: string;
+  projectId: string;
+  trigger: string | null;
+}
+
+/**
+ * Whether one of these starts began a new piece of a standing role's work
+ * (`beginsRoleWork`): the start being made, or an earlier one that never
+ * launched. That one left no conversation of its own, and what takes it up,
+ * its automatic retry or a person's Retry, must not go back to the
+ * conversation of the occurrence before it. Asks the database only about a
+ * start nobody made by hand, so a person's and a retry's cost no read more.
+ */
+async function newRoleWorkSince(
+  sql: Sql,
+  args: { organizationId: string; taskId: string },
+  starts: readonly StartSince[],
+): Promise<boolean> {
+  const unattended = starts.filter((start) => isUnattendedStart(start.trigger));
+  const [newest] = unattended;
+  if (newest === undefined) return false;
+  const dispatch = await readStoredDispatch(
+    sql,
+    args.organizationId,
+    newest.projectId,
+  );
+  if (dispatch === null || !isStandingRoleTask(dispatch.config, args.taskId)) {
+    return false;
+  }
+  const answering = await runsAnsweringReviews(sql, {
+    ...args,
+    runIds: unattended.map((start) => start.id),
+  });
+  return unattended.some((start) =>
+    beginsRoleWork({
+      trigger: start.trigger,
+      answersReview: answering.has(start.id),
+    }),
+  );
+}
+
 export async function resolveTaskKickStartArgs(
   sql: Sql,
   args: {
@@ -68,7 +118,7 @@ export async function resolveTaskKickStartArgs(
   // hold the only copy of unpublished work, so an exhausted walk must not
   // masquerade as a first start.
   const runs = await sql<
-    {
+    (StartSince & {
       status: string;
       agentId: string;
       harness: string;
@@ -82,9 +132,10 @@ export async function resolveTaskKickStartArgs(
       failureCode: string | null;
       launchedAt: number | null;
       settledAt: number | null;
-    }[]
+    })[]
   >`
-    SELECT status, agent_id AS "agentId", harness,
+    SELECT id, project_id AS "projectId", trigger,
+           status, agent_id AS "agentId", harness,
            session_id AS "sessionId", exec_id AS "execId",
            agent_session_id AS "agentSessionId",
            session_created_at_ms::float8 AS "sessionCreatedAt",
@@ -106,6 +157,9 @@ export async function resolveTaskKickStartArgs(
   > = null;
   let exhausted = false;
   let previousExecId: string | undefined;
+  /** This agent's starts since the predecessor: the run being started, and
+   * those that never launched. */
+  const since: StartSince[] = [];
   let collectingHashes = true;
   const excludeBrokerTokenHashes = new Set<string>();
   // A free credential rotation left a healthy account behind — its token was
@@ -155,8 +209,11 @@ export async function resolveTaskKickStartArgs(
       if (!collectingHashes) break;
       continue;
     }
-    if (!terminal) continue;
     if (run.agentId !== args.agentId) continue;
+    if (!terminal) {
+      since.push(run);
+      continue;
+    }
     let handle = run.agentSessionId ?? undefined;
     if (handle === undefined) {
       // Rows predating the stamp: the run's OWN op row holds the handle its
@@ -168,7 +225,11 @@ export async function resolveTaskKickStartArgs(
         WHERE session_id = ${run.sessionId} AND exec_id = ${run.execId}
         LIMIT 1
       `;
-      if (ops.length === 0) continue; // never launched — look further back
+      if (ops.length === 0) {
+        // Never launched — look further back.
+        since.push(run);
+        continue;
+      }
       handle = ops[0]?.agentSessionId ?? undefined;
     }
     previous = {
@@ -198,6 +259,8 @@ export async function resolveTaskKickStartArgs(
       sessionId: args.sessionId,
       ...(liveSessionCreatedAt !== undefined ? { liveSessionCreatedAt } : {}),
       resumable: harnessResumesConversations(args.harness),
+      newRoleWork:
+        previous !== null && (await newRoleWorkSince(sql, args, since)),
     },
   });
   const previousStartedAt = previous?.startedAt ?? 0;

@@ -84,6 +84,13 @@ Eine ständige Rolle startet einen Agenten nach Zeitplan auf seiner eigenen Aufg
 
 Bei jedem Termin verschiebt die Arbeitsverteilung die Aufgabe nach **In Bearbeitung** und startet den Agenten mit dem Auftrag, beschriftet mit dem Termin in der Zeitzone der Rolle – zum Beispiel `manager 2026-10-14 16:30 Europe/Zurich`. Trifft ein Termin die Rolle noch bei der Arbeit an, wird er in diesen Lauf aufgenommen, statt einen zweiten zu starten. Nach einem Ausfall läuft nur der letzte verpasste Termin. Jeder Termin wird genau einmal entschieden, auch wenn zwei Durchläufe auf ihn treffen, und die Aufgabe einer Rolle wird nie als bereite Arbeit gestartet.
 
+Jeder Termin beginnt ein neues Gespräch. So schleppt eine Rolle, die alle dreißig Minuten läuft, nicht wochenlang frühere Runden mit. Der Agent liest die Beschreibung der Aufgabe, ihre zehn neuesten Kommentare (jeweils die ersten 2.000 Zeichen) und den Termin mit Modus und Auftrag, und er findet die Dateien der Aufgabe und seinen Arbeitsbereich so vor, wie der letzte Lauf sie hinterlassen hat. Darüber hinaus erinnert er sich an keinen früheren Termin:
+
+- Schreibe dauerhafte Anweisungen in die Beschreibung der Aufgabe, in den **Auftrag** der Rolle oder in die Anweisungen des Agenten. Ein Kommentar wird dem Agenten nicht mehr mitgegeben, sobald zehn neuere auf ihn folgen.
+- Lass den Agenten in den Bericht, mit dem er seinen Lauf beendet, schreiben, was der nächste Lauf wissen muss. Tale veröffentlicht diesen Bericht als Kommentar an der Aufgabe.
+
+Auch wenn ein anderer Agent oder eine Automatisierung die Aufgabe der Rolle startet, beginnt ein neues Gespräch. Eine automatische Wiederholung, der Kommentar einer Person oder **Erneut ausführen** und die Antwort auf eine Frage des Agenten setzen das Gespräch fort, zu dem sie gehören.
+
 ## Arbeit hinter einer Schranke zurückhalten {#hold-work-behind-a-gate}
 
 Eine Schranke hält die bereite Arbeit zurück, für die sie gilt, solange ein Signal von außen das verlangt – zum Beispiel, solange die Warteschlange der Runner deines CI-Systems voll ist. Lege die Schranke in **Bearbeiten** unter **Schranken** an: einen **Schlüssel**, die **Labels, die sie zurückhält** (ohne Labels hält sie alle bereite Arbeit zurück), und lass sie entweder von einer Person schließen und öffnen oder einen Wert mit **Schließen ab** und **Wieder öffnen unter** beurteilen. Eine geschlossene Schranke öffnet sich erst unter dem zweiten Wert wieder – der Hälfte des ersten, wenn du ihn nicht festlegst –, damit ein Signal nahe der Schwelle nicht hin und her schaltet.

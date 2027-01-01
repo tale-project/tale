@@ -1,4 +1,7 @@
-import type { ProjectDispatchRole } from '@tale/shared/schemas/project-dispatch';
+import type {
+  ProjectDispatch,
+  ProjectDispatchRole,
+} from '@tale/shared/schemas/project-dispatch';
 
 import {
   decideDue,
@@ -18,6 +21,14 @@ import {
  * never as a burst of what an outage missed. An occurrence that finds the
  * role's task still worked on is coalesced into that run.
  */
+
+/** Whether the task is the one a standing role of this dispatch works. */
+export function isStandingRoleTask(
+  dispatch: Pick<ProjectDispatch, 'standingRoles'>,
+  taskId: string,
+): boolean {
+  return (dispatch.standingRoles ?? []).some((role) => role.taskId === taskId);
+}
 
 /** A role's schedule, or why it has none (an unreadable cron or zone, which
  * the save refuses; a document a newer image wrote can still carry one). */

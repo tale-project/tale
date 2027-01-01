@@ -343,6 +343,28 @@ describe('the conversations of an agent that works task after task', () => {
     expect(io.files.get('conversation-task-1.db')).toHaveLength(1);
   });
 
+  it('leave one file of a standing role that begins a new one 48 times a day [TASK-R112]', async () => {
+    await turn('task-other');
+    for (let start = 0; start < 48; start += 1) {
+      await turn('task-role');
+      // What OpenCode's database keeps beside it while it runs.
+      io.files.set('conversation-task-role.db-wal', []);
+      io.files.set('conversation-task-role.db-shm', []);
+    }
+    const ofTheRole = io.turns.filter((ran) => ran.file.includes('task-role'));
+    expect(ofTheRole).toHaveLength(48);
+    expect(ofTheRole.every((ran) => !ran.resumed)).toBe(true);
+    // The last conversation, in the one file of the role; the other task's
+    // is where it was.
+    expect(io.files.get('conversation-task-role.db')).toHaveLength(1);
+    expect([...io.files.keys()].sort()).toEqual([
+      'conversation-task-other.db',
+      'conversation-task-role.db',
+      'conversation-task-role.db-shm',
+      'conversation-task-role.db-wal',
+    ]);
+  });
+
   it('are not cleared by a start that lost its run to a later one [TASK-R102]', async () => {
     // The later start's turn already works in the task's file.
     await turn('task-1');

@@ -27,6 +27,7 @@ import { predictWorkerWait } from './agent-workers.ts';
 import { openTaskBlockerIds } from './dependencies.ts';
 import { readDispatchStartFence } from './dispatch-gates.ts';
 import { TaskError } from './errors.ts';
+import { recordQuestionAnswer } from './review-answers.ts';
 import { admitReviewBatch } from './review-batch-admission.ts';
 import { projectReviewBatch, replayReviewBatch } from './review-batch-store.ts';
 import {
@@ -379,7 +380,10 @@ export interface DelegatedAgentStartArgs {
    * run's agent still the assignee, no live work — and otherwise answers
    * `stale_question` and changes nothing. Without `agentId` it resumes that
    * run's agent, never whoever holds the task now. A deliberate start leaves
-   * it out. The tagged `review_repair` form instead consumes one genuine
+   * it out. The review keeps which run carried the answer
+   * (`review-answers.ts`): on a standing role's task, an answer goes on in
+   * the conversation that asked, and any other start of another agent begins
+   * a new one. The tagged `review_repair` form instead consumes one genuine
    * native changes-requested decision under its own guard. It derives the
    * implementer and feedback, preserves intervening decisions, and records
    * a replayable admission without modifying the rejected decision.
@@ -1097,6 +1101,14 @@ export async function startDelegatedAgentRun(
       organizationId: args.organizationId,
       taskId: task.id,
       actorId: actorOf(args.via),
+    });
+  }
+  if (questionFrom !== undefined) {
+    await recordQuestionAnswer(tx, {
+      organizationId: args.organizationId,
+      taskId: task.id,
+      approvalId: questionFrom.approvalId,
+      runId: kicked.runId,
     });
   }
   const repairReceipt =

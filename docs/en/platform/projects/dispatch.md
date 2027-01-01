@@ -84,6 +84,13 @@ A standing role starts one agent on its own task on a schedule, for work that re
 
 At each occurrence, dispatch moves the task to **In progress** and starts the agent with the brief, labelled with the occurrence in the role's time zone — for example `manager 2026-10-14 16:30 Europe/Zurich`. An occurrence that finds the role still working is folded into that run instead of starting a second one. After an outage, only the latest missed occurrence runs. Each occurrence is decided once, even if two passes meet it, and the role's task is never started as ready work.
 
+Each occurrence starts a new conversation, so a role that runs every half hour does not carry weeks of earlier rounds along. The agent reads the task's description, its ten newest comments (the first 2,000 characters of each) and the occurrence with its mode and brief, and it finds the task's files and its workspace as the last run left them. Beyond that, it remembers nothing of earlier occurrences:
+
+- Put standing instructions in the task's description, the role's **Brief** or the agent's own instructions. A comment is no longer handed to the agent once ten newer ones follow it.
+- Have the agent put what the next run must know into the report it ends with. Tale posts that report as a comment on the task.
+
+When another agent or an automation starts the role's task, that begins a new conversation too. An automatic retry, a person's comment or **Retry**, and the answer to a question the agent asked continue the conversation they belong to.
+
 ## Hold work behind a gate
 
 A gate holds the ready work it governs while a signal from outside says so — for example while your CI system's runner queue is full. Declare the gate under **Gates** in **Edit**: a **Key**, the **Labels it holds** (none holds all ready work), and either let a person hold and open it or let it judge a value with **Hold at** and **Open again below**. A held gate opens again only below the second value, half of the first unless you set it, so a signal near the threshold does not switch it back and forth.

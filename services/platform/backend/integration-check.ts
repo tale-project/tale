@@ -249,6 +249,7 @@ import { checkTaskRunStartFence } from './domains/tasks/run-start.integration.ts
 import { checkTaskSearchPriority } from './domains/tasks/search-priority.integration.ts';
 import { checkTaskShortRanks } from './domains/tasks/short-ranks.integration.ts';
 import { checkTaskSourceThread } from './domains/tasks/source-thread.integration.ts';
+import { checkStandingRoleConversations } from './domains/tasks/standing-role-conversation.integration.ts';
 import { checkStandingRoleWakeScenarios } from './domains/tasks/standing-role-wake-scenarios.integration.ts';
 import { checkStandingRoleWake } from './domains/tasks/standing-role-wake.integration.ts';
 import { checkTaskWorkflowParentMoves } from './domains/tasks/workflow-parent-moves.integration.ts';
@@ -67615,6 +67616,10 @@ async function main(): Promise<void> {
         () => checkWorkflowModelCapacityRetry(sql, boss, authCtx, record),
       ],
       ['checkFleetDispatch', () => checkFleetDispatch(sql, authCtx, record)],
+      [
+        'checkStandingRoleConversations',
+        () => checkStandingRoleConversations(sql, authCtx, record),
+      ],
       [
         'checkDispatchRampAndBudget',
         () => checkDispatchRampAndBudget(sql, authCtx, record),

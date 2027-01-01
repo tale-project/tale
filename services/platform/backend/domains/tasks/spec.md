@@ -415,7 +415,8 @@ on another task (`self_start`).
 
 ### TASK-R27 · A task's next run goes back to its worker when that worker is free
 
-There the run continues the task's conversation and finds the files it left. On another worker
+There the run continues the task's conversation, or begins a new one when it is a standing role's
+next piece of work (`TASK-R112`), and finds the files it left. On another worker
 it starts fresh from the task's description, discussion, attachments and deliverables; a run
 the sandbox host refused in its worker may move to another (`TASK-R85`). A
 worker whose run failed or was cancelled is kept for that task for 15 minutes, so a retry finds
@@ -543,8 +544,8 @@ sandbox may write, it is not continued, and the fresh one starts in an empty fil
   "Release notes" is deleted.
 - **Example**: Ada sends "Changelog" back with a comment → Scribe's next run in that worker
   continues the conversation it had.
-- **Example**: Scribe has worked the standing task "Daily digest" every morning for months, in
-  one conversation → the morning its file has outgrown 384 MiB, Scribe starts a fresh one.
+- **Example**: Ada has sent "Changelog" back with a comment every week for a year, always in one
+  conversation → the run that finds its file has outgrown 384 MiB starts a fresh one.
 
 ## Dispatch
 
@@ -668,6 +669,27 @@ is in the pool counts toward the pool.
 - **Example**: The manager role runs at :00 and :30 in Zurich. At 14:00 its agent starts with
   "Scheduled occurrence: manager 2026-10-14 14:00 Europe/Zurich (2026-10-14T12:00:00.000Z)". At
   14:30 the 14:00 run still works → nothing new starts, and the occurrence reads as coalesced.
+
+### TASK-R112 · A standing role's next piece of work begins a new conversation
+
+A role's task is started again and again. Each start that nobody makes by hand is a new piece of
+work: an occurrence of its schedule, and a start of the role's task by another agent or an
+automation. It begins a conversation of its own, with the task's description and newest comments,
+what started it, and the workspace as the last run left it. Files a failed or cancelled run had not
+delivered yet are kept, and the agent is told to look at them. Work already begun goes on in its
+conversation: an automatic retry, a person's comment or Retry, and the answer to a question the
+role asked, whoever gives it. An occurrence whose run never launched has no conversation, so
+whatever takes it up starts afresh instead of going back to the one before. A task that is no
+standing role's goes on in its conversation (`TASK-R27`).
+
+- **Example**: The reviewer role runs every half hour. At 14:00 it judged three tasks → at 14:30 it
+  begins a new conversation, in the workspace it left at 14:00.
+- **Example**: The run of 14:30 crashes → its automatic retry goes on in the conversation of 14:30.
+  Ada then comments "leave the drafts alone" on the role's task, and that run goes on in it too; the
+  occurrence of 15:00 begins a new one.
+- **Example**: The role asks whether it may merge on a Friday, and the manager agent answers → the
+  role goes on in the conversation that asked. Later the manager starts it to look at a new task →
+  it begins a new one.
 
 ### TASK-R46 · The dispatch readback says what each agent of the pool does, or why it is idle
 

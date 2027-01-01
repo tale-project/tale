@@ -84,6 +84,13 @@ Un rôle permanent lance un agent sur sa propre tâche selon un horaire, pour un
 
 À chaque occurrence, la répartition déplace la tâche vers **En cours** et lance l’agent avec la consigne, libellée par l’occurrence dans le fuseau horaire du rôle — par exemple `manager 2026-10-14 16:30 Europe/Zurich`. Une occurrence qui trouve le rôle encore au travail est fondue dans cette exécution au lieu d’en lancer une deuxième. Après une interruption, seule la dernière occurrence manquée s’exécute. Chaque occurrence est décidée une seule fois, même si deux passages la rencontrent, et la tâche d’un rôle n’est jamais lancée comme travail prêt.
 
+Chaque occurrence commence une nouvelle conversation : un rôle lancé toutes les trente minutes ne traîne donc pas des semaines de passages précédents. L’agent lit la description de la tâche, ses dix commentaires les plus récents (les 2 000 premiers caractères de chacun) et l’occurrence avec son mode et sa consigne, et il retrouve les fichiers de la tâche et son espace de travail tels que la dernière exécution les a laissés. Au-delà, il ne garde aucun souvenir des occurrences précédentes :
+
+- Mets les instructions durables dans la description de la tâche, dans la **Consigne** du rôle ou dans les instructions de l’agent. Un commentaire n’est plus transmis à l’agent une fois que dix commentaires plus récents le suivent.
+- Demande à l’agent d’écrire, dans le rapport qui termine son exécution, ce que la suivante doit savoir. Tale publie ce rapport en commentaire sur la tâche.
+
+Quand un autre agent ou une automatisation lance la tâche du rôle, une nouvelle conversation commence aussi. Une relance automatique, le commentaire d’une personne ou **Relancer**, et la réponse à une question de l’agent poursuivent la conversation à laquelle ils appartiennent.
+
 ## Retenir du travail derrière une barrière {#hold-work-behind-a-gate}
 
 Une barrière retient le travail prêt qu’elle régit tant qu’un signal extérieur le demande — par exemple tant que la file des runners de ton système de CI est pleine. Déclare la barrière sous **Barrières** dans **Modifier** : une **Clé**, les **Étiquettes retenues** (sans étiquette, elle retient tout le travail prêt), puis laisse une personne la fermer et l’ouvrir, ou laisse-la juger une valeur avec **Fermer à partir de** et **Rouvrir sous**. Une barrière fermée ne se rouvre que sous la seconde valeur — la moitié de la première si tu ne la fixes pas —, pour qu’un signal proche du seuil ne la fasse pas basculer sans cesse.

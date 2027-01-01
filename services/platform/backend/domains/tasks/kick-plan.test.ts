@@ -5,7 +5,9 @@
  * whether or not its conversation is resumed. A harness switch starts a
  * fresh conversation, but the old CLI can still be alive (a drain that died
  * on a transport failure settled its run with the process running), and the
- * start must reap it before launching beside it.
+ * start must reap it before launching beside it. And which starts of a
+ * standing role's task are its next piece of work, read off the run rows, the
+ * project's dispatch and the reviews of the task.
  */
 
 import { describe, expect, it } from 'vitest';
@@ -13,6 +15,9 @@ import { describe, expect, it } from 'vitest';
 import { resolveTaskKickStartArgs } from './kick-plan.ts';
 
 interface RunRow {
+  id: string;
+  projectId: string;
+  trigger: string | null;
   status: string;
   agentId: string;
   harness: string;
@@ -30,11 +35,17 @@ interface RunRow {
 
 /** A tagged-template stand-in for `postgres`, keyed by the table a query
  * reads: the live session row, the task's newest-first run rows, and the
- * per-run op row fallback for rows predating the handle stamp. */
+ * per-run op row fallback for rows predating the handle stamp. A fixture that
+ * names no standing roles refuses the reads only their tasks need. */
 function fakeSql(fixture: {
   liveSession?: { createdAt: number };
   runs: RunRow[];
   ops?: Record<string, { agentSessionId: string | null }>;
+  /** The tasks of the project's standing roles. */
+  roleTasks?: string[];
+  /** The runs that carry the answer to a review of the task, by what it
+   * answers. */
+  answers?: Array<{ question: string | null; repair: string | null }>;
 }) {
   const sql = async (strings: TemplateStringsArray, ...values: unknown[]) => {
     const query = strings.join('?');
@@ -46,6 +57,34 @@ function fakeSql(fixture: {
       const execId = String(values[1]);
       const op = fixture.ops?.[execId];
       return op === undefined ? [] : [op];
+    }
+    if (
+      fixture.roleTasks !== undefined &&
+      query.includes('FROM app.project_dispatch')
+    ) {
+      return [
+        {
+          updatedAt: 1,
+          updatedBy: 'ada',
+          config: {
+            enabled: true,
+            agents: ['alice'],
+            maxConcurrentRuns: 1,
+            statuses: ['todo'],
+            assignment: 'pool',
+            standingRoles: fixture.roleTasks.map((taskId, index) => ({
+              key: `role-${index}`,
+              taskId,
+              agentId: 'alice',
+              cron: '0,30 * * * *',
+              timezone: 'Europe/Zurich',
+            })),
+          },
+        },
+      ];
+    }
+    if (fixture.answers !== undefined && query.includes('FROM app.approvals')) {
+      return fixture.answers;
     }
     throw new Error(`unexpected query: ${query}`);
   };
@@ -61,6 +100,9 @@ const KICK = {
 
 function run(overrides: Partial<RunRow>): RunRow {
   return {
+    id: 'run-old',
+    projectId: 'project-1',
+    trigger: 'manual',
     status: 'failed',
     agentId: 'alice',
     harness: 'claude-code',
@@ -86,6 +128,130 @@ function rotated(overrides: Partial<RunRow>): RunRow {
     ...overrides,
   });
 }
+
+describe('the next start of a standing role’s task', () => {
+  const ROLE = { ...KICK, harness: 'claude-code' };
+  /** The run being started, and the one before it: an occurrence that ended
+   * well, in a conversation that could go on. */
+  const starting = (trigger: string) =>
+    run({
+      id: 'run-new',
+      status: 'queued',
+      execId: 'exec-new',
+      agentSessionId: null,
+      launchedAt: null,
+      settledAt: null,
+      trigger,
+    });
+  const occurrence = (overrides: Partial<RunRow> = {}) =>
+    run({ status: 'settled', trigger: 'dispatch', ...overrides });
+  const plan = (
+    runs: RunRow[],
+    fixture: Partial<Parameters<typeof fakeSql>[0]> = {},
+  ) =>
+    resolveTaskKickStartArgs(
+      fakeSql({
+        liveSession: { createdAt: 1000 },
+        runs,
+        ops: {},
+        roleTasks: ['task-1'],
+        answers: [],
+        ...fixture,
+      }),
+      ROLE,
+    );
+
+  it.each(['dispatch', 'delegated', 'automation'])(
+    'begins a new conversation when nobody made it by hand (%s), and still reaps the last process [TASK-R112]',
+    async (trigger) => {
+      expect(await plan([starting(trigger), occurrence()])).toEqual({
+        predecessorExecId: 'exec-old',
+        sweep: true,
+        inspectNote: false,
+      });
+    },
+  );
+
+  it('keeps what a failed occurrence left unpublished [TASK-R112]', async () => {
+    expect(
+      await plan([starting('dispatch'), occurrence({ status: 'failed' })]),
+    ).toEqual({
+      predecessorExecId: 'exec-old',
+      sweep: false,
+      inspectNote: true,
+    });
+  });
+
+  it.each(['auto_retry', 'manual', 'mention'])(
+    'goes on in the occurrence’s own conversation for a retry and for a person (%s), asking nothing more [TASK-R112]',
+    async (trigger) => {
+      const { resume } = await plan(
+        [starting(trigger), occurrence({ status: 'failed' })],
+        { roleTasks: undefined, answers: undefined },
+      );
+      expect(resume).toBe('conv-claude-old');
+    },
+  );
+
+  it.each([
+    ['the answer to its question', { question: 'run-new', repair: null }],
+    ['the repair of its result', { question: null, repair: 'run-new' }],
+  ])(
+    'goes on in the conversation that asked when another agent brings %s [TASK-R112]',
+    async (_, answer) => {
+      const { resume } = await plan([starting('delegated'), occurrence()], {
+        answers: [answer],
+      });
+      expect(resume).toBe('conv-claude-old');
+    },
+  );
+
+  it.each(['dispatch', 'delegated', 'automation'])(
+    'goes on as before on a task that is no standing role’s (%s) [TASK-R112]',
+    async (trigger) => {
+      const { resume } = await plan([starting(trigger), occurrence()], {
+        roleTasks: ['task-of-the-role'],
+      });
+      expect(resume).toBe('conv-claude-old');
+    },
+  );
+
+  it.each(['auto_retry', 'manual'])(
+    'does not go back to the occurrence before when the last one never launched (%s) [TASK-R112]',
+    async (trigger) => {
+      // The broker had no account free: the occurrence died before its
+      // harness started, and this start takes it up.
+      const neverLaunched = occurrence({
+        id: 'run-dead',
+        status: 'failed',
+        execId: 'exec-dead',
+        agentSessionId: null,
+        launchedAt: null,
+        failureCode: 'credential_cooldown',
+      });
+      expect(
+        await plan([starting(trigger), neverLaunched, occurrence()]),
+      ).toMatchObject({ predecessorExecId: 'exec-old', sweep: true });
+      expect(
+        (await plan([starting(trigger), neverLaunched, occurrence()])).resume,
+      ).toBeUndefined();
+      // Once it did launch, its conversation is the one that goes on.
+      const launched = { ...neverLaunched, agentSessionId: 'conv-of-today' };
+      expect(
+        (await plan([starting(trigger), launched, occurrence()])).resume,
+      ).toBe('conv-of-today');
+    },
+  );
+
+  it('asks nothing about the roles for a first start', async () => {
+    expect(
+      await plan([starting('dispatch')], {
+        roleTasks: undefined,
+        answers: undefined,
+      }),
+    ).toEqual({ sweep: true, inspectNote: false });
+  });
+});
 
 describe('resolveTaskKickStartArgs', () => {
   it('carries the predecessor exec across a harness switch (no resume)', async () => {

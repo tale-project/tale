@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  beginsRoleWork,
   resolveTaskKickResume,
   type KickResumePrevious,
 } from './task_kick_resume';
@@ -55,6 +56,55 @@ describe('resolveTaskKickResume — a harness that never resumes', () => {
     const plan = resolveTaskKickResume({ previous: null, kick: geminiKick });
     expect(plan).toEqual({ sweep: true, inspectNote: false });
   });
+});
+
+describe('a start of a standing role’s task', () => {
+  it.each(['dispatch', 'delegated', 'automation'])(
+    'begins a new piece of work when nobody made it by hand: %s [TASK-R112]',
+    (trigger) => {
+      expect(beginsRoleWork({ trigger, answersReview: false })).toBe(true);
+    },
+  );
+
+  it.each(['auto_retry', 'manual', 'mention', null, undefined])(
+    'takes up the work already begun when it is a retry or a person’s: %s [TASK-R112]',
+    (trigger) => {
+      expect(beginsRoleWork({ trigger, answersReview: false })).toBe(false);
+    },
+  );
+
+  it('takes up the work already begun when it carries the answer to a question [TASK-R112]', () => {
+    expect(beginsRoleWork({ trigger: 'delegated', answersReview: true })).toBe(
+      false,
+    );
+  });
+});
+
+describe('resolveTaskKickResume — a standing role’s next piece of work', () => {
+  const begun = { ...kick, newRoleWork: true };
+
+  it('starts FRESH though the last conversation could go on [TASK-R112]', () => {
+    const previous = failedPrevious({ status: 'settled' });
+    expect(resolveTaskKickResume({ previous, kick }).resume).toBe(
+      'conv-abc-123',
+    );
+    expect(resolveTaskKickResume({ previous, kick: begun })).toEqual({
+      sweep: true,
+      inspectNote: false,
+    });
+  });
+
+  it.each(['failed', 'cancelled'] as const)(
+    'keeps what a %s run left in the box, and has the agent look at it [TASK-R112]',
+    (status) => {
+      expect(
+        resolveTaskKickResume({
+          previous: failedPrevious({ status }),
+          kick: begun,
+        }),
+      ).toEqual({ sweep: false, inspectNote: true });
+    },
+  );
 });
 
 describe('resolveTaskKickResume — provider-rejected conversations', () => {

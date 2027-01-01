@@ -16,6 +16,7 @@ import {
 } from '../projects/service.ts';
 import { sourceStatuses } from './dispatch-reach.ts';
 import { requestDispatchPassInTx } from './dispatch-requests.ts';
+import { isStandingRoleTask } from './dispatch-roles.ts';
 import { readStoredDispatch } from './dispatch-store.ts';
 import { TaskError } from './errors.ts';
 
@@ -389,9 +390,7 @@ export function judgeDispatchStartFence(args: {
   now: number;
 }): DispatchStartFence {
   const { config, task } = args;
-  if ((config.standingRoles ?? []).some((role) => role.taskId === task.id)) {
-    return null;
-  }
+  if (isStandingRoleTask(config, task.id)) return null;
   if (task.projectId !== args.dispatchProjectId) {
     const source = (config.sources ?? []).find(
       (candidate) => candidate.projectId === task.projectId,
