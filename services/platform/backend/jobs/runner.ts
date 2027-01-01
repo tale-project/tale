@@ -153,6 +153,12 @@ async function handOver(
  * (`perJobResults`) — one failing job retries alone, its batch-mates
  * complete. Notify-enabled queues wake in milliseconds; the polling interval
  * is only the recovery backstop.
+ *
+ * A worker of one job at a time is woken again when its job has ended.
+ * pg-boss fetches on without a pause while batches come back full
+ * (`burstWhenBatchFull`), but not where a batch is one job: that worker slept
+ * until its next poll, so a slot did one short job in two seconds, however
+ * many were queued behind it.
  */
 export async function startWorker(options: WorkerOptions): Promise<void> {
   const concurrency = options.concurrency ?? 5;
@@ -162,140 +168,146 @@ export async function startWorker(options: WorkerOptions): Promise<void> {
     const groupConcurrency = queueGroupConcurrency(name, {
       automationOrgConcurrency: options.automationOrgConcurrency,
     });
-    await options.boss.work(
-      queue,
-      {
-        ...(TASK_WORKER_SLOT_QUEUES.has(name)
-          ? {
-              batchSize: 1,
-              localConcurrency: slotQueueSlots(name, {
-                concurrency,
-                agentStartSlots: options.agentStartSlots,
-                agentDriveSlots: options.agentDriveSlots,
-              }),
-            }
-          : {
-              batchSize: Math.min(
-                concurrency,
-                TASK_WORKER_BATCH_LIMITS.get(name) ?? concurrency,
-              ),
-            }),
-        // Counted in the database across every worker: a fetch skips a job
-        // whose group already has this many active, and takes the next
-        // group's. Each fetch counts for itself, so slots fetching in the
-        // same instant can each take one past the limit. A job without a
-        // group is never held back.
-        ...(groupConcurrency !== undefined ? { groupConcurrency } : {}),
-        perJobResults: true,
-        // The hand-over re-sends a job with its own singleton key and
-        // priority, which only the metadata carries.
-        includeMetadata: true,
-        burstWhenBatchFull: true,
-        pollingIntervalSeconds: pollSeconds,
-        // NOTIFY fires on INSERT, not when a delayed job's startAfter
-        // passes — the fallback poll is the ONLY thing that surfaces
-        // delayed self-chains (deferred-send cadence, automation polls),
-        // so it must match the polling interval, not idle at 30s.
-        notifyPollingIntervalSeconds: pollSeconds,
-      },
-      (jobs) =>
-        Promise.all(
-          jobs.map((job): Promise<JobResult> =>
-            traceBackendTask(name, async (span): Promise<JobResult> => {
-              try {
-                if (
-                  options.shouldDefer !== undefined &&
-                  (await traceWorkerPhase('check_drain', () =>
-                    options.shouldDefer?.(),
-                  ))
-                ) {
-                  // Completing a `retryLimit: 0` job without a successor
-                  // would drop it: the hand-over completes it and queues its
-                  // successor together (the batch's own completion then finds
-                  // it done and changes nothing — as it does a claim that had
-                  // already ended, since pg-boss completes active jobs only).
-                  if (typeof job.data !== 'object') {
-                    throw new Error(
-                      `task ${name} (job ${job.id}) payload is not an object`,
-                    );
-                  }
-                  const sql = options.sql;
-                  const data = job.data;
-                  const outcome = await traceWorkerPhase('handover', () =>
-                    handOver(options.boss, sql, queue, job, data),
+    const slots = TASK_WORKER_SLOT_QUEUES.has(name)
+      ? slotQueueSlots(name, {
+          concurrency,
+          agentStartSlots: options.agentStartSlots,
+          agentDriveSlots: options.agentDriveSlots,
+        })
+      : undefined;
+    const batchSize =
+      slots === undefined
+        ? Math.min(
+            concurrency,
+            TASK_WORKER_BATCH_LIMITS.get(name) ?? concurrency,
+          )
+        : 1;
+    const workOptions = {
+      batchSize,
+      // Counted in the database across every worker: a fetch skips a job
+      // whose group already has this many active, and takes the next
+      // group's. Each fetch counts for itself, so slots fetching in the
+      // same instant can each take one past the limit. A job without a
+      // group is never held back.
+      ...(groupConcurrency !== undefined ? { groupConcurrency } : {}),
+      perJobResults: true,
+      // The hand-over re-sends a job with its own singleton key and
+      // priority, which only the metadata carries.
+      includeMetadata: true,
+      burstWhenBatchFull: true,
+      pollingIntervalSeconds: pollSeconds,
+      // NOTIFY fires on INSERT, not when a delayed job's startAfter
+      // passes — the fallback poll is the ONLY thing that surfaces
+      // delayed self-chains (deferred-send cadence, automation polls),
+      // so it must match the polling interval, not idle at 30s.
+      notifyPollingIntervalSeconds: pollSeconds,
+    } as const;
+    const runJobs = (jobs: JobWithMetadata<unknown>[]): Promise<JobResult[]> =>
+      Promise.all(
+        jobs.map((job): Promise<JobResult> =>
+          traceBackendTask(name, async (span): Promise<JobResult> => {
+            try {
+              if (
+                options.shouldDefer !== undefined &&
+                (await traceWorkerPhase('check_drain', () =>
+                  options.shouldDefer?.(),
+                ))
+              ) {
+                // Completing a `retryLimit: 0` job without a successor
+                // would drop it: the hand-over completes it and queues its
+                // successor together (the batch's own completion then finds
+                // it done and changes nothing — as it does a claim that had
+                // already ended, since pg-boss completes active jobs only).
+                if (typeof job.data !== 'object') {
+                  throw new Error(
+                    `task ${name} (job ${job.id}) payload is not an object`,
                   );
-                  if (outcome === 'claim_ended') {
-                    console.log(
-                      `[backend] task ${name} (job ${job.id}) not handed over: the claim was no longer active (cancelled, completed or expired)`,
-                    );
-                  }
-                  return { id: job.id, status: 'completed' };
                 }
-                // pg-boss aborts `job.signal` once the batch outlives the
-                // queue's `expireInSeconds` and retries the job; a handler that
-                // honours it stops instead of running beside its retry.
-                const result = await traceWorkerPhase('handler', () =>
-                  handler(job.data, { signal: job.signal, jobId: job.id }),
+                const sql = options.sql;
+                const data = job.data;
+                const outcome = await traceWorkerPhase('handover', () =>
+                  handOver(options.boss, sql, queue, job, data),
                 );
-                return {
-                  id: job.id,
-                  status: 'completed',
-                  // An expired/shutting-down attempt must not certify a
-                  // successful scan, even if its handler ignored the signal.
-                  // pg-boss also fences the stored completion to active jobs.
-                  ...(result !== undefined && !job.signal.aborted
-                    ? { output: result.output }
-                    : {}),
-                };
-              } catch (error) {
-                span?.setStatus({ code: 2, message: 'internal_error' });
-                const knowledge = knowledgeDatabaseUnavailable(error);
-                if (knowledge !== null || isDatabaseUnavailable(error)) {
-                  // A database restart fails whatever was running — the
-                  // platform's database, or a knowledge database: the
-                  // deployment's default or an organization's own. The failed
-                  // job is retried under its queue's policy once the database
-                  // is back (a `retryLimit: 0` lane is its watchdog's to
-                  // recover), so this is an operational event, not a defect.
-                  // A knowledge database's pool reports an outage that
-                  // outlasts a routine restart, once (`core/knowledge/pool.ts`).
-                  const database =
-                    knowledge === null
-                      ? 'database'
-                      : `knowledge database (${knowledge})`;
-                  console.warn(
-                    `[backend] task ${name} (job ${job.id}) failed, ${database} unavailable: ${describeDatabaseError(error)}`,
+                if (outcome === 'claim_ended') {
+                  console.log(
+                    `[backend] task ${name} (job ${job.id}) not handed over: the claim was no longer active (cancelled, completed or expired)`,
                   );
-                } else if (
-                  error instanceof RetryLaterError &&
-                  job.retryCount < job.retryLimit
-                ) {
-                  console.warn(
-                    `[backend] task ${name} (job ${job.id}) not done yet, retry ${job.retryCount + 1} of ${job.retryLimit} follows: ${error.message}`,
-                  );
-                } else {
-                  console.error(
-                    `[backend] task ${name} (job ${job.id}) failed:`,
-                    error,
-                  );
-                  // Queue names are a bounded vocabulary — safe as a tag.
-                  reportError(error, {
-                    tags: { 'tale.task': name },
-                    extra: { jobId: job.id },
-                  });
                 }
-                return {
-                  id: job.id,
-                  status: 'failed',
-                  output: {
-                    message:
-                      error instanceof Error ? error.message : String(error),
-                  },
-                };
+                return { id: job.id, status: 'completed' };
               }
-            }),
-          ),
+              // pg-boss aborts `job.signal` once the batch outlives the
+              // queue's `expireInSeconds` and retries the job; a handler that
+              // honours it stops instead of running beside its retry.
+              const result = await traceWorkerPhase('handler', () =>
+                handler(job.data, { signal: job.signal, jobId: job.id }),
+              );
+              return {
+                id: job.id,
+                status: 'completed',
+                // An expired/shutting-down attempt must not certify a
+                // successful scan, even if its handler ignored the signal.
+                // pg-boss also fences the stored completion to active jobs.
+                ...(result !== undefined && !job.signal.aborted
+                  ? { output: result.output }
+                  : {}),
+              };
+            } catch (error) {
+              span?.setStatus({ code: 2, message: 'internal_error' });
+              const knowledge = knowledgeDatabaseUnavailable(error);
+              if (knowledge !== null || isDatabaseUnavailable(error)) {
+                // A database restart fails whatever was running — the
+                // platform's database, or a knowledge database: the
+                // deployment's default or an organization's own. The failed
+                // job is retried under its queue's policy once the database
+                // is back (a `retryLimit: 0` lane is its watchdog's to
+                // recover), so this is an operational event, not a defect.
+                // A knowledge database's pool reports an outage that
+                // outlasts a routine restart, once (`core/knowledge/pool.ts`).
+                const database =
+                  knowledge === null
+                    ? 'database'
+                    : `knowledge database (${knowledge})`;
+                console.warn(
+                  `[backend] task ${name} (job ${job.id}) failed, ${database} unavailable: ${describeDatabaseError(error)}`,
+                );
+              } else if (
+                error instanceof RetryLaterError &&
+                job.retryCount < job.retryLimit
+              ) {
+                console.warn(
+                  `[backend] task ${name} (job ${job.id}) not done yet, retry ${job.retryCount + 1} of ${job.retryLimit} follows: ${error.message}`,
+                );
+              } else {
+                console.error(
+                  `[backend] task ${name} (job ${job.id}) failed:`,
+                  error,
+                );
+                // Queue names are a bounded vocabulary — safe as a tag.
+                reportError(error, {
+                  tags: { 'tale.task': name },
+                  extra: { jobId: job.id },
+                });
+              }
+              return {
+                id: job.id,
+                status: 'failed',
+                output: {
+                  message:
+                    error instanceof Error ? error.message : String(error),
+                },
+              };
+            }
+          }),
         ),
-    );
+      );
+    // A registration for each slot: pg-boss wakes a worker by its own id alone.
+    for (let slot = 0; slot < (slots ?? 1); slot += 1) {
+      const worker = { id: '' };
+      worker.id = await options.boss.work(queue, workOptions, async (jobs) => {
+        const results = await runJobs(jobs);
+        if (batchSize === 1) options.boss.notifyWorker(worker.id);
+        return results;
+      });
+    }
   }
 }

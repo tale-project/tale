@@ -29,7 +29,12 @@ function fakeBoss(): {
   calls: string[];
   handlers: Map<string, WorkHandler>;
   workOptions: Map<string, WorkOptions>;
+  /** How many workers a queue has in this process. */
+  workers: (queue: string) => number;
+  notifyWorker: ReturnType<typeof vi.fn>;
 } {
+  const registered: string[] = [];
+  const notifyWorker = vi.fn();
   const handlers = new Map<string, WorkHandler>();
   const workOptions = new Map<string, WorkOptions>();
   const calls: string[] = [];
@@ -53,8 +58,11 @@ function fakeBoss(): {
       async (name: string, options: WorkOptions, handler: WorkHandler) => {
         handlers.set(name, handler);
         workOptions.set(name, options);
+        registered.push(name);
+        return `worker-${registered.length}`;
       },
     ),
+    notifyWorker,
     send,
     complete,
     getQueue,
@@ -68,6 +76,8 @@ function fakeBoss(): {
     calls,
     handlers,
     workOptions,
+    workers: (queue) => registered.filter((name) => name === queue).length,
+    notifyWorker,
   };
 }
 
@@ -568,7 +578,7 @@ describe('startWorker slot queues', () => {
   it.each(['websites.scan', 'automation.step'] as const)(
     'works %s through independent one-job slots',
     async (queue) => {
-      const { boss, workOptions } = fakeBoss();
+      const { boss, workOptions, workers } = fakeBoss();
       await startWorker({
         boss,
         concurrency: 5,
@@ -577,13 +587,49 @@ describe('startWorker slot queues', () => {
 
       expect(workOptions.get(physicalTaskQueue(queue))).toMatchObject({
         batchSize: 1,
-        localConcurrency: 5,
       });
+      expect(workers(physicalTaskQueue(queue))).toBe(5);
       // Every other queue keeps its batch, in one worker.
       expect(workOptions.get('noop')?.batchSize).toBe(5);
-      expect(workOptions.get('noop')?.localConcurrency).toBeUndefined();
+      expect(workers('noop')).toBe(1);
     },
   );
+
+  // Regression: pg-boss ignores `burstWhenBatchFull` where a batch is one job,
+  // so a slot slept until its next poll after every job. Fifty documents of
+  // 20 ms each took five slots 18 seconds.
+  it('wakes a slot for the next job when its own has ended, done or failed', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { boss, handlers, workers, notifyWorker } = fakeBoss();
+    const handler = vi.fn(async () => {
+      expect(notifyWorker).toHaveBeenCalledTimes(handler.mock.calls.length - 1);
+      if (handler.mock.calls.length === 2) throw new Error('unreadable');
+    });
+    await startWorker({
+      boss,
+      concurrency: 3,
+      taskList: { 'rag.index_file': handler },
+    });
+    expect(workers('rag.index_file')).toBe(3);
+    // The last slot's own handler, and the id that slot was given.
+    const slot = handlers.get('rag.index_file');
+    await slot?.([job]);
+    expect(await slot?.([job])).toMatchObject([{ status: 'failed' }]);
+    expect(notifyWorker.mock.calls).toEqual([['worker-3'], ['worker-3']]);
+  });
+
+  it('wakes any worker of one job at a time, and leaves a batch to pg-boss', async () => {
+    const { boss, handlers, notifyWorker } = fakeBoss();
+    await startWorker({
+      boss,
+      concurrency: 5,
+      taskList: { noop: vi.fn(), 'sandbox.recreate_pinned': vi.fn() },
+    });
+    await handlers.get('noop')?.([job]);
+    expect(notifyWorker).not.toHaveBeenCalled();
+    await handlers.get('sandbox.recreate_pinned')?.([job]);
+    expect(notifyWorker).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('startWorker REST chat turn slots', () => {
@@ -592,7 +638,7 @@ describe('startWorker REST chat turn slots', () => {
   // clients' first token took 49 s at 4,000 users while the app's own chat,
   // which runs in the API process, stayed under a second.
   it('works REST chat turns through at least sixteen one-job slots, polling idle ones every five seconds', async () => {
-    const { boss, workOptions } = fakeBoss();
+    const { boss, workOptions, workers } = fakeBoss();
     await startWorker({
       boss,
       concurrency: 5,
@@ -601,23 +647,21 @@ describe('startWorker REST chat turn slots', () => {
 
     expect(workOptions.get(physicalTaskQueue('chat.api_turn'))).toMatchObject({
       batchSize: 1,
-      localConcurrency: 16,
       pollingIntervalSeconds: 5,
       notifyPollingIntervalSeconds: 5,
     });
+    expect(workers(physicalTaskQueue('chat.api_turn'))).toBe(16);
   });
 
   it('a higher worker concurrency raises them too', async () => {
-    const { boss, workOptions } = fakeBoss();
+    const { boss, workers } = fakeBoss();
     await startWorker({
       boss,
       concurrency: 32,
       taskList: { 'chat.api_turn': vi.fn() },
     });
 
-    expect(
-      workOptions.get(physicalTaskQueue('chat.api_turn'))?.localConcurrency,
-    ).toBe(32);
+    expect(workers(physicalTaskQueue('chat.api_turn'))).toBe(32);
   });
 });
 
@@ -625,7 +669,7 @@ describe('startWorker organization limit', () => {
   // One organization's burst of runs took every step slot of every worker,
   // and another organization's runs waited behind it.
   it('limits automation steps per organization across workers, and nothing else', async () => {
-    const { boss, workOptions } = fakeBoss();
+    const { boss, workOptions, workers } = fakeBoss();
     await startWorker({
       boss,
       concurrency: 5,
@@ -639,8 +683,8 @@ describe('startWorker organization limit', () => {
     expect(workOptions.get('automation.v2.step')).toMatchObject({
       groupConcurrency: 8,
       batchSize: 1,
-      localConcurrency: 5,
     });
+    expect(workers('automation.v2.step')).toBe(5);
     // Counted in the database, never per process: pg-boss refuses both.
     expect(workOptions.get('automation.v2.step')).not.toHaveProperty(
       'localGroupConcurrency',
@@ -672,7 +716,7 @@ describe('startWorker agent turn slots', () => {
   // start held the starts behind it, and a worker drained at most five live
   // turns at once — the rest waited, their output piling up in the sandbox.
   it('works agent starts and drives through slots, starts at least eight and drives sixteen at once', async () => {
-    const { boss, workOptions } = fakeBoss();
+    const { boss, workOptions, workers } = fakeBoss();
     await startWorker({
       boss,
       concurrency: 5,
@@ -686,18 +730,18 @@ describe('startWorker agent turn slots', () => {
     for (const start of ['task.agent_turn', 'automation.agent_turn']) {
       expect(workOptions.get(physicalTaskQueue(start))).toMatchObject({
         batchSize: 1,
-        localConcurrency: 8,
       });
+      expect(workers(physicalTaskQueue(start))).toBe(8);
     }
     for (const drive of ['task.agent_drive', 'automation.agent_drive']) {
       expect(workOptions.get(physicalTaskQueue(drive))).toMatchObject({
         batchSize: 1,
-        localConcurrency: 16,
         // Sixteen idle slots poll every ten seconds, not every two: a drive
         // is enqueued with no delay, so its insert notification wakes them.
         pollingIntervalSeconds: 10,
         notifyPollingIntervalSeconds: 10,
       });
+      expect(workers(physicalTaskQueue(drive))).toBe(16);
     }
     expect(workOptions.get('task.agent_turn')).toMatchObject({
       pollingIntervalSeconds: 2,
@@ -705,17 +749,17 @@ describe('startWorker agent turn slots', () => {
   });
 
   it('a higher worker concurrency raises the drive slots too', async () => {
-    const { boss, workOptions } = fakeBoss();
+    const { boss, workers } = fakeBoss();
     await startWorker({
       boss,
       concurrency: 32,
       taskList: { 'task.agent_drive': vi.fn() },
     });
-    expect(workOptions.get('task.agent_drive')?.localConcurrency).toBe(32);
+    expect(workers('task.agent_drive')).toBe(32);
   });
 
   it('the operator sets the start and drive slots, whatever the worker concurrency', async () => {
-    const { boss, workOptions } = fakeBoss();
+    const { boss, workers } = fakeBoss();
     await startWorker({
       boss,
       concurrency: 5,
@@ -729,16 +773,12 @@ describe('startWorker agent turn slots', () => {
         'websites.scan': vi.fn(),
       },
     });
-    expect(workOptions.get('task.agent_turn')?.localConcurrency).toBe(3);
-    expect(workOptions.get('automation.v2.agent_turn')?.localConcurrency).toBe(
-      3,
-    );
-    expect(workOptions.get('task.agent_drive')?.localConcurrency).toBe(48);
-    expect(workOptions.get('automation.v2.agent_drive')?.localConcurrency).toBe(
-      48,
-    );
+    expect(workers('task.agent_turn')).toBe(3);
+    expect(workers('automation.v2.agent_turn')).toBe(3);
+    expect(workers('task.agent_drive')).toBe(48);
+    expect(workers('automation.v2.agent_drive')).toBe(48);
     // Other slot queues keep the worker concurrency.
-    expect(workOptions.get('websites.scan')?.localConcurrency).toBe(5);
+    expect(workers('websites.scan')).toBe(5);
   });
 });
 

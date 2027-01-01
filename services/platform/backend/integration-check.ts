@@ -303,7 +303,10 @@ import {
   readCronClock,
 } from './jobs/cron-clock.integration.ts';
 import { addJobInTx, setEnqueueBoss } from './jobs/enqueue.ts';
-import { checkWorkerDrainHandOff } from './jobs/runner.integration.ts';
+import {
+  checkWorkerBacklog,
+  checkWorkerDrainHandOff,
+} from './jobs/runner.integration.ts';
 import { startWorker } from './jobs/runner.ts';
 import { registerSchedules, SCHEDULES } from './jobs/schedules.ts';
 import { checkTaskCompletionEvidence } from './jobs/task-completion.integration.ts';
@@ -67472,6 +67475,7 @@ async function main(): Promise<void> {
         'checkWorkerDrainHandOff',
         () => checkWorkerDrainHandOff(sql, boss, record),
       ],
+      ['checkWorkerBacklog', () => checkWorkerBacklog(boss, record)],
       [
         'checkTaskCompletionEvidence',
         () => checkTaskCompletionEvidence(sql, boss, record),

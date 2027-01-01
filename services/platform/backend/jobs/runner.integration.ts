@@ -603,3 +603,54 @@ export async function checkWorkerDrainHandOff(
     }
   }
 }
+
+/**
+ * What one worker may take for a handful of jobs that were queued together.
+ * Each of them takes milliseconds; a worker that slept until its next poll
+ * after every job would take two seconds for each but the first.
+ */
+const BACKLOG_TOLERANCE_MS = 5_000;
+
+/** Real Postgres proof that a worker of one job at a time (a slot of
+ * `TASK_WORKER_SLOT_QUEUES`, or any queue at `concurrency` 1) takes the next
+ * queued job the moment its own has ended. pg-boss alone lets it sleep until
+ * the next poll: an upload of fifty small documents took 18 seconds. */
+export async function checkWorkerBacklog(
+  boss: PgBoss,
+  record: Recorder,
+): Promise<void> {
+  const queue = `itest.backlog_${randomUUID().slice(0, 8)}`;
+  const jobs = 6;
+  let done = 0;
+  try {
+    await boss.createQueue(queue, { notify: true });
+    await startWorker({
+      boss,
+      concurrency: 1,
+      taskList: {
+        [queue]: async () => {
+          done += 1;
+        },
+      },
+    });
+    const queuedAt = Date.now();
+    await boss.insert(
+      queue,
+      Array.from({ length: jobs }, (_, seq) => ({ data: { seq } })),
+    );
+    const all = await waitFor(async () => done === jobs);
+    const elapsedMs = Date.now() - queuedAt;
+    record(
+      'worker backlog: a worker of one job at a time takes the next queued job the moment its own has ended',
+      all && elapsedMs < BACKLOG_TOLERANCE_MS,
+      `jobs=${done}/${jobs} in ${elapsedMs} ms (want under ${BACKLOG_TOLERANCE_MS}; with a poll between each two it is ${(jobs - 1) * 2_000} and more)`,
+    );
+  } finally {
+    await boss.offWork(queue, { wait: true }).catch((error: unknown) => {
+      console.warn(`[itest] offWork ${queue} failed:`, error);
+    });
+    await boss.deleteQueue(queue).catch((error: unknown) => {
+      console.warn(`[itest] deleteQueue ${queue} failed:`, error);
+    });
+  }
+}

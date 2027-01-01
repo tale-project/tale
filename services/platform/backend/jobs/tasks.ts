@@ -935,7 +935,8 @@ export const TASK_WORKER_BATCH_LIMITS: ReadonlyMap<string, number> = new Map<
  * five to nine minutes, and a site added while another site's link ran
  * waited that long for its first page. With a slot per job, up to
  * `WORKER_CONCURRENCY` of them still run at once, and each slot fetches its
- * next job the moment its own ends.
+ * next job the moment its own ends (`startWorker` wakes it: pg-boss alone
+ * would let it sleep until its next poll).
  */
 export const TASK_WORKER_SLOT_QUEUES: ReadonlySet<string> =
   new Set<TaskIdentifier>([
