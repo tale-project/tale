@@ -290,6 +290,10 @@ beforeEach(() => {
   }
 });
 
+// React objects to an update outside `act` only while this is set.
+// testing-library sets it for the first file of a worker alone.
+vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+
 /** What the code under test logs on purpose; anything else on the error
  *  channel is React or a library objecting (an `act` warning, a bad key). */
 const EXPECTED_ERROR_LOGS = [
@@ -1469,6 +1473,18 @@ describe('disconnecting', () => {
     );
     expect(sent('DELETE', '/webdav-source/connection')).toHaveLength(0);
     await checkAccessibility(confirm);
+  });
+
+  // The notices are kept outside the page, and one that an earlier test
+  // dismissed leaves on a timer of its own.
+  it('passes the check while a notice comes and goes', async () => {
+    const { user } = await renderDialog();
+    const confirm = await askToDisconnect(user);
+
+    setTimeout(() => toast({ title: 'Import started' }).dismiss(), 0);
+    await checkAccessibility(confirm);
+
+    expect(shownToasts()).toEqual([{ title: 'Import started' }]);
   });
 
   it('keeps the connection when the question is declined', async () => {

@@ -32,8 +32,10 @@ import { settleHeap } from './worker-heap';
  * registry, a default i18n instance. A package that hooks into the runner as
  * it loads does so for the worker's first file alone: testing-library no
  * longer cleans up by itself. The suite's own setup empties the one and calls
- * the other (`afterEach(cleanup)`), or a file fails only after another one. A
- * package our modules set up as they load belongs in `reloadedPackages`, or a
+ * the other (`afterEach(cleanup)`), or a file fails only after another one. Nor
+ * does it tell React that a test is running: a test that counts on React's
+ * objection to an update outside `act` sets `IS_REACT_ACT_ENVIRONMENT` itself.
+ * A package our modules set up as they load belongs in `reloadedPackages`, or a
  * module that forgets to passes after one that did.
  * Files run in a different order in every run; `--sequence.shuffle.files`
  * finds such a pair.

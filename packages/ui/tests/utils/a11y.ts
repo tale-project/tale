@@ -1,4 +1,5 @@
 import type { RenderResult } from '@testing-library/react';
+import { getConfig } from '@testing-library/react';
 import { axe } from 'vitest-axe';
 
 // WCAG 2.1 AA rules we assert on. `color-contrast` is intentionally OFF: jsdom
@@ -23,6 +24,14 @@ const DEFAULT_RULES = {
 };
 
 /**
+ * axe lets timers through between its rules, so the page goes on meanwhile: a
+ * notice leaves, an answer arrives. This waits as `findBy…` waits, and React
+ * takes such an update instead of objecting that no `act` holds it.
+ */
+const audit: typeof axe = (html, options) =>
+  getConfig().asyncWrapper(() => axe(html, options));
+
+/**
  * Run an axe accessibility audit on a container and throw on any violation.
  * Caller `rules` merge on top of the defaults instead of replacing them.
  */
@@ -32,7 +41,7 @@ export async function checkAccessibility(
 ) {
   const element = 'container' in container ? container.container : container;
   const { rules: callerRules, ...restOptions } = options ?? {};
-  const results = await axe(element, {
+  const results = await audit(element, {
     // Only `violations` are read, so skip building the large passes /
     // incomplete / inapplicable result objects.
     resultTypes: ['violations'],
