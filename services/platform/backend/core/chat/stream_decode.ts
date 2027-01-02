@@ -651,6 +651,16 @@ function readResponsesFailure(
   return undefined;
 }
 
+/** A failure in one sentence: the provider's own words, and its code where
+ * they do not say it. Empty when it gave neither. */
+export function failureWords(failure: StreamFailure): string {
+  const named =
+    failure.code !== undefined && !failure.message.includes(failure.code)
+      ? `(${failure.code})`
+      : '';
+  return [failure.message, named].filter(Boolean).join(' ');
+}
+
 /** The provider's sentence, its code or type, and the HTTP status that code
  * stands for when it is one, read off one error object. */
 function failureOf(error: Record<string, unknown>): StreamFailure {

@@ -134,6 +134,7 @@ import {
   readEvent,
   readServedBy,
   readServedByHeaders,
+  failureWords,
   readStreamFailure,
   type StreamDecodeState,
   type StreamDialect,
@@ -281,11 +282,7 @@ function rejectOnAbort(signal: AbortSignal): Promise<never> {
  * or overload exactly as it does the same failure sent as an HTTP status.
  */
 function streamFailureError(failure: StreamFailure): Error {
-  const named =
-    failure.code !== undefined && !failure.message.includes(failure.code)
-      ? `(${failure.code})`
-      : '';
-  const detail = [failure.message, named].filter(Boolean).join(' ');
+  const detail = failureWords(failure);
   return Object.assign(
     new Error(
       detail.length > 0

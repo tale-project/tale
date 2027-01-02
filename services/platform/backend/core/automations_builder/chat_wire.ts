@@ -29,7 +29,12 @@ import type { WireTool } from '../../../lib/chat/tools';
 import type { ChatWireMessage } from '../../../lib/chat/wire-parts';
 import type { CallUsage } from '../../../lib/shared/pricing/token-cost';
 import { isRecord } from '../../../lib/utils/type-utils';
-import { readAnswerUsage } from '../chat/stream_decode';
+import {
+  failureWords,
+  readAnswerUsage,
+  readStreamFailure,
+} from '../chat/stream_decode';
+import { sanitizeError } from '../lib/utils/sanitize_secrets';
 
 export interface ChatWireRequest {
   url: string;
@@ -49,6 +54,13 @@ export interface ChatWireReply {
   usage: ReplyUsage;
 }
 
+/** The stored excerpt of an upstream error body — sized for a whole
+ * pretty-printed provider error; secrets are handled by redaction
+ * (`sanitizeError`), not by cutting the text short. */
+export const ERROR_EXCERPT = 2000;
+
+const NO_TEXT = 'the model returned no text content';
+
 /**
  * A well-formed reply that carries no text — a thinking-by-default model
  * that spent its whole output cap reasoning, say. Distinct from a malformed
@@ -59,8 +71,8 @@ export interface ChatWireReply {
  */
 export class EmptyReplyError extends Error {
   readonly usage: ChatWireReply['usage'];
-  constructor(usage: ChatWireReply['usage']) {
-    super('the model returned no text content');
+  constructor(usage: ChatWireReply['usage'], message = NO_TEXT) {
+    super(message);
     this.name = 'EmptyReplyError';
     this.usage = usage;
   }
@@ -782,6 +794,36 @@ function usageReported(usage: unknown, input: string, output: string): boolean {
   );
 }
 
+/**
+ * Why a payload has no text. A server that sends its `200` before the work is
+ * done, to show that it is alive, can refuse only in the body; that refusal is
+ * the cause then, in the words a stream's would have. It stands for a server
+ * error unless its code names another status: what went wrong after the
+ * request was taken is the provider's trouble, not its author's mistake.
+ */
+function noTextError(
+  apiFormat: ApiFormat,
+  payload: Record<string, unknown>,
+  usage: ReplyUsage,
+  hasMessage: boolean,
+): Error {
+  const failure = readStreamFailure(apiFormat, payload);
+  if (failure === undefined)
+    return hasMessage ? new EmptyReplyError(usage) : new Error(NO_TEXT);
+  const words = failureWords(failure) || 'it gave no reason';
+  const message = `the model provider answered with an error: ${sanitizeError(words, ERROR_EXCERPT)}`;
+  return Object.assign(
+    // Only counts the provider sent are an amount to book.
+    usage.reported === true
+      ? new EmptyReplyError(usage, message)
+      : new Error(message),
+    {
+      status: failure.status ?? 500,
+      ...(failure.code !== undefined ? { code: failure.code } : {}),
+    },
+  );
+}
+
 /** What the answer used, every share included, zero where it says nothing. */
 function countsOf(
   apiFormat: ApiFormat,
@@ -808,7 +850,8 @@ function textOf(content: unknown): string {
  * Pull the reply text out of a provider payload. A payload with no text at
  * all is an error rather than a usable text result. A WELL-FORMED message with no text
  * (a reasoning-only reply) throws {@link EmptyReplyError} with the usage it
- * cost; a payload with no message at all throws a plain error.
+ * cost; a payload with no message at all throws a plain error, with the
+ * provider's own reason when it gives one ({@link noTextError}).
  */
 export function parseChatReply(
   apiFormat: ApiFormat,
@@ -824,10 +867,8 @@ export function parseChatReply(
       reported: usageReported(root.usage, 'input_tokens', 'output_tokens'),
     };
     const content = textOf(root.content);
-    if (!content) {
-      if (Array.isArray(root.content)) throw new EmptyReplyError(usage);
-      throw new Error('the model returned no text content');
-    }
+    if (!content)
+      throw noTextError(apiFormat, root, usage, Array.isArray(root.content));
     return { content, usage };
   }
 
@@ -840,9 +881,6 @@ export function parseChatReply(
     reported: usageReported(root.usage, 'prompt_tokens', 'completion_tokens'),
   };
   const content = textOf(message?.content);
-  if (!content) {
-    if (message) throw new EmptyReplyError(usage);
-    throw new Error('the model returned no text content');
-  }
+  if (!content) throw noTextError(apiFormat, root, usage, message !== null);
   return { content, usage };
 }

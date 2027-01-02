@@ -31,7 +31,12 @@ import { getProviderCatalog } from '../lib/providers/catalog_fetch';
 import { resolveProvidersForOrgId } from '../lib/providers/org_providers';
 import { sanitizeError } from '../lib/utils/sanitize_secrets';
 import { resolveProviderCredential } from '../provider_credentials/resolve_credential';
-import { buildChatRequest, parseChatReply, type ReplyUsage } from './chat_wire';
+import {
+  buildChatRequest,
+  ERROR_EXCERPT,
+  parseChatReply,
+  type ReplyUsage,
+} from './chat_wire';
 
 export interface BuilderMessage {
   role: 'system' | 'user' | 'assistant';
@@ -64,10 +69,6 @@ const MAX_REPLY_TOKENS = 8000;
  * calls may produce a full document. */
 const REQUEST_TIMEOUT_MS = 180_000;
 const MAX_RESPONSE_BYTES = 4 * 1024 * 1024;
-/** The stored excerpt of an upstream error body — sized for a whole
- * pretty-printed provider error; secrets are handled by redaction
- * (`sanitizeError`), not by cutting the text short. */
-const ERROR_EXCERPT = 2000;
 
 interface WireTarget {
   apiFormat: ApiFormat;

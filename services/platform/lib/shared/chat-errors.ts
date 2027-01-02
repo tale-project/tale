@@ -274,6 +274,13 @@ export function describeChatError(error: unknown, fallback: string): string {
     : fallback;
 }
 
+/** oMLX's codes for a prompt it has no memory for at the moment, whether it
+ * refuses before it has answered (`400`) or afterwards, in the body. */
+const NO_ROOM_NOW: ReadonlySet<string> = new Set([
+  'prefill_memory_exceeded',
+  'prefill_memory_aborted',
+]);
+
 /**
  * Classify a provider/SDK error (object OR raw string) into a {@link ChatErrorCode}.
  *
@@ -314,6 +321,12 @@ export function classifyChatErrorCode(error: unknown): ChatErrorCode {
     return 'model_not_found';
   }
   if (code === MODEL_TOOLS_UNSUPPORTED_CODE) return 'model_no_tools';
+
+  // A self-hosted server without memory for this prompt beside what it is
+  // serving. Nothing is wrong with the request, which passes once there is
+  // room again, so the code decides before the wording can read it as a
+  // prompt that is too long.
+  if (code !== undefined && NO_ROOM_NOW.has(code)) return 'provider_error';
 
   // Org has no usable provider / no API key at all — actionable setup error.
   if (

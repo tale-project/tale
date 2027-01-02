@@ -274,6 +274,22 @@ describe('classifyChatErrorCode', () => {
     );
   });
 
+  it('reads a self-hosted server without room for a prompt as the provider’s trouble, not as a prompt that is too long', () => {
+    const body =
+      '{"error": {"message": "Prefill context too large for available memory (pre-chunk guard at 3072 tokens)", "code": "prefill_memory_exceeded", "estimated_bytes": 21474836480, "limit_bytes": 17179869184}, "type": "error"}';
+    // Refused before the answer began, and on the stream it had opened.
+    expect(
+      classifyChatErrorCode(
+        Object.assign(new Error(`The model provider answered 400: ${body}`), {
+          status: 400,
+        }),
+      ),
+    ).toBe('provider_error');
+    expect(classifyChatErrorCode({ code: 'prefill_memory_aborted' })).toBe(
+      'provider_error',
+    );
+  });
+
   it('classifies rate limits, content filter, context length', () => {
     expect(classifyChatErrorCode({ status: 429 })).toBe('rate_limited');
     expect(classifyChatErrorCode({ message: 'content policy violation' })).toBe(

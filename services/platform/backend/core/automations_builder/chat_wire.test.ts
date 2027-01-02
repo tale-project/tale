@@ -440,6 +440,16 @@ describe('Claude Opus 5.5 and Fable 5.1 from the shipped catalog', () => {
   );
 });
 
+/** The error a payload ends its call with. */
+function failureOf(apiFormat: 'openai' | 'anthropic', payload: unknown): Error {
+  try {
+    parseChatReply(apiFormat, payload);
+  } catch (error) {
+    if (error instanceof Error) return error;
+  }
+  throw new Error('the payload was taken for a reply');
+}
+
 describe('unusable payloads', () => {
   it.each([
     ['openai' as const, { choices: [] }],
@@ -448,6 +458,75 @@ describe('unusable payloads', () => {
     ['anthropic' as const, {}],
   ])('refuses a %s payload with no text: %j', (apiFormat, payload) => {
     expect(() => parseChatReply(apiFormat, payload)).toThrow(
+      'the model returned no text content',
+    );
+  });
+
+  /** What a server answers that had sent its `200` and then could not. */
+  const refused = (error: unknown, more: object = {}) => ({
+    error,
+    type: 'error',
+    ...more,
+  });
+  it.each(['openai', 'anthropic'] as const)(
+    'gives the provider’s own reason when a %s payload carries its error',
+    (apiFormat) => {
+      const failure = failureOf(apiFormat, refused({ message: 'GPU lost' }));
+      expect(failure).not.toBeInstanceOf(EmptyReplyError);
+      expect(failure).toMatchObject({
+        message: 'the model provider answered with an error: GPU lost',
+        status: 500,
+      });
+    },
+  );
+
+  it('keeps the status an error’s code names, and says when it gave no reason', () => {
+    expect(
+      failureOf('openai', refused({ message: 'slow down', code: 429 })),
+    ).toMatchObject({
+      message: 'the model provider answered with an error: slow down (429)',
+      status: 429,
+    });
+    expect(
+      failureOf('openai', { choices: [{ finish_reason: 'error' }] }).message,
+    ).toBe('the model provider answered with an error: it gave no reason');
+  });
+
+  it('redacts a secret the provider repeats', () => {
+    expect(
+      failureOf(
+        'openai',
+        refused({
+          message: 'rejected Authorization: Bearer sk-abcdef0123456789',
+        }),
+      ).message,
+    ).not.toContain('abcdef0123456789');
+  });
+
+  it('carries what the failed call used, where the provider counted it', () => {
+    const failure = failureOf(
+      'openai',
+      refused(
+        { message: 'aborted' },
+        { usage: { prompt_tokens: 3072, completion_tokens: 0 } },
+      ),
+    );
+    expect(failure).toBeInstanceOf(EmptyReplyError);
+    expect(failure).toMatchObject({
+      message: 'the model provider answered with an error: aborted',
+      usage: { inputTokens: 3072, outputTokens: 0, reported: true },
+    });
+  });
+
+  it('keeps a reply that has text, and ignores an error that says nothing', () => {
+    const message = { content: 'the answer' };
+    expect(
+      parseChatReply('openai', {
+        choices: [{ message }],
+        error: { message: 'a warning' },
+      }).content,
+    ).toBe('the answer');
+    expect(failureOf('openai', { choices: [], error: null }).message).toBe(
       'the model returned no text content',
     );
   });
