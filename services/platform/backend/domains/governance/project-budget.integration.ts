@@ -6,6 +6,7 @@ import path from 'node:path';
 import type { Sql } from 'postgres';
 import { z } from 'zod';
 
+import { AUTOMATION_LLM_LIFETIME_MS } from '../../core/automations/llm_budget.ts';
 import { buildPeriodKeyFromTimestamp } from '../../core/governance/helpers.ts';
 import type { RecordCheck } from '../../integration-lane-helpers.ts';
 import { clearOrgConfigCaches } from '../../lib/org-config.ts';
@@ -714,7 +715,7 @@ export async function checkProjectBudgets(
     });
     if (!unknown.allowed)
       throw new Error('Unknown-outcome fixture was refused');
-    await sql`UPDATE app.sandbox_session_ops SET started_at_ms = ${Date.now() - 180_001}
+    await sql`UPDATE app.sandbox_session_ops SET started_at_ms = ${Date.now() - AUTOMATION_LLM_LIFETIME_MS - 1}
       WHERE org_id = ${orgId} AND session_id = ${unknown.sessionId} AND exec_id = ${unknown.execId}`;
     await recordLlmStepUsage(sql, {
       organizationId: orgId,
@@ -765,7 +766,7 @@ export async function checkProjectBudgets(
     const beforeCrashProjects = await readCrashProjects();
     await sql`DELETE FROM app.automation_project_bindings
       WHERE org_id = ${orgId} AND automation_name = ${automationName} AND project_id = ${secondProjectId}`;
-    await sql`UPDATE app.sandbox_session_ops SET started_at_ms = ${Date.now() - 180_001}
+    await sql`UPDATE app.sandbox_session_ops SET started_at_ms = ${Date.now() - AUTOMATION_LLM_LIFETIME_MS - 1}
       WHERE org_id = ${orgId} AND session_id = ${crashed.sessionId} AND exec_id = ${crashed.execId}`;
     await reconcilePendingSessionOpKeys(sql, { batch: 100, now: Date.now() });
     const crashFacts = await sql<

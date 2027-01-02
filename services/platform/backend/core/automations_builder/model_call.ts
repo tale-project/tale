@@ -60,7 +60,8 @@ export interface BuilderModelTarget {
 
 /** Default output allowance for an LLM node; title calls provide a lower cap. */
 const MAX_REPLY_TOKENS = 8000;
-/** Direct calls may produce a full document. */
+/** How long one request may take unless its caller says otherwise: direct
+ * calls may produce a full document. */
 const REQUEST_TIMEOUT_MS = 180_000;
 const MAX_RESPONSE_BYTES = 4 * 1024 * 1024;
 /** The stored excerpt of an upstream error body — sized for a whole
@@ -162,6 +163,8 @@ export interface BuilderModelArgs {
   target: BuilderModelTarget;
   /** Ceiling for one reply; defaults to a full document's worth. */
   maxTokens?: number;
+  /** How long one request may take; defaults to three minutes. */
+  requestTimeoutMs?: number;
   /** The caller's own deadline: when it fires the provider request is torn
    * down at once instead of running on to the client's request timeout. */
   signal?: AbortSignal;
@@ -206,7 +209,7 @@ export function createBuilderModel(
         method: 'POST',
         headers: request.headers,
         body: request.body,
-        timeoutMs: REQUEST_TIMEOUT_MS,
+        timeoutMs: args.requestTimeoutMs ?? REQUEST_TIMEOUT_MS,
         maxResponseBytes: MAX_RESPONSE_BYTES,
         ...(args.signal !== undefined || signal !== undefined
           ? {

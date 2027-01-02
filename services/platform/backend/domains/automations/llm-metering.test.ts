@@ -1,6 +1,8 @@
 import type { Sql } from 'postgres';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { AUTOMATION_LLM_LIFETIME_MS } from '../../core/automations/llm_budget.ts';
+
 const mocks = vi.hoisted(() => ({
   resolveAutomationRunAttribution: vi.fn(),
   reserveTurnBudget: vi.fn(),
@@ -176,7 +178,7 @@ describe('durable direct LLM terminal facts', () => {
     await recordLlmStepUsage(sql, { ...op, usage: null });
     expect(statements[0]?.text).toContain('THEN started_at_ms +');
     expect(statements[0]?.values).toContain(null);
-    expect(statements[0]?.values).toContain(180000);
+    expect(statements[0]?.values).toContain(AUTOMATION_LLM_LIFETIME_MS);
   });
   it('does not settle when saving the only terminal facts fails', async () => {
     const { sql, query } = fakeSql();

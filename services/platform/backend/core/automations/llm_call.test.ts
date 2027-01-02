@@ -14,7 +14,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { functionRefName } from '../../../lib/shared/handlers/function-refs';
 import { EmptyReplyError } from '../automations_builder/chat_wire';
 import type { ActionCtx } from '../lib/ctx';
-import { NodeFailure } from './failure';
+import { isPermanentFailureCode, NodeFailure } from './failure';
 
 const {
   builderModel,
@@ -38,6 +38,7 @@ vi.mock('../lib/providers/org_providers', () => ({
   resolveProvidersForOrgId: resolveConnectors,
 }));
 
+import { AUTOMATION_LLM_LIFETIME_MS } from './llm_budget';
 import {
   automationLlmCall as actualAutomationLlmCall,
   extractJsonValue,
@@ -89,6 +90,7 @@ function bookings(): unknown[] {
 const DIRECT = { status: 'active', authMethod: 'api-key' };
 
 beforeEach(() => {
+  vi.restoreAllMocks();
   vi.clearAllMocks();
   Reflect.deleteProperty(builderModel, 'prepare');
   credentials = {};
@@ -344,6 +346,30 @@ describe('automationLlmCall', () => {
     );
   });
 
+  it('gives a call ten minutes, its request and its booking alike', async () => {
+    credentials = { first: DIRECT };
+    getProviderCatalog.mockResolvedValue([
+      { id: 'vendor/small-1', tags: ['chat'], pricing: PRICING },
+    ]);
+    const timeout = vi.spyOn(AbortSignal, 'timeout');
+
+    await automationLlmCall(
+      ctx,
+      ORG,
+      RUN,
+    )({ model: 'vendor/small-1', prompt: 'one' });
+
+    expect(AUTOMATION_LLM_LIFETIME_MS).toBe(10 * 60_000);
+    expect(timeout).toHaveBeenCalledExactlyOnceWith(AUTOMATION_LLM_LIFETIME_MS);
+    // The request's own limit would otherwise end the call after three.
+    expect(createBuilderModel).toHaveBeenCalledWith(
+      ctx,
+      expect.objectContaining({
+        requestTimeoutMs: AUTOMATION_LLM_LIFETIME_MS,
+      }),
+    );
+  });
+
   it('resolves each model once per door, not once per call', async () => {
     credentials = { first: DIRECT };
     getProviderCatalog.mockResolvedValue([
@@ -590,6 +616,48 @@ describe('automationLlmCall and the run’s budgets', () => {
       )({ model: 'vendor/small-1', prompt: 'x' }),
     ).rejects.toThrow('timeout');
     expect(bookings()).toEqual([expect.objectContaining({ usage: null })]);
+  });
+
+  describe('a model that is still working when the time is up', () => {
+    /** The deadline passes while the provider has not answered yet. */
+    function outlast(also?: AbortController): void {
+      const late = new AbortController();
+      vi.spyOn(AbortSignal, 'timeout').mockReturnValue(late.signal);
+      builderModel.mockImplementationOnce(async () => {
+        late.abort();
+        also?.abort();
+        throw new Error('first was unreachable (aborted)');
+      });
+    }
+
+    it('fails as the provider’s failure, so a slow model pauses no schedule, and its cost stays unknown', async () => {
+      outlast();
+      const failure = await automationLlmCall(
+        ctx,
+        ORG,
+        RUN,
+      )({ model: 'vendor/small-1', prompt: 'x' }).catch(
+        (error: unknown) => error,
+      );
+      expect(failure).toBeInstanceOf(NodeFailure);
+      expect(failure).toMatchObject({
+        code: 'provider_error',
+        message: 'the model did not answer within 10 minutes',
+      });
+      expect(isPermanentFailureCode('provider_error')).toBe(false);
+      expect(bookings()).toEqual([expect.objectContaining({ usage: null })]);
+    });
+
+    it('leaves a stopping server’s cut an interruption', async () => {
+      const stop = new AbortController();
+      outlast(stop);
+      await expect(
+        automationLlmCall(ctx, ORG, RUN, { signal: stop.signal })({
+          model: 'vendor/small-1',
+          prompt: 'x',
+        }),
+      ).rejects.toThrow('first was unreachable (aborted)');
+    });
   });
 
   it('resolves credentials before reserving paid work', async () => {

@@ -319,9 +319,17 @@ async function checkedAddresses(
  * hostname, so the socket connects to what was checked and a record that
  * changed in between is never consulted. TLS keeps the hostname as
  * servername, so certificate verification is unchanged.
+ *
+ * undici gives up on a peer that stays silent for five minutes, before its
+ * headers or between two pieces of its body, whatever the caller's deadline
+ * says. A model that answers in one piece is silent until it is done, so an
+ * exchange whose body is held whole has `oneDeadline`: its `timeoutMs`. A body
+ * passed on as it arrives keeps undici's limits, which end a stalled transfer
+ * well before the deadline of a large one.
  */
 function pinnedDispatcher(
   pinned: ReadonlyMap<string, readonly ResolvedAddress[]>,
+  { oneDeadline }: { oneDeadline: boolean },
 ): Agent {
   const lookup: LookupFunction = (hostname, options, callback) => {
     const addresses = pinned.get(hostname.toLowerCase());
@@ -340,7 +348,10 @@ function pinnedDispatcher(
     }
     callback(null, first.address, first.family);
   };
-  return new Agent({ connect: { lookup } });
+  return new Agent({
+    connect: { lookup },
+    ...(oneDeadline ? { headersTimeout: 0, bodyTimeout: 0 } : {}),
+  });
 }
 
 /**
@@ -1047,7 +1058,7 @@ export async function safeFetch(
   const onCallerAbort = (): void => controller.abort();
   signal?.addEventListener('abort', onCallerAbort, { once: true });
   const pinned = new Map<string, readonly ResolvedAddress[]>();
-  const dispatcher = pinnedDispatcher(pinned);
+  const dispatcher = pinnedDispatcher(pinned, { oneDeadline: true });
   const route = options.outboundProxy === true ? ProxyRoute.next() : null;
 
   try {
@@ -1115,7 +1126,7 @@ export async function safeFetchBinary(
   const onCallerAbort = (): void => controller.abort();
   signal?.addEventListener('abort', onCallerAbort, { once: true });
   const pinned = new Map<string, readonly ResolvedAddress[]>();
-  const dispatcher = pinnedDispatcher(pinned);
+  const dispatcher = pinnedDispatcher(pinned, { oneDeadline: true });
   const route = options.outboundProxy === true ? ProxyRoute.next() : null;
 
   try {
@@ -1196,7 +1207,7 @@ export async function safeFetchStream(
   const onCallerAbort = (): void => controller.abort();
   signal?.addEventListener('abort', onCallerAbort, { once: true });
   const pinned = new Map<string, readonly ResolvedAddress[]>();
-  const dispatcher = pinnedDispatcher(pinned);
+  const dispatcher = pinnedDispatcher(pinned, { oneDeadline: false });
   const route = options.outboundProxy === true ? ProxyRoute.next() : null;
 
   let closed: Promise<void> | undefined;

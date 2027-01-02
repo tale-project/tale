@@ -301,6 +301,7 @@ export function automationLlmCall(
             organizationId,
             target,
             maxTokens: LLM_NODE_MAX_TOKENS,
+            requestTimeoutMs: AUTOMATION_LLM_LIFETIME_MS,
             ...(options.signal !== undefined && { signal: options.signal }),
           }),
         };
@@ -403,7 +404,15 @@ export function automationLlmCall(
         signal: deadline,
       });
     } catch (error) {
+      const unanswered = deadline.aborted && options.signal?.aborted !== true;
       await book(error instanceof EmptyReplyError ? error.usage : undefined);
+      // The provider's failure, by its code: a slow model may well answer the
+      // next run, so it must not count toward pausing a schedule.
+      if (unanswered)
+        throw new NodeFailure(
+          'provider_error',
+          `the model did not answer within ${AUTOMATION_LLM_LIFETIME_MS / 60_000} minutes`,
+        );
       throw error;
     }
     // Persist before parsing/schema validation: unusable output was still paid.
