@@ -14,7 +14,7 @@ backend and optional docs service. The entrypoint renders the checked-in
 | `SANDBOX_HUB_UPSTREAM` (default `sandbox:8004`) | `/sandbox/tunnel` only: the WebSocket each connected sandbox device keeps open to the spawner's device hub |
 | Internal health listener on `2020` | Proxy health checks |
 
-The platform origin’s `/docs` route is the interactive API reference; it is not a mount for the prose docs site. `/openapi.json` serves the same-origin API schema. The docs host uses passive health checks because production CLI stacks do not include `docs` by default; the host setting alone does not add that service.
+The platform origin’s `/docs` route is the interactive API reference; it is not a mount for the prose docs site. `/openapi.json` serves the same-origin API schema. The docs host has no health check because production CLI stacks do not include `docs` by default; the host setting alone does not add that service.
 
 The entrypoint inserts backend routes before the frontend catch-all. Read the
 rendered route list when adding an endpoint: a new machine API must reach the

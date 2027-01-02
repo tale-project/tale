@@ -102,20 +102,16 @@
 
 	encode gzip zstd
 
-	# Passive health checking only (circuit breaker) — deliberately no active
-	# health checks here. The docs service is optional: the CLI-generated
-	# stacks and the bare compose.yml don't ship it (only the dev chain with
-	# compose.docs.yml does), and an active checker dials `docs` on every
-	# interval, filling the proxy log with "dial tcp: lookup docs ... no such
-	# host" errors forever on stacks without it. Passive checks only observe
-	# real requests, so an absent upstream stays silent; a present-but-down
-	# docs container still gets circuit-broken after max_fails.
+	# Deliberately no health checks here. The docs service is optional: the
+	# CLI-generated stacks and the bare compose.yml don't ship it (only the
+	# dev chain with compose.docs.yml does), and an active checker dials `docs`
+	# on every interval, filling the proxy log with "dial tcp: lookup docs ...
+	# no such host" errors forever on stacks without it. Passive checks
+	# (`max_fails`, `fail_duration`, `unhealthy_status`) belong on a lane that
+	# can choose another upstream; this one has a single upstream.
 	reverse_proxy docs:3002 {
 		# Dedicated analytics provenance; ignore any browser-supplied value.
 		header_up X-Analytics-Client-IP {client_ip}
-		fail_duration 10s
-		max_fails 2
-		unhealthy_status 500 502 503 504
 
 		header_up Host {host}
 		header_up X-Real-IP {remote_host}
@@ -325,10 +321,8 @@
 		health_status 200
 		health_passes 2
 
-		# Passive health checking (circuit breaker)
-		fail_duration 10s
-		max_fails 2
-		unhealthy_status 500 502 503 504
+		# The active check alone decides whether the platform is up: no passive
+		# checks on a lane with one upstream (see the docs lane above).
 
 		# Retry on failure
 		lb_try_duration 5s
