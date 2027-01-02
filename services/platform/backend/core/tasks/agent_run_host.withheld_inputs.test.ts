@@ -88,4 +88,27 @@ describe('stageTaskInputs — attachments the organization’s checks withhold [
     expect(staged).not.toHaveProperty('withheld');
     expect(staged.attachments).toEqual(['notes.md']);
   });
+
+  it('fails by file name over an attachment whose content is gone, before it copies anything [TASK-R113]', async () => {
+    await expect(
+      stageTaskInputs({} as never, {
+        organizationId: 'org-1',
+        sessionId: 'pa-alice',
+        taskId: 'task-1',
+        attachments: [
+          { fileId: 's3:tale/acme/notes', fileName: 'notes.md' },
+          {
+            fileId: 's3:tale/acme/gone',
+            fileName: 'gone.md',
+            withheld: 'missing',
+          },
+        ],
+        outputs: [],
+      }),
+    ).rejects.toMatchObject({
+      name: 'TaskInputMissingError',
+      fileNames: ['gone.md'],
+    });
+    expect(io.staged).toEqual([]);
+  });
 });

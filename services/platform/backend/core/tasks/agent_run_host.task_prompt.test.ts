@@ -66,6 +66,25 @@ describe('task input prompts — bounded retained outputs', () => {
       );
     }
   });
+
+  it('words a file no check has cleared as that, never as a refusal [TASK-R113]', () => {
+    const { fresh, resume } = buildKickPrompts({
+      brief: brief('Summarise the attachments'),
+      outputDir: '/agent/output/task-1',
+      inputs: {
+        ...inputs,
+        withheld: [
+          { name: 'old.txt', why: 'unchecked' },
+          { name: 'new.txt', why: 'a-reason-from-later' },
+        ],
+      },
+    });
+    for (const prompt of [fresh, resume]) {
+      expect(prompt).toContain(
+        '"old.txt" (the organization\'s secret scan and PII policy could not be started on it; the next turn tries again); "new.txt" (it has not passed them)',
+      );
+    }
+  });
 });
 
 function brief(description: string) {

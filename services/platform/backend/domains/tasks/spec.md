@@ -1145,6 +1145,25 @@ agent step, whose turn carries no project's instructions, still reads them with 
   characters of instructions were left out. Before it decides on a task of Billing, it asks for
   Billing's once.
 
+### TASK-R113 · A run is handed only attachments the organization's checks have nothing against
+
+An attachment reaches a run only when Tale holds a record of the file, and that record shows no
+refusal by the organization's secret scan or PII policy and no check still to decide (`CHAT-R48`).
+When a run starts and an attachment has no record, Tale records the file again, as the task lists
+it, and checks it as it checks a new upload. Two runs that start at once make one record and one
+check. The run waits up to 20 seconds for the checks its start queued. A file still being checked
+then, or one whose record could not be made, stays out of the run; the run is told its name and
+why, and the next turn tries again. A file type that no check reads at upload is handed over once
+it is recorded. When the content itself is gone, no record is made and the run fails, naming the
+file. The new record names no uploader: the file is read through the task, only an owner or admin
+can delete it, and its record goes when no task lists the file any more. Deliverables of earlier
+runs are handed over as before.
+
+- **Example**: "Renew the contract" has listed `terms.pdf` for a month, and the file's record is
+  gone. Ada starts Scribe on it → Tale checks the file again, and Scribe starts seconds later with
+  `terms.pdf` in its workspace. Had the secret scan refused the file, Scribe would start without it
+  and its brief would say so.
+
 ## Runs that need no workspace
 
 The organization's standard agent works a task with what a chat reply has: the model, the

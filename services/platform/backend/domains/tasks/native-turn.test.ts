@@ -26,7 +26,7 @@ import {
   runNativeAgentTurn,
 } from './native-turn.ts';
 import { missingEquippedSkills, nativeWorkTools } from './native-work-tools.ts';
-import { readTaskBrief } from './task-brief-read.ts';
+import { readTaskBriefForRun } from './task-brief-read.ts';
 
 vi.mock('../../auth/membership.ts', () => ({ findActingMember: vi.fn() }));
 vi.mock('../../core/chat/turn_action.ts', () => ({ executeTurn: vi.fn() }));
@@ -76,7 +76,7 @@ vi.mock('./native-work-tools.ts', () => ({
   missingEquippedSkills: vi.fn(async () => []),
   nativeWorkTools: vi.fn(async () => undefined),
 }));
-vi.mock('./task-brief-read.ts', () => ({ readTaskBrief: vi.fn() }));
+vi.mock('./task-brief-read.ts', () => ({ readTaskBriefForRun: vi.fn() }));
 vi.mock('@tale/shared/db/serializable', () => ({
   transactSerializable: (sql: unknown, work: (tx: unknown) => unknown) =>
     work(sql),
@@ -208,7 +208,7 @@ beforeEach(() => {
   vi.mocked(moveRunToHarnessInTx).mockReset().mockResolvedValue('exec-2');
   vi.mocked(missingEquippedSkills).mockReset().mockResolvedValue([]);
   vi.mocked(nativeWorkTools).mockReset().mockResolvedValue(undefined);
-  vi.mocked(readTaskBrief).mockReset().mockResolvedValue(BRIEF);
+  vi.mocked(readTaskBriefForRun).mockReset().mockResolvedValue(BRIEF);
 });
 
 describe('classifyNativeFailure — what a failed turn is to the run ledger [TASK-R34]', () => {
@@ -1059,7 +1059,9 @@ describe('runNativeAgentTurn — the settle', () => {
 
   it('lets a crash outside the turn fail the run instead of stranding it [TASK-R34]', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    vi.mocked(readTaskBrief).mockRejectedValue(new Error('database went away'));
+    vi.mocked(readTaskBriefForRun).mockRejectedValue(
+      new Error('database went away'),
+    );
 
     await runNativeAgentTurn(fakeSql(), INPUT);
 

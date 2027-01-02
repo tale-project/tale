@@ -2,9 +2,13 @@ import type { Sql } from 'postgres';
 
 import type { TaskBriefFacts } from '../../../lib/agent/task-brief.ts';
 import { cutTaskText, relabelTaskMentions } from '../../core/tasks/mentions.ts';
-import { withheldFile, type WithheldFile } from '../agent_tools/artifacts.ts';
+import type { WithheldFile } from '../agent_tools/artifacts.ts';
 import { currentMentionNames } from '../collab/mention-directory.ts';
 import { readAgentTaskLabels } from './agent-labels.ts';
+import {
+  ensureTaskAttachmentRecords,
+  readAttachmentVerdicts,
+} from './attachment-records.ts';
 
 /**
  * What an agent turn is told about the task it works on, read from the
@@ -15,14 +19,19 @@ import { readAgentTaskLabels } from './agent-labels.ts';
  * from here.
  */
 
+/** Why a run is not handed an attachment: what the file's record says
+ * ({@link WithheldFile}), or that it has none — because the record could not
+ * be restored (`unchecked`), or because its content is gone (`missing`). */
+export type WithheldAttachment = WithheldFile | 'unchecked' | 'missing';
+
 /** A file a task holds, as its `attachments` and `outputs` columns keep it. */
 export interface TaskBriefFile {
   fileId: string;
   fileName: string;
   /** Why no tool may take an attachment the task's people added: the
-   * organization's secret scan or PII policy refused it, or is still
-   * checking it ({@link withheldFile}). A harness run stages it nowhere. */
-  withheld?: WithheldFile;
+   * organization's secret scan or PII policy refused it, is still checking
+   * it, or has no record of it. A harness run stages it nowhere. */
+  withheld?: WithheldAttachment;
 }
 
 export interface TaskBriefRead extends TaskBriefFacts {
@@ -53,34 +62,45 @@ function fileList(value: unknown): TaskBriefFile[] {
     .filter((entry) => entry.fileId !== '' && entry.fileName !== '');
 }
 
-/** The attachments of a task, each with why no tool may take it, if a
- * check withholds it — read from the file's row as every tool that takes
- * files reads it, the earliest row of a ref first. */
+/** The attachments of a task, each with why no tool may take it, if
+ * anything is against it. A file with no row has no verdict, so it is
+ * withheld like a refused one: only a record clears a file. */
 async function attachmentsWithChecks(
   sql: Sql,
   organizationId: string,
   attachments: TaskBriefFile[],
 ): Promise<TaskBriefFile[]> {
-  if (attachments.length === 0) return attachments;
-  const rows = await sql<
-    ({ ref: string } & Parameters<typeof withheldFile>[0])[]
-  >`
-    SELECT storage_ref AS ref,
-           text_status AS "textStatus", text_error_code AS "textErrorCode",
-           rag_status AS "ragStatus", rag_error_code AS "ragErrorCode"
-    FROM app.file_metadata
-    WHERE org_id = ${organizationId}
-      AND storage_ref = ANY(${attachments.map((file) => file.fileId)})
-    ORDER BY created_at_ms ASC
-  `;
-  const withheld = new Map<string, WithheldFile | undefined>();
-  for (const row of rows) {
-    if (!withheld.has(row.ref)) withheld.set(row.ref, withheldFile(row));
-  }
+  const verdicts = await readAttachmentVerdicts(
+    sql,
+    organizationId,
+    attachments.map((file) => file.fileId),
+  );
   return attachments.map((file) => {
-    const why = withheld.get(file.fileId);
+    const why = verdicts.has(file.fileId)
+      ? verdicts.get(file.fileId)
+      : 'unchecked';
     return why === undefined ? file : { ...file, withheld: why };
   });
+}
+
+/**
+ * The brief a run's turn opens with. Before the files are read, each
+ * attachment whose file record is gone is recorded and checked again
+ * (`attachment-records.ts`) [TASK-R113].
+ */
+export async function readTaskBriefForRun(
+  sql: Sql,
+  taskId: string,
+  options: { readonly checkWaitMs?: number } = {},
+): Promise<TaskBriefRead | null> {
+  const missing = await ensureTaskAttachmentRecords(sql, taskId, options);
+  const brief = await readTaskBrief(sql, taskId);
+  for (const file of brief?.attachments ?? []) {
+    if (file.withheld === 'unchecked' && missing.has(file.fileId)) {
+      file.withheld = 'missing';
+    }
+  }
+  return brief;
 }
 
 /** The brief of a task, or `null` when the task is gone. */

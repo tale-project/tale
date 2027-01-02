@@ -443,8 +443,8 @@ export interface StagedTaskInputs {
   attachments: string[];
   outputs: string[];
   /** The attachments the organization's checks withhold — refused by its
-   * secret scan or PII policy, or still being checked — which are staged
-   * nowhere: their names, and why. */
+   * secret scan or PII policy, still being checked, or without a record of
+   * any check — which are staged nowhere: their names, and why. */
   withheld?: Array<{ name: string; why: string }>;
   /** Number of older task outputs retained on the task but omitted from this
    * turn's mirror. Long-lived coordinator tasks can accumulate one receipt
@@ -550,9 +550,18 @@ export async function stageTaskInputs(
       `[task-agent] omitted ${outputSelection.omitted} older deliverables from task ${args.taskId} input staging; keeping the newest ${outputSelection.selected.length} to bound start latency`,
     );
   }
+  // An attachment with neither a record nor content fails the run by its
+  // name, as one the store answers 404 for does. Never by asking the store
+  // again: what a late upload put there since would arrive unchecked.
+  const contentGone = args.attachments.filter(
+    (file) => file.withheld === 'missing',
+  );
+  if (contentGone.length > 0) {
+    throw new TaskInputMissingError(contentGone.map((file) => file.fileName));
+  }
   // An attachment the organization's checks withhold never reaches the
   // worker: copied in, the agent would hold the very bytes its secret scan
-  // or PII policy refused — or has yet to clear. The brief names it.
+  // or PII policy refused — or has not cleared. The brief names it.
   const withheld = args.attachments.flatMap((file) =>
     file.withheld === undefined
       ? []
@@ -640,7 +649,9 @@ function withheldInputLines(inputs: StagedTaskInputs | undefined): string[] {
   const named = withheld.map(({ name, why }) =>
     why === 'checking'
       ? `"${name}" (the organization's secret scan and PII policy are still checking it; a later turn stages it once they clear it)`
-      : `"${name}" (${refusedBy[why] ?? REFUSED_BY['pii-blocked']})`,
+      : why === 'unchecked'
+        ? `"${name}" (the organization's secret scan and PII policy could not be started on it; the next turn tries again)`
+        : `"${name}" (${refusedBy[why] ?? 'it has not passed them'})`,
   );
   return [
     `- Not staged, withheld by the organization's checks: ${named.join('; ')}. Say so where the task needs them instead of working around it.`,

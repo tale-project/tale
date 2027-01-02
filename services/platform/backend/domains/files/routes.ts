@@ -3,11 +3,7 @@ import { Hono, type Context } from 'hono';
 import type { Sql } from 'postgres';
 import { z } from 'zod';
 
-import {
-  isAudioOrVideo,
-  isImage,
-  shouldRagIndexOnUpload,
-} from '../../../lib/shared/file-types.ts';
+import { isAudioOrVideo } from '../../../lib/shared/file-types.ts';
 import type { Auth } from '../../auth/auth.ts';
 import { requireOrgMember, type OrgEnv } from '../../auth/org.ts';
 import { requireSession } from '../../auth/session.ts';
@@ -19,11 +15,6 @@ import {
   checkUserRateLimit,
   RateLimitExceededError,
 } from '../../lib/rate-limit.ts';
-import { queueDocumentRead } from '../knowledge/read-text.ts';
-import {
-  markRagQueued,
-  markUploadUnsupportedIfNoExtractor,
-} from '../knowledge/service.ts';
 import type { ProjectAuthContext } from '../projects/service.ts';
 import {
   assertFileReadable,
@@ -41,7 +32,6 @@ import {
   getFileUrl,
   putOrgBlobBytes,
   registerUpload,
-  stampImageVisionMetadata,
 } from './service.ts';
 import {
   queueTranscription,
@@ -49,6 +39,7 @@ import {
   skipTranscription,
   transcribeDictation,
 } from './transcription.ts';
+import { queueUploadChecks } from './upload-checks.ts';
 import { recordUploadIntent, uploadPurposeSchema } from './upload-intents.ts';
 
 const registerSchema = z.object({
@@ -248,44 +239,16 @@ export function createFileRoutes(deps: { sql: Sql; auth: Auth }): Hono<OrgEnv> {
             purpose: 'file',
           },
         );
-        // Documents are read for the assistant, then indexed, server-side
-        // (the 0.4 saveFileMetadata `shouldIndex` branch): stamp queued +
-        // enqueue in the SAME transaction, so a crash between them can never
-        // leave a row `queued` with no job — the state the watchdog would
-        // have to guess about. Without this the row keeps a NULL status
-        // forever, the composer waits on a toast that never fires, and every
-        // chat turn tells the model the file is "not machine-readable". The
-        // read queues the index run once it is decided (`read-text.ts`).
-        if (
-          body.data.skipRagIndexing !== true &&
-          shouldRagIndexOnUpload(body.data.fileName, body.data.contentType)
-        ) {
-          await markRagQueued(tx, registered.fileId);
-          await queueDocumentRead(tx, {
-            fileId: registered.fileId,
-            organizationId: scope.organizationId,
-          });
-        } else if (isImage(body.data.contentType)) {
-          // An image needs a vision model to be read at all, and the ingest
-          // lane refuses it before any byte is fetched — so the honest page
-          // shape is stamped here instead (0.4 parity).
-          await stampImageVisionMetadata(tx, registered.fileId);
-        } else if (body.data.skipRagIndexing !== true) {
-          // A file this lane never queues and no extractor reads — a `.doc`,
-          // a `.zip`, a hand-uploaded `.loop` — gets the terminal state a sync
-          // import and the indexer give it, not an empty status that reads
-          // as indexing never started; a `.log`, which the indexer reads,
-          // keeps its empty status, and audio and video are the transcription
-          // lane's, below. Chat-bound or not: a fresh chat registers its
-          // first attachments before the thread exists, so a thread id here
-          // must not change the answer, and the turn's own backstop
-          // (`queueRagIndexIfUnstarted`) gives the same one.
-          await markUploadUnsupportedIfNoExtractor(tx, {
-            id: registered.fileId,
-            fileName: body.data.fileName,
-            contentType: body.data.contentType,
-          });
-        }
+        // In the SAME transaction: the row never stands without its check.
+        await queueUploadChecks(tx, {
+          fileId: registered.fileId,
+          organizationId: scope.organizationId,
+          fileName: body.data.fileName,
+          contentType: body.data.contentType,
+          ...(body.data.skipRagIndexing !== undefined
+            ? { skipRagIndexing: body.data.skipRagIndexing }
+            : {}),
+        });
         return registered;
       });
       // Audio/video uploads transcribe server-side (the 0.4 saveFileMetadata

@@ -56,7 +56,7 @@ import {
   deferredAgentKickRefusal,
   handTaskToInProgressForKick,
 } from './service.ts';
-import { readTaskBrief } from './task-brief-read.ts';
+import { readTaskBriefForRun } from './task-brief-read.ts';
 import { heldDeviceLogins } from './usage-limit-holds.ts';
 
 /**
@@ -494,7 +494,7 @@ export function agentTurnShimHandlers(sql: Sql): ShimHandlers {
     'tasks/agent_runs:getTaskBriefForAgentRun': async (raw) => {
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- shim boundary: the host passes exactly this shape
       const args = raw as { taskId: string };
-      return readTaskBrief(sql, args.taskId);
+      return readTaskBriefForRun(sql, args.taskId);
     },
 
     // ------------------------------------------------- trusted task writers

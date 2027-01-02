@@ -47,7 +47,7 @@ import {
   moveRunToHarnessInTx,
 } from './native-runs.ts';
 import { missingEquippedSkills, nativeWorkTools } from './native-work-tools.ts';
-import { readTaskBrief } from './task-brief-read.ts';
+import { readTaskBriefForRun, type TaskBriefRead } from './task-brief-read.ts';
 
 /**
  * A task run on the native engine — the same loop a chat reply runs on,
@@ -189,7 +189,7 @@ export function failureOfRefusal(
  * whose tools read files by ref and deliver files by making them.
  */
 export function nativeTaskPrompt(args: {
-  brief: Awaited<ReturnType<typeof readTaskBrief>> & object;
+  brief: TaskBriefRead;
   feedback: string | null;
   mentionSource: 'comment' | 'description' | null;
 }): string {
@@ -492,7 +492,7 @@ async function workRun(
     });
     return;
   }
-  const brief = await readTaskBrief(sql, run.taskId);
+  const brief = await readTaskBriefForRun(sql, run.taskId);
   if (brief === null) {
     // The task is gone: its retirement cancelled this run with it.
     console.warn(`[task-agent] native turn for ${input.execId}: task is gone`);
